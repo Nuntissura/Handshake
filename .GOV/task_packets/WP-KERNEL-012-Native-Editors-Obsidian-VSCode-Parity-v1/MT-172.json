@@ -49752,5 +49752,20 @@
     "recorded_at_utc": "2026-12-23T04:59:02.169333+00:00",
     "state": "still running, no result",
     "warning": "In part C the control case, a checkpoint of an ordinary running lane, is refused with head authority or profile not current. Until the cause is known the refusals of part C prove nothing, also where they read SAME."
+  },
+  "host_lead_20261223_patch_102_received": {
+    "recorded_at_utc": "2026-12-23T04:59:19.553022+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/102-a-failed-guest-stores-no-output.patch",
+    "sha256": "a0fac77cfdc45e294d92553bcb79bd2c4e4680a8f4cb615711c79016a9299468",
+    "author": "af7b957f013b5deab",
+    "basis": "source reading; not compiled",
+    "tree_on_the_stack_with_104": "530c7f3e10a875acfe08311b240390944c8cb354",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ],
+    "corrects_the_test_of": "host_lead_20261223_test_of_88_v6_is_wrong; the author searched the other tests of 88 and 61c part 2 for the same assumption and found none",
+    "limit": "a generation that ends with the finish reason Error stores the stage as Failed, but its lane ends as Cancelled",
+    "commit_rule": "88-v6 and 102 are both in the head before any build"
   }
 }
