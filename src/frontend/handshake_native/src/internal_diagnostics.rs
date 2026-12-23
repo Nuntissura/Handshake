@@ -364,6 +364,12 @@ impl WatcherStep {
             (Self::ReadAdoption, Some(true)) | (Self::Reattach, None) => Self::Reattach,
         }
     }
+
+    /// The step after a refusal, or after an answer that does not fit. The adoption may exist, so it is read before it
+    /// begins again.
+    fn after_refusal(self) -> Self {
+        if self == Self::Adopt { Self::ReadAdoption } else { self }
+    }
 }
 
 enum WatcherAnswer {
@@ -600,11 +606,14 @@ impl OwnedPalmistryAdoption {
                 }
                 Err(error) => {
                     tracing::warn!(%error, "the answer for the crash watcher does not fit");
-                    (self.step, WatcherLine::TryingAgain, Some(later))
+                    (self.step.after_refusal(), WatcherLine::TryingAgain, Some(later))
                 }
             },
-            WatcherAnswer::Uncertain { stored } =>
-                (self.step.after_open_answer(Some(stored)), WatcherLine::TryingAgain, Some(later)),
+            WatcherAnswer::Uncertain { stored } => {
+                let step = self.step.after_open_answer(Some(stored));
+                // An adoption begins directly after the read that found nothing: in a wait it could still be finished.
+                (step, WatcherLine::TryingAgain, Some(if step == WatcherStep::Adopt { now } else { later }))
+            }
             WatcherAnswer::Unknown =>
                 (self.step.after_open_answer(None), WatcherLine::TryingAgain, Some(later)),
             WatcherAnswer::Refused { status, code } => {
@@ -633,7 +642,7 @@ impl OwnedPalmistryAdoption {
                     }
                     _ if status == 403 => {
                         self.provenance.suspend();
-                        (self.step, WatcherLine::MissingRight, Some(check))
+                        (self.step.after_refusal(), WatcherLine::MissingRight, Some(check))
                     }
                     _ => (self.step.after_open_answer(None), WatcherLine::TryingAgain, Some(later)),
                 }
@@ -2956,6 +2965,30 @@ mod tests {
             ("ADOPT_EXISTING", "REATTACH"), ("ADOPT_EXISTING", "REATTACH"),
         ].map(|(mode, intent)| (mode.to_owned(), intent.to_owned()));
         assert_eq!(steps, expected);
+    }
+
+    #[test]
+    fn a_refused_adoption_is_read_before_it_begins_again() {
+        let provenance = watcher_provenance();
+        let nothing_stored = serde_json::json!({
+            "process_uuid": WATCHER_ID, "adoption_status": "UNCERTAIN", "receipt": null, "canonical_receipt": null,
+        });
+        let (base, served) = watcher_backend(vec![
+            (403, refusal("HSK-403-PROTECTED-RESOURCE")),
+            (202, nothing_stored),
+            (200, connected_answer(&provenance, "APPLIED")),
+        ]);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let account = crate::local_account::mock_account_context(&base);
+        let mut connection = watcher_connection(&base, &provenance, &account);
+        connection.step = WatcherStep::Adopt;
+        let now = Instant::now();
+        work_off(&mut connection, &runtime, now);
+        work_off(&mut connection, &runtime, now + WATCHER_CHECK_INTERVAL);
+        assert_eq!(provenance.state.line(), WatcherLine::Connected, "no wait between the read and the new begin");
+        let intents: Vec<_> = served.join().unwrap().into_iter()
+            .map(|(_, request)| request["adoption_intent"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(intents, ["BEGIN", "READ", "BEGIN"]);
     }
 
     #[test]
