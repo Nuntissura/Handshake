@@ -43093,5 +43093,17 @@
       "the client treats 403 as a rejected session, so a changed grant after activation drops the login",
       "the client polls again without delay while the result is not ready; each poll now costs a sign-in and a transaction. Client code is outside MT-172, owner not assigned"
     ]
+  },
+  "host_lead_20261223_patch_34a_release": {
+    "recorded_at_utc": "2026-12-23T00:29:58.006791+00:00",
+    "refines": "host_lead_20261223_patch_34a_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO, no must-fix",
+    "commit_release": {
+      "committer": "af7b957f013b5deab",
+      "after": "33, tree d680a82ced4c9c9e00450c608675e7d7e89f9926",
+      "expected_tree": "202bbca69ba34835acd6c3958ae09d4ef76752fe"
+    },
+    "ordered_with_patch_36": "The start of the real program shows the end of its own log when the test fails, because the held session must be visible there."
   }
 }
