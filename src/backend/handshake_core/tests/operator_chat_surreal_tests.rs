@@ -71,7 +71,7 @@ use handshake_core::swarm_orchestration::{
     SwarmEvent,
 };
 use handshake_core::test_harness::crdt_workspace::{
-    AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
+    AuthenticatedModelLaneFixture, AuthenticatedModelLaneIdentity, AuthenticatedModelLaneTestOperation,
 };
 use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 use surreal_test_store_support::IsolatedSurrealTestStore;
@@ -155,6 +155,8 @@ struct LaunchProbe {
     late_block: AtomicBool,
     /// While set, a generation that waits for its cancellation never ends.
     ignores_cancellation: AtomicBool,
+    /// While set, the factory is still loading.
+    load_held: AtomicBool,
     /// While set, a generation that completes has not begun to answer yet.
     answer_held: AtomicBool,
     /// While set, the prefix has no line end, so the launch stores it only after the generation ended.
@@ -214,6 +216,9 @@ impl ModelSessionFactory for ProofFactory {
         self.probe.record(request);
         if self.probe.create_fails.load(Ordering::SeqCst) {
             return Err(SwarmError::FactoryFailed(FACTORY_FAILURE.to_owned()));
+        }
+        while self.probe.load_held.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
         let process_id = ProcessOwnershipRecordId::new_v7();
         *self.probe.process_uuid.lock().expect("process probe") = Some(process_id.as_uuid());
@@ -6070,12 +6075,226 @@ async fn operator_chat_surreal_launch_goes_on_without_its_caller_and_stores_its_
     cleanup_scope(isolated, storage).await;
 }
 
-/// A launch without its caller stops when its login is withdrawn, long before its lifetime is over: its process is
-/// ended. The end of its lane cannot be stored under that login, so its clean-up stays pending until it can.
+/// Another login of the same person in the same workspace.
+async fn sign_in_again(fixture: &AuthenticatedModelLaneFixture) -> AuthenticatedModelLaneFixture {
+    let identity = &fixture.identity;
+    let session = fixture
+        .storage
+        .issue_authenticated_session(
+            &identity.account_id,
+            &identity.principal_id,
+            &identity.access_space_id,
+            Some(&identity.channel_binding_hash),
+            Duration::from_secs(3600),
+        )
+        .await
+        .expect("sign in again");
+    let scope = identity.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&session.session_id).expect("session UUID"),
+    ));
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("exact scope");
+    fixture
+        .lifecycle
+        .register_active(exact.clone())
+        .expect("register the new login");
+    AuthenticatedModelLaneFixture {
+        storage: fixture.storage.clone(),
+        lifecycle: fixture.lifecycle.clone(),
+        capabilities: fixture.capabilities.clone(),
+        identity: AuthenticatedModelLaneIdentity {
+            scope,
+            exact,
+            session_id: session.session_id.clone(),
+            session_token: session.token.clone(),
+            ..identity.clone()
+        },
+    }
+}
+
+/// The stored status of one lane, read as root, because its login has ended.
+async fn stored_lane_status(storage: &SurrealStorage, lane_id: &str) -> Value {
+    let inspector = storage.test_inspector();
+    let table = inspector
+        .table_selector("model_lane_authority")
+        .await
+        .expect("select ModelLane authority");
+    let rows = inspector
+        .project(
+            &table,
+            &[table.field("record_json").expect("record_json field")],
+            RowFilter::FieldEquals {
+                field: table.field("aggregate_id").expect("aggregate_id field"),
+                value: ScalarValue::from(lane_id),
+            },
+        )
+        .await
+        .expect("read the lane");
+    assert_eq!(rows.len(), 1, "one row of the lane");
+    let lane: Value = serde_json::from_str(rows[0].values["record_json"].as_str().expect("record text"))
+        .expect("record JSON");
+    lane["status"].clone()
+}
+
+/// Where a logout meets a launch.
+#[derive(Clone, Copy, PartialEq)]
+enum LogoutDuring {
+    GenerationWithoutCaller,
+    GenerationWithCaller,
+    /// The answer is stored, and no check of the access falls between the logout and the end of the launch.
+    Completion,
+}
+
+/// A real logout ends the launch: its process gets its STOP, and its session, slot and folder are free. The end of its
+/// lane cannot be stored under that login, so the lane stays open. The same person signs in again and launches in
+/// the same folder, while the first backend still runs.
+async fn launch_ends_with_its_login(label: &str, during: LogoutDuring) {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope(label).await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let completes = during == LogoutDuring::Completion;
+    let config = SwarmConfig::new(RunBudget::defaulted(8));
+    let (config, mode) = if completes {
+        let never = Duration::from_secs(3600);
+        (config.with_launch_access_check(never), RuntimeMode::Complete)
+    } else {
+        (config, RuntimeMode::WaitForCancellation)
+    };
+    let mut harness = build_service_durable_configured(
+        config,
+        store.clone(),
+        process_scope.clone(),
+        mode,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    // Holds the launch after it has stored the last output.
+    harness.probe.open_prefix.store(completes, Ordering::SeqCst);
+    harness.recorder.hold_model_activity.store(completes, Ordering::SeqCst);
+    let idle = Arc::strong_count(&harness.coordinator);
+    let free_slots = harness.coordinator.remaining().concurrency_permits_available;
+    let launch = spawn_launch(&fixture, &create, &harness.service, "owner-logged-out");
+    let state = || {
+        harness
+            .probe
+            .instance_id()
+            .and_then(|instance_id| harness.coordinator.session_state(instance_id))
+    };
+    if completes {
+        wait_for!(
+            "the launch stores the last output",
+            harness.recorder.model_activity_held.load(Ordering::SeqCst)
+        );
+        assert_eq!(state(), Some(SwarmSessionState::Ready), "the generation has ended");
+    } else {
+        wait_for!(
+            "the launch generates",
+            state() == Some(SwarmSessionState::Generating)
+        );
+    }
+    let waiting = if during == LogoutDuring::GenerationWithoutCaller {
+        launch.abort();
+        assert!(launch.await.expect_err("the caller went away").is_cancelled());
+        // One check of the access is over by then, and the launch goes on.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(state(), Some(SwarmSessionState::Generating));
+        None
+    } else {
+        Some(launch)
+    };
+
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        storage.revoke_session(&fixture.identity.session_id),
+    )
+    .await
+    .expect("a logout does not wait for the launch")
+    .expect("log out");
+    harness.recorder.hold_model_activity.store(false, Ordering::SeqCst);
+    if let Some(launch) = waiting {
+        tokio::time::timeout(Duration::from_secs(60), launch)
+            .await
+            .expect("the launch ends with its login")
+            .expect("the launch task joins")
+            .expect_err("a launch whose login has ended does not succeed");
+    }
+    wait_for!(
+        "the launch is over",
+        Arc::strong_count(&harness.coordinator) == idle
+    );
+
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+    assert_eq!(
+        harness.coordinator.remaining().concurrency_permits_available,
+        free_slots
+    );
+    assert_eq!(harness.probe.teardown_calls.load(Ordering::SeqCst), 1);
+    let instance_id = harness.probe.instance_id().expect("launched instance id");
+    let endings = endings_of(&harness, instance_id);
+    assert_eq!(endings.len(), 1, "{endings:?}");
+    let process = process_store
+        .inspect_ownership_by_process_uuid(
+            &process_scope,
+            harness.probe.process_uuid().expect("launched process id"),
+        )
+        .await
+        .expect("inspect the ended process")
+        .expect("the ended process has a ledger row");
+    assert!(process.stopped_at.is_some(), "{process:?}");
+    let reason = process.stop_reason.as_deref().unwrap_or_default();
+    if completes {
+        assert_eq!((process.exit_code, reason), (Some(0), "completed"));
+    } else {
+        assert_eq!(process.exit_code, Some(-1));
+        assert!(reason.starts_with("operator-chat capture failed: "), "{reason}");
+    }
+    let lane_id = harness.probe.lane_id().expect("launched lane id");
+    assert_eq!(stored_lane_status(&storage, &lane_id).await, json!("ready"));
+
+    let again = sign_in_again(&fixture).await;
+    let store_again = again.store();
+    let create_again = again
+        .workspace_create()
+        .await
+        .expect("authorize workspace Create for the new login");
+    let scope_again = self::process_scope(&again.identity.scope);
+    assert_folder_is_free(&again, &create_again, &store_again, &process_store, &scope_again).await;
+    flush_durable(&mut harness, "logged-out process lifecycle").await;
+    drop(harness);
+    drop((store, store_again));
+    drop(process_store);
+    drop((create, create_again));
+    drop((fixture, again));
+    cleanup_scope(isolated, storage).await;
+}
+
+/// Long before the lifetime of the launch is over.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_launch_without_its_caller_stops_when_its_login_is_withdrawn() {
+    launch_ends_with_its_login("caller-gone-revoked", LogoutDuring::GenerationWithoutCaller).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_launch_with_its_caller_stops_when_its_login_is_withdrawn() {
+    launch_ends_with_its_login("caller-waits-revoked", LogoutDuring::GenerationWithCaller).await;
+}
+
+/// The launch can then not store its own completion. Red when it does not ask once more after its end: the session then
+/// keeps its slot and its folder until the backend ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_launch_whose_login_ends_while_it_completes_frees_its_folder() {
+    launch_ends_with_its_login("completion-revoked", LogoutDuring::Completion).await;
+}
+
+/// The lifetime of a launch without a profile counts from the end of the loading. Red when it counts from the beginning:
+/// this launch would then be ended after 15 s, although its session is only 5 s old.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_slow_loading_takes_nothing_from_the_time_to_answer() {
     let (isolated, storage, process_scope, process_store, fixture) =
-        open_authenticated_scope("caller-gone-revoked").await;
+        open_authenticated_scope("caller-gone-slow-load").await;
     let store = fixture.store();
     let create = fixture
         .workspace_create()
@@ -6085,20 +6304,24 @@ async fn operator_chat_surreal_launch_without_its_caller_stops_when_its_login_is
         .workspace_read()
         .await
         .expect("authorize canonical workspace Read");
-    let session_id = fixture.identity.session_id.clone();
-    let session_expiry = storage
-        .test_session_expiry(&session_id)
-        .await
-        .expect("stored session expiry");
-    let mut harness = build_service_durable(
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(15)),
         store.clone(),
         process_scope.clone(),
-        RuntimeMode::WaitForCancellation,
+        RuntimeMode::Complete,
         ModelCatalog::empty(),
         process_store.clone(),
     );
-    let idle = Arc::strong_count(&harness.coordinator);
-    let launch = spawn_launch(&fixture, &create, &harness.service, "owner-gone-revoked");
+    harness.probe.load_held.store(true, Ordering::SeqCst);
+    harness.probe.answer_held.store(true, Ordering::SeqCst);
+    let launch = spawn_launch(&fixture, &create, &harness.service, "owner-slow-load");
+    wait_for!(
+        "the model loads",
+        harness.probe.factory_calls.load(Ordering::SeqCst) == 1
+    );
+    let loading = tokio::time::Instant::now();
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    harness.probe.load_held.store(false, Ordering::SeqCst);
     let state = || {
         harness
             .probe
@@ -6111,40 +6334,18 @@ async fn operator_chat_surreal_launch_without_its_caller_stops_when_its_login_is
     );
     launch.abort();
     assert!(launch.await.expect_err("the caller went away").is_cancelled());
-    // One check of the access is over by then, and the launch goes on.
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    tokio::time::sleep_until(loading + Duration::from_secs(17)).await;
     assert_eq!(state(), Some(SwarmSessionState::Generating));
 
-    storage
-        .test_set_session_liveness(&session_id, &session_expiry, true)
-        .await
-        .expect("withdraw the login");
-    wait_for!(
-        "the launch is over",
-        Arc::strong_count(&harness.coordinator) == idle
-    );
-    assert_eq!(harness.probe.teardown_calls.load(Ordering::SeqCst), 1);
-    let instance_id = harness.probe.instance_id().expect("launched instance id");
-    let pending = cleanup_receipt(&store, instance_id).await;
-    assert_ne!(pending.status, "completed");
-    assert_stop_written(&process_store, &process_scope, &pending).await;
-
-    storage
-        .test_set_session_liveness(&session_id, &session_expiry, false)
-        .await
-        .expect("restore the login");
-    wait_for!("the clean-up ends once the login holds again", {
-        let _ = harness.coordinator.retry_pending_session_cleanups().await;
-        harness.coordinator.live_session_count() == 0
-    });
+    harness.probe.answer_held.store(false, Ordering::SeqCst);
+    wait_for!("the launch is over", state().is_none());
     let run_id = harness.probe.run_id().expect("launched run id");
     let lane_id = harness.probe.lane_id().expect("launched lane id");
     assert_eq!(
         lane_status(&read, &store, &run_id, &lane_id).await,
-        ModelLaneStatus::Cancelled
+        ModelLaneStatus::Completed
     );
-    flush_durable(&mut harness, "withdrawn process lifecycle").await;
-    assert_folder_is_free(&fixture, &create, &store, &process_store, &process_scope).await;
+    flush_durable(&mut harness, "slow load process lifecycle").await;
     drop(harness);
     drop(store);
     drop(process_store);

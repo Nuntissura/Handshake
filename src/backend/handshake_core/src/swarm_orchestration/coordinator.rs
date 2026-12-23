@@ -775,6 +775,8 @@ pub struct SwarmConfig {
     pub lease_ttl: Duration,
     /// How often the reaper scans for expired leases.
     pub reaper_scan_interval: Duration,
+    /// How often an operator-chat launch asks whether its login and its right still hold.
+    pub launch_access_check: Duration,
     pub breaker: BreakerConfig,
     pub max_respawns_per_instance: u32,
     /// owner_role stamped on process-ledger rows the coordinator writes.
@@ -790,6 +792,7 @@ impl SwarmConfig {
             budget,
             lease_ttl: Duration::from_secs(300),
             reaper_scan_interval: Duration::from_secs(5),
+            launch_access_check: Duration::from_secs(5),
             breaker: BreakerConfig::default(),
             max_respawns_per_instance: DEFAULT_MAX_RESPAWNS_PER_INSTANCE,
             owner_role: "swarm_coordinator".to_string(),
@@ -806,6 +809,11 @@ impl SwarmConfig {
 
     pub fn with_reaper_scan_interval(mut self, interval: Duration) -> Self {
         self.reaper_scan_interval = interval;
+        self
+    }
+
+    pub fn with_launch_access_check(mut self, interval: Duration) -> Self {
+        self.launch_access_check = interval;
         self
     }
 
@@ -2111,10 +2119,10 @@ impl CloudBatchFailure {
     }
 }
 
-/// For a caller that waited for the end of a session which the shutdown then closed without storing that end.
+/// For a caller that waited for the end of a session which was closed without storing that end.
 fn access_ended_error(instance_id: ModelInstanceId) -> SwarmError {
     SwarmError::LedgerFailed(format!(
-        "session {instance_id} was closed by the shutdown after the access of its launch had ended; the end of its lane or of its cleanup is not stored"
+        "session {instance_id} was closed after the access of its launch had ended; the end of its lane or of its cleanup is not stored"
     ))
 }
 
@@ -2300,8 +2308,8 @@ enum SessionEnd {
     Closed,
     /// As failed, because the cloud consent ran out before the completion could be recorded.
     CompletionExpired,
-    /// By a shutdown, after the access of its launch had ended for good. The end of its lane or of its cleanup is
-    /// not stored. Any other caller gets an error for it.
+    /// By a shutdown or by its launch, after the access of that launch had ended for good. The end of its lane or of
+    /// its cleanup is not stored. Any other caller gets an error for it.
     AccessEnded,
 }
 
@@ -2343,8 +2351,17 @@ enum CleanupContentionPolicy {
     WaitForOwner,
     SkipIfOwned,
     /// The shutdown. Waits as well, and takes over when that owner fails. Only it may use the operation of the
-    /// session's launch, and only it may close a session whose access has ended without storing the end of its lane.
+    /// session's launch.
     Drain,
+    /// The launch of an operator chat that ends its own session. Waits and takes over as the shutdown does.
+    Launch,
+}
+
+impl CleanupContentionPolicy {
+    /// Whether this caller may close a session whose access has ended for good without storing the end of its lane.
+    fn may_leave_lane_open(self) -> bool {
+        matches!(self, Self::Drain | Self::Launch)
+    }
 }
 
 struct CleanupOwnerClaim {
@@ -3191,7 +3208,28 @@ impl SwarmCoordinator {
         instance_id: ModelInstanceId,
         reason: impl Into<String>,
     ) -> SwarmResult<()> {
-        let reason = reason.into();
+        self.cancel_session_as(instance_id, reason.into(), CleanupContentionPolicy::WaitForOwner)
+            .await
+    }
+
+    /// As [`Self::cancel_session`], for the operator-chat launch that runs this session. When the access of the launch
+    /// has ended for good, nothing can store the end of its lane any more. The session is then closed as by the
+    /// shutdown, after its teardown and its STOP, so that its slot and its folder are free.
+    pub(crate) async fn end_session_of_launch(
+        &self,
+        instance_id: ModelInstanceId,
+        reason: String,
+    ) -> SwarmResult<()> {
+        self.cancel_session_as(instance_id, reason, CleanupContentionPolicy::Launch)
+            .await
+    }
+
+    async fn cancel_session_as(
+        &self,
+        instance_id: ModelInstanceId,
+        reason: String,
+        contention: CleanupContentionPolicy,
+    ) -> SwarmResult<()> {
         let is_live = self
             .inner
             .registry
@@ -3211,8 +3249,17 @@ impl SwarmCoordinator {
                 return Ok(());
             }
         }
-        self.terminate(instance_id, ModelSessionState::Cancelled, &reason, -1)
-            .await
+        self.terminate_with_contention(
+            instance_id,
+            ModelSessionState::Cancelled,
+            &reason,
+            -1,
+            None,
+            contention,
+            None,
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Asks a starting or live session to stop, without choosing how it ends: the caller that runs it
@@ -3244,6 +3291,10 @@ impl SwarmCoordinator {
     /// How long the session of `request` may live: its own time box, otherwise the lease that every session gets.
     pub(crate) fn launch_lifetime(&self, request: &SpawnRequest) -> Duration {
         request.time_box.unwrap_or(self.inner.config.lease_ttl)
+    }
+
+    pub(crate) fn launch_access_check(&self) -> Duration {
+        self.inner.config.launch_access_check
     }
 
     /// Record token/cost usage against the run budget.
@@ -9692,7 +9743,6 @@ impl SwarmCoordinator {
                     let coordinator = self.clone();
                     let authority = revocation.map(|_| crate::storage::surreal::capture_model_lane_operation());
                     let outcome_tx = claim.outcome_tx.clone();
-                    let drain = contention == CleanupContentionPolicy::Drain;
                     let cleanup_owner = CleanupOwnershipGuard {
                         inner: Arc::clone(&self.inner),
                         instance_id,
@@ -9708,7 +9758,7 @@ impl SwarmCoordinator {
                                 &claim.reason,
                                 claim.exit_code,
                                 authority,
-                                drain,
+                                contention,
                             )
                             .await;
                         let outcome = match &result {
@@ -9753,7 +9803,7 @@ impl SwarmCoordinator {
                                 "completed_by_concurrent_owner".to_string()
                             });
                             if end == SessionEnd::AccessEnded
-                                && contention != CleanupContentionPolicy::Drain
+                                && !contention.may_leave_lane_open()
                             {
                                 return Err(access_ended_error(instance_id));
                             }
@@ -9763,8 +9813,8 @@ impl SwarmCoordinator {
                             self.trace_terminate(instance_id, || {
                                 format!("concurrent_owner_failed {error}")
                             });
-                            // That owner may have lacked what only the shutdown may use.
-                            if contention == CleanupContentionPolicy::Drain {
+                            // That owner may have lacked what only the shutdown or the launch may do.
+                            if contention.may_leave_lane_open() {
                                 continue;
                             }
                             return Err(SwarmError::LedgerFailed(format!(
@@ -10246,8 +10296,8 @@ impl SwarmCoordinator {
             .await
     }
 
-    /// The same for a launch that runs in the current task without its caller. Its session may not be registered yet,
-    /// so the login and the grant are those of the task.
+    /// The same for a launch that runs in the current task. Its session may not be registered yet, so the login and
+    /// the grant are those of the task.
     pub(crate) async fn ended_access_of_current_launch(
         &self,
         instance_id: ModelInstanceId,
@@ -10304,7 +10354,7 @@ impl SwarmCoordinator {
         }
     }
 
-    /// For a shutdown that found the access of the launch ended: whether this session has a saved lane whose end it
+    /// For a caller that found the access of the launch ended: whether this session has a saved lane whose end it
     /// did not store. Logs what a fresh read says about that lane.
     async fn lane_without_stored_end(
         &self,
@@ -10345,25 +10395,25 @@ impl SwarmCoordinator {
                     tracing::info!(
                         target: "handshake_core::swarm_orchestration",
                         %instance_id, %lane_id, status, ended,
-                        "the shutdown closed a session whose lane had already been ended by another caller"
+                        "closed a session whose lane had already been ended by another caller"
                     );
                 } else {
                     tracing::warn!(
                         target: "handshake_core::swarm_orchestration",
                         %instance_id, %lane_id, status, ended,
-                        "the shutdown stopped the process of a session and left its lane open, because nothing can store its end any more"
+                        "stopped the process of a session and left its lane open, because nothing can store its end any more"
                     );
                 }
             }
             Ok(None) => tracing::warn!(
                 target: "handshake_core::swarm_orchestration",
                 %instance_id, %lane_id, ended,
-                "the shutdown closed a session without storing the end of its lane; the store holds no lane of its process now"
+                "closed a session without storing the end of its lane; the store holds no lane of its process now"
             ),
             Err(error) => tracing::warn!(
                 target: "handshake_core::swarm_orchestration",
                 %instance_id, %lane_id, ended, %error,
-                "the shutdown closed a session without storing the end of its lane; whether that lane is open could not be read"
+                "closed a session without storing the end of its lane; whether that lane is open could not be read"
             ),
         }
         Ok(true)
@@ -10614,8 +10664,9 @@ impl SwarmCoordinator {
         reason: &str,
         exit_code: i32,
         authority: Option<CapturedModelLaneOperation>,
-        drain: bool,
+        contention: CleanupContentionPolicy,
     ) -> SwarmResult<SessionEnd> {
+        let drain = contention == CleanupContentionPolicy::Drain;
         let receipt_owner = CleanupReceiptOwner { instance_id, spawn_generation, terminal, reason, exit_code, authority: authority.as_ref() };
         if authority.is_some() {
             self.capture_session_stop(instance_id, spawn_generation, exit_code, reason)?;
@@ -10701,9 +10752,10 @@ impl SwarmCoordinator {
         if let Err(err) = lane_save {
             deferred_durable_error = Some(err);
         }
-        // A shutdown asks first. When the access of the launch has ended for good, no retry can store the end of the
-        // lane, and a missing receipt no longer keeps the session. Teardown and STOP are still required.
-        let access_ended = if drain && deferred_durable_error.is_none() {
+        // A shutdown and the launch itself ask first. When the access of the launch has ended for good, no retry can
+        // store the end of the lane, and a missing receipt no longer keeps the session. Teardown and STOP are still
+        // required.
+        let access_ended = if contention.may_leave_lane_open() && deferred_durable_error.is_none() {
             self.ended_launch_access(instance_id, spawn_generation).await
         } else {
             None

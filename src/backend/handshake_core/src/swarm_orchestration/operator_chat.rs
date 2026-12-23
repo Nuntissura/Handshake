@@ -1112,9 +1112,7 @@ pub struct OperatorChatLaunched {
 /// stdout is drained), but the local/candle lanes honor it; a generous cap keeps
 /// a real turn from being truncated mid-answer.
 const OPERATOR_CHAT_MAX_TOKENS: u32 = 4096;
-/// How often a launch without its caller asks whether its login and its right still hold.
-const UNATTENDED_LAUNCH_ACCESS_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
-/// How long a launch without its caller that has to stop may take to end by itself before its session is cancelled.
+/// How long a launch that has to stop may take to end by itself before its session is cancelled.
 const ABANDONED_LAUNCH_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long it may then still go on before it is dropped. Longer than the teardown limit of the coordinator: a
 /// start that ignores its cancellation is given up after that limit and compensated afterwards, inside the launch.
@@ -2335,18 +2333,31 @@ struct ChatLaunch {
     contract: DexterityLaunchContract,
     instance_id: ModelInstanceId,
     model_session_id: String,
-    /// When the launch began, before its model was loaded, and how long it may go on without its caller.
+    /// When the launch began, before its model was loaded, when its session was ready, and how long it may go on
+    /// without its caller. See `lifetime_left`.
     began: tokio::time::Instant,
+    ready: std::sync::OnceLock<tokio::time::Instant>,
     lifetime: std::time::Duration,
-    /// Cancelled once a launch without its caller has to stop. That its caller went away does not stop it.
+    /// Cancelled once the launch has to stop. That its caller went away does not stop it.
     stopped: CancellationToken,
 }
 
 impl ChatLaunch {
+    /// How long the launch may still go on without its caller. The lifetime counts from the end of the loading, as the
+    /// lease of the session does. Until then, and for a profile, whose deadline covers the loading, it counts
+    /// from the beginning of the launch.
+    fn lifetime_left(&self) -> std::time::Duration {
+        let from = match self.ready.get() {
+            Some(ready) if self.contract.engine_profile.is_none() => ready,
+            _ => &self.began,
+        };
+        self.lifetime.saturating_sub(from.elapsed())
+    }
+
     fn not_stopped(&self) -> Result<(), OperatorChatError> {
         if self.stopped.is_cancelled() {
             return Err(OperatorChatError::Invalid(
-                "the launch was stopped after its caller went away".into(),
+                "the launch was stopped because its access or its lifetime had ended".into(),
             ));
         }
         Ok(())
@@ -4234,6 +4245,7 @@ impl OperatorChatLaunchService {
             instance_id: request.instance_id,
             model_session_id: dexterity_spawn_model_session_id(&request),
             began,
+            ready: std::sync::OnceLock::new(),
             lifetime: self.coordinator.launch_lifetime(&request),
             stopped: CancellationToken::new(),
         };
@@ -4287,8 +4299,8 @@ impl OperatorChatLaunchService {
     }
 
     /// Runs a launch to its settled end. When `caller_gone` resolves, the launch goes on as if the caller were there,
-    /// until its lifetime is over or its login or right was withdrawn. Then, or when the launch panics, its session
-    /// ends through the same path as a failed turn.
+    /// until its lifetime is over. When that is so, when its login or right was withdrawn, with or without its caller,
+    /// or when the launch panics, its session ends through the same path as a failed turn.
     async fn run_launch_for_caller(
         &self,
         launch: &ChatLaunch,
@@ -4306,23 +4318,8 @@ impl OperatorChatLaunchService {
         .catch_unwind();
         let finished = tokio::select! {
             biased;
-            () = caller_gone => None,
-            outcome = &mut run => Some(outcome),
-        };
-        let finished = match finished {
-            Some(outcome) => Ok(outcome),
-            None => {
-                tracing::info!(
-                    target: "handshake_core::swarm_orchestration",
-                    instance_id = %launch.instance_id,
-                    "the caller of an operator-chat launch went away; the launch goes on without it"
-                );
-                tokio::select! {
-                    biased;
-                    reason = self.end_of_unattended_launch(launch) => Err(reason),
-                    outcome = &mut run => Ok(outcome),
-                }
-            }
+            reason = self.reason_to_stop(launch, caller_gone) => Err(reason),
+            outcome = &mut run => Ok(outcome),
         };
         let outcome = match finished {
             Ok(outcome) => outcome,
@@ -4360,7 +4357,7 @@ impl OperatorChatLaunchService {
                 }
             }
         };
-        match outcome {
+        let result = match outcome {
             Ok(outcome) => outcome,
             Err(_panic) => {
                 self.end_unfinished_launch(launch, "the launch panicked").await;
@@ -4368,13 +4365,43 @@ impl OperatorChatLaunchService {
                     "the operator-chat launch panicked".into(),
                 )))
             }
+        };
+        // The access can also end between two checks, while the launch completes its session. The end of the lane is
+        // then refused for good, and nothing but this launch would free the slot and the folder.
+        if self.coordinator.session_state(launch.instance_id).is_some() {
+            if let Some(ended) = self.coordinator.ended_access_of_current_launch(launch.instance_id).await {
+                self.end_unfinished_launch(launch, ended).await;
+            }
         }
+        result
     }
 
-    /// Resolves when a launch without its caller has to stop, and says why.
-    async fn end_of_unattended_launch(&self, launch: &ChatLaunch) -> String {
+    /// Resolves when a launch has to stop, and says why. While its caller waits, only the end of its access stops it.
+    async fn reason_to_stop(
+        &self,
+        launch: &ChatLaunch,
+        caller_gone: impl std::future::Future<Output = ()> + Send,
+    ) -> String {
+        let interval = self.coordinator.launch_access_check();
+        let access_ends = async {
+            loop {
+                tokio::time::sleep(interval).await;
+                if let Some(ended) = self.coordinator.ended_access_of_current_launch(launch.instance_id).await {
+                    return ended;
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            () = caller_gone => tracing::info!(
+                target: "handshake_core::swarm_orchestration",
+                instance_id = %launch.instance_id,
+                "the caller of an operator-chat launch went away; the launch goes on without it"
+            ),
+            ended = access_ends => return ended.to_owned(),
+        }
         loop {
-            let left = launch.lifetime.saturating_sub(launch.began.elapsed());
+            let left = launch.lifetime_left();
             if left.is_zero() {
                 return "the caller of the launch went away and the lifetime of the launch is over".into();
             }
@@ -4382,8 +4409,7 @@ impl OperatorChatLaunchService {
             if let Ok(Some(ended)) = tokio::time::timeout(left, ended).await {
                 return format!("the caller of the launch went away and {ended}");
             }
-            let left = launch.lifetime.saturating_sub(launch.began.elapsed());
-            tokio::time::sleep(left.min(UNATTENDED_LAUNCH_ACCESS_CHECK)).await;
+            tokio::time::sleep(launch.lifetime_left().min(interval)).await;
         }
     }
 
@@ -4416,7 +4442,7 @@ impl OperatorChatLaunchService {
                 turn_error = %reason, "profile model session was not closed after its turn failed"),
         }
         self.coordinator
-            .cancel_session(
+            .end_session_of_launch(
                 launch.instance_id,
                 format!("operator-chat capture failed: {reason}"),
             )
@@ -4435,13 +4461,14 @@ impl OperatorChatLaunchService {
         let instance_id = self.coordinator
             .spawn_session_with_original_operator_chat_launch(request, None, original)
             .await?;
+        let _ = launch.ready.set(tokio::time::Instant::now());
 
         if let Some(plan) = cloud_artifact_binding_plan {
             if let Err(err) = self.record_cloud_projection_artifact_bindings(plan).await {
                 let err_text = err.to_string();
                 if let Err(cleanup_err) = self
                     .coordinator
-                    .cancel_session(
+                    .end_session_of_launch(
                         instance_id,
                         format!("operator-chat cloud artifact binding failed: {err_text}"),
                     )
