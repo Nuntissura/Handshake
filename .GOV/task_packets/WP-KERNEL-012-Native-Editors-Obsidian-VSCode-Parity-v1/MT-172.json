@@ -53825,5 +53825,32 @@
     "caution": "22.4 plus 2.1 GB without intermediate files; build.py reports an overrun but does not stop",
     "review": "a7712e22ec5e7484e",
     "state": "NOT RELEASED"
+  },
+  "host_lead_20261223_reviews_fifty_fifth_round": {
+    "recorded_at_utc": "2026-12-23T07:15:04.258471+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "146b": "GO",
+      "144-v3": "GO for the difference, only together with a 151 that keeps the wording for the tier"
+    },
+    "a37e1919321a7c901": {
+      "160": "GO"
+    },
+    "limits": {
+      "146b": [
+        "a LocalSet driven by block_on inside a spawn_blocking thread would panic; no such use found, two test files not opened",
+        "write_bytes_atomic holds WORKFLOW_ARTIFACT_WRITE_LOCK during the wait, others that want it block their thread for up to 5 s",
+        "file calls themselves still run on the runtime thread, as at 98efa4d0"
+      ],
+      "160": [
+        "a runtime that never retires still keeps the test waiting, an outer limit is needed",
+        "an enrollment that ends slowly plus a later failure can exceed 240 s; the test then fails with the text of the deadline"
+      ]
+    },
+    "ordered": {
+      "path-cover.tsv": "a6b0cac3c7533c6be",
+      "validator-exceptions.tsv": "a37e1919321a7c901",
+      "operator list draft-8": "af7b957f013b5deab"
+    }
   }
 }
