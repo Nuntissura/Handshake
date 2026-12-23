@@ -439,8 +439,9 @@ WHERE owner_account_id = $owner_account_id
   AND lifecycle_state = 'active'
 LIMIT 2);
 LET $receipts = IF array::len($rows) = 1 {
+    LET $selection_receipt_id = $rows[0].selection_event_id;
     LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $rows[0].selection_event_id
+     WHERE event_id = $selection_receipt_id
        AND event_type = 'MODEL_RUNTIME_SELECTION_RECORDED'
        AND aggregate_type = 'model_runtime_registry'
        AND aggregate_id = $rows[0].registry_row_id
@@ -481,8 +482,9 @@ LET $existing = (SELECT
     mutation_fingerprint
 FROM $index_record LIMIT 2);
 LET $receipt = IF array::len($existing) = 1 {
+    LET $indexed_receipt_id = $existing[0].index_event_id;
     LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $existing[0].index_event_id
+     WHERE event_id = $indexed_receipt_id
        AND event_type = 'KNOWLEDGE_LOOM_BLOCK_INDEXED'
        AND aggregate_type = 'loom_block_search_index'
        AND aggregate_id = $existing[0].block_id
@@ -494,9 +496,10 @@ LET $receipt = IF array::len($existing) = 1 {
        AND workspace_id = record::id($content.workspace_id)
      LIMIT 2); $hsk_rows
 } ELSE { [] };
+LET $index_receipt_key = $event.idempotency_key;
 LET $event_existing = (SELECT event_id, event_type, aggregate_type, aggregate_id, source_component, actor_kind, actor_id,
     payload_hash, payload, wsids, authority_session_id FROM kernel_event_ledger
-WHERE idempotency_key = $event.idempotency_key
+WHERE idempotency_key = $index_receipt_key
   AND owner_account_id = $event.owner_account_id
   AND actor_principal_id = $event.actor_principal_id
   AND authenticated_session_id = $event.authenticated_session_id
@@ -924,7 +927,7 @@ impl SurrealLoomSearchStore {
                                 },
                                 event,
                             },
-                            5,
+                            6,
                         )
                         .await
                 })

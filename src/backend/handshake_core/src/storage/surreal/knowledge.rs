@@ -1747,12 +1747,13 @@ impl SurrealDatabase {
         // outcome, linked to the EventLedger receipt, makes an exact replay
         // return byte-for-byte-equivalent semantics after the first commit.
         let statement = "BEGIN TRANSACTION; \
+            LET $delete_receipt_key = $event.idempotency_key; \
             IF (SELECT VALUE id FROM kernel_event_ledger \
-                WHERE idempotency_key = $event.idempotency_key LIMIT 1)[0] != NONE { \
+                WHERE idempotency_key = $delete_receipt_key LIMIT 1)[0] != NONE { \
                 LET $stored = (SELECT event_version, kernel_task_run_id, session_run_id, \
                     aggregate_type, aggregate_id, event_type, actor_kind, actor_id, causation_id, \
                     correlation_id, payload_hash, source_component FROM kernel_event_ledger \
-                    WHERE idempotency_key = $event.idempotency_key LIMIT 1)[0]; \
+                    WHERE idempotency_key = $delete_receipt_key LIMIT 1)[0]; \
                 IF $stored.event_version != $event.event_version \
                     OR $stored.kernel_task_run_id != $event.kernel_task_run_id \
                     OR $stored.session_run_id != $event.session_run_id \
