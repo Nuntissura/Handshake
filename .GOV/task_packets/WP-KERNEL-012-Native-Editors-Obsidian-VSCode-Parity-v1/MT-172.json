@@ -45632,5 +45632,20 @@
       "judge": "a6b0cac3c7533c6be"
     },
     "plan": "The three new tests must be planned."
+  },
+  "host_lead_20261223_patches_58_60_reviewed": {
+    "recorded_at_utc": "2026-12-23T02:23:57.464088+00:00",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "verdicts": {
+      "58": "GO, the second of two",
+      "60-v2": "GO"
+    },
+    "commit": "Released by a record of its own after the compile check of ad048915 has ended; until then c2 is frozen.",
+    "plan": [
+      "the three tests of 58",
+      "consent_scope::two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority on target knowledge_crdt_proposal_surreal_tests"
+    ],
+    "same_finding_twice": "The new time in a repeated terminal event was found by a7712e22ec5e7484e and af19d44964f4edc04 separately; the judgement is with a6b0cac3c7533c6be.",
+    "manual": "The entry near user_manual/seed.rs:8741 lists nine test_names for a target that holds one test. All such lists are being checked."
   }
 }
