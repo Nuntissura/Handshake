@@ -63648,5 +63648,44 @@
       "owner": "MT-173",
       "kind": "nothing stored is lost; not in the finish line of MT-172"
     }
+  },
+  "operator_approval_20261223_specification_change": {
+    "recorded_at_utc": "2026-12-23T13:31:51.546513+00:00",
+    "operator_words": "approved",
+    "question_put": "Do you approve writing these six points into the master specification as a new version, and adding the matching exception to the contract of work packet 1?",
+    "six_points_as_told": [
+      "own cut-off jobs of an earlier sign-in can be seen, and closed only when their program has provably ended; never continued",
+      "own earlier chats in the same workspace can be read",
+      "own crash report of an earlier sign-in can be brought in, and the crash watcher can reconnect after the server of the app restarts",
+      "small tasks: larger local models first, then the person, then a cloud model only if the job allows it and the person consents",
+      "the clean-up after a crash may check which jobs are still open, beyond the rights of the signed-in person, and shows nobody more",
+      "two clarifications: how long a safety lock is held, and a name for jobs whose end was never recorded"
+    ],
+    "also_told": [
+      "the team of the host lead writes it",
+      "the present version stays in the archive",
+      "the exception for points 1 and 2 goes into the contract of WP-1"
+    ],
+    "covers": "spec-and-packet-text-package-4.md 334e2856a24547c88ca11001963b0cde11cb66e726500c5700f8becefaa9b00e, v02.230 to v02.231, and B1 to B5 with WP-1 MT-007.json",
+    "rule": "Codex CX-105, KB-SPEC-001"
+  },
+  "host_lead_20261223_specification_step": {
+    "recorded_at_utc": "2026-12-23T13:31:51.546513+00:00",
+    "writer": "aae5c5a0251ecda21, by section 7 of the package: new folder master-spec-v02.231 beside the old one; the old one is not changed",
+    "not_by_the_writer": "SPEC_CURRENT.md, packet.json, MT-172.json, MT-174.json and WP-1 MT-007.json are changed only after the independent check, by a reviewed script that the host lead runs",
+    "checks": "removing the additions gives the old module bodies byte for byte; all hashes of the manifest agree; reviewer af19d44964f4edc04 or another agent that wrote none of the text",
+    "commit": "host lead"
+  },
+  "host_lead_20261223_b1": {
+    "recorded_at_utc": "2026-12-23T13:31:51.546513+00:00",
+    "sha256": "3b7736b5b35b36dfb374c43a51e6ae2af58e1a464beb175416d1ff392787403f",
+    "trees": "094e1216 -> f1322879, by the author's statement",
+    "content": "a person lists the own runs that were cut off",
+    "state": "in review (rights af19d44964f4edc04, code a6addd25ecae27ab8), not compiled, not run",
+    "open_with_it": [
+      "reason why a lane is still open: a3a61f433a76b1283 on B1 and A2b",
+      "line of the crash report: decided yes (K3), after the watcher's part e",
+      "503 before the list is filled has no test, because nothing can hold that step back"
+    ]
   }
 }
