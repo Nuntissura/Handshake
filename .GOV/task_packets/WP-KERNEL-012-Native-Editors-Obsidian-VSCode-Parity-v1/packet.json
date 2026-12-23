@@ -18297,5 +18297,18 @@
     "first_cuts": "storage refers upward about 717 times (360 to swarm_orchestration, 101 to kernel, 80 to capabilities, 73 to preferences). Moving those shared types below storage frees storage (185000 lines). flight_recorder has 31 upward references, kernel 67. After these three the circle is about 503000 lines.",
     "test_programs": "486 test files are 486 programs. Merging them into a few is independent of the split; tests that need their own process must stay separate.",
     "not_started": "No product change by this record. Not part of MT-172. Its place in the order after MT-172 is the Operator's decision."
+  },
+  "operator_backend_crate_split_20261224_decision": {
+    "recorded_by": "host lead",
+    "question": "Should the split come right after MT-172, before the other microtasks, or later?",
+    "operator_answer": "Yes, right after",
+    "order": "After the independent PASS of MT-172 and before MT-168 and the other open microtasks. This replaces the earlier order in which MT-168 came first after MT-172. No microtask is dropped.",
+    "steps": [
+      "merge the backend test programs into a few, keeping separate those that need their own process",
+      "free storage from the circle",
+      "free flight_recorder and kernel",
+      "then split off the remaining parts one by one"
+    ],
+    "bounds": "Moves code without changing behaviour or features. Not part of the MT-172 head. The plan is prepared by reading only until MT-172 has passed."
   }
 }
