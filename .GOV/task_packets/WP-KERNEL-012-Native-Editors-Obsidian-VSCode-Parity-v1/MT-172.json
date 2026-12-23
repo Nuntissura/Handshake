@@ -49221,5 +49221,29 @@
       "B": "a recovery at the activation of a workspace, with proof that the owner process is dead"
     },
     "decision": "open; examined together with patch 101, because both have the same cause. Source map entry 87 leaves the choice between an equivalent and a decision of the Operator."
+  },
+  "host_lead_20261223_patch_90_v2_received": {
+    "recorded_at_utc": "2026-12-23T04:42:40.296390+00:00",
+    "refines": "host_lead_20261223_patch_90_review",
+    "author": "ac958711ea80ac78b",
+    "patch": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/90-v2-cloud-hypervisor-detached-reclaim.patch",
+      "sha256": "e81bd721214a8d1585c31927d6244384db1a4b94666f7f07ee397e8ad3c0a2b2"
+    },
+    "tree_on_4e881d8d": "c2ba874148b7de0bb78213c1ec2821be3e0441b1",
+    "replayed_by": "host lead",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "decisions": [
+      "The two tests restart_vm_cleanup_script_fails_closed_on_probe_or_tool_failure and restart_vm_cleanup_treats_configured_work_dir_as_literal_posix_ere may lose their old script but not their assertions: they return under the same names against the new script, in patch 90b.",
+      "A root of another adapter in the same process is left alone until the next start of the backend; accepted."
+    ],
+    "limits": [
+      "the changed marker is tested only through the text of the script",
+      "a folder under construction without a marker stays on disk"
+    ],
+    "manual": "one sentence on machines of older builds, with the next patch of the manual"
   }
 }
