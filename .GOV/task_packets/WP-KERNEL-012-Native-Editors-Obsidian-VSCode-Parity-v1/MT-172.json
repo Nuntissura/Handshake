@@ -45426,5 +45426,37 @@
   "host_lead_20261223_behaviour_only_losses": {
     "recorded_at_utc": "2026-12-23T02:15:18.879659+00:00",
     "decision": "Limits for the final validator, by name: ac9_all_six_policies_execute_real_production_waves_with_typed_lineage, ac9_local_first_failure_dispatches_the_cloud_escalation_contract, and the 17 non-AC1 names of part 1."
+  },
+  "host_lead_20261223_mapping_part_1_losses_checked": {
+    "recorded_at_utc": "2026-12-23T02:15:45.124377+00:00",
+    "refines": "host_lead_20261223_mapping_part_1_received",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "result": "All 25 LOST rows with an AC1 protection are lost; no planned test proves one in full.",
+    "proposals_corrected": [
+      "canonical_system_root: normalise the path first as the callers do",
+      "launch_and_reclaim_registry: production uses production_process_sandbox_registry_async, so assert there",
+      "mismatched_adapter_capabilities: the spec must require HighStdioThroughput",
+      "expired_kill_claim: lower claimed_at together with expiry"
+    ],
+    "written_in_patch_59": 18,
+    "not_written_now": {
+      "in_patch_58": [
+        "identical_event_id_and_content_is_an_idempotent_success",
+        "same_event_id_with_divergent_content_is_rejected_without_overwrite"
+      ],
+      "no_caller_in_production": [
+        "coordinator_restart_adopts_cleanup_pending_after_exact_durable_stop",
+        "coordinator_restart_keeps_cleanup_pending_without_exact_durable_stop"
+      ],
+      "judgement_open": [
+        "cloud_hypervisor_fresh_adapter_reclaims_detached_persistent_vm",
+        "live_foreign_owner_or_matching_cloud_hypervisor_is_never_orphaned",
+        "mt091_db_guard_refuses_redacted_span_without_marker"
+      ]
+    },
+    "facts": [
+      "detached_status and reclaim_detached of cloud_hypervisor were in MT-172's own line, 3f8391ef and 562048e5, and are absent since the revert d46b90cd.",
+      "The writer guard of the redaction marker is tested only in knowledge_ingestion_hardening_tests, which is neither planned nor listed."
+    ]
   }
 }
