@@ -51085,5 +51085,40 @@
       "E": "a6b0cac3c7533c6be: tests with fewer assertions, ignored or no longer expected to fail"
     },
     "rule": "the early diagnosis build does not wait for this reading, the final verdict does. The low rows are read after the high and medium ones; nothing is dropped."
+  },
+  "host_lead_20261223_patches_118v2_121v2_126_127_received": {
+    "recorded_at_utc": "2026-12-23T05:43:57.591226+00:00",
+    "patches": {
+      "118-v2": "ea570005e6350235c908086bd42c756bbf607daeefe49cfd6e6a3b5b6916ce06",
+      "121-v2": "31f1088d5489bb29d52a8e6ab9cf970922c63ef7ac2c5ae38f68ba11ff9c0cae",
+      "126": "c8bd69b9379bf905a1c99296431eb185408b9749840e704212e21fb4e1aa6e8c",
+      "127": "2045a2237135662c52dcf426cb696bdbe93bfa1e31bb17a43b2f1c027d050878"
+    },
+    "checked_by_host_lead": "file hashes, touched files; the stack of releases 1 and 2 with 121-v2, 124, 124b, 126, 127, 118-v2, 112a applies, tree d774e21002b35b729064fb691fba8688ea916c45, restore script EQUAL. Nothing compiled or run.",
+    "supersedes": "118 by 118-v2, 121 by 121-v2"
+  },
+  "host_lead_20261223_decisions_126_v2": {
+    "recorded_at_utc": "2026-12-23T05:43:57.591226+00:00",
+    "author": "abdb3223ddf00424f",
+    "pending_stop": "accepted: a row recorded as killed is asked again, a running process is killed first; without an answer the recorded kill stands, because an adapter can forget a process that it really killed. Limit: a wrong row of an older build whose adapter cannot answer still gets its STOP, with a warning.",
+    "ordered_126_v2": [
+      "Podman stopped or exited with code -1 is no proof of an end",
+      "when the signal is refused because the container does not run, the kill of Docker and Podman still removes it by force and is judged by that result; so an ended container that was not removed no longer keeps its row open"
+    ],
+    "limits": [
+      "the four real-runtime harness tests can report Skipped, their files are outside the paths of MT-172",
+      "another Docker context also answers that the container is missing",
+      "a dead container stays listed"
+    ]
+  },
+  "host_lead_20261223_decision_118_store_fault_of_a_row": {
+    "recorded_at_utc": "2026-12-23T05:43:57.591226+00:00",
+    "decision": "a row whose repair failed by a store or recorder fault comes back after at most 30 seconds; only a real refusal of the row gets the long pause. The old loop was back after 2 seconds."
+  },
+  "host_lead_20261223_watcher_adapter_id": {
+    "recorded_at_utc": "2026-12-23T05:43:57.591226+00:00",
+    "found_by": "abdb3223ddf00424f, compared by the host lead",
+    "status": "open condition with design 101, owner of the file MT-173",
+    "what": "the watcher is stored with the adapter id palmistry_watcher, but storage/surreal/palmistry.rs asks for palmistry-watcher when it checks a running watcher, so a normally started watcher is not recognised again. Both spellings stand at 98efa4d0 too, so it is no loss."
   }
 }
