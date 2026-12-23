@@ -56797,5 +56797,30 @@
     "routing_policy_test": "own small run on a copy in an artifact folder, offline, with an own release",
     "desktop_app_tests": "decided after the app check",
     "live_runner_reviewer": "a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_reviews_eighty_seventh_round": {
+    "recorded_at_utc": "2026-12-23T08:21:31.764435+00:00",
+    "basis": "source reading only",
+    "205": {
+      "a6b0cac3c7533c6be": "GO",
+      "a7712e22ec5e7484e": "GO",
+      "state": "accepted by both; the two returned tests stay red until the old app can start a model, only direct_chat_accepts_only_a_local_provider covers the check; five older tests then need a local candidate and the guard must not be loosened"
+    },
+    "199": {
+      "a7712e22ec5e7484e": "CHANGE, the receipt helper cannot read promotion receipts, so the first test stops although the product is right; 199-v2 ordered from a6b0cac3c7533c6be; the same helper in tests/swarm_lane_diagnostics_surreal_tests.rs is being checked"
+    }
+  },
+  "host_lead_20261223_patch_192": {
+    "recorded_at_utc": "2026-12-23T08:21:31.764435+00:00",
+    "author": "ac958711ea80ac78b",
+    "sha256": "43b63c4b293a91d5a28ecdcab0c3c61073a816de057aa1e28cdaa4918f2f5372",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "content": "one recovery result for each run in a new function without a caller; a payload above the end of the checkpoint counts only if its receipt names the message as its cause",
+    "correction_to_decisions_191_and_192": "no third receipt is expected in model_lane_launch_surreal_tests.rs, the old expectation stays",
+    "open": "the routing output path stores its payload receipt without a cause; 206 ordered from ac958711ea80ac78b",
+    "tree_for_compile_check_6": "47ed106ef6b11e4dbf910e32ab7692603b7a1a02"
   }
 }
