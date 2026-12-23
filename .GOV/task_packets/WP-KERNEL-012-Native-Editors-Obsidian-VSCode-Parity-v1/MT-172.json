@@ -55763,5 +55763,27 @@
     "scope_decision": "the budget check of the swap and the default escalation chain in workflows.rs belong to the removal of Ollama, for which the file is in the paths; interpretation of the host lead, to be named to the final validator",
     "next": "short design, then 181b",
     "exception_workflow_model_swap": "stays until 181b"
+  },
+  "host_lead_20261223_lost_checks_promoted_message": {
+    "recorded_at_utc": "2026-12-23T07:54:06.122930+00:00",
+    "by": "a7712e22ec5e7484e, source reading only",
+    "test_target": "tests/model_lane_promotion_surreal_tests.rs, a required command",
+    "lost_since": "34fb6f34",
+    "lost": [
+      "an approved decision does not authorise another artifact",
+      "a promoted message with an unknown decision is refused"
+    ],
+    "also_untested": "a promoted message with a denied decision",
+    "product": "the guard is still there, model_lane.rs 4839-4910, by reading",
+    "judgement": "loss of proof, blocks until 195 is green",
+    "ordered": "195, author a6addd25ecae27ab8, reviewers a7712e22ec5e7484e and a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_patch_81a_v4": {
+    "recorded_at_utc": "2026-12-23T07:54:06.122930+00:00",
+    "author": "af7b957f013b5deab",
+    "sha256": "ebce2ed65139351d35e30e61ff7e996c2e9c154268da0651f7eae1da30561f8e",
+    "superseded": "81a-v3",
+    "a7712e22ec5e7484e": "GO",
+    "open": "a37e1919321a7c901; its second place near seed.rs 4693 may need a v5"
   }
 }
