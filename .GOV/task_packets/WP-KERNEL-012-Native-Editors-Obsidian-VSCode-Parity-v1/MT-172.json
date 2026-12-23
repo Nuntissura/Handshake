@@ -56909,5 +56909,60 @@
     ],
     "goes_with": "192 in the same commit release, because recover_restartable_runs_at_boot stops at the first damaged run",
     "open": "a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_compile_check_6_core_release": {
+    "recorded_at_utc": "2026-12-23T08:23:08.234830+00:00",
+    "decision": "RELEASED",
+    "to": "a668e1b86ce6575e9",
+    "step": "core-check",
+    "label": "DIAGNOSIS",
+    "head": "a90c718550811f119edf0053d420896146fa662f",
+    "tree": "47ed106ef6b11e4dbf910e32ab7692603b7a1a02",
+    "parent_in_c2": "1617d1b21823cf54ab7c11464f6389f6d30d74ba",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --bins --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-clone",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/core-check-4",
+    "scripts": {
+      "core-check.py": "bdb009961136abf0858ded48854173fe3fa4ef6a1a417d0b0f224390cfbd9514",
+      "start-sampled.sh": "63d0b840febd653ac59f0791cacadc6eea98ffde40957acd69fb0570add8d3ef",
+      "input.json": "73ac4b2daac8164cbf136988d5a7d50598d964b9996561b5033b8489ec4355af",
+      "extra-patches.txt": "37f21866b270c1fc3a98696465e1bdc55a69da6f22c850f7c9f0973e16ca5b38"
+    },
+    "contains": "commit releases 9b and 10 and 197a-v2 with entry, 194, 194b, 195, 189, 190, 193-v2, 193b-v2, 199, 204, 202-v2, 205, 191, 192; not all are reviewed",
+    "condition": "six D queue readings of at most 2 over at least 300 s; no probe beside it",
+    "user_told": true,
+    "changed_input": "31 commits of release 10 and 15 patch files",
+    "not_covered": "the desktop app, so not 178, 178b-v2 and 205"
+  },
+  "host_lead_20261223_count_of_production_declarations": {
+    "recorded_at_utc": "2026-12-23T08:23:08.234830+00:00",
+    "by": "ad1ca30f2ac10807d",
+    "finding": "the expected number of changed production declarations in schema.rs has been 2 too low since 628547e7 and bf859ab8; by script it is 370 and not 368",
+    "patch": "197a-v2-count-of-changed-production-declarations.patch 36f65264bbd916f5e9a1287572cb1371adfafe381a67e18300f704042808126f",
+    "goes_with": "197a-v2 and its entry",
+    "no_green_run": "no run of that test on or after 628547e7 is recorded",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_patch_184c": {
+    "recorded_at_utc": "2026-12-23T08:23:08.234830+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "sha256": "de09103f0082623b683595d3bdbcebf169fca1f00c45cecfbffddcbe520f5fe2",
+    "content": "texts only",
+    "reviewers": [
+      "a672583dc5aa3fd19",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_validator_exceptions_table_v5": {
+    "recorded_at_utc": "2026-12-23T08:23:08.234830+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v5.tsv",
+    "rows": 493,
+    "sha256": "107cf978d0b30a6a1c15cc108b5a5316d302a69620b9af6d329e1f93bcf6a0d7",
+    "filters_v2": "ace4d3c43bbf0c74ce91423dfdbdceb4328c66bd7cd25b6ff570162ad2ecda62",
+    "refused_revision_164": "at the default place no store of 9 to 12 October 2026 exists; a folder named once by HANDSHAKE_DATA_DIR cannot be excluded",
+    "views": "renaming and deleting a saved view was possible at 98efa4d0 and is not now; rule 1, facts and design 209 ordered from a37e1919321a7c901"
   }
 }
