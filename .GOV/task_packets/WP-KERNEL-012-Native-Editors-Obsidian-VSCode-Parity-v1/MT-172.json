@@ -58249,5 +58249,93 @@
       "schema_revision171.rs stands in execution.allowed_write_paths and not in scope.allowed_paths, so every change there stays a recorded exception",
       "216 for enrolled members: a run has to show that a member still reaches the own runs"
     ]
+  },
+  "host_lead_20261223_compile_check_6_result": {
+    "recorded_at_utc": "2026-12-23T09:06:12.199253+00:00",
+    "state": "COMPILED",
+    "label": "DIAGNOSIS, not B7 and no runtime proof",
+    "head": "a90c718550811f119edf0053d420896146fa662f",
+    "tree": "47ed106ef6b11e4dbf910e32ab7692603b7a1a02",
+    "exit": 0,
+    "errors": 0,
+    "seconds": 2057,
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/core-check-4/core-check.json",
+    "checked_by_host_lead": "result file read; head and tree of the clone are the same before and after"
+  },
+  "host_lead_20261223_release_11": {
+    "recorded_at_utc": "2026-12-23T09:06:12.199253+00:00",
+    "released_to": "af7b957f013b5deab",
+    "action": "commit the 18 patches of the list in r52/c2, not pushed",
+    "parent": "1617d1b21823cf54ab7c11464f6389f6d30d74ba",
+    "list_sha256": "5bd47151db6b77474fb1db2253ea8ea883854db993edc511ee2a8694667bef1a",
+    "script_sha256": "af96aacf27b4b16f70cc549074dc9252ad246fbeadc6af82ad451602bee1743a",
+    "expected_tree": "df5b979af213872d0011ecfd5b9cca2c91f911ea",
+    "condition": "compile check 6 has ended (state COMPILED); every patch is accepted by both reviewers"
+  },
+  "host_lead_20261223_desktop_app_check_release": {
+    "recorded_at_utc": "2026-12-23T09:06:12.199253+00:00",
+    "released_to": "a668e1b86ce6575e9",
+    "label": "DIAGNOSIS, compile check only",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-clone",
+    "head": "a90c718550811f119edf0053d420896146fa662f",
+    "tree": "47ed106ef6b11e4dbf910e32ab7692603b7a1a02",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-check-2",
+    "command": "cargo check --locked --manifest-path app/src-tauri/Cargo.toml --lib --bins --tests -j 1 --keep-going",
+    "scripts": {
+      "app-check.py": "55b8284155a7ef243b46247e416f27b6c8ab48c4fe90d0ef1552db322b5e6653",
+      "start-sampled.sh": "acb916e7947a2857c2ddb6640c7428c56dbd75f2238b8801e95d6d61881b9190",
+      "input.json": "73ac4b2daac8164cbf136988d5a7d50598d964b9996561b5033b8489ec4355af"
+    },
+    "runs": 1,
+    "order": "after probes 14 and 15; never beside another compile, probe or test; six queue samples first",
+    "writes": "generated files under app/src-tauri/gen/schemas, ignored by git",
+    "operator": "told before the start"
+  },
+  "host_lead_20261223_patch_218": {
+    "recorded_at_utc": "2026-12-23T09:06:12.199253+00:00",
+    "author": "a2539380c15b9591e",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/218-the-owner-deletes-a-workspace-with-searches-and-job-artifacts.patch",
+    "sha256": "8812ffd7004497805d2b896675a3a82998bb514927f1c49630bbee729f1e35d2",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "checked_by_host_lead": "on a07db1a24ce8637809017bf11a681d1fa7910127 it gives 930a34073aac168cbb265bd9953920cd5052a8c1; restore to revision 171 EQUAL; 0 calls with a wrong number of arguments",
+    "schema_rs": "the count of changed declarations 371 and 164 is right to change; schema.rs is in both path lists, no exception needed",
+    "stays": [
+      "resource, publication and file of a job artifact remain after the delete",
+      "the workspace with the confirmed member administrator"
+    ]
+  },
+  "host_lead_20261223_reviews_hundred_ninth_round": {
+    "recorded_at_utc": "2026-12-23T09:06:12.199253+00:00",
+    "basis": "source reading only",
+    "216": {
+      "aae5c5a0251ecda21": "PASS",
+      "af19d44964f4edc04": "ACCEPT",
+      "a7712e22ec5e7484e": "GO"
+    },
+    "213": {
+      "a7712e22ec5e7484e": "GO",
+      "af19d44964f4edc04": "ACCEPT WITH CONDITIONS: the launch is not driven while its clean-up runs, so a lane save that lasts longer than 5 s makes the end fail and nobody ends the session afterwards"
+    },
+    "decision": "213-v2 with both conditions; 0be3543d is not used",
+    "both_reviewers_have_accepted": [
+      "216"
+    ]
+  },
+  "host_lead_20261223_scope_of_221": {
+    "recorded_at_utc": "2026-12-23T09:06:12.199253+00:00",
+    "found_by": "a7712e22ec5e7484e, source reading only",
+    "also": "an engine or commit error, also an ordinary write conflict, keeps the settlement entry and with it the read side of the authority lock, for owner action, operator approval, role consumption and workspace activation; none of it existed at 98efa4d0 or 34fb6f34~1",
+    "decision": "belongs to 221, same rules: proven without effect = released; unknown = protected",
+    "named_limits": [
+      "pending_authority_mutations stay when the end is unknown",
+      "context coordination entries are never removed but hold no lock",
+      "one recheck of an artifact publication",
+      "member invitation: a different input after a failed redemption is refused until a restart",
+      "a failed Palmistry adoption repeats its failure for the same id"
+    ],
+    "exception_requested": "JobAdmission keeps the fence after a commit; only tests use it"
   }
 }
