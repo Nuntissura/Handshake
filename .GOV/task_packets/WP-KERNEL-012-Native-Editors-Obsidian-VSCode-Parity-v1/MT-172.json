@@ -51923,5 +51923,52 @@
       "af19d44964f4edc04",
       "a7712e22ec5e7484e"
     ]
+  },
+  "host_lead_20261223_probe_13_v3_result": {
+    "recorded_at_utc": "2026-12-23T06:14:47.287873+00:00",
+    "run_by": "a668e1b86ce6575e9",
+    "source_sha256": "4c53ee34dc0b703fa54bd3cdaee2d1eb4d2e7fda6622de951df927456c5d715f",
+    "result": "one compile, one run: SAME 157, DIFFERENT 0, PROVES NOTHING 0",
+    "copies": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/run-13, run.log ddf5f2b0",
+    "limits": "in-memory engine, no product proof; tested the functions of tree 699188a1, so the changed input of recovery events of 123b was not in it"
+  },
+  "host_lead_20261223_reviews_thirty_third_round": {
+    "recorded_at_utc": "2026-12-23T06:14:47.287873+00:00",
+    "basis": "source reading only",
+    "124f": "ACCEPT af19d44964f4edc04, complete",
+    "139b": "6552bf56c2e2441abddae5e01ce96fddfa5311a504493dcbba8e90dc4cda7d0c, GO a7712e22ec5e7484e; a6b0cac3c7533c6be open. It holds only the 30 seconds; the fixed id was dropped.",
+    "123c": "received from a672583dc5aa3fd19 with 9d14c9de; af19d44964f4edc04 and a6b0cac3c7533c6be open",
+    "stack": "with 139b applies, tree 0d41d124939ac6bd137ceb8778ef6c5b6af4d4f5",
+    "124g_ordered": "the text of the VM program leaves the error in the adapter of Cloud Hypervisor, with a test; finish_exec logs the cause that it replaces; the end by an ordinary cancel is logged as info. Author ac958711ea80ac78b."
+  },
+  "host_lead_20261223_design_137_decisions": {
+    "recorded_at_utc": "2026-12-23T06:14:47.287873+00:00",
+    "author": "aae5c5a0251ecda21",
+    "design": "a table diagnostic_owners in DuckDB; owner and workspace only from the login of the request; reads show only rows of the same person in the authorized workspace, filtered before limit and counts; rows without an owner stay hidden; foreign, old and missing ids get the same answer",
+    "decisions": {
+      "read": "fr.read on the recorder of the workspace",
+      "write": "fr.ingest.native_editor with Create on the same recorder resource; the diagnostic is stored together with a recorder event there, and no new holder of the right appears. The security reviewer judges it, named to the final validator.",
+      "errors": "404 for a missing or hidden id, 400 for a bad filter, 500 without the cause, which is logged; the author checks that the client in app/src/lib/api.ts handles them",
+      "deleted_workspace": "its diagnostics stay in the table, not readable over these routes; limit"
+    },
+    "bundle_finding": "a debug bundle loads a diagnostic by id without comparing workspace or owner. First the fact whether 98efa4d0 and 34fb6f34~1 did the same; bundles/exporter.rs belongs to MT-174. No change before."
+  },
+  "host_lead_20261223_design_140_final": {
+    "recorded_at_utc": "2026-12-23T06:14:47.287873+00:00",
+    "sha256": "ca56c9e09189d48c1ff2056dfd082ddde71fa7225dace82478a59bb7f04adb3f",
+    "replaces": "d3dc78e4; the parts 2a and 2b are unchanged, so host_lead_20261223_design_140_decisions stays",
+    "cloud_lanes": "no change in cloud_model_lane.rs",
+    "withdrawn_consent": "by reading, an official CLI start in a new login that names a consent withdrawn in an earlier login passes, because only the present login is searched. a3a61f433a76b1283 settles whether a client can send it and names the smallest repair; decision after that.",
+    "diagnostics_right": "nothing in src/frontend or app sends diagnostics_read; decision on 140f after the fact whether a client reads lane diagnostics"
+  },
+  "host_lead_20261223_desktop_app_check": {
+    "recorded_at_utc": "2026-12-23T06:14:47.287873+00:00",
+    "by": "a668e1b86ce6575e9",
+    "facts": [
+      "the callback in app/src-tauri/src/commands/swarm_runtime.rs 596 and 603 does not fit since 34fb6f34, by reading",
+      "app/src-tauri/Cargo.lock lacks handshake_companion since 8d07bb20 (WP-KERNEL-019, 2026-12-16), so every --locked command there ends before it compiles; cargo metadata --locked confirmed it with exit 101 in a scratch copy",
+      "the checks 32, 33, 34 and 38 of MT-172 use this app"
+    ],
+    "decision": "the callback is a loss by 34fb6f34 and blocks; its repair follows the errors of the check. First a check-only build of handshake_core with all tests on the whole stack, because no patch after 70 was ever compiled, then the check of the app, in one separate clone with a made-up commit that is never pushed: the whole stack plus the lock entry (62276074). Each step needs its own release with head, tree and command."
   }
 }
