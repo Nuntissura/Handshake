@@ -66191,5 +66191,30 @@
       "a7712e22ec5e7484e, separately"
     ],
     "script": "r52/pictures by a668e1b86ce6575e9, review ad1ca30f2ac10807d, own release after the native build"
+  },
+  "host_lead_20261223_ui_3_c1_accepted_and_counts": {
+    "recorded_at_utc": "2026-12-23T15:16:11.723981+00:00",
+    "ui_3_c1": {
+      "patch": "8db43fbe3f9b463a47a6ebde8b046a1c3a830b8af69f19c5d3463fe90a991c89",
+      "code": "GO of a7712e22ec5e7484e, F1 to F4 closed",
+      "rights": "ACCEPT of af19d44964f4edc04, its condition on ui-3 v2 is met",
+      "by": "reading; not compiled, not run"
+    },
+    "ordered_ui_3_c2": [
+      "Close must not bring Start again back while a start is unclear",
+      "the answered start of another job must not shorten that wait",
+      "the line at the top must not call stopped work of Operator Chat a job",
+      "Details of a media download name the use of a stored sign-in, without values"
+    ],
+    "why_before_the_build": "the first two could start the same job twice",
+    "ui_4b_c4": "published once behind ui-3-c2; replaces the outdated sentences of ui-4b-c1",
+    "counts": {
+      "patch": "counts-4650-943-of-the-production-schema.patch ce2502db298a85f5400cb9de3abf02ca5eb2fe0017c5a309bb3c09db87ebd30e by af7b957f013b5deab",
+      "place": "directly behind 7f8a2f321b84ad501ee56e59b560b9e89eb77c07",
+      "result_tree": "e562546953087ccc84d502624f6ccaa8bd36f733",
+      "review": "ad1ca30f2ac10807d, open",
+      "limit": "no store may start between this patch and the pins"
+    },
+    "replayed_by_the_host_lead": "counts and the 13 ui patches in the recorded order: f3855f084aba80f5fe5d82992f3c1763738ac382"
   }
 }
