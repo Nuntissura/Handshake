@@ -52296,5 +52296,48 @@
     "recorded_at_utc": "2026-12-23T06:29:21.820064+00:00",
     "corrects": "gap-read-h.tsv, the row about a checkpoint whose event sequence was changed; gap-read-f.tsv line 412 is right",
     "decision": "NO LOSS, no test in patch 144: recovery rebuilds a checkpoint from its receipt and does not read the sequence of the row (storage/surreal/model_lane.rs 10682, 11242); recovery_reconstructs_projection_drift_from_canonical_checkpoint_then_denies_corrupt_receipt expects success with the sequence 999999 and then the refusal of a changed receipt. Read by the host lead."
+  },
+  "host_lead_20261223_patch_145_and_124g": {
+    "recorded_at_utc": "2026-12-23T06:30:13.785881+00:00",
+    "145": {
+      "sha256": "5d08658eab67b38759846650b3d3b69fc72d7679a7691aba4d9da2da94f6e508",
+      "author": "a6addd25ecae27ab8",
+      "reviewers": [
+        "a37e1919321a7c901",
+        "a6b0cac3c7533c6be"
+      ],
+      "base_and_result": "a0c02f53 to 2f630644809b5a58800dc0826f37b2c62580ef48",
+      "content": "tests only: six manual entries, consent page, manual citation, search, token usage, stale kind row",
+      "after_138b": "its pinned terms are compared again with seed.rs"
+    },
+    "124g": {
+      "sha256": "ca9c66113322cdbef67b72a092c53a93716bfc7bc7c1499a5dcc46bec139711a",
+      "author": "ac958711ea80ac78b",
+      "af19d44964f4edc04": "ACCEPT, source only",
+      "open": "a7712e22ec5e7484e"
+    },
+    "124h_ordered": "a6addd25ecae27ab8: the serial agent error on a timeout can hold output of the guest command; by af19 no production caller today; reviewers af19d44964f4edc04 and a7712e22ec5e7484e",
+    "corrections_of_gap_read_h": [
+      "the sandbox trait test names all 22 methods, no change needed",
+      "row 692: the command does not end green with no test"
+    ],
+    "capture_test_command": "the proof command for tests/operator_chat_capture_tests.rs that names only the feature test-utils cannot compile, because the harness module it uses exists only with surreal-test-support. It is run with --features test-utils,surreal-test-support; same test, same --exact, 1 passed required."
+  },
+  "host_lead_20261223_artifact_lock_rules": {
+    "recorded_at_utc": "2026-12-23T06:30:13.785881+00:00",
+    "extends": "host_lead_20261223_artifact_lock_decision",
+    "af19d44964f4edc04": "no objection to the direction, with nine rules; all adopted as requirements of design-146.md",
+    "rules": [
+      "the root and its parents are held with a real right",
+      "the chain .handshake, artifacts, layer, id is held for the whole write, without delete sharing",
+      "shared folders are never opened with the right to delete",
+      "a rollback never removes shared folders",
+      "an owned publication releases the lock before the database decision and keeps its file handles",
+      "the lock object is never written, truncated or deleted; bounded wait",
+      "no .handshake outside a workspace; an export replaces a file in one step",
+      "two uploads of the same artifact at once work; the loser gets AlreadyExists",
+      "buffered writes use the same path with handles, or the gaps are named as open"
+    ],
+    "limit": "whoever replaces payload and manifest together passes the file check today and later; only a hash in the database catches that"
   }
 }
