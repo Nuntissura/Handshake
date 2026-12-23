@@ -1030,3 +1030,184 @@ pub async fn pull_yjs_updates(
         head_state_vector: head.head_state_vector,
     })
 }
+
+#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+mod tests {
+    use super::*;
+    use crate::api::knowledge_crdt::{is_record_user_denial, routes, KnowledgeAccount};
+    use crate::api::workspaces::tests::{
+        create_owned_test_workspace, owned_route_json, post_owned_rich_document, setup_state,
+        workspace_test_principal, WorkspaceBindingFixture,
+    };
+    use crate::kernel::crdt::actor_site::KnowledgeActorKind;
+    use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use axum::http::StatusCode;
+    use serde_json::json;
+    use std::time::Duration;
+    use yrs::{Doc, ReadTxn, Text, Transact};
+
+    const PUSH: &str = "/knowledge/crdt/updates/push";
+
+    /// The first update of a new draft of `document`.
+    fn first_update(workspace: &str, document: &str, label: &str) -> YjsUpdateEnvelopeV1 {
+        let actor =
+            KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op-withdrawn").expect("actor");
+        let crdt_document = format!("crdt-{label}-{}", uuid::Uuid::now_v7().simple());
+        let site = derive_knowledge_site_id(workspace, &crdt_document, &actor);
+        let before = KnowledgeStateVectorV1::new();
+        let mut after = before.clone();
+        after.increment(&site.site_id);
+        let draft = Doc::with_client_id(u64::from(site.yjs_client_id));
+        let empty = draft.transact().state_vector();
+        draft
+            .get_or_insert_text("body")
+            .push(&mut draft.transact_mut(), label);
+        let update = draft.transact().encode_diff_v1(&empty);
+        YjsUpdateEnvelopeV1 {
+            schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.to_owned(),
+            workspace_id: workspace.to_owned(),
+            document_id: document.to_owned(),
+            crdt_document_id: crdt_document,
+            update_id: "u-1".to_owned(),
+            actor_id: actor.canonical(),
+            site_id: site.site_id,
+            session_id: "sr-withdrawn".to_owned(),
+            trace_id: format!("trace-{label}"),
+            document_schema_id: "hsk.doc.rich_document@1".to_owned(),
+            update_b64: b64().encode(&update),
+            update_sha256: sha256_hex(&update),
+            state_vector_before: before.encode(),
+            state_vector_after: after.encode(),
+            encoding: YJS_UPDATE_ENCODING_V1.to_owned(),
+        }
+    }
+
+    /// The event needs the right on the workspace, the update also the right on the document. The
+    /// document right is withdrawn after the route has checked it and before the push writes: the
+    /// answer is the 403, and neither row stays.
+    #[tokio::test]
+    async fn a_document_right_withdrawn_during_a_push_leaves_no_event_and_no_update(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "crdt-push-withdrawn").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?.id;
+        let (status, created) =
+            post_owned_rich_document(&state, &headers, &workspace, "withdrawn").await?;
+        assert!(status.is_success(), "{created}");
+        let document = created["document"]["rich_document_id"]
+            .as_str()
+            .ok_or("the created document has no id")?
+            .to_owned();
+        let document_grant = crate::api::authority::authorize_request(
+            &state,
+            &headers,
+            "fs.write",
+            ResourceKind::RichDocument,
+            &document,
+            ResourceAction::Update,
+        )
+        .await
+        .map_err(|_| "the owner has no right on the document")?
+        .record_user_scope
+        .grant_id
+        .ok_or("the right on the document has no grant")?;
+
+        // With the document right the same request is stored.
+        let allowed = first_update(&workspace, &document, "allowed");
+        let body = json!({ "envelope": allowed });
+        let (status, answer) =
+            owned_route_json(routes(state.clone()), "POST", PUSH, &headers, Some(body)).await?;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+
+        // The push passes the check of the route and waits for the lock of its draft.
+        let refused = first_update(&workspace, &document, "refused");
+        let lock = push_lock_for_document(&refused).await;
+        let held = lock.lock().await;
+        let body = json!({ "envelope": refused });
+        let push = owned_route_json(routes(state.clone()), "POST", PUSH, &headers, Some(body));
+        let withdraw = async {
+            // Owners of the lock: the table of locks, this test and the waiting push.
+            let waiting = async {
+                while Arc::strong_count(&lock) < 3 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(30), waiting)
+                .await
+                .expect("the push reaches the lock of its draft");
+            let withdrawn = state.surreal.revoke_grant(&document_grant).await;
+            drop(held);
+            withdrawn
+        };
+        let (answer, withdrawn) = tokio::join!(push, withdraw);
+        withdrawn?;
+        let (status, answer) = answer?;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer, crate::api::authority::constant_denial().1 .0);
+
+        let events = state
+            .storage
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", &refused.crdt_document_id)
+            .await?;
+        assert!(
+            events.is_empty(),
+            "the denied push left an event: {events:?}"
+        );
+        let updates = state
+            .storage
+            .list_kernel_crdt_updates(&workspace, &document, &refused.crdt_document_id)
+            .await?;
+        assert!(
+            updates.is_empty(),
+            "the denied push left an update: {updates:?}"
+        );
+
+        // It was the update that the store denied: without the document right the same account
+        // still stores such an event, but not an update that names it.
+        let account = KnowledgeAccount::workspace(
+            &state,
+            &headers,
+            &workspace,
+            ResourceAction::Update,
+            "fs.write",
+        )
+        .await
+        .map_err(|_| "the owner keeps the right on the workspace")?;
+        let alone = first_update(&workspace, &document, "alone");
+        let validated = validate_yjs_update_envelope(&alone).expect("valid envelope");
+        let event = NewKernelEvent::builder(
+            "KTR-CRDT-WITHDRAWN",
+            "sr-withdrawn",
+            KernelEventType::KnowledgeCrdtUpdateRecorded,
+            validated.actor.to_kernel_actor(),
+        )
+        .aggregate("knowledge_crdt_document", alone.crdt_document_id.clone())
+        .idempotency_key(format!("crdt-withdrawn:{}", alone.crdt_document_id))
+        .source_component("knowledge_crdt_yjs_bridge")
+        .payload(json!({ "workspace_id": workspace, "update_id": alone.update_id }))
+        .build()?;
+        let event = account
+            .run(&state, state.storage.append_kernel_event(event))
+            .await?;
+        let record = envelope_to_update_record(&alone, &validated, 1, &event.event_id);
+        let write = state
+            .storage
+            .append_kernel_crdt_update(record, validated.update_bytes.clone());
+        let denied = account
+            .run(&state, write)
+            .await
+            .expect_err("the document right is withdrawn")
+            .to_string();
+        assert!(is_record_user_denial(&denied), "{denied}");
+
+        drop(account);
+        drop(state);
+        store
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+        Ok(())
+    }
+}
