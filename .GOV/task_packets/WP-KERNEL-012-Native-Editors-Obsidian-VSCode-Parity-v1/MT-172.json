@@ -65690,5 +65690,15 @@
       "reason": "its fields are private to the file and the designation is kept nowhere else"
     },
     "limit": "work that began under an earlier sign-in is not listed, because the approval refuses it too; it is shown in the earlier chats"
+  },
+  "host_lead_20261223_projection_trial_a58ac09c": {
+    "recorded_at_utc": "2026-12-23T14:43:38.468041+00:00",
+    "by": "af7b957f013b5deab, by reading and text checks",
+    "tree": "a58ac09c2c9123ec3c7ebc73852254c0a7929f1a",
+    "result": "199 changes, no new rule, 4650 fields and 943 indexes, 472 and 199 declarations, 181 functions, restore EQUAL",
+    "list": "r52/closeout-work/r6d f872424a7b0f965aafc86d3312d88da6a8fe6215368eb0744f63f769681b315c",
+    "draft": "a1a09c05245b0234e8fb9f144162af7435f6833eea993ff93e4c743e15d162aa, not a pin",
+    "replaces": "the trials on 98327cec and ffc7c1bd",
+    "file_of_101_d2_c2_in_the_release_list": "v3 368e24ec"
   }
 }
