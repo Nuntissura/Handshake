@@ -56424,5 +56424,23 @@
     "finding": "by reading the decision is compared only with the binding stored in the message; a document that has moved on is not noticed at the decision, only when the CRDT proposal is promoted",
     "judgement": "a contract clause that may be unmet blocks and is no limit; to be settled by reading and then repair or proof",
     "ordered": "203, facts and design first, author a6addd25ecae27ab8, reviewers a2539380c15b9591e and a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_damaged_run_row_judged": {
+    "recorded_at_utc": "2026-12-23T08:13:33.649970+00:00",
+    "by": "a2539380c15b9591e, source reading only",
+    "facts": [
+      "no product path found that stores a run or message row without readable JSON; the database refuses it too, only damage from outside gets past",
+      "rows of another account, workspace, access space or sign-in do not disturb",
+      "another damaged run of the same sign-in and workspace takes away only the read of the latest run, a named run stays readable",
+      "answer 503 without data"
+    ],
+    "decision": "no database change and no blocker: no product path reaches it and no AC1 access or data protection is lost; a sentence in the manual with patch 81; exception by name for the final validator",
+    "upgrade": "one such row also stops the upgrade from revisions 167 to 171 and rolls it back whole",
+    "191": "a message without readable JSON gives an integrity error that names the run and no checkpoint, never a skipped message"
+  },
+  "host_lead_20261223_review_186_v2": {
+    "recorded_at_utc": "2026-12-23T08:13:33.649970+00:00",
+    "a2539380c15b9591e": "ACCEPTED, difference to 186, source reading only",
+    "open": "af19d44964f4edc04"
   }
 }
