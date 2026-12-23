@@ -46081,5 +46081,44 @@
     "c25": "A test that prints SKIP and passes without a store is no proof; not planned as proof.",
     "mt154": "NOT mounted. POST /jobs/:id/resume and /jobs/:id/cloud_escalation/consent belong to MT-158 and MT-159, last verdicts FAIL_V4. Listed as unproven in this round and shown to the final validator with commit 15415cd6.",
     "space_f": "Stage f is frozen only at a measured 208.0 GB or less. The proposed 208.7 rests on estimates; decided again after the measured growth of stages a to e."
+  },
+  "host_lead_20261223_lifecycle_review_62_65": {
+    "recorded_at_utc": "2026-12-23T02:42:13.096184+00:00",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdicts": {
+      "62a": "GO",
+      "62b": "GO",
+      "65": "GO; a7712e22ec5e7484e still reviews it"
+    },
+    "test_ordered": "No test has the outbox refuse a write once, stay readable and then accept the repeat, so the line refused.remove is unprotected. One small test, patch 65b by aae5c5a0251ecda21.",
+    "open_conditions_owner_UNASSIGNED": [
+      "A microVM session whose START is no longer in the full index (65536 entries without an accepted STOP in one process) cannot finish its cleanup; not caused by 62a.",
+      "An event refused for good, or an event dropped once and stored later, makes the orderly shutdown report a failure; backend_runtime then keeps the runtime and waits forever, also at a workspace switch. Not worse than before 65.",
+      "ModelInvocationFinished without a stable id: a refusal followed by a successful repeat still counts as refused at shutdown.",
+      "After a crash between the stored events and the completed receipt the repeat has a new trace id and is refused."
+    ],
+    "limits": [
+      "the in-memory store of the 62 tests does not check START and STOP identity as the database does",
+      "the eviction test refuses in front of the bridge, not in the outbox"
+    ]
+  },
+  "host_lead_20261223_commit_release_62_63": {
+    "recorded_at_utc": "2026-12-23T02:42:13.096184+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "308d1fd4c0952fa6bb9caaebbab9e788839a3b60",
+    "order": [
+      "62a 3e9c1b8330d6cb331c643edf2f183d67095ef88442d20ab2b5b74bd6d4286029",
+      "62b f064369a0ba4b19e105d61870802599fd42df9032aff3decba0717695010a7a3",
+      "63 fc931ad7b4f6d7e5984a08c1fc01d95541925077b522015f560a553c9fe946fb",
+      "62c 7f288e10b926a8aa64f7ae6cf05722dd900d867010e6f275c215c9ab6ddfe186"
+    ],
+    "expected_trees": [
+      "c50a15487fe8a6358c7c812d318bc89e7dbf8497",
+      "b8110eb84803eea19ed403dbff4a138dc4160afe",
+      "b3d99439c35a6d57feae631d4c46c4f09bac27f8",
+      "5c5abdc14a7926328e8cc42ef995803a13fa66ed"
+    ],
+    "reviews": "host_lead_20261223_patches_62_63_security_review, host_lead_20261223_lifecycle_review_62_65",
+    "later": "The low note on 62b and the two suggestions on 63 come as patch 62e."
   }
 }
