@@ -62494,5 +62494,34 @@
     "sha256": "34dc5f95eb0f72f035a7ca462396f37079b25c019764fc3307f1a5a0ff0f529b",
     "replaces": "version 4",
     "operator_question": "the import of the own crash report writes and retires a key; parts e and h2 wait for the answer, asked when the reviews are finished"
+  },
+  "host_lead_20261223_249_v2_250b_v2_go": {
+    "recorded_at_utc": "2026-12-23T12:42:30.947657+00:00",
+    "249_v2": "GO of a7712e22ec5e7484e; version 1 had the GO of a6addd25ecae27ab8 with the points that version 2 answers",
+    "250b_v2": "GO of a7712e22ec5e7484e; af19d44964f4edc04 reads the difference",
+    "watch_in_the_round": [
+      "cancellation_evicted_generation_then_late_eof_emits_only_cancelled_invocation",
+      "the same with late_error",
+      "drain_all_emits_cancelled_invocation_before_sink_close_and_late_eof"
+    ],
+    "why": "they release the provider after a cancel and expect its own end, which now needs less than 2 s"
+  },
+  "host_lead_20261223_A2a_go_both": {
+    "recorded_at_utc": "2026-12-23T12:42:30.947657+00:00",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ],
+    "product_code": "GO",
+    "version_2": "two more test cases: a sibling whose STOP proves nothing, and a sibling found only by metadata.session_id",
+    "text_R2_013": "follows the patch in two places: the lane row is read too, and start time, process id and owning program reach only the Rust caller"
+  },
+  "host_lead_20261223_probe_20b": {
+    "recorded_at_utc": "2026-12-23T12:42:30.947657+00:00",
+    "replaces": "probe 20, which had a fault in a made-up receipt and is never run",
+    "main_sha256": "955853c3670e3e57512fa72b010d37b2579c655e10a2df577198092874bbe5fd",
+    "expected": "SAME 1961",
+    "reviewer_of_the_difference": "a6addd25ecae27ab8",
+    "released": false
   }
 }
