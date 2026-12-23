@@ -1787,7 +1787,9 @@ const GET_COLLECTION_MEMBER_STATEMENT: &str = "RETURN { \
 /// One atomic statement for a whole classification plan. Every domain write
 /// and every event it emits commits together; the kernel ledger + atelier
 /// projection rows are written per element of `$events` with the same
-/// idempotent shape `atelier_event_sql!` uses for a single event.
+/// idempotent shape and authority fields `atelier_event_sql!` uses for a
+/// single event. In a login the database drops a refused row without an error,
+/// so a missing ledger or projection row stops the whole transaction here too.
 const APPLY_CLASSIFICATIONS_STATEMENT: &str = concat!(
     "BEGIN TRANSACTION; RETURN { \
        FOR $it IN $items { \
@@ -1869,14 +1871,20 @@ const APPLY_CLASSIFICATIONS_STATEMENT: &str = concat!(
              actor_kind: $e.actor_kind, actor_id: $e.actor_id, causation_id: $e.causation_id, \
              correlation_id: $e.correlation_id, payload_hash: $e.payload_hash, \
              source_component: $e.source_component, payload: $e.ledger_payload, wsids: $e.wsids, \
+             authority_resource_id: $e.authority_resource_id, \
+             authority_session_id: $e.authority_session_id, \
+             authority_capability_id: $e.authority_capability_id, \
+             authority_action: $e.authority_action, \
              created_at: $e.created_at }; \
          }; \
          LET $ledger_row = (SELECT event_id, event_sequence FROM kernel_event_ledger \
            WHERE idempotency_key = $classification_event_key LIMIT 1)[0]; \
-         CREATE $e.atelier_id CONTENT { event_id: $e.atelier_event_uuid, \
+         IF $ledger_row IS NONE { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+         IF array::len((CREATE $e.atelier_id CONTENT { event_id: $e.atelier_event_uuid, \
            event_family: $e.event_family, aggregate_type: $e.kernel_aggregate_type, \
            aggregate_id: $e.kernel_aggregate_id, kernel_event_id: $ledger_row.event_id, \
-           kernel_event_sequence: $ledger_row.event_sequence, payload: $e.atelier_payload }; \
+           kernel_event_sequence: $ledger_row.event_sequence, payload: $e.atelier_payload } \
+           RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
        }; \
        RETURN (SELECT ",
     item_columns!(),

@@ -2007,6 +2007,255 @@ async fn intake_classification_routes_persist_metadata_and_lane_decisions() {
     harness.shutdown().await;
 }
 
+/// Every row that a classification may write, read by the backend itself. Call it outside a login.
+async fn classification_rows(harness: &AtelierSurrealHarness) -> Value {
+    harness
+        .storage
+        .with_data_operation(|ctx| {
+            Box::pin(async move {
+                ctx.query_values::<Value, _>(
+                    "RETURN { guards: (SELECT * FROM atelier_intake_request_guard ORDER BY id), \
+                       batches: (SELECT * FROM atelier_intake_batch ORDER BY id), \
+                       items: (SELECT * FROM atelier_intake_item ORDER BY id), \
+                       metadata: (SELECT * FROM atelier_intake_item_metadata ORDER BY id), \
+                       audits: (SELECT * FROM atelier_intake_item_rejection_audit ORDER BY id), \
+                       ledger: (SELECT * FROM kernel_event_ledger ORDER BY id), \
+                       events: (SELECT * FROM atelier_event ORDER BY id) };",
+                    (),
+                )
+                .await
+            })
+        })
+        .await
+        .expect("read the rows of the intake")
+        .pop()
+        .expect("one object with all rows")
+}
+
+/// Sends a classification as the signed-in operator and returns the status and the answer.
+async fn post_classification(client: &reqwest::Client, url: String, body: Value) -> (u16, Value) {
+    let response = operator_actor(client.post(url))
+        .json(&body)
+        .send()
+        .await
+        .expect("send classification");
+    let status = response.status().as_u16();
+    (status, response.json().await.expect("parse classification"))
+}
+
+/// A real change through both routes stores one receipt for each event, with the authority of the
+/// login, and the event names its receipt. A repeated request changes nothing and answers 200.
+#[tokio::test]
+async fn intake_classification_routes_store_the_receipt_of_every_event() {
+    let _workspace_root = shared_workspace_root();
+    let harness = AtelierSurrealHarness::create().await;
+    let owner = AccountFixture::install(&harness.storage).await;
+    let state = app_state(&harness);
+    let (single, bulk) = atelier_api::with_account_session(&state, &owner.headers(), async {
+        (
+            seed_intake_batch(&harness.atelier).await,
+            seed_intake_batch(&harness.atelier).await,
+        )
+    })
+    .await
+    .expect("seed two batches as the owner");
+    let single_items = harness.atelier.list_intake_items(single, None).await.unwrap();
+    let bulk_items = harness.atelier.list_intake_items(bulk, None).await.unwrap();
+    let actors = facial_actor_sessions(&harness, &owner, &["operator"]).await;
+    AUTHENTICATED_FACIAL_ACTORS
+        .scope(actors, async {
+            let (base, client, server) = serve(state.clone()).await;
+            let requests = [
+                (
+                    format!(
+                        "{base}/atelier/intake/items/{}/classification",
+                        single_items[0].item_id
+                    ),
+                    json!({
+                        "lane": "rejected",
+                        "reason": "out of focus",
+                        "metadata": { "request_id": format!("receipt-single-{}", Uuid::now_v7()) }
+                    }),
+                    vec![single_items[0].item_id],
+                    2,
+                ),
+                (
+                    format!("{base}/atelier/intake/batches/{bulk}/classifications"),
+                    json!({
+                        "default_lane": "deferred",
+                        "default_reason": "await operator review",
+                        "metadata": {
+                            "request_id": format!("receipt-bulk-{}", Uuid::now_v7()),
+                            "batch_id": bulk.to_string()
+                        },
+                        "overrides": [{
+                            "item_id": bulk_items[2].item_id,
+                            "lane": "rejected",
+                            "reason": "out of focus"
+                        }]
+                    }),
+                    bulk_items.iter().map(|item| item.item_id).collect(),
+                    4,
+                ),
+            ];
+            for (url, body, items, expected_events) in requests {
+                let before = classification_rows(&harness).await;
+                let (status, answer) = post_classification(&client, url.clone(), body.clone()).await;
+                assert_eq!(status, 200, "a real change through {url}: {answer}");
+
+                let after = classification_rows(&harness).await;
+                let added = |table: &str| -> Vec<Value> {
+                    let old = before[table].as_array().expect("rows before");
+                    after[table]
+                        .as_array()
+                        .expect("rows after")
+                        .iter()
+                        .filter(|row| !old.iter().any(|known| known["event_id"] == row["event_id"]))
+                        .cloned()
+                        .collect()
+                };
+                let (events, receipts) = (added("events"), added("ledger"));
+                assert_eq!(events.len(), expected_events, "events of {url}");
+                assert_eq!(receipts.len(), expected_events, "receipts of {url}");
+                for event in &events {
+                    let receipt = receipts
+                        .iter()
+                        .find(|row| row["event_id"] == event["kernel_event_id"])
+                        .expect("the event names its stored receipt");
+                    assert_eq!(receipt["event_sequence"], event["kernel_event_sequence"]);
+                    assert_eq!(receipt["aggregate_id"], event["aggregate_id"]);
+                    assert_eq!(receipt["actor_id"], json!("operator"));
+                    assert_eq!(receipt["authority_capability_id"], json!("fs.write"));
+                    assert_eq!(receipt["authority_action"], json!("update"));
+                    assert!(!receipt["authority_resource_id"].is_null(), "{receipt}");
+                    assert!(!receipt["authority_session_id"].is_null(), "{receipt}");
+                }
+                for item_id in items {
+                    let rejected =
+                        item_id == single_items[0].item_id || item_id == bulk_items[2].item_id;
+                    let stored = harness
+                        .atelier
+                        .get_intake_item_by_id(item_id)
+                        .await
+                        .unwrap()
+                        .expect("the item exists");
+                    assert_eq!(
+                        stored.lane,
+                        if rejected { IntakeLane::Rejected } else { IntakeLane::Deferred }
+                    );
+                }
+
+                let (status, answer) = post_classification(&client, url.clone(), body).await;
+                assert_eq!(status, 200, "the same request again through {url}: {answer}");
+                let repeated = classification_rows(&harness).await;
+                for table in ["items", "audits", "ledger", "events"] {
+                    assert_eq!(repeated[table], after[table], "{table} after the repeat");
+                }
+            }
+            server.abort();
+        })
+        .await;
+    harness.shutdown().await;
+}
+
+/// The database refuses each new receipt of the login. Both routes answer 403 and every row stays
+/// as it was. A repeated request writes no receipt, so it still answers 200; that also shows that
+/// the 403 comes from the refused receipt and not from the check of the login.
+#[tokio::test]
+async fn intake_classification_routes_store_nothing_when_the_receipt_is_refused() {
+    let _workspace_root = shared_workspace_root();
+    let harness = AtelierSurrealHarness::create().await;
+    let owner = AccountFixture::install(&harness.storage).await;
+    let state = app_state(&harness);
+    let batch_id = atelier_api::with_account_session(
+        &state,
+        &owner.headers(),
+        seed_intake_batch(&harness.atelier),
+    )
+    .await
+    .expect("seed a batch as the owner");
+    let items = harness.atelier.list_intake_items(batch_id, None).await.unwrap();
+    let actors = facial_actor_sessions(&harness, &owner, &["operator"]).await;
+    AUTHENTICATED_FACIAL_ACTORS
+        .scope(actors, async {
+            let (base, client, server) = serve(state.clone()).await;
+            let item_url =
+                |item_id: Uuid| format!("{base}/atelier/intake/items/{item_id}/classification");
+            let stored_request = json!({
+                "lane": "deferred",
+                "reason": "await operator review",
+                "metadata": { "request_id": format!("refused-first-{}", Uuid::now_v7()) }
+            });
+            let (status, answer) =
+                post_classification(&client, item_url(items[0].item_id), stored_request.clone())
+                    .await;
+            assert_eq!(status, 200, "before the refusal: {answer}");
+
+            // Only this isolated store: reading stays as it is, each new receipt is refused.
+            harness
+                .storage
+                .with_data_operation(|ctx| {
+                    Box::pin(async move {
+                        ctx.query_values::<Value, _>(
+                            "RETURN true; DEFINE FUNCTION OVERWRITE fn::mt154_account_receipt(\
+                               $resource: option<record<protected_resources>>, \
+                               $session: option<record<authenticated_sessions>>, \
+                               $capability: option<string>, $action: option<string>, \
+                               $wsids: array<string>, $event: string, $source: string, \
+                               $aggregate: string, $aggregate_id: string, $payload: object, \
+                               $actor_kind: string, $actor_id: string, $write: bool) { \
+                               RETURN !$write AND $session.account_id = $auth.account_id; };",
+                            (),
+                        )
+                        .await
+                    })
+                })
+                .await
+                .expect("let the rule refuse new receipts");
+
+            let before = classification_rows(&harness).await;
+            let (status, answer) = post_classification(
+                &client,
+                item_url(items[1].item_id),
+                json!({
+                    "lane": "rejected",
+                    "reason": "out of focus",
+                    "metadata": { "request_id": format!("refused-single-{}", Uuid::now_v7()) }
+                }),
+            )
+            .await;
+            assert_eq!(status, 403, "single route: {answer}");
+            assert_eq!(classification_rows(&harness).await, before, "single route");
+
+            let (status, answer) = post_classification(
+                &client,
+                format!("{base}/atelier/intake/batches/{batch_id}/classifications"),
+                json!({
+                    "default_lane": "rejected",
+                    "default_reason": "out of focus",
+                    "metadata": {
+                        "request_id": format!("refused-bulk-{}", Uuid::now_v7()),
+                        "batch_id": batch_id.to_string()
+                    }
+                }),
+            )
+            .await;
+            assert_eq!(status, 403, "bulk route: {answer}");
+            assert_eq!(classification_rows(&harness).await, before, "bulk route");
+
+            let (status, answer) =
+                post_classification(&client, item_url(items[0].item_id), stored_request).await;
+            assert_eq!(status, 200, "a request that changes nothing: {answer}");
+            let repeated = classification_rows(&harness).await;
+            for table in ["items", "audits", "ledger", "events"] {
+                assert_eq!(repeated[table], before[table], "{table} after the repeat");
+            }
+            server.abort();
+        })
+        .await;
+    harness.shutdown().await;
+}
+
 /// Prepare real plans before committing them so scheduler timing cannot hide stale reads.
 #[cfg(feature = "test-utils")]
 #[tokio::test]
