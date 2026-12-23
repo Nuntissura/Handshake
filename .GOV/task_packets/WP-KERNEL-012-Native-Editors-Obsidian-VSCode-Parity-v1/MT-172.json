@@ -59680,5 +59680,26 @@
       "a6addd25ecae27ab8",
       "aae5c5a0251ecda21"
     ]
+  },
+  "host_lead_20261223_patch_232_v2": {
+    "recorded_at_utc": "2026-12-23T09:57:55.838137+00:00",
+    "replaces": "232 v1 0fb4daad (its product and schema text is unchanged)",
+    "sha256": "900cb29e4169a742f060b705f823a9ae8b1af0d6817d8557fe2eb2e8768931e0",
+    "tree_on_45007e3b": "ec76f34a4196443247c4d7fac1ba193bc8d34220",
+    "difference_read_by_host_lead": "comments of one test, and an addition at the end of the existing route test real_atelier_endpoint_returns_durable_canonical_loom_identity: the owner deletes the workspace, the item stays, the link is gone",
+    "path_exception": "tests/atelier_loom_projection_api_tests.rs is in neither list: allowed for this addition only, no assertion changed or removed, on the delegation of 2026-12-21; goes on the list for the Operator",
+    "open": "whether anything a file import leaves (asset, artifact, preview job) refuses the delete of the workspace; abdb3223ddf00424f follows it by reading before the schema round closes",
+    "reviews": "both asked again"
+  },
+  "host_lead_20261223_release_probe_17_v2": {
+    "recorded_at_utc": "2026-12-23T09:57:55.838137+00:00",
+    "decision": "RELEASED, one run, after probes 15b and 16b, no compile running",
+    "main_17_sha256": "5b8ae7a15c497dd822b9c59d04b06628038e2ddafce95d40e88b44911467fbaa",
+    "parts_17_sha256": "ead693ba6c74105d247c65c5f5ee63881b7d6db643d8a5099b73e1ba3794d67d",
+    "gen17_sha256": "583a4dc062e440a77ff1fbc7b46cdb2bf40255c426462f5fe4390f29232b2cc8",
+    "reader": "ac958711ea80ac78b GO by reading, as reported by the author",
+    "expected": "68 lines, all SAME",
+    "judged_by": "the host lead; a difference in part U (ON DELETE UNSET) is a finding about an old fault, not about 232",
+    "proves": "engine behaviour only, no product proof"
   }
 }
