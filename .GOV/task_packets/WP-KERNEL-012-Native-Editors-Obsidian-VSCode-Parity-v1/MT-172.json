@@ -61553,5 +61553,38 @@
     "weight": "blocks, rule 2",
     "path_exception": "src/atelier/intake.rs only APPLY_CLASSIFICATIONS_STATEMENT, its two callers and tests, for patch 248; on the delegation of 2026-12-21, goes to the Operator by name",
     "elsewhere": "palmistry.rs 637, 735, 1325 belong to the design of the crash watcher"
+  },
+  "host_lead_20261223_review_af19_of_cleanup_design_3": {
+    "recorded_at_utc": "2026-12-23T12:02:22.798458+00:00",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": "direction accepted with conditions, version 4 before any schema patch",
+    "decision": "list and close are written as the acting record user; no exception to spec 2.3.13.12.4 for them. The conditions are taken over",
+    "conditions": {
+      "C1": "own purpose lane_cleanup (Workspace/Create, fs.write, not delegated, the login of the row is not the acting one) with its own early branch for ledger create and select, lane update and select, receipt create, update and select, and the operation matrix; opens nothing else",
+      "C2": "session, resource and grant in the mark equal $auth.id and the live checked grant; root without the purpose stays refused",
+      "C3": "that the owning program is dead becomes a stored fact: small table with PERMISSIONS NONE, written only by the restart pass after its two lease looks, asked by fn::wp012_cleanup_owner and by the list",
+      "C4": "cause, status and reason are derived: from an engine-written clean-up receipt exactly its end, otherwise crash, failed and one fixed text",
+      "C5": "receipt pending only as a whole-value comparison, completed only when marked end and stored terminal event exist",
+      "C6": "read back after each write and THROW, a refused write is silent",
+      "C7": "functions in table rules never raise an error, check the type first",
+      "C8": "sandbox_adapter_id palmistry-watcher is excluded from the accepted STOP rows"
+    },
+    "further": [
+      "the old boot list list_uncredentialed_session_cleanup_receipts goes in the same patch or skips closed_by",
+      "the list opens no whole rows: record_json, search_terms, idempotency_key and event payload stay denied, shown values are computed fields; run, lane and clean-up receipt only, checkpoints yes or no",
+      "an acting right that ended meanwhile is the canonical denial 403; 404 for a foreign or unknown workspace, 503 for a missing lifecycle",
+      "stop_reason only from the closed list, a limit for lanes and receipts per page, a damaged run named without content"
+    ],
+    "named_limits": [
+      "a login can create the marked ledger event alone; its content is true and readers start from the lane row",
+      "if the acting login ends during the pass, the close waits for the next sign-in"
+    ],
+    "open": [
+      "a6b0cac3c7533c6be: process rows and the seen-dead table written on the engine connection as supervision, allowed by 2.3.13.12.4?",
+      "which connection writes the terminal events of the swarm outbox",
+      "whether a background task keeps the record-user scope after its request"
+    ],
+    "probe_21": "ground rows, function 2 and the reading rule may be written now, the statements of the close wait for version 4",
+    "order": "design-boot-cleanup-4.md by a3a61f433a76b1283 after 247-v2, with the reviews of a6b0cac3c7533c6be and a6addd25ecae27ab8"
   }
 }
