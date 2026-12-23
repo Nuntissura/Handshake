@@ -48681,5 +48681,32 @@
     ],
     "decision": "A real error in one run ends the boot recovery for the runs after it, as before. That stays: 86 does not change it, and the function has no product caller. Whoever adds the call at start (MT-174) must decide whether the other runs go on.",
     "state": "in review, not compiled, not run"
+  },
+  "host_lead_20261223_validator_lane_needs_operator": {
+    "recorded_at_utc": "2026-12-23T04:23:42.163998+00:00",
+    "refines": "host_lead_20261223_boundary_applied_strictly",
+    "design_by": "a672583dc5aa3fd19, source and git reading; no independent review yet",
+    "checked_by_host_lead": "review_designated_validator_with_custody is called in src only by its own wrapper and by test_harness/ac9_role_authority.rs; put_validator_stage_ack has one caller; WP-1 MT-004 names validator_lane among the six required policies",
+    "finding": [
+      "98efa4d0 completed a validator stage without proof of who the validator was; an Operator or the lane itself could do it",
+      "the present strict proof is a protection under AC1 and stays; the old behaviour is not restored",
+      "the new path was begun in f8259650 and 9044e6fc and never finished; no record calls the narrowing a decision"
+    ],
+    "gaps": [
+      "no product path makes a verdict receipt",
+      "receipt and stage belong to two different sessions, and today's rules demand one",
+      "a verdict has no field for pass or fail"
+    ],
+    "rules_needed": [
+      "may the receipt of a designated validator's own session complete a stage of the Operator's run",
+      "what counts as a pass and who reads it from the review",
+      "which action starts the review, and on what"
+    ],
+    "decision": "The host lead does not make these rules. Asked of the Operator on 2026-12-23: build it in MT-172, or as a task of its own after MT-172. Recommendation: a task of its own; it would keep WP-1 MT-004 open. Until the answer it stays a blocker of MT-172. All other work goes on.",
+    "exception_needed_if_built_here": [
+      "storage/surreal/resource_authority.rs",
+      "handshake_role_authority/src/domain.rs and canonical.rs, if the verdict gets a result field",
+      "schema_revision171.rs, if a schema function is added"
+    ]
   }
 }
