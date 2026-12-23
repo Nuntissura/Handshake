@@ -58337,5 +58337,50 @@
       "a failed Palmistry adoption repeats its failure for the same id"
     ],
     "exception_requested": "JobAdmission keeps the fence after a commit; only tests use it"
+  },
+  "host_lead_20261223_patch_220_v2": {
+    "recorded_at_utc": "2026-12-23T09:07:06.134066+00:00",
+    "author": "a6addd25ecae27ab8",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/220-v2-manual-in-graph-search-and-old-spans-replaced-under-a-login.patch",
+    "sha256": "fec71899106df3fd4dba1d318bc29961d7fe38084ab461789c5f83aba78df444",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "abdb3223ddf00424f"
+    ],
+    "form": "the two manual tables are read as the system; the spans of a source are replaced in one system transaction after both rights of the user were authorized; no schema change",
+    "checked_by_host_lead": "on 930a34073aac168cbb265bd9953920cd5052a8c1 it gives edc517325ed2da935c34b0912fdbd933ffca146d; the replacement statement was read",
+    "exception": "the added test module in knowledge_ingestion/store.rs belongs to the recorded exception",
+    "open": [
+      "does the stored batch for code files leave old spans that 98efa4d0 removed",
+      "a user with two valid grants on one source"
+    ]
+  },
+  "host_lead_20261223_design_214_reviews": {
+    "recorded_at_utc": "2026-12-23T09:07:06.134066+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": "not refuted, 14 points",
+    "a2539380c15b9591e": "holds, with conditions",
+    "binding": [
+      "the kept operation is for the drain only and wraps only the write of the lane end, never the cleanup receipts, which the table would refuse",
+      "a stored mark before every lane write, cleared only on a proven refusal; with the mark the end is undecided and exit code 1 stays",
+      "the second look at a lane save that timed out stays",
+      "the warning says that a lane is open only after a fresh look",
+      "the read of the session row names its fields, has a time limit and never selects everything",
+      "an expired launch grant counts when its own row proves it, as a separate named case"
+    ]
+  },
+  "host_lead_20261223_reviews_hundred_tenth_round": {
+    "recorded_at_utc": "2026-12-23T09:07:06.134066+00:00",
+    "basis": "source reading only",
+    "213": "a7712e22ec5e7484e has withdrawn the GO for 0be3543d",
+    "216": "a7712e22ec5e7484e: GO, read to the end",
+    "223": {
+      "abdb3223ddf00424f": "no objection; the seed holds the text in two places"
+    },
+    "dropped_requests_v2": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/dropped-requests-v2.tsv",
+      "sha256_before_a_correction_of_three_rows": "ebe2945859acf94085290beace99eafe8b276808577333704ab42018fafaefad",
+      "rows": 42
+    }
   }
 }
