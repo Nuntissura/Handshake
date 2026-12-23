@@ -60338,5 +60338,13 @@
     "checked_by_me": "source map entries of collections, exports, intake, media, pose, settings, sheet; 4ed7b60a is an ancestor of 00caecea",
     "status": "open whole-WP condition, owner MT-171 for the files its contract names, UNASSIGNED for any other; the loss is not hidden and goes on the list for the Operator",
     "stays_in_mt172": "234c in atelier/intake.rs, because 34fb6f34 made these reads worse"
+  },
+  "host_lead_20261223_designation_of_routed_sessions": {
+    "recorded_at_utc": "2026-12-23T11:07:48.799808+00:00",
+    "read_by": "a3a61f433a76b1283, by terms in the named contracts and the modules of spec v02.230; MT-187 not searched",
+    "finding": "no clause found that demands that the session of a routing stage can be designated as validator; 98efa4d0 had no designation, so nothing is lost",
+    "exception_requested": "the launch plan comparison of the validator designation is reached by no product path; sessions of routing stages and of the reserved cloud batch of a single run cannot be designated",
+    "decision": "nothing is built; the manual says which sessions can be designated",
+    "belongs_to_the_open_question": "host_lead_20261223_validator_lane_needs_operator: may a session of the same routed run be its validator, or must it be a separate launch"
   }
 }
