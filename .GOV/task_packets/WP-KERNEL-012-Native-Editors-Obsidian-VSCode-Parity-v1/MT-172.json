@@ -42754,5 +42754,20 @@
     "content": "Two lines: swarm_outbox_surreal_tests.rs mounted in user_manual_knowledge_surreal_tests (stage f). Read by the host.",
     "plan_condition": "The test list of the built executable must show all 11 swarm_outbox tests, because without their features they would be silently absent.",
     "state": "In test review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_29_test_review": {
+    "recorded_at_utc": "2026-12-23T00:12:44.399964+00:00",
+    "refines": "host_lead_20261223_patch_29_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO, no must-fix; no assertion removed or weakened. The authority review by af19d449 is still open, so not released for commit yet.",
+    "limits": [
+      "the concurrent settings test does not ensure that both saves overlap: a green run proves one winner and one stale loser and does not refute host_lead_20261223_settings_write_conflict; only 'Transaction conflict' under Storage counts as that known gap",
+      "the legacy settings row is an artificial state and no upgrade proof: the revision 171 predecessor already required an owner"
+    ],
+    "remarks_to_decide": [
+      "tamper checks after the guard removal are is_err only",
+      "three foreign scopes of the new refusal test are is_err only",
+      "one case per process stays mandatory"
+    ]
   }
 }
