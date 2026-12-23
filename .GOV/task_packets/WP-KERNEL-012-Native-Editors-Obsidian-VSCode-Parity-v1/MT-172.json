@@ -56235,5 +56235,24 @@
     ],
     "correction_damaged_run_row": "one run row that is no JSON breaks the read of the latest run since 34fb6f34, where table, store and read are new; so the limit counts as MT-172's own work and not as older; whether it blocks is judged under rule 2 of the strict boundary",
     "ordered": "a2539380c15b9591e reads whether a product path can store such a row and what the smallest repair is"
+  },
+  "host_lead_20261223_patch_193": {
+    "recorded_at_utc": "2026-12-23T08:08:56.026546+00:00",
+    "author": "a3a61f433a76b1283",
+    "sha256": "601543757f61f84fd725c64e76d37be2b5a8176223b78db7d2ca580eb695f08c",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "af19d44964f4edc04"
+    ],
+    "state": "not reviewed, not compiled, not run",
+    "content": "a session with records without full scope is held and named; unfinished rows of another sign-in are named and not touched; only in the log, the stored report does not show them",
+    "loss": "the restart recovery of queued sessions stays open until the Operator's answer",
+    "sign_in_after_a_restart": "by reading: a restart of the app always needs a new login with a new session id; a restart of only the backend within 12 hours may keep the id, whether the app then activates the workspace again is not checked",
+    "consequence": "under today's rule recovery after a normal restart or a crash of the app never finishes earlier work, even with scoped writers",
+    "limits": [
+      "a record with a complete but different scope is still left out silently",
+      "nothing in 193 ends a hold"
+    ],
+    "ordered": "193b, sentences in src/user_manual/seed.rs near 4764"
   }
 }
