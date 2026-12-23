@@ -61291,5 +61291,56 @@
       "the native window shows neither the ids nor the code; only a caller of the route sees them"
     ],
     "open": "review by af19d44964f4edc04; 244-v2 is published after it, so both reviews go into one version"
+  },
+  "host_lead_20261223_design_boot_cleanup_3": {
+    "recorded_at_utc": "2026-12-23T11:51:31.417337+00:00",
+    "file": "design-boot-cleanup-3.md",
+    "sha256": "de8ba3f247ff172faa5ee280bc2f86718c29b42befacc01451cf23908d339784",
+    "author": "a3a61f433a76b1283",
+    "state": "in review: af19d44964f4edc04 (security), a6addd25ecae27ab8 (processes and proof of death), a6b0cac3c7533c6be (spec texts and contracts)",
+    "decisions": {
+      "grant_conditions": "a separate function with a source test that fails when the two texts differ; af19d44964f4edc04 may object",
+      "cloud_lanes_with_receipt_completed": "stay open and are named in the log, because closing them needs the consent of the earlier login",
+      "pane": "showing includes the section in the swarm lane pane, because the Operator was asked whether Handshake may show it; backend_client.rs and native app.rs need an exception by name, decided after the reviews and put on the Operator list",
+      "words_in_the_pane": "plain descriptive words, no new product name",
+      "crash_report": "R2-013 names it as part of showing, reading only, as told to the Operator",
+      "schema_rounds": "release 18 is not published, so no store that is kept may carry its schema; what counts is a store of the published head ec118fb3, which already has revision 172"
+    },
+    "may_start_now": "patch 247 = part A0, no schema, no spec text, no change of behaviour",
+    "spec_unit": "R2-013 new; R2-011 stands in packet.json, not in the spec section"
+  },
+  "host_lead_20261223_patch_246_accepted": {
+    "recorded_at_utc": "2026-12-23T11:51:31.417337+00:00",
+    "sha256": "9adb3626ab94396b71aac2a841d32a9029d9f359c8a8d712c3114d253668da47",
+    "go": [
+      "ac958711ea80ac78b",
+      "a3a61f433a76b1283"
+    ],
+    "state": "accepted by reading, for release 19",
+    "named": "new cause of a 500 on the recorder list, intended and ordered"
+  },
+  "host_lead_20261223_patch_234h_first_go": {
+    "recorded_at_utc": "2026-12-23T11:51:31.417337+00:00",
+    "sha256": "f646f18932f38f978d0fd40c2b4efb9f58bf6e63e0000c8ac606879b03488b08",
+    "go": "a7712e22ec5e7484e",
+    "open": [
+      "aae5c5a0251ecda21",
+      "probe 20"
+    ]
+  },
+  "host_lead_20261223_answers_to_v12_draft_2": {
+    "recorded_at_utc": "2026-12-23T11:51:31.417337+00:00",
+    "file": "validator-exceptions-v12-DRAFT-2.tsv",
+    "sha256": "de45121c9b40107a0c70fa57d5f1db6dc3e291b6f99b700a37c9763997c91464",
+    "row_8b": "part B of design-boot-cleanup-3 builds the showing, author a3a61f433a76b1283",
+    "row_43": "the yes does not cover a login that ended while the same backend still runs; the weight of v11 stays, open whole-WP condition, not moved to MT-172",
+    "row_495": "the yes does not cover queued kernel sessions; exception requested stays",
+    "N40": "blocks",
+    "N53": "blocks as part of the crash watcher",
+    "N05": "blocks until 234g, 234h and 234i are in and proven",
+    "row_67c": "the 17 names with a reason each are to be listed, otherwise no exception can be requested",
+    "row_570": "no owner: the contract of MT-140 covers the frontend test suite and named files, not the code index; corrects host_lead_20261223_code_index_with_imports_measured",
+    "N1_N2": "go onto the Operator list",
+    "chats_of_an_earlier_login": "not covered by the yes, stays open"
   }
 }
