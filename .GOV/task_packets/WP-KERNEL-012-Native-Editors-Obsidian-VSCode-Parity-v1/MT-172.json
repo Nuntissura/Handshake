@@ -47344,5 +47344,37 @@
     "event": "accepts only the derived value; authority, record and version checks unchanged",
     "rule": "$wp012_run_attachment_identity_only stays bound nowhere else, also in 78",
     "not_proven": "that the nesting stays below the engine's limit for a real run with several lanes and messages; only an_extended_run_is_navigated_and_a_changed_extension_receipt_hides_only_that_run shows that and must be green before the fault counts as closed"
+  },
+  "host_lead_20261223_diagnosis_routing_cases": {
+    "recorded_at_utc": "2026-12-23T03:35:38.585730+00:00",
+    "refines": [
+      "host_lead_20261223_routing_first_green",
+      "host_lead_20261223_early_diagnosis_scripts"
+    ],
+    "chosen_by": "a6b0cac3c7533c6be, by reading",
+    "gate": "model_lane_promotion_surreal_tests routing_execution::stage_launch::an_execution_launches_and_completes_its_local_stage; if it is red, the other stage_launch cases do not run and count as NO_RESULT",
+    "cases_in_order": [
+      "P an_operator_acknowledgement_completes_the_execution_and_holds_no_publication_lock",
+      "P a_third_attempt_restarts_the_lane_of_the_first_one_as_generation_one",
+      "P a_debate_joins_the_outputs_of_two_ended_lanes_and_completes",
+      "C operator_chat_surreal_launch_capture_scope_restart_and_eventledger",
+      "P an_http_cancellation_ends_the_running_local_stage",
+      "C operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery",
+      "S signed_in_second_launch_attaches_its_lane_to_the_existing_run",
+      "C operator_chat_surreal_revocation_takes_over_a_held_cloud_ending",
+      "P a_malformed_cloud_review_is_refused_without_an_artifact_or_a_message",
+      "C operator_chat_surreal_profile_turn_with_parent_completes_and_closes_model_session"
+    ],
+    "targets": {
+      "P": "model_lane_promotion_surreal_tests",
+      "C": "operator_chat_surreal_tests",
+      "S": "model_lane_schema_surreal_tests"
+    },
+    "gaps": [
+      "no test starts the strategy cloud_plan_local_execute",
+      "no stage_launch test starts validator_lane",
+      "no stage_launch test completes a cloud review successfully"
+    ],
+    "gaps_state": "a6b0cac3c7533c6be reads the three paths first; then the host lead decides on tests"
   }
 }
