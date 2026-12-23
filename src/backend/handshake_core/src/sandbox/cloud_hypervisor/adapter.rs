@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    future::Future,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, OnceLock},
@@ -14,6 +15,7 @@ use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdin, ChildStdout, Command as TokioCommand},
+    sync::watch,
 };
 use uuid::Uuid;
 
@@ -273,6 +275,8 @@ const DEFAULT_BALLOON_FREE_PAGE_REPORTING: bool = true;
 /// Probe / log-read commands are quick; keep them well under the boot timeout.
 const DEFAULT_PROBE_TIMEOUT_MS: u64 = 15_000;
 const PROBE_TIMEOUT_MS: u64 = DEFAULT_PROBE_TIMEOUT_MS;
+/// How long a kill waits for the execs that it told to stop.
+const EXEC_STOP_LIMIT: Duration = Duration::from_secs(5);
 const WARM_AGENT_PERSISTENT_BRIDGE_CANCEL_PREFIX: &str = "__HSK_WARM_BRIDGE_CANCEL__ ";
 
 /// Optional Cloud Hypervisor virtio-balloon device configuration.
@@ -767,9 +771,46 @@ struct HandleState {
     /// does NOT cover guest-internal identity.
     restored_from: Option<String>,
     /// Adapter-local committed-memory reservation retained while a persistent
-    /// VM is live. Ephemeral per-exec VMs reserve only around the individual
-    /// boot, so their handle state remains zero.
+    /// VM is live. Ephemeral per-exec VMs keep theirs in `exec_vms`.
     committed_memory_mib: u32,
+    /// Ephemeral model: the root of every exec whose VM is not proven to have
+    /// ended, with the memory committed to it.
+    exec_vms: HashMap<String, u32>,
+    /// Ephemeral model: the execs whose future still lives.
+    running_execs: usize,
+    /// Tells those execs to give up their VM.
+    stop_execs: watch::Sender<bool>,
+}
+
+impl HandleState {
+    /// The status of a handle when none of its exec VMs is found.
+    fn without_exec_vm(&self) -> ProcessStatus {
+        match &self.status {
+            // The VM of this exec only starts, or its end is not reported yet.
+            _ if self.running_execs > 0 => ProcessStatus::Running,
+            ProcessStatus::Killed { .. } => self.status.clone(),
+            _ if self.killed => ProcessStatus::Ended,
+            status => status.clone(),
+        }
+    }
+}
+
+/// Counts one exec for as long as its future lives.
+struct RunningExec {
+    handles: Arc<Mutex<HashMap<Uuid, HandleState>>>,
+    handle_id: Uuid,
+}
+
+impl Drop for RunningExec {
+    fn drop(&mut self) {
+        let mut handles = self
+            .handles
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(state) = handles.get_mut(&self.handle_id) {
+            state.running_execs -= 1;
+        }
+    }
 }
 
 impl Default for HandleState {
@@ -787,6 +828,9 @@ impl Default for HandleState {
             last_active: Instant::now(),
             restored_from: None,
             committed_memory_mib: 0,
+            exec_vms: HashMap::new(),
+            running_execs: 0,
+            stop_execs: watch::channel(false).0,
         }
     }
 }
@@ -1690,6 +1734,176 @@ impl CloudHypervisorAdapter {
         Ok(())
     }
 
+    fn with_state<T>(
+        &self,
+        handle: &ProcessHandle,
+        action: impl FnOnce(&mut HandleState) -> T,
+    ) -> Result<T, SandboxAdapterError> {
+        self.handles
+            .lock()
+            .map_err(|error| unavailable(format!("handle registry poisoned: {error}")))?
+            .get_mut(&handle.id)
+            .map(action)
+            .ok_or(SandboxAdapterError::ProcessHandleStale {
+                process_id: handle.id,
+            })
+    }
+
+    /// Registers the root of an exec before anything is created there. A handle
+    /// that was killed starts nothing more.
+    fn begin_exec(
+        &self,
+        handle: &ProcessHandle,
+        exec_root: &str,
+    ) -> Result<(RunningExec, watch::Receiver<bool>), SandboxAdapterError> {
+        let stop = self.with_state(handle, |state| {
+            if state.killed {
+                return None;
+            }
+            state.running_execs += 1;
+            state.exec_vms.insert(exec_root.to_string(), 0);
+            Some(state.stop_execs.subscribe())
+        })?;
+        let running = stop.map(|stop| {
+            let running = RunningExec {
+                handles: Arc::clone(&self.handles),
+                handle_id: handle.id,
+            };
+            (running, stop)
+        });
+        running.ok_or_else(|| spawn_failed("handle was killed; spawn a fresh handle before exec"))
+    }
+
+    /// Commits the memory of an exec VM until its end is proven.
+    fn commit_exec_memory(
+        &self,
+        handle: &ProcessHandle,
+        exec_root: &str,
+        memory_mib: u32,
+    ) -> Result<(), SandboxAdapterError> {
+        let mut reservation = self.reserve_committed_memory_mib(memory_mib)?;
+        self.with_state(handle, |state| {
+            state
+                .exec_vms
+                .insert(exec_root.to_string(), reservation.memory_mib);
+        })?;
+        reservation.disarm();
+        Ok(())
+    }
+
+    /// Ends the VM of one exec with `end_vm`, which returns `Ok` only for a proven
+    /// end. Only then its memory is released and its root is forgotten.
+    async fn end_exec_vm(
+        &self,
+        handle: &ProcessHandle,
+        exec_root: &str,
+        end_vm: impl Future<Output = Result<RestartCleanupOutcome, SandboxAdapterError>> + Send,
+    ) -> Result<(), SandboxAdapterError> {
+        end_vm.await?;
+        let memory_mib = self.with_state(handle, |state| state.exec_vms.remove(exec_root))?;
+        self.release_committed_memory_mib(memory_mib.unwrap_or(0));
+        Ok(())
+    }
+
+    /// Reports how an exec ended. After a kill that is never an ordinary exit.
+    fn finish_exec(
+        &self,
+        handle: &ProcessHandle,
+        result: Result<ExecResult, SandboxAdapterError>,
+    ) -> Result<ExecResult, SandboxAdapterError> {
+        let exit_code = result.as_ref().ok().map(|result| result.exit_code);
+        let killed = self.with_state(handle, |state| {
+            if let (false, Some(code)) = (state.killed, exit_code) {
+                state.status = ProcessStatus::Exited { code };
+                state.exit_code = Some(code);
+            }
+            state.killed
+        })?;
+        if killed {
+            Err(exec_killed())
+        } else {
+            result
+        }
+    }
+
+    /// Ends every exec VM of a handle, also one that is only starting or whose
+    /// exec was dropped. It may be aborted and repeated: what is not proven to
+    /// have ended stays registered.
+    async fn kill_exec_vms<F, E>(
+        &self,
+        handle: &ProcessHandle,
+        end_vm: F,
+    ) -> Result<(), SandboxAdapterError>
+    where
+        F: Fn(String) -> E + Send + Sync,
+        E: Future<Output = Result<RestartCleanupOutcome, SandboxAdapterError>> + Send,
+    {
+        // From here on no exec starts. The running ones drop their host command
+        // first, so that none of them starts a VM behind the search.
+        self.with_state(handle, |state| {
+            state.killed = true;
+            state.stop_execs.send_replace(true);
+        })?;
+        let limit = Instant::now() + EXEC_STOP_LIMIT;
+        while self.with_state(handle, |state| state.running_execs)? > 0 {
+            if Instant::now() >= limit {
+                let exec_roots: Vec<String> =
+                    self.with_state(handle, |state| state.exec_vms.keys().cloned().collect())?;
+                let reason = format!(
+                    "an exec of {} did not stop after the kill; its VM may run on {}",
+                    handle.sandbox_internal_id,
+                    exec_roots.join(", ")
+                );
+                tracing::warn!("{reason}");
+                return Err(spawn_failed(reason));
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let exec_roots: Vec<String> =
+            self.with_state(handle, |state| state.exec_vms.keys().cloned().collect())?;
+        let mut failures = Vec::new();
+        for exec_root in exec_roots {
+            let end_vm = end_vm(exec_root.clone());
+            if let Err(error) = self.end_exec_vm(handle, &exec_root, end_vm).await {
+                // Callers may ignore the error, and a repeat still has to end this VM.
+                tracing::warn!(vm_root = %exec_root, %error, "a kill did not prove the end of an exec VM");
+                failures.push(format!("exec VM `{exec_root}`: {error}"));
+            }
+        }
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(spawn_failed(failures.join("; ")))
+        }
+    }
+
+    /// The status of a handle of this adapter. Its memory cannot prove that an
+    /// exec VM has ended whose exec was dropped or whose kill failed, so such a VM
+    /// is looked up with `vm_status`.
+    async fn held_status<F, E>(
+        &self,
+        handle: &ProcessHandle,
+        vm_status: F,
+    ) -> Result<ProcessStatus, SandboxAdapterError>
+    where
+        F: Fn(String) -> E + Send + Sync,
+        E: Future<Output = Result<ProcessStatus, SandboxAdapterError>> + Send,
+    {
+        let (status, exec_roots) = self.with_state(handle, |state| {
+            let exec_roots: Vec<String> = state.exec_vms.keys().cloned().collect();
+            (state.without_exec_vm(), exec_roots)
+        })?;
+        if status == ProcessStatus::Running {
+            return Ok(status);
+        }
+        for exec_root in exec_roots {
+            if vm_status(exec_root).await? == ProcessStatus::Running {
+                return Ok(ProcessStatus::Running);
+            }
+        }
+        Ok(status)
+    }
+
     /// Reconstruct the only WSL root shapes that a durable Cloud Hypervisor
     /// handle may own. Strict prefix + 32-hex validation prevents a persisted
     /// or forged handle from turning detached reclaim into an arbitrary path or
@@ -2293,108 +2507,84 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             BASE64.encode(rw_rels.join(" ").as_bytes())
         };
 
+        // Per-exec scratch root inside WSL: the initramfs build tree, the cpio, the
+        // console log and the write-back staging dir all live under it.
         let run_id = Uuid::now_v7().simple().to_string();
-        let serial_log = format!("{}/run-{run_id}.log", self.config.work_dir);
-        // Per-exec scratch root inside WSL: the initramfs build tree, the cpio,
-        // and the write-back staging dir all live under it for atomic cleanup.
         let exec_root = format!("{}/exec-{run_id}", self.config.work_dir);
+        let serial_log = format!("{exec_root}/serial.log");
         let initramfs_cpio = format!("{exec_root}/initramfs.cpio");
         let timeout_ms = cmd.timeout_ms.unwrap_or(self.config.command_timeout_ms);
         let memory_mib = memory_mib_from_limits(&resource_limits, self.config.memory_mib);
 
-        if let Err(error) = create_owned_vm_root(&self.config, &exec_root, &self.owner_token).await
-        {
-            let _ = remove_wsl_path(&self.config, &exec_root).await;
-            return Err(error);
-        }
-        // Build the per-exec initramfs (busybox + init + baked binds) inside WSL.
-        // On failure we still clean up before returning.
-        if let Err(error) = build_per_exec_initramfs(&self.config, &exec_root, &binds).await {
-            let _ = remove_wsl_path(&self.config, &exec_root).await;
-            return Err(error);
-        }
-
-        let _memory_reservation = self.reserve_committed_memory_mib(memory_mib)?;
-        let boot_args = self.boot_args(
-            &command_b64,
-            &rw_b64,
-            &initramfs_cpio,
-            &serial_log,
-            memory_mib,
-        )?;
-
-        let start = Instant::now();
-        let boot = run_host_command(
-            self.config.wsl_exe(),
-            &boot_args,
-            None,
-            Some(timeout_ms),
-            handle.id,
-        )
-        .await;
-
-        // Always attempt to read + clean up the serial log regardless of how
-        // the boot child terminated; the guest may have written framed output
-        // even if cloud-hypervisor returned a non-zero host exit.
-        let log_bytes = read_serial_log(&self.config, &serial_log).await;
-        let _ = remove_serial_log(&self.config, &serial_log).await;
-
-        let boot = match boot {
-            Ok(boot) => boot,
-            Err(error) => {
-                let _ = remove_wsl_path(&self.config, &exec_root).await;
-                return Err(error);
-            }
+        let (_running, mut stop) = self.begin_exec(handle, &exec_root)?;
+        let boot = async {
+            create_owned_vm_root(&self.config, &exec_root, &self.owner_token).await?;
+            // Build the per-exec initramfs (busybox + init + baked binds) inside WSL.
+            build_per_exec_initramfs(&self.config, &exec_root, &binds).await?;
+            self.commit_exec_memory(handle, &exec_root, memory_mib)?;
+            let boot_args = self.boot_args(
+                &command_b64,
+                &rw_b64,
+                &initramfs_cpio,
+                &serial_log,
+                memory_mib,
+            )?;
+            let start = Instant::now();
+            let boot = run_host_command(
+                self.config.wsl_exe(),
+                &boot_args,
+                None,
+                Some(timeout_ms),
+                handle.id,
+            )
+            .await?;
+            Ok::<_, SandboxAdapterError>((start, boot))
         };
-        let duration_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+        let run = async {
+            // A kill ends the wait for the VM. It does not interrupt the write-back
+            // below, which would leave half-written host files.
+            let (start, boot) = until_stopped(&mut stop, boot).await?;
 
-        let serial_text = log_bytes
-            .as_ref()
-            .map(|bytes| String::from_utf8_lossy(bytes).to_string())
-            .unwrap_or_default();
-
-        let parsed = match parse_serial_markers(&serial_text) {
-            Some(parsed) => parsed,
-            None => {
-                let _ = remove_wsl_path(&self.config, &exec_root).await;
-                return Err(spawn_failed(format!(
+            // The guest may have written framed output even if cloud-hypervisor
+            // returned a non-zero host exit.
+            let log_bytes = read_serial_log(&self.config, &serial_log).await;
+            let duration_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            let serial_text = log_bytes
+                .as_ref()
+                .map(|bytes| String::from_utf8_lossy(bytes).to_string())
+                .unwrap_or_default();
+            let parsed = parse_serial_markers(&serial_text).ok_or_else(|| {
+                spawn_failed(format!(
                     "microVM serial output did not contain HSK markers (host ch exit {}): stderr={}",
                     boot.exit_code,
                     boot.stderr_text()
-                )));
+                ))
+            })?;
+
+            // Write-back: for every ReadWrite bind, extract the serial-tar emitted
+            // between the FILES markers and copy each guest path's contents back to
+            // its translated host bind path. A missing/empty files section with RW
+            // binds declared is a hard error (the bind would silently not persist).
+            if !rw_rels.is_empty() {
+                write_back_rw_binds(&self.config, &exec_root, &serial_text, &binds).await?;
             }
+            Ok::<_, SandboxAdapterError>(ExecResult {
+                exit_code: parsed.exit_code,
+                stdout: Bytes::from(parsed.stdout.into_bytes()),
+                stderr: Bytes::new(),
+                duration_ms,
+            })
         };
-
-        // Write-back: for every ReadWrite bind, extract the serial-tar emitted
-        // between the FILES markers and copy each guest path's contents back to
-        // its translated host bind path. A missing/empty files section with RW
-        // binds declared is a hard error (the bind would silently not persist).
-        if !rw_rels.is_empty() {
-            if let Err(error) =
-                write_back_rw_binds(&self.config, &exec_root, &serial_text, &binds).await
-            {
-                let _ = remove_wsl_path(&self.config, &exec_root).await;
-                return Err(error);
+        let result = run.await;
+        // The dropped `wsl.exe` of an exec that failed or timed out does not prove
+        // the end of its VM. After a kill, `kill` itself proves it.
+        if !self.with_state(handle, |state| state.killed)? {
+            let end_vm = self.reclaim_detached_vm_root(&exec_root, Signal::Kill, None);
+            if let Err(error) = self.end_exec_vm(handle, &exec_root, end_vm).await {
+                tracing::warn!(vm_root = %exec_root, %error, "exec VM is not proven to have ended");
             }
         }
-
-        let _ = remove_wsl_path(&self.config, &exec_root).await;
-
-        if let Ok(mut map) = self.handles.lock() {
-            if let Some(state) = map.get_mut(&handle.id) {
-                state.status = ProcessStatus::Exited {
-                    code: parsed.exit_code,
-                };
-                state.exit_code = Some(parsed.exit_code);
-            }
-        }
-
-        Ok(ExecResult {
-            exit_code: parsed.exit_code,
-            stdout: Bytes::from(parsed.stdout.into_bytes()),
-            stderr: Bytes::new(),
-            duration_ms,
-        })
+        self.finish_exec(handle, result)
     }
 
     async fn fs_bind(
@@ -2472,9 +2662,7 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         self.ensure_handle(handle)?;
 
         // Persistent handle: terminate the live CH child and clean its socket +
-        // scratch root. For the ephemeral model there is no long-lived VM to
-        // signal between execs (any in-flight child is reaped by
-        // run_host_command's kill_on_drop once its exec future is dropped).
+        // scratch root. Ephemeral handle: end the VM of every exec.
         let persistent = self.handles.lock().ok().and_then(|map| {
             map.get(&handle.id)
                 .and_then(|state| state.persistent.clone())
@@ -2501,6 +2689,13 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             // itself has ended before the handle is reported as killed.
             self.reclaim_detached_vm_root(&vm.vm_root, _signal, None)
                 .await?;
+        } else {
+            // The root of such a VM is thrown away, so a gentler signal saves nothing.
+            self.kill_exec_vms(handle, |exec_root| async move {
+                self.reclaim_detached_vm_root(&exec_root, Signal::Kill, None)
+                    .await
+            })
+            .await?;
         }
 
         // A cancelled snapshot future may have been dropped after creating its
@@ -2651,7 +2846,11 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         identity: &DetachedProcessIdentity,
     ) -> Result<ProcessStatus, SandboxAdapterError> {
         if let Some(handle) = self.held_handle(identity)? {
-            return self.status(&handle).await;
+            return self
+                .held_status(&handle, |exec_root| async move {
+                    self.detached_vm_status_for_root(&exec_root).await
+                })
+                .await;
         }
         let vm_root = self.detached_vm_root(&identity.handle)?;
         self.detached_vm_status_for_root(&vm_root).await
@@ -3626,26 +3825,6 @@ async fn read_serial_log(config: &CloudHypervisorConfig, serial_log: &str) -> Op
     Some(output.stdout.to_vec())
 }
 
-async fn remove_serial_log(config: &CloudHypervisorConfig, serial_log: &str) -> bool {
-    run_host_command(
-        config.wsl_exe(),
-        &[
-            "-d".to_string(),
-            config.distro().to_string(),
-            "-e".to_string(),
-            "rm".to_string(),
-            "-f".to_string(),
-            serial_log.to_string(),
-        ],
-        None,
-        Some(PROBE_TIMEOUT_MS),
-        Uuid::nil(),
-    )
-    .await
-    .map(|output| output.exit_code == 0)
-    .unwrap_or(false)
-}
-
 /// Best-effort `ch-remote resume` of a persistent VM that a failed snapshot
 /// attempt left paused, so a failed capture does not wedge the source VM in the
 /// paused state. Errors are ignored (the VM may already be gone or never paused).
@@ -3695,7 +3874,25 @@ async fn resume_after_successful_snapshot(
     Ok(())
 }
 
-/// Recursively remove a WSL-side path (per-exec scratch root). Best-effort.
+/// Waits for one step of an exec, but not after a kill of its handle.
+async fn until_stopped<T>(
+    stop: &mut watch::Receiver<bool>,
+    step: impl Future<Output = Result<T, SandboxAdapterError>> + Send,
+) -> Result<T, SandboxAdapterError> {
+    let stopped = async {
+        let _ = stop.wait_for(|stop| *stop).await;
+    };
+    tokio::select! {
+        result = step => result,
+        () = stopped => Err(exec_killed()),
+    }
+}
+
+fn exec_killed() -> SandboxAdapterError {
+    spawn_failed("the exec was ended by a kill of its sandbox")
+}
+
+/// Recursively remove a WSL-side path. Best-effort.
 async fn remove_wsl_path(config: &CloudHypervisorConfig, path: &str) -> bool {
     run_wsl_sh(
         config,
@@ -7696,6 +7893,201 @@ done
             &format!("hsk-ch-{TEST_TOKEN_31}0"),
         );
         assert!(adapter.held_handle(&ephemeral).expect("registry").is_none());
+    }
+
+    /// An adapter that holds one ephemeral handle, with a memory budget of 512M.
+    fn ephemeral_adapter() -> (CloudHypervisorAdapter, ProcessHandle) {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        adapter.config = adapter
+            .config
+            .clone()
+            .with_work_dir(format!("/test/exec-kill-{}", Uuid::now_v7().simple()))
+            .with_committed_memory_budget_mib(512);
+        let handle = ProcessHandle::new(
+            AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
+            None,
+            format!("hsk-ch-{TEST_TOKEN_31}0"),
+        );
+        let state = HandleState::default();
+        adapter.handles.lock().unwrap().insert(handle.id, state);
+        (adapter, handle)
+    }
+
+    async fn end_of_vm(proven: bool) -> Result<RestartCleanupOutcome, SandboxAdapterError> {
+        if proven {
+            Ok(RestartCleanupOutcome::Terminated)
+        } else {
+            Err(spawn_failed("the VM still runs"))
+        }
+    }
+
+    #[tokio::test]
+    async fn kill_ends_the_vm_of_every_exec_before_it_succeeds() {
+        let (adapter, handle) = ephemeral_adapter();
+        // Two execs of one handle: one VM runs, the other is only starting.
+        let exec = |root: &'static str, memory_mib: Option<u32>| {
+            let (adapter, handle) = (&adapter, &handle);
+            async move {
+                let (_running, mut stop) = adapter.begin_exec(handle, root)?;
+                if let Some(memory_mib) = memory_mib {
+                    adapter.commit_exec_memory(handle, root, memory_mib)?;
+                }
+                let result = until_stopped(&mut stop, std::future::pending()).await;
+                adapter.finish_exec(handle, result)
+            }
+        };
+        let ended = Mutex::new(Vec::new());
+        let kill = adapter.kill_exec_vms(&handle, |root| {
+            let running = adapter.with_state(&handle, |state| state.running_execs);
+            assert_eq!(running.expect("held"), 0, "the search comes last");
+            assert_eq!(adapter.committed_memory_used_mib_for_test(), 384);
+            let proven = root == "/w/exec-2";
+            ended.lock().unwrap().push(root);
+            end_of_vm(proven)
+        });
+        let (first, second, killed) =
+            tokio::join!(exec("/w/exec-1", Some(384)), exec("/w/exec-2", None), kill);
+        for exec in [first, second] {
+            let error = exec.expect_err("a killed exec is no exit").to_string();
+            assert!(error.contains("ended by a kill"), "{error}");
+        }
+        // One VM is left: an error that names it, no `Killed`, memory still committed.
+        let error = killed.expect_err("the VM of exec-1 still runs").to_string();
+        assert!(error.contains("/w/exec-1"), "{error}");
+        assert!(!error.contains("/w/exec-2"), "{error}");
+        ended.lock().unwrap().sort();
+        assert_eq!(*ended.lock().unwrap(), ["/w/exec-1", "/w/exec-2"]);
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 384);
+        assert_eq!(
+            adapter.status(&handle).await.expect("held"),
+            ProcessStatus::Running
+        );
+        assert!(
+            adapter.begin_exec(&handle, "/w/exec-3").is_err(),
+            "after a failed kill the handle starts nothing more either"
+        );
+        for (vm, expected) in [
+            (ProcessStatus::Running, ProcessStatus::Running),
+            (ProcessStatus::Ended, ProcessStatus::Ended),
+        ] {
+            let status = adapter
+                .held_status(&handle, |root| {
+                    assert_eq!(root, "/w/exec-1", "only the VM that is left");
+                    let vm = vm.clone();
+                    async move { Ok(vm) }
+                })
+                .await;
+            assert_eq!(status.expect("answered"), expected);
+        }
+        let unknown = adapter
+            .held_status(&handle, |_| async { Err(spawn_failed("no answer")) })
+            .await;
+        assert!(unknown.is_err(), "an unknown state proves no end");
+
+        // An aborted repeat leaves everything open for the next one.
+        let aborted = adapter.kill_exec_vms(&handle, |_| std::future::pending());
+        let aborted = tokio::time::timeout(Duration::from_millis(10), aborted).await;
+        assert!(aborted.is_err());
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 384);
+        adapter
+            .kill_exec_vms(&handle, |root| {
+                assert_eq!(root, "/w/exec-1");
+                end_of_vm(true)
+            })
+            .await
+            .expect("no VM is left");
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 0);
+        // Without an exec VM the whole kill needs no WSL.
+        adapter
+            .kill(&handle, Signal::Term)
+            .await
+            .expect("nothing runs");
+        assert_eq!(
+            adapter.status(&handle).await.expect("held"),
+            ProcessStatus::Killed {
+                by_signal: Signal::Term
+            }
+        );
+        assert_eq!(adapter.exit_code(&handle).await.expect("held"), None);
+    }
+
+    #[tokio::test]
+    async fn two_kills_at_once_prove_the_end_each_and_release_memory_once() {
+        // The memory of another handle shows a second release.
+        for second_proves in [true, false] {
+            let (adapter, handle) = ephemeral_adapter();
+            let _other = adapter.reserve_committed_memory_mib(128).expect("budget");
+            let root = "/w/exec-1";
+            drop(adapter.begin_exec(&handle, root).expect("started"));
+            adapter
+                .commit_exec_memory(&handle, root, 384)
+                .expect("budget");
+            let both_search = tokio::sync::Barrier::new(2);
+            let kill = |proven: bool| {
+                let both_search = &both_search;
+                adapter.kill_exec_vms(&handle, move |_| async move {
+                    both_search.wait().await;
+                    end_of_vm(proven).await
+                })
+            };
+            let (first, second) = tokio::join!(kill(true), kill(second_proves));
+            first.expect("proven by itself");
+            assert_eq!(second.is_ok(), second_proves, "no kill borrows a proof");
+            assert_eq!(adapter.committed_memory_used_mib_for_test(), 128);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_dropped_exec_keeps_its_vm_registered_until_the_end_is_proven() {
+        let (adapter, handle) = ephemeral_adapter();
+        let root = "/w/exec-1";
+        let exec = async {
+            let (_running, mut stop) = adapter.begin_exec(&handle, root).expect("started");
+            adapter
+                .commit_exec_memory(&handle, root, 512)
+                .expect("budget");
+            until_stopped::<()>(&mut stop, std::future::pending()).await
+        };
+        let dropped = tokio::time::timeout(Duration::from_millis(10), exec).await;
+        assert!(dropped.is_err(), "the VM does not end by itself");
+        let running = adapter.with_state(&handle, |state| state.running_execs);
+        assert_eq!(running.expect("held"), 0);
+
+        let failed = adapter.end_exec_vm(&handle, root, end_of_vm(false)).await;
+        assert!(failed.is_err());
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 512);
+        adapter
+            .kill_exec_vms(&handle, |ended| {
+                assert_eq!(ended, root);
+                end_of_vm(true)
+            })
+            .await
+            .expect("the VM ended");
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 0);
+    }
+
+    #[test]
+    fn an_ordinary_exec_exit_stays_an_exit() {
+        let (adapter, handle) = ephemeral_adapter();
+        let exit = |exit_code| {
+            Ok(ExecResult {
+                exit_code,
+                stdout: Bytes::new(),
+                stderr: Bytes::new(),
+                duration_ms: 0,
+            })
+        };
+        let result = adapter.finish_exec(&handle, exit(3)).expect("exit");
+        assert_eq!(result.exit_code, 3);
+        let status = |state: &mut HandleState| (state.status.clone(), state.exit_code);
+        let exited = (ProcessStatus::Exited { code: 3 }, Some(3));
+        assert_eq!(adapter.with_state(&handle, status).expect("held"), exited);
+        // An exit that is reported after a kill was asked for is not recorded.
+        adapter
+            .with_state(&handle, |state| state.killed = true)
+            .expect("held");
+        assert!(adapter.finish_exec(&handle, exit(0)).is_err());
+        assert_eq!(adapter.with_state(&handle, status).expect("held"), exited);
     }
 
     #[tokio::test]
