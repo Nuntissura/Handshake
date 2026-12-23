@@ -1481,8 +1481,9 @@ const UPDATE_ALBUM_ITEM_LINK_REFS_STATEMENT: &str = concat!(
 /// this write, the sentinel throws and nothing is written (MT-056 F5/F9).
 const REORDER_ALBUM_ITEMS_STATEMENT: &str = concat!(
     "RETURN { \
+       LET $reordered_album = $domain.collection_ref; \
        LET $current = (SELECT VALUE record::id(asset_id) FROM atelier_collection_item \
-                       WHERE collection_id = $domain.collection_ref); \
+                       WHERE collection_id = $reordered_album); \
        IF array::len($current) != array::len($domain.expected_asset_ids) \
           OR array::len(array::complement($domain.expected_asset_ids, $current)) != 0 { \
          THROW 'ckc_reorder_membership_changed'; \
