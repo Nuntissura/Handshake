@@ -43982,5 +43982,26 @@
     "finding": "Pushed edits and model lane edits share one unique sequence index per document, but the lane computes its next number from its own rows only. After a healthy push the lane's next write to the same CRDT document should fail with a raw storage error; the same between two sessions.",
     "exposure": "No product caller of the lane's CRDT append was found; today only the test harness calls it.",
     "decision": "Open whole-WP condition, not blocking MT-172 without a product caller; WP-1 MT-009 proposed as owner. First step there: one push, then one lane append on the same document, as a real test."
+  },
+  "host_lead_20261223_draft_7_review": {
+    "recorded_at_utc": "2026-12-23T01:08:53.174730+00:00",
+    "refines": "host_lead_20261223_draft_7_received",
+    "reviewer": "af19d44964f4edc04, reading and counts only; nothing simulated",
+    "verdict": "ACCEPT WITH CONDITIONS; no way found by which a red or missing result becomes green",
+    "must_fix": {
+      "N1": "process_ledger_reclaim_tests: reuse invalid since 4d348ce9 changed reclaim.rs; plan it or name planned replacements",
+      "N2": "three storage tests on R25 whose code below changed; plan them, the two that write credential entries as own single steps",
+      "N3": "decide and place wp1_console_stream_scope_surreal_tests and wp1_console_stream_sse_tests for patch 43",
+      "N4": "state the waiting time for the quiet disk and merge steps without a store",
+      "N5": "the batch stops on background_panics and left_over, says in its header that it goes on after late, and refuses a batch that leaves earlier steps of the stage without a result unless the record names them"
+    },
+    "host_decisions": [
+      "lib-producer-revocation, -expiry and -order become always single",
+      "steps without a store merge into about 10 to 12, by target and equal predecessors; gate, timed, hold and expected-red steps stay single; one process and one result per test stay",
+      "the low-risk library steps of stage a run after navigation and the first risky steps of c and d, if space and executables allow it",
+      "the batch writes host.cancel when an observer does not get ready; two batches at once are refused; enough sampler slots for the high estimate",
+      "a judgement on a red step of stage b names its follow-up; red with no such reason does not freeze stage c"
+    ],
+    "applies_to": "draft-8, which then goes to review as a whole after patches 41 to 43 and 46"
   }
 }
