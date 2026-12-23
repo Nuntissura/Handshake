@@ -53129,5 +53129,23 @@
       "operator_chat_surreal_cleanup_ends_once_after_repeated_refusals"
     ],
     "156b_ordered": "two manual sentences"
+  },
+  "host_lead_20261223_patch_140i_2_received": {
+    "recorded_at_utc": "2026-12-23T06:55:46.686592+00:00",
+    "author": "ac958711ea80ac78b",
+    "sha256": "2d4f945ecaf008cd8bbf52c3a9da3ac1fa84b5d2920f61487d5acf76b73f5b3f",
+    "basis": "written, not compiled, not run",
+    "needs": [
+      "140d",
+      "140i-1"
+    ],
+    "not_accepted": "teardown and snapshot hold the registry-wide lock while they wait for a worktree under check, up to 210 s; 98efa4d0 held it over one VM boot of 60 s; the shutdown has 35 s; 140i-2-v2 ordered with one order of locks and a check that a shutdown ends early",
+    "limits": [
+      "old rows have no recorded place",
+      "places are compared as exact text and teardown does not compare them",
+      "an owner known only by its PID keeps an old row refused until that process ends",
+      "if the adapter cannot start its rollback thread the root stays refused until Handshake restarts"
+    ],
+    "required_run": "live WSL: a late start without its root does not come up; the real adapter ends exactly the planned VM and leaves snapshot, manifest and restore source"
   }
 }
