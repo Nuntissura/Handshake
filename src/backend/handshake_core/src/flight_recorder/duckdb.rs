@@ -22,6 +22,15 @@ use super::{
     FlightRecorderEventType, FrEvt003Diagnostic, RecorderError,
 };
 
+/// The scope that ingestion stamps into the payload of an event.
+const EVENT_SCOPE_FIELDS: [&str; 5] = [
+    "owner_account_id",
+    "actor_principal_id",
+    "authenticated_session_id",
+    "access_space_id",
+    "workspace_id",
+];
+
 pub struct DuckDbFlightRecorder {
     conn: Arc<Mutex<DuckDbConnection>>,
     retention_days: u32,
@@ -886,17 +895,19 @@ impl DuckDbFlightRecorder {
         &self,
         filter: super::EventFilter,
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
-        Self::query_events_on(&self.conn, filter, None)
+        Self::query_events_on(&self.conn, filter, None, &[])
     }
 
     /// Lists the events that `reader` recorded. Account and workspace replace any scope in `filter`;
     /// principal and access space are compared in SQL too, so the events of other principals cannot
     /// fill the bounded result window. The session is not compared: a person keeps the own history
-    /// after a new login.
+    /// after a new login. `proven` names events without scope of which the caller has proven, with
+    /// [`Self::memory_event_receipts`], that `reader` caused them.
     pub(crate) fn list_events_of_reader(
         conn: &Mutex<DuckDbConnection>,
         mut filter: super::EventFilter,
         reader: &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+        proven: &[Uuid],
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
         filter.resource_scope = Some(
             crate::swarm_orchestration::resource_scope::ResourceScopeQuery::for_owner(
@@ -904,17 +915,58 @@ impl DuckDbFlightRecorder {
             )
             .within_workspace(reader.workspace_id.clone()),
         );
-        Self::query_events_on(conn, filter, Some(reader))
+        Self::query_events_on(conn, filter, Some(reader), proven)
     }
 
-    fn query_events_on(
+    /// The memory events 001 to 004 that match `filter` and carry no scope, newest first, each with
+    /// the idempotency key of the receipt that the login of its author stored. Their payload is a
+    /// closed contract without scope fields, so the receipt is the only proof of the author. The
+    /// scope in `filter` is not used: this names rows of every author and is not for a caller.
+    pub(crate) fn memory_event_receipts(
         conn: &Mutex<DuckDbConnection>,
         filter: super::EventFilter,
-        reader: Option<&crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution>,
-    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+    ) -> Result<Vec<(Uuid, String)>, RecorderError> {
+        let sink = |error: duckdb::Error| RecorderError::SinkError(error.to_string());
+        let (mut conditions, params) = Self::filter_conditions(filter)?;
+        conditions.push("json_array_length(wsids) = 1".to_string());
+        for field in EVENT_SCOPE_FIELDS {
+            conditions.push(format!("json_extract(payload, '$.{field}') IS NULL"));
+        }
+        conditions.push("receipt_key IS NOT NULL".to_string());
+        // The pack event names its proposal only in its activity span; the commit built the pack.
+        let query = format!(
+            "SELECT CAST(event_id AS VARCHAR), receipt_key FROM (SELECT *, CASE event_type \
+             WHEN 'memory_write_proposed' THEN 'fems-memory-proposal:' || json_extract_string(payload, '$.proposal_id') \
+             WHEN 'memory_write_reviewed' THEN 'fems-memory-proposal-review:' || json_extract_string(payload, '$.proposal_id') \
+             WHEN 'memory_write_committed' THEN 'fems-memory-commit:' || json_extract_string(payload, '$.proposal_id') \
+             WHEN 'memory_pack_built' THEN CASE WHEN starts_with(activity_span_id, 'fems-memory-proposal:') \
+                 THEN replace(activity_span_id, 'fems-memory-proposal:', 'fems-memory-commit:') END \
+             END AS receipt_key FROM events) AS events WHERE {} \
+             ORDER BY timestamp DESC, ingest_sequence DESC, event_id DESC",
+            conditions.join(" AND ")
+        );
         let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
-        let resource_scope = filter.resource_scope.clone();
+        let mut stmt = conn.prepare(&query).map_err(sink)?;
+        let param_refs: Vec<&dyn duckdb::ToSql> = params.iter().map(|p| p.as_ref()).collect();
+        let rows = stmt
+            .query_map(duckdb::params_from_iter(param_refs), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(sink)?;
+        let mut receipts = Vec::new();
+        for row in rows {
+            let (event_id, receipt_key) = row.map_err(sink)?;
+            let event_id = Uuid::parse_str(&event_id)
+                .map_err(|error| RecorderError::SinkError(error.to_string()))?;
+            receipts.push((event_id, receipt_key));
+        }
+        Ok(receipts)
+    }
 
+    /// The conditions of `filter` on `events`, without its scope.
+    fn filter_conditions(
+        filter: super::EventFilter,
+    ) -> Result<(Vec<String>, Vec<Box<dyn duckdb::ToSql>>), RecorderError> {
         let mut conditions = Vec::new();
         let mut params: Vec<Box<dyn duckdb::ToSql>> = Vec::new();
 
@@ -994,21 +1046,48 @@ impl DuckDbFlightRecorder {
                 })?));
         }
 
+        Ok((conditions, params))
+    }
+
+    fn query_events_on(
+        conn: &Mutex<DuckDbConnection>,
+        filter: super::EventFilter,
+        reader: Option<&crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution>,
+        proven: &[Uuid],
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
+        let resource_scope = filter.resource_scope.clone();
+        let (mut conditions, mut params) = Self::filter_conditions(filter)?;
+
         // First privacy layer: denied rows never leave DuckDB. JSON field
         // names match the flat five-field attribution stamped at ingestion.
+        let mut scope_conditions = Vec::new();
         if let Some(scope) = resource_scope.as_ref() {
-            conditions.push("json_extract_string(payload, '$.owner_account_id') = ?".to_string());
+            scope_conditions.push("json_extract_string(payload, '$.owner_account_id') = ?");
             params.push(Box::new(scope.owner_account_id().as_uuid().to_string()));
             if let Some(workspace) = scope.workspace() {
-                conditions.push("json_extract_string(payload, '$.workspace_id') = ?".to_string());
+                scope_conditions.push("json_extract_string(payload, '$.workspace_id') = ?");
                 params.push(Box::new(workspace.as_str().to_owned()));
             }
         }
         if let Some(reader) = reader {
-            conditions.push("json_extract_string(payload, '$.actor_principal_id') = ?".to_string());
+            scope_conditions.push("json_extract_string(payload, '$.actor_principal_id') = ?");
             params.push(Box::new(reader.actor_principal_id.to_string()));
-            conditions.push("json_extract_string(payload, '$.access_space_id') = ?".to_string());
+            scope_conditions.push("json_extract_string(payload, '$.access_space_id') = ?");
             params.push(Box::new(reader.access_space_id.to_string()));
+        }
+        if !scope_conditions.is_empty() {
+            let mut condition = format!("({})", scope_conditions.join(" AND "));
+            if !proven.is_empty() {
+                condition = format!(
+                    "({condition} OR CAST(event_id AS VARCHAR) IN ({}))",
+                    vec!["?"; proven.len()].join(", ")
+                );
+                for event_id in proven {
+                    params.push(Box::new(event_id.to_string()));
+                }
+            }
+            conditions.push(condition);
         }
 
         // Keep the timestamp on an integer path. `EXTRACT(EPOCH ...)` returns f64; at current Unix
@@ -1042,7 +1121,11 @@ impl DuckDbFlightRecorder {
         for raw_res in event_iter {
             let raw = raw_res.map_err(|e| RecorderError::SinkError(e.to_string()))?;
             let event = decode_raw_event(raw)?;
-            if let Some(scope) = resource_scope.as_ref() {
+            let proven_author = proven.contains(&event.event_id)
+                && EVENT_SCOPE_FIELDS
+                    .iter()
+                    .all(|field| event.payload.get(field).is_none());
+            if let Some(scope) = resource_scope.as_ref().filter(|_| !proven_author) {
                 // Second privacy layer: exact post-decode authorization. A
                 // malformed or partially attributed payload fails closed.
                 let Ok(attribution) = serde_json::from_value::<

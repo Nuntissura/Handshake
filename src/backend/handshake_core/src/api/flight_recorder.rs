@@ -71,6 +71,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+use surrealdb::types::{RecordId, SurrealValue};
 use uuid::Uuid;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
@@ -263,6 +264,9 @@ pub(crate) struct RecorderAuthority {
     pub(crate) workspace_id: Option<String>,
     pub(crate) attribution:
         crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+    /// Every login session of this person in this access space, filled for a read only. They prove
+    /// who caused an event that carries no scope of its own.
+    own_sessions: Vec<RecordId>,
 }
 
 impl RecorderAuthority {
@@ -504,16 +508,126 @@ async fn authorize_flight_recorder_request(
         Ok(attribution) => attribution,
         Err(_) => return workspace_denied().into_response(),
     };
+    // A login may read only its own current session row, so the backend itself reads the others,
+    // before the scope of the login starts.
+    let own_sessions = if request.method() == Method::GET {
+        own_login_sessions(
+            &state,
+            &authority.account_id,
+            &authority.principal_id,
+            &authority.access_space_id,
+        )
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(error = %error, "recorder read continues without memory events");
+            Vec::new()
+        })
+    } else {
+        Vec::new()
+    };
     let record_user_scope = authority.record_user_scope.clone();
     request.extensions_mut().insert(RecorderAuthority {
         ctx,
         workspace_id: Some(workspace_id),
         attribution,
+        own_sessions,
     });
     state
         .surreal
         .with_record_user_scope(record_user_scope, next.run(request))
         .await
+}
+
+#[derive(SurrealValue)]
+struct OwnSessionBindings {
+    account: RecordId,
+    principal: RecordId,
+    space: RecordId,
+}
+
+/// The ids of all login sessions of one person in one access space, ended ones included. Runs with
+/// the rights of the backend: the arguments must come from the authorized login of the request.
+async fn own_login_sessions(
+    state: &AppState,
+    account_id: &str,
+    principal_id: &str,
+    access_space_id: &str,
+) -> Result<Vec<RecordId>, crate::storage::surreal::SurrealStorageError> {
+    let bindings = OwnSessionBindings {
+        account: RecordId::new("local_accounts", account_id.to_owned()),
+        principal: RecordId::new("principals", principal_id.to_owned()),
+        space: RecordId::new("access_spaces", access_space_id.to_owned()),
+    };
+    state
+        .surreal
+        .with_data_operation(move |database| {
+            Box::pin(async move {
+                database
+                    .query_values(
+                        "SELECT VALUE id FROM authenticated_sessions WHERE principal_id = $principal \
+                         AND account_id = $account AND access_space_id = $space;",
+                        bindings,
+                    )
+                    .await
+            })
+        })
+        .await
+}
+
+#[derive(SurrealValue)]
+struct OwnReceiptBindings {
+    keys: Vec<String>,
+    workspace_id: String,
+    sessions: Vec<RecordId>,
+}
+
+/// The result window of the recorder.
+const RECORDER_READ_LIMIT: usize = 200;
+
+/// The newest memory events among `candidates` that the caller caused: their receipt is stored
+/// under one of the caller's own login sessions. The login of the request reads the receipts, with
+/// its permissions. Reading goes on until a whole result window is proven or no candidate is left,
+/// so the events of others never displace one of the caller.
+async fn own_memory_events(
+    state: &AppState,
+    authority: &RecorderAuthority,
+    candidates: Vec<(Uuid, String)>,
+) -> Result<Vec<Uuid>, crate::storage::surreal::SurrealStorageError> {
+    let mut own = Vec::new();
+    for page in candidates.chunks(RECORDER_READ_LIMIT) {
+        let bindings = OwnReceiptBindings {
+            keys: page.iter().map(|(_, key)| key.clone()).collect(),
+            workspace_id: authority.attribution.workspace_id.as_str().to_owned(),
+            sessions: authority.own_sessions.clone(),
+        };
+        let receipts: Vec<String> = state
+            .surreal
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "SELECT VALUE idempotency_key FROM kernel_event_ledger \
+                             WHERE idempotency_key IN $keys \
+                             AND aggregate_type IN ['fems_memory_proposal', 'fems_memory_commit'] \
+                             AND wsids = [$workspace_id] AND authority_session_id IN $sessions;",
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await?;
+        let proven: HashSet<String> = receipts.into_iter().collect();
+        own.extend(
+            page.iter()
+                .filter(|(_, key)| proven.contains(key))
+                .map(|(event_id, _)| *event_id),
+        );
+        if own.len() >= RECORDER_READ_LIMIT {
+            own.truncate(RECORDER_READ_LIMIT);
+            break;
+        }
+    }
+    Ok(own)
 }
 
 /// Bind the path workspace to canonical authority before any durable write. Authorization is the
@@ -2232,16 +2346,37 @@ async fn list_events(
 
     // The recorder's result window is bounded, so its own query leaves out the events of others. A
     // recorder without that store has only the general filter; the check below holds for both.
+    let mut own_memory = Vec::new();
     let mut events = match state.flight_recorder.duckdb_connection() {
-        Some(conn) => crate::flight_recorder::duckdb::DuckDbFlightRecorder::list_events_of_reader(
-            &conn,
-            internal_filter,
-            &authority.attribution,
-        ),
+        Some(conn) => {
+            use crate::flight_recorder::duckdb::DuckDbFlightRecorder as Recorder;
+            // A failure here leaves out the memory events and nothing else. The caller cannot tell
+            // it from a workspace without own memory events.
+            if !authority.own_sessions.is_empty() {
+                let own = match Recorder::memory_event_receipts(&conn, internal_filter.clone()) {
+                    Ok(candidates) => own_memory_events(&state, &authority, candidates)
+                        .await
+                        .map_err(|error| error.to_string()),
+                    Err(error) => Err(error.to_string()),
+                };
+                match own {
+                    Ok(own) => own_memory = own,
+                    Err(error) => {
+                        tracing::warn!(error = %error, "recorder read continues without memory events");
+                    }
+                }
+            }
+            Recorder::list_events_of_reader(
+                &conn,
+                internal_filter,
+                &authority.attribution,
+                &own_memory,
+            )
+        }
         None => state.flight_recorder.list_events(internal_filter).await,
     }
     .map_err(db_error)?;
-    events.retain(|event| authority.recorded(event));
+    events.retain(|event| authority.recorded(event) || own_memory.contains(&event.event_id));
 
     if let Some(actor) = filter.actor {
         // Backward-compatible query contract: canonical lane tokens filter the actor lane; any other
@@ -2357,7 +2492,6 @@ mod tests {
     use crate::AppState;
     use axum::http::{HeaderMap, HeaderValue};
     use std::sync::Arc;
-    use surrealdb::types::{RecordId, SurrealValue};
     use uuid::Uuid;
 
     /// The canonical fixture workspace every unqualified native-editor fixture is bound to.
@@ -2453,6 +2587,7 @@ mod tests {
             workspace_id: Some(workspace_id.to_owned()),
             attribution: serde_json::from_value(fixture_attribution_json(workspace_id))
                 .expect("handler fixture has explicit resource attribution"),
+            own_sessions: Vec::new(),
         }
     }
 
@@ -7150,6 +7285,472 @@ mod tests {
             Ok(())
         })
         .await
+    }
+
+    /// The recorder stores text in composed form. A repeat with decomposed characters must still be
+    /// recognized as the stored event.
+    #[tokio::test]
+    async fn repeated_runtime_chat_request_with_decomposed_text_gets_the_first_answer(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            for field in ["job_id", "spec_id", "work_packet_id", "violation_clauses"] {
+                let mut body = runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None);
+                if field == "violation_clauses" {
+                    body["event_id"] = json!("FR-EVT-RUNTIME-CHAT-102");
+                    body["type"] = json!("runtime_chat_ans001_validation");
+                    body["role"] = json!("assistant");
+                    body["model_role"] = json!("frontend");
+                    body["ans001_compliant"] = json!(false);
+                    body["ans001_sha256"] = json!("a".repeat(64));
+                }
+                let mut answers = Vec::new();
+                for text in ["cle\u{301}", "cle\u{301}", "cl\u{e9}"] {
+                    body[field] = if field == "violation_clauses" {
+                        json!([text])
+                    } else {
+                        json!(text)
+                    };
+                    answers.push(ingest_runtime_chat(&state, &body).await?);
+                }
+                assert_eq!(answers[1], answers[0], "{field}: an identical repeat");
+                assert_eq!(answers[2], answers[0], "{field}: the same text, composed");
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    fn memory_event(
+        event_type: FlightRecorderEventType,
+        workspace_id: &str,
+        payload: Value,
+    ) -> FlightRecorderEvent {
+        FlightRecorderEvent::new(
+            event_type,
+            FlightRecorderActor::Human,
+            Uuid::now_v7(),
+            payload,
+        )
+        .with_actor_id(TEST_ACTOR_ID)
+        .with_wsids(vec![workspace_id.to_owned()])
+    }
+
+    fn memory_proposed_event(workspace_id: &str, proposal_id: &str) -> FlightRecorderEvent {
+        memory_event(
+            FlightRecorderEventType::MemoryWriteProposed,
+            workspace_id,
+            json!({
+                "type": "memory_write_proposed",
+                "event_code": "FR-EVT-MEM-001",
+                "proposal_id": proposal_id,
+                "proposal_hash": "a".repeat(64),
+                "artifact_ref": format!("artifact://sha256/{}", "a".repeat(64)),
+                "scope_refs": [],
+                "op_count": 1,
+                "requires_review_count": 1,
+            }),
+        )
+    }
+
+    /// Stores the receipt of a memory proposal as the proposal route does: written by the login of
+    /// `principal`, under its own authorization.
+    async fn append_memory_proposal_receipt(
+        state: &AppState,
+        principal: &crate::storage::surreal::resource_authority::ProvisionedPrincipal,
+        binding: &str,
+        proposal_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-hsk-session-token",
+            HeaderValue::from_str(&principal.session.token)?,
+        );
+        headers.insert(
+            "x-hsk-channel-binding-token",
+            HeaderValue::from_str(binding)?,
+        );
+        let authority = crate::api::authority::authorize_request(
+            state,
+            &headers,
+            "memory.propose",
+            ResourceKind::MemoryProposal,
+            TEST_WORKSPACE_ID,
+            ResourceAction::Create,
+        )
+        .await
+        .map_err(|(status, _)| format!("authorize memory proposal: {status}"))?;
+        let receipt = NewKernelEvent::builder(
+            TEST_WORKSPACE_ID,
+            proposal_id.to_owned(),
+            KernelEventType::ArtifactProposed,
+            KernelActor::Operator(authority.actor_id.clone()),
+        )
+        .aggregate("fems_memory_proposal", proposal_id.to_owned())
+        .idempotency_key(format!("fems-memory-proposal:{proposal_id}"))
+        .source_component("fems_memory_proposal_intake")
+        .payload(json!({
+            "receipt_kind": "fems_memory_write_proposal",
+            "proposal_id": proposal_id,
+            "workspace_id": TEST_WORKSPACE_ID,
+        }))
+        .build()?;
+        state
+            .surreal
+            .with_record_user_scope(
+                authority.record_user_scope,
+                state.storage.append_kernel_event(receipt),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Memory events carry no scope. They are shown to the person whose login stored the receipt,
+    /// also after a new login, and to nobody else.
+    #[tokio::test]
+    async fn mounted_recorder_shows_memory_events_only_to_the_person_who_caused_them(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            use crate::storage::surreal::resource_authority::{
+                ResourceAction, ResourceGrantSpec, ResourceKind,
+            };
+            let _env_lock = FR_AUTH_ENV_LOCK.lock().expect("fr auth env lock");
+            let (binding, _binding) = install_native_binding()?;
+            let owner = crate::api::authority::test_principal_for_binding(&state, &binding).await?;
+            let mut capabilities = mt109_recorder_capabilities();
+            capabilities.push("memory.read".to_owned());
+            let member = mt109_recorder_principal(
+                &state,
+                "installation-owner",
+                "memory-event-other-person",
+                "installation-owner-default-space",
+                &capabilities,
+            )
+            .await?;
+            let recorder =
+                mt109_register_recorder_resource(&state, &owner, TEST_WORKSPACE_ID).await?;
+            mt109_grant_recorder_resource(&state, &member, &recorder, Mt109RecorderGrantMode::Full)
+                .await?;
+            // The other person may read the receipts too, so only the author decides here.
+            let proposals = state
+                .surreal
+                .register_protected_resource(
+                    &owner.identity,
+                    ResourceKind::MemoryProposal,
+                    TEST_WORKSPACE_ID,
+                    None,
+                    "account_private",
+                )
+                .await?;
+            state
+                .surreal
+                .grant_resource(
+                    &member.identity.account_id,
+                    &member.identity.access_space_id,
+                    ResourceGrantSpec {
+                        principal_id: member.identity.principal_id.clone(),
+                        resource_id: proposals.resource_id,
+                        actions: vec![ResourceAction::Read],
+                        capability_ids: vec!["memory.read".to_owned()],
+                        expires_at: None,
+                        delegation_chain: Vec::new(),
+                    },
+                )
+                .await?;
+
+            let proposal_id = Uuid::now_v7().to_string();
+            append_memory_proposal_receipt(&state, &owner, &binding, &proposal_id).await?;
+            let own = memory_proposed_event(TEST_WORKSPACE_ID, &proposal_id);
+            let own_id = own.event_id.to_string();
+            let own_payload = own.payload.clone();
+            state.flight_recorder.record_event(own).await?;
+            // Without a receipt nobody is proven to be the author.
+            let ownerless = memory_proposed_event(TEST_WORKSPACE_ID, &Uuid::now_v7().to_string());
+            state.flight_recorder.record_event(ownerless).await?;
+            // The receipt of one workspace proves nothing about an event of another.
+            let elsewhere = memory_proposed_event(OTHER_TEST_WORKSPACE_ID, &proposal_id);
+            state.flight_recorder.record_event(elsewhere).await?;
+
+            let app = crate::api::authority::routes(state.clone()).merge(routes(state.clone()));
+            let (base, http, server) = serve_test_router(app).await;
+            let (second_login, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &owner, &binding).await?;
+            let (other_person, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &member, &binding).await?;
+            for (label, token, workspace_id, expected) in [
+                ("first login", &owner.session.token, TEST_WORKSPACE_ID, true),
+                ("second login", &second_login, TEST_WORKSPACE_ID, true),
+                (
+                    "other workspace",
+                    &second_login,
+                    OTHER_TEST_WORKSPACE_ID,
+                    false,
+                ),
+                ("other person", &other_person, TEST_WORKSPACE_ID, false),
+            ] {
+                let response = http
+                    .get(format!(
+                        "{base}/flight_recorder?wsid={workspace_id}&event_type=memory_write_proposed"
+                    ))
+                    .header("x-hsk-session-token", token)
+                    .header("x-hsk-channel-binding-token", &binding)
+                    .send()
+                    .await?;
+                assert_eq!(response.status(), StatusCode::OK, "{label}");
+                let events: Vec<Value> = response.json().await?;
+                if expected {
+                    assert_eq!(events.len(), 1, "{label}");
+                    assert_eq!(events[0]["event_id"], own_id, "{label}");
+                    assert_eq!(events[0]["payload"], own_payload, "{label}");
+                } else {
+                    assert_eq!(events, Vec::<Value>::new(), "{label}");
+                }
+            }
+            server.abort();
+            Ok(())
+        })
+        .await
+    }
+
+    /// More than two whole result windows of newer memory events of others must not hide the own one.
+    #[tokio::test]
+    async fn newer_memory_events_of_others_do_not_hide_the_callers_own(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let _env_lock = FR_AUTH_ENV_LOCK.lock().expect("fr auth env lock");
+            let (binding, _binding) = install_native_binding()?;
+            let owner = crate::api::authority::test_principal_for_binding(&state, &binding).await?;
+            let proposal_id = Uuid::now_v7().to_string();
+            append_memory_proposal_receipt(&state, &owner, &binding, &proposal_id).await?;
+            let mut own = memory_proposed_event(TEST_WORKSPACE_ID, &proposal_id);
+            own.timestamp = Utc::now() - chrono::Duration::hours(1);
+            let own_id = own.event_id.to_string();
+            state.flight_recorder.record_event(own).await?;
+            for _ in 0..=2 * RECORDER_READ_LIMIT {
+                state
+                    .flight_recorder
+                    .record_event(memory_proposed_event(
+                        TEST_WORKSPACE_ID,
+                        &Uuid::now_v7().to_string(),
+                    ))
+                    .await?;
+            }
+            let (base, http, server) = serve_test_router(routes(state.clone())).await;
+            let response = http
+                .get(format!("{base}/flight_recorder?wsid={TEST_WORKSPACE_ID}"))
+                .header("x-hsk-session-token", &owner.session.token)
+                .header("x-hsk-channel-binding-token", &binding)
+                .send()
+                .await?;
+            assert_eq!(response.status(), StatusCode::OK);
+            let events: Vec<Value> = response.json().await?;
+            let memory: Vec<_> = events
+                .iter()
+                .filter(|event| event["event_type"] == "memory_write_proposed")
+                .map(|event| event["event_id"].as_str().expect("event id"))
+                .collect();
+            assert_eq!(memory, [own_id.as_str()]);
+            server.abort();
+            Ok(())
+        })
+        .await
+    }
+
+    /// When the receipts cannot be read, the memory events are left out and the rest is unchanged.
+    #[tokio::test]
+    async fn unreadable_memory_receipts_leave_the_rest_of_the_recorder_list_unchanged(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
+            let mut authority = test_recorder_authority(TEST_WORKSPACE_ID);
+            authority.own_sessions = vec![RecordId::new(
+                "authenticated_sessions",
+                Uuid::now_v7().to_string(),
+            )];
+            let body = runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None);
+            let row = runtime_chat_row(&authority, &body);
+            let own_id = row.event_id.to_string();
+            state.flight_recorder.record_event(row).await?;
+            let memory = memory_proposed_event(TEST_WORKSPACE_ID, &Uuid::now_v7().to_string());
+            let candidates = vec![(memory.event_id, "fems-memory-proposal:any".to_owned())];
+            state.flight_recorder.record_event(memory).await?;
+
+            // No session has this token, so every read of the store fails.
+            let scope = RecordUserScope {
+                grant_id: None,
+                workspace_id: Some(TEST_WORKSPACE_ID.to_owned()),
+                session_token: "0".repeat(64),
+                channel_binding_hash: None,
+                resource_id: Uuid::now_v7().to_string(),
+                session_id: Uuid::now_v7().to_string(),
+                capability_id: FR_READ_CAPABILITY.to_owned(),
+                action: ResourceAction::Read,
+            };
+            let (receipts, read) = state
+                .surreal
+                .with_record_user_scope(scope, async {
+                    (
+                        own_memory_events(&state, &authority, candidates).await,
+                        recorder_ids_read_by(&state, authority.clone()).await,
+                    )
+                })
+                .await;
+            assert!(receipts.is_err());
+            assert_eq!(read?, [own_id]);
+            Ok(())
+        })
+        .await
+    }
+
+    /// The sessions that prove an author belong to one person in one access space.
+    #[tokio::test]
+    async fn own_login_sessions_are_those_of_one_person_in_one_access_space(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let capabilities = mt109_recorder_capabilities();
+            let mut provisioned = Vec::new();
+            for (principal, space) in [
+                ("own-sessions-person", "own-sessions-space"),
+                ("own-sessions-other", "own-sessions-space"),
+                ("own-sessions-third", "own-sessions-second-space"),
+            ] {
+                provisioned.push(
+                    mt109_recorder_principal(
+                        &state,
+                        "own-sessions",
+                        principal,
+                        space,
+                        &capabilities,
+                    )
+                    .await?,
+                );
+            }
+            let person = &provisioned[0].identity;
+            let second_space = &provisioned[2].identity.access_space_id;
+            let mut issued = Vec::new();
+            for space in [&person.access_space_id, second_space] {
+                issued.push(
+                    state
+                        .surreal
+                        .issue_authenticated_session(
+                            &person.account_id,
+                            &person.principal_id,
+                            space,
+                            None,
+                            Duration::from_secs(300),
+                        )
+                        .await?
+                        .session_id,
+                );
+            }
+            state.surreal.revoke_session(&issued[0]).await?;
+
+            let mut read = Vec::new();
+            for space in [&person.access_space_id, second_space] {
+                let mut sessions =
+                    own_login_sessions(&state, &person.account_id, &person.principal_id, space)
+                        .await?;
+                sessions.sort_by_key(|session| format!("{session:?}"));
+                read.push(sessions);
+            }
+            let session = |id: &String| RecordId::new("authenticated_sessions", id.clone());
+            let mut first_space = vec![
+                session(&provisioned[0].session.session_id),
+                // An ended login still proves the author.
+                session(&issued[0]),
+            ];
+            first_space.sort_by_key(|session| format!("{session:?}"));
+            assert_eq!(read, [first_space, vec![session(&issued[1])]]);
+            Ok(())
+        })
+        .await
+    }
+
+    /// Each of the four kinds names the receipt that the login of its author stored.
+    #[tokio::test]
+    async fn memory_events_name_the_receipt_of_their_author(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = DuckDbFlightRecorder::new_in_memory(32)?;
+        let hash = "a".repeat(64);
+        let artifact = format!("artifact://sha256/{hash}");
+        let proposal_id = Uuid::now_v7().to_string();
+        let proposed = memory_proposed_event(TEST_WORKSPACE_ID, &proposal_id);
+        let reviewed = memory_event(
+            FlightRecorderEventType::MemoryWriteReviewed,
+            TEST_WORKSPACE_ID,
+            json!({
+                "type": "memory_write_reviewed",
+                "event_code": "FR-EVT-MEM-002",
+                "proposal_id": proposal_id,
+                "decision": "approved",
+                "reviewer_kind": "user",
+            }),
+        );
+        let committed = memory_event(
+            FlightRecorderEventType::MemoryWriteCommitted,
+            TEST_WORKSPACE_ID,
+            json!({
+                "type": "memory_write_committed",
+                "event_code": "FR-EVT-MEM-003",
+                "commit_id": Uuid::now_v7().to_string(),
+                "proposal_id": proposal_id,
+                "commit_report_hash": hash,
+                "artifact_ref": artifact,
+                "changed_memory_ids_hash": hash,
+            }),
+        );
+        let pack = |span: Option<String>| {
+            let mut event = memory_event(
+                FlightRecorderEventType::MemoryPackBuilt,
+                TEST_WORKSPACE_ID,
+                json!({
+                    "type": "memory_pack_built",
+                    "event_code": "FR-EVT-MEM-004",
+                    "pack_id": Uuid::now_v7().to_string(),
+                    "memory_pack_hash": hash,
+                    "artifact_ref": artifact,
+                    "memory_policy": "WORKSPACE_SCOPED",
+                    "scope_refs": [],
+                    "item_count": 1,
+                    "token_estimate": 1,
+                    "truncation_occurred": false,
+                }),
+            );
+            event.activity_span_id = span;
+            event
+        };
+        let packed = pack(Some(format!("fems-memory-proposal:{proposal_id}")));
+        let commit_key = format!("fems-memory-commit:{proposal_id}");
+        let mut expected = vec![
+            (
+                proposed.event_id,
+                format!("fems-memory-proposal:{proposal_id}"),
+            ),
+            (
+                reviewed.event_id,
+                format!("fems-memory-proposal-review:{proposal_id}"),
+            ),
+            (committed.event_id, commit_key.clone()),
+            (packed.event_id, commit_key),
+        ];
+        // A pack event that names no proposal has no provable author.
+        for event in [proposed, reviewed, committed, packed, pack(None)] {
+            recorder.record_event(event).await?;
+        }
+        let conn = recorder
+            .duckdb_connection()
+            .ok_or("the DuckDB recorder has a connection")?;
+        let mut receipts = DuckDbFlightRecorder::memory_event_receipts(
+            &conn,
+            crate::flight_recorder::EventFilter {
+                wsid: Some(TEST_WORKSPACE_ID.to_owned()),
+                ..Default::default()
+            },
+        )?;
+        receipts.sort();
+        expected.sort();
+        assert_eq!(receipts, expected);
+        Ok(())
     }
 
     /// The capability registry must actually carry the MT-109 recorder capabilities, and the
