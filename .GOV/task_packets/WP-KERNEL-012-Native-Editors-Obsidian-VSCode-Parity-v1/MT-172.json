@@ -46568,5 +46568,21 @@
       "recovery does not compare lane receipts with lane rows; a run with a damaged lane receipt can recover silently without that lane"
     ],
     "state": "in review"
+  },
+  "host_lead_20261223_commit_release_72": {
+    "recorded_at_utc": "2026-12-23T03:03:48.270591+00:00",
+    "patch_71_committed": {
+      "commit": "459ed8c0a103fe40a8ea6a78b33e6b6b0394bbd3",
+      "tree": "bd88d5594025b8adf6ae665dc198cc3c4ea98d09",
+      "verified_by": "host lead",
+      "note": "the commit message lacks the blank line after its title; left as it is, no history is rewritten"
+    },
+    "committer": "af7b957f013b5deab",
+    "base_head": "459ed8c0a103fe40a8ea6a78b33e6b6b0394bbd3",
+    "patch": "72 6ad3adcd1b0d5cca3203698770d19d786e28f2849c2b36073d1914eeefa9a4dc",
+    "expected_tree": "e867dddad9e7057370ac5762d3ac52b66deb29c0",
+    "review": "a7712e22ec5e7484e GO, source reading only",
+    "limit": "-1 is a fixed code of the reclaim: the lines prove who closed the row, not how the program ended",
+    "patch_76_paths": "test_harness/ac9_role_authority.rs and authenticated_promotion_fixture/mod.rs are in neither path list; the author stops if a change there is needed"
   }
 }
