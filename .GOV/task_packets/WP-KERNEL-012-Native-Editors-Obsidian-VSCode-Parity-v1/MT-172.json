@@ -60795,5 +60795,25 @@
     "released": false,
     "content": "c2 5e6a6981 plus the open patches of release 18, in app-clone; then the native check on the same head",
     "reason": "nothing after patch 192 was ever compiled"
+  },
+  "host_lead_20261223_probe_18_v2_release": {
+    "recorded_at_utc": "2026-12-23T11:31:44.864901+00:00",
+    "released": true,
+    "main": "r52/engine-probe/proposed-18-v2-index-reads/main-18-v2.rs",
+    "main_sha256": "aa63229f704572f634655e17f1676feedc29aecab381d3ba644e3516332c99d4",
+    "probe_py": "2441211f",
+    "schema_tree": "9b3fec7f1e32829b8dd9f974132972b0660b3b12",
+    "expected": "## finished: SAME 1796 DIFFERENT 0 PROVES NOTHING 0 NOT MEASURED 0 parts without a result 0",
+    "checked_by": "aae5c5a0251ecda21, GO by reading",
+    "runner": "a668e1b86ce6575e9",
+    "once": true,
+    "limits_of_time": "40 minutes before part T, 25 minutes for part T",
+    "reading_rule": "NOT MEASURED above 0 only in part T does not hold up 234, 234b, 234c; any DIFFERENT, or a missing line in the same-answer parts, does; single lines of part D do not count if the run shows PROVES NOTHING",
+    "decides": [
+      "234",
+      "234b",
+      "234c",
+      "241"
+    ]
   }
 }
