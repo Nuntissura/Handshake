@@ -9706,6 +9706,13 @@ impl ModelLaneStore {
                         ))?;
                     reader.validate_event_link(SurrealRecordKind::Run, &row, &checkpoint_scope).await?;
                     let run = surreal_run_record(row.clone())?;
+                    if run.engine_profile.is_some() {
+                        if let Some(status) = reader.unattached_profile_admission_status(&selected_run, &checkpoint_scope).await? {
+                            tracing::warn!(run_id = %selected_run, admission_status = %status,
+                                "boot recovery passed over a profile run: its launch admission never reached runtime_attached");
+                            return Ok(Vec::new());
+                        }
+                    }
                     reader.run_event_high_watermark(&selected_run, &run.event_ledger_stream_id, &checkpoint_scope)
                         .await?.ok_or_else(|| ModelLaneError::IntegrityViolation(
                             "boot recovery run has no exact-scope EventLedger high watermark".into(),

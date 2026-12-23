@@ -7909,6 +7909,8 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "field:model_lane_authority:navigation_source_input.context",
     // MT-172 round 52: the rows of a run that name a bundle or an artifact.
     "function:fn::wp012_model_lane_navigation_naming_rows",
+    // MT-172 round 52: the first event of a lane, also after its end.
+    "function:fn::wp012_model_lane_launch_event",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -15422,7 +15424,8 @@ mod tests {
         // model_lane_resource_domain) and +1 (model_lane_promotion_identity).
         // MT-172 round 52: +1 production declaration (navigation_source_input.context).
         // MT-172 round 52: +1 production declaration (model_lane_navigation_naming_rows).
-        assert_eq!(changed.len(), if production { 360 } else { 161 });
+        // MT-172 round 52: +1 production declaration (model_lane_launch_event).
+        assert_eq!(changed.len(), if production { 361 } else { 161 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

@@ -557,6 +557,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                 OR ($operation.purpose = 'routing_diagnostics_read' AND $operation.action = 'read' AND $operation.capability = 'diagnostics.read')
                 OR ($operation.purpose = 'navigation_read' AND $operation.action = 'read' AND $operation.capability = 'model_lane.navigation.read')
                 OR ($operation.purpose = 'routing_transition' AND $operation.action = 'update' AND $operation.capability = 'fs.write')
+                -- Only to end the model session of the lane: engine_profile_session_origin_guard refuses every other change.
+                OR ($operation.purpose = 'profile_session_write' AND $operation.action IN ['create', 'update'] AND $operation.capability = 'fs.write')
                 OR ((($operation.purpose IN ['handoff', 'recovery_checkpoint_record'] AND $operation.action = 'create' AND $operation.capability = 'fs.write')
                         OR ($operation.purpose = 'recovery_execute' AND $operation.action = 'update' AND $operation.capability = 'model_lane.recovery.execute'))
                     AND fn::wp012_context_coordination_fence($row, 'run', $row.kernel_task_run_id, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences)))
@@ -809,6 +811,37 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_projection($row: obje
         OR $ledger.kernel_task_run_id != $row.run_id { RETURN false; };
     LET $payload = encoding::json::decode($ledger.payload.event_payload_json);
     RETURN $payload.record = encoding::json::decode($row.record_json);
+};
+
+-- The event of the first receipt of a lane, or NONE. The binding of a model session and the attachment of a profile launch name
+-- it, also after the lane has ended. The receipt of the ending names it: fn::wp012_model_lane_receipt stores that receipt only
+-- when its causation_id is the event that the lane has at that moment. A restarted lane is a new launch, so it has no answer here.
+-- The caller checks the identity of a lane that has not ended.
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_launch_event($lane: object) {
+    IF $lane.record_kind != 'lane' OR $lane.event_ledger_event_id = NONE { RETURN NONE; };
+    IF $lane.event_stream_version = 1 { RETURN $lane.event_id; };
+    IF $lane.event_stream_version != 2 { RETURN NONE; };
+    LET $ending = (SELECT * FROM ONLY $lane.event_ledger_event_id);
+    IF $ending = NONE OR $ending.id != $lane.event_ledger_event_id OR $ending.event_id != $lane.event_id
+        OR $ending.event_id != record::id($ending.id) OR $ending.event_version != 'kernel_event_v1'
+        OR $ending.event_type != 'MODEL_LANE_AUTHORITY_REPLACED' OR $ending.source_component != 'model_lane'
+        OR $ending.aggregate_type != 'lane' OR $ending.aggregate_id != $lane.aggregate_id
+        OR $ending.kernel_task_run_id != $lane.run_id OR $ending.authority_session_id != $auth.id
+        OR $ending.event_sequence != $lane.event_seq OR $lane.transaction_seq != $lane.event_seq
+        OR $ending.owner_account_id != $lane.owner_account_id OR $ending.actor_principal_id != $lane.actor_principal_id
+        OR $ending.authenticated_session_id != $lane.authenticated_session_id
+        OR $ending.access_space_id != $lane.access_space_id OR $ending.workspace_id != $lane.workspace_id
+        OR $ending.payload.record_kind != 'lane' OR $ending.payload.run_id != $lane.run_id
+        OR $ending.payload.event_stream_version != 2
+        OR crypto::sha256($ending.payload.event_payload_json) != $ending.payload_hash { RETURN NONE; };
+    LET $terminal = encoding::json::decode($ending.payload.event_payload_json);
+    IF $terminal.schema_id != 'hsk.model_lane_terminal@1' OR $terminal.lane_id != $lane.aggregate_id
+        OR $terminal.run_id != $lane.run_id OR $terminal.record != encoding::json::decode($lane.record_json)
+        OR !type::is_string($ending.causation_id) OR $ending.causation_id = $ending.event_id
+        OR $terminal.previous_event_ledger_event_id != $ending.causation_id
+        OR !type::is_int($terminal.previous_event_ledger_seq)
+        OR $terminal.previous_event_ledger_seq >= $ending.event_sequence { RETURN NONE; };
+    RETURN $ending.causation_id;
 };
 
 -- Catalog metadata is prepared administratively; runtime cannot seed or repair it.
@@ -3888,6 +3921,22 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_state_access($row: object,
         OR !fn::wp012_model_lane_source_identity($origin, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
     IF $write { RETURN $wp012_original_action = 'create'
         AND $wp012_original_purpose IN ['profile_admission_create', 'profile_admission_transition', 'profile_admission_finalization']; };
+    -- Recovery passes over a launch whose admission never reached runtime_attached. It sees a state only with its proof: the
+    -- receipt of the admission, or the row of the transition that led to it. Without that proof the run stays an error.
+    IF $wp012_original_purpose = 'recovery_execute' {
+        IF $wp012_original_action != 'update' OR $wp012_original_capability != 'model_lane.recovery.execute'
+            OR !fn::wp012_context_coordination_fence($origin, 'run', $origin.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
+        LET $rows = SELECT * FROM model_lane_authority WHERE record_kind = 'launch_admission_transition' AND run_id = $origin.run_id
+            AND owner_account_id = $origin.owner_account_id AND actor_principal_id = $origin.actor_principal_id
+            AND authenticated_session_id = $origin.authenticated_session_id
+            AND access_space_id = $origin.access_space_id AND workspace_id = $origin.workspace_id;
+        IF array::len($rows) != $row.generation - 1 { RETURN false; };
+        IF $row.generation = 1 { RETURN $row.status = 'staged' AND $row.receipt_id = $origin.event_ledger_event_id; };
+        LET $last = $rows[WHERE event_ledger_event_id = $row.receipt_id];
+        RETURN array::len($last) = 1 AND fn::wp012_model_lane_canonical_record_identity($last[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+            AND $last[0].aggregate_id = string::concat($origin.run_id, ':', <string>$row.generation)
+            AND encoding::json::decode($last[0].record_json).after = { generation: $row.generation, status: $row.status };
+    };
     RETURN $wp012_original_purpose IN ['source_read', 'profile_admission_create', 'profile_admission_transition', 'profile_admission_finalization'];
 };
 DEFINE TABLE OVERWRITE model_lane_profile_admission_state SCHEMAFULL
@@ -3936,13 +3985,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_checkpoint_runtime($row: object, $wp
     LET $lane_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $run.lane_ids[0],
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $lanes = SELECT * FROM type::record('model_lane_authority', $lane_key);
-    IF array::len($lanes) != 1 OR !fn::wp012_model_lane_canonical_record_identity($lanes[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+    IF array::len($lanes) != 1 { RETURN false; };
+    -- A lane that has ended keeps its checkpoints, and its end may still be recorded in one.
+    LET $launch_event = fn::wp012_model_lane_launch_event($lanes[0]);
+    IF $launch_event = NONE OR ($lanes[0].event_stream_version = 1
+        AND !fn::wp012_model_lane_canonical_record_identity($lanes[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)) { RETURN false; };
     LET $lane = encoding::json::decode($lanes[0].record_json);
-    RETURN $lane.run_id = $run.run_id AND $lane.engine_profile = $run.engine_profile
+    RETURN $lane.run_id = $run.run_id AND $lane.lane_id = $run.lane_ids[0] AND $lane.engine_profile = $run.engine_profile
         AND $lane.process_ownership_ref != NONE AND $lane.process_ownership_ref != NULL
         AND string::trim($lane.process_ownership_ref) != ''
         AND ($lane.no_os_process_reason_ref = NONE OR $lane.no_os_process_reason_ref = NULL)
-        AND $transition.attached_lane_event_id = $lanes[0].event_id
+        AND $transition.attached_lane_event_id = $launch_event
         AND $lane.locus_binding.model_session_id = $run.locus_binding.model_session_id;
 };
 

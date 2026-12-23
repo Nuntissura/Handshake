@@ -270,7 +270,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_engine_profile_session($row: object, $write:
     LET $run_row = $run_rows[0]; LET $lane_row = $lane_rows[0];
     IF !fn::wp012_model_lane_source_identity($run_row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) OR !fn::wp012_model_lane_source_identity($lane_row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
         OR !fn::wp012_model_lane_original_operation($run_row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR !fn::wp012_model_lane_original_operation($lane_row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
-        OR $run_row.event_id != $binding.run_event_id OR $lane_row.event_id != $binding.lane_event_id { RETURN false; };
+        OR $run_row.event_id != $binding.run_event_id { RETURN false; };
+    LET $launch_event = fn::wp012_model_lane_launch_event($lane_row);
+    IF $launch_event = NONE OR $launch_event != $binding.lane_event_id { RETURN false; };
     LET $run = encoding::json::decode($run_row.record_json);
     LET $lane = encoding::json::decode($lane_row.record_json);
     LET $admission_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'launch_admission', $binding.run_id,
@@ -315,6 +317,15 @@ DEFINE EVENT OVERWRITE engine_profile_session_origin_guard ON TABLE model_sessio
                 OR $before.wp_id != $after.wp_id OR $before.mt_id != $after.mt_id
                 OR $before.parent_session_id != $after.parent_session_id)) {
             THROW 'ENGINE_PROFILE_SESSION_ORIGIN_MISMATCH';
+        };
+        -- The model session of a lane that has ended can only be closed.
+        LET $binding = $after.engine_profile_binding;
+        LET $lane_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $binding.lane_id,
+            $binding.scope.owner_account_id, $binding.scope.actor_principal_id, $binding.scope.authenticated_session_id,
+            $binding.scope.access_space_id, $binding.scope.workspace_id], '\u0000'));
+        IF type::record('model_lane_authority', $lane_key).event_id != $binding.lane_event_id
+            AND ($event = 'CREATE' OR $after.state NOT IN ['COMPLETED', 'FAILED', 'CANCELLED']) {
+            THROW 'ENGINE_PROFILE_SESSION_LANE_ENDED';
         };
         IF $event = 'UPDATE' AND $before.state != $after.state
             AND !(($before.state = 'CREATED' AND $after.state IN ['ACTIVE', 'FAILED', 'CANCELLED'])

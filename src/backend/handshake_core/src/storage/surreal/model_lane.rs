@@ -607,6 +607,15 @@ struct TestLaneReceiptBodies {
     receipts: Vec<serde_json::Value>,
 }
 
+/// The row permission shows recovery only a state that its receipt proves.
+const UNATTACHED_PROFILE_ADMISSION_QUERY: &str =
+    "SELECT VALUE status FROM type::record('model_lane_profile_admission_state', $state_id) WHERE status != 'runtime_attached';";
+
+#[derive(SurrealValue)]
+struct UnattachedProfileBindings {
+    state_id: String,
+}
+
 const RECOVERY_RUN_PROOF_QUERY: &str = r####"IF true {
     -- Statement-context run fence removed (MT-172.json#host_lead_decision_20261216_statement_context_fence,
     -- amendment membership_fence_relocation): token_hash is SELECT-masked, so it could never pass here.
@@ -10622,6 +10631,28 @@ COMMIT TRANSACTION;
         #[cfg(not(feature = "test-utils"))]
         let proof = query.await?;
         RecoveryRunProof::bind(proof, run_id, event_ledger_stream_id, scope)
+    }
+
+    /// The status of the launch admission when it never reached runtime_attached, so that this profile run cannot have
+    /// a checkpoint. None for an attached run, and also when the state is missing or its proof is damaged: the caller
+    /// then makes its ordinary checks, which refuse a damaged run.
+    pub(crate) async fn unattached_profile_admission_status(
+        &self,
+        run_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<Option<String>, SurrealStorageError> {
+        validate_scope(scope)?;
+        validate_identity(run_id, run_id)?;
+        if self.require_recovery_head_authority()? != ContextCoordinationPurpose::RecoveryExecute {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
+        let bindings = UnattachedProfileBindings {
+            state_id: stable_record_id(ModelLaneRecordKind::LaunchAdmission.as_str(), run_id, scope),
+        };
+        let mut statuses = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values_at::<String, _>(UNATTACHED_PROFILE_ADMISSION_QUERY, bindings, 0).await
+        })).await?;
+        Ok(statuses.pop())
     }
 
     pub(crate) async fn recovery_checkpoints_from_ledger(
