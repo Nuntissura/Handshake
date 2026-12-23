@@ -103,6 +103,8 @@ mod swarm_recovery;
 mod distillation_trace;
 #[path = "gvisor_adapter_tests.rs"]
 mod gvisor_adapter;
+#[path = "knowledge_crdt_bridge_api_tests.rs"]
+mod crdt_bridge;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
