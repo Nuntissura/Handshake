@@ -53985,5 +53985,29 @@
     "cause": "NOT PROVEN",
     "candidate": "a restart of WSL, which ends everything running in it: only with the Operator",
     "state": "OPEN"
+  },
+  "host_lead_20261223_reviews_fifty_seventh_round": {
+    "recorded_at_utc": "2026-12-23T07:17:58.002904+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "160": "GO",
+      "158": "GO as a review, not released"
+    },
+    "both_reviewers_have_accepted": [
+      "160"
+    ],
+    "open": {
+      "158": "a7712e22ec5e7484e, fault 4 (158b)"
+    },
+    "limits": {
+      "160": "a slow failure of the retirement beyond the enrollment can exceed 240 s and is then reported as a missed deadline",
+      "158": "a release app without a recorder refuses events that were lost silently before; the text using stderr sink in lib.rs is then misleading"
+    },
+    "release_8": {
+      "patches": 19,
+      "last": "160",
+      "end_tree": "bfa87a6cae198d9baec90784b01a82ad86da027f",
+      "state": "NOT RELEASED"
+    }
   }
 }
