@@ -47481,5 +47481,19 @@
     "reviewers": [
       "af19d44964f4edc04"
     ]
+  },
+  "host_lead_20261223_diagnosis_leftover_rule": {
+    "recorded_at_utc": "2026-12-23T03:39:54.926871+00:00",
+    "refines": "host_lead_20261223_diagnosis_room",
+    "proposed_by": "a668e1b86ce6575e9",
+    "replaces": "the comparison before stage f only",
+    "tool": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/early-diagnosis/leftover.py, bb5e8d8b, reads only",
+    "steps": [
+      "before stage a: measure the room on C",
+      "after stage a: compare; if the diagnostic library was not replaced, no further stage is built until the host lead has decided",
+      "after b, c, d and e: compare the test programs of that stage"
+    ],
+    "reason": "If nothing is replaced, stage e could start at up to 219 GB by estimate, above the limit of 218.5 GB.",
+    "removal": "only files that are still there and not used by the final build, only as an exact list approved by the Operator"
   }
 }
