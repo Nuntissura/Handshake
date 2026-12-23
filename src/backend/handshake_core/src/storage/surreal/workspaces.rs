@@ -1819,8 +1819,37 @@ impl FirstOwnerWorkspaceCreationOperation {
             }.into()),
         }
     }
+    /// Settled for the shutdown: a success, or a failure whose rollback is proven. The transaction worker hands out
+    /// an error of its callback, a panic in it, a cancellation and a spent budget only after the engine confirmed the
+    /// rollback; a failed one arrives as `TransactionCancel`. Everything else stays unsettled: a failed commit, a lost
+    /// worker, a failure around the transaction, and a read that failed after the commit.
     pub(super) async fn drain(&self) -> Result<(), ResourceAuthorityError> {
-        self.workspace().await.map(|_| ())
+        let settled = match self.wait().await {
+            FirstOwnerWorkspaceObservation::Complete(result) => match result.as_ref() {
+                Ok(_) => true,
+                Err(failure) => match (failure.phase, &failure.error) {
+                    (_, ResourceAuthorityError::Storage(
+                        SurrealStorageError::TransactionCommit(_)
+                        | SurrealStorageError::TransactionCancel(_)
+                        | SurrealStorageError::TransactionSettlementPending { .. }
+                        | SurrealStorageError::TransactionWorker(_),
+                    )) => false,
+                    // The phases inside the callback.
+                    ("applicability" | "origin" | "transaction_receipt" | "claim_write" | "diagnostics_issuance", _) => true,
+                    ("transaction_worker", ResourceAuthorityError::Storage(
+                        SurrealStorageError::TransactionCancelled
+                        | SurrealStorageError::StatementTimeout { .. }
+                        | SurrealStorageError::TransactionCallbackPanicked,
+                    )) => true,
+                    _ => false,
+                },
+            },
+            FirstOwnerWorkspaceObservation::Join(_) => false,
+        };
+        if settled {
+            return Ok(());
+        }
+        Err(SurrealStorageError::TransactionSettlementPending { operation_id: self.original.operation_id }.into())
     }
 }
 impl SurrealStorage {
@@ -2829,6 +2858,101 @@ mod further_workspace_creation_tests {
         assert_eq!(owner.names(&storage).await, ["second"], "the refused creations left nothing");
 
         drop(storage);
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    fn is_pending<T>(result: Result<T, ResourceAuthorityError>, operation: &FirstOwnerWorkspaceCreationOperation) -> bool {
+        matches!(result, Err(ResourceAuthorityError::Storage(
+            SurrealStorageError::TransactionSettlementPending { operation_id },
+        )) if operation_id == operation.original.operation_id)
+    }
+
+    /// Red at the state before this change: the first of the two drains that the shutdown runs failed on the refused
+    /// creations. What the caller of a refused creation gets held before as well.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refused_creations_do_not_block_the_shutdown() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let owner = set_up_owner(&storage).await;
+        owner.create(&storage, "first").await.expect("the first workspace");
+        let other = linked_account_login(&storage, "Member").await;
+        root(&storage, "UPDATE first_owner_administration_origins:primary \
+            SET first_workspace_original.name = 'another name' RETURN NONE;").await;
+
+        // One refusal by the product inside the transaction, one by the database after rows were written in it.
+        for (login, phase) in [(&other, "origin"), (&owner, "claim_write")] {
+            let operation = storage.begin_account_workspace_creation(
+                &login.context, &login.creation_scope(), NewWorkspace { name: "refused".to_owned() },
+            ).await.expect("the operation starts");
+            let FirstOwnerWorkspaceObservation::Complete(result) = operation.wait().await else {
+                panic!("the creation worker did not finish");
+            };
+            assert_eq!(result.as_ref().as_ref().err().map(|failure| failure.phase), Some(phase));
+            assert!(is_pending(operation.workspace().await, &operation), "the caller's answer is unchanged");
+        }
+        assert_eq!(owner.names(&storage).await, ["first"], "the refused creations left nothing");
+
+        storage.drain_member_password_login_operations().await.expect("refused creations are settled");
+        storage.drain_member_session_exchange_operations().await.expect("no exchange is open");
+
+        drop(storage);
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// The outcome of one retained creation is replaced by each kind of failure. The settled ones are red at the state
+    /// before this change. The others held before, and go red if the drain accepts a failure without a proven rollback.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_creation_with_an_unknown_outcome_fails_the_shutdown() {
+        type Storage = SurrealStorageError;
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let owner = set_up_owner(&storage).await;
+        let operation = storage.begin_account_workspace_creation(
+            &owner.context, &owner.creation_scope(), NewWorkspace { name: "first".to_owned() },
+        ).await.expect("the operation starts");
+        operation.workspace().await.expect("the first workspace");
+        storage.drain_first_owner_workspace_operations().await.expect("a finished creation is settled");
+
+        let engine = || surrealdb::Error::internal("injected".to_owned());
+        let id = operation.original.operation_id;
+        let worker = FirstOwnerWorkspaceFailure::from;
+        let at = |phase, error: Storage| FirstOwnerWorkspaceFailure::at(phase)(error);
+        let failures = [
+            (true, worker(Storage::TransactionCancelled)),
+            (true, worker(Storage::StatementTimeout { waited_ms: 1 })),
+            (true, worker(Storage::TransactionCallbackPanicked)),
+            (true, at("claim_write", Storage::Database(engine()))),
+            (false, worker(Storage::TransactionCommit(engine()))),
+            (false, worker(Storage::TransactionCancel(engine()))),
+            (false, worker(Storage::TransactionSettlementPending { operation_id: id })),
+            (false, worker(Storage::TransactionWorker("injected".to_owned()))),
+            (false, worker(Storage::Database(engine()))),
+            (false, worker(Storage::Closed)),
+            (false, at("claim_write", Storage::TransactionCancel(engine()))),
+            (false, at("diagnostics_reservation", Storage::Database(engine()))),
+            (false, at("post_commit_canonical_read", Storage::StatementTimeout { waited_ms: 1 })),
+            (false, FirstOwnerWorkspaceFailure::invalid_input("post_commit_receipt")),
+            (false, FirstOwnerWorkspaceFailure::invalid_input("diagnostics_receipt")),
+        ];
+        for (settled, failure) in failures {
+            let case = format!("{} {}", failure.phase, failure.class());
+            *operation.state.lock().await = FirstOwnerWorkspaceState::Observed(
+                FirstOwnerWorkspaceObservation::Complete(Arc::new(Err(failure))),
+            );
+            let drained = storage.drain_first_owner_workspace_operations().await;
+            assert_eq!(drained.is_ok(), settled, "{case}");
+            assert!(settled || is_pending(drained, &operation), "{case}");
+            assert!(is_pending(operation.workspace().await, &operation), "the caller's answer is unchanged: {case}");
+        }
+
+        let lost = tokio::spawn(std::future::pending::<()>());
+        lost.abort();
+        *operation.state.lock().await = FirstOwnerWorkspaceState::Observed(FirstOwnerWorkspaceObservation::Join(
+            Arc::new(lost.await.expect_err("the worker was aborted")),
+        ));
+        assert!(is_pending(storage.drain_member_password_login_operations().await, &operation), "a lost worker");
+
+        drop((operation, storage));
         backend.close_and_remove().await.expect("remove the store");
     }
 }
