@@ -50950,5 +50950,19 @@
     "S6": "BLOCKS in part, contract names head-first delivery: patch_130, ad1ca30f2ac10807d after 112. A new terminal event is delivered only after the older waiting ones; a row that remains at shutdown is reported.",
     "S8": "BLOCKS, contract names typed shutdown: patch_131, af7b957f013b5deab after 116. run_shutdown turns every error into text, while the manual promises the two types.",
     "gvisor_kill": "BLOCKS under F5: kill marks the entry in memory and answers success while a running exec goes on. patch_124c, ac958711ea80ac78b, same head as 124, 124b and 126."
+  },
+  "host_lead_20261223_patch_112a_received": {
+    "recorded_at_utc": "2026-12-23T05:37:52.175378+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/112a-jail-start-and-cleanup-keep-their-limits.patch",
+    "sha256": "7a9f5f70f4d304ad8ff371e6ecc5bf7218fd80a87bc942e383bead6934ba549b",
+    "author": "ad1ca30f2ac10807d",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "also": "a7712e22ec5e7484e checks its two conditions",
+    "tree_of_the_whole_stack": "6501c694c8a44cf51945644816c95c0a4156f767",
+    "order": "after 118; same head as 106 and 112b",
+    "open": "112b, the GenieX part: until then the caller of a hung start still waits"
   }
 }
