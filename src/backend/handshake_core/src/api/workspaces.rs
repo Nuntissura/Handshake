@@ -3456,6 +3456,146 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// Runs `delete` while a second writer commits the workspace's write anchor, as a FEMS write does, inside
+    /// each of the first `conflicts` attempts. Returns the result and the number of attempts.
+    ///
+    /// An event in the store makes every attempt slow and visible: it takes a number from a sequence, which
+    /// other connections see before the attempt commits, and then sleeps for 2.5 seconds.
+    async fn delete_against_conflicts<T>(
+        state: &AppState,
+        workspace_id: &str,
+        conflicts: u32,
+        delete: impl std::future::Future<Output = T>,
+    ) -> Result<(T, u32), Box<dyn std::error::Error>> {
+        async fn next(state: &AppState) -> Result<i64, Box<dyn std::error::Error>> {
+            let mut row = state
+                .surreal
+                .test_admin_query("RETURN sequence::nextval('workspace_delete_attempts');".to_owned())
+                .await?;
+            Ok(row.take::<Option<i64>>(0)?.ok_or("sequence value")?)
+        }
+        state
+            .surreal
+            .test_admin_query(
+                "DEFINE SEQUENCE IF NOT EXISTS workspace_delete_attempts; \
+                 DEFINE EVENT OVERWRITE workspace_delete_slow_attempt ON TABLE workspaces WHEN $event = 'DELETE' \
+                 THEN { LET $attempt = sequence::nextval('workspace_delete_attempts'); sleep(2500ms); };"
+                    .to_owned(),
+            )
+            .await?;
+        let mut last = next(state).await?;
+        let mut attempts = 0;
+        let mut delete = Box::pin(delete);
+        loop {
+            let value = tokio::select! {
+                biased;
+                result = &mut delete => return Ok((result, attempts)),
+                value = async {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    next(state).await
+                } => value?,
+            };
+            // A number between two of ours belongs to an attempt that is now asleep, before its commit.
+            if value > last + 1 {
+                attempts += 1;
+                if attempts <= conflicts {
+                    state
+                        .surreal
+                        .test_admin_query_bound(
+                            fems_memory::WORKSPACE_WRITE_ANCHOR_UPSERT.to_owned(),
+                            json!({"anchor": {"key": workspace_id, "nonce": Uuid::now_v7().to_string()}}),
+                        )
+                        .await?;
+                }
+            }
+            last = value;
+        }
+    }
+
+    /// A commit conflict on an attempt slower than the 2 s of the retry policy is replayed: the delete ends in
+    /// one deletion. A conflict that never ends stops at the policy's attempts and leaves the workspace whole.
+    #[tokio::test]
+    async fn owned_workspace_delete_replays_a_slow_conflict_and_stops_at_a_permanent_one(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        use crate::storage::surreal::retry::RetryPolicy;
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_, headers) =
+            workspace_test_principal(&state, &binding, "workspace-delete-conflict").await?;
+        let mut targets = Vec::new();
+        for title in ["one slow conflict", "permanent conflict"] {
+            let workspace = create_owned_test_workspace(&state, &headers).await?;
+            let (status, created) = owned_route_json(
+                crate::api::knowledge_documents::routes(state.clone()),
+                "POST",
+                "/knowledge/documents",
+                &headers,
+                Some(json!({
+                    "workspace_id": workspace.id,
+                    "title": title,
+                    "content_json": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": title}]}]}
+                })),
+            )
+            .await?;
+            assert!(status.is_success(), "create rich document -> {status}: {created}");
+            let document_id = created["document"]["rich_document_id"]
+                .as_str()
+                .ok_or("created rich_document_id")?
+                .to_owned();
+            let before = workspace_cascade_rows(&state, &workspace.id, &document_id).await?;
+            assert_eq!((&before["workspace"], &before["documents"]), (&json!(1), &json!(1)), "{before}");
+            targets.push((workspace.id, document_id, before));
+        }
+
+        let (slow, slow_document, _) = &targets[0];
+        let (deleted, attempts) = delete_against_conflicts(
+            &state,
+            slow,
+            1,
+            delete_workspace(State(state.clone()), Path(slow.clone()), headers.clone()),
+        )
+        .await?;
+        assert_eq!(
+            deleted.map_err(|(status, Json(error))| format!("{status}: {}", error.error)),
+            Ok(StatusCode::NO_CONTENT),
+            "a slow first attempt that conflicts must be replayed (attempts: {attempts})"
+        );
+        assert_eq!(attempts, 2, "one conflict, one replay");
+        let after = workspace_cascade_rows(&state, slow, slow_document).await?;
+        assert_eq!((&after["workspace"], &after["documents"]), (&json!(0), &json!(0)), "{after}");
+
+        let (permanent, permanent_document, before) = &targets[1];
+        let authority = crate::api::authority::authorize_request(
+            &state,
+            &headers,
+            "fs.write",
+            ResourceKind::Workspace,
+            permanent,
+            ResourceAction::Delete,
+        )
+        .await
+        .map_err(|_| "owner delete authority")?;
+        let started = std::time::Instant::now();
+        let (refused, attempts) = delete_against_conflicts(
+            &state,
+            permanent,
+            u32::MAX,
+            state.surreal.delete_account_workspace(&authority.record_user_scope, permanent),
+        )
+        .await?;
+        let refused = refused.expect_err("a permanent conflict must not delete").to_string();
+        assert!(refused.contains("Transaction conflict"), "{refused}");
+        assert_eq!(attempts, RetryPolicy::CONTRACT.effective_maximum_attempts());
+        assert!(started.elapsed() < state.surreal.config().statement_timeout());
+        assert_eq!(
+            workspace_cascade_rows(&state, permanent, permanent_document).await?,
+            *before,
+            "a refused delete leaves the workspace whole"
+        );
+        Ok(())
+    }
+
     #[tokio::test]
     async fn owned_workspace_delete_rolls_back_source_and_grant_revocation_on_cascade_failure(
     ) -> Result<(), Box<dyn std::error::Error>> {

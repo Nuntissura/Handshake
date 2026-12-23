@@ -415,8 +415,16 @@ impl SurrealStorage {
         );
         // A commit conflict with a concurrent writer of this workspace (for example a mounted
         // CRDT push) wrote nothing; replay it under the bounded MT-142 policy instead of
-        // surfacing it as a protected-resource denial.
-        super::retry::retry_transaction_conflicts(self, format!("workspace-delete:{workspace_id}"), || {
+        // surfacing it as a protected-resource denial. As in `guarded_mutation`, one statement
+        // timeout covers all attempts together: without a deadline the policy stops after 2 s of
+        // wall clock, so a first attempt slower than that was never replayed.
+        use super::retry::{classify_surreal_storage_error, retry, RetryContext, RetryError, RetryPolicy, SystemJitter, TokioClock};
+        let deadline = std::time::Instant::now().checked_add(self.config().statement_timeout());
+        let mut context = RetryContext::unbounded().with_cancel(self.cancellation_token());
+        context.deadline = deadline;
+        let jitter = SystemJitter::new();
+        let attempts = retry(&RetryPolicy::CONTRACT, &context, Replay::idempotent(format!("workspace-delete:{workspace_id}")),
+            &TokioClock, &jitter, classify_surreal_storage_error, |_attempt| {
         let (session, account, principal, space, resource, workspace, external, grant, anchor, delete_body) = (
             session.clone(), account.clone(), principal.clone(), space.clone(), resource.clone(),
             workspace.clone(), external.clone(), grant.clone(), anchor.clone(), delete_body.clone());
@@ -508,7 +516,14 @@ COMMIT TRANSACTION;
             }
             Ok(())
         })))
-        }).await?;
+        });
+        match deadline {
+            Some(deadline) => Self::with_operation_deadline(deadline, attempts).await,
+            None => attempts.await,
+        }.map_err(|error| match error {
+            RetryError::Terminal { error, .. } | RetryError::Exhausted { last: error, .. } => error,
+            RetryError::Cancelled { .. } => SurrealStorageError::Closed,
+        })?;
         super::authority_mutation_submitted();
         self.resource_access_lifecycle().invalidate_workspace(workspace_id)
             .map_err(|_| ResourceAuthorityError::InvalidInput("lifecycle authority unavailable"))?;
