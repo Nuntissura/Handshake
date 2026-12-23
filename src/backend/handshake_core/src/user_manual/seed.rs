@@ -29,7 +29,7 @@ use super::migration_plan::naming_migration_plan;
 use super::registry::{user_manual_access_points, wp009_surface_registry, SurfaceGroup};
 use super::store::{
     sha256_hex, LegacyAliasRow, NewManualAnchor, NewManualSection, NewUserManualPage,
-    UserManualFeatureEntry, UserManualPage, UserManualStore, UserManualToolEntry,
+    UserManualFeatureEntry, UserManualPage, UserManualStore, UserManualToolEntry, LIST_CAP,
 };
 use super::USER_MANUAL_VERSION;
 use crate::kernel::model_manual::kernel002_no_context_model_manual;
@@ -55,6 +55,8 @@ pub struct SeedReport {
     pub seed_content_hash: String,
     pub pages_total: usize,
     pub pages_changed: usize,
+    /// Stored pages of another manual version that this corpus does not declare.
+    pub pages_removed: usize,
     pub tools_total: usize,
     pub tools_changed: usize,
     pub features_total: usize,
@@ -616,12 +618,22 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  blank owner account 403 `RESOURCE_SCOPE_REQUIRED`.\n\
                  - No installed scope answers 503 `RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE`: activate \
                  a workspace, then retry. Adding headers cannot repair it.\n\
+                 - After a 403 on an optional assertion, remove the header or correct it to the \
+                 server's value. Do not retry with another account id.\n\
                  - Exception: while a workspace is mounted, the console stream and the operator-chat \
                  model list, selection, launch, transcript and concurrency routes answer every refused \
                  scope or caller with the constant 403 `HSK-403-PROTECTED-RESOURCE`. While none is \
                  mounted they answer 503 with code `workspace_activation_required`: before the first \
                  activation, while a change to another workspace or session is being prepared, and after \
                  such a change failed.\n\n\
+                 Restart recovery of ModelLane runs does not read across owners. The `ModelLaneStore` method \
+                 `recover_restartable_runs_at_boot` needs a signed-in caller with \
+                 `model_lane.recovery.execute` on the workspace and recovers only runs whose five \
+                 scope fields equal the caller's. Handshake does not call it when it starts. \
+                 `SystemScopeAuthority::boot_recovery`, with the reason \
+                 `SYSTEM_SCOPE_BOOT_RESTART_RECOVERY`, names a recovery across owners, but no \
+                 product code uses it, and a `ModelLaneStore` that holds it is refused because it \
+                 has no exact scope.\n\n\
                  This scope is a local product boundary. It does not implement `WP-KERNEL-006` or \
                  `WP-KERNEL-007`.",
                 json!({
@@ -1904,17 +1916,22 @@ fn page_usermanual_surface() -> NewUserManualPage {
                  - 400 `bad_request` — empty search query, bad format/area token.\n\
                  - 403 `forbidden` — resync attempted by `cloud_model`/`unauthenticated`.\n\
                  - `stale_content` freshness verdicts — the binary's seed changed but the DB \
-                 was not resynced (or a page row was tampered): run the gated resync.\n\
+                 was not resynced (or a page row was tampered), or the DB holds a page that the \
+                 seed does not declare: run the gated resync. A page whose `source_kind` is \
+                 `runtime_edit` stays stored and reported.\n\
                  - `missing_tool_entry` / `stale_tool_entry`, `missing_feature_entry` / \
                  `stale_feature_entry`, and `missing_legacy_alias` / `stale_legacy_alias` — \
-                 non-page corpus rows drifted from the compiled seed: run the gated resync.",
+                 non-page corpus rows drifted from the compiled seed: run the gated resync. \
+                 Known limit: a stored tool, feature or alias row that the seed does not declare \
+                 is reported, but resync does not remove it.",
             ),
             section(
                 "recovery",
                 "Recovery",
                 "`POST /usermanual/resync` (operator/system/local_model) re-seeds idempotently — \
                  changed pages, tool entries, feature entries, and legacy aliases are written and \
-                 receipted. The freshness route names exactly which page, anchor, surface, tool, \
+                 receipted. Built-in pages that the seed does not declare are removed, each with \
+                 a receipt. The freshness route names exactly which page, anchor, surface, tool, \
                  feature, or alias is stale, uncovered, dangling, missing, or unseeded.",
             ),
         ],
@@ -6379,10 +6396,9 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  during restart recovery. A stale successor session and each other wrong scope \
                  receive the same absent-shaped result with no restricted identifiers. If the \
                  account-facing server has no complete ResourceScopeQuery, recovery navigation \
-                 fails closed as RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE. The explicit system \
-                 recovery path may traverse owners during boot, but it validates each recovered \
-                 child's scope against its canonical run and never converts an account-scoped \
-                 parent into an unscoped legacy row.",
+                 fails closed as RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE. No recovery path reads \
+                 across owners, and Handshake does not recover ModelLane runs by itself when it starts: \
+                 see [[backend-navigation-and-identity]].",
             ),
             section(
                 "navigation",
@@ -6689,8 +6705,9 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  absent rather than denied-with-detail; a cross-account read is \
                  reported as `RESOURCE_SCOPE_OWNER_MISMATCH`, a row with no owning \
                  account as `RESOURCE_SCOPE_UNATTRIBUTED`, and no denial message \
-                 carries the restricted row's identifiers. Cross-owner diagnostic \
-                 reads require an explicit named `SystemScopeAuthority`.",
+                 carries the restricted row's identifiers. There is no cross-owner \
+                 diagnostic read: a `ModelLaneStore` without the exact five-field \
+                 scope, also one that holds a `SystemScopeAuthority`, is refused.",
             ),
             section(
                 "navigation",
@@ -7847,7 +7864,7 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
             "Recompute metrics (POST .../loom/metrics/recompute)".into(),
         ],
         SurfaceGroup::UserManual => vec![
-            "POST /usermanual/resync (gated) re-seeds changed pages idempotently".into(),
+            "POST /usermanual/resync (gated) re-seeds changed pages idempotently and removes built-in pages the seed does not declare".into(),
             "GET /usermanual/freshness names the exact stale/uncovered/dangling item".into(),
         ],
         SurfaceGroup::ModelAccess => vec![
@@ -9173,9 +9190,18 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "missing authenticated session or workspace read grant".into(),
             "absent row or mismatched exact resource scope".into(),
             "missing server workspace scope".into(),
+            "400 bad_request: the artifacts route has neither an artifact selector nor context_bundle_id, or has two different artifact selector values; the lookup route does not have exactly one selector".into(),
+            "404 not_found: unknown run_id, lane_id, message_id or trace_id; a row of another scope gives the same answer".into(),
+            "409 ambiguous_lookup: the value belongs to several runs of the caller's scope".into(),
+            "503 navigation_authority_unavailable: the server cannot check the caller's authority now".into(),
+            "empty event_ledger_refs in a returned projection: a defect of the lane that wrote the rows".into(),
         ],
         recovery_steps: vec![
             "Use the narrowest supported lookup selector and the current authenticated workspace context.".into(),
+            "With a known run id, start with GET /swarm/model-lanes/navigation/runs/{run_id}, then narrow to the lane, message, artifact, trace, diagnostics or recovery route.".into(),
+            "For an artifact, query GET /swarm/model-lanes/navigation/artifacts with one value of artifact_ref, artifact_binding_id, artifact_manifest_ref, artifact_payload_ref, artifact_sha256 or content_hash, or with context_bundle_id. After 409 on this route, add run_id.".into(),
+            "For HBR-INT-009 gaps, compare the tier rows of GET /swarm/model-lanes/navigation/diagnostics/{run_id} with the model-lane-diagnostics page. Palmistry refs are observation evidence only.".into(),
+            "If a route or manual check fails after a route change, add the route, its registry row, its page anchor and its tool entry in the same change.".into(),
             "Compare returned canonical receipts with the source run before trusting a derived projection; navigation does not mutate authority.".into(),
             "Run the listed storage/restart, HTTP scope/denial, and UserManual commands separately; command metadata is not execution evidence.".into(),
         ],
@@ -9941,7 +9967,9 @@ pub async fn seeded_page_content_hash(
 
 /// Seed (or re-sync) the UserManual corpus into embedded SurrealDB. Idempotent: rows
 /// short-circuit on content hash; receipts are appended only for changed
-/// pages plus one summary receipt when anything changed. Also rewrites a
+/// pages plus one summary receipt when anything changed. Stored `builtin_seed`
+/// pages that the corpus does not declare are removed, each with a receipt;
+/// pages of another source kind stay. Also rewrites a
 /// `user_manual_versions` row whose hash or counts differ from the corpus.
 pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
     let store = UserManualStore::new(db);
@@ -9965,6 +9993,16 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
             pages_changed += 1;
         }
     }
+    let declared: std::collections::BTreeSet<&str> =
+        corpus.pages.iter().map(|page| page.slug.as_str()).collect();
+    let mut pages_removed = 0usize;
+    for stored in store.list_pages(None, None, LIST_CAP).await? {
+        if !declared.contains(stored.slug.as_str())
+            && store.remove_surplus_seed_page(&stored.slug).await?
+        {
+            pages_removed += 1;
+        }
+    }
     let mut tools_changed = 0usize;
     for tool in &corpus.tools {
         if store.upsert_tool_entry(tool).await? {
@@ -9984,7 +10022,8 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
         }
     }
 
-    let anything_changed = pages_changed + tools_changed + features_changed + aliases_changed > 0;
+    let anything_changed =
+        pages_changed + pages_removed + tools_changed + features_changed + aliases_changed > 0;
     let version_metadata_changed = existing_version.as_ref().is_some_and(|row| {
         row.seed_content_hash != seed_hash
             || row.page_count != corpus.pages.len() as i32
@@ -10007,6 +10046,7 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
                         "seed_content_hash": seed_hash,
                         "page_receipts": page_receipts,
                         "pages_changed": pages_changed,
+                        "pages_removed": pages_removed,
                         "tools_changed": tools_changed,
                         "features_changed": features_changed,
                         "aliases_changed": aliases_changed,
@@ -10024,6 +10064,7 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
         seed_content_hash: seed_hash,
         pages_total: corpus.pages.len(),
         pages_changed,
+        pages_removed,
         tools_total: corpus.tools.len(),
         tools_changed,
         features_total: corpus.features.len(),

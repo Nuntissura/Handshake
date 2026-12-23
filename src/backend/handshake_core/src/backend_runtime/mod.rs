@@ -429,6 +429,7 @@ async fn run(
                 target: "handshake_core::user_manual",
                 manual_version = %report.manual_version,
                 pages_changed = report.pages_changed,
+                pages_removed = report.pages_removed,
                 tools_changed = report.tools_changed,
                 features_changed = report.features_changed,
                 aliases_changed = report.aliases_changed,

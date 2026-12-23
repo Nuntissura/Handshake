@@ -1931,6 +1931,9 @@ fn product_local_scope_manual_matches_server_owned_exact_authority() {
         "RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE",
         "RESOURCE_SCOPE_MISMATCH",
         "does not implement `WP-KERNEL-006` or `WP-KERNEL-007`",
+        "Restart recovery of ModelLane runs does not read across owners",
+        "SystemScopeAuthority::boot_recovery",
+        "SYSTEM_SCOPE_BOOT_RESTART_RECOVERY",
     ] {
         assert!(
             body.contains(required),
@@ -1947,6 +1950,28 @@ fn product_local_scope_manual_matches_server_owned_exact_authority() {
         assert!(
             !body.contains(stale),
             "backend-navigation-and-identity must not retain stale authority text `{stale}`"
+        );
+    }
+
+    let recovery = scanned_body(&corpus, "model-lane-recovery");
+    assert!(recovery.contains("No recovery path reads across owners"));
+    assert!(!recovery.contains("may traverse owners during boot"));
+
+    let navigation = corpus
+        .tools
+        .iter()
+        .find(|tool| tool.tool_id == "model_lane_navigation_api_tests")
+        .expect("navigation tool entry");
+    for (list, required) in [
+        (&navigation.common_errors, "400 bad_request"),
+        (&navigation.common_errors, "409 ambiguous_lookup"),
+        (&navigation.common_errors, "503 navigation_authority_unavailable"),
+        (&navigation.recovery_steps, "/swarm/model-lanes/navigation/runs/{run_id}"),
+        (&navigation.recovery_steps, "artifact_payload_ref"),
+    ] {
+        assert!(
+            list.iter().any(|entry| entry.contains(required)),
+            "navigation tool entry must document `{required}`"
         );
     }
 }

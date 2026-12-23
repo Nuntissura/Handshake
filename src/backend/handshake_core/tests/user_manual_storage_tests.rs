@@ -19,6 +19,7 @@ use handshake_core::kernel::KernelEventType;
 use handshake_core::model_manual::{model_manual, render_model_manual_markdown};
 use handshake_core::storage::surreal::SurrealDatabase;
 use handshake_core::storage::Database;
+use handshake_core::user_manual::fixtures::{delete_page, insert_orphan_page};
 use handshake_core::user_manual::freshness::{check_freshness, FreshnessVerdictKind};
 use handshake_core::user_manual::migration_plan::naming_migration_plan;
 use handshake_core::user_manual::registry::wp009_surface_registry;
@@ -887,6 +888,62 @@ async fn mt204_freshness_detects_non_page_corpus_tampering() {
         "reseed must restore full corpus freshness: {:?}",
         fresh.verdicts
     );
+}
+
+/// MT-172 (98efa4d0 user_manual/freshness.rs:287-310): one stored page that the seed does not
+/// declare makes the manual not fresh. Resync removes a built-in one with a receipt, also when the
+/// same page came back in between, and keeps a runtime edit, which stays reported.
+#[tokio::test]
+async fn mt204_freshness_reports_a_surplus_page_and_resync_clears_it() {
+    let backend = manual_test_backend().await.expect("open embedded backend");
+    ensure_seeded(&backend.db).await.expect("seed");
+    let clean = check_freshness(&backend.db).await.expect("freshness");
+    assert!(clean.fresh, "seeded manual must start fresh: {clean:?}");
+    let store = UserManualStore::new(&backend.db);
+    let surplus = mt022_fixture_page("fixture-surplus-page", "surplus");
+
+    for round in 1..=2 {
+        let (_, stored) = store
+            .upsert_page(&surplus, USER_MANUAL_VERSION, "current")
+            .await
+            .expect("store one surplus page");
+        assert!(stored, "round {round}: the surplus page is stored");
+        let report = check_freshness(&backend.db).await.expect("freshness with surplus");
+        assert!(!report.fresh, "round {round}: a surplus page reported fresh");
+        let problems: Vec<_> = report.verdicts.iter().filter(|v| v.kind.is_problem()).collect();
+        assert_eq!(problems.len(), 1, "round {round}: {problems:?}");
+        assert_eq!(problems[0].kind, FreshnessVerdictKind::StaleContent);
+        assert_eq!(problems[0].subject, surplus.slug);
+
+        let resync = ensure_seeded(&backend.db).await.expect("resync");
+        assert_eq!((resync.pages_changed, resync.pages_removed), (0, 1));
+        assert!(resync.version_receipt_event_id.is_some());
+        assert!(store
+            .get_page_by_slug(&surplus.slug)
+            .await
+            .expect("read removed page")
+            .is_none());
+        assert_eq!(
+            page_receipt_count(&backend.db, &surplus.slug).await,
+            2 * round,
+            "round {round}: one receipt for the page and one for its removal"
+        );
+        let healed = check_freshness(&backend.db).await.expect("freshness after resync");
+        assert!(healed.fresh, "round {round}: {:?}", healed.verdicts);
+    }
+
+    let runtime_edit = insert_orphan_page(&backend.db).await.expect("store a runtime edit");
+    let resync = ensure_seeded(&backend.db).await.expect("resync beside a runtime edit");
+    assert_eq!(resync.pages_removed, 0, "resync never removes a runtime edit");
+    let report = check_freshness(&backend.db).await.expect("freshness with a runtime edit");
+    assert!(!report.fresh);
+    assert!(report.verdicts.iter().any(|v| {
+        v.kind == FreshnessVerdictKind::StaleContent
+            && v.subject == runtime_edit
+            && v.detail.contains("runtime_edit")
+    }));
+    assert_eq!(delete_page(&backend.db, &runtime_edit).await.expect("delete it"), 1);
+    assert!(check_freshness(&backend.db).await.expect("final freshness").fresh);
 }
 
 /// MT-194: bounded search finds seeded content; LIKE wildcards are escaped

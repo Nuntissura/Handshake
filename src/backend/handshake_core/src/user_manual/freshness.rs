@@ -10,7 +10,8 @@
 //! Verdict vocabulary (stable, machine-consumable):
 //! * `current`            — page row matches the compiled-in content hash.
 //! * `stale_content`      — page row exists but its hash differs from the
-//!                          seed (changed seed without resync, or tampering).
+//!                          seed (changed seed without resync, or tampering),
+//!                          or the seed does not declare the stored page.
 //! * `missing_page`       — the seed expects a page the DB does not hold.
 //! * `uncovered_surface`  — a registry surface has NO `http_route` anchor on
 //!                          any page (spec 10.15.8 build-rule defect).
@@ -174,6 +175,25 @@ pub async fn check_freshness(db: &SurrealDatabase) -> StorageResult<FreshnessRep
                     });
                 }
             }
+        }
+    }
+
+    // A stored page that the seed does not declare is not current either.
+    for stored in &stored_pages {
+        if !seed_slugs.contains(stored.slug.as_str()) {
+            verdicts.push(FreshnessVerdict {
+                kind: FreshnessVerdictKind::StaleContent,
+                subject: stored.slug.clone(),
+                detail: if stored.source_kind == "builtin_seed" {
+                    "database holds a page the seed corpus does not declare — run POST /usermanual/resync to remove it"
+                        .to_string()
+                } else {
+                    format!(
+                        "database holds a page the seed corpus does not declare; its source kind is {}, so POST /usermanual/resync keeps it",
+                        stored.source_kind
+                    )
+                },
+            });
         }
     }
 

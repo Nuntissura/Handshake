@@ -595,14 +595,14 @@ impl<'a> UserManualStore<'a> {
         content_hash: &str,
         manual_version: &str,
         status: &str,
-        completed_receipt: Option<&str>,
+        absent_after: Option<&str>,
     ) -> StorageResult<NewKernelEvent> {
         let predecessor =
             match existing {
                 Some(stored) => sha256_hex(&serde_json::to_string(stored).map_err(|_| {
                     StorageError::Validation("user manual page predecessor invalid")
                 })?),
-                None => completed_receipt
+                None => absent_after
                     .map(|receipt| format!("absent-after:{receipt}"))
                     .unwrap_or_else(|| "absent".to_owned()),
             };
@@ -721,13 +721,24 @@ impl<'a> UserManualStore<'a> {
             (true, Some(seed)) => self.completed_page_receipt(seed, &page.slug).await?,
             _ => None,
         };
+        // A page that a resync removed comes back as a new mutation: its last removal is part
+        // of the predecessor, so the receipt of its earlier creation cannot block it.
+        let removal_receipt = match &existing {
+            None => self.last_page_removal_receipt(&page.slug).await?,
+            Some(_) => None,
+        };
+        let absent_after = match (&completed_receipt, &removal_receipt) {
+            (Some(completed), Some(removal)) => Some(format!("{completed}:{removal}")),
+            (Some(receipt), None) | (None, Some(receipt)) => Some(receipt.clone()),
+            (None, None) => None,
+        };
         let (receipt, event) = prepare_event(self.page_mutation_receipt_event(
             page,
             &existing,
             &content_hash,
             manual_version,
             status,
-            completed_receipt.as_deref(),
+            absent_after.as_deref(),
         )?)?;
         #[derive(SurrealValue)]
         struct SectionInput {
@@ -813,6 +824,69 @@ impl<'a> UserManualStore<'a> {
             4,
         ).await?;
         Ok((page_id, true, Some(receipt.event_id)))
+    }
+
+    async fn last_page_removal_receipt(&self, slug: &str) -> StorageResult<Option<String>> {
+        Ok(self
+            .db
+            .list_kernel_events_for_aggregate("user_manual_entry", slug)
+            .await?
+            .into_iter()
+            .rev()
+            .find(|event| event.payload["action"] == "page_removed")
+            .map(|event| event.event_id))
+    }
+
+    /// Remove a stored `builtin_seed` page that the running corpus does not declare, with its
+    /// sections and anchors, and append a `page_removed` receipt in the same transaction. The
+    /// caller decides that the slug is not declared. A page of another source kind is kept.
+    pub(super) async fn remove_surplus_seed_page(&self, slug: &str) -> StorageResult<bool> {
+        let _guard = USER_MANUAL_MUTATION_LOCK.lock().await;
+        let Some(stored) = self.get_page_by_slug(slug).await? else {
+            return Ok(false);
+        };
+        let page = &stored.0;
+        if page.source_kind != "builtin_seed" {
+            return Ok(false);
+        }
+        let predecessor = sha256_hex(
+            &serde_json::to_string(&stored)
+                .map_err(|_| StorageError::Validation("user manual page predecessor invalid"))?,
+        );
+        let (_, event) = prepare_event(self.manual_mutation_receipt_event(
+            "page_removed",
+            slug,
+            json!({
+                "content_hash": page.content_hash,
+                "manual_version": page.manual_version,
+                "page_kind": page.page_kind,
+            }),
+            &predecessor,
+        )?)?;
+        #[derive(SurrealValue)]
+        struct Bindings {
+            page_record: RecordId,
+            content_hash: String,
+            page_receipt: Option<RecordId>,
+            event: LedgerWrite,
+        }
+        self.rows_at::<surrealdb::types::Value, _>(
+            "BEGIN TRANSACTION; IF array::len((SELECT VALUE id FROM $page_record WHERE source_kind = 'builtin_seed' \
+                AND content_hash = $content_hash AND ledger_event_id = $page_receipt LIMIT 1)) != 1 \
+                { THROW 'user manual page changed before its removal'; }; CREATE $event.record CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, authority_session_id: $event.authority_session_id, authority_capability_id: $event.authority_capability_id, authority_action: $event.authority_action, created_at: $event.created_at }; DELETE user_manual_sections WHERE page_id = $page_record; DELETE user_manual_anchors WHERE page_id = $page_record; DELETE $page_record; COMMIT TRANSACTION;",
+            Bindings {
+                page_record: manual_thing("user_manual_pages", &page.page_id),
+                content_hash: page.content_hash.clone(),
+                page_receipt: manual_opt_thing(
+                    "kernel_event_ledger",
+                    page.ledger_event_id.as_deref(),
+                ),
+                event,
+            },
+            5,
+        )
+        .await?;
+        Ok(true)
     }
 
     /// Test-only counterfactual: commit the receipt a concurrent writer of this
