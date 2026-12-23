@@ -64961,5 +64961,22 @@
     "end_tree": "4b4fb295094306e5f4150271727c046fd15269e3",
     "list_by": "a672583dc5aa3fd19",
     "state": "NOT released"
+  },
+  "host_lead_20261223_101_e_rust_c1_and_c2": {
+    "recorded_at_utc": "2026-12-23T14:07:06.910602+00:00",
+    "c1": {
+      "patch": "r52/patches/101-e-rust-c1-the-refusals-of-the-import-are-recognised.patch 0918bfbff841023927ba661626db85d23929bc9bee3a70b295e04d16cbf9d0f5",
+      "by": "a2539380c15b9591e",
+      "finding_of": "a7712e22ec5e7484e: the engine puts 'An error occurred: ' before a thrown text, so two refusals would have ended as 503 without a reason",
+      "replayed_by_the_host_lead": "behind 101-h2 gives 46eaec9418bfd4b2bf47cdf5c133d1a971350ac2"
+    },
+    "c2": {
+      "condition_of": "af19d44964f4edc04",
+      "finding": "the older import asks for no sign-in, runs as the program and can stop and retire the watcher of another app",
+      "decision": "yes: the mounted route serves only the new way; an older slot gets not_available before anything is read or done; the older handler goes back to its earlier code, which no product route mounts; the two helper functions go",
+      "nothing_lost": "only the start handler makes the slots of the older import, and that route is not mounted in the product"
+    },
+    "101_h1_c1": "GO by a7712e22ec5e7484e, by reading, no finding",
+    "state": "not compiled, not run"
   }
 }
