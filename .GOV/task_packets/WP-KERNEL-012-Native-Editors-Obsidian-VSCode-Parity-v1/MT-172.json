@@ -64820,5 +64820,32 @@
     "recorded_at_utc": "2026-12-23T13:59:35.431134+00:00",
     "rights": "ACCEPT by af19d44964f4edc04: no moment with a weaker rule in a new store or in the upgrade statements",
     "code": "ACCEPT by a6addd25ecae27ab8"
+  },
+  "host_lead_20261223_rights_reviews_done_so_far": {
+    "recorded_at_utc": "2026-12-23T13:59:51.101589+00:00",
+    "by": "af19d44964f4edc04, by reading; nothing compiled or run",
+    "ACCEPT": [
+      "101-e3 5d93dee3",
+      "A1-c2 6e3035dd",
+      "234j-c2 f4c553fe",
+      "234k2 1f400fad",
+      "B1b-c1 baeaba9f",
+      "262 cb6d6e56",
+      "A4-c1 59df40d2"
+    ],
+    "both_sides_accepted_now": [
+      "101-b-v2, 101-e-schema, 101-e2, 101-e3",
+      "A1-c2",
+      "234j-c2",
+      "234k2",
+      "B1b-c1",
+      "262"
+    ],
+    "101_h1_ACCEPT_WITH_CONDITIONS": [
+      "it reaches no user without h2",
+      "the error codes in settle() are compared with the codes that parts c and d2 really send"
+    ],
+    "found_with_A1_c2": "bootstrap_model_lane_schema sends the whole schema file without a transaction each time it runs; before A1-c2 an older, weaker text of three fields held for a short time on each run; A1-c2 closes that",
+    "specification": "see host_lead_20261223_b1b_c1_accepted"
   }
 }
