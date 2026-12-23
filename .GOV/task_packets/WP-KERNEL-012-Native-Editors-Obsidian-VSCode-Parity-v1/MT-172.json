@@ -54569,5 +54569,62 @@
     "basis": "source reading only",
     "judgement": "no loss, no patch",
     "limit": "The check for unreachable manual pages reads at most 500 anchors per page, and the removal of surplus manual pages looks at the first 500 stored pages; today's manual has about 45 pages and far fewer than 500 anchors on any page, and 98efa4d0 cut the links at 500 for the whole manual and removed no surplus pages."
+  },
+  "host_lead_20261223_reviews_sixty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T07:33:09.866157+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "140i-3-v2": "GO",
+      "158b-v2": "GO",
+      "158c": "GO",
+      "161b": "GO"
+    },
+    "a37e1919321a7c901": {
+      "81a-v2 (8fb39548)": "GO, only together with 166"
+    },
+    "open": {
+      "140i-3-v2 and 169-v2 and 166 and the texts of 162-v3": "af19d44964f4edc04",
+      "158b-v2, 158c, 161b, 162-v3 difference, 81a-v2, 166": "a7712e22ec5e7484e",
+      "164-v3": "text, a37e1919321a7c901"
+    },
+    "limits": [
+      "140i-3-v2: with hidepid=2 foreign processes stay invisible",
+      "140i-3-v2: cleanup_after_restart of an ephemeral handle without a root on disk answers AlreadyAbsent without the check for unreadable processes, older than the patch",
+      "158b-v2: the refusal line is written to stderr while a lock is held",
+      "161b: no limit; needs paging if pages ever become writable at runtime",
+      "llm/mod.rs 603 still promises a next-boot reconcile"
+    ]
+  },
+  "host_lead_20261223_release_9_stack": {
+    "recorded_at_utc": "2026-12-23T07:33:09.866157+00:00",
+    "by": "af7b957f013b5deab, replayed by the host lead",
+    "base_tree": "81a884aed264f77ea5d158b294bc8634f0ce9bb7",
+    "order": [
+      "161",
+      "163",
+      "165",
+      "164-v3",
+      "81a-v2",
+      "161b",
+      "162-v3",
+      "158",
+      "158b-v2",
+      "158c",
+      "140i-3-v2",
+      "169-v2",
+      "166"
+    ],
+    "end_tree": "1d5d0d95404761eed0313b5c213600bae408f65c",
+    "fixed_pairs": [
+      "161 before 161b",
+      "158, 158b-v2 and 158c together",
+      "165 before 166",
+      "81a-v2 with 166"
+    ],
+    "not_in_the_stack": [
+      "167",
+      "168"
+    ],
+    "state": "PREPARED, NOT RELEASED"
   }
 }
