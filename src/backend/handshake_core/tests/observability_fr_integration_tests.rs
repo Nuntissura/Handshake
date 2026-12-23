@@ -35,6 +35,7 @@ use handshake_core::flight_recorder::spans::{
 use handshake_core::storage::surreal::{SurrealStorage, SurrealStorageError};
 use handshake_core::storage::tests::embedded_test_backend;
 use serde_json::json;
+use surrealdb::types::SurrealValue;
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------

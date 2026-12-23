@@ -95,6 +95,7 @@ use handshake_core::mt_executor::cancellation::{
     ForceCancelReport, HookFailure, MtCancellationCleanupHook, MtCancellationReason, MtCanceller,
 };
 use handshake_core::mt_executor::job::{MicroTaskJob, MicroTaskJobId, MicroTaskJobState};
+use surrealdb::types::SurrealValue;
 use uuid::Uuid;
 
 // ============================================================================
