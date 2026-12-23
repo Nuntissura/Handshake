@@ -54055,5 +54055,24 @@
       "a damaged newest run that names an unreadable document is skipped by latest without a warning"
     ],
     "to_run": "the latest cases with {} and with the earlier record"
+  },
+  "host_lead_20261223_patch_164_and_damaged_receipts": {
+    "recorded_at_utc": "2026-12-23T07:20:41.476235+00:00",
+    "author": "a2539380c15b9591e",
+    "basis": "source reading only",
+    "164": {
+      "sha256": "730b5f5df7033733d20e4d1b5f9ccbbdb17543cccf53d10bdda5a3b9aca5e2cb",
+      "state": "replaced by 164-v2 before review"
+    },
+    "second_broken_step": "assert_incomplete_legacy_scope_is_absent damages a run row as a signed-in user; the table refuses that, and a table event refuses the store owner with HSK-403-RUN-ATTACHMENT",
+    "path_exception": "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs, extended to this second step only",
+    "for_the_final_validator": "the way of causing the damage changes, the denial checks stay",
+    "ordered": {
+      "164-v2": "both steps",
+      "165": "refuse when a readable message or lease names a lane that is not readable; no schema change",
+      "166": "compare discovered ids with readable ones, schema and Rust; only if 98efa4d0 refused such damage"
+    },
+    "rule": "if 98efa4d0 refused a damaged receipt here, the gap is a loss that blocks and is not turned into a limit",
+    "open": "proof from the source of 98efa4d0"
   }
 }
