@@ -58470,5 +58470,15 @@
       "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-12.txt",
       "sha256": "5a78a6cbc2d7ee557187de220bc73693f8c777bcbdafe0dad75620027e483748"
     }
+  },
+  "host_lead_20261223_reviews_hundred_twelfth_round": {
+    "recorded_at_utc": "2026-12-23T09:11:00.823208+00:00",
+    "basis": "source reading only",
+    "213-v2": {
+      "a7712e22ec5e7484e": "GO for 323d3c974c2ff669fbdf635f334a234ac8012a04832f22c0749b06f083df2397",
+      "open": "af19d44964f4edc04"
+    },
+    "correction": "host_lead_20261223_checks_without_a_target: 27 checks are renamed, moved or covered by others, not 26 (15 renamed or split, 3 renamed target, 1 moved, 8 covered by others)",
+    "ordered": "a7712e22ec5e7484e resolves the DOUBTFUL rows of validator-exceptions-v7.tsv until 221 arrives"
   }
 }
