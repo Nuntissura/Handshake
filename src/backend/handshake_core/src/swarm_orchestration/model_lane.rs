@@ -366,10 +366,10 @@ pub(crate) enum RoleConsumptionCommand {
         message_id: String,
         acknowledgement: RoutingStageAcknowledgementIntent,
     },
+    /// The second review of a runner: the verdict on the candidate of a waiting stage, then the acknowledgement.
     RecordReviewCompletion {
         operation_id: Uuid,
-        selector: RoleEvidenceConsumeSelector,
-        verdict: handshake_role_authority::domain::RecordValidatorVerdict,
+        issuance: Arc<crate::storage::surreal::resource_authority::InitialValidatorIssuance>,
     },
     ResolvePromotion {
         operation_id: Uuid,
@@ -393,16 +393,37 @@ impl RoleConsumptionCommand {
         match self {
             Self::IssueInitialValidatorVerdict { operator, .. } => vec![operator],
             Self::ReviewInvocation { selector, .. }
-            | Self::AcknowledgeRoutingStage { selector, .. }
-            | Self::RecordReviewCompletion { selector, .. } => vec![selector],
+            | Self::AcknowledgeRoutingStage { selector, .. } => vec![selector],
+            Self::RecordReviewCompletion { issuance, .. } => issuance.stage().map(|stage| stage.selector()).into_iter().collect(),
             Self::ResolvePromotion { selectors, .. } => vec![&selectors.operator, &selectors.validator],
         }
+    }
+
+    /// The custody of a command that a runner executes under a protected record.
+    pub(crate) fn runner_issuance(&self) -> Option<&Arc<crate::storage::surreal::resource_authority::InitialValidatorIssuance>> {
+        match self {
+            Self::IssueInitialValidatorVerdict { issuance, .. } | Self::RecordReviewCompletion { issuance, .. } => Some(issuance),
+            _ => None,
+        }
+    }
+
+    /// The first receipt, if `action` is the verdict of the second review. Only that verdict is about another artifact
+    /// than the designation.
+    pub(crate) fn stage_verdict_prior(
+        &self, action: &handshake_role_authority::domain::ActionKey,
+    ) -> Option<&handshake_role_authority::domain::ResolutionExpectation> {
+        let Self::RecordReviewCompletion { issuance, .. } = self else { return None; };
+        issuance.stage().filter(|_| &issuance.verdict().action == action).map(|stage| &stage.selector().expectation)
     }
 }
 
 pub(crate) enum RoleConsumptionResult {
     ReviewInvocation(handshake_role_authority::domain::RoleReceipt),
     ReviewCompletion(handshake_role_authority::domain::RoleReceipt),
+    StageReview {
+        verdict: handshake_role_authority::domain::RoleReceipt,
+        acknowledgement: handshake_role_authority::domain::RoleReceipt,
+    },
     Promotion(ModelLanePromotionDecisionRecord),
     RoutingStageAcknowledgement(super::routing_execution::ModelLaneRoutingExecutionState),
 }

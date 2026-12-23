@@ -1608,17 +1608,43 @@ pub(crate) struct TxCheckedRoleEvidence<'tx> {
     command: crate::swarm_orchestration::model_lane::RoleConsumptionCommand,
 }
 
+fn role_receipt_target(
+    receipt: &handshake_role_authority::domain::RoleReceipt,
+) -> Result<super::resource_authority::ProtectedRoleEvidenceTarget, SurrealStorageError> {
+    let bytes = handshake_role_authority::canonical::canonical_receipt_bytes(receipt)
+        .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+    let scope = role_storage_scope(&receipt.body.scope);
+    Ok(super::resource_authority::ProtectedRoleEvidenceTarget {
+        record_kind: ModelLaneRecordKind::RoleEvidence.as_str().to_owned(),
+        record_id: stable_record_id(ModelLaneRecordKind::RoleEvidence.as_str(), &receipt.body.action.idempotency_key, &scope),
+        event_id: receipt.event.event_id.clone(), record_sha256: sha256_hex(&bytes), issuer_scope: receipt.body.scope.clone(),
+    })
+}
+
+/// The candidate that a stage verdict judges is the stored payload of the request that the stage waits on.
+fn validate_stage_candidate(
+    verdict: &handshake_role_authority::domain::RecordValidatorVerdict,
+    request: &crate::swarm_orchestration::model_lane::NewModelLaneMessage, candidate: &SurrealModelLaneRecord,
+) -> Result<(), SurrealStorageError> {
+    let value: Value = serde_json::from_str(&candidate.record_json)
+        .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "routing candidate artifact is malformed" })?;
+    let field = |name: &str| value.get(name).and_then(Value::as_str);
+    let subject = &verdict.subject;
+    let hash = subject.sha256.to_hex();
+    if request.run_id != verdict.run.run_id || candidate.run_id != verdict.run.run_id
+        || request.payload_ref != subject.artifact_ref || request.payload_sha256.as_str() != hash.as_str()
+        || field("artifact_ref") != Some(subject.artifact_ref.as_str())
+        || field("artifact_manifest_ref") != Some(subject.manifest_ref.as_str())
+        || field("artifact_sha256") != Some(hash.as_str()) || field("content_hash") != Some(hash.as_str())
+        || subject.version != candidate.event_stream_version.to_string() {
+        return Err(SurrealStorageError::TransactionAuthorityRequired);
+    }
+    Ok(())
+}
+
 impl TxCheckedRoleEvidence<'_> {
     pub(crate) fn protected_consumption_target(&self) -> Result<super::resource_authority::ProtectedRoleEvidenceTarget, SurrealStorageError> {
-        let receipt = self.receipt();
-        let bytes = handshake_role_authority::canonical::canonical_receipt_bytes(receipt)
-            .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
-        let scope = role_storage_scope(&receipt.body.scope);
-        Ok(super::resource_authority::ProtectedRoleEvidenceTarget {
-            record_kind: ModelLaneRecordKind::RoleEvidence.as_str().to_owned(),
-            record_id: stable_record_id(ModelLaneRecordKind::RoleEvidence.as_str(), &receipt.body.action.idempotency_key, &scope),
-            event_id: receipt.event.event_id.clone(), record_sha256: sha256_hex(&bytes), issuer_scope: receipt.body.scope.clone(),
-        })
+        role_receipt_target(self.receipt())
     }
     pub(crate) fn operation_id(&self) -> uuid::Uuid { self.operation_id }
     pub(crate) fn receipt(&self) -> &handshake_role_authority::domain::RoleReceipt { self.verified.receipt() }
@@ -9189,7 +9215,25 @@ COMMIT TRANSACTION;
         if sender.run_id != verdict.run.run_id || sender.kind != crate::swarm_orchestration::model_lane::ModelLaneKind::HumanOperator {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
-        for (kind, record) in [(ModelLaneRecordKind::Message, request_record), (ModelLaneRecordKind::Lane, sender_record)] {
+        let mut sources = vec![(ModelLaneRecordKind::Message, request_record), (ModelLaneRecordKind::Lane, sender_record)];
+        if let Some(stage) = issuance.stage() {
+            let waiting_id = &stage.acknowledgement().stage.authority_request_message_ref;
+            let waiting_record = self.get_in_transaction(transaction, ModelLaneRecordKind::Message, waiting_id, &scope).await?
+                .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+            let waiting = crate::swarm_orchestration::model_lane::surreal_message_record(waiting_record.clone())
+                .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?.inner;
+            let mut candidates = self.find_by_term_in_transaction(transaction, ModelLaneRecordKind::ContextArtifact,
+                &format!("artifact_ref={}", waiting.payload_ref), &scope).await?;
+            let (Some(candidate), true) = (candidates.pop(), candidates.is_empty()) else {
+                return Err(SurrealStorageError::TransactionAuthorityRequired);
+            };
+            validate_stage_candidate(verdict, &waiting, &candidate)?;
+            sources.push((ModelLaneRecordKind::Message, waiting_record));
+            sources.push((ModelLaneRecordKind::ContextArtifact, candidate));
+            // The login cannot read a receipt of its runner. The runner reads this one by its event and hash before it signs.
+            targets.push(role_receipt_target(stage.prior())?);
+        }
+        for (kind, record) in sources {
             self.validate_event_link_in_transaction(transaction, kind, &record, &scope).await?;
             targets.push(super::resource_authority::ProtectedRoleEvidenceTarget {
                 record_kind: kind.as_str().to_owned(), record_id: stable_record_id(kind.as_str(), &record.aggregate_id, &scope),
@@ -9548,6 +9592,7 @@ COMMIT TRANSACTION;
         query: &ModelLaneQuery<'_, '_>,
         selector: &crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector,
         body: &handshake_role_authority::domain::RoleEvidenceBody,
+        stage_verdict_prior: Option<&handshake_role_authority::domain::ResolutionExpectation>,
     ) -> Result<(), SurrealStorageError> {
         let designation = selector.designation_ref.as_ref().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let producer = selector.producer.as_ref().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
@@ -9574,7 +9619,12 @@ COMMIT TRANSACTION;
                     && request.expected.base_vector_ref == body.expected.base_vector_ref
                     && request.expected.schema_id == body.expected.schema_id,
         };
-        if request.runner != *producer || request.run != body.run || request.subject != body.subject
+        let subject_matches = match stage_verdict_prior {
+            Some(prior) => matches!(&body.purpose, handshake_role_authority::domain::Purpose::StageAcknowledgement(_))
+                && request.subject == prior.subject && body.subject != prior.subject,
+            None => request.subject == body.subject,
+        };
+        if request.runner != *producer || request.run != body.run || !subject_matches
             || !expected_matches || request.scope.owner_account_id != scope.owner_account_id
             || request.scope.workspace_id != scope.workspace_id || row.aggregate_id != request.action.action_id
             || row.idempotency_key != request.action.idempotency_key || row.run_id != request.run.run_id {
@@ -9616,7 +9666,7 @@ COMMIT TRANSACTION;
         body: &handshake_role_authority::domain::RoleEvidenceBody,
     ) -> Result<(), SurrealStorageError> {
         let query = ModelLaneQuery::Transaction(transaction);
-        let read = self.validate_validator_designation(&query, selector, body);
+        let read = self.validate_validator_designation(&query, selector, body, consumer.command().stage_verdict_prior(&body.action));
         if consumer.protected_consumption_body().is_some() {
             let event = selector.designation_ref.as_ref().and_then(|reference|
                 reference.as_str().strip_prefix("eventledger://validator-designation/"))
@@ -9624,39 +9674,35 @@ COMMIT TRANSACTION;
             consumer.with_protected_role_evidence_consumption(event, read).await
         } else { read.await }
     }
-    pub(crate) async fn put_initial_validator_verdict<'tx>(
-        &self,
-        transaction: &'tx super::SurrealTransactionContext<'tx>,
-        consumer: &super::resource_authority::CurrentConsumerSeal<'tx>,
-        operator_prior: &TxCheckedRoleEvidence<'tx>,
-        issuance: &super::resource_authority::InitialValidatorIssuance,
-    ) -> Result<TxCheckedRoleEvidence<'tx>, SurrealStorageError> {
-        use handshake_role_authority::domain::{Role, Purpose};
-        let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict {
-            operator, issuance: captured, ..
-        } = consumer.command() else { return Err(SurrealStorageError::TransactionAuthorityRequired); };
-        operator_prior.require_matches(transaction, consumer.operation_id(), operator)?;
-        let verdict = issuance.verdict();
-        let prior = &operator_prior.receipt().body;
-        if !std::ptr::eq(captured.as_ref(), issuance) || !consumer.matches_transaction(transaction)
-            || consumer.current_scope() != &verdict.scope || prior.role != Role::Operator
-            || prior.purpose != Purpose::PriorSelection || operator.designation_ref.is_some() || operator.producer.is_some()
-            || prior.run != verdict.run || prior.subject != verdict.subject || prior.expected != verdict.expected
-        { return Err(SurrealStorageError::TransactionAuthorityRequired); }
-        let scope = role_storage_scope(issuance.delegating_scope());
-        let event = &verdict.execution.execution_event;
-        let rows: Vec<StoredRow> = consumer.with_protected_role_evidence_consumption(&event.event_id, transaction.query_values_at(
+    async fn read_protected_artifact(
+        &self, transaction: &super::SurrealTransactionContext<'_>,
+        consumer: &super::resource_authority::CurrentConsumerSeal<'_>, event_id: &str, scope: &ModelLaneScope,
+    ) -> Result<SurrealModelLaneRecord, SurrealStorageError> {
+        let rows: Vec<StoredRow> = consumer.with_protected_role_evidence_consumption(event_id, transaction.query_values_at(
             "SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM model_lane_authority WHERE record_kind = 'context_artifact' AND event_id = $event_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2;",
             RoleEvidenceLookupBindings {
-                event_id: event.event_id.clone(), owner_account_id: scope.owner_account_id.clone(),
+                event_id: event_id.to_owned(), owner_account_id: scope.owner_account_id.clone(),
                 actor_principal_id: scope.actor_principal_id.clone(), authenticated_session_id: scope.authenticated_session_id.clone(),
                 access_space_id: scope.access_space_id.clone(), workspace_id: scope.workspace_id.clone(),
             }, 0,
         )).await?;
         let [output] = rows.as_slice() else { return Err(SurrealStorageError::TransactionAuthorityRequired); };
         let output: SurrealModelLaneRecord = output.clone().into();
-        consumer.with_protected_role_evidence_consumption(&event.event_id,
-            self.validate_event_link_in_transaction(transaction, ModelLaneRecordKind::ContextArtifact, &output, &scope)).await?;
+        consumer.with_protected_role_evidence_consumption(event_id,
+            self.validate_event_link_in_transaction(transaction, ModelLaneRecordKind::ContextArtifact, &output, scope)).await?;
+        Ok(output)
+    }
+
+    /// The stored answer of a review, its request and the person who asked, each read as a target of the protected record.
+    async fn validate_validator_review_output(
+        &self, transaction: &super::SurrealTransactionContext<'_>,
+        consumer: &super::resource_authority::CurrentConsumerSeal<'_>,
+        issuance: &super::resource_authority::InitialValidatorIssuance,
+    ) -> Result<(), SurrealStorageError> {
+        let verdict = issuance.verdict();
+        let scope = role_storage_scope(issuance.delegating_scope());
+        let event = &verdict.execution.execution_event;
+        let output = self.read_protected_artifact(transaction, consumer, &event.event_id, &scope).await?;
         let value: serde_json::Value = serde_json::from_str(&output.record_json)
             .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "Validator output artifact is malformed" })?;
         if output.run_id != verdict.run.run_id
@@ -9686,6 +9732,29 @@ COMMIT TRANSACTION;
         if sender.run_id != verdict.run.run_id || sender.kind != crate::swarm_orchestration::model_lane::ModelLaneKind::HumanOperator {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
+        Ok(())
+    }
+
+    pub(crate) async fn put_initial_validator_verdict<'tx>(
+        &self,
+        transaction: &'tx super::SurrealTransactionContext<'tx>,
+        consumer: &super::resource_authority::CurrentConsumerSeal<'tx>,
+        operator_prior: &TxCheckedRoleEvidence<'tx>,
+        issuance: &super::resource_authority::InitialValidatorIssuance,
+    ) -> Result<TxCheckedRoleEvidence<'tx>, SurrealStorageError> {
+        use handshake_role_authority::domain::{Role, Purpose};
+        let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict {
+            operator, issuance: captured, ..
+        } = consumer.command() else { return Err(SurrealStorageError::TransactionAuthorityRequired); };
+        operator_prior.require_matches(transaction, consumer.operation_id(), operator)?;
+        let verdict = issuance.verdict();
+        let prior = &operator_prior.receipt().body;
+        if !std::ptr::eq(captured.as_ref(), issuance) || !consumer.matches_transaction(transaction)
+            || consumer.current_scope() != &verdict.scope || prior.role != Role::Operator
+            || prior.purpose != Purpose::PriorSelection || operator.designation_ref.is_some() || operator.producer.is_some()
+            || prior.run != verdict.run || prior.subject != verdict.subject || prior.expected != verdict.expected
+        { return Err(SurrealStorageError::TransactionAuthorityRequired); }
+        self.validate_validator_review_output(transaction, consumer, issuance).await?;
         let prepared = handshake_role_authority::canonical::prepare_validator_verdict_declared(verdict)
             .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "initial Validator verdict is invalid" })?;
         let mut selector = crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector {
@@ -9709,26 +9778,41 @@ COMMIT TRANSACTION;
         })
     }
 
-    pub(crate) async fn put_validator_verdict<'tx>(
+    /// The verdict of the second review. Its subject is the candidate, not the approved artifact of the designation.
+    pub(crate) async fn put_validator_stage_verdict<'tx>(
         &self,
         transaction: &'tx super::SurrealTransactionContext<'tx>,
         consumer: &super::resource_authority::CurrentConsumerSeal<'tx>,
         prior: &TxCheckedRoleEvidence<'tx>,
-        verdict: &handshake_role_authority::domain::RecordValidatorVerdict,
+        issuance: &super::resource_authority::InitialValidatorIssuance,
     ) -> Result<TxCheckedRoleEvidence<'tx>, SurrealStorageError> {
         let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::RecordReviewCompletion {
-            selector, verdict: captured, ..
+            issuance: captured, ..
         } = consumer.command() else { return Err(SurrealStorageError::TransactionAuthorityRequired); };
-        prior.require_matches(transaction, consumer.operation_id(), selector)?;
-        if !consumer.matches_transaction(transaction) || captured != verdict || consumer.current_scope() != &verdict.scope
-            || prior.receipt().body.run != verdict.run || prior.receipt().body.subject != verdict.subject
-            || prior.receipt().body.expected != verdict.expected
-            || selector.designation_ref.as_ref() != Some(&verdict.designation_ref) {
+        let stage = issuance.stage().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        let verdict = issuance.verdict();
+        prior.require_matches(transaction, consumer.operation_id(), stage.selector())?;
+        if !std::ptr::eq(captured.as_ref(), issuance) || !consumer.matches_transaction(transaction)
+            || consumer.current_scope() != &verdict.scope || prior.receipt() != stage.prior()
+        { return Err(SurrealStorageError::TransactionAuthorityRequired); }
+        self.validate_validator_review_output(transaction, consumer, issuance).await?;
+        let scope = role_storage_scope(issuance.delegating_scope());
+        let waiting = self.read_initial_validator_parent_record(transaction, consumer, ModelLaneRecordKind::Message,
+            &stage.acknowledgement().stage.authority_request_message_ref, &scope).await?;
+        let waiting = crate::swarm_orchestration::model_lane::surreal_message_record(waiting)
+            .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "routing authority request is malformed" })?.inner;
+        let body = consumer.protected_consumption_body().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        let mut candidates = body.targets.iter().filter(|target|
+            target.record_kind == ModelLaneRecordKind::ContextArtifact.as_str()
+                && target.event_id != verdict.execution.execution_event.event_id);
+        let (Some(candidate), None) = (candidates.next(), candidates.next()) else {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
-        }
+        };
+        let candidate = self.read_protected_artifact(transaction, consumer, &candidate.event_id, &scope).await?;
+        validate_stage_candidate(verdict, &waiting, &candidate)?;
         let prepared = handshake_role_authority::canonical::prepare_validator_verdict_declared(verdict)
-            .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "Validator verdict declaration is invalid" })?;
-        self.put_validator_prepared(transaction, consumer, selector, &prepared).await
+            .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "Validator stage verdict is invalid" })?;
+        self.put_validator_prepared(transaction, consumer, stage.selector(), &prepared).await
     }
 
     pub(crate) async fn put_validator_stage_ack<'tx>(
@@ -9739,8 +9823,11 @@ COMMIT TRANSACTION;
         acknowledgement: &handshake_role_authority::domain::AcknowledgeValidatorStage,
     ) -> Result<TxCheckedRoleEvidence<'tx>, SurrealStorageError> {
         let intent = crate::swarm_orchestration::model_lane::RoutingStageAcknowledgementIntent::Validator(acknowledgement.clone());
-        let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::AcknowledgeRoutingStage { selector, .. } = consumer.command() else {
-            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        let selector = match consumer.command() {
+            crate::swarm_orchestration::model_lane::RoleConsumptionCommand::AcknowledgeRoutingStage { selector, .. } => selector,
+            crate::swarm_orchestration::model_lane::RoleConsumptionCommand::RecordReviewCompletion { issuance, .. } =>
+                issuance.stage().ok_or(SurrealStorageError::TransactionAuthorityRequired)?.selector(),
+            _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
         };
         prior.require_matches(transaction, consumer.operation_id(), selector)?;
         let previous = &prior.receipt().body;
@@ -9846,7 +9933,8 @@ COMMIT TRANSACTION;
         ).await?;
         if expected.selector.expectation.role == handshake_role_authority::domain::Role::Validator {
             let query = ModelLaneQuery::Storage(&self.storage);
-            let read = self.validate_validator_designation(&query, &expected.selector, &verified.receipt().body);
+            let body = &verified.receipt().body;
+            let read = self.validate_validator_designation(&query, &expected.selector, body, publication.stage_verdict_prior(&body.action));
             let event = expected.selector.designation_ref.as_ref().and_then(|reference|
                 reference.as_str().strip_prefix("eventledger://validator-designation/"))
                 .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
@@ -12115,6 +12203,12 @@ fn stage_ack_command_matches(
             && captured_acknowledgement == acknowledgement
             && execution_id == &acknowledgement.stage().execution_id
             && stage_id == &acknowledgement.stage().stage_id,
+        crate::swarm_orchestration::model_lane::RoleConsumptionCommand::RecordReviewCompletion {
+            operation_id: captured_operation, issuance,
+        } => *captured_operation == operation_id && issuance.stage().is_some_and(|stage|
+            role_selectors_match(stage.selector(), prior_selector) && matches!(acknowledgement,
+                crate::swarm_orchestration::model_lane::RoutingStageAcknowledgementIntent::Validator(intent)
+                    if intent == stage.acknowledgement())),
         _ => false,
     }
 }

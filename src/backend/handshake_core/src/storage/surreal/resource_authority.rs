@@ -2908,7 +2908,35 @@ pub(crate) struct InitialValidatorIssuance {
     observed: crate::swarm_orchestration::coordinator::RegisteredValidatorReviewOutput,
     operator: crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector,
     verdict: handshake_role_authority::domain::RecordValidatorVerdict,
+    /// Present only for the second review, whose verdict is about the candidate of a waiting stage.
+    stage: Option<ValidatorStageReview>,
     operation_id: Uuid,
+}
+
+/// The first receipt of the runner, which the selecting decision names, and the acknowledgement that repeats its
+/// subject and review. The runner signs that acknowledgement together with the verdict on the candidate.
+pub(crate) struct ValidatorStageReview {
+    prior: handshake_role_authority::domain::RoleReceipt,
+    selector: crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector,
+    acknowledgement: handshake_role_authority::domain::AcknowledgeValidatorStage,
+    acknowledged: std::sync::OnceLock<handshake_role_authority::domain::RoleReceipt>,
+}
+
+impl ValidatorStageReview {
+    pub(crate) fn prior(&self) -> &handshake_role_authority::domain::RoleReceipt { &self.prior }
+    pub(crate) fn selector(&self) -> &crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector { &self.selector }
+    pub(crate) fn acknowledgement(&self) -> &handshake_role_authority::domain::AcknowledgeValidatorStage { &self.acknowledgement }
+}
+
+fn validator_producer_binding(
+    producer: &crate::swarm_orchestration::coordinator::ValidatorProducerKey,
+) -> crate::swarm_orchestration::model_lane::ValidatorRunnerRegistrationBinding {
+    crate::swarm_orchestration::model_lane::ValidatorRunnerRegistrationBinding {
+        producer_registration_ref: producer.registration_ref().to_owned(),
+        producer_instance_ref: producer.instance_id().to_string(),
+        producer_spawn_generation: producer.spawn_generation(),
+        producer_registered_principal: producer.registered_principal().clone(),
+    }
 }
 
 impl std::fmt::Debug for InitialValidatorIssuance {
@@ -2922,12 +2950,15 @@ impl InitialValidatorIssuance {
     pub(crate) fn verdict(&self) -> &handshake_role_authority::domain::RecordValidatorVerdict { &self.verdict }
     pub(crate) fn output(&self) -> &str { self.observed.output() }
     pub(crate) fn producer_binding(&self) -> crate::swarm_orchestration::model_lane::ValidatorRunnerRegistrationBinding {
-        crate::swarm_orchestration::model_lane::ValidatorRunnerRegistrationBinding {
-            producer_registration_ref: self.producer.registration_ref().to_owned(),
-            producer_instance_ref: self.producer.instance_id().to_string(),
-            producer_spawn_generation: self.producer.spawn_generation(),
-            producer_registered_principal: self.producer.registered_principal().clone(),
-        }
+        validator_producer_binding(&self.producer)
+    }
+    pub(crate) fn stage(&self) -> Option<&ValidatorStageReview> { self.stage.as_ref() }
+    // The protected record keeps what the designation names, also when the verdict is about the candidate of a stage.
+    fn designated_subject(&self) -> &handshake_role_authority::domain::ArtifactSubject {
+        self.stage.as_ref().map_or(&self.verdict.subject, |stage| &stage.prior.body.subject)
+    }
+    fn designated_purpose(&self) -> &handshake_role_authority::domain::Purpose {
+        self.stage.as_ref().map_or(&self.verdict.purpose, |stage| &stage.prior.body.purpose)
     }
     pub(crate) fn delegating_scope(&self) -> &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution {
         self.producer.delegating_scope()
@@ -2986,15 +3017,93 @@ impl SurrealStorage {
         operator: crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector,
         verdict: handshake_role_authority::domain::RecordValidatorVerdict, operation_id: Uuid,
     ) -> Result<std::sync::Arc<InitialValidatorIssuance>, ResourceAuthorityError> {
+        self.capture_validator_issuance(bootstrap, owner_credentials, coordinator, producer, observed, operator,
+            verdict, None, operation_id).await
+    }
+
+    /// The second review: the runner judges the candidate that a validator stage waits for. The two receipts get the
+    /// values that `fn::wp012_routing_ack_fence` compares, so neither can stand for the other.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn capture_validator_stage_issuance(
+        &self, bootstrap: &crate::AccountBootstrapState,
+        owner_credentials: RoleAuthorityAuthInput,
+        coordinator: std::sync::Arc<crate::swarm_orchestration::SwarmCoordinator>,
+        producer: std::sync::Arc<crate::swarm_orchestration::coordinator::ValidatorProducerKey>,
+        observed: crate::swarm_orchestration::coordinator::RegisteredValidatorReviewOutput,
+        operator: crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector,
+        prior: handshake_role_authority::domain::RoleReceipt,
+        stage: handshake_role_authority::domain::StageAckKey,
+        candidate: handshake_role_authority::domain::ArtifactSubject,
+        execution: handshake_role_authority::domain::ValidatorExecutionEvidence, operation_id: Uuid,
+    ) -> Result<std::sync::Arc<InitialValidatorIssuance>, ResourceAuthorityError> {
+        use handshake_role_authority::domain::{AcknowledgeValidatorStage, ActionKey, Purpose, RecordValidatorVerdict,
+            ResolutionExpectation, Role, RoleEvidenceRef};
+        let refused = || ResourceAuthorityError::InvalidInput("Validator stage review differs from the first review of its runner");
+        let prior_ref = RoleEvidenceRef::parse(&format!("eventledger://role-authority/{}", prior.event.event_id))
+            .map_err(|_| refused())?;
+        let body = &prior.body;
+        let (Some(designation_ref), Some(first)) = (body.designation.clone(), body.validator_execution.clone()) else {
+            return Err(refused());
+        };
+        if body.role != Role::Validator || body.purpose != Purpose::PriorSelection || &body.scope != producer.exact_scope()
+            || stage.prior_receipt_ref != prior_ref || stage.selecting_decision_id.is_none() || candidate == body.subject
+            || execution.runner_lane_id != first.runner_lane_id || execution.invocation_ref == first.invocation_ref
+            || execution.request_message_ref == first.request_message_ref
+            || execution.request_message_ref == stage.authority_request_message_ref
+        { return Err(refused()); }
+        let action = |kind: &str| {
+            let key = format!("validator-stage-{kind}:{operation_id}");
+            ActionKey { action_id: key.clone(), request_id: operation_id.to_string(), idempotency_key: key }
+        };
+        let verdict = RecordValidatorVerdict {
+            action: action("verdict"), scope: body.scope.clone(), designation_ref: designation_ref.clone(), execution,
+            run: body.run.clone(), subject: candidate, purpose: Purpose::StageAcknowledgement(stage.clone()),
+            expected: body.expected.clone(), retention: body.retention.clone(),
+        };
+        let acknowledgement = AcknowledgeValidatorStage {
+            verdict: prior_ref.clone(), designation_ref: designation_ref.clone(), execution: first,
+            action: action("acknowledgement"), scope: body.scope.clone(), run: body.run.clone(),
+            subject: body.subject.clone(), stage, expected: body.expected.clone(), retention: body.retention.clone(),
+        };
+        handshake_role_authority::canonical::prepare_validator_ack(&acknowledgement).map_err(|_| refused())?;
+        let selector = crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector {
+            evidence_ref: prior_ref,
+            expectation: ResolutionExpectation {
+                receipt_scope: body.scope.clone(), role: Role::Validator, run: body.run.clone(),
+                subject: body.subject.clone(), purpose: Purpose::PriorSelection, expected: body.expected.clone(),
+            },
+            designation_ref: Some(designation_ref), producer: Some(validator_producer_binding(&producer)),
+        };
+        self.capture_validator_issuance(bootstrap, owner_credentials, coordinator, producer, observed, operator, verdict,
+            Some(ValidatorStageReview { prior, selector, acknowledgement, acknowledged: std::sync::OnceLock::new() }),
+            operation_id).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn capture_validator_issuance(
+        &self, bootstrap: &crate::AccountBootstrapState,
+        owner_credentials: RoleAuthorityAuthInput,
+        coordinator: std::sync::Arc<crate::swarm_orchestration::SwarmCoordinator>,
+        producer: std::sync::Arc<crate::swarm_orchestration::coordinator::ValidatorProducerKey>,
+        observed: crate::swarm_orchestration::coordinator::RegisteredValidatorReviewOutput,
+        operator: crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector,
+        verdict: handshake_role_authority::domain::RecordValidatorVerdict,
+        stage: Option<ValidatorStageReview>, operation_id: Uuid,
+    ) -> Result<std::sync::Arc<InitialValidatorIssuance>, ResourceAuthorityError> {
         use handshake_role_authority::domain::{Role, Purpose};
+        // The approval is about the designated artifact. Only the verdict of a stage is about another one.
+        let (approved, purpose_matches) = match &stage {
+            Some(stage) => (&stage.prior.body.subject, matches!(&verdict.purpose, Purpose::StageAcknowledgement(_))),
+            None => (&verdict.subject, verdict.purpose == Purpose::PriorSelection),
+        };
         let terminal = observed.terminal();
         let artifact_bytes = serde_json::to_vec(&serde_json::Value::String(observed.output().to_owned()))
             .map_err(|_| ResourceAuthorityError::InvalidInput("Validator output cannot be encoded as canonical artifact text"))?;
         if operation_id.is_nil() || bootstrap.surreal.resource_access_lifecycle() != self.resource_access_lifecycle()
             || operator.expectation.role != Role::Operator || operator.expectation.purpose != Purpose::PriorSelection
             || operator.designation_ref.is_some() || operator.producer.is_some()
-            || operator.expectation.run != verdict.run || operator.expectation.subject != verdict.subject
-            || operator.expectation.expected != verdict.expected || verdict.purpose != Purpose::PriorSelection
+            || operator.expectation.run != verdict.run || &operator.expectation.subject != approved
+            || operator.expectation.expected != verdict.expected || !purpose_matches
             || operator.expectation.receipt_scope.owner_account_id != verdict.scope.owner_account_id
             || operator.expectation.receipt_scope.workspace_id != verdict.scope.workspace_id
             || &verdict.scope != producer.exact_scope()
@@ -3027,7 +3136,7 @@ impl SurrealStorage {
             issued_receipt: std::sync::OnceLock::new(),
             protected_publication_operation_id: Uuid::now_v7(),
             protected_consumption: std::sync::OnceLock::new(),
-            owner_read, child_read, coordinator, producer, observed, operator, verdict, operation_id,
+            owner_read, child_read, coordinator, producer, observed, operator, verdict, stage, operation_id,
         });
         issuance.revalidate(self).await?;
         Ok(issuance)
@@ -3074,8 +3183,8 @@ impl SurrealStorage {
                         issuer_scope: issuance.owner_read.exact.clone(), exact_consumer_scope: issuance.child_read.exact.clone(),
                         owner_read: read(&issuance.owner_read), child_read: read(&issuance.child_read),
                         designation_ref: issuance.verdict.designation_ref.clone(), producer: issuance.producer_binding(),
-                        run: issuance.verdict.run.clone(), subject: issuance.verdict.subject.clone(), expected: issuance.verdict.expected.clone(),
-                        purpose: issuance.verdict.purpose.clone(), targets,
+                        run: issuance.verdict.run.clone(), subject: issuance.designated_subject().clone(), expected: issuance.verdict.expected.clone(),
+                        purpose: issuance.designated_purpose().clone(), targets,
                     }).map_err(|_| ResourceAuthorityError::InvalidInput("protected role body was already captured"))?;
                     let seal = ProtectedRoleEvidenceCreationSeal { capture, transaction: &transaction };
                     let committed = worker_provider.put_protected_role_evidence_consumption(&transaction, &seal).await?;
@@ -3122,6 +3231,34 @@ impl SurrealStorage {
             },
             _ => Err(ModelLaneError::IntegrityViolation("initial Validator issuance returned another result".into())),
         }
+    }
+
+    /// The runner signs the verdict on the candidate and the acknowledgement in one transaction.
+    pub(crate) async fn consume_validator_stage_issuance(
+        &self, bootstrap: &crate::AccountBootstrapState, issuance: std::sync::Arc<InitialValidatorIssuance>,
+        store: crate::swarm_orchestration::model_lane::ModelLaneStore,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<(
+        handshake_role_authority::domain::RoleReceipt, handshake_role_authority::domain::RoleReceipt,
+    )> {
+        use crate::swarm_orchestration::model_lane::{RoleConsumptionCommand, RoleConsumptionResult, ModelLaneError};
+        let stage = issuance.stage().ok_or_else(||
+            ModelLaneError::InvalidInput("Validator stage review has no stage".into()))?;
+        issuance.revalidate(self).await?;
+        self.publish_protected_role_evidence_consumption(bootstrap, issuance.clone()).await?;
+        let credentials = issuance.producer.authorization_seal().auth.credentials.clone();
+        let request = credentials.workspace_creation_request(issuance.verdict.scope.workspace_id.as_str());
+        let command = RoleConsumptionCommand::RecordReviewCompletion {
+            operation_id: issuance.operation_id, issuance: issuance.clone(),
+        };
+        let permit = self.capture_role_authority_consumption(bootstrap, credentials, request, command).await?;
+        let RoleConsumptionResult::StageReview { verdict, acknowledgement } = self.execute_role_consumption(permit, store).await? else {
+            return Err(ModelLaneError::IntegrityViolation("Validator stage review returned another result".into()));
+        };
+        if issuance.issued_receipt.get_or_init(|| verdict.clone()) != &verdict
+            || stage.acknowledged.get_or_init(|| acknowledgement.clone()) != &acknowledgement {
+            return Err(ModelLaneError::IntegrityViolation("Validator stage review receipts changed".into()));
+        }
+        Ok((verdict, acknowledgement))
     }
 }
 
@@ -3331,21 +3468,15 @@ impl OwnedRoleTransaction {
     fn protected_owner_read_authority(&self) -> Option<RegistryPublicationAuthority> {
         match self {
             Self::ProtectedRoleConsumption(capture) => Some(capture.issuance.owner_read.authority.clone()),
-            _ => match self.consumer_command() {
-                Some(crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. }) =>
-                    Some(issuance.owner_read.authority.clone()),
-                _ => None,
-            },
+            _ => self.consumer_command().and_then(|command| command.runner_issuance())
+                .map(|issuance| issuance.owner_read.authority.clone()),
         }
     }
     fn protected_child_read_authority(&self) -> Option<RegistryPublicationAuthority> {
         match self {
             Self::ProtectedRoleConsumption(capture) => Some(capture.issuance.child_read.authority.clone()),
-            _ => match self.consumer_command() {
-                Some(crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. }) =>
-                    Some(issuance.child_read.authority.clone()),
-                _ => None,
-            },
+            _ => self.consumer_command().and_then(|command| command.runner_issuance())
+                .map(|issuance| issuance.child_read.authority.clone()),
         }
     }
     fn operation_id(&self) -> Uuid {
@@ -3427,9 +3558,9 @@ impl ProtectedRoleEvidenceTargetReadSeal<'_> {
         issuance.require_current_registry().map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
         let selection_json = serde_json::to_string(&serde_json::json!({
             "run": issuance.verdict.run,
-            "subject": issuance.verdict.subject,
+            "subject": issuance.designated_subject(),
             "expected": issuance.verdict.expected,
-            "purpose": issuance.verdict.purpose,
+            "purpose": issuance.designated_purpose(),
             "producer": issuance.producer_binding(),
         })).map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
         PROTECTED_ROLE_CAPTURE_BINDING.scope(ProtectedRoleCaptureBinding {
@@ -3471,6 +3602,10 @@ impl ProtectedRoleEvidenceCreationSeal<'_> {
 enum OperatorConsumptionReadback {
     Review(super::model_lane::RoleEvidenceReadback),
     Completion(super::model_lane::RoleEvidenceReadback),
+    StageReview {
+        verdict: super::model_lane::RoleEvidenceReadback,
+        acknowledgement: super::model_lane::RoleEvidenceReadback,
+    },
     Promotion {
         operator: super::model_lane::RoleEvidenceReadback,
         validator: super::model_lane::RoleEvidenceReadback,
@@ -3883,8 +4018,13 @@ impl RolePublicationGuard<'_> {
         with_routing_prior_read(capture, &selector.expectation.run.run_id, &capture.request.stage_id, event_id, operation).await
     }
 
+    pub(crate) fn stage_verdict_prior(
+        &self, action: &handshake_role_authority::domain::ActionKey,
+    ) -> Option<&handshake_role_authority::domain::ResolutionExpectation> {
+        self.owner.consumer_command()?.stage_verdict_prior(action)
+    }
     pub(crate) fn has_protected_role_evidence_target(&self, event_id: &str) -> bool {
-        let Some(crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. }) = self.owner.consumer_command() else { return false; };
+        let Some(issuance) = self.owner.consumer_command().and_then(|command| command.runner_issuance()) else { return false; };
         issuance.protected_consumption.get().is_some_and(|published|
             self.require_unexpired().is_ok()
                 && published.body.consumer_operation_id == self.operation_id()
@@ -3919,7 +4059,7 @@ impl RolePublicationGuard<'_> {
     ) -> Result<T, SurrealStorageError>
     where F: std::future::Future<Output = Result<T, SurrealStorageError>> {
         self.require_unexpired().map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
-        let Some(crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. }) = self.owner.consumer_command() else {
+        let Some(issuance) = self.owner.consumer_command().and_then(|command| command.runner_issuance()) else {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         };
         let published = issuance.protected_consumption.get().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
@@ -4235,18 +4375,10 @@ impl CurrentConsumerSeal<'_> {
         } else { work.await }
     }
     pub(crate) fn protected_consumption_body(&self) -> Option<&ProtectedRoleEvidenceConsumptionBody> {
-        match self.command() {
-            crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. } =>
-                issuance.protected_consumption.get().map(|published| &published.body),
-            _ => None,
-        }
+        self.command().runner_issuance()?.protected_consumption.get().map(|published| &published.body)
     }
     pub(crate) fn protected_consumption_event_id(&self) -> Option<&str> {
-        match self.command() {
-            crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. } =>
-                issuance.protected_consumption.get().map(|published| published.event_id.as_str()),
-            _ => None,
-        }
+        self.command().runner_issuance()?.protected_consumption.get().map(|published| published.event_id.as_str())
     }
     pub(crate) async fn with_protected_role_evidence_consumption<T, F>(
         &self, evidence_event_id: &str, future: F,
@@ -4282,9 +4414,9 @@ impl SurrealStorage {
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<crate::swarm_orchestration::model_lane::RoleConsumptionResult> {
         use crate::swarm_orchestration::model_lane::{ModelLaneError, RoleConsumptionCommand,
             RoleConsumptionResult, RoutingStageAcknowledgementIntent};
-        let store_scope = match permit.capture.command() {
-            RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. } => issuance.delegating_scope(),
-            _ => permit.current_scope(),
+        let store_scope = match permit.capture.command().runner_issuance() {
+            Some(issuance) => issuance.delegating_scope(),
+            None => permit.current_scope(),
         };
         if store.access().exact_read_scope() != Some(store_scope)
             || store.surreal_storage().resource_access_lifecycle() != self.resource_access_lifecycle()
@@ -4359,10 +4491,21 @@ impl SurrealStorage {
                                 prior: prior.into_readback(), acknowledgement: acknowledgement.into_readback(), routing,
                             }
                         },
-                        RoleConsumptionCommand::RecordReviewCompletion { selector, verdict, .. } => {
-                            let prior = worker_provider.resolve_role_evidence(&transaction, &seal, selector).await?;
-                            let completed = worker_provider.put_validator_verdict(&transaction, &seal, &prior, verdict).await?;
-                            OperatorConsumptionReadback::Completion(completed.into_readback())
+                        RoleConsumptionCommand::RecordReviewCompletion { issuance, .. } => {
+                            let stage = issuance.stage().ok_or_else(||
+                                ModelLaneError::IntegrityViolation("Validator stage review has no stage".into()))?;
+                            issuance.require_current_registry()?;
+                            issuance.child_read.revalidate_read_in_child_transaction(&transaction, registry).await?;
+                            let prior = worker_provider.resolve_role_evidence(&transaction, &seal, stage.selector()).await?;
+                            let verdict = worker_provider.put_validator_stage_verdict(&transaction, &seal, &prior, issuance).await?;
+                            let acknowledgement = worker_provider.put_validator_stage_ack(
+                                &transaction, &seal, &prior, stage.acknowledgement(),
+                            ).await?;
+                            issuance.child_read.revalidate_read_in_child_transaction(&transaction, registry).await?;
+                            issuance.require_current_registry()?;
+                            OperatorConsumptionReadback::StageReview {
+                                verdict: verdict.into_readback(), acknowledgement: acknowledgement.into_readback(),
+                            }
                         },
                         RoleConsumptionCommand::ResolvePromotion { selectors, input, .. } => {
                             seal.with_promotion_read(async {
@@ -4385,7 +4528,7 @@ impl SurrealStorage {
         let registry = retention.owner.consumer_registry().ok_or_else(||
             ModelLaneError::IntegrityViolation("Operator publication registry is unavailable".into()))?;
         retention.owner.revalidate_for_publication(self, registry).await?;
-        if let Some(crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. }) = retention.owner.consumer_command() {
+        if let Some(issuance) = retention.owner.consumer_command().and_then(|command| command.runner_issuance()) {
             issuance.revalidate(self).await?;
         }
         let guard = RolePublicationGuard { owner: &retention.owner, _fence: &retention.fence };
@@ -4399,6 +4542,13 @@ impl SurrealStorage {
                 OperatorConsumptionReadback::Completion(expected) => {
                     let published = provider.readback_role_evidence(&guard, expected).await?;
                     Ok(RoleConsumptionResult::ReviewCompletion(published.receipt().clone()))
+                },
+                OperatorConsumptionReadback::StageReview { verdict, acknowledgement } => {
+                    let verdict = provider.readback_role_evidence(&guard, verdict).await?;
+                    let acknowledgement = provider.readback_role_evidence(&guard, acknowledgement).await?;
+                    Ok(RoleConsumptionResult::StageReview {
+                        verdict: verdict.receipt().clone(), acknowledgement: acknowledgement.receipt().clone(),
+                    })
                 },
                 OperatorConsumptionReadback::Promotion { operator, validator, decision } => {
                     guard.with_promotion_read(decision, async {
@@ -4418,7 +4568,7 @@ impl SurrealStorage {
             }
         })).await?;
         retention.owner.revalidate_for_publication(self, registry).await?;
-        if let Some(crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { issuance, .. }) = retention.owner.consumer_command() {
+        if let Some(issuance) = retention.owner.consumer_command().and_then(|command| command.runner_issuance()) {
             issuance.revalidate(self).await?;
         }
         guard.require_unexpired()?;
@@ -4805,7 +4955,8 @@ impl SurrealStorage {
             let issued = custody.issued_receipt.get()
                 .ok_or(ResourceAuthorityError::InvalidInput("final promotion requires observed initial Validator publication"))?;
             let expected_validator = format!("eventledger://role-authority/{}", issued.event.event_id);
-            if command.operation_id() == custody.operation_id || command.operation_id() == custody.protected_publication_operation_id
+            if custody.stage.is_some()
+                || command.operation_id() == custody.operation_id || command.operation_id() == custody.protected_publication_operation_id
                 || auth.action != ResourceAction::Create || auth.capability_id != "fs.write"
                 || auth.exact != custody.owner_read.exact
                 || auth.authority.resource_id != custody.owner_read.authority.resource_id
@@ -4827,7 +4978,8 @@ impl SurrealStorage {
             Some(custody)
         } else { None };
         if let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::IssueInitialValidatorVerdict { operation_id, operator, issuance } = &command {
-            if *operation_id != issuance.operation_id || operator.expectation != issuance.operator.expectation
+            if *operation_id != issuance.operation_id || issuance.stage.is_some()
+                || operator.expectation != issuance.operator.expectation
                 || operator.evidence_ref != issuance.operator.evidence_ref
                 || operator.designation_ref.is_some() || operator.producer.is_some()
                 || auth.exact != issuance.verdict.scope {
@@ -4843,10 +4995,11 @@ impl SurrealStorage {
                 return Err(ResourceAuthorityError::Denied { decision_id: auth.decision.decision_id.clone() });
             }
         }
-        if let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::RecordReviewCompletion { verdict, .. } = &command {
-            if verdict.scope != auth.exact {
+        if let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::RecordReviewCompletion { operation_id, issuance } = &command {
+            if *operation_id != issuance.operation_id || issuance.stage.is_none() || issuance.verdict.scope != auth.exact {
                 return Err(ResourceAuthorityError::Denied { decision_id: auth.decision.decision_id.clone() });
             }
+            issuance.revalidate(self).await?;
         }
         if let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::AcknowledgeRoutingStage { acknowledgement, .. } = &command {
             if acknowledgement.claimed_scope() != &auth.exact {
