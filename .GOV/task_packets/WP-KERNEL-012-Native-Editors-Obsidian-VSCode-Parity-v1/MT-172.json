@@ -47191,5 +47191,39 @@
     "seconds": 45,
     "read_by": "host lead: last line and hash of the log",
     "limit": "behaviour of copied definitions in the in-memory engine with the stand-ins named in its header; not a product test"
+  },
+  "host_lead_20261223_probe_8_second_reading": {
+    "recorded_at_utc": "2026-12-23T03:29:23.102686+00:00",
+    "refines": "host_lead_20261223_probe_8_received",
+    "reader": "a668e1b86ce6575e9",
+    "verdict": "sound, one case missing: a run extension under recovery discovery, for the strict condition in the run branch",
+    "ordered": "main-8b.rs by aae5c5a0251ecda21, expected SAME 152",
+    "state": "NOT RELEASED"
+  },
+  "host_lead_20261223_patch_77_received": {
+    "recorded_at_utc": "2026-12-23T03:29:23.102686+00:00",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/77-extended-run-is-navigated.patch",
+    "sha256": "36a9df48f4d10cb1fe42715a33f0006457b631e50ee21128b3f81d6607480b67",
+    "base": "a3f74f0494be22c3f125145ae09c99eb5e5bab7a",
+    "tree": "afcbcf961ba318382f918b294186f7e2dade7a18",
+    "verified_by": "host lead: hash, tree, both path lists",
+    "changed_definitions": [
+      "fn::wp012_run_attachment_receipt",
+      "fn::wp012_run_attachment_identity",
+      "event wp012_run_attachment_update"
+    ],
+    "schema_revision171": "no new entry by the author's reading",
+    "limits_named_by_author": [
+      "the new test does not turn red if only the strict condition is removed; probe 8b covers that",
+      "the damage cases assert no answer, not a fixed text",
+      "an upgrade from 164/165 still refuses an old run or lane whose stored value differs, as before 77",
+      "not tested against 78"
+    ],
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "state": "in review; commit only after probe 8b has confirmed the strict form"
   }
 }
