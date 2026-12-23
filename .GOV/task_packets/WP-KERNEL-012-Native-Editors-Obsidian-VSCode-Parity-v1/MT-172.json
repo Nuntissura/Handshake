@@ -48066,5 +48066,39 @@
       "how no-OS and operator subagent lanes end",
       "cleanup receipts after a boot have no caller"
     ]
+  },
+  "host_lead_20261223_never_run_part_1": {
+    "recorded_at_utc": "2026-12-23T04:03:04.605860+00:00",
+    "refines": "host_lead_20261223_never_run_paths",
+    "author": "a7712e22ec5e7484e",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/never-run-paths.tsv",
+    "sha256": "e20a29d768fb39ba56a65f721084b7043204fede44fe6c02a0735b83a5b0df58",
+    "rows": 52,
+    "without_a_recorded_green_run": 24,
+    "with_a_product_caller": [
+      "navigation",
+      "diagnostics",
+      "routing create and transition",
+      "the second launch into a run",
+      "the four purposes of the profile launch",
+      "ledger rules for the diagnostics decision, routing receipts and role evidence"
+    ],
+    "correction": "the green cloud denial test of batch 13 asserts the refusals but does not read the stored denial row; part 2 counts that row as reached, which is not shown",
+    "not_checked": [
+      "producer_association",
+      "the group of receipts outside these purposes"
+    ]
+  },
+  "host_lead_20261223_reviews_84_64_v2": {
+    "recorded_at_utc": "2026-12-23T04:03:04.605860+00:00",
+    "refines": [
+      "host_lead_20261223_patch_84_received",
+      "host_lead_20261223_patch_64_v2_received"
+    ],
+    "reviewer": "a7712e22ec5e7484e",
+    "verdict": "84: GO for exactly c0ece1b2, on condition that probe 10 ends with SAME 261 DIFFERENT 0; 64-v2: GO",
+    "difference_84": "only the export line in storage/surreal.rs, text and code otherwise the same as f0db93c3",
+    "basis": "source reading, not compiled or run",
+    "open": "second review of 84 by af19d44964f4edc04"
   }
 }
