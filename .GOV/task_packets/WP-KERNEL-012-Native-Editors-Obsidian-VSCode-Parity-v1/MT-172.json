@@ -49772,5 +49772,32 @@
     "recorded_at_utc": "2026-12-23T04:59:27.978144+00:00",
     "reviews": "GO of a7712e22ec5e7484e and a6b0cac3c7533c6be, by reading",
     "limit": "backend_runtime/genie_x.rs retire() returns on the error of this drain before it writes the STOP of the configured adapter. When the STOP of a child takes longer than about 20 seconds, the child is reported as held and the row of that adapter stays open too. GenieX does not exist at 98efa4d0."
+  },
+  "host_lead_20261223_lost_behaviour_table": {
+    "recorded_at_utc": "2026-12-23T05:01:24.856720+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-behaviour.tsv",
+    "sha256": "bfbb4cb7b3ab568d8127e0c8671747692a7dab49287f6e5bbceefced8760964a",
+    "author": "af19d44964f4edc04",
+    "basis": "source reading and a script",
+    "gap": "216 of 270 rows rest on a comparison by script only; their bodies were not opened. That is no proof for AC1. All 216 are read now: swarm_orchestration, process_ledger, sandbox, flight_recorder and kernel by af19d44964f4edc04; user_manual, api, model_runtime, llm, loom_search, distillation and test_harness by a new independent reader.",
+    "three_small_losses": "BLOCKING under rule 1, which knows no small loss. Patch 109, author af7b957f013b5deab after 92: process_ledger/writer.rs refuses a batch size above the capacity again; writer.rs limits its error lines during a long failure again; api/workspaces.rs gives separate codes for a stale generation and an idempotency conflict again. Reviewer a7712e22ec5e7484e."
+  },
+  "host_lead_20261223_reviews_eighth_round": {
+    "recorded_at_utc": "2026-12-23T05:01:24.856720+00:00",
+    "basis": "source reading",
+    "patch_97": {
+      "af19d44964f4edc04": "GO; no wrong expected value found; a7712e22ec5e7484e open",
+      "condition": "the manual must name routing_stage_models, its three forms, and that leaving it out switches the comparison off; goes into patch 108",
+      "open_condition": "promotion_canonical_hash_basis does not cover diagnostic_payload, so a second decision with the same key and other models is answered with the first one and no conflict; nothing wrong can start; owner UNASSIGNED"
+    },
+    "patch_90b_v2": {
+      "af19d44964f4edc04": "GO; a6b0cac3c7533c6be open",
+      "limits": [
+        "a path probe ends after 15 seconds, so one very slow call of WSL ends the wait before 60 seconds",
+        "a failed restore does not report its logs",
+        "without a usable /dev/kvm each start waits up to 60 seconds",
+        "HANDSHAKE_SANDBOX_ROOT=/ is treated as not set; not in the list of what 98efa4d0 did"
+      ]
+    }
   }
 }
