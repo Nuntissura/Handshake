@@ -4130,7 +4130,7 @@ mod stage_launch {
     /// Only the Owner approves a chat message. The approval names a new run with the lane of its validator, and the same
     /// request again stores nothing.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn an_artifact_approval_of_the_owner_stores_one_run_with_its_plan() {
+    async fn an_artifact_approval_of_the_owner_stores_one_run_with_its_plan_and_validator_lane() {
         let launch = StageLaunch::create("artifact-approval", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
         let owner = &launch.seeded.authority;
         let capture = json!({ "text": "The text to approve." });
@@ -4173,6 +4173,34 @@ mod stage_launch {
         assert_eq!(approved["artifact"]["sha256"], json!(message.payload_sha256));
         assert_eq!(message.diagnostic_payload["routing_stage_models"]["validation-candidate"]["artifact_sha256"],
             json!(hex::encode(artifact_sha256(&launch.plan.model_id))));
+
+        let mut selection = launch.plan.request.stages[0].selection.clone().expect("the selection of the model stage");
+        selection.prompt = "Wait as the validator runner.".into();
+        let spawn = launch.service.build_spawn_request(&selection).expect("a session of the same owner");
+        let runner = signed_in(owner, ResourceAction::Create, async {
+            Ok(launch.coordinator.spawn_session(spawn).await)
+        }).await.expect("the Create right").expect("start the runner");
+        let record = |lane: &str| {
+            let (service, run, lane) = (launch.service.clone(), stored.run.run_id.clone(), lane.to_owned());
+            signed_in(owner, ResourceAction::Create, async move {
+                Ok(service.record_validator_lane(&run, &lane, runner).await)
+            })
+        };
+        let recorded = record(&lane).await.expect("the Create right").expect("store the planned validator lane");
+        assert_eq!((recorded.lane_id.as_str(), &recorded.kind, &recorded.status),
+            (lane.as_str(), &ModelLaneKind::Validator, &ModelLaneStatus::Ready));
+        let again = record(&lane).await.expect("the Create right").expect("the stored lane");
+        assert_eq!(again.event_ledger_event_id, recorded.event_ledger_event_id, "a repeat stores no second lane");
+        for foreign in ["lane-not-planned", stored.lanes[0].lane_id.as_str()] {
+            let refused = record(foreign).await.expect("the Create right").expect_err("no validator lane of the plan");
+            assert!(refused.to_string().contains("is not the validator lane"), "{refused}");
+        }
+        for status in [ModelLaneStatus::Completed, ModelLaneStatus::Cancelled] {
+            let ended = signed_in(owner, ResourceAction::Create, async {
+                Ok(launch.service.end_validator_lane(&stored.run.run_id, &lane, status, "the review is over").await)
+            }).await.expect("the Create right").expect("end the validator lane").expect("the stored lane");
+            assert_eq!(ended.status, ModelLaneStatus::Completed, "the first end stays");
+        }
 
         let after = launch.seeded.rows("model_lane_authority").await;
         assert_eq!(approve_artifact(&launch, &launch.router, owner, &request).await, (StatusCode::OK, approved));

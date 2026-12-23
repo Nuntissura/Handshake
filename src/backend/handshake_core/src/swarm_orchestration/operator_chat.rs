@@ -2437,6 +2437,79 @@ fn subagent_launch_request(selection: &OperatorChatSelection) -> DexterityLaunch
     }
 }
 
+/// The lane of a validator runner on a run that exists. All facts of the run are those of `run`.
+fn validator_launch_request(
+    run: &NewModelLaneRun,
+    lane_id: &str,
+    runner: ModelInstanceId,
+) -> Result<DexterityLaunchAdapterRequest, OperatorChatError> {
+    let locus = run.locus_binding.as_ref().ok_or_else(|| {
+        OperatorChatError::Invalid(format!("run {} is not bound to a work packet", run.run_id))
+    })?;
+    Ok(DexterityLaunchAdapterRequest {
+        adapter_kind: DexterityLaunchAdapterKind::Validator,
+        run_id: run.run_id.clone(),
+        lane_id: lane_id.to_owned(),
+        trace_id: run.trace_id.clone(),
+        run_span_id: run.run_span_id.clone(),
+        lane_span_id: format!("span-{lane_id}-lane"),
+        coordinator_session_id: run.coordinator_session_id.clone(),
+        routing_policy: run.routing_policy.clone(),
+        context_bundle_id: run.context_bundle_id.clone(),
+        event_ledger_stream_id: run.event_ledger_stream_id.clone(),
+        artifact_namespace: run.artifact_namespace.clone(),
+        work_packet_id: run.work_packet_id.clone(),
+        micro_task_id: run.micro_task_id.clone(),
+        task_board_id: run.task_board_id.clone(),
+        owner_session: run.owner_session.clone(),
+        locus_binding_ref: locus.locus_binding_ref.clone(),
+        role: "validator_runner".into(),
+        backend: None,
+        adapter_id: None,
+        model_id: None,
+        session_id: runner.to_string(),
+        model_session_id: runner.to_string(),
+        extra_capability_token_ids: vec![],
+        requested_tool_capability_tokens: vec!["tool-capability://read-context".into()],
+        effective_capability_snapshot_ref: None,
+        capability_negotiation_ref: None,
+        provider_feature_profile_ref: None,
+        requested_execution_policy_ref: None,
+        effective_execution_policy_ref: None,
+        projection_plan_ref: None,
+        consent_receipt_ref: None,
+        tool_gate_decision_refs: vec![format!("toolgate://operator-chat/{lane_id}/read-context")],
+        status: Some(ModelLaneStatus::Ready),
+        heartbeat_at_utc: Some(Utc::now().to_rfc3339()),
+        lease_expires_at_utc: None,
+        reclaim_after_utc: None,
+        restart_generation: 0,
+        cancellation_ref: Some(format!("cancel-token://operator-chat/{lane_id}")),
+        reclaim_policy_ref: Some("reclaim-policy://operator-chat/validator".into()),
+        terminal_status_mapping_ref: Some("terminal-status://operator-chat/validator".into()),
+        process_ownership_ref: None,
+        no_os_process_reason_ref: None,
+        backpressure_ref: None,
+        loop_counter_ref: Some(format!("loop-counter://operator-chat/{lane_id}")),
+        last_runtime_status_ref: Some(format!("runtime-status://operator-chat/{lane_id}/ready")),
+        last_recovery_event_ref: None,
+        startup_failure_code: None,
+        startup_failure_ref: None,
+        reason_ref: None,
+        run_recovery_hint_ref: run.recovery_hint_ref.clone(),
+        lane_recovery_hint_ref: run.recovery_hint_ref.clone(),
+        memory_pack_ref: run.memory_pack_ref.clone(),
+        memory_pack_hash: run.memory_pack_hash.clone(),
+        determinism_mode: run.determinism_mode.clone(),
+        budget_summary_ref: run.budget_summary_ref.clone(),
+        selected_model_id: run.selected_model_id.clone(),
+        candidate_model_ids: run.candidate_model_ids.clone(),
+        procedural_review_status: run.procedural_review_status.clone(),
+        truncation_warning_ref: run.truncation_warning_ref.clone(),
+        rejection_reason_refs: run.rejection_reason_refs.clone(),
+    })
+}
+
 /// Force the CLI bridge into a JSON-stream output format so captured activities
 /// are TYPED (`tool_call`/`thinking`/`text`) instead of a wall of `Other{raw}`
 /// (contract F8). Idempotently ensures a `--output-format stream-json` flag pair
@@ -4680,6 +4753,80 @@ impl OperatorChatLaunchService {
         let mut artifact = build_message_payload_binding(&message, payload)?;
         artifact.created_at_utc = created_at;
         Ok((run, lane, artifact, vec![message]))
+    }
+
+    /// Stores the lane from which the validator runner `runner` answers, under the id that the launch plan of the run
+    /// gives to its validator stage. A lane that is already stored is returned as it is.
+    ///
+    /// Needs the Create right of the login that owns the run. The caller has checked that `runner` is designated for
+    /// this run; here it must only be a live session of the same owner.
+    pub async fn record_validator_lane(
+        &self,
+        run_id: &str,
+        lane_id: &str,
+        runner: ModelInstanceId,
+    ) -> Result<ModelLaneRecord, OperatorChatError> {
+        let (run, stored) = self.planned_validator_lane(run_id, lane_id).await?;
+        if let Some(lane) = stored {
+            return Ok(lane);
+        }
+        let request = validator_launch_request(&run, lane_id, runner)?;
+        let caller = self.coordinator.authorize_no_os_model_lane(&request, runner)?;
+        let (_, lane) = Box::pin(self.coordinator.launch_no_os_model_lane(request, caller)).await?;
+        Ok(lane)
+    }
+
+    /// Ends the lane of [`Self::record_validator_lane`]. No process stands behind it, so nothing else ends it, and an
+    /// open lane keeps its run listed as restartable. A lane that has already ended keeps its first end. `None` when no
+    /// lane was stored. Needs the Create right of the login that owns the run.
+    pub async fn end_validator_lane(
+        &self,
+        run_id: &str,
+        lane_id: &str,
+        status: ModelLaneStatus,
+        reason: &str,
+    ) -> Result<Option<ModelLaneRecord>, OperatorChatError> {
+        let (_, stored) = self.planned_validator_lane(run_id, lane_id).await?;
+        let Some(lane) = stored else { return Ok(None) };
+        if matches!(lane.status, ModelLaneStatus::Completed | ModelLaneStatus::Failed | ModelLaneStatus::Cancelled) {
+            return Ok(Some(lane));
+        }
+        let store = self.coordinator.model_lane_store().ok_or_else(|| {
+            OperatorChatError::Invalid("a validator lane requires canonical storage".into())
+        })?;
+        Ok(Some(Box::pin(store.record_lane_terminal_status(lane_id, status, reason)).await?))
+    }
+
+    /// The run and, if it is stored, its lane `lane_id`. Refuses every other lane than the one that the launch plan
+    /// with the approved artifact gives to the validator stage.
+    async fn planned_validator_lane(
+        &self,
+        run_id: &str,
+        lane_id: &str,
+    ) -> Result<(ModelLaneRunRecord, Option<ModelLaneRecord>), OperatorChatError> {
+        let store = self.coordinator.model_lane_store().ok_or_else(|| {
+            OperatorChatError::Invalid("a validator lane requires canonical storage".into())
+        })?;
+        // Under a Create login a read needs the purpose of its operation; this one admits run, lane and message.
+        let replay = Box::pin(crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::GuardedMessage,
+            store.replay_run(run_id),
+        )).await?;
+        let planned = replay.messages.iter()
+            .filter_map(|message| message.diagnostic_payload.get("routing_launch_plan")?.as_array())
+            .flatten()
+            .any(|stage| stage["dispatch_target"] == "validator"
+                && stage["lane_id"] == lane_id);
+        let stored = replay.lanes.into_iter().find(|lane| lane.lane_id == lane_id);
+        if !planned
+            || !replay.run.lane_ids.iter().any(|joined| joined == lane_id)
+            || stored.as_ref().is_some_and(|lane| lane.kind != ModelLaneKind::Validator)
+        {
+            return Err(OperatorChatError::Invalid(format!(
+                "{lane_id} is not the validator lane of run {run_id}",
+            )));
+        }
+        Ok((replay.run, stored))
     }
 
     #[cfg(feature = "runtime-full")]
