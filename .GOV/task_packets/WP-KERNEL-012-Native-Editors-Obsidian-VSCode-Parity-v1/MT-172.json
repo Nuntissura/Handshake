@@ -53634,5 +53634,21 @@
     "basis": "source reading only",
     "finding": "START rows of embedded models and of the configured GenieX adapter have no session and no later start closes them, so a lost STOP stays open until someone closes it by hand; for embedded models the same at 98efa4d0",
     "state": "OPEN, being read whether a part is a loss"
+  },
+  "host_lead_20261223_patch_146b_received": {
+    "recorded_at_utc": "2026-12-23T07:11:47.381463+00:00",
+    "author": "abdb3223ddf00424f",
+    "sha256": "005fac8fc91fff3c49d7ce99b7ffe8652e5ec6277f16fd7525188e3c67e594ab",
+    "design_146": "0df4f5dc4132ab41b4503e792bc76fe234805f7477b40e47e4fb8e4cf19e3f1a",
+    "what": "the wait of up to 5 s for the lock of the artifact store, new against 98efa4d0, frees its runtime thread",
+    "state": "not reviewed, not compiled, not run",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "limits": [
+      "the wait still blocks on a LocalSet thread, a current-thread runtime and threads with another name",
+      "a scanner that holds the folder at the moment of removal leaves an empty folder"
+    ]
   }
 }
