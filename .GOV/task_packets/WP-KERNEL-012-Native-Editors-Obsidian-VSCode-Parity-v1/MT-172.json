@@ -54246,5 +54246,22 @@
       "HANDSHAKE_GVISOR_DISTRO changed between two starts: the search looks in the wrong distro"
     ],
     "assumption_not_proven": "the gVisor sandbox process ends when runsc do ends; the reviewer read the public source, not the installed version"
+  },
+  "host_lead_20261223_reviews_sixty_first_round": {
+    "recorded_at_utc": "2026-12-23T07:24:02.823797+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "140i-3": "GO; same finding on the kill as af19d44964f4edc04, goes into v2",
+      "158b": "GO; the count of events not recorded is incomplete, goes into 158b-v2"
+    },
+    "open": [
+      "140i-3-v2",
+      "158b-v2"
+    ],
+    "limits_158b": [
+      "events still queued when the app exits",
+      "no screen shows the numbers",
+      "a hanging recorder can hold the coordinator up to 5 s per end event"
+    ]
   }
 }
