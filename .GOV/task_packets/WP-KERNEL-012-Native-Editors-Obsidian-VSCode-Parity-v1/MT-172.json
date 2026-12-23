@@ -43184,5 +43184,28 @@
       "sha256": "411ea4e8e0c0edcd630ec19d12d07275e56f10d058a918d6cada7159a2c754d0",
       "state": "Expected values and the meaning of each result are fixed in the source before the run. To be reviewed; released only after the Operator hold ends."
     }
+  },
+  "host_lead_20261223_writer_fence_decision_reviewed": {
+    "recorded_at_utc": "2026-12-23T00:34:52.349433+00:00",
+    "refines": "host_lead_20261223_writer_fence_after_commit_conflict",
+    "reviewer": "af19d44964f4edc04, product, surrealdb-core 3.2.0 and RocksDB source only",
+    "verdict": "SOUND WITH CONDITIONS, all accepted",
+    "corrections": [
+      "The decision narrows BOTH sentences of DX-172-SETTLEMENT-RECONCILE-01, 'release only after an authenticated canonical reread proves no commit' and 'no error reclassification', for exactly this engine text and nothing else.",
+      "It also applies to the work-profile save in preferences.rs, which uses the same function.",
+      "WP012-P2-AUTH-R2-009 stands at 02-system-architecture.md:2871 in v02.230 and is not violated: its reread duty concerns a lost acknowledgement or unknown cancellation.",
+      "Instead of 'only before anything is written': in the pinned engine and the product's configurations this text arises only before the mutation is written; an event sequence number may be used up."
+    ],
+    "patch_38_conditions": [
+      "kind NotExecuted, starts with 'Cannot COMMIT: Transaction conflict:', ends with 'This transaction can be retried'; no contains, no shared classifier, retry classification unchanged",
+      "texts with 'key+seq exists' keep the fence, the one theoretical case after the log append",
+      "comment on the function: only the error of the submitted mutation's own response, one transaction per query, recheck after an engine upgrade",
+      "negative tests: masked row, bare Cannot COMMIT, timed-out, cancelled and prior-error variants, transaction problem with Resource busy, conflict text without prefix, embedded text, right text with kind Internal",
+      "one real conflict with retries exhausted: workspace still exists and another session can log out or revoke; on RocksDB if feasible"
+    ],
+    "limits": [
+      "the block is removed for workspace deletes and the work profile, not in general: logout, revoke, disable and switch space keep the fence after a conflict",
+      "any other unknown outcome of a delete is released only by the same session repeating it, or by a restart; deliberate"
+    ]
   }
 }
