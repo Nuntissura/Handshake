@@ -58152,5 +58152,30 @@
     "both_reviewers_have_accepted": [
       "191c-v3"
     ]
+  },
+  "host_lead_20261223_demanded_runs": {
+    "recorded_at_utc": "2026-12-23T09:03:34.025485+00:00",
+    "by": "a6b0cac3c7533c6be, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/demanded-runs.tsv",
+    "sha256": "3a35f1111468cee2479da5b21d41c32f65cc08d638cf48bbcd7fc8438449450d",
+    "rows": 1316,
+    "counts": {
+      "planned_test_found": 165,
+      "test_exists_but_not_planned": 100,
+      "nothing_delivers_it": 102,
+      "green_would_not_prove_it": 23,
+      "decision_or_table": 36,
+      "closed_or_replaced": 150,
+      "no_demand_of_its_own": 740
+    },
+    "limit": "several rows can come from one demand; a planned test is not a green one; 213 to 219 are not in it",
+    "decisions": [
+      "the step lib-plain-1 loses the name of the test that is gone",
+      "promotion_gate_ref: the harness test ac9_canonical_gate_resolver is not cited as proof",
+      "mt207_spec_seed_anchors_exist_in_current_bundle reads the old spec v02.193 and is not cited as proof for the current manual",
+      "every demand without a test is sorted: demanded by a contract clause, the amendment, a HBR or a verdict = a test or a run, or an exception by name; demanded only by a remark of the team = named limit"
+    ],
+    "order": "222, tests only, author a6b0cac3c7533c6be, reviewers abdb3223ddf00424f and a672583dc5aa3fd19: refusals that are checked with is_err() only get the exact error, first in navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field, and the missing tests of the first group",
+    "open": "the two 503 expectations of 202-v2 lie only in the program of old row 61; no result counts for them until that row is decided"
   }
 }
