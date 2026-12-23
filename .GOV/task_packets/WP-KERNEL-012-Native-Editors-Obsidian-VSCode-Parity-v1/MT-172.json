@@ -45784,5 +45784,28 @@
     "recorded_at_utc": "2026-12-23T02:27:40.489662+00:00",
     "by": "a6b0cac3c7533c6be, source reading only",
     "result": "Only GenieX writes the STOP of the session row twice; local engines, cloud, official CLI, microVM and Palmistry do not. PEFT code not read."
+  },
+  "host_lead_20261223_patch_56_v2_received": {
+    "recorded_at_utc": "2026-12-23T02:27:59.938387+00:00",
+    "author": "af7b957f013b5deab",
+    "base_head": "830cb9c927d925530f5dd2a4be348a2635cd9764",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/56-v2-cleanup-accepts-durably-closed-process.patch",
+    "sha256": "5d901d642b0c74c72df8b30bbdb7ce9695f042346a3ec97cf9d04208b34323b5",
+    "tree": "0ed168ff46e13ff00e2de91d00d8e848e99881a0",
+    "difference_to_v1": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/56-v1-to-v2.difference.patch",
+      "sha256": "73048cf2c7a438097bff30f8a420b09e4d86ca6eb06fbe11e55587b1910f6d5c",
+      "checked": "v1 plus this file gives the same tree"
+    },
+    "changed": [
+      "two comments",
+      "a warning when a receipt is withheld",
+      "the scope test runs one case per scope field"
+    ],
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "state": "Difference in review; not committed, compiled or run."
   }
 }
