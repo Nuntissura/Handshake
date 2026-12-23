@@ -65604,5 +65604,20 @@
     ],
     "specification_changed": false,
     "file": "workflows.rs, within the purpose of the recorded exception"
+  },
+  "host_lead_20261223_101_d2_c2_and_call_depth_b": {
+    "recorded_at_utc": "2026-12-23T14:41:11.193264+00:00",
+    "patches": [
+      "101-d2-c2-a-crash-watcher-is-connected-again-after-a-change-of-the-workspace.patch 7d5acff61cb4e568ecbc70cf32c6cc6470b394716018603fdbf53269c02923cd",
+      "call-depth-b-the-frame-check-of-a-promotion-is-a-statement-of-its-own.patch 7c3c0aebc573e6ca6178f24435bcec37fdf9368756bab6f4e229b1100d610b45"
+    ],
+    "replayed_by_the_host_lead": "behind 703b0d293eb451debd27c5014f61a2e8aa8c442f: 363133c4f6fac5a0ff2c1f1531103061882b28e3, then a58ac09c2c9123ec3c7ebc73852254c0a7929f1a; both restore EQUAL",
+    "rights_of_d2_c2": "ACCEPT by af19d44964f4edc04, by reading; two activations cannot both hold a valid secret, another login gains nothing",
+    "open": [
+      "code of d2-c2 (a6addd25ecae27ab8)",
+      "count, code and rights of call-depth-b",
+      "whether a registered watcher that was never adopted keeps a backend from ending: the header of d2-c2 says yes, an earlier answer said there is no such row"
+    ],
+    "state": "not compiled, not run"
   }
 }
