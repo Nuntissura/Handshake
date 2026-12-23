@@ -1839,7 +1839,7 @@ async fn an_extended_run_is_navigated_and_a_changed_extension_receipt_hides_only
                 .unwrap_or_else(|error| panic!("{lane_id} extends the run: {error}"));
             assert_ne!(extended.event_ledger_event_id, run.event_ledger_event_id, "{lane_id}: a receipt of its own");
             previous = std::mem::replace(&mut run, extended);
-            lanes.push(lane.lane_id);
+            lanes.push(lane.lane_id.clone());
         }
         let expected = (run.run_id.clone(), run.event_ledger_event_id.clone(), lanes.clone(), vec![message.message_id.clone()]);
         assert_eq!(shown(ask_run(run.run_id.clone()).await.expect("navigate by run")), expected, "{added:?}");
