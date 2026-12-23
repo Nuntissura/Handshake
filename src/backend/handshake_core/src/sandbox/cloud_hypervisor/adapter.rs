@@ -1402,7 +1402,7 @@ impl CloudHypervisorAdapter {
             tracing::warn!(vm_root = %root, reason = %reason, "VM root left alone");
         }
         for root in &sweep.unidentified {
-            tracing::warn!(vm_root = %root, "running VM without a known owner left alone");
+            tracing::warn!(vm_root = %root, "VM without a known owner runs or may run; left alone");
         }
         Ok(sweep)
     }
@@ -4219,19 +4219,25 @@ const READ_VM_ROOT_MARKER: &str = "\
     }";
 
 /// Lists every VM root as `STATUS<TAB>OWNER<TAB>TOKEN<TAB>ROOT<NUL>`. `LIVE_CH`
-/// means a process still names the root's API socket or initramfs in its argv.
+/// means a process still names the root's API socket or initramfs in its argv,
+/// `UNKNOWN_CH` that none was found, but not every process could be read.
 fn discover_orphan_vm_dirs_script(work_dir: &str, owner_token: &str) -> String {
     format!(
         "for tool in cat tr grep; do command -v \"$tool\" >/dev/null 2>&1 || exit 40; done; \
          {READ_VM_ROOT_MARKER}; \
-         args=$(for p in /proc/[0-9]*; do tr '\\000' '\\n' 2>/dev/null <\"$p/cmdline\"; done); \
+         args=$(self=''; unread=''; for p in /proc/[0-9]*; do \
+             if [ \"$p\" = \"/proc/$$\" ]; then self=1; fi; \
+             tr '\\000' '\\n' 2>/dev/null <\"$p/cmdline\" || \
+             tr '\\000' '\\n' 2>/dev/null <\"$p/cmdline\" || [ ! -e \"$p\" ] || unread=1; \
+           done; [ -n \"$self\" ] && [ -z \"$unread\" ]); all_read=$?; \
          [ -n \"$args\" ] || {{ echo 'process list is not readable' >&2; exit 40; }}; \
          for d in {wd}/persistent-* {wd}/restore-* {wd}/exec-* {wd}/{VM_ROOT_STAGING_PREFIX}*; do \
            [ -d \"$d\" ] || continue; \
            if [ \"$(cat \"$d/{token_file}\" 2>/dev/null)\" = {owner_token} ]; then continue; fi; \
            read_marker \"$d\"; \
            if printf '%s\\n' \"$args\" | grep -Fq -e \"/${{d##*/}}/ch.sock\" -e \"/${{d##*/}}/initramfs.cpio\"; \
-           then status=LIVE_CH; else status=NO_CH; fi; \
+           then status=LIVE_CH; elif [ \"$all_read\" -ne 0 ]; then status=UNKNOWN_CH; \
+           else status=NO_CH; fi; \
            printf '%s\\t%s\\t%s\\t%s\\000' \"$status\" \"$owner\" \"$token\" \"$d\"; \
          done",
         wd = sh_quote_wsl(work_dir),
@@ -4331,9 +4337,9 @@ where
 struct VmRootSweep {
     /// No hypervisor runs on the root and its owner is dead or not recorded.
     orphans: Vec<(String, VmRootMarker)>,
-    /// A hypervisor still runs on the root, its owner is proven dead.
+    /// A hypervisor still runs or may run on the root, its owner is proven dead.
     abandoned: Vec<(String, VmRootMarker)>,
-    /// A hypervisor runs on the root and its owner cannot be determined.
+    /// A hypervisor runs or may run on the root and its owner cannot be determined.
     unidentified: Vec<String>,
     /// No hypervisor runs on the root, but its owner cannot be determined; with
     /// the reason.
@@ -4397,7 +4403,7 @@ where
             return Err(unavailable(format!("invalid VM root record {record:?}")));
         };
         let live = match status {
-            "LIVE_CH" => true,
+            "LIVE_CH" | "UNKNOWN_CH" => true,
             "NO_CH" => false,
             _ => return Err(unavailable(format!("invalid VM root record {record:?}"))),
         };
@@ -4584,7 +4590,10 @@ where
 /// expect `bin`, `root`, `token_file` and `pid_file`. `is_vm` accepts a process
 /// only when its argv names exactly this root AND its executable is the
 /// configured Cloud Hypervisor. A hypervisor argv that names the VM without
-/// both matches ends the script (exit 44) before anything is signalled.
+/// both matches ends the script (exit 44) before anything is signalled. A process
+/// that cannot be read is only noted by `find_vm`, so it keeps no VM that was found
+/// from its signal; `all_read` then refuses to call a VM absent (exit 40). A process
+/// list without the script itself is incomplete.
 const DETACHED_VM_PRELUDE: &str = "\
     for tool in cat readlink tr grep sleep rm; do \
       command -v \"$tool\" >/dev/null 2>&1 || { echo \"missing tool: $tool\" >&2; exit 40; }; \
@@ -4596,8 +4605,8 @@ const DETACHED_VM_PRELUDE: &str = "\
     read_args() { args=$(tr '\\000' '\\n' 2>/dev/null <\"/proc/$1/cmdline\"); }; \
     names_vm() { \
       if ! read_args \"$1\" && ! read_args \"$1\"; then \
-        [ -e \"/proc/$1\" ] || return 1; \
-        echo \"process $1 cannot be read\" >&2; exit 40; \
+        [ ! -e \"/proc/$1\" ] || unread=\"$unread $1\"; \
+        return 1; \
       fi; \
       printf '%s\\n' \"$args\" | grep -Fq -e \"/$name/ch.sock\" -e \"/$name/initramfs.cpio\"; \
       case $? in 0) ;; 1) return 1;; *) echo 'grep failed' >&2; exit 40;; esac; \
@@ -4616,10 +4625,16 @@ const DETACHED_VM_PRELUDE: &str = "\
       exit 44; \
     }; \
     find_vm() { \
-      pids=''; \
+      pids=''; unread=''; self=''; \
       for proc in /proc/[0-9]*; do \
+        if [ \"$proc\" = \"/proc/$$\" ]; then self=1; fi; \
         if is_vm \"${proc#/proc/}\"; then pids=\"$pids ${proc#/proc/}\"; fi; \
       done; \
+      [ -n \"$self\" ] || unread=\"$unread $$\"; \
+    }; \
+    all_read() { \
+      [ -n \"$unread\" ] || return 0; \
+      echo \"processes that cannot be read:$unread\" >&2; exit 40; \
     }; \
     wait_end() { \
       left=$1; \
@@ -4643,7 +4658,7 @@ const DETACHED_VM_PRELUDE: &str = "\
         d=${args%%/ch.sock*}; d=${d##*\"$nl\"}; \
         case \"$d\" in \"${root%/*}\"/restore-*) ;; *) continue;; esac; \
         if [ -e \"$d/$token_file\" ] && [ -e \"$d/$pid_file\" ]; then continue; fi; \
-        name=${d##*/}; names_vm \"$pid\" || continue; \
+        name=${d##*/}; names_vm \"$pid\" || { all_read; continue; }; \
         echo \"process $pid runs the VM of $d, which has no complete owner record; an older build may have restored it as $own. End that VM or the Handshake that started it, then repeat this\" >&2; \
         exit 45; \
       done; \
@@ -4668,7 +4683,7 @@ fn detached_vm_status_script(ch_bin: &str, vm_root: &str) -> String {
         ch_bin,
         vm_root,
         "refuse_unrecorded_restore; \
-         if [ -n \"$pids\" ]; then echo RUNNING; else echo ENDED; fi",
+         if [ -n \"$pids\" ]; then echo RUNNING; else all_read; echo ENDED; fi",
     )
 }
 
@@ -4703,7 +4718,7 @@ fn unowned_vm_script(ch_bin: &str, vm_root: &str) -> String {
         vm_root,
         &format!(
             "refuse_unrecorded_restore; keep() {{ echo \"$1\" >&2; echo PRESENT; exit 0; }}; \
-             if [ -n \"$pids\" ]; then keep \"a VM runs on it:$pids\"; fi; \
+             if [ -n \"$pids\" ]; then keep \"a VM runs on it:$pids\"; fi; all_read; \
              if [ -e \"$root\" ] || [ -L \"$root\" ]; then \
                if [ -L \"$root\" ] || [ ! -d \"$root\" ] || [ ! -O \"$root\" ]; then \
                  keep 'it is not a folder of the WSL user'; \
@@ -4741,9 +4756,10 @@ fn rootless_vms_script(work_dir: &str) -> String {
         "if ! command -v tr >/dev/null 2>&1 || [ ! -r /proc/self/cmdline ]; then \
            echo 'process list is not readable' >&2; exit 40; \
          fi; \
-         nl=$(printf '\\nx'); nl=${{nl%x}}; \
+         nl=$(printf '\\nx'); nl=${{nl%x}}; self=''; \
          read_args() {{ args=$(tr '\\000' '\\n' 2>/dev/null <\"$1/cmdline\"); }}; \
          for proc in /proc/[0-9]*; do \
+           if [ \"$proc\" = \"/proc/$$\" ]; then self=1; fi; \
            if ! read_args \"$proc\" && ! read_args \"$proc\"; then \
              [ -e \"$proc\" ] || continue; \
              echo \"process ${{proc#/proc/}} cannot be read\" >&2; exit 40; \
@@ -4755,6 +4771,7 @@ fn rootless_vms_script(work_dir: &str) -> String {
            d=${{d##*\"$nl\"}}; \
            case \"$d\" in {wd}/*) [ -d \"$d\" ] || printf '%s\\000' \"$d\";; esac; \
          done; \
+         [ -n \"$self\" ] || {{ echo 'process list is incomplete' >&2; exit 40; }}; \
          printf {ROOTLESS_VMS_READ}",
         wd = sh_quote_wsl(work_dir),
     )
@@ -4822,6 +4839,7 @@ fn detached_vm_reclaim_script(
          fi; \
          find_vm; \
          if [ -n \"$pids\" ]; then echo \"Cloud Hypervisor pid$pids still live for $root\" >&2; exit 41; fi; \
+         all_read; \
          check_marker; {REMOVE_VM_ROOT}\
          echo \"$outcome\"; echo HSK_DETACHED_VM_RECLAIMED"
     );
@@ -7959,7 +7977,8 @@ done
             ("NO_CH", "30 9", root("persistent", '8')),
             ("LIVE_CH", "30 9", root("persistent", '9')),
             ("LIVE_CH", "20 9", root("persistent", 'a')),
-            ("LIVE_CH", "", root("persistent", 'b')),
+            // Not every process could be read, so a VM may run there.
+            ("UNKNOWN_CH", "", root("persistent", 'b')),
             ("LIVE_CH", "40 9", root("restore", 'c')),
             // Under construction: without its marker, then with it.
             ("NO_CH", "", root(".hsk-new-exec", 'd')),
@@ -8696,6 +8715,8 @@ done
             assert!(script.contains(&format!("; check_marker; {REMOVE_VM_ROOT}")));
             assert!(at("wait_end 20") < at("find_vm;"));
             assert!(at("find_vm;") < at("exit 41"));
+            // A process that cannot be read stops the removal, not the signal.
+            assert!(script.contains("exit 41; fi; all_read; check_marker; "));
             assert!(at("exit 41") < at("rm -rf -- \"$root\""));
             assert!(at("rm -rf -- \"$root\"") < at("exit 42"));
             assert!(at("exit 42") < at("echo HSK_DETACHED_VM_RECLAIMED"));
@@ -9130,7 +9151,9 @@ done
         assert!(first(tools) < first("missing tool: $tool\" >&2; exit 40"));
         assert!(first("missing tool: $tool\" >&2; exit 40") < first("find_vm; "));
         // A process list that cannot be read is an error, not an ended VM.
-        assert!(cleanup.contains("process $1 cannot be read\" >&2; exit 40"));
+        assert!(cleanup.contains("processes that cannot be read:$unread\" >&2; exit 40"));
+        assert!(cleanup.contains("[ ! -e \"/proc/$1\" ] || unread=\"$unread $1\"; return 1; "));
+        assert!(cleanup.contains("[ -n \"$self\" ] || unread=\"$unread $$\"; "));
         assert_eq!(
             cleanup.matches("case $? in 0) ;; 1) return 1;; *)").count(),
             2,
@@ -9209,7 +9232,7 @@ done
             assert!(stored.contains(
                 "case \"$d\" in \"${root%/*}\"/restore-*) ;; *) continue;; esac; \
                  if [ -e \"$d/$token_file\" ] && [ -e \"$d/$pid_file\" ]; then continue; fi; \
-                 name=${d##*/}; names_vm \"$pid\" || continue; echo "
+                 name=${d##*/}; names_vm \"$pid\" || { all_read; continue; }; echo "
             ));
             assert!(stored.contains("then repeat this\" >&2; exit 45; "));
         }

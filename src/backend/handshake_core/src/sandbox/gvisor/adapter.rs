@@ -719,6 +719,10 @@ fn is_valid_durable_sandbox_id(value: &str) -> bool {
 ///
 /// The script holds the id only in two pieces, so it never finds itself or a
 /// second clean-up of the same sandbox.
+///
+/// It finds only the program `runsc do`. That the sandbox itself ends together
+/// with it is an assumption about the attached mode of gVisor; no live test has
+/// shown it yet.
 fn restart_cleanup_script(sandbox_id: &str) -> String {
     sandbox_script(
         sandbox_id,
@@ -734,6 +738,7 @@ fn restart_cleanup_script(sandbox_id: &str) -> String {
          done; \
          search; \
          if [ -n \"$ours\" ]; then echo \"still running:$ours\" >&2; exit 73; fi; \
+         all_read; \
          if [ -n \"$others\" ]; then \
            echo \"not started by this adapter, but naming the sandbox:$others\" >&2; exit 78; \
          fi; \
@@ -747,10 +752,12 @@ fn detached_status_script(sandbox_id: &str) -> String {
     sandbox_script(
         sandbox_id,
         "search; \
-         if [ -n \"$ours\" ]; then echo HSK_SANDBOX_RUNNING; \
-         elif [ -n \"$others\" ]; then \
+         if [ -n \"$ours\" ]; then echo HSK_SANDBOX_RUNNING; exit 0; fi; \
+         all_read; \
+         if [ -n \"$others\" ]; then \
            echo \"not started by this adapter, but naming the sandbox:$others\" >&2; exit 78; \
-         else echo HSK_SANDBOX_ENDED; fi",
+         fi; \
+         echo HSK_SANDBOX_ENDED",
     )
 }
 
@@ -780,14 +787,17 @@ fn detached_status_from_probe(
 
 /// Shell functions of [`sandbox_script`]; they expect `id`. `args` holds
 /// one argument per line. The script first has to find itself: without a usable
-/// `/proc` or `tr` every program would look absent.
+/// `/proc` or `tr` every program would look absent. A process that exists but
+/// cannot be read is unknown, never absent: `search` notes it, and `all_read`
+/// refuses to call anything absent after it (exit 76). It keeps no program that
+/// was found from its signal. A list without the script itself is incomplete.
 const SANDBOX_SEARCH: &str = "\
     nl=$(printf '\\nx'); nl=${nl%x}; \
     read_args() { args=$(tr '\\n\\000' ' \\n' 2>/dev/null <\"/proc/$1/cmdline\"); }; \
     names_id() { \
       if ! read_args \"$1\" && ! read_args \"$1\"; then \
-        [ -r \"/proc/$1/cmdline\" ] || return 1; \
-        echo \"process $1 cannot be read\" >&2; exit 76; \
+        [ ! -e \"/proc/$1\" ] || unread=\"$unread $1\"; \
+        return 1; \
       fi; \
       case \"$args\" in *\"$id\"*) return 0;; esac; \
       return 1; \
@@ -800,11 +810,17 @@ const SANDBOX_SEARCH: &str = "\
       return 1; \
     }; \
     search() { \
-      ours=''; others=''; \
+      ours=''; others=''; unread=''; self=''; \
       for proc in /proc/[0-9]*; do \
-        pid=${proc#/proc/}; names_id \"$pid\" || continue; \
+        pid=${proc#/proc/}; if [ \"$pid\" = \"$$\" ]; then self=1; fi; \
+        names_id \"$pid\" || continue; \
         if is_ours \"$pid\"; then ours=\"$ours $pid\"; else others=\"$others $pid\"; fi; \
       done; \
+      [ -n \"$self\" ] || unread=\"$unread $$\"; \
+    }; \
+    all_read() { \
+      [ -n \"$unread\" ] || return 0; \
+      echo \"processes that cannot be read:$unread\" >&2; exit 76; \
     }; \
     read_args \"$$\"; \
     case \"$args\" in *HSK_RESTART_ABSENT*) ;; \
@@ -1170,6 +1186,14 @@ mod tests {
         // Without a readable /proc nothing is searched, signalled or reported as gone.
         assert!(at("read_args \"$$\"") < at("exit 74"));
         assert!(at("exit 74") < script.find("search; found=").expect("first search"));
+        // Only a process that is gone may be skipped; an unreadable one is noted, and so
+        // is a list without this script. Neither keeps a found program from its signal.
+        assert!(script.contains("[ ! -e \"/proc/$1\" ] || unread=\"$unread $1\"; "));
+        assert!(script.contains("[ -n \"$self\" ] || unread=\"$unread $$\"; "));
+        assert!(!script.contains("[ -r "));
+        assert_eq!(script.matches("all_read; ").count(), 1);
+        assert!(at("exit 73") < at("all_read; "));
+        assert!(at("all_read; ") < at("exit 78"));
         // The end is read anew after the signal, and an unknown program is no absence.
         assert!(at("kill -KILL") < at("search; if [ -n \"$ours\" ]"));
         assert!(at("search; if [ -n \"$ours\" ]") < at("exit 73"));
@@ -1190,6 +1214,13 @@ mod tests {
             "same proof as the clean-up"
         );
         assert!(!script.contains("kill"), "a query signals nothing");
+        let at = |text: &str| {
+            script
+                .find(text)
+                .unwrap_or_else(|| panic!("missing {text}"))
+        };
+        assert!(at("echo HSK_SANDBOX_RUNNING") < at("all_read; "));
+        assert!(at("all_read; ") < at("echo HSK_SANDBOX_ENDED"));
 
         let probe = |exit_code: i32, stdout: &str, held: Option<ProcessStatus>| {
             let output = CliOutput {
@@ -1217,7 +1248,7 @@ mod tests {
             Some(ProcessStatus::Running),
             "an own handle between two execs is still in use"
         );
-        for (exit_code, stdout) in [(74, ""), (78, ""), (1, ended), (0, "")] {
+        for (exit_code, stdout) in [(74, ""), (76, ""), (78, ""), (1, ended), (0, "")] {
             assert_eq!(probe(exit_code, stdout, None), None, "unknown is an error");
         }
     }
