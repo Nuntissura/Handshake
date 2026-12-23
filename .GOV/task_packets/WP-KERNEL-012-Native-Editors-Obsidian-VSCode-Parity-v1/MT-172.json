@@ -47849,5 +47849,52 @@
     "by": "af7b957f013b5deab, computed offline",
     "decision": "81 = the hash line, its comment, and the correction of that outdated comment; nothing else",
     "work_moved": "61c part 2 goes from aae5c5a0 to af7b957f"
+  },
+  "host_lead_20261223_patch_78a_review": {
+    "recorded_at_utc": "2026-12-23T03:54:44.880031+00:00",
+    "refines": "host_lead_20261223_patch_78a_received",
+    "rights": "af19d44964f4edc04: GO",
+    "behaviour_and_tests": "a6b0cac3c7533c6be: GO",
+    "basis": "source reading, not compiled or run",
+    "corrections": [
+      "the changed function is fn::wp012_model_lane_source_identity, not source_access",
+      "the open condition of 78b: consume and handoff no longer refuse a RESTARTED downstream lane; it is running, so this looks right, but no test covers it. A test is ordered with 61c part 2."
+    ],
+    "limits": [
+      "replay_run outside a transaction can still end in an error if a lane ends between listing it and checking its event link; older than 78a",
+      "recovery takes one more fence for each ended lane; not measured for runs with many lanes"
+    ]
+  },
+  "host_lead_20261223_commit_release_78a": {
+    "recorded_at_utc": "2026-12-23T03:54:44.880031+00:00",
+    "head_before": "4286b44963db9b75020198a5f320f93b8fda13f5",
+    "patch_sha256": "33c9c7397ce29026d4da2666020e785544ce05dfd3aa325288c9ae4198f2faf4",
+    "tree_after": "6e893e4c26f38c25308f042351a665254bc8de0e",
+    "by": "af7b957f013b5deab in r52/c2, one local commit, no push"
+  },
+  "host_lead_20261223_orphan_recovery_null": {
+    "recorded_at_utc": "2026-12-23T03:54:44.880031+00:00",
+    "found_by": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ],
+    "finding": "The write rule of a recovery event tests lane_id only against NONE, but Rust sends null. Recovery of a run with an expired lease of scope run therefore fails as a whole. No product caller takes such a lease.",
+    "origin": "9044e6fc (2026-10-20)",
+    "decision": "One line, repaired in 82 with the other null faults, with a test that stores an expired run lease and recovers the run"
+  },
+  "host_lead_20261223_control_character_hash": {
+    "recorded_at_utc": "2026-12-23T03:54:44.880031+00:00",
+    "found_by": "a7712e22ec5e7484e, source reading; canonical_json.rs and the rules read by the host lead; not run",
+    "finding": "Rust writes control characters such as ESC or form feed raw into the canonical JSON, the database escapes them. The hashes differ and the rule refuses the row: a stage output with colour codes and a cancel with such a reason cannot be stored. Nothing false is stored, but a finished model answer is lost.",
+    "origin": "rule line 4014 from f96d076e, 3781 from 3fca9514; canonical_json.rs is older",
+    "decision": "BLOCKING for routing receipts and the profile admission, patch 84",
+    "repair": "canonical_json.rs is not an allowed path and serves the whole product, so it stays unchanged. Only the hashes that these two database rules check are formed as the database forms them, by one helper in an allowed file. For texts without such characters the hash stays the same; rows with them could never be stored, so no stored row changes its meaning.",
+    "proof": "probe 10 (engine only) compares helper and database for all control characters, DEL, U+2028, characters outside the BMP, nested keys and numbers; one test each for a stage output with ESC and a cancel with ESC",
+    "author": "af7b957f013b5deab",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "open_condition": "the same difference in other rules (CRDT and proposal receipts, cloud plan and consent, engine profile and registry receipts), reachability not checked, owner UNASSIGNED; the common repair belongs in canonical_json.rs"
   }
 }
