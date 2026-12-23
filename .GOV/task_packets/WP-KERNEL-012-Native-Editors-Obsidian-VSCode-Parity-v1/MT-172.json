@@ -50988,5 +50988,21 @@
     ],
     "expected_last_tree": "2f4a547c09cbcd840bc83202c6353db281b1f87a",
     "rule": "as release 1"
+  },
+  "host_lead_20261223_review_of_118": {
+    "recorded_at_utc": "2026-12-23T05:38:46.342412+00:00",
+    "verdict": "GO a2539380c15b9591e by reading; af19d44964f4edc04 open",
+    "v2_ordered": [
+      "a failed scoped read drops the kept login",
+      "after a storage fault the pass is back after at most 30 seconds, the pause of 10 minutes would hold back new rows and is a loss by rule 1"
+    ],
+    "limits": [
+      "no test for a row repaired after a newer grant replaced the login, or for more than 1000 pending rows",
+      "the read of all completion receipts every 2 seconds is not new and grows with the ledger"
+    ]
+  },
+  "host_lead_20261223_harness_does_not_know_ended": {
+    "recorded_at_utc": "2026-12-23T05:38:46.342412+00:00",
+    "limit": "test_harness/cross_adapter.rs and test_harness/escape_attempts.rs wait only for Exited or Killed; with the answer Ended they wait for their limit and report Skipped. Both files are outside the paths of MT-172. abdb3223ddf00424f checks whether a planned test loses a real result by it."
   }
 }
