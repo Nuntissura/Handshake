@@ -64160,5 +64160,13 @@
     "host_lead_ran": "the check: RESULT PASS; the second script without --apply: nothing written; v02.230 has no change",
     "independent_check": "a2539380c15b9591e, open",
     "then": "--apply, check again, commit by the host lead"
+  },
+  "host_lead_20261223_watcher_h1_files": {
+    "recorded_at_utc": "2026-12-23T13:43:13.527319+00:00",
+    "path_exceptions": [
+      "src/frontend/handshake_native/src/diagnostics/panel.rs: one line with the state of the watcher in the Palmistry group (design 4.9)",
+      "src/frontend/handshake_native/src/backend_client.rs: only the signal for the reattachment when an action receipt is answered as not bound to an active diagnostics session (design 4.3); the sending, the answer and the error of the receipt stay as they are"
+    ],
+    "author": "a37e1919321a7c901"
   }
 }
