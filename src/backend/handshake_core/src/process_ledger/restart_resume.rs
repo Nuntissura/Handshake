@@ -3204,6 +3204,77 @@ mod tests {
         drop(next);
     }
 
+    /// The statements of this module are inline, so its source is read: a statement that is
+    /// added without the exact scope fails here until it is judged and named below.
+    #[test]
+    fn every_restart_resume_statement_binds_all_five_scope_fields() {
+        const FIELDS: [&str; 5] = [
+            "owner_account_id",
+            "actor_principal_id",
+            "authenticated_session_id",
+            "access_space_id",
+            "workspace_id",
+        ];
+        // Reads without the exact scope, each deliberate: the ledger sequence is global, an open
+        // process of any scope must hold its session, and a decision request has no scope fields.
+        const UNSCOPED: [(&str, usize); 3] = [
+            ("FROM kernel_event_ledger WHERE event_sequence > $after_seq", 1),
+            ("FROM kernel_process_lifecycle WHERE parent_session_id = $session_run_id", 2),
+            ("FROM role_mailbox_message WHERE message_type = 'decision_request'", 1),
+        ];
+        // Claims of the idempotency ledger, whose rows are keyed by session and event.
+        const UNSCOPED_CLAIMS: [&str; 2] = ["CREATE $queue_claim", "CREATE $checkpoint_claim"];
+
+        let source = include_str!("restart_resume.rs").replace("\r\n", "\n");
+        let production = source
+            .split_once("\n#[cfg(test)]\nmod tests {")
+            .expect("production source section")
+            .0
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .filter(|line| !line.trim_start().starts_with("--"))
+            .map(|line| line.trim_end_matches('\\'))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let production = production.split_whitespace().collect::<Vec<_>>().join(" ");
+        let predicate = FIELDS.map(|field| format!("{field} = ${field}")).join(" AND ");
+
+        let mut scoped = 0;
+        let mut unscoped = [0; UNSCOPED.len()];
+        for keyword in ["FROM ", "UPDATE ", "DELETE ", "UPSERT ", "INSERT ", "RELATE "] {
+            for (start, _) in production.match_indices(keyword) {
+                let statement = production[start..].split(';').next().unwrap_or_default();
+                if statement.contains(&predicate) {
+                    scoped += 1;
+                    continue;
+                }
+                let known = UNSCOPED
+                    .iter()
+                    .position(|(known, _)| statement.starts_with(*known))
+                    .unwrap_or_else(|| panic!("statement without the exact scope: {statement}"));
+                unscoped[known] += 1;
+            }
+        }
+        assert_eq!(scoped, 8, "every scoped read and update keeps its five predicates");
+        assert_eq!(unscoped, UNSCOPED.map(|(_, count)| count));
+
+        let mut stamped = 0;
+        for (start, _) in production.match_indices("CREATE ") {
+            let content = production[start..].split('}').next().unwrap_or_default();
+            if UNSCOPED_CLAIMS.iter().any(|claim| content.starts_with(*claim)) {
+                continue;
+            }
+            for field in FIELDS {
+                assert!(
+                    content.contains(&format!("{field}: ${field}")),
+                    "record without {field}: {content}"
+                );
+            }
+            stamped += 1;
+        }
+        assert_eq!(stamped, 3, "the report and both checkpoints carry their scope");
+    }
+
     /// MT-172 startup reclaim order: the shown reason follows what the automatic paths can
     /// close; one row that they cannot close decides for the whole session.
     #[test]

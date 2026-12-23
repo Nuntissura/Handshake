@@ -3692,3 +3692,24 @@ impl ReclaimResourceScope {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn production_kill_identity_is_bound_to_all_five_scope_fields() {
+        for predicate in [
+            "owner_account_id = $owner_account_id",
+            "actor_principal_id = $actor_principal_id",
+            "authenticated_session_id = $authenticated_session_id",
+            "access_space_id = $access_space_id",
+            "workspace_id = $workspace_id",
+        ] {
+            assert!(
+                LOAD_PRODUCTION_KILL_IDENTITY.contains(predicate),
+                "the kill identity must be read with {predicate}"
+            );
+        }
+    }
+}

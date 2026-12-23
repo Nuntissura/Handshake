@@ -1665,3 +1665,191 @@ fn spawn_failed(reason: impl ToString) -> SandboxAdapterError {
         reason: reason.to_string(),
     }
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+
+    fn canonical_attached_spec() -> AttachedProcessSpec {
+        let resource_limits = ResourceLimits {
+            timeout_ms: Some(1_000),
+            ..ResourceLimits::default()
+        };
+        let policy = crate::sandbox::ResolvedExecutionPolicy::resolve_official_cli(
+            crate::sandbox::ExecutionPolicyRequest {
+                requested_ref: crate::sandbox::CLI_BRIDGE_REQUESTED_EXECUTION_POLICY_REF
+                    .to_string(),
+                trust_class: crate::sandbox::TrustClass::Trusted,
+                isolation_tier: crate::sandbox::IsolationTier::Tier1Container,
+                required_capabilities: BTreeSet::from([
+                    crate::sandbox::RequiredCapability::HighStdioThroughput,
+                ]),
+                requested_net_policy: NetPolicy::HostInherited,
+                effective_attached_network_mode: AttachedNetworkMode::OutboundInternetClient,
+                resource_limits: resource_limits.clone(),
+                startup_timeout_ms: 1_000,
+            },
+        )
+        .expect("canonical Official-CLI policy");
+        AttachedProcessSpec {
+            executable_path: PathBuf::new(),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            cwd: None,
+            binds: Vec::new(),
+            network_mode: policy.effective_attached_network_mode,
+            trust_class: policy.trust_class,
+            required_capabilities: policy.required_capabilities.clone(),
+            requested_isolation_tier: policy.isolation_tier,
+            requested_net_policy: policy.requested_net_policy.clone(),
+            resource_limits,
+            startup_timeout_ms: policy.startup_timeout_ms,
+            ephemeral_cleanup_paths: Vec::new(),
+            execution_policy_ref: policy.effective_ref.clone(),
+            resolved_execution_policy: Some(policy),
+            swarm_id: None,
+            worktree_id: None,
+            checkout_lease_id: None,
+            checkout_lease_owner_generation: None,
+            checkout_lease_canonical_working_dir: None,
+        }
+    }
+
+    fn native_adapter() -> (AdapterId, AdapterCapabilities) {
+        (
+            AdapterId::new(crate::sandbox::HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID),
+            crate::sandbox::HandshakeNativeSandboxAdapter::new().capabilities(),
+        )
+    }
+
+    #[test]
+    fn forged_or_absent_policy_cannot_reach_process_creation_type_boundary() {
+        let (adapter_id, capabilities) = native_adapter();
+        authorize_attached_process_creation(&adapter_id, canonical_attached_spec(), &capabilities)
+            .expect("the canonical policy is authorized");
+
+        let mut absent = canonical_attached_spec();
+        absent.resolved_execution_policy = None;
+        let error = authorize_attached_process_creation(&adapter_id, absent, &capabilities)
+            .expect_err("untyped authority must fail before an authorized spawn input exists");
+        assert!(error.to_string().contains("requires typed"), "{error}");
+
+        let mut drifted = canonical_attached_spec();
+        drifted.execution_policy_ref = "execution-policy://forged/noncanonical".to_string();
+        let error = authorize_attached_process_creation(&adapter_id, drifted, &capabilities)
+            .expect_err("free-form reference drift must fail before process creation");
+        assert!(error.to_string().contains("effective_ref"), "{error}");
+
+        let mut forged = canonical_attached_spec();
+        forged
+            .resolved_execution_policy
+            .as_mut()
+            .expect("typed policy")
+            .policy_revision += 1;
+        let error = authorize_attached_process_creation(&adapter_id, forged, &capabilities)
+            .expect_err("a typed policy that no resolver issues must fail");
+        assert!(error.to_string().contains("noncanonical typed authority"), "{error}");
+    }
+
+    #[test]
+    fn mismatched_adapter_capabilities_cannot_reach_process_creation_type_boundary() {
+        let (adapter_id, mut capabilities) = native_adapter();
+        let spec = canonical_attached_spec();
+        assert!(spec
+            .required_capabilities
+            .contains(&crate::sandbox::RequiredCapability::HighStdioThroughput));
+        capabilities.stdio_throughput_class = crate::sandbox::ThroughputClass::Medium;
+        let error = authorize_attached_process_creation(&adapter_id, spec, &capabilities)
+            .expect_err("capability mismatch must fail before an authorized spawn input exists");
+        assert!(error.to_string().contains("stdio_throughput_class"), "{error}");
+    }
+
+    #[test]
+    fn attached_network_contract_rejects_false_host_inheritance() {
+        let adapter_id = AdapterId::new("test");
+        for (mode, requested) in [
+            (AttachedNetworkMode::DenyAll, NetPolicy::HostInherited),
+            (AttachedNetworkMode::OutboundInternetClient, NetPolicy::DenyAll),
+        ] {
+            let error = validate_attached_network_contract(&adapter_id, mode, &requested)
+                .expect_err("an effective mode must not be reported as another requested policy");
+            assert!(
+                matches!(error, SandboxAdapterError::NetPolicyApplyFailed { .. }),
+                "{error}"
+            );
+        }
+        for (mode, requested) in [
+            (AttachedNetworkMode::DenyAll, NetPolicy::DenyAll),
+            (AttachedNetworkMode::OutboundInternetClient, NetPolicy::HostInherited),
+        ] {
+            validate_attached_network_contract(&adapter_id, mode, &requested)
+                .expect("a truthful network contract is accepted");
+        }
+    }
+
+    #[test]
+    fn exact_environment_rejects_case_insensitive_duplicates() {
+        let env = BTreeMap::from([
+            ("PATH".to_string(), "one".to_string()),
+            ("Path".to_string(), "two".to_string()),
+        ]);
+        let error = exact_attached_env(&AdapterId::new("test"), &env)
+            .expect_err("Windows environment keys are case-insensitive");
+        assert!(error.to_string().contains("duplicate case-insensitive"), "{error}");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn exact_environment_adds_only_required_windows_bootstrap() {
+        let adapter_id = AdapterId::new("test");
+        let exact = exact_attached_env(
+            &adapter_id,
+            &BTreeMap::from([("ONLY".to_string(), "value".to_string())]),
+        )
+        .expect("construct exact Windows environment");
+
+        for required in ["SystemDrive", "SystemRoot", "TEMP", "TMP", "LOCALAPPDATA"] {
+            assert!(exact
+                .iter()
+                .any(|(key, value)| { key.eq_ignore_ascii_case(required) && !value.is_empty() }));
+        }
+        assert!(exact
+            .iter()
+            .any(|(key, value)| key == "ONLY" && value == "value"));
+        assert!(!exact
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("PATH")));
+        assert_eq!(exact.len(), 6, "no other ambient entries may leak");
+    }
+
+    #[test]
+    fn named_security_paths_remove_only_windows_verbatim_prefixes() {
+        for (path, named) in [
+            (r"\\?\C:\handshake\runtime", r"C:\handshake\runtime"),
+            (r"\\?\UNC\server\share\runtime", r"\\server\share\runtime"),
+            (r"C:\handshake\runtime", r"C:\handshake\runtime"),
+            (r"\\server\share\runtime", r"\\server\share\runtime"),
+        ] {
+            assert_eq!(windows_named_security_path(PathBuf::from(path)), PathBuf::from(named));
+        }
+    }
+
+    #[test]
+    fn canonical_system_root_descendants_are_ambient_after_prefix_normalization() {
+        let system_root = std::env::var_os("SystemRoot").expect("Windows defines SystemRoot");
+        let canonical_root = std::fs::canonicalize(system_root).expect("canonicalize SystemRoot");
+        let descendant = canonical_root.join("System32").join("cmd.exe");
+        assert!(
+            appcontainer_path_is_ambient(&windows_named_security_path(descendant)),
+            "protected SystemRoot descendants must not receive AppContainer DACL rewrites"
+        );
+
+        let mut look_alike = canonical_root.file_name().expect("SystemRoot name").to_owned();
+        look_alike.push("-look-alike");
+        let look_alike = canonical_root.with_file_name(look_alike).join("cmd.exe");
+        assert!(
+            !appcontainer_path_is_ambient(&windows_named_security_path(look_alike)),
+            "a directory that only shares the name prefix is not a system directory"
+        );
+    }
+}

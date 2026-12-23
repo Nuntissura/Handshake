@@ -1215,6 +1215,107 @@ mod tests {
         assert!(collected.lock().unwrap().is_empty());
     }
 
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn scoped_swarm_capture_filters_in_storage_and_reauthorizes_all_five_fields(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use super::super::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
+            ResourceScopeQuery, WorkspaceScopeRef,
+        };
+        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorder};
+
+        let owner = OwnerAccountId::mint();
+        let workspace = WorkspaceScopeRef::new("fr-private").expect("valid workspace scope");
+        let attribution = ExactResourceScopeAttribution {
+            owner_account_id: owner,
+            actor_principal_id: ActorPrincipalId::mint(),
+            authenticated_session_id: AuthenticatedSessionRef::mint(),
+            access_space_id: AccessSpaceRef::mint(),
+            workspace_id: workspace.clone(),
+        };
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let capture = Arc::clone(&captured);
+        let sink = FlightRecorderSwarmSink::new_scoped(
+            Uuid::now_v7(),
+            attribution.clone(),
+            move |event| {
+                capture.lock().expect("capture poisoned").push(event);
+                Ok(())
+            },
+        );
+        sink.emit(SwarmEvent::SessionSpawned {
+            instance_id: ModelInstanceId::new(crate::model_runtime::ModelId::new_v7(), 0),
+            parent_session_id: "fr-private-parent".to_owned(),
+            process_uuid: Uuid::now_v7(),
+            swarm_id: Some("fr-private-swarm".to_owned()),
+            worktree_id: Some("fr-private-worktree".to_owned()),
+        })?;
+        let event: FlightRecorderEvent = captured
+            .lock()
+            .expect("capture poisoned")
+            .pop()
+            .expect("captured scoped event");
+        let stamped: ExactResourceScopeAttribution =
+            serde_json::from_value(event.payload.clone())?;
+        assert_eq!(stamped, attribution, "all five scope fields survive capture");
+
+        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        recorder.record_event(event.clone()).await?;
+        // Newer events of another account and of another workspace each fill the bounded result
+        // window: the owner still sees the own event only when both are filtered in storage.
+        for (field, value) in [
+            ("owner_account_id", json!(OwnerAccountId::mint())),
+            ("workspace_id", json!("fr-private-crowded")),
+        ] {
+            for _ in 0..200 {
+                let mut foreign = event.clone();
+                foreign.event_id = Uuid::now_v7();
+                foreign.timestamp += chrono::Duration::seconds(1);
+                foreign.payload[field] = value.clone();
+                recorder.record_event(foreign).await?;
+            }
+        }
+        // Storage matches owner and workspace only; an event without the other scope fields is
+        // refused by the exact authorization after the read.
+        let mut partial = event.clone();
+        partial.event_id = Uuid::now_v7();
+        partial
+            .payload
+            .as_object_mut()
+            .expect("event payload object")
+            .remove("access_space_id");
+        recorder.record_event(partial).await?;
+
+        let foreign_workspace =
+            WorkspaceScopeRef::new("fr-private-other").expect("valid workspace scope");
+        for (reader, query, visible) in [
+            (
+                "owner",
+                ResourceScopeQuery::for_owner(owner).within_workspace(workspace.clone()),
+                true,
+            ),
+            (
+                "other account",
+                ResourceScopeQuery::for_owner(OwnerAccountId::mint()).within_workspace(workspace),
+                false,
+            ),
+            (
+                "other workspace",
+                ResourceScopeQuery::for_owner(owner).within_workspace(foreign_workspace),
+                false,
+            ),
+        ] {
+            let events = recorder
+                .list_events(EventFilter::for_resource_scope(query))
+                .await?;
+            let seen = events.iter().map(|event| event.event_id).collect::<Vec<_>>();
+            let expected = if visible { vec![event.event_id] } else { Vec::new() };
+            assert_eq!(seen, expected, "{reader}");
+        }
+        Ok(())
+    }
+
     /// The process stopped after the recorder took the oldest terminal event and before its
     /// outbox row was removed. The repeat must be accepted, or no later row is ever delivered.
     #[cfg(feature = "duckdb-flight-recorder")]
