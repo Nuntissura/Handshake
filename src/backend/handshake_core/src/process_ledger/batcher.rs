@@ -81,6 +81,11 @@ impl LedgerBatcher {
         self
     }
 
+    /// The run of the backend that this ledger writes for. `None`: the ledger was opened without one.
+    pub(crate) fn runtime_owner(&self) -> Option<&ProcessRuntimeOwner> {
+        self.runtime_owner.as_ref()
+    }
+
     fn attach_runtime_owner_to_start(&self, mut event: ProcessStart) -> ProcessStart {
         if event.runtime_owner.is_none() {
             event.runtime_owner = self.runtime_owner.clone();
