@@ -448,6 +448,11 @@ impl SandboxModelRuntime {
                     if result.exit_code != 0 {
                         // A cancel kills the VM, so this exit is the asked-for end.
                         if req_cancel.is_cancelled() || runtime_cancel.is_cancelled() {
+                            tracing::warn!(
+                                sandbox = %handle.id,
+                                exit_code = result.exit_code,
+                                "a cancelled sandbox exec ended with an exit code"
+                            );
                             let _ = tx.send(Ok(terminal_token(FinishReason::Cancelled)));
                             return;
                         }
@@ -492,6 +497,14 @@ impl SandboxModelRuntime {
                     // A cancel kills the VM, so the failed exec is the asked-for end. As an
                     // error it could make a caller send the prompt to another model.
                     if req_cancel.is_cancelled() || runtime_cancel.is_cancelled() {
+                        // The text after `stderr=` comes from the VM program, whose arguments hold the prompt.
+                        let reason = err.to_string();
+                        let reason = reason.split("stderr=").next().unwrap_or_default();
+                        tracing::warn!(
+                            sandbox = %handle.id,
+                            reason,
+                            "a cancelled sandbox exec ended with an error"
+                        );
                         let _ = tx.send(Ok(terminal_token(FinishReason::Cancelled)));
                         return;
                     }
