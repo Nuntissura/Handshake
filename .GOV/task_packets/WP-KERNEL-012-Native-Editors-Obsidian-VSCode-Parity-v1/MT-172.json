@@ -45090,5 +45090,25 @@
     "space_high_gb": 217.1,
     "reviewer": "af19d44964f4edc04, whole plan",
     "state": "In review."
+  },
+  "host_lead_20261223_patch_54_committed": {
+    "recorded_at_utc": "2026-12-23T02:01:45.240110+00:00",
+    "refines": "host_lead_20261223_patch_54_release",
+    "by": "af7b957f013b5deab",
+    "head": "52986587bd71346463c5d63c15a4773f78c62d62",
+    "tree": "11d9c6d069aa6a29ebb120c94e675241eb9d683f",
+    "verified": "head, tree, parent and clean state read by the host",
+    "state": "Not pushed, not compiled, not run.",
+    "may_still_follow": [
+      "55, test setup of the ledger restart test",
+      "a repair of the repeated refused STOP, if judged as blocking",
+      "tests for a lost AC1 protection, if the mapping of old test names finds one"
+    ]
+  },
+  "host_lead_20261223_preserved_copies_not_found": {
+    "recorded_at_utc": "2026-12-23T02:01:45.240110+00:00",
+    "finding": "The folders phase-00-handoff-20261010-042350 and phase-01-preparation-20261010-044056 are not under the artifact root. The approved removal of 2026-12-17 (cleanup-20261217/deletion-result.json, 36 entries) does not list them. When and how they went is not known.",
+    "not_checked": "Other disks and backups; the search through the whole record history was stopped because of the hold.",
+    "effect": "The 268 contracts and 3173 items are present in git and equal, so nothing of the contracts is lost by it. Stated as a gap to the final validator."
   }
 }
