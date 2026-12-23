@@ -60396,5 +60396,32 @@
     },
     "changed_since_f02bab38": 34,
     "open": "comparison with the real pin list of the final head; read-ahead only, releases nothing"
+  },
+  "host_lead_20261223_atelier_index_losses_owners": {
+    "recorded_at_utc": "2026-12-23T11:13:38.804817+00:00",
+    "sheet": "r52/closeout-drafts/atelier-index-losses-for-mt-171.md",
+    "sha256": "7f107a3f5710161e81d9fd2b7688847ca9424f62a70791883eb6085a8c5af84c",
+    "statements": 31,
+    "lost_an_index_of_98efa4d0": 30,
+    "new_with_34fb6f34": "REORDER_ALBUM_ITEMS in collections.rs",
+    "owner_MT_171_by_contract": [
+      "sheet.rs",
+      "collections.rs",
+      "media.rs",
+      "exports.rs",
+      "pose.rs",
+      "settings.rs",
+      "search.rs"
+    ],
+    "UNASSIGNED_MT_171_proposed": [
+      "transcript.rs",
+      "state_probe.rs",
+      "stealth_window.rs",
+      "command_corpus.rs",
+      "filesystem_health.rs"
+    ],
+    "weight": "slower, not wrong; none measured; lost before 34fb6f34 with 4ed7b60a and bfcf691a, outside the paths of MT-172",
+    "for_the_final_validator": "because rule 1 also names what is worse than 98efa4d0, the 14 statements in the unassigned files and REORDER_ALBUM_ITEMS are listed as EXCEPTION REQUESTED by name, not as settled",
+    "corrects": "host_lead_20261223_order_234d_withdrawn counted 25 and 3 statements"
   }
 }
