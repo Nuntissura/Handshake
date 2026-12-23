@@ -52540,5 +52540,29 @@
     },
     "kept": "the guest console in the error of a failed persistent boot is its only diagnosis; same at 98efa4d0",
     "suspected": "140e: at shutdown one login could report undelivered events of another live login as its own failure; not traced"
+  },
+  "host_lead_20261223_patches_thirty_ninth_round": {
+    "recorded_at_utc": "2026-12-23T06:37:12.276579+00:00",
+    "basis": "written, not compiled, not run; review open unless named",
+    "received": {
+      "136-v2": "8ec7449c858f3189629d12acc8574ba0617b86a56663d0d6b15c3db43b867093",
+      "147": "b561c03771135c2f688ce23e7342ce50e9def28fa9bd862037e0b009788af097",
+      "147b": "b5f83e8f275293406e4cf25d311014f25f9f805924174ccd01d33549168b9dbb",
+      "149": "13911e62cfd55a84b3c2b9d3c28ba131aaf0595e59775824f5d43d53cef53d82",
+      "138b": "f27bb5ab8a0f2ead93fb954cb87728d7755c08e04716135bbdbb153c97755bff",
+      "140d": "969af589534c067d2a7bde25344bf540183674ecaac3e579c550ca7cab1f5fb9",
+      "152": "dbb3081646fab701501af1006fad0a8769147f8f4fd1afac19426e1e9e74233e",
+      "126c": "737871240d7245bb39165c8bb7dee8aeadfe6513281d32e82ab5914a1e31c5a5",
+      "124h-v2": "fec61d4edc39b133cde1343a4b9dd5acbb913305aef608a2f0823122ceba2c76"
+    },
+    "compile_error": "the running check of tree f01cb7df shows that 136 breaks the library: api/jobs.rs 448 does not cover JobRouteError::StoreFault. The two approvals of 136 were by reading and did not see it. 136-v3 ordered from af7b957f013b5deab.",
+    "decisions": [
+      "147b is taken",
+      "147c ordered: operator chat's own agent events and the local llama_cpp inference events get their owner, 98efa4d0 showed them",
+      "140d: a worktree that stays refused after a failed or crashed start and a new login is a loss and blocks; 140i ordered, the refusal without proof stays",
+      "149: the clause is new compared with revision 171; 98efa4d0 had it"
+    ],
+    "for_the_operator": "a local GenieX chat can today only be set up by editing a file by hand (local_execution_policies) and sending two requests to the backend (work-profiles.registry, work-profiles.selection); shall the app get a screen for it",
+    "native_test_id": "menu.run.user-manual was never in the menu; the two native tests with that id came with 34fb6f34 and e7d74013; owner of the pane is MT-175"
   }
 }
