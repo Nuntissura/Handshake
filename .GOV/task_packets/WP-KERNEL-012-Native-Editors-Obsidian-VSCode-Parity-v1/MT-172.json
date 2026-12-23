@@ -63633,5 +63633,20 @@
     "main": "e1bfac54f6f333cd795447e22394c440a1b2b3dfa898c4762e21e0b9e992fbe0",
     "parts": "47bc8bb28c26f5e56aff9fc3753a3201c0ab6b13456af5274dc8c6a87e1e6028",
     "state": "NOT released; waits for the GO of a6addd25ecae27ab8; 21c must not run"
+  },
+  "host_lead_20261223_patches_263_264": {
+    "recorded_at_utc": "2026-12-23T13:31:17.138369+00:00",
+    "263": "95f5d2cd236dfa8982dc4391dfb5c4256e9c6839bc6bbea267edc195dba39f04, tests only, PT020 PT022 PT023 PT024; collides with 181d at the top of micro_task_executor_tests.rs, the author rebases it",
+    "264": "87363001635d02e4a294ca098e8ec3b818fabf9c64943f562fb4844de7c1cedf, tests only, PT009; the test installs the module schemas the product installs at its start",
+    "path_exception": "src/backend/handshake_core/tests/kernel_crdt_snapshot_surreal_tests.rs, only for 264, because PT009 names this test",
+    "by": "ad1ca30f2ac10807d",
+    "reviewer": "a6b0cac3c7533c6be",
+    "state": "in review, not compiled, not run",
+    "pt022_reading": "six writes, each registered once with the eight immutable association fields of MT-173 (definitive EIGHT immutable association fields); the product writes and registers six artifacts at six places of one function. The contract text stays as it is; the final validator is told this reading",
+    "one_line_finding": {
+      "what": "navigation refuses an artifact input above 1 MiB (storage/surreal/model_lane.rs 3566), recording has no such limit, so such an artifact makes an answer that selects it an error",
+      "owner": "MT-173",
+      "kind": "nothing stored is lost; not in the finish line of MT-172"
+    }
   }
 }
