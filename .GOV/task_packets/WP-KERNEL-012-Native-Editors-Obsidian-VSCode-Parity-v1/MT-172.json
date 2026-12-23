@@ -46935,5 +46935,53 @@
     "origin": "claim and admission 34fb6f34; document condition f96d076e, MT-172's own commit, extended by 8decc695 and 5d18739f",
     "reach": "by the author's reading no product caller claims a workspace lease, only the public function",
     "decision": "OPEN: named to the final validator with this origin. a6b0cac3c7533c6be checks independently that no product caller exists; if one exists, it blocks and joins 78."
+  },
+  "host_lead_20261223_patch_76_review": {
+    "recorded_at_utc": "2026-12-23T03:23:39.237284+00:00",
+    "refines": "host_lead_20261223_patch_76_received",
+    "reviewer": "a7712e22ec5e7484e",
+    "verdict": "GO, source reading only, but only after 75",
+    "trees": {
+      "on c7c98684": "b50909c8fba7e4c4f47cd7f6b0d78e34d0afad2e",
+      "after 75 f0ea8f8d": "be6a6e328ec3755a4d20209e9f61861041f9372f"
+    },
+    "limits": [
+      "the unknown reference is refused by comparison, not by a lookup",
+      "the role test makes two model calls and needs the configured CLI",
+      "the catalogue test needs the final production pin",
+      "the mounted ingestion tests print SKIP and pass without a store, so the run is checked for SKIP lines"
+    ]
+  },
+  "host_lead_20261223_silent_lane_loss": {
+    "recorded_at_utc": "2026-12-23T03:23:39.237284+00:00",
+    "refines": [
+      "host_lead_20261223_ended_lanes_unreadable",
+      "host_lead_20261223_patch_78_decisions"
+    ],
+    "found_by": "a7712e22ec5e7484e, source reading only",
+    "finding": "A lane row that differs from its receipt is hidden by the table permission, and neither recovery (replay_run_source) nor the ordinary replay_run compares the lanes with their receipts. The lane is silently missing. 98efa4d0 refused every such run.",
+    "origin": "row hidden since 34fb6f34, recovery silent since 9044e6fc",
+    "decision": "BLOCKING, because an AC1 protection was lost. 78 lets recovery AND replay_run refuse when a lane has a receipt but no readable row.",
+    "additional_tests": [
+      "a damaged version 1 lane that sends no CRDT-bound message, for recovery and for replay_run",
+      "a planned lane that was never stored refuses nothing"
+    ]
+  },
+  "host_lead_20261223_ac1_proof_table_v2": {
+    "recorded_at_utc": "2026-12-23T03:23:39.237284+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/ac1-proof-table-v2.tsv",
+    "sha256": "d9ab5f0729a51001ee042e68ff2d54d1c42078ee596307479d12820b9cccaae2",
+    "rows": {
+      "total": 202,
+      "committed": 163,
+      "in_work": 24,
+      "missing": 15
+    },
+    "gap_8": "decided in host_lead_20261223_silent_lane_loss, so it moves to 78"
+  },
+  "host_lead_20261223_never_run_paths": {
+    "recorded_at_utc": "2026-12-23T03:23:39.237284+00:00",
+    "reason": "Promotion, extended runs and ended lanes had blocking faults in paths that no recorded run ever reached.",
+    "order": "a7712e22ec5e7484e lists every write and read purpose of the schema with its product caller and the last recorded green run that reached its end; paths without one are read first, before the final head"
   }
 }
