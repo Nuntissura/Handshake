@@ -176,6 +176,31 @@ impl AuthenticatedModelLaneTestOperation {
         Ok(block.block_id)
     }
 
+    /// A saved view, made by the product's `create_block_view` as the signed-in user of this Workspace Create
+    /// operation, under the session receipt that the view route binds.
+    pub async fn create_loom_view(&self, block_id: &str, title: &str)
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        use crate::storage::{BlockViewDefinition, BlockViewKind, Database, WriteContext};
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        let session = self.storage.authenticate_local_session(
+            &self.request.session_token, self.request.channel_binding_hash.as_deref().unwrap_or_default()).await?;
+        let workspace_id = self.exact.workspace_id.as_str().to_owned();
+        let database = crate::storage::surreal::SurrealDatabase::new(self.storage.clone());
+        let context = WriteContext::human(Some(session.actor_id.clone()));
+        let definition = BlockViewDefinition {
+            kind: BlockViewKind::Table, query: Default::default(), columns: Vec::new(), group_by: None, sort: None,
+            calendar_date_field: None,
+        };
+        self.run(crate::storage::surreal::event_ledger::with_loom_session_receipt(
+            crate::kernel::KernelActor::Operator(session.actor_id), workspace_id.clone(),
+            async {
+                database.create_block_view(&context, &workspace_id, block_id, Some(title.to_owned()), definition).await
+                    .map_err(ModelLaneError::from)
+            },
+        )).await?;
+        Ok(())
+    }
+
     /// Selects, changes and deletes one CRDT update, or one snapshot, as the signed-in user of this Document Update
     /// operation. Returns how many rows each of the three statements returned.
     pub async fn try_crdt_row_writes(&self, snapshot: bool, id: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<[usize; 3]> {
@@ -508,6 +533,17 @@ impl AuthenticatedModelLaneFixture {
         assert_eq!(rows[0]["row"], rows[0]["receipt"], "row and receipt name the same login");
         Ok(rows[0]["row"][0].as_str().zip(rows[0]["row"][1].as_str())
             .map(|(person, login)| (person.to_owned(), login.to_owned())))
+    }
+
+    /// Removes a saved view and its knowledge entity as the database owner. The receipts stay.
+    pub async fn remove_loom_view(&self, block_id: &str)
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        let key = json!({ "id": block_id });
+        self.storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_bound("DELETE type::record('loom_blocks', $id); \
+                DELETE knowledge_entities WHERE entity_kind = 'loom_block' AND entity_key = $id;", key).await
+        })).await?;
+        Ok(())
     }
 
     /// Withdraws the right by which this login reads a resource.

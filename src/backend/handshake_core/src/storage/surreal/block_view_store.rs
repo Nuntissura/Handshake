@@ -321,6 +321,10 @@ struct CreateBindings {
     search: RecordId,
     workspace: RecordId,
     search_text: String,
+    /// The scoped search row of a record-user view with its receipt (NONE for root). The block takes its scope from it.
+    index_content: Option<super::loom_search::IndexContent>,
+    index_event: Option<super::loom_search::KernelReceiptWrite>,
+    index_key: Option<String>,
     entity: RecordId,
     entity_id: String,
     display_name: String,
@@ -347,9 +351,17 @@ struct MutationRow {
 // Statement::permissions(table, is_create = false)); loom_block_knowledge_bridge is
 // FOR update NONE, so a record-user UPSERT was silently skipped (0 rows). A new view block
 // never has a bridge row (existing views return earlier; the bridge cascades with its block).
+// The key of the index receipt comes from the scope, the block id and the title. A view that is made again after its
+// deletion, in the same login, meets the receipt that is already there, and its search row points to that receipt.
 const CREATE_TRANSACTION: &str = "BEGIN TRANSACTION; \
-    IF array::len((CREATE $block CONTENT $content RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    IF array::len((CREATE $block CONTENT (IF $index_content = NONE { $content } ELSE { object::extend($content, { owner_account_id: $index_content.owner_account_id, actor_principal_id: $index_content.actor_principal_id, authenticated_session_id: $index_content.authenticated_session_id, access_space_id: $index_content.access_space_id }) }) RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    IF $index_event != NONE { \
+    LET $indexed_receipts = (SELECT * FROM kernel_event_ledger WHERE idempotency_key = $index_key LIMIT 2); \
+    IF array::len($indexed_receipts) = 0 { IF array::len((CREATE type::record('kernel_event_ledger', $index_event.event_id) CONTENT $index_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; } ELSE IF array::len($indexed_receipts) != 1 OR $indexed_receipts[0].payload_hash != $index_event.payload_hash OR $indexed_receipts[0].payload != $index_event.payload OR $indexed_receipts[0].source_component != $index_event.source_component OR $indexed_receipts[0].aggregate_type != $index_event.aggregate_type OR $indexed_receipts[0].aggregate_id != $index_event.aggregate_id OR $indexed_receipts[0].actor_kind != $index_event.actor_kind OR $indexed_receipts[0].actor_id != $index_event.actor_id OR $indexed_receipts[0].wsids != $index_event.wsids OR $indexed_receipts[0].authority_session_id != $index_event.authority_session_id { THROW 'HSK-LOOM-INDEX-RECEIPT-CONFLICT'; }; \
+    IF array::len((UPSERT $search CONTENT object::extend($index_content, { index_event_id: IF array::len($indexed_receipts) = 0 { $index_content.index_event_id } ELSE { $indexed_receipts[0].id } }) RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    } ELSE { \
     IF array::len((UPSERT $search SET block_id = $block, workspace_id = $workspace, content_type = 'view_def', search_text = $search_text, indexed_at = time::now() RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    }; \
     IF array::len((CREATE $bridge_event.record CONTENT { event_id: $bridge_event.event_id, event_version: $bridge_event.event_version, kernel_task_run_id: $bridge_event.kernel_task_run_id, session_run_id: $bridge_event.session_run_id, aggregate_type: $bridge_event.aggregate_type, aggregate_id: $bridge_event.aggregate_id, idempotency_key: $bridge_event.idempotency_key, event_type: $bridge_event.event_type, actor_kind: $bridge_event.actor_kind, actor_id: $bridge_event.actor_id, causation_id: $bridge_event.causation_id, correlation_id: $bridge_event.correlation_id, payload_hash: $bridge_event.payload_hash, source_component: $bridge_event.source_component, payload: $bridge_event.payload, wsids: $bridge_event.wsids, authority_resource_id: $bridge_event.authority_resource_id, authority_session_id: $bridge_event.authority_session_id, authority_capability_id: $bridge_event.authority_capability_id, authority_action: $bridge_event.authority_action, created_at: $bridge_event.created_at } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
     IF array::len((CREATE $mutation_event.record CONTENT { event_id: $mutation_event.event_id, event_version: $mutation_event.event_version, kernel_task_run_id: $mutation_event.kernel_task_run_id, session_run_id: $mutation_event.session_run_id, aggregate_type: $mutation_event.aggregate_type, aggregate_id: $mutation_event.aggregate_id, idempotency_key: $mutation_event.idempotency_key, event_type: $mutation_event.event_type, actor_kind: $mutation_event.actor_kind, actor_id: $mutation_event.actor_id, causation_id: $mutation_event.causation_id, correlation_id: $mutation_event.correlation_id, payload_hash: $mutation_event.payload_hash, source_component: $mutation_event.source_component, payload: $mutation_event.payload, wsids: $mutation_event.wsids, authority_resource_id: $mutation_event.authority_resource_id, authority_session_id: $mutation_event.authority_session_id, authority_capability_id: $mutation_event.authority_capability_id, authority_action: $mutation_event.authority_action, created_at: $mutation_event.created_at } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
     IF array::len((UPSERT $entity SET entity_id = $entity_id, workspace_id = $workspace, entity_kind = 'loom_block', entity_key = record::id($block), display_name = $display_name, detection_provenance = $detection_provenance, lifecycle_state = 'active', updated_at = $content.updated_at RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
@@ -554,12 +566,13 @@ pub(crate) async fn create_block_view(
         });
     }
 
+    let scope = view_event_scope(db, workspace_id).await?;
     let flight_event = block_view_outbox::build_event(
         &metadata,
         workspace_id,
         block_id,
         BlockViewMutationOperation::Create,
-        view_event_scope(db, workspace_id).await?.as_ref(),
+        scope.as_ref(),
     )?;
     let flight_event_json = serde_json::to_value(&flight_event)
         .map_err(|error| StorageError::Serialization(error.to_string()))?;
@@ -585,6 +598,31 @@ pub(crate) async fn create_block_view(
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| format!("view_def {block_id}"));
+    let (index_content, index_event) = match &scope {
+        Some(exact) => {
+            let indexed = LoomBlock {
+                block_id: block_id.to_owned(),
+                workspace_id: workspace_id.to_owned(),
+                content_type: LoomBlockContentType::ViewDef,
+                document_id: None,
+                asset_id: None,
+                title: title.clone(),
+                original_filename: None,
+                content_hash: None,
+                pinned: false,
+                favorite: false,
+                pin_order: None,
+                journal_date: None,
+                created_at: metadata.timestamp,
+                updated_at: metadata.timestamp,
+                imported_at: None,
+                derived: LoomBlockDerived::default(),
+            };
+            let (content, event) = super::loom_search::keyword_index(exact, &indexed)?;
+            (Some(content), Some(event))
+        }
+        None => (None, None),
+    };
     let now = Datetime::from(metadata.timestamp);
     let content = BlockCreateContent {
         block_id: block_id.to_owned(),
@@ -626,6 +664,11 @@ pub(crate) async fn create_block_view(
             search: thing(SEARCH, block_id),
             workspace: thing(WORKSPACES, workspace_id),
             search_text: title.unwrap_or_default(),
+            index_content,
+            index_key: index_event
+                .as_ref()
+                .map(|event| event.idempotency_key.clone()),
+            index_event,
             entity: thing(ENTITIES, entity_id.clone()),
             entity_id,
             display_name,

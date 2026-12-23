@@ -587,3 +587,81 @@ async fn mt264_no_model_typed_fallback_no_fabrication() {
         "no fabricated vector similarity when no model is configured"
     );
 }
+
+/// Red before this change: the search row of a new view had no scope and no receipt, so no search found it. With the row
+/// alone every search that meets a view fails, because the schema then refuses the evidence of the whole search. The last
+/// search goes red if the schema still refused the result row of a view: the stored evidence then has a gap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_saved_view_is_found_beside_a_note_before_and_after_a_change_of_its_definition() {
+    use reqwest::Method;
+    let store = embedded_store_or_return!();
+    let ws = store.scope.workspace_id.as_str().to_owned();
+    let ctx = store.scope.clone();
+    let note = make_block(&store, &ctx, &ws, "Harbour log", "quarry").await.block_id;
+    let view = uuid::Uuid::now_v7().to_string();
+    let definitions = format!("/workspaces/{ws}/loom/views/definitions");
+    store.request(Method::POST, &definitions,
+        json!({"block_id": view, "title": "Harbour overview", "definition": {"kind": "table"}})).await;
+
+    let search = format!("/workspaces/{ws}/loom/search-v2");
+    let found = |response: Value| {
+        let mut ids = response["hits"].as_array().expect("hits").iter()
+            .map(|hit| hit["block"]["block_id"].as_str().expect("hit id").to_owned()).collect::<Vec<_>>();
+        ids.sort();
+        ids
+    };
+    let mut both = vec![note, view.clone()];
+    both.sort();
+    assert_eq!(found(store.request(Method::POST, &search, json!({"query": "overview"})).await), [view.clone()]);
+    assert_eq!(found(store.request(Method::POST, &search, json!({"query": "harbour"})).await), both,
+        "view and note in one search");
+    store.request(Method::PATCH, &format!("{definitions}/{view}"),
+        json!({"definition": {"kind": "table", "columns": ["title"]}})).await;
+    assert_eq!(found(store.request(Method::POST, &search, json!({"query": "harbour"})).await), both,
+        "the definition has changed, the title has not");
+    assert_eq!(found(store.request(Method::POST, &search, json!({"query": "harbour"})).await), both,
+        "the same search again finds its stored evidence complete");
+}
+
+/// Red before this change at the first search. The view that is made again goes red if its writer did not take the
+/// receipt that the same title already has in this login. The colleague goes red if the search row named no person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_saved_view_belongs_to_its_creator_and_can_be_made_again() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture as Login;
+    let store = open_embedded_store().await.expect("isolated store");
+    let first = Box::pin(Login::create(&store.storage, "view-search", &[])).await.expect("signed-in owner");
+    let workspace = first.identity.workspace_id.clone();
+    let create = || async {
+        first.operation(ResourceKind::Workspace, &workspace, ResourceAction::Create, "fs.write").await
+            .expect("the login may create in the workspace")
+    };
+    let note = create().await.create_loom_note("alpha harbour").await.expect("the note is created");
+    let view = uuid::Uuid::now_v7().to_string();
+    create().await.create_loom_view(&view, "alpha overview").await.expect("the view is created");
+    let mut both = vec![(note.clone(), 0), (view.clone(), 0)];
+    both.sort();
+    assert_eq!(first.search_loom("alpha").await.expect("search"), both);
+    let creator = Some((first.identity.principal_id.clone(), first.identity.session_id.clone()));
+    assert_eq!(first.document_indexed_by(&view).await.expect("block, row and receipt"), creator);
+
+    first.remove_loom_view(&view).await.expect("the view is removed");
+    assert_eq!(first.search_loom("alpha").await.expect("search"), [(note, 0)]);
+    create().await.create_loom_view(&view, "alpha overview").await.expect("the same view is made again");
+    // A word that this login has not searched yet: the result row of the first view went with it.
+    assert_eq!(first.search_loom("overview").await.expect("search"), [(view.clone(), 0)]);
+    assert_eq!(first.document_indexed_by(&view).await.expect("block, row and receipt"), creator);
+
+    // The colleague may read the workspace, and therefore the view, but search lists only what a person indexed.
+    let colleague = Box::pin(first.colleague("colleague")).await.expect("second person");
+    first.grant_to(&colleague, ResourceKind::Workspace, &workspace, &[ResourceAction::Read]).await
+        .expect("the colleague may read the workspace");
+    assert!(colleague.search_loom("alpha").await.expect("search").is_empty());
+    let stranger = Box::pin(Login::create(&store.storage, "view-search-stranger", &[])).await.expect("another account");
+    assert!(stranger.operation(ResourceKind::Workspace, &workspace, ResourceAction::Read, "fs.read").await.is_err());
+
+    let later = Box::pin(first.log_in_again()).await.expect("logout and login");
+    assert_eq!(later.search_loom("alpha").await.expect("search"), both, "a later login of the creator");
+    drop((first, colleague, stranger, later));
+    store.close_and_remove().await.expect("remove the store");
+}

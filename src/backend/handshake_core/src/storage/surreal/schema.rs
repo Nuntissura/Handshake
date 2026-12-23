@@ -3280,6 +3280,7 @@ const PRE_ARGUS_CURRENT_BASE_HEADERS: &[&str] = &[
     "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_adoption(",
     "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_read(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_search_contributors(",
     "DEFINE FIELD OVERWRITE authority_parent_resource_id ON TABLE kernel_event_ledger",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_resource_create(",
@@ -3465,7 +3466,7 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
         }
         for (start, end) in spans { result.push_str(&source[start..end]); result.push('\n'); count += 1; }
     }
-    assert_eq!(count, if production { 205 } else { 88 });
+    assert_eq!(count, if production { 206 } else { 89 });
     let external_spans = canonical_upgrade_spans(SCHEMA, &["DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources "]);
     let (&external_start, &external_end) = external_spans.first_key_value().expect("canonical external_resource_id declaration");
     let external_statement = &SCHEMA[external_start..external_end];
@@ -15442,7 +15443,11 @@ mod tests {
         // MT-172 round 52: +1 production declaration (model_lane_lane_runs).
         // MT-172 round 52: +1 production declaration (model_lane_application_evidence).
         // MT-172 round 52: +1 shared declaration (fn::mt120_workspace_create).
-        assert_eq!(changed.len(), if production { 366 } else { 162 });
+        // MT-172 round 52: +1 shared declaration (fn::wp012_search_contributors) and +1 production declaration
+        // (loom_search_results).
+        // MT-172 round 52: +2 production declarations that were not counted when they came (model_registry_prior_selection,
+        // engine_profile_row).
+        assert_eq!(changed.len(), if production { 370 } else { 163 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

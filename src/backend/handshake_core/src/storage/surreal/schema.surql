@@ -6677,7 +6677,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_search_contributors($manifest: array<object>
             IF array::len($source) != 1 OR $source[0].lifecycle_state != 'active'
                 OR $source[0].mutation_fingerprint != $item.index_fingerprint
                 OR record::id($source[0].index_event_id) != $item.index_event_id
-                OR !fn::mt120_loom_endpoint_access($source[0].block_id, $workspace, 'read', 'fs.read') { RETURN false; };
+                OR !(fn::mt120_loom_endpoint_access($source[0].block_id, $workspace, 'read', 'fs.read')
+                    OR ($source[0].block_id.source_rich_document_id = NONE
+                        AND $source[0].block_id.content_type = 'view_def'
+                        AND $source[0].block_id.workspace_id = type::record('workspaces', $workspace)
+                        AND fn::mt109_has_workspace_access($workspace, 'read', 'fs.read'))) { RETURN false; };
         } ELSE IF $item.kind = 'edge' {
             IF array::sort(object::keys($item)) != ['edge_id', 'edge_type', 'kind', 'receipt_event_id', 'source_block_id', 'target_block_id'] OR !type::is_string($item.edge_id) OR string::trim($item.edge_id) = '' OR !type::is_string($item.receipt_event_id) OR string::trim($item.receipt_event_id) = '' { RETURN false; };
             LET $source = (SELECT source_block_id, target_block_id, edge_type, event_ledger_event_id FROM loom_edges WHERE id = type::record('loom_edges', $item.edge_id) AND workspace_id = type::record('workspaces', $workspace));
