@@ -53194,5 +53194,79 @@
       }
     ],
     "decision": "none comes from MT-172; open conditions, not repaired here"
+  },
+  "host_lead_20261223_commit_release_7_done": {
+    "recorded_at_utc": "2026-12-23T06:59:56.473947+00:00",
+    "head": "a26f58efca0f89a40858ff221dafd851e05b0d8f",
+    "tree": "5c148cd837e8ef796333fa816e992d484367f00c",
+    "commits": 28,
+    "checked_by_host_lead": "tree equal to the expected tree, clone clean, every message says not compiled and not run",
+    "llama_cpp_recorder": "98efa4d0 gave it none in the product either; no loss, none added"
+  },
+  "host_lead_20261223_reviews_fiftieth_round": {
+    "recorded_at_utc": "2026-12-23T06:59:56.473947+00:00",
+    "basis": "source reading only",
+    "GO": {
+      "a7712e22ec5e7484e": [
+        "140b-v2",
+        "140i-2",
+        "154"
+      ],
+      "a37e1919321a7c901": [
+        "155",
+        "156b"
+      ]
+    },
+    "added_to_140i_2_v2": "two start or restore requests for the same worktree hold up all others as well",
+    "155_sha256": "e1bdd1f4f6bbc3c10ec91d67bf7fdffae904f4d2a718026318218299c91ff082",
+    "156_reviewer": "a37e1919321a7c901 in place of a6addd25ecae27ab8"
+  },
+  "host_lead_20261223_n_list_search": {
+    "recorded_at_utc": "2026-12-23T06:59:56.473947+00:00",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/n-list.tsv",
+    "sha256": "5d939d20fda499ace2a5490a9289882354138100af084cda4d34a342a0f5a2c5",
+    "found_by": "a2539380c15b9591e",
+    "proven": [
+      "N1",
+      "N10",
+      "N12",
+      "N15"
+    ],
+    "unknown": [
+      "N2",
+      "N3",
+      "N4",
+      "N6",
+      "N7",
+      "N8",
+      "N9",
+      "N11",
+      "N13",
+      "N14",
+      "N19",
+      "and N5, N16, N17, N18, which no record of this series names"
+    ],
+    "source_lost": "pt001-reconciliation-20261125/dispositions.json; the work of that day ran on another computer under C:/Projects/LLM Projects/handshake-desktop, which does not exist here",
+    "substitute_proof_ordered": "a3a61f433a76b1283 shows for every difference of the MT-172 files to 98efa4d0 which table judged it"
+  },
+  "host_lead_20261223_n10_reopened": {
+    "recorded_at_utc": "2026-12-23T06:59:56.473947+00:00",
+    "withdraws": "ensure_manual_page_entity no loss, in host_lead_20261223_review_of_117",
+    "reason": "WP-1 MT-022 AC-8 demands exact scope, one transaction with the receipt and refusal on every mismatch; 98efa4d0 had it, user_manual/bundle_bridge.rs now writes with the workspace id only; an unmet contract clause blocks although no product code calls it",
+    "checked_by_host_lead": "diff of bundle_bridge.rs between 98efa4d0 and a26f58ef, MT-022.json 220",
+    "patch": "157 ordered from a2539380c15b9591e, reviewers a37e1919321a7c901 and af19d44964f4edc04"
+  },
+  "host_lead_20261223_new_tests_table": {
+    "recorded_at_utc": "2026-12-23T06:59:56.473947+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/new-tests-for-the-plan.tsv",
+    "sha256": "f28eec4eb534225d3208ae5b8a6bc089be8f7e808a89828b68a98e1b3c466d4c",
+    "rows": 98,
+    "different_tests": 96,
+    "alone": [
+      "issues_refused_after_their_capture_do_not_block_the_shutdown",
+      "a_redemption_and_a_revocation_that_were_rolled_back_do_not_block_the_shutdown",
+      "configured_cli_lane_writes_its_inference_events_to_the_recorder"
+    ],
+    "143c": "confirmed for the final head"
   }
 }
