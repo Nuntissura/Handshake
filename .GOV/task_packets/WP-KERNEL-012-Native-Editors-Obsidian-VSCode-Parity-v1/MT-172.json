@@ -59459,5 +59459,39 @@
     "proof_ordered": "probe 15b part E (proposed, reader aae5c5a0251ecda21), not released",
     "ordered": "table of all places with their age against 98efa4d0 and 34fb6f34~1, draft repair",
     "consequence": "the next core compile check waits for this answer, so that a repair is in it"
+  },
+  "host_lead_20261223_release_15": {
+    "recorded_at_utc": "2026-12-23T09:41:29.860485+00:00",
+    "decision": "RELEASED for commit in r52/c2 only; no push, no build, no run",
+    "parent": "ee8461a9b8a6373e816bd339349045c4f1f29922",
+    "parent_tree": "7488bbb3b1b67c9103e4bd099e3826f96b483579",
+    "patches_in_order": [
+      "229",
+      "214",
+      "222e-v2",
+      "222f",
+      "230-v2"
+    ],
+    "list": "r15-five.json",
+    "list_sha256": "0c23595698206fcb6a05993019b8e228ca14bd87d886bf2cb24ea32ae4b4d311",
+    "script_sha256": "06f8fdc0bab49bf23df761de284b3e1495612924ce947232155eacf4263dde54",
+    "end_tree": "f02bab38898fee194e53e3928ea4ef938cec2519",
+    "author_of_the_commits": "af7b957f013b5deab",
+    "checked_by_host_lead": [
+      "every patch hash, message hash and tree replayed with a script of my own",
+      "restore to revision 171 EQUAL",
+      "2151 function calls, 0 wrong",
+      "messages read"
+    ],
+    "replaces": "host_lead_20261223_order_release_15: 214b-v2 and 231 come in release 16",
+    "not_to_be_counted_before_release_16": "a_shutdown_closes_a_session_whose_access_has_ended_and_leaves_its_lane_open",
+    "runtime": "nothing compiled or run"
+  },
+  "host_lead_20261223_early_run_cases_f02bab38": {
+    "recorded_at_utc": "2026-12-23T09:41:29.860485+00:00",
+    "by": "a6addd25ecae27ab8, source reading only",
+    "result": "59 selectors exist; four cases change (22, 40, 45, 52), expectations right by reading; paths of 40 and 45 are followed to their end next",
+    "input_notes_corrected_sha256": "1c896bc0ab92e1d81b28ad5641aedd3637d6ab33f459c441a6f0f1a61d844a2d",
+    "silent_writes_v3_sha256": "988de34154b96765675dad5819a585d347a681f270753bd09c67445bdbd4789d"
   }
 }
