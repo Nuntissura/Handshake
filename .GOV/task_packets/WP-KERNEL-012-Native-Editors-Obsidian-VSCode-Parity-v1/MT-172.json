@@ -49822,5 +49822,12 @@
     "recorded_at_utc": "2026-12-23T05:02:21.906199+00:00",
     "by": "a6b0cac3c7533c6be",
     "text": "GO unchanged. A real stream error at 98efa4d0 also gave stage Failed and an ended session, so the limit of 102 is the old behaviour."
+  },
+  "host_lead_20261223_retry_of_a_revocation": {
+    "recorded_at_utc": "2026-12-23T05:02:54.765510+00:00",
+    "found_by": "aae5c5a0251ecda21 while checking expected test values; code read again by the host lead in tree 530c7f3e",
+    "finding": "When a lane is already stored as ended but its teardown failed, revoke_cloud_consent_receipt (coordinator.rs) only notes the lane and goes on. Nothing drives the clean-up, the route answers success, and the session stays registered. By reading, its program may keep running until the reaper or a shutdown ends it. The manual (seed.rs 6132) tells the user to send retry_revocation until it succeeds. The test a_failed_cleanup_reaches_the_caller_and_a_retry_ends_the_lane_once of 69b-v4 cannot pass; its expected value is right.",
+    "decision": "BLOCKING: a product path reaches it and the manual promises otherwise. Patch 111, author a672583dc5aa3fd19: a clean-up with a stored end of the lane that no owner is running is handed to finish_superseded_cleanup with its original intent. A running clean-up is still not waited for. Reviewers a7712e22ec5e7484e and a6b0cac3c7533c6be.",
+    "patch_108": "the manual sentences go from a672583dc5aa3fd19 to abdb3223ddf00424f after the check of test values"
   }
 }
