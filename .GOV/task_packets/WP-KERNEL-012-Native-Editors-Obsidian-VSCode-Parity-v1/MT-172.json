@@ -45996,5 +45996,31 @@
     "patch": "61a 76d08b06d37129a9885bb7bcde432206cb9cf051abef3b85c44bfb4e87d15ee0",
     "expected_tree": "e0f9e927c97f28c5423908e13ad59663410b9a63",
     "next": "62a, 62b, 63 and 62c follow on it after their reviews; final tree of those four on 61a: 5c5abdc14a7926328e8cc42ef995803a13fa66ed."
+  },
+  "host_lead_20261223_patch_65_received": {
+    "recorded_at_utc": "2026-12-23T02:37:59.343872+00:00",
+    "refines": "host_lead_20261223_repeated_terminal_event_blocks",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/65-repeated-terminal-event-is-identical.patch",
+    "sha256": "2bdb5c5e9520b86a275a303444929156de187b01106490b90bba0240020312fb",
+    "trees": {
+      "on bab9b9536c1e1721c843c3143b07a4393b355661": "0f6c837390c8061df9a93face681b3265f397299",
+      "after 61a, 62a, 62b, 63 and 62c": "2f1c2f4d1201b44cd5b1ece5d417408298da6686"
+    },
+    "scope": [
+      "the time of an event with a stable id comes from the id",
+      "the tick lifts the fence on any readable outbox",
+      "added: refused ids are remembered, so that a shutdown does not report a refused event as drained"
+    ],
+    "limits": [
+      "one process only, not across a restart",
+      "the recorded time is the start of the cleanup",
+      "an id without a time is dated 1970; no coordinator path creates one"
+    ],
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "state": "In review; not committed, compiled or run."
   }
 }
