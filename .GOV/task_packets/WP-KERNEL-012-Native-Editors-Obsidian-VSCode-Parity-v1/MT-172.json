@@ -61917,5 +61917,37 @@
     "finding": "the select rule of palmistry_durable_verifier begins with fn::wp012_palmistry_watcher_verifier, which never compares with the login, so every signed-in person could read every row (public key, process ids, hash, ids of account and login; no secret)",
     "today": "by reading no product path creates a custodian, so nothing is exposed",
     "decision": "closed in part b of design 101, before part c; condition of the GO for b; second schema round"
+  },
+  "host_lead_20261223_234i2_go_both": {
+    "recorded_at_utc": "2026-12-23T12:17:48.839152+00:00",
+    "sha256": "a2b0b2a210c332e372367d244888de063053263a430d61591a3604fead55f283",
+    "go": [
+      "a7712e22ec5e7484e",
+      "aae5c5a0251ecda21"
+    ],
+    "proof": "reading only",
+    "open": "probe 20 (index use, hidden external id, LET inside a projection block); the path exceptions for storage/surreal/knowledge.rs, storage/surreal/wiki_store.rs and storage/fems_memory.rs are decided after the probe",
+    "release": "20",
+    "small_wish": "INDEX_OWN_BLOCK in database.rs may get the same external_resource_id != NONE in 234k, for consistency"
+  },
+  "host_lead_20261223_tests_to_run_249_250": {
+    "recorded_at_utc": "2026-12-23T12:17:48.839152+00:00",
+    "250_changed": [
+      "operator_chat_surreal_launch_without_its_caller_ends_its_session_once",
+      "operator_chat_surreal_session_registered_after_its_launch_was_abandoned_ends_once",
+      "operator_chat_surreal_profile_turn_without_its_caller_ends_and_closes_model_session"
+    ],
+    "250_new": [
+      "operator_chat_surreal_launch_goes_on_without_its_caller_and_stores_its_answer",
+      "operator_chat_surreal_profile_turn_goes_on_without_its_caller_and_stores_its_answer",
+      "operator_chat_surreal_launch_without_its_caller_stops_when_its_login_is_withdrawn"
+    ],
+    "249_new": [
+      "managed_generation_waits_longer_than_the_idle_limit_for_its_first_item",
+      "managed_generation_that_exceeds_a_limit_ends_with_its_reason"
+    ],
+    "250n_new": [
+      "operator_chat_launch_waits_for_an_answer_that_takes_longer_than_15_s"
+    ]
   }
 }
