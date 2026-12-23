@@ -64847,5 +64847,13 @@
     ],
     "found_with_A1_c2": "bootstrap_model_lane_schema sends the whole schema file without a transaction each time it runs; before A1-c2 an older, weaker text of three fields held for a short time on each run; A1-c2 closes that",
     "specification": "see host_lead_20261223_b1b_c1_accepted"
+  },
+  "host_lead_20261223_scripts_of_two_checks_go": {
+    "recorded_at_utc": "2026-12-23T14:00:42.424662+00:00",
+    "by": "ad1ca30f2ac10807d, by reading",
+    "core_check_7": "GO for core-check.py 92f27689, start.sh 469f29b5, renew-clone.sh 641d5e1e and the list 5c8f759a with end tree 4bef4802; the condition of the renewal is met",
+    "native_check_2": "GO for native-check.py 298b30185137157c9346eb91c93174b54b47a59a8cf6c96835961f4c74e1a9eb, start.sh c803dfc6c6b43b4905aebcbcd6063e0ee880fb454eb2f7aec6bc762ad1b0f462, renew-clone.sh c95e1465171381a522604e62744111bb5a0818a558354a5ff951f11a1e37abef; its list does not exist yet",
+    "remark_accepted": "after a refusal between slot D and the launch the slot has to be given back by hand",
+    "not_covered": "app/src-tauri, changed by 159c in swarm_runtime.rs and swarm_schedule.rs: a check of its own, prepared for the same clone after core check 7"
   }
 }
