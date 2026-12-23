@@ -44448,5 +44448,21 @@
     },
     "by": "af7b957f013b5deab in M/r52/c2, one commit each",
     "replaces": "the order that put 43b directly after 43; 43b-v2 and 43c follow after 49, then 41a to 41c, last 44"
+  },
+  "host_lead_20261223_routed_byok_stage_is_a_duplicate": {
+    "recorded_at_utc": "2026-12-23T01:32:10.780864+00:00",
+    "refines": "host_lead_20261223_routed_byok_stage_model_name",
+    "facts_by": "a672583dc5aa3fd19, source reading only",
+    "result": "By reading no routed BYOK stage can succeed today: it is refused in the preflight under Update, before its factory, and stored as Failed. No provider call, no lane. The feared refusal after a successful start is in the code but is not reached.",
+    "same_as": "packet.json#/host_lead_20261222_whole_wp_condition_routing_byok; the host opened a second record for the same condition. New in it: the model name differs between the preflight and the saved lane.",
+    "history": "No earlier working version and no MT-172 record or proof test that claims routed BYOK works was found.",
+    "repair_needs": [
+      "an instance fixed before the consent and kept on recover",
+      "the provider model name in consent, preflight and lane",
+      "the consent check under the login's own Create grant and a step that grants the consent for exactly that stage",
+      "decisions on who approves a routed stage and when, and whether an attempt without a stored lane may use its consent again"
+    ],
+    "state": "Stays the existing whole-WP condition unless a6b0cac3c7533c6be judges otherwise. The manual gets one sentence that this is unavailable, with patch 44.",
+    "limit_of_48": "Its two existing-run tests run under Create through a wrapper without a product caller; they prove the storing of a failed lane, not that routed BYOK works."
   }
 }
