@@ -48950,5 +48950,39 @@
       "promotion from the product"
     ],
     "scope_exception_95": "src/backend/handshake_core/src/main.rs, only the two statements `let _ = runtime.join_retained_owner().await;`, granted by the host lead under packet.json#/operator_delegation_20261221. main.rs belongs to MT-174; the fault came with 8566836b."
+  },
+  "host_lead_20261223_boundary_strict_additions": {
+    "recorded_at_utc": "2026-12-23T04:32:30.726399+00:00",
+    "refines": "host_lead_20261223_boundary_applied_strictly",
+    "proposed_by": "a6b0cac3c7533c6be",
+    "accepted": [
+      "A new check that refuses something counts under rule 1 if the same action of the user on the same stored state worked before and refusing it is not the purpose of the check.",
+      "An unmet clause of the contract, an amendment not fully met or a failing required test blocks whatever its origin, unless the Operator or the final validator accepts it by name.",
+      "Another MT as owner settles a finding only if the contract names that MT."
+    ],
+    "open_by_name": [
+      "explicit human consent for cloud steps through a command-line tool (spec 02-system-architecture 13099)",
+      "whether late or repeated events were refused in the same way at 98efa4d0",
+      "the 19 lost behaviour tests against present tests; a6b0cac3c7533c6be examines the last two now"
+    ]
+  },
+  "host_lead_20261223_patch_88_v4_ordered": {
+    "recorded_at_utc": "2026-12-23T04:32:30.726399+00:00",
+    "refines": "host_lead_20261223_patch_88_v3_ordered",
+    "v3": {
+      "sha256": "b206da4d5470fca56ab422e965f5f1bba691cf45b0485d43850e7201eb7249cd",
+      "tree_on_82b": "4d60196fa5d0e5690774c16c17b09953135ace11"
+    },
+    "found_by": "a7712e22ec5e7484e",
+    "finding": "If the shutdown begins between the check and the launch, the stage is still stored as Failed for good, and for local_first that makes the cloud stage ready, so a shutdown could cause a cloud launch at the next request.",
+    "decision": "v4: the refusal of a launch because of a shutdown leaves the stage unsettled, by its own error kind and not by its text; a recovery starts it again after its lease has ended"
+  },
+  "host_lead_20261223_patch_90_review": {
+    "recorded_at_utc": "2026-12-23T04:32:30.726399+00:00",
+    "refines": "host_lead_20261223_patch_90_received",
+    "a6b0cac3c7533c6be": "NO-GO for one fault, otherwise good by reading",
+    "fault": "The new owner check compares only the process number. If Windows gives it to another program after a crash, the stored machine can never be stopped while that program runs.",
+    "repair": "store and compare the creation time of the owner process as well; write the marker before the root is built; the manual names machines of older builds",
+    "still_unproven": "that a machine really ends; the test with a real machine must run, a skipped run proves nothing"
   }
 }
