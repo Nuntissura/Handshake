@@ -124,6 +124,9 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     // MT-172: the two receipt links of a repair entry, in neither of the two cohorts.
     "DEFINE FIELD OVERWRITE receipt_id ON TABLE knowledge_ingestion_repair_queue ",
     "DEFINE FIELD OVERWRITE resolved_receipt_id ON TABLE knowledge_ingestion_repair_queue ",
+    // MT-172: the two delete rules with the ordinary right first, in neither of the two cohorts.
+    "DEFINE TABLE OVERWRITE loom_canvas_placements ",
+    "DEFINE TABLE OVERWRITE stage_capture_artifacts ",
 ];
 // Pre-member (revision 165) stores replay neither the PRE_ARGUS shared cohort nor the revision
 // 166 registry cohort, so these changed declarations are re-emitted explicitly on that path.
@@ -339,6 +342,22 @@ const DIAGNOSTICS_ACCESS_GUARD: &str = r#"    IF $capability = 'diagnostics.read
 "#;
 
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
+    // MT-172: the ordinary right first. The rule of the workspace delete reads the spans and the repair queue of the whole
+    // store, and the removal of one card or one capture asked it first. OR gives the same answer in both orders.
+    (
+        "DEFINE TABLE OVERWRITE loom_canvas_placements ",
+        Inverse::Fragments(&[(
+            r#"FOR delete WHERE (fn::mt120_loom_block_access(record::id(canvas_block_id), record::id(workspace_id), 'update', 'fs.write') AND (fn::mt120_loom_block_access(record::id(placed_block_id), record::id(workspace_id), 'read', 'fs.read') OR (placed_block_id.source_rich_document_id != NONE AND record::id(placed_block_id.source_rich_document_id) = record::id(placed_block_id) AND fn::mt120_document_access(record::id(placed_block_id), record::id(workspace_id), 'read', 'fs.read'))) AND fn::mt154_stage_placement_delete(placement_id, record::id(placed_block_id), record::id(workspace_id), stage_provenance_key)) OR fn::mt120_workspace_delete(record::id(workspace_id));"#,
+            r#"FOR delete WHERE fn::mt120_workspace_delete(record::id(workspace_id)) OR (fn::mt120_loom_block_access(record::id(canvas_block_id), record::id(workspace_id), 'update', 'fs.write') AND (fn::mt120_loom_block_access(record::id(placed_block_id), record::id(workspace_id), 'read', 'fs.read') OR (placed_block_id.source_rich_document_id != NONE AND record::id(placed_block_id.source_rich_document_id) = record::id(placed_block_id) AND fn::mt120_document_access(record::id(placed_block_id), record::id(workspace_id), 'read', 'fs.read'))) AND fn::mt154_stage_placement_delete(placement_id, record::id(placed_block_id), record::id(workspace_id), stage_provenance_key));"#,
+        )]),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE stage_capture_artifacts ",
+        Inverse::Fragments(&[(
+            r#"FOR delete WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'delete', 'fs.write') OR fn::mt120_workspace_delete(record::id(workspace_id));"#,
+            r#"FOR delete WHERE fn::mt120_workspace_delete(record::id(workspace_id)) OR fn::mt109_has_workspace_access(record::id(workspace_id), 'delete', 'fs.write');"#,
+        )]),
+    ),
     // MT-172: a repair entry goes with its receipt. UNSET updated the entry inside the cascade of a workspace, whose row was
     // already gone, and the whole delete failed. A receipt goes only with its source or workspace, and the entry with it.
     (
