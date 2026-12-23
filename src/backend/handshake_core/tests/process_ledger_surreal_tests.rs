@@ -1410,17 +1410,29 @@ impl ScopedSandboxKill for AskedAgainKill {
 }
 
 /// An older build recorded a kill as succeeded although the adapter had proven nothing. Such a
-/// row gets no STOP while its process runs: it is killed first, under the same kill operation.
-/// Without a new answer the recorded kill stands.
+/// row gets no STOP until its end is proven. A process that runs, or whose state is no end, is killed
+/// first, under the same kill operation. Without a new answer the recorded kill stands.
 #[tokio::test]
 async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_first() {
     let fixture = SurrealFixture::open().await;
     let session_id = "SR-PROCESS-LEDGER-TEST";
     for (status, expected_kills) in [
         (Some(ReclaimKillOperationStatus::InProgress), 2),
+        (Some(ReclaimKillOperationStatus::Failed), 2),
+        (Some(ReclaimKillOperationStatus::NotStarted), 0),
+        (Some(ReclaimKillOperationStatus::Unknown), 0),
         (Some(ReclaimKillOperationStatus::Succeeded), 0),
         (None, 0),
     ] {
+        let refusal = match status {
+            Some(ReclaimKillOperationStatus::InProgress | ReclaimKillOperationStatus::Failed) => {
+                Some("injected kill failure")
+            }
+            Some(ReclaimKillOperationStatus::NotStarted | ReclaimKillOperationStatus::Unknown) => {
+                Some("did not confirm the recorded kill")
+            }
+            Some(ReclaimKillOperationStatus::Succeeded) | None => None,
+        };
         let start = start_event(&fixture.scope, "kernel_builder", "WP-KERNEL-004")
             .with_sandbox_adapter_id("sandbox-adapter-pending")
             .with_runtime_owner(test_runtime_owner());
@@ -1464,22 +1476,26 @@ async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_fir
             killer.clone(),
             Arc::new(ledger.clone()),
         );
-        if expected_kills > 0 {
+        if let Some(refusal) = refusal {
             let report = reclaim
                 .run_process(&fixture.scope, session_id, process_uuid, ScopedReclaimTrigger::Restart)
                 .await
-                .expect("the pass with the failed kill completes");
+                .expect("the pass without a proven end completes");
             assert_eq!(report.processes_reclaimed.len(), 1);
             assert!(matches!(
                 &report.processes_reclaimed[0].kill_result,
-                ScopedKillOutcome::Failed { error } if error.contains("injected kill failure")
+                ScopedKillOutcome::Failed { error } if error.contains(refusal)
             ));
             assert_eq!(report.processes_reclaimed[0].stop_event_kind, None);
             let row = reclaim_probe(&fixture.storage, &fixture.scope, process_uuid)
                 .await
                 .expect("the row is stored");
-            assert!(row.stopped_at.is_none(), "a running process has no STOP");
+            assert!(row.stopped_at.is_none(), "no STOP without a proven end: {status:?}");
             assert_eq!(row.stop_reason.as_deref(), Some("kill_succeeded_pending_stop"));
+            if expected_kills == 0 {
+                // The process is gone meanwhile and the adapter proves it.
+                *killer.status.lock().unwrap() = Some(ReclaimKillOperationStatus::Succeeded);
+            }
         }
         *killer.kill_succeeds.lock().unwrap() = true;
 

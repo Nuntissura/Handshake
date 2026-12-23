@@ -1921,9 +1921,12 @@ impl ScopedReclaim {
 
     /// Asks the owning adapter once more before the STOP of a row that is recorded
     /// as killed. Older builds recorded that also for an `Orphaned` answer, which
-    /// proves nothing. A process that still runs is killed now, under the same kill
-    /// operation; when that fails there is no STOP. Without an answer the recorded
-    /// kill stands: an adapter may have forgotten a process that it really killed.
+    /// proves nothing. Only a proven end confirms the row. A process that still runs,
+    /// or whose state is no end (Podman reports `stopping` that way), is killed now,
+    /// under the same kill operation; when that fails there is no STOP. Any other
+    /// answer leaves the row pending for a later pass. When the query itself fails, the
+    /// recorded kill stands: an adapter may have forgotten a process that it really
+    /// killed.
     async fn confirm_pending_stop(
         &self,
         process: &mut ScopedReclaimableProcess,
@@ -1944,8 +1947,21 @@ impl ScopedReclaim {
             ))
         });
         match answer {
-            Ok(ReclaimKillOperationStatus::InProgress) => {}
-            Ok(_) => return Ok(Ok(())),
+            Ok(ReclaimKillOperationStatus::Succeeded) => return Ok(Ok(())),
+            Ok(ReclaimKillOperationStatus::InProgress | ReclaimKillOperationStatus::Failed) => {}
+            Ok(
+                status @ (ReclaimKillOperationStatus::NotStarted
+                | ReclaimKillOperationStatus::Unknown),
+            ) => {
+                tracing::warn!(
+                    process_uuid = %process_uuid,
+                    ?status,
+                    "the end of a process recorded as killed is not proven; its row stays pending"
+                );
+                return Ok(Err(KillError::new(format!(
+                    "the owning adapter did not confirm the recorded kill: {status:?}"
+                ))));
+            }
             Err(error) => {
                 tracing::warn!(
                     process_uuid = %process_uuid,
