@@ -65921,5 +65921,24 @@
     "settles": "host_lead_20261223_watcher_in_another_workspace",
     "manual": "corrected by af7b957f013b5deab",
     "header_of_101_h1_c3": "its phrase on a 403 in another workspace is not confirmed; no effect on the code"
+  },
+  "host_lead_20261223_ui_1_and_ui_3": {
+    "recorded_at_utc": "2026-12-23T14:57:31.597568+00:00",
+    "ui_1": "ui-1-a-person-can-read-what-waits.patch d52dba8bdff92a2ccb28055a276894fff2855b5e5edc39ea0eac6aacd6dba23d by a3a61f433a76b1283; reviews open: ac958711ea80ac78b (code), af19d44964f4edc04 (rights)",
+    "ui_3": "ui-3-the-line-at-the-top-and-the-tab-jobs-v2.patch a4ddd7f9c091a1087679b3e5e1034f593bb2fa612598fb594ad6108d873b1557 by a2539380c15b9591e; the file of the same name without -v2 (e903bb24) is not to be used; reviews open: a7712e22ec5e7484e (code), af19d44964f4edc04 (rights)",
+    "replayed_by_the_host_lead": "behind eae2d99a in the order ui-1, ui-2, ui-3 v2, ui-4a, ui-4a-c1, ui-4c: 0883b772c91f558766c0c02d45432db92e433a70; restore EQUAL, 2264 calls 0 wrong, no new function twice",
+    "path_exception": {
+      "file": "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+      "for": "one method, for_read_of_execution: the same captured Read authority for another execution, only for the action Read",
+      "authority": "delegation of 2026-12-21; named to the Operator with the other files on the final head"
+    },
+    "decisions": [
+      "Not now: takes an interrupted job out of the number until the app restarts",
+      "one quiet line for stopped things that were not seen yet",
+      "one reader of the waiting route for the whole app, because each checked read also writes to the store",
+      "the text for ended leases names the restart too and says copy first"
+    ],
+    "open_question": "how many rows one waiting read stores for good, and what grows with the store; asked to a3a61f433a76b1283 before acceptance",
+    "state": "not compiled, not run"
   }
 }
