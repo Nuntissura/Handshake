@@ -49719,5 +49719,38 @@
   "host_lead_20261223_patch_105_reviewer": {
     "recorded_at_utc": "2026-12-23T04:58:07.407419+00:00",
     "reviewer": "a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_patch_104_received": {
+    "recorded_at_utc": "2026-12-23T04:59:02.169333+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/104-manual-says-what-the-watcher-does-today.patch",
+    "sha256": "221037afae60301b1b8f0aaa531e9983f3b0f72b068944e6f1e1bedf733fc1e0",
+    "author": "abdb3223ddf00424f",
+    "tree_on_the_stack_with_90b_v2": "3a86059ea922becbf1768a0d66ec4d6faac1495c",
+    "reviewer": "a7712e22ec5e7484e",
+    "status_word": "The checks in behavior_coverage.rs and in the tests demand the status WIRED for Palmistry, although crash records are not imported today. Status and checks stay unchanged, because no assertion is weakened; the text says what is true. EXCEPTION REQUESTED for the final validator, unless the Operator keeps the crash watcher in MT-172.",
+    "open_conditions_unassigned": [
+      "28 rows of behavior_coverage.rs and 2 of seed.rs call the watcher a wired observer of model runs, the same number at 98efa4d0",
+      "registry.rs 919 says that Palmistry is not yet shipped in this worktree"
+    ],
+    "design_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/design-101-98.md",
+      "sha256": "5b60e4afd7ed1c6f42eeeaa53f84d7e15e1adb1a9d8ec3763b66b75d69a5cb97"
+    },
+    "lost_mount_patch": "not found in the history of gov_kernel by path name; only MT-175.json names it"
+  },
+  "host_lead_20261223_patch_94_complete": {
+    "recorded_at_utc": "2026-12-23T04:59:02.169333+00:00",
+    "reviews": "GO of a7712e22ec5e7484e and a6b0cac3c7533c6be, by reading"
+  },
+  "host_lead_20261223_patch_106_conditions": {
+    "recorded_at_utc": "2026-12-23T04:59:02.169333+00:00",
+    "author": "ad1ca30f2ac10807d, in place of abdb3223ddf00424f",
+    "shared_logon_entry": "acl_transaction.rs grants the logon of Windows write access to a writable bound folder and withdraws it when the process that recorded it ends, also while a second process on the same folder still runs. The logon grant does not exist at 98efa4d0. 106 must solve it for both the attached and the detached start.",
+    "refused_recovery": "after a crash a deleted or renamed bound file makes the recovery fail, and later jailed starts are refused; 98efa4d0 has the same rule with a test for it; it stays"
+  },
+  "host_lead_20261223_probe_11b_interim": {
+    "recorded_at_utc": "2026-12-23T04:59:02.169333+00:00",
+    "state": "still running, no result",
+    "warning": "In part C the control case, a checkpoint of an ordinary running lane, is refused with head authority or profile not current. Until the cause is known the refusals of part C prove nothing, also where they read SAME."
   }
 }
