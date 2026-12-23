@@ -44102,5 +44102,40 @@
     "calendar_search": "Searched on tree 70fd99dc over src and app by pattern and reading: in the planned targets nothing else was found that breaks at New Year. Not run with a changed clock.",
     "watch": "A single test paused for more than 12 hours, for example because the PC sleeps, would find its consent expired.",
     "outside_the_plan": "Two native calendar tests take the local date once and could see another day across midnight; possibility only."
+  },
+  "host_lead_20261223_patches_42b_46_release": {
+    "recorded_at_utc": "2026-12-23T01:14:39.154129+00:00",
+    "refines": "host_lead_20261223_patches_42b_46_44_received",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "verdict": {
+      "42b": "GO",
+      "46": "GO"
+    },
+    "commit_release": "Released in the order 37b-v2, 40, 37c, 42, 42b, 46, 45, 47 after the review of 41.",
+    "not_proof": [
+      "42b: unchanged factory count during recovery and zero process rows cannot fail in that setup"
+    ],
+    "rows_after_a_green_run": {
+      "42": "covered for local and official CLI",
+      "83": "covered, session field only after the restart",
+      "39": "stays partly covered",
+      "45": "stays partly covered",
+      "111": "stays partly covered until the empty actor is tested",
+      "44": "stays partly covered until the refused generation is tested"
+    },
+    "ordered": "Patch 46b, two small additions for 111 and 44, from a672583dc5aa3fd19 after 48.",
+    "for_the_final_validator": "The public session_runtime returns the runtime while Loading; no product caller was found."
+  },
+  "host_lead_20261223_schema_text_review": {
+    "recorded_at_utc": "2026-12-23T01:14:39.154129+00:00",
+    "reviewer": "a7712e22ec5e7484e, counted from the text before comparing with the host's expectation",
+    "range": "3b166b85 to 4d348ce9355c014d5c5559e9216994624e088f80",
+    "result": "22 changed definitions: 2 new, 20 changed, none deleted, none unexpected; only model_lane_schema.surql. Each has exactly one entry in schema_revision171.rs, no existing entry changed.",
+    "access": "No access rule, assertion or stored-record check weakened beyond the intended widenings, which the review names one by one.",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/text-review-4d348ce9/new_definitions_4d348ce9.tsv",
+    "file_sha256": "7e4944874def3f4cd892734b50632b1d74404f172c41ebc779246a7948cfd555",
+    "list_hash": "7e4944874def3f4cd892734b50632b1d74404f172c41ebc779246a7948cfd555, the reviewer's own method, not the project_pins hash",
+    "note": "memory_runs is safe only while navigation_source_input keeps its own select permission.",
+    "open": "Comparison on the final head and the measured counts; this is not the pin review."
   }
 }
