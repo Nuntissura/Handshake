@@ -43633,5 +43633,68 @@
       "add a table from each AC1 protection to its tests"
     ],
     "ordered": "from af7b957f013b5deab after patch 41"
+  },
+  "host_lead_20261223_startup_patches_new_versions": {
+    "recorded_at_utc": "2026-12-23T00:56:59.201831+00:00",
+    "refines": "host_lead_20261223_patches_36_37_39_behaviour_review",
+    "head": "eba74780ec6f21791d4361cc3483a31837194c48",
+    "tree": "2124e0d016cc7be5d0d089d409ae5a1d05b64be9",
+    "commits": {
+      "39-v2": "57729b912cf34f87858de36322cd82f8002c5454",
+      "39c": "eba74780ec6f21791d4361cc3483a31837194c48"
+    },
+    "verified": "head, trees and patch hashes read by the host",
+    "order": [
+      [
+        "36-v3",
+        "503ceaed359802e5f885e45d67dded879a887206005980a375f340e9be9f84e5",
+        "56d8a26eaaa52c7cd5c02fb2dcf4c0ecf3fe5b10"
+      ],
+      [
+        "36b-v2",
+        "38d04c34203217945bedcc813447493233a599b803a418ab2189384d15763530",
+        "bbf94d42abd2ba3d7d82ed04fa38691fd1ba0a69"
+      ],
+      [
+        "37-v2",
+        "0fec8dc77d462a12d780d8874d3cfb0974d7864adf66b8e283b1e9fc4867f2a5",
+        "58864ae4a409ee46c865543f4c4835f2fa247ea8"
+      ],
+      [
+        "37b-v2",
+        "b43fb8e78c279314714522cdbbd3ef64a30a9358567b403539654baecc779c48",
+        "1481f7158127ff80c0cca3ffb6f0326a4ad23870"
+      ],
+      [
+        "40",
+        "b31f240023920af2cdb03eda57694fc9888022bb2350c28b61a40e5646cbbb66",
+        "a805d538b43291eea74ec173f91199222aa0e00a"
+      ],
+      [
+        "37c",
+        "ee2e5ed2c04d838f76d245ec339332d3a34a02e5b789b95f3726c2afd3957b09",
+        "371730d4cbece90febedb648045b571337f8ea22"
+      ]
+    ],
+    "order_columns": [
+      "patch",
+      "sha256",
+      "tree after it"
+    ],
+    "condition": "37b-v2 is committed only together with patch 41.",
+    "state": "In review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_local_start_second_reading": {
+    "recorded_at_utc": "2026-12-23T00:56:59.201831+00:00",
+    "refines": "host_lead_20261223_local_start_without_scope",
+    "by": "a672583dc5aa3fd19, second reading of the source, not run",
+    "agrees": "refused as a Store error; kept and retried every 250 ms; other rows stay unwritten",
+    "wider": [
+      "later rows join the same batch, so every later row of that writer is affected, not only one batch",
+      "the local launch itself looks successful, because the row is only queued",
+      "waiters for a durable write run into a time-out",
+      "after 10,000 retained rows and a full queue, rows can be lost without an error to the caller",
+      "scoped reclaim writes its STOPs through the same ledger and would be blocked too"
+    ]
   }
 }
