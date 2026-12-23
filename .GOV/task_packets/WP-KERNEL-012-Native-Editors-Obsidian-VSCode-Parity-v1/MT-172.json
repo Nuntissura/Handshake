@@ -45807,5 +45807,33 @@
       "af19d44964f4edc04"
     ],
     "state": "Difference in review; not committed, compiled or run."
+  },
+  "host_lead_20261223_patch_61a_received": {
+    "recorded_at_utc": "2026-12-23T02:30:12.333779+00:00",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/61a-original-history-routing-tests.patch",
+    "sha256": "76d08b06d37129a9885bb7bcde432206cb9cf051abef3b85c44bfb4e87d15ee0",
+    "trees": {
+      "on ad048915": "85fcc313e5b02682fa0a786e3f30415950a81f67",
+      "after 58, 60-v2 and 59a": "7abc6652cc3046d56ce736244f887f97626d079d"
+    },
+    "scope": "Six database tests, one unit test and one test-only read in coordinator.rs; no assertion changed, no product behaviour changed.",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "In review; not committed, compiled or run.",
+    "minor": "A process stopped by a cancel during its load is stored with the reason duplicate_instance_rollback (coordinator.rs ~10613). Open point, not blocking."
+  },
+  "host_lead_20261223_requested_model_not_compared": {
+    "recorded_at_utc": "2026-12-23T02:30:12.333779+00:00",
+    "found_by": "a672583dc5aa3fd19",
+    "checked_by": "host lead, source reading only; not reproduced",
+    "finding": "A routing launch takes lane, model identity (a UUID) and provider from the canonical plan, but the artifact or cloud model name from the request (swarm_orchestration/operator_chat.rs 2661-2686 and 4270 onward). check_launches compares the UUID, not the model name or artifact. By reading, another registered local model or another CLI model name would run under the planned identity.",
+    "state": "NOT JUDGED; with af19d44964f4edc04 against the scope boundary record."
+  },
+  "host_lead_20261223_refused_launch_checkpoint": {
+    "recorded_at_utc": "2026-12-23T02:30:12.333779+00:00",
+    "refines": "host_lead_20261222_cloud_checkpoint_finding",
+    "found_again_by": "a672583dc5aa3fd19",
+    "added": "cloud_model_lane_schema.surql 242: the read asks for a held workspace fence, which checkpoint operations do not hold, and for a stored lane, which a refused launch never has. The manual says the denial is returned. No test is written for this original row (15 and 18), because the product does not do it.",
+    "state": "The earlier classification is being checked against this and against the original test by af19d44964f4edc04."
   }
 }
