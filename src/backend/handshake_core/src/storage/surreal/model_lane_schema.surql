@@ -2453,8 +2453,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consume($row: object, $wp012
     LET $selection = $wp012_role_evidence_consume;
     IF $selection = NONE OR !type::is_string($selection.consumer_operation_id)
         OR !fn::mt109_live_session() { RETURN false; };
+    LET $selected_binding_event_id = $selection.binding_event_id;
     LET $bindings = SELECT * FROM model_lane_authority
-        WHERE record_kind = 'role_evidence_consumption' AND event_id = $selection.binding_event_id LIMIT 2;
+        WHERE record_kind = 'role_evidence_consumption' AND event_id = $selected_binding_event_id LIMIT 2;
     IF array::len($bindings) != 1 OR !fn::wp012_model_lane_role_consumption_identity($bindings[0]) { RETURN false; };
     LET $binding = $bindings[0];
     LET $body = encoding::json::decode($binding.record_json);
@@ -2633,7 +2634,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_message_payload_pair($row: object
     IF $receipt = NONE OR $receipt.aggregate_type != 'context_artifact' OR $receipt.event_type != 'MODEL_LANE_AUTHORITY_RECORDED'
         OR !type::is_string($receipt.causation_id) OR string::trim($receipt.causation_id) = ''
         OR $receipt.authority_session_id != $auth.id { RETURN false; };
-    LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message' AND event_id = $receipt.causation_id
+    LET $receipt_causation_id = $receipt.causation_id;
+    LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message' AND event_id = $receipt_causation_id
         AND run_id = $row.run_id AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id LIMIT 2;
@@ -4966,8 +4968,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_lineage($workspace: string, $wp012
     LET $frame = $wp012_promotion_original;
     IF !fn::wp012_promotion_frame($workspace, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_promotion_original) { RETURN NONE; };
     LET $owner = fn::wp012_promotion_scope($frame.owner_read, $workspace);
+    LET $protected_lineage_event_id = $frame.protected_binding_event_id;
     LET $rows = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence_consumption'
-        AND event_id = $frame.protected_binding_event_id
+        AND event_id = $protected_lineage_event_id
         AND owner_account_id = $owner.owner_account_id AND actor_principal_id = $owner.actor_principal_id
         AND authenticated_session_id = $owner.authenticated_session_id AND access_space_id = $owner.access_space_id
         AND workspace_id = $workspace LIMIT 2;
@@ -5013,8 +5016,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_current_body($body: object, $write
         OR $input.micro_task_id != $body.run.micro_task_id OR $input.task_board_id != $body.run.task_board_id { RETURN false; };
     LET $operator = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence'
         AND event_id = string::replace($selectors.operator.evidence_ref, 'eventledger://role-authority/', '') LIMIT 2;
+    LET $validator_event_id = $frame.initial_validator_event_id;
     LET $validator = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence'
-        AND event_id = $frame.initial_validator_event_id LIMIT 2;
+        AND event_id = $validator_event_id LIMIT 2;
     IF array::len($operator) != 1 OR array::len($validator) != 1
         OR !fn::wp012_promotion_role_selection($operator[0], $selectors.operator)
         OR !fn::wp012_promotion_role_selection($validator[0], $selectors.validator)
@@ -5038,8 +5042,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_current($workspace: string, $wp012
     LET $frame = $wp012_promotion_original;
     IF !type::is_string($frame.current_consumption_event_id) OR !type::is_string($frame.current_consumption_body_json) { RETURN false; };
     LET $scope = fn::wp012_promotion_scope($frame.creator, $workspace);
+    LET $standing_consumption_event_id = $frame.current_consumption_event_id;
     LET $rows = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence_consumption'
-        AND event_id = $frame.current_consumption_event_id AND aggregate_id = $frame.operation_id
+        AND event_id = $standing_consumption_event_id AND aggregate_id = $frame.operation_id
         AND owner_account_id = $scope.owner_account_id AND actor_principal_id = $scope.actor_principal_id
         AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
         AND workspace_id = $workspace LIMIT 2;

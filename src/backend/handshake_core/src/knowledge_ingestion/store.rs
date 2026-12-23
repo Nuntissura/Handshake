@@ -35,10 +35,13 @@ const REPLACE_SPANS_OF_SIGNED_IN_USER: &str = "\
     FOR $right IN [ \
         { kind: 'knowledge_source', external: record::id($source), action: 'update', capability: 'memory.propose' }, \
         { kind: 'workspace', external: record::id($workspace), action: 'read', capability: 'memory.read' }] { \
-        LET $resource = (SELECT VALUE id FROM protected_resources WHERE resource_kind = $right.kind \
-            AND external_resource_id = $right.external LIMIT 1)[0]; \
-        LET $grants = SELECT VALUE id FROM resource_grants WHERE account_id = $login.account_id \
-            AND principal_id = $login.principal_id AND access_space_id = $login.access_space_id \
+        LET $right_kind = $right.kind; LET $right_external = $right.external; \
+        LET $resource = (SELECT VALUE id FROM protected_resources WHERE resource_kind = $right_kind \
+            AND external_resource_id = $right_external LIMIT 1)[0]; \
+        LET $signed_in_account_id = $login.account_id; LET $signed_in_principal_id = $login.principal_id; \
+        LET $signed_in_access_space_id = $login.access_space_id; \
+        LET $grants = SELECT VALUE id FROM resource_grants WHERE account_id = $signed_in_account_id \
+            AND principal_id = $signed_in_principal_id AND access_space_id = $signed_in_access_space_id \
             AND resource_id = $resource AND status = 'active' AND revoked_at = NONE \
             AND (expires_at = NONE OR expires_at > time::now()) \
             AND $resource.policy_version <= policy_version AND policy_version <= $login.policy_version \
