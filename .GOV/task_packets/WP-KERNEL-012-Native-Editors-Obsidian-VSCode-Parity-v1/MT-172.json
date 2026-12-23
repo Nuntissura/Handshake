@@ -59878,5 +59878,46 @@
     "decision": "the rule is not loosened; the spec does not say who may create a workspace, so a wider right has no authority",
     "order": "a3a61f433a76b1283 checks the finding and designs a way that keeps every original assertion and a really enrolled Member; if none exists it becomes a question for the Operator",
     "effect": "blocks MT-172 until the proof can turn green"
+  },
+  "host_lead_20261223_patch_235_and_order_239": {
+    "recorded_at_utc": "2026-12-23T10:12:18.900163+00:00",
+    "patch_235": {
+      "author": "a6b0cac3c7533c6be",
+      "sha256": "5b6c74c8ea7f70814b79fbb1e17f9c47e2ce3eee2ded5da411bd17ffaaf24100",
+      "tree_on_6086713a": "013a94932c9f6fc803aeefce1800635b4b3b2951",
+      "files": [
+        "src/api/operator_chat.rs",
+        "tests/operator_chat_capture_tests.rs"
+      ],
+      "limits": [
+        "rights that end after the work began still answer 500",
+        "an unknown or ended session answers 500"
+      ],
+      "reviewers": [
+        "a37e1919321a7c901",
+        "af19d44964f4edc04"
+      ],
+      "state": "in review, not compiled, not run"
+    },
+    "order_239": {
+      "author": "a6b0cac3c7533c6be",
+      "A": "runner.spawn_generation of the designation request is given by no API answer, event or app code (confirmed by me with git grep on 6086713a), so nobody can appoint a validator through the product; the comparison stays, the value is added to an answer the owner can read again",
+      "B": "POST /operator-chat/routing/authority checks only the login first; a missing right answers 500; it gets the guard of its neighbours",
+      "class": "A is new code of MT-172 on a mounted route and blocks; B is a refusal reported as a fault"
+    }
+  },
+  "host_lead_20261223_reading_of_ad1ca30f_after_release_16": {
+    "recorded_at_utc": "2026-12-23T10:12:18.900163+00:00",
+    "by": "ad1ca30f2ac10807d",
+    "result": "no product or test fault found by reading: refused CRDT proposals reach the caller as an error, ten proof bodies of user_manual_content_tests fit the product, 11 tests changed since f02bab38 read",
+    "time_risks": "model_lane_launch_surreal_tests 5017 needs login and launch within 20 s; 5017 and swarm_orchestration tests 7859 allow 5 s for a logout or revocation; none beside other load",
+    "missed": "the member workspace step of the foreign scope proof was not caught by this reading; ordered a search for steps a rule refuses"
+  },
+  "host_lead_20261223_stray_files_in_the_kernel": {
+    "recorded_at_utc": "2026-12-23T10:12:18.900163+00:00",
+    "ac.rs": "67456 bytes, exact copy of model_runtime/cloud/access_config.rs, written by a command of ad1ca30f2ac10807d",
+    "ml98.rs": "632887 bytes, exact copy of a stored version of swarm_orchestration/model_lane.rs, author asked",
+    "x": "empty, 11:07:53, author unknown",
+    "decision": "nothing is deleted without the yes of the Operator; never committed"
   }
 }
