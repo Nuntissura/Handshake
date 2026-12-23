@@ -67969,5 +67969,20 @@
       "G10 to G15 see file"
     ],
     "orders": "G1 to G5 and /code-ref: second implementer (patches editor-N). G6 to G12: first implementer (patches look-N). G13 to G15 later, owner MT-212."
+  },
+  "host_lead_20261223_plan_whole_wp": {
+    "at": "2026-12-23T21:38:01.781441+00:00",
+    "operator_words": "you can work on pure vulkan gui in parallel if this does not slow backend down or other mt's but stratagise work , tests and compile warm target. i hate token waste , i hate time sinks",
+    "source": "MT-172/r52/wp012-remaining.md (reading only): 218 contracts, 142 PASS of which 6 lapsed by the schema change, 76 not PASS.",
+    "wave_0": "MT-172 with one repair batch: look-N, editor-N, routes-N. No schema change in it. Added because the programs are built again anyway and the risk is high: routes without a login, logout blocked after a conflict, text lost when typing over a selection or switching a list off (MT-194), chat beside (MT-098), colours (MT-079/098), notice that takes the click (MT-143).",
+    "wave_1": "MT-168 (fewer reads for rights checks, the largest known speed gain) first after the head of MT-172 is fixed, because it changes the schema; then 167, 169 and the MTs waiting for it; working chat (MT-224); missing screens (MT-212); verdict-only MTs.",
+    "egui_or_vulkan": "Host lead decision: only screens needed to use the app are still built in the present GUI (start a chat, choose a model, stop, approve, open a file, work profile, log in again), with their logic free of egui so that Vulkan reuses it. Placeholder panes and CKC panes go to the Vulkan shell directly."
+  },
+  "host_lead_20261223_vulkan_lane_release": {
+    "at": "2026-12-23T21:38:01.781441+00:00",
+    "may": "Compile the small shell and Kumihimo crates of slice V1, target C:/.temp/WP-KERNEL-012/team-a/target (36.8 GB, last used 2026-12-21), -j 4, below-normal priority, growth under 1 GB, without the marker slot-disk-c so that the running tests go on. Never handshake_core or handshake_native.",
+    "ends": "with the large MT-172 compile or on the word of the host lead",
+    "pin": "Kumihimo 0.2.0 (69c7c605) from the local clone, commit and tree to be compared with the published ones",
+    "skip": "private-desktop attestation chains, per-run hash bundles and repeats of green S2 to S4; the eleven AC213 checks stay due once on the final program"
   }
 }
