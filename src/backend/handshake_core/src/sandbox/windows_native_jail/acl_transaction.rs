@@ -22,11 +22,12 @@ use windows_sys::{
         },
         Security::{
             Authorization::{
+                ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
                 ConvertStringSidToSidW, GetNamedSecurityInfoW, GetSecurityInfo, SetSecurityInfo, SetEntriesInAclW,
                 SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, GRANT_ACCESS, REVOKE_ACCESS, SE_FILE_OBJECT,
                 TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
             },
-            ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+            ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
         },
         Storage::FileSystem::{
             FileIdInfo, FileAttributeTagInfo, FILE_ATTRIBUTE_TAG_INFO, FILE_ATTRIBUTE_REPARSE_POINT,
@@ -34,7 +35,7 @@ use windows_sys::{
             FILE_ID_INFO, FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING,
             MOVEFILE_WRITE_THROUGH,
         },
-        System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
+        System::Threading::{CreateMutexExW, CreateMutexW, ReleaseMutex, WaitForSingleObject},
     },
 };
 
@@ -54,12 +55,18 @@ static DEFAULT_ACL_RECOVERY: OnceLock<Result<(), String>> = OnceLock::new();
 static DEFAULT_ACL_RECOVERY_STAGE: AtomicU8 = AtomicU8::new(0);
 const PROFILE_API_MUTEX_NAME: &str = "Local\\Handshake.AppContainerProfileApi";
 const PROFILE_API_MUTEX_TIMEOUT_MS: u32 = 5_000;
+/// Longest wait for another Handshake process that changes access lists or journals.
+const ACL_CHANGE_MUTEX_TIMEOUT_MS: u32 = 30_000;
+/// MUTEX_MODIFY_STATE | SYNCHRONIZE
+const ACL_CHANGE_MUTEX_ACCESS: u32 = 0x0010_0001;
+/// ACE_HEADER flag of an entry that comes from a parent folder.
+const INHERITED_ACE_FLAG: u8 = 0x10;
 
-struct NamedProfileApiMutexGuard {
+struct NamedMutexGuard {
     handle: HANDLE,
 }
 
-impl NamedProfileApiMutexGuard {
+impl NamedMutexGuard {
     fn acquire() -> Result<Self, String> {
         let name = to_wide(std::ffi::OsStr::new(PROFILE_API_MUTEX_NAME));
         let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
@@ -69,18 +76,79 @@ impl NamedProfileApiMutexGuard {
                 std::io::Error::last_os_error()
             ));
         }
-        let wait = unsafe { WaitForSingleObject(handle, PROFILE_API_MUTEX_TIMEOUT_MS) };
+        Self::wait(handle, "AppContainer profile API", PROFILE_API_MUTEX_TIMEOUT_MS)
+    }
+
+    /// Serialize every access-list change and every journal replacement or removal of one
+    /// journal folder between all Handshake processes of this user, also across login
+    /// sessions. The folder's file identity names the mutex, so another folder never waits.
+    /// Lock order: this mutex first, then `APP_CONTAINER_ACL_API_LOCK`. The owning thread may
+    /// take it again. An abandoned mutex counts as acquired: each holder reads journals and
+    /// access lists after it acquired.
+    fn acquire_acl_change(journal_root: &Path, timeout_ms: u32) -> Result<Self, String> {
+        let root = OpenOptions::new()
+            .access_mode(0x80)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(journal_root)
+            .map_err(|error| {
+                format!(
+                    "open AppContainer ACL journal directory {}: {error}",
+                    journal_root.display()
+                )
+            })?;
+        let identity = identity_from_handle(&root, journal_root)?;
+        let name = to_wide(std::ffi::OsStr::new(&format!(
+            "Global\\Handshake.AppContainerAclChange.{:016x}.{:032x}",
+            identity.volume_serial_number,
+            u128::from_be_bytes(identity.file_id)
+        )));
+        // Only this user, elevated or not, and the system may open the mutex.
+        let access = to_wide(std::ffi::OsStr::new(&format!(
+            "D:(A;;GA;;;{})(A;;GA;;;SY)",
+            super::restricted_appcontainer::current_user_sid_sddl()?
+        )));
+        let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        if unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                access.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                null_mut(),
+            )
+        } == 0
+        {
+            return Err(format!(
+                "build access list of the AppContainer ACL change mutex failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let _descriptor = LocalAllocGuard::new(descriptor);
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let handle =
+            unsafe { CreateMutexExW(&attributes, name.as_ptr(), 0, ACL_CHANGE_MUTEX_ACCESS) };
+        if handle.is_null() {
+            return Err(format!(
+                "CreateMutexExW for AppContainer ACL change serialization failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Self::wait(handle, "AppContainer ACL change", timeout_ms)
+    }
+
+    fn wait(handle: HANDLE, label: &str, timeout_ms: u32) -> Result<Self, String> {
+        let wait = unsafe { WaitForSingleObject(handle, timeout_ms) };
         if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
             Ok(Self { handle })
         } else {
             let error = if wait == WAIT_TIMEOUT {
-                format!(
-                    "cross-process AppContainer profile API mutex exceeded {} ms",
-                    PROFILE_API_MUTEX_TIMEOUT_MS
-                )
+                format!("cross-process {label} mutex exceeded {timeout_ms} ms")
             } else {
                 format!(
-                    "WaitForSingleObject for AppContainer profile API mutex failed: {}",
+                    "WaitForSingleObject for {label} mutex failed: {}",
                     std::io::Error::last_os_error()
                 )
             };
@@ -92,7 +160,7 @@ impl NamedProfileApiMutexGuard {
     }
 }
 
-impl Drop for NamedProfileApiMutexGuard {
+impl Drop for NamedMutexGuard {
     fn drop(&mut self) {
         unsafe {
             let _ = ReleaseMutex(self.handle);
@@ -141,8 +209,9 @@ pub(super) struct AclGrantTarget {
     pub(super) access_mask: u32,
     #[serde(default)]
     identity: Option<AclObjectIdentity>,
-    /// Item-5 Option B: this transaction added the logon-SID write ACE on this ReadWrite bind
-    /// directory (absent before), so cleanup and recovery revoke exactly that grant.
+    /// Item-5 Option B: this transaction uses a logon-SID write ACE that Handshake added on this
+    /// ReadWrite bind directory. Every user records it, also when another transaction added the
+    /// ACE, so the journals name all users and the last one revokes it.
     #[serde(default)]
     logon_grant: bool,
 }
@@ -195,6 +264,14 @@ struct AclGrantJournal {
     targets: Vec<AclGrantTarget>,
 }
 
+/// What the other journals of a store say about a logon-SID grant on one object.
+enum LogonGrantUse {
+    Unused,
+    UsedElsewhere,
+    /// No readable journal records a use, but this one could not be read.
+    Unknown(String),
+}
+
 #[derive(Clone, Debug)]
 struct AclJournalStore {
     root: PathBuf,
@@ -203,6 +280,77 @@ struct AclJournalStore {
 impl AclJournalStore {
     fn new(root: PathBuf) -> Self {
         Self { root }
+    }
+
+    fn lock_changes(&self) -> Result<NamedMutexGuard, String> {
+        fs::create_dir_all(&self.root).map_err(|error| {
+            format!(
+                "create AppContainer ACL journal directory {}: {error}",
+                self.root.display()
+            )
+        })?;
+        NamedMutexGuard::acquire_acl_change(&self.root, ACL_CHANGE_MUTEX_TIMEOUT_MS)
+    }
+
+    /// Look for another user of the logon-SID grant on the same object: same logon SID and same
+    /// file identity. The caller holds `lock_changes`, so no journal changes during the scan.
+    fn logon_grant_use(
+        &self,
+        own_profile_name: &str,
+        identity: &AclObjectIdentity,
+        logon: &str,
+    ) -> Result<LogonGrantUse, String> {
+        let entries = fs::read_dir(&self.root).map_err(|error| {
+            format!(
+                "read AppContainer ACL journal directory {}: {error}",
+                self.root.display()
+            )
+        })?;
+        let mut unreadable = None;
+        for entry in entries {
+            let path = entry
+                .map_err(|error| format!("read AppContainer ACL journal entry: {error}"))?
+                .path();
+            if path.extension().and_then(|value| value.to_str()) != Some("json")
+                || path.file_stem().and_then(|value| value.to_str()) == Some(own_profile_name)
+            {
+                continue;
+            }
+            let journal = match fs::read(&path) {
+                Ok(bytes) => serde_json::from_slice::<AclGrantJournal>(&bytes)
+                    .map_err(|error| error.to_string()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => Err(error.to_string()),
+            };
+            let journal = match journal {
+                Ok(journal) if journal.schema_version == ACL_JOURNAL_SCHEMA_VERSION => journal,
+                Ok(journal) => {
+                    unreadable = Some(format!(
+                        "unsupported schema {} in {}",
+                        journal.schema_version,
+                        path.display()
+                    ));
+                    continue;
+                }
+                Err(error) => {
+                    unreadable = Some(format!("cannot read {}: {error}", path.display()));
+                    continue;
+                }
+            };
+            let same_logon = journal
+                .logon_sid_sddl
+                .as_deref()
+                .is_some_and(|sid| sid.eq_ignore_ascii_case(logon));
+            if same_logon
+                && journal
+                    .targets
+                    .iter()
+                    .any(|target| target.logon_grant && target.identity.as_ref() == Some(identity))
+            {
+                return Ok(LogonGrantUse::UsedElsewhere);
+            }
+        }
+        Ok(unreadable.map_or(LogonGrantUse::Unused, LogonGrantUse::Unknown))
     }
 
     fn path_for(&self, profile_name: &str) -> PathBuf {
@@ -257,6 +405,10 @@ impl AclJournalStore {
             ));
         }
         drop(file);
+        let _change = self.lock_changes().map_err(|error| {
+            let _ = fs::remove_file(&temporary);
+            error
+        })?;
         move_file_replace_write_through(&temporary, &destination).map_err(|error| {
             let _ = fs::remove_file(&temporary);
             format!(
@@ -268,6 +420,7 @@ impl AclJournalStore {
     }
 
     fn remove(&self, profile_name: &str) -> Result<(), String> {
+        let _change = self.lock_changes()?;
         let path = self.path_for(profile_name);
         match fs::remove_file(&path) {
             Ok(()) => Ok(()),
@@ -301,6 +454,9 @@ pub(super) struct AppContainerAclTransaction {
     baseline_bindings: Option<crate::sandbox::adapter::AttachedBaselineBindings>,
     acl_revoked: bool,
     profile_deleted: bool,
+    /// A logon-SID grant was kept because another journal is unreadable; this journal stays on
+    /// disk as its record for a later recovery.
+    journal_retained: bool,
     journal_removed: bool,
     completed: bool,
 }
@@ -310,9 +466,25 @@ impl AppContainerAclTransaction {
         profile_name: String,
         targets: Vec<AclGrantTarget>,
     ) -> Result<Self, String> {
-        let journal_root = default_acl_journal_root()?;
+        Self::begin_at(default_acl_journal_root()?, profile_name, targets)
+    }
+
+    /// Recover what an interrupted run left in `journal_root`, then open a new journal there.
+    pub(super) fn begin_at(
+        journal_root: PathBuf,
+        profile_name: String,
+        targets: Vec<AclGrantTarget>,
+    ) -> Result<Self, String> {
         recover_pending_acl_transactions(journal_root.clone())?;
         Self::begin_in_store(journal_root, profile_name, targets)
+    }
+
+    /// Leave the journal and the grants behind as an ended Handshake process does.
+    #[cfg(test)]
+    pub(super) fn abandon_as_after_crash(mut self) {
+        self.target_handles.clear();
+        drop(self.lock_file.take());
+        std::mem::forget(self);
     }
 
     fn begin_in_store(
@@ -353,6 +525,7 @@ impl AppContainerAclTransaction {
             baseline_bindings: None,
             acl_revoked: false,
             profile_deleted: false,
+            journal_retained: false,
             journal_removed: false,
             completed: false,
         })
@@ -434,9 +607,12 @@ impl AppContainerAclTransaction {
                 return Err(self.rollback_grant_failure(error));
             }
             self.target_handles.push(handle);
-            if let Err(error) = grant_target_on_handle(
-                &self.journal.targets[index], self.target_handles[index].as_ref(), &sid,
-            ) {
+            let granted = self.store.lock_changes().and_then(|_change| {
+                grant_target_on_handle(
+                    &self.journal.targets[index], self.target_handles[index].as_ref(), &sid,
+                )
+            });
+            if let Err(error) = granted {
                 return Err(self.rollback_grant_failure(error));
             }
             if let Err(error) = self.grant_logon_write(index) {
@@ -467,8 +643,11 @@ impl AppContainerAclTransaction {
 
     /// Item-5 Option B: the WRITE_RESTRICTED jail token checks writes against its restricting
     /// SIDs (user, logon, Everyone) too. On a ReadWrite bind directory only, grant the logon SID
-    /// the bind's own access mask (no Everyone/Authenticated Users), journaled before the grant
-    /// and revoked at teardown or recovery. A pre-existing logon-SID ACE is left untouched.
+    /// the bind's own access mask (no Everyone/Authenticated Users), journaled before the grant.
+    /// All transactions on one directory share the ACE: each records its use and the last one
+    /// revokes it at teardown or recovery. An ACE that no journal records was there before
+    /// Handshake and is left untouched. An inherited ACE does not count as present, because it
+    /// disappears when the user of the parent directory ends.
     fn grant_logon_write(&mut self, index: usize) -> Result<(), String> {
         let target = &self.journal.targets[index];
         if target.kind != AclGrantTargetKind::Directory || target.access_mask & FILE_WRITE_DATA_MASK == 0 {
@@ -481,13 +660,31 @@ impl AppContainerAclTransaction {
                 None => return Ok(()),
             },
         };
+        let identity = target.identity.clone().ok_or_else(|| {
+            format!("logon SID grant target {} has no recorded identity", target.path.display())
+        })?;
         let handle = self.target_handles[index].clone();
-        if acl_contains_sid_on_handle(handle.as_ref(), &target.path, &logon)? {
-            return Ok(());
+        // The check, the record and the grant are one step for every other transaction.
+        let _change = self.store.lock_changes()?;
+        let present = acl_contains_explicit_sid_on_handle(handle.as_ref(), &target.path, &logon)?;
+        if present {
+            match self.store.logon_grant_use(&self.journal.profile_name, &identity, &logon)? {
+                LogonGrantUse::Unused => return Ok(()),
+                LogonGrantUse::UsedElsewhere => {}
+                LogonGrantUse::Unknown(reason) => {
+                    return Err(format!(
+                        "cannot tell who placed the logon SID entry on {}: {reason}",
+                        target.path.display()
+                    ))
+                }
+            }
         }
         self.journal.logon_sid_sddl = Some(logon.clone());
         self.journal.targets[index].logon_grant = true;
         self.store.persist(&self.journal)?;
+        if present {
+            return Ok(());
+        }
         grant_sid_on_handle(&self.journal.targets[index], handle.as_ref(), &logon)
     }
 
@@ -511,9 +708,18 @@ impl AppContainerAclTransaction {
             .or_else(|| self.journal.package_sid_sddl.clone());
         if !self.acl_revoked {
             if let Some(sid_sddl) = sid_sddl.as_deref() {
+                let _change = self.store.lock_changes()?;
                 revoke_all_targets_on_handles(&self.journal.targets, &self.target_handles, sid_sddl)?;
             }
-            revoke_logon_grants(&self.journal, &self.target_handles)?;
+            if let Some(reason) =
+                release_logon_grants(&self.store, &mut self.journal, &self.target_handles)?
+            {
+                eprintln!(
+                    "windows_native_jail: logon SID entry kept, recovery journal {} retained: {reason}",
+                    self.store.path_for(&self.journal.profile_name).display()
+                );
+                self.journal_retained = true;
+            }
             self.acl_revoked = true;
             self.target_handles.clear();
         }
@@ -528,7 +734,9 @@ impl AppContainerAclTransaction {
             self.profile.take();
         }
         if !self.journal_removed {
-            self.store.remove(&self.journal.profile_name)?;
+            if !self.journal_retained {
+                self.store.remove(&self.journal.profile_name)?;
+            }
             self.journal_removed = true;
         }
         drop(self.lock_file.take());
@@ -563,7 +771,7 @@ pub(super) fn ensure_appcontainer_profile(
     let _guard = APP_CONTAINER_PROFILE_API_LOCK
         .lock()
         .map_err(|_| "AppContainer profile API lock poisoned".to_string())?;
-    let _cross_process_guard = NamedProfileApiMutexGuard::acquire()?;
+    let _cross_process_guard = NamedMutexGuard::acquire()?;
     rappct::AppContainerProfile::ensure(name, display, description)
         .map_err(|error| error.to_string())
 }
@@ -574,7 +782,7 @@ pub(super) fn delete_appcontainer_profile(
     let _guard = APP_CONTAINER_PROFILE_API_LOCK
         .lock()
         .map_err(|_| "AppContainer profile API lock poisoned".to_string())?;
-    let _cross_process_guard = NamedProfileApiMutexGuard::acquire()?;
+    let _cross_process_guard = NamedMutexGuard::acquire()?;
     profile.delete().map_err(|error| error.to_string())
 }
 
@@ -582,7 +790,7 @@ fn derive_appcontainer_profile(name: &str) -> Result<rappct::AppContainerProfile
     let _guard = APP_CONTAINER_PROFILE_API_LOCK
         .lock()
         .map_err(|_| "AppContainer profile API lock poisoned".to_string())?;
-    let _cross_process_guard = NamedProfileApiMutexGuard::acquire()?;
+    let _cross_process_guard = NamedMutexGuard::acquire()?;
     let sid = rappct::derive_sid_from_name(name).map_err(|error| error.to_string())?;
     Ok(rappct::AppContainerProfile {
         name: name.to_string(),
@@ -657,7 +865,7 @@ fn recover_pending_acl_transactions(root: PathBuf) -> Result<(), String> {
                 ));
             }
         };
-        let journal: AclGrantJournal = serde_json::from_slice(&bytes).map_err(|error| {
+        let mut journal: AclGrantJournal = serde_json::from_slice(&bytes).map_err(|error| {
             format!(
                 "parse AppContainer ACL journal {} fail-closed: {error}",
                 path.display()
@@ -703,12 +911,23 @@ fn recover_pending_acl_transactions(root: PathBuf) -> Result<(), String> {
             }
         }
         DEFAULT_ACL_RECOVERY_STAGE.store(5, Ordering::Release);
-        revoke_all_targets(&journal.targets, profile.sid.as_string())?;
-        revoke_logon_grants(&journal, &[])?;
+        let kept = store
+            .lock_changes()
+            .and_then(|_change| revoke_all_targets(&journal.targets, profile.sid.as_string()))
+            .and_then(|()| release_logon_grants(&store, &mut journal, &[]))
+            .map_err(|error| {
+                format!("recover AppContainer ACL journal {}: {error}", path.display())
+            })?;
         DEFAULT_ACL_RECOVERY_STAGE.store(6, Ordering::Release);
         delete_appcontainer_profile(profile)?;
         DEFAULT_ACL_RECOVERY_STAGE.store(7, Ordering::Release);
-        store.remove(&journal.profile_name)?;
+        match kept {
+            Some(reason) => eprintln!(
+                "windows_native_jail: logon SID entry kept, recovery journal {} retained: {reason}",
+                path.display()
+            ),
+            None => store.remove(&journal.profile_name)?,
+        }
         drop(lock_file);
         store.remove_lock(&journal.profile_name)?;
     }
@@ -871,19 +1090,55 @@ fn grant_target_on_handle(
     grant_sid_on_handle(target, handle, sid.as_string())
 }
 
-/// Revoke the logon-SID grants this transaction recorded (item-5 Option B).
-fn revoke_logon_grants(journal: &AclGrantJournal, handles: &[Arc<File>]) -> Result<(), String> {
-    let Some(logon) = journal.logon_sid_sddl.as_deref() else { return Ok(()) };
+/// End this journal's use of the logon-SID grants it records (item-5 Option B). The ACE is
+/// revoked only when no other journal records its use. An unreadable journal counts as a use:
+/// the ACE and this journal's record of it stay, and the reason is returned.
+fn release_logon_grants(
+    store: &AclJournalStore,
+    journal: &mut AclGrantJournal,
+    handles: &[Arc<File>],
+) -> Result<Option<String>, String> {
+    let Some(logon) = journal.logon_sid_sddl.clone() else { return Ok(None) };
+    if !journal.targets.iter().any(|target| target.logon_grant) {
+        return Ok(None);
+    }
+    // The check, the revoke and the record are one step for every other transaction.
+    let _change = store.lock_changes()?;
+    let mut released = journal.clone();
+    let mut changed = false;
+    let mut kept = None;
     let mut errors = Vec::new();
     for (index, target) in journal.targets.iter().enumerate().rev() {
-        if !target.logon_grant || target.identity.is_none() { continue; }
-        let result = match handles.get(index) {
-            Some(handle) => revoke_package_sid_on_handle(target, handle.as_ref(), logon),
-            None => revoke_package_sid(target, logon),
+        if !target.logon_grant { continue; }
+        let Some(identity) = target.identity.as_ref() else { continue };
+        let result = match store.logon_grant_use(&journal.profile_name, identity, &logon)? {
+            LogonGrantUse::UsedElsewhere => Ok(()),
+            LogonGrantUse::Unknown(reason) => {
+                kept = Some(reason);
+                continue;
+            }
+            LogonGrantUse::Unused => match handles.get(index) {
+                Some(handle) => revoke_package_sid_on_handle(target, handle.as_ref(), &logon),
+                None => revoke_package_sid(target, &logon),
+            },
         };
-        if let Err(error) = result { errors.push(error); }
+        match result {
+            Ok(()) => {
+                released.targets[index].logon_grant = false;
+                changed = true;
+            }
+            Err(error) => errors.push(error),
+        }
     }
-    if errors.is_empty() { Ok(()) } else { Err(format!("logon SID revoke failed: {}", errors.join(" | "))) }
+    if changed {
+        store.persist(&released)?;
+        *journal = released;
+    }
+    if errors.is_empty() {
+        Ok(kept)
+    } else {
+        Err(format!("logon SID revoke failed: {}", errors.join(" | ")))
+    }
 }
 
 fn grant_sid_on_handle(
@@ -1097,6 +1352,19 @@ fn acl_contains_sid(path: &Path, sid_sddl: &str) -> Result<bool, String> {
 }
 
 fn acl_contains_sid_on_handle(handle: &File, path: &Path, sid_sddl: &str) -> Result<bool, String> {
+    acl_contains_sid_where(handle, path, sid_sddl, |_| true)
+}
+
+/// Like `acl_contains_sid_on_handle`, without entries inherited from a parent folder.
+fn acl_contains_explicit_sid_on_handle(
+    handle: &File, path: &Path, sid_sddl: &str,
+) -> Result<bool, String> {
+    acl_contains_sid_where(handle, path, sid_sddl, |flags| flags & INHERITED_ACE_FLAG == 0)
+}
+
+fn acl_contains_sid_where(
+    handle: &File, path: &Path, sid_sddl: &str, accepts_flags: impl Fn(u8) -> bool,
+) -> Result<bool, String> {
     use windows_sys::Win32::Security::{
         AclSizeInformation, EqualSid, GetAce, GetAclInformation, ACCESS_ALLOWED_ACE, ACE_HEADER,
         ACL_SIZE_INFORMATION,
@@ -1163,7 +1431,7 @@ fn acl_contains_sid_on_handle(handle: &File, path: &Path, sid_sddl: &str) -> Res
             ));
         }
         let header = unsafe { &*(ace.cast::<ACE_HEADER>()) };
-        if header.AceType != ACCESS_ALLOWED_ACE_TYPE_VALUE {
+        if header.AceType != ACCESS_ALLOWED_ACE_TYPE_VALUE || !accepts_flags(header.AceFlags) {
             continue;
         }
         let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
@@ -1248,9 +1516,376 @@ impl Drop for LocalAllocGuard {
     }
 }
 
+/// The entries of an access list in their order, as SDDL text. Test comparison only.
+#[cfg(test)]
+pub(super) fn access_entries(path: &Path) -> Vec<String> {
+    use windows_sys::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
+    let handle = checked_handle(path, false).expect("open object to read its access list");
+    let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+    let status = unsafe {
+        GetSecurityInfo(
+            handle.as_raw_handle() as _,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descriptor,
+        )
+    };
+    assert_eq!(status, ERROR_SUCCESS, "read access list of {}", path.display());
+    let _descriptor = LocalAllocGuard::new(descriptor);
+    let mut text: PWSTR = null_mut();
+    let ok = unsafe {
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut text,
+            null_mut(),
+        )
+    };
+    assert_ne!(ok, 0, "convert access list of {}", path.display());
+    let _text = LocalAllocGuard::new(text);
+    let mut length = 0usize;
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    let sddl = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
+    sddl.split('(')
+        .skip(1)
+        .map(|entry| entry.split(')').next().unwrap_or_default().to_string())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const READ_WRITE_MASK: u32 = rappct::acl::AccessMask::FILE_GENERIC_READ.0
+        | rappct::acl::AccessMask::FILE_GENERIC_WRITE.0;
+
+    fn logon_sid() -> String {
+        super::super::restricted_appcontainer::current_logon_sid_sddl()
+            .expect("read logon SID")
+            .expect("the test session has a logon SID")
+    }
+
+    /// A folder and a journal folder of one test. The mutex name follows the journal folder, so
+    /// no test waits for a running Handshake.
+    struct SharedFolder {
+        journals: tempfile::TempDir,
+        _files: tempfile::TempDir,
+        folder: PathBuf,
+        before: Vec<String>,
+        logon: String,
+    }
+
+    impl SharedFolder {
+        fn new() -> Self {
+            let files = tempfile::tempdir().expect("create ACL target root");
+            let folder = files.path().join("shared");
+            fs::create_dir(&folder).expect("create shared folder");
+            Self {
+                journals: tempfile::tempdir().expect("create journal root"),
+                before: access_entries(&folder),
+                _files: files,
+                folder,
+                logon: logon_sid(),
+            }
+        }
+
+        /// A transaction with a profile and no grants; no recovery runs first.
+        fn prepared(&self, folder: &Path, label: &str) -> AppContainerAclTransaction {
+            let mut transaction = AppContainerAclTransaction::begin_in_store(
+                self.journals.path().to_path_buf(),
+                test_profile_name(label),
+                vec![AclGrantTarget::directory(folder.to_path_buf(), READ_WRITE_MASK)],
+            )
+            .expect("prepare folder transaction");
+            transaction
+                .create_profile("Handshake ACL shared folder test", None)
+                .expect("create folder profile");
+            transaction
+        }
+
+        fn granted(&self, label: &str) -> AppContainerAclTransaction {
+            let mut transaction = self.prepared(&self.folder, label);
+            transaction.grant_all().expect("grant folder");
+            transaction
+        }
+
+        fn recover(&self) -> Result<(), String> {
+            recover_pending_acl_transactions(self.journals.path().to_path_buf())
+        }
+
+        fn has(&self, sid: &str) -> bool {
+            acl_contains_sid(&self.folder, sid).expect("inspect shared folder")
+        }
+
+        fn change_by_hand(&self, change: impl FnOnce(&AclGrantTarget, &File) -> Result<(), String>) {
+            let mut target = AclGrantTarget::directory(self.folder.clone(), READ_WRITE_MASK);
+            let (handle, identity) = lock_target_identity(&target).expect("open shared folder");
+            target.identity = Some(identity);
+            change(&target, &handle).expect("change shared folder");
+        }
+
+        fn journal_count(&self) -> usize {
+            fs::read_dir(self.journals.path())
+                .expect("read journal root")
+                .filter(|entry| {
+                    entry.as_ref().expect("journal entry").path().extension()
+                        == Some(std::ffi::OsStr::new("json"))
+                })
+                .count()
+        }
+
+        fn assert_clean(&self) {
+            assert_eq!(access_entries(&self.folder), self.before);
+            assert_eq!(self.journal_count(), 0);
+        }
+    }
+
+    fn package_sid(transaction: &AppContainerAclTransaction) -> String {
+        transaction.profile().expect("profile").sid.as_string().to_string()
+    }
+
+    /// Make every write of this journal fail; `unblock_journal` puts the last one back.
+    fn block_journal(transaction: &AppContainerAclTransaction) -> (PathBuf, PathBuf) {
+        let path = transaction.store.path_for(&transaction.journal.profile_name);
+        let aside = path.with_extension("aside");
+        fs::rename(&path, &aside).expect("set journal aside");
+        fs::create_dir(&path).expect("block journal path");
+        (path, aside)
+    }
+
+    fn unblock_journal((path, aside): (PathBuf, PathBuf)) {
+        fs::remove_dir(&path).expect("remove journal blocker");
+        fs::rename(&aside, &path).expect("put journal back");
+    }
+
+    #[test]
+    fn last_user_of_a_shared_folder_revokes_the_logon_entry_in_both_orders() {
+        for first_ends_first in [true, false] {
+            let shared = SharedFolder::new();
+            let first = shared.granted("shared-first");
+            let second = shared.granted("shared-second");
+            let (mut ending, mut staying) =
+                if first_ends_first { (first, second) } else { (second, first) };
+
+            let ending_sid = package_sid(&ending);
+            ending.cleanup().expect("end one user");
+            assert!(!shared.has(&ending_sid));
+            assert!(shared.has(&package_sid(&staying)));
+            assert!(
+                shared.has(&shared.logon),
+                "the running user keeps the shared entry (first_ends_first={first_ends_first})"
+            );
+
+            staying.cleanup().expect("end last user");
+            shared.assert_clean();
+        }
+    }
+
+    #[test]
+    fn recovery_of_a_crashed_user_keeps_the_logon_entry_for_the_running_one() {
+        let shared = SharedFolder::new();
+        let first = shared.granted("crash-first");
+        let first_sid = package_sid(&first);
+        let mut second = shared.granted("crash-second");
+        first.abandon_as_after_crash();
+
+        shared.recover().expect("recover the crashed user");
+        assert!(!shared.has(&first_sid));
+        assert!(shared.has(&shared.logon));
+
+        second.cleanup().expect("end last user");
+        shared.assert_clean();
+    }
+
+    #[test]
+    fn recovery_revokes_the_logon_entry_when_the_running_user_ended_first() {
+        let shared = SharedFolder::new();
+        let first = shared.granted("late-first");
+        let mut second = shared.granted("late-second");
+        first.abandon_as_after_crash();
+        second.cleanup().expect("end the running user before any recovery");
+        assert!(shared.has(&shared.logon), "the crashed user still records the entry");
+
+        shared.recover().expect("recover the crashed user");
+        shared.assert_clean();
+    }
+
+    #[test]
+    fn logon_entry_from_before_handshake_stays() {
+        let shared = SharedFolder::new();
+        shared.change_by_hand(|target, handle| grant_sid_on_handle(target, handle, &shared.logon));
+        let before = access_entries(&shared.folder);
+
+        let mut first = shared.granted("prior-first");
+        let mut second = shared.granted("prior-second");
+        first.cleanup().expect("end first user");
+        second.cleanup().expect("end second user");
+        assert!(shared.has(&shared.logon));
+        assert_eq!(access_entries(&shared.folder), before);
+        assert_eq!(shared.journal_count(), 0);
+    }
+
+    #[test]
+    fn user_of_a_subfolder_keeps_the_logon_entry_when_the_parent_user_ends() {
+        let shared = SharedFolder::new();
+        let child = shared.folder.join("child");
+        fs::create_dir(&child).expect("create subfolder");
+        let child_before = access_entries(&child);
+
+        let mut outer = shared.granted("nested-outer");
+        let mut inner = shared.prepared(&child, "nested-inner");
+        inner.grant_all().expect("grant subfolder");
+        outer.cleanup().expect("end user of the parent folder");
+        assert_eq!(access_entries(&shared.folder), shared.before);
+        assert!(acl_contains_sid(&child, &shared.logon).expect("inspect subfolder"));
+
+        inner.cleanup().expect("end user of the subfolder");
+        assert_eq!(access_entries(&child), child_before);
+        shared.assert_clean();
+    }
+
+    #[test]
+    fn journal_of_an_earlier_sign_in_neither_keeps_nor_removes_todays_entry() {
+        const EARLIER_LOGON: &str = "S-1-5-5-4021-7";
+        let shared = SharedFolder::new();
+        let mut earlier = shared.granted("earlier");
+        shared.change_by_hand(|target, handle| {
+            revoke_package_sid_on_handle(target, handle, &shared.logon)?;
+            grant_sid_on_handle(target, handle, EARLIER_LOGON)
+        });
+        earlier.journal.logon_sid_sddl = Some(EARLIER_LOGON.to_string());
+        earlier.store.persist(&earlier.journal).expect("write earlier journal");
+        earlier.abandon_as_after_crash();
+
+        let mut ended = shared.granted("today-ended");
+        ended.cleanup().expect("end today's user");
+        assert!(!shared.has(&shared.logon), "an earlier sign-in is no user of today's entry");
+        assert!(shared.has(EARLIER_LOGON));
+
+        let mut today = shared.granted("today");
+        shared.recover().expect("recover the earlier sign-in");
+        assert!(shared.has(&shared.logon), "recovery removes only its own logon SID");
+        assert!(!shared.has(EARLIER_LOGON));
+        today.cleanup().expect("end today's last user");
+        shared.assert_clean();
+    }
+
+    #[test]
+    fn unreadable_journal_keeps_the_logon_entry_and_its_record() {
+        let shared = SharedFolder::new();
+        let mut user = shared.granted("beside-unreadable");
+        let sid = package_sid(&user);
+        let unreadable = shared.journals.path().join("handshake.acl.test.unreadable.json");
+        fs::write(&unreadable, b"not a journal").expect("write unreadable journal");
+
+        let mut refused = shared.prepared(&shared.folder, "refused");
+        let error = refused.grant_all().expect_err("nobody can tell who placed the entry");
+        assert!(error.contains("handshake.acl.test.unreadable.json"), "{error}");
+
+        user.cleanup().expect("the end of the user does not wait for a repair");
+        assert!(!shared.has(&sid));
+        assert!(shared.has(&shared.logon), "never removed on a guess");
+        assert_eq!(shared.journal_count(), 2, "the kept entry stays recorded");
+        let error = shared.recover().expect_err("the recovery reports the unreadable journal");
+        assert!(error.contains("handshake.acl.test.unreadable.json"), "{error}");
+        assert!(shared.has(&shared.logon));
+
+        fs::remove_file(&unreadable).expect("remove unreadable journal");
+        shared.recover().expect("recover the kept entry");
+        shared.assert_clean();
+    }
+
+    #[test]
+    fn logon_entry_is_not_placed_without_its_record() {
+        let shared = SharedFolder::new();
+        let mut transaction = shared.prepared(&shared.folder, "record-first");
+        // Read-only first: the package grant is made and no logon entry is needed yet.
+        transaction.journal.targets[0].access_mask = rappct::acl::AccessMask::FILE_GENERIC_READ.0;
+        transaction.grant_all().expect("grant read access");
+        transaction.journal.targets[0].access_mask = READ_WRITE_MASK;
+        let blocked = block_journal(&transaction);
+        transaction.grant_logon_write(0).expect_err("the record cannot be written");
+        assert!(!shared.has(&shared.logon), "the record comes before the grant");
+        unblock_journal(blocked);
+        transaction.cleanup().expect("end transaction");
+        shared.assert_clean();
+    }
+
+    #[test]
+    fn recovery_after_a_crash_between_record_and_grant() {
+        for second_user in [false, true] {
+            let shared = SharedFolder::new();
+            let first = shared.granted("recorded-only");
+            // The state on disk after the record and before the grant.
+            shared.change_by_hand(|target, handle| {
+                revoke_package_sid_on_handle(target, handle, &shared.logon)
+            });
+            first.abandon_as_after_crash();
+            let second = second_user.then(|| shared.granted("after-recorded-only"));
+
+            shared.recover().expect("recover a record without a grant");
+            assert_eq!(shared.has(&shared.logon), second_user);
+            if let Some(mut second) = second {
+                second.cleanup().expect("end second user");
+            }
+            shared.assert_clean();
+        }
+    }
+
+    #[test]
+    fn recovery_after_a_crash_between_withdrawal_and_journal_write() {
+        for second_user in [false, true] {
+            let shared = SharedFolder::new();
+            let mut first = shared.granted("withdrawn-only");
+            let blocked = block_journal(&first);
+            first.cleanup().expect_err("the withdrawal cannot be recorded");
+            assert!(!shared.has(&shared.logon), "the withdrawal itself was made");
+            unblock_journal(blocked);
+            assert!(first.journal.targets[0].logon_grant, "an unrecorded withdrawal is not done");
+            first.abandon_as_after_crash();
+            let second = second_user.then(|| shared.granted("after-withdrawn-only"));
+
+            shared.recover().expect("recover a withdrawal without a record");
+            assert_eq!(shared.has(&shared.logon), second_user);
+            if let Some(mut second) = second {
+                second.cleanup().expect("end second user");
+            }
+            shared.assert_clean();
+        }
+    }
+
+    #[test]
+    fn change_mutex_wait_is_limited_and_an_abandoned_mutex_is_acquired() {
+        let journals = tempfile::tempdir().expect("create journal root");
+        let root = journals.path().to_path_buf();
+        let (held, wait_held) = std::sync::mpsc::channel();
+        let (end, wait_end) = std::sync::mpsc::channel::<()>();
+        let owner = std::thread::spawn(move || {
+            let guard = NamedMutexGuard::acquire_acl_change(&root, 5_000).expect("own the mutex");
+            held.send(()).expect("report ownership");
+            let _ = wait_end.recv();
+            std::mem::forget(guard); // the thread ends without a release
+        });
+        wait_held.recv().expect("mutex is owned");
+        let error = NamedMutexGuard::acquire_acl_change(journals.path(), 50)
+            .err()
+            .expect("the wait has a limit");
+        assert!(error.contains("mutex exceeded 50 ms"), "{error}");
+        let other = tempfile::tempdir().expect("create other journal root");
+        NamedMutexGuard::acquire_acl_change(other.path(), 50).expect("another folder never waits");
+
+        end.send(()).expect("end the owner");
+        owner.join().expect("owner thread");
+        NamedMutexGuard::acquire_acl_change(journals.path(), 5_000)
+            .expect("an abandoned mutex is acquired");
+    }
 
     fn test_profile_name(label: &str) -> String {
         format!(
@@ -1395,6 +2030,7 @@ mod tests {
             .expect_err("recovery must fail closed when the journaled path is missing");
         // The journaled target is opened through checked_handle (no-reparse open).
         assert!(error.contains("open no-reparse object"), "{error}");
+        assert!(error.contains(&format!("{profile_name}.json")), "the journal is named: {error}");
         assert!(
             error.contains(target.file_name().and_then(|name| name.to_str()).expect("target name")),
             "{error}"

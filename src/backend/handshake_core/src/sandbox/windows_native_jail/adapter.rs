@@ -57,6 +57,9 @@ pub(crate) fn baseline_file(
 static ATTACHED_STARTUP_ADMISSION: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 #[cfg(target_os = "windows")]
 const ATTACHED_TERMINATION_REAP_TIMEOUT: Duration = Duration::from_secs(5);
+/// Failed withdrawals after which `status` and `exit_code` report the failure to the caller.
+#[cfg(target_os = "windows")]
+const DETACHED_WITHDRAWAL_REPORT_AFTER: u32 = 5;
 const FILE_GENERIC_EXECUTE_MASK: u32 = 1_179_808;
 
 const BACKEND_NOT_APPROVED_REASON: &str = concat!(
@@ -93,6 +96,32 @@ struct WindowsNativeProcess {
     exit_code: Arc<Mutex<Option<i32>>>,
     killed_by: Arc<Mutex<Option<Signal>>>,
     job_guard: Arc<Mutex<Option<WindowsNativeJobGuard>>>,
+    withdrawal_error: Arc<Mutex<Option<String>>>,
+}
+
+#[cfg(target_os = "windows")]
+impl WindowsNativeProcess {
+    /// The exit code once the process tree ended and its file rights are withdrawn. A withdrawal
+    /// that keeps failing is an error, not a running process.
+    fn settled_exit_code(&self) -> Result<Option<i32>, SandboxAdapterError> {
+        let exit_code = *self
+            .exit_code
+            .lock()
+            .map_err(|_| spawn_failed("WindowsNativeJailAdapter exit state poisoned"))?;
+        if exit_code.is_none() {
+            let withdrawal_error = self
+                .withdrawal_error
+                .lock()
+                .map_err(|_| spawn_failed("WindowsNativeJailAdapter withdrawal state poisoned"))?;
+            if let Some(error) = withdrawal_error.as_ref() {
+                return Err(spawn_failed(format!(
+                    "detached process ended, but its file rights are not withdrawn yet; the \
+                     recovery journal is kept and the withdrawal is retried: {error}"
+                )));
+            }
+        }
+        Ok(exit_code)
+    }
 }
 
 impl WindowsNativeJailAdapter {
@@ -126,6 +155,11 @@ impl WindowsNativeJailAdapter {
 
         #[cfg(target_os = "windows")]
         {
+            ensure_default_acl_recovery().map_err(|error| {
+                unavailable_error(format!(
+                    "AppContainer ACL recovery failed before native jail initialization: {error}"
+                ))
+            })?;
             probe_rappct_appcontainer()?;
 
             Ok(Self {
@@ -216,41 +250,6 @@ fn delete_appcontainer_profile(profile: rappct::AppContainerProfile) -> Result<(
         .lock()
         .map_err(|_| "AppContainer profile API lock poisoned".to_string())?;
     profile.delete().map_err(|error| error.to_string())
-}
-
-#[cfg(target_os = "windows")]
-struct AppContainerProfileCleanup {
-    profile: Option<rappct::AppContainerProfile>,
-}
-
-#[cfg(target_os = "windows")]
-impl AppContainerProfileCleanup {
-    fn new(profile: rappct::AppContainerProfile) -> Self {
-        Self {
-            profile: Some(profile),
-        }
-    }
-
-    fn profile(&self) -> &rappct::AppContainerProfile {
-        self.profile
-            .as_ref()
-            .expect("AppContainer profile cleanup guard should hold a profile")
-    }
-
-    fn into_profile(mut self) -> rappct::AppContainerProfile {
-        self.profile
-            .take()
-            .expect("AppContainer profile cleanup guard should hold a profile")
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl Drop for AppContainerProfileCleanup {
-    fn drop(&mut self) {
-        if let Some(profile) = self.profile.take() {
-            let _ = delete_appcontainer_profile(profile);
-        }
-    }
 }
 
 #[cfg(target_os = "windows")]
@@ -396,10 +395,7 @@ impl SandboxAdapter for WindowsNativeJailAdapter {
         #[cfg(target_os = "windows")]
         {
             let process = self.process_for_handle(handle)?;
-            let exit_code = *process
-                .exit_code
-                .lock()
-                .map_err(|_| spawn_failed("WindowsNativeJailAdapter exit state poisoned"))?;
+            let exit_code = process.settled_exit_code()?;
             let killed_by = *process
                 .killed_by
                 .lock()
@@ -422,11 +418,7 @@ impl SandboxAdapter for WindowsNativeJailAdapter {
         #[cfg(target_os = "windows")]
         {
             let process = self.process_for_handle(handle)?;
-            let exit_code = *process
-                .exit_code
-                .lock()
-                .map_err(|_| spawn_failed("WindowsNativeJailAdapter exit state poisoned"))?;
-            Ok(exit_code)
+            process.settled_exit_code()
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -453,25 +445,112 @@ fn spawn_windows_native_process(
     lpac_supported: bool,
     processes: Arc<Mutex<BTreeMap<String, WindowsNativeProcess>>>,
 ) -> Result<ProcessHandle, SandboxAdapterError> {
+    spawn_windows_native_process_with(
+        spec,
+        lpac_supported,
+        processes,
+        AppContainerAclTransaction::begin,
+    )
+}
+
+/// `begin_acl_transaction` recovers interrupted runs and opens the journal of this start.
+#[cfg(target_os = "windows")]
+fn spawn_windows_native_process_with(
+    spec: ProcessSpec,
+    lpac_supported: bool,
+    processes: Arc<Mutex<BTreeMap<String, WindowsNativeProcess>>>,
+    begin_acl_transaction: impl FnOnce(
+        String,
+        Vec<AclGrantTarget>,
+    ) -> Result<AppContainerAclTransaction, String>,
+) -> Result<ProcessHandle, SandboxAdapterError> {
     reject_unsupported_network_policy(&spec.net_policy)?;
     validate_bind_hosts(&spec.binds)?;
 
     let internal_id = format!("handshake.mt046.{}", uuid::Uuid::now_v7().simple());
-    let profile = ensure_appcontainer_profile(
-        &internal_id,
-        "Handshake Windows Native Jail",
-        Some("Handshake MT-046 WindowsNativeJailAdapter"),
-    )
-    .map_err(|error| {
-        spawn_failed(format!(
-            "rappct AppContainer profile creation failed: {error}"
-        ))
-    })?;
-    let profile_cleanup = AppContainerProfileCleanup::new(profile);
+    let mut acl_transaction =
+        begin_acl_transaction(internal_id.clone(), acl_grant_targets(&spec.binds, None)?)
+            .map_err(|error| {
+                spawn_failed(format!("prepare AppContainer ACL transaction: {error}"))
+            })?;
+    let child = match launch_detached_child(&mut acl_transaction, &spec, lpac_supported) {
+        Ok(child) => child,
+        // The launcher returns an error only without a child or after it reaped the child.
+        Err(error) => {
+            return Err(match acl_transaction.cleanup() {
+                Ok(()) => error,
+                Err(cleanup_error) => spawn_failed(format!(
+                    "{error}; the file rights are not withdrawn and the recovery journal is \
+                     kept: {cleanup_error}"
+                )),
+            })
+        }
+    };
 
-    apply_bind_grants(profile_cleanup.profile(), &spec.binds)?;
+    let mut owner = DetachedJailOwner::new(child, acl_transaction);
+    let pid = owner.child.pid;
+    let job_guard = owner.job_guard.clone();
+    drop(owner.child.stdin.take());
+    drain_pipe(owner.child.stdout.take());
+    drain_pipe(owner.child.stderr.take());
 
-    let mut builder = rappct::SecurityCapabilitiesBuilder::new(&profile_cleanup.profile().sid);
+    let exit_code = Arc::new(Mutex::new(None));
+    let killed_by = Arc::new(Mutex::new(None));
+    let withdrawal_error = Arc::new(Mutex::new(None));
+    let process = WindowsNativeProcess {
+        exit_code: exit_code.clone(),
+        killed_by: killed_by.clone(),
+        job_guard: job_guard.clone(),
+        withdrawal_error: withdrawal_error.clone(),
+    };
+
+    {
+        // On either error the owner ends the process tree before it withdraws the rights.
+        let mut table = processes
+            .lock()
+            .map_err(|_| spawn_failed("WindowsNativeJailAdapter process table poisoned"))?;
+        spawn_waiter(owner, exit_code.clone(), withdrawal_error).map_err(|error| {
+            spawn_failed(format!("start detached process waiter thread: {error}"))
+        })?;
+        table.insert(internal_id.clone(), process);
+    }
+    spawn_timeout_guard(
+        spec.resource_limits.timeout_ms,
+        exit_code,
+        killed_by,
+        job_guard,
+    );
+
+    Ok(ProcessHandle::new(
+        AdapterId::new(WINDOWS_NATIVE_JAIL_ADAPTER_ID),
+        Some(pid),
+        internal_id,
+    ))
+}
+
+#[cfg(target_os = "windows")]
+fn launch_detached_child(
+    acl_transaction: &mut AppContainerAclTransaction,
+    spec: &ProcessSpec,
+    lpac_supported: bool,
+) -> Result<WindowsNativeLaunchedIo, SandboxAdapterError> {
+    acl_transaction
+        .create_profile(
+            "Handshake Windows Native Jail",
+            Some("Handshake MT-046 WindowsNativeJailAdapter"),
+        )
+        .map_err(|error| {
+            spawn_failed(format!(
+                "rappct AppContainer profile creation failed: {error}"
+            ))
+        })?;
+    acl_transaction
+        .grant_all()
+        .map_err(|error| spawn_failed(format!("AppContainer ACL transaction failed: {error}")))?;
+
+    let mut builder = rappct::SecurityCapabilitiesBuilder::new(
+        &acl_transaction.profile().map_err(spawn_failed)?.sid,
+    );
     if lpac_supported {
         builder = builder.with_lpac_defaults().lpac(true);
     }
@@ -485,14 +564,14 @@ fn spawn_windows_native_process(
         spawn_failed(format!("rappct security capability build failed: {error}"))
     })?;
 
-    let exe = resolve_executable(&spec)?;
+    let exe = resolve_executable(spec)?;
     let args = spec.cmd.iter().skip(1).cloned().collect::<Vec<_>>();
-    let mut child = launch_restricted_appcontainer_with_io(
+    launch_restricted_appcontainer_with_io(
         &security,
         WindowsNativeLaunchOptions {
             exe,
             args,
-            cwd: launch_cwd(&spec),
+            cwd: launch_cwd(spec),
             env: launch_env(&spec.env),
             job_limits: job_limits(&spec.resource_limits),
             startup_timeout: Some(Duration::from_secs(10)),
@@ -503,41 +582,7 @@ fn spawn_windows_native_process(
         spawn_failed(format!(
             "Windows native AppContainer + Restricted Token launch failed: {error}"
         ))
-    })?;
-
-    let pid = child.pid;
-    let job_guard = Arc::new(Mutex::new(child.job_guard.take()));
-    drop(child.stdin.take());
-    drain_pipe(child.stdout.take());
-    drain_pipe(child.stderr.take());
-
-    let exit_code = Arc::new(Mutex::new(None));
-    let killed_by = Arc::new(Mutex::new(None));
-    let process = WindowsNativeProcess {
-        exit_code: exit_code.clone(),
-        killed_by: killed_by.clone(),
-        job_guard: job_guard.clone(),
-    };
-
-    processes
-        .lock()
-        .map_err(|_| spawn_failed("WindowsNativeJailAdapter process table poisoned"))?
-        .insert(internal_id.clone(), process);
-
-    let profile = profile_cleanup.into_profile();
-    spawn_waiter(child, profile, exit_code.clone(), job_guard.clone());
-    spawn_timeout_guard(
-        spec.resource_limits.timeout_ms,
-        exit_code,
-        killed_by,
-        job_guard,
-    );
-
-    Ok(ProcessHandle::new(
-        AdapterId::new(WINDOWS_NATIVE_JAIL_ADAPTER_ID),
-        Some(pid),
-        internal_id,
-    ))
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -1424,38 +1469,6 @@ fn validate_bind_hosts(binds: &[BindSpec]) -> Result<(), SandboxAdapterError> {
 }
 
 #[cfg(target_os = "windows")]
-fn apply_bind_grants(
-    profile: &rappct::AppContainerProfile,
-    binds: &[BindSpec],
-) -> Result<(), SandboxAdapterError> {
-    for bind in binds {
-        let target = if bind.host_path.is_dir() {
-            rappct::acl::ResourcePath::Directory(bind.host_path.clone())
-        } else {
-            rappct::acl::ResourcePath::File(bind.host_path.clone())
-        };
-        let access = match bind.mode {
-            BindMode::NoExec => rappct::acl::AccessMask::FILE_GENERIC_READ,
-            BindMode::ReadOnly => rappct::acl::AccessMask(
-                rappct::acl::AccessMask::FILE_GENERIC_READ.0 | FILE_GENERIC_EXECUTE_MASK,
-            ),
-            BindMode::ReadWrite => rappct::acl::AccessMask(
-                rappct::acl::AccessMask::FILE_GENERIC_READ.0
-                    | rappct::acl::AccessMask::FILE_GENERIC_WRITE.0
-                    | FILE_GENERIC_EXECUTE_MASK,
-            ),
-        };
-        rappct::acl::grant_to_package(target, &profile.sid, access).map_err(|error| {
-            spawn_failed(format!(
-                "rappct AppContainer ACL grant failed for {}: {error}",
-                bind.host_path.display()
-            ))
-        })?;
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
 fn resolve_executable(spec: &ProcessSpec) -> Result<PathBuf, SandboxAdapterError> {
     let exe_arg = spec
         .cmd
@@ -1541,27 +1554,100 @@ fn drain_pipe(pipe: Option<std::fs::File>) {
     }
 }
 
+/// Owns a launched detached process together with the file rights it uses. The rights are
+/// withdrawn only after the whole process tree is proven ended, also when a start fails after
+/// the launch and this owner is dropped.
 #[cfg(target_os = "windows")]
-fn spawn_waiter(
-    mut child: WindowsNativeLaunchedIo,
-    profile: rappct::AppContainerProfile,
-    exit_code: Arc<Mutex<Option<i32>>>,
+struct DetachedJailOwner {
+    child: WindowsNativeLaunchedIo,
     job_guard: Arc<Mutex<Option<WindowsNativeJobGuard>>>,
-) {
-    thread::spawn(move || {
-        let mut observed_exit = None;
-        let mut profile_deleted = false;
+    acl_transaction: Option<AppContainerAclTransaction>,
+    root_exit: Option<i32>,
+}
+
+#[cfg(target_os = "windows")]
+impl DetachedJailOwner {
+    fn new(mut child: WindowsNativeLaunchedIo, acl_transaction: AppContainerAclTransaction) -> Self {
+        let job_guard = Arc::new(Mutex::new(child.job_guard.take()));
+        Self {
+            child,
+            job_guard,
+            acl_transaction: Some(acl_transaction),
+            root_exit: None,
+        }
+    }
+
+    fn observe_root_exit(&mut self) -> Result<i32, String> {
+        if let Some(code) = self.root_exit {
+            return Ok(code);
+        }
+        let code = self
+            .child
+            .wait_root_borrowed(Some(ATTACHED_TERMINATION_REAP_TIMEOUT))? as i32;
+        self.root_exit = Some(code);
+        Ok(code)
+    }
+
+    /// Withdraw the rights and delete the profile. The caller has proven the tree ended.
+    fn withdraw(&mut self) -> Result<(), String> {
+        if let Some(transaction) = self.acl_transaction.as_mut() {
+            transaction.cleanup()?;
+        }
+        self.acl_transaction.take();
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for DetachedJailOwner {
+    fn drop(&mut self) {
+        if self.acl_transaction.is_none() {
+            return;
+        }
+        let job_guard = self.job_guard.clone();
         loop {
-            if observed_exit.is_none() {
-                match child.wait_root_borrowed(Some(ATTACHED_TERMINATION_REAP_TIMEOUT)) {
-                    Ok(code) => observed_exit = Some(code as i32),
-                    Err(error) => {
-                        tracing::error!(%error, "detached root reap unconfirmed; ownership retained");
-                        thread::sleep(Duration::from_millis(25));
-                        continue;
-                    }
+            {
+                let guard = job_guard.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let Some(job) = guard.as_ref() else {
+                    // Without the Job Object the end cannot be proven: keep the rights, the
+                    // journal and its lock; the recovery of a later Handshake process withdraws.
+                    tracing::error!("detached Job Object missing; file rights and recovery journal retained");
+                    std::mem::forget(self.acl_transaction.take());
+                    return;
+                };
+                if let Err(error) = job.terminate(1) {
+                    tracing::error!(%error, "detached process termination unconfirmed; ownership retained");
+                }
+                if self.observe_root_exit().is_ok() && matches!(job.active_processes(), Ok(0)) {
+                    break;
                 }
             }
+            thread::sleep(Duration::from_millis(25));
+        }
+        if let Err(error) = self.withdraw() {
+            tracing::error!(%error, "detached file rights not withdrawn; recovery journal retained");
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_waiter(
+    mut owner: DetachedJailOwner,
+    exit_code: Arc<Mutex<Option<i32>>>,
+    withdrawal_error: Arc<Mutex<Option<String>>>,
+) -> std::io::Result<()> {
+    let job_guard = owner.job_guard.clone();
+    thread::Builder::new().spawn(move || {
+        let mut failed_withdrawals = 0u32;
+        loop {
+            let observed_exit = match owner.observe_root_exit() {
+                Ok(code) => code,
+                Err(error) => {
+                    tracing::error!(%error, "detached root reap unconfirmed; ownership retained");
+                    thread::sleep(Duration::from_millis(25));
+                    continue;
+                }
+            };
             let mut guard = match job_guard.lock() {
                 Ok(guard) => guard,
                 Err(error) => {
@@ -1588,27 +1674,25 @@ fn spawn_waiter(
                 thread::sleep(Duration::from_millis(25));
                 continue;
             }
-            if !profile_deleted {
-                // Keep the original profile/SID until OS deletion is confirmed.
-                // Derivation opens no new profile and does not recreate it.
-                let deletion = rappct::derive_sid_from_name(&profile.name)
-                    .map_err(|error| error.to_string())
-                    .and_then(|sid| delete_appcontainer_profile(rappct::AppContainerProfile {
-                        name: profile.name.clone(), sid,
-                    }));
-                if let Err(error) = deletion {
-                    drop(guard);
-                    tracing::error!(%error, "detached profile cleanup unconfirmed; ownership retained");
-                    thread::sleep(Duration::from_millis(25));
-                    continue;
+            if let Err(error) = owner.withdraw() {
+                drop(guard);
+                failed_withdrawals = failed_withdrawals.saturating_add(1);
+                tracing::error!(%error, failed_withdrawals, "detached file rights or profile not withdrawn; journal and ownership retained");
+                if failed_withdrawals >= DETACHED_WITHDRAWAL_REPORT_AFTER {
+                    if let Ok(mut slot) = withdrawal_error.lock() {
+                        *slot = Some(error);
+                    }
                 }
-                profile_deleted = true;
+                thread::sleep(Duration::from_millis(
+                    (25 * u64::from(failed_withdrawals)).min(1_000),
+                ));
+                continue;
             }
             match exit_code.lock() {
                 Ok(mut slot) => {
-                    // Publish only the real root exit after empty-tree and
-                    // profile cleanup ACK. Kill/timeout use this same job lock.
-                    *slot = observed_exit;
+                    // Publish only the real root exit after the empty tree and the withdrawal
+                    // are acknowledged. Kill/timeout use this same job lock.
+                    *slot = Some(observed_exit);
                     guard.take();
                     return;
                 }
@@ -1619,7 +1703,8 @@ fn spawn_waiter(
                 }
             }
         }
-    });
+    })?;
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
@@ -1873,5 +1958,271 @@ mod tests {
             !appcontainer_path_is_ambient(&windows_named_security_path(look_alike)),
             "a directory that only shares the name prefix is not a system directory"
         );
+    }
+
+    use super::super::acl_transaction::access_entries;
+
+    type ProcessTable = Arc<Mutex<BTreeMap<String, WindowsNativeProcess>>>;
+
+    /// Temporary folders and an adapter whose journals never touch the user's journal folder.
+    struct DetachedFixture {
+        journal_root: tempfile::TempDir,
+        files: tempfile::TempDir,
+        processes: ProcessTable,
+        adapter: WindowsNativeJailAdapter,
+    }
+
+    impl DetachedFixture {
+        fn new() -> Self {
+            let files = tempfile::tempdir().expect("create bound files root");
+            std::fs::create_dir(files.path().join("work")).expect("create bound folder");
+            std::fs::write(files.path().join("work").join("inside.txt"), b"inside")
+                .expect("write file in bound folder");
+            std::fs::write(files.path().join("input.txt"), b"input").expect("write bound file");
+            let processes = ProcessTable::default();
+            Self {
+                journal_root: tempfile::tempdir().expect("create journal root"),
+                files,
+                processes: processes.clone(),
+                adapter: WindowsNativeJailAdapter {
+                    backend: WindowsNativeJailBackend::Native {
+                        lpac_supported: rappct::supports_lpac().is_ok(),
+                        processes,
+                    },
+                },
+            }
+        }
+
+        fn folder(&self) -> PathBuf {
+            self.files.path().join("work")
+        }
+
+        /// The access lists of the bound folder, a file in it and the bound file.
+        fn entries(&self) -> Vec<Vec<String>> {
+            [
+                self.folder(),
+                self.folder().join("inside.txt"),
+                self.files.path().join("input.txt"),
+            ]
+            .iter()
+            .map(|path| access_entries(path))
+            .collect()
+        }
+
+        fn journals(&self) -> usize {
+            std::fs::read_dir(self.journal_root.path())
+                .expect("read journal root")
+                .filter(|entry| {
+                    entry.as_ref().expect("journal entry").path().extension()
+                        == Some(std::ffi::OsStr::new("json"))
+                })
+                .count()
+        }
+
+        fn begin(
+            &self,
+        ) -> impl FnOnce(String, Vec<AclGrantTarget>) -> Result<AppContainerAclTransaction, String>
+        {
+            let root = self.journal_root.path().to_path_buf();
+            move |name, targets| AppContainerAclTransaction::begin_at(root, name, targets)
+        }
+
+        fn spawn(&self, cmd: &[&str]) -> Result<ProcessHandle, SandboxAdapterError> {
+            spawn_windows_native_process_with(
+                self.spec(cmd),
+                rappct::supports_lpac().is_ok(),
+                self.processes.clone(),
+                self.begin(),
+            )
+        }
+
+        fn spec(&self, cmd: &[&str]) -> ProcessSpec {
+            ProcessSpec {
+                id: AdapterId::new("win-native-detached-rights-test"),
+                image_or_root: crate::sandbox::ImageRef::new("C:/Windows/System32"),
+                cmd: cmd.iter().map(|part| part.to_string()).collect(),
+                env: BTreeMap::new(),
+                cwd: None,
+                binds: vec![
+                    BindSpec {
+                        host_path: self.folder(),
+                        guest_path: PathBuf::from("C:/handshake/work"),
+                        mode: BindMode::ReadWrite,
+                    },
+                    BindSpec {
+                        host_path: self.files.path().join("input.txt"),
+                        guest_path: PathBuf::from("C:/handshake/input.txt"),
+                        mode: BindMode::ReadOnly,
+                    },
+                ],
+                net_policy: NetPolicy::DenyAll,
+                // Bounds a process that a failed assertion leaves running.
+                resource_limits: ResourceLimits {
+                    timeout_ms: Some(120_000),
+                    ..ResourceLimits::default()
+                },
+                idle_timeout_ms: None,
+                required_capabilities: BTreeSet::new(),
+                trust_class: crate::sandbox::TrustClass::default(),
+                metadata: BTreeMap::new(),
+            }
+        }
+
+        async fn wait_for_end(&self, handle: &ProcessHandle) -> i32 {
+            for _ in 0..600 {
+                if let Some(code) = self.adapter.exit_code(handle).await.expect("query exit code") {
+                    return code;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("detached process did not settle");
+        }
+
+        async fn stop(&self, handle: &ProcessHandle) {
+            self.adapter.kill(handle, Signal::Kill).await.expect("stop detached process");
+            self.wait_for_end(handle).await;
+        }
+    }
+
+    fn system_cmd() -> String {
+        let root = std::env::var("SystemRoot").expect("Windows defines SystemRoot");
+        format!("{root}\\System32\\cmd.exe")
+    }
+
+    /// Runs until it is stopped, without input, network or window.
+    const ENDLESS: &str = "for /L %i in (1,0,2) do @rem";
+
+    fn names_sid(entries: &[String], sid: &str) -> bool {
+        entries.iter().any(|entry| entry.ends_with(&format!(";{sid}")))
+    }
+
+    fn package_sid(handle: &ProcessHandle) -> String {
+        rappct::derive_sid_from_name(&handle.sandbox_internal_id)
+            .expect("derive package SID")
+            .as_string()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn detached_end_withdraws_the_file_rights() {
+        let fixture = DetachedFixture::new();
+        let before = fixture.entries();
+        let handle = fixture.spawn(&[&system_cmd(), "/D", "/C", "exit 7"]).expect("start");
+        assert_eq!(fixture.wait_for_end(&handle).await, 7);
+        assert_eq!(fixture.entries(), before);
+        assert_eq!(fixture.journals(), 0);
+    }
+
+    #[tokio::test]
+    async fn detached_failed_start_withdraws_the_file_rights() {
+        let fixture = DetachedFixture::new();
+        let before = fixture.entries();
+        let missing = fixture.files.path().join("missing.exe");
+        let error = fixture
+            .spawn(&[missing.to_str().expect("temporary path is text")])
+            .expect_err("a missing executable cannot start");
+        // Proves that the start failed after the rights were given.
+        assert!(error.to_string().contains("CreateProcessAsUserW"), "{error}");
+        assert_eq!(fixture.entries(), before);
+        assert_eq!(fixture.journals(), 0);
+    }
+
+    #[tokio::test]
+    async fn detached_start_that_fails_after_the_launch_ends_the_process_and_withdraws() {
+        let fixture = DetachedFixture::new();
+        let before = fixture.entries();
+        let processes = fixture.processes.clone();
+        let _ = thread::spawn(move || {
+            let _table = processes.lock().expect("process table");
+            panic!("poison the process table for this test");
+        })
+        .join();
+        let error = fixture
+            .spawn(&[&system_cmd(), "/D", "/C", ENDLESS])
+            .expect_err("a poisoned process table refuses the start");
+        assert!(error.to_string().contains("process table poisoned"), "{error}");
+        assert_eq!(fixture.entries(), before);
+        assert_eq!(fixture.journals(), 0);
+    }
+
+    #[tokio::test]
+    async fn detached_stop_by_the_caller_withdraws_only_after_the_end() {
+        let fixture = DetachedFixture::new();
+        let before = fixture.entries();
+        let handle = fixture.spawn(&[&system_cmd(), "/D", "/C", ENDLESS]).expect("start");
+        let sid = package_sid(&handle);
+        assert_eq!(
+            fixture.adapter.status(&handle).await.expect("query status"),
+            ProcessStatus::Running
+        );
+        let running = fixture.entries();
+        assert!(running.iter().all(|entries| names_sid(entries, &sid)), "{running:?}");
+        assert_eq!(fixture.journals(), 1);
+
+        fixture.stop(&handle).await;
+        assert_eq!(
+            fixture.adapter.status(&handle).await.expect("query status"),
+            ProcessStatus::Killed { by_signal: Signal::Kill }
+        );
+        assert_eq!(fixture.entries(), before);
+        assert_eq!(fixture.journals(), 0);
+    }
+
+    #[tokio::test]
+    async fn next_detached_start_recovers_an_interrupted_run() {
+        let fixture = DetachedFixture::new();
+        let before = fixture.entries();
+        let interrupted_id = format!("handshake.mt046.{}", uuid::Uuid::now_v7().simple());
+        let targets = acl_grant_targets(&fixture.spec(&[]).binds, None).expect("grant targets");
+        let mut interrupted =
+            (fixture.begin())(interrupted_id, targets).expect("begin interrupted run");
+        interrupted
+            .create_profile("Handshake interrupted run test", None)
+            .expect("create profile");
+        interrupted.grant_all().expect("grant interrupted run");
+        let sid = interrupted.profile().expect("profile").sid.as_string().to_string();
+        interrupted.abandon_as_after_crash();
+        assert!(fixture.entries().iter().all(|entries| names_sid(entries, &sid)));
+
+        let handle = fixture.spawn(&[&system_cmd(), "/D", "/C", ENDLESS]).expect("start");
+        assert!(
+            !fixture.entries().iter().any(|entries| names_sid(entries, &sid)),
+            "the start recovers the interrupted run"
+        );
+        fixture.stop(&handle).await;
+        assert_eq!(fixture.entries(), before);
+        assert_eq!(fixture.journals(), 0);
+    }
+
+    #[tokio::test]
+    async fn two_detached_processes_on_one_folder_keep_their_rights_until_their_own_end() {
+        let logon = super::super::restricted_appcontainer::current_logon_sid_sddl()
+            .expect("read logon SID")
+            .expect("the test session has a logon SID");
+        for first_ends_first in [true, false] {
+            let fixture = DetachedFixture::new();
+            let before = fixture.entries();
+            let first = fixture.spawn(&[&system_cmd(), "/D", "/C", ENDLESS]).expect("first start");
+            let second = fixture.spawn(&[&system_cmd(), "/D", "/C", ENDLESS]).expect("second start");
+            let (ending, staying) =
+                if first_ends_first { (&first, &second) } else { (&second, &first) };
+
+            fixture.stop(ending).await;
+            assert_eq!(
+                fixture.adapter.status(staying).await.expect("query status"),
+                ProcessStatus::Running
+            );
+            let running = fixture.entries();
+            assert!(!running.iter().any(|entries| names_sid(entries, &package_sid(ending))));
+            assert!(running.iter().all(|entries| names_sid(entries, &package_sid(staying))));
+            assert!(
+                names_sid(&running[0], &logon),
+                "the running process keeps the shared logon entry: {running:?}"
+            );
+
+            fixture.stop(staying).await;
+            assert_eq!(fixture.entries(), before, "first_ends_first={first_ends_first}");
+            assert_eq!(fixture.journals(), 0);
+        }
     }
 }

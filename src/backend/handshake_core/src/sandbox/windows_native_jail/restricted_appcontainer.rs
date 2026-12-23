@@ -547,15 +547,29 @@ pub(super) fn current_logon_sid_sddl() -> Result<Option<String>, String> {
     }
     let token = OwnedHandle::from_raw(token, "logon SID query token")?;
     let Some(sid) = token_logon_copied_sid(token.raw())? else { return Ok(None) };
+    copied_sid_sddl(&sid, "logon SID").map(Some)
+}
+
+/// The user SID of this process token as SDDL.
+pub(super) fn current_user_sid_sddl() -> Result<String, String> {
+    let mut token: HANDLE = null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return Err(last_error("OpenProcessToken (user SID)"));
+    }
+    let token = OwnedHandle::from_raw(token, "user SID query token")?;
+    copied_sid_sddl(&token_user_copied_sid(token.raw())?, "user SID")
+}
+
+fn copied_sid_sddl(sid: &CopiedSid, label: &str) -> Result<String, String> {
     let mut text: *mut u16 = null_mut();
     if unsafe { ConvertSidToStringSidW(sid.raw(), &mut text) } == 0 {
-        return Err(last_error("ConvertSidToStringSidW (logon SID)"));
+        return Err(last_error(&format!("ConvertSidToStringSidW ({label})")));
     }
     let mut len = 0usize;
     while unsafe { *text.add(len) } != 0 { len += 1; }
     let sddl = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
     unsafe { LocalFree(text as _) };
-    Ok(Some(sddl))
+    Ok(sddl)
 }
 
 fn token_logon_copied_sid(token: HANDLE) -> Result<Option<CopiedSid>, String> {
