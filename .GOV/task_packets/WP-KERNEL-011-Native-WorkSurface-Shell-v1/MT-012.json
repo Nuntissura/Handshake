@@ -179,5 +179,18 @@
     "blocking_issues": [],
     "failure_report": "",
     "remediation_plan": []
+  },
+  "operator_replacement_20261223_module_buttons_to_window_menu": {
+    "recorded_at": "2026-12-23 local",
+    "recorded_by": "host lead of WP-KERNEL-012",
+    "operator_words": "lets add a window menu, so swithing modules in app does not require buttons like the old app does.",
+    "source": "WP-KERNEL-012 packet.json#/operator_menu_bar_20261223",
+    "replaces": "Acceptance conditions 0, 2 and 3 and minimum controls 2 and 5 of this contract (counted from 0 for the conditions, as cited by the implementer), as far as they ask for buttons in the header.",
+    "now_holds": [
+      "The WINDOW menu has one item per entry of MODULE_DEFINITIONS, in the same order.",
+      "The active module is marked in that menu.",
+      "Each item keeps its stable id (module-main and so on), with role MenuItem and a Click action. The items are in the tree only while the menu is open; the command palette offers the same commands at any time."
+    ],
+    "unchanged": "Conditions 1, 4, 5 and 6, and the earlier verdict for the code it judged."
   }
 }
