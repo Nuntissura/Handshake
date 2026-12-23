@@ -46620,5 +46620,14 @@
       "the header says that for run_attachment only the receipt chain is proven, because the probe answers yes for fn::wp012_run_attachment_authority"
     ],
     "then": "new hash, second reading, write-protected copy, release by the host lead; run on C with slot c after the compile check"
+  },
+  "host_lead_20261223_promotion_path_named": {
+    "recorded_at_utc": "2026-12-23T03:05:21.264362+00:00",
+    "patch_72_committed": "5544c8c48bfa143d55151bfcb83394980d50f1e1, tree e867dddad9e7057370ac5762d3ac52b66deb29c0, verified by the host lead",
+    "refines": "host_lead_20261223_promotion_crdt_lease_read",
+    "author": "af7b957f013b5deab, source reading only",
+    "path": "After the lease no further refusal was seen for update, snapshot and proposal rows, their receipts, and the final record. schema_revision171.rs needs no new entry.",
+    "remaining": "A lease of scope workspace has no document, so the dependency rule keeps it unreadable, for promotion as well as source_read, recovery_execute and routing_diagnostics_read.",
+    "decision": "75 stays two lines in fn::wp012_model_lane_crdt_lease_access and four tests; the dependency rule is not widened. Open question to the author: can a message with a binding under a workspace lease be stored at all? If so, its run could not be recovered or promoted, and the origin decides whether that blocks."
   }
 }
