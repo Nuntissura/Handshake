@@ -2616,11 +2616,24 @@ impl WorkspaceBackendCleanup {
         .json()
         .await
         .expect("Flight Recorder cleanup JSON");
+        // The delete route records its own `fs.write` authorization audit AFTER purging the
+        // workspace's rows, and this readback records its `fr.read` audit before listing. Those two
+        // authorization-audit families must outlive the delete; every other row is residue.
+        let residue = flight_recorder.as_array().map(|rows| {
+            rows.iter()
+                .filter(|row| {
+                    let audit = row["event_type"].as_str() == Some("capability_action")
+                        && row["policy_decision_id"].as_str().is_some_and(|id| {
+                            id.starts_with("workspace-delete:")
+                                || id.starts_with("native-fr-capability:")
+                        });
+                    !audit
+                })
+                .collect::<Vec<_>>()
+        });
         assert!(
-            flight_recorder
-                .as_array()
-                .is_some_and(|rows| rows.is_empty()),
-            "workspace DELETE must remove scoped Flight Recorder projection: {flight_recorder}"
+            residue.as_ref().is_some_and(Vec::is_empty),
+            "workspace DELETE must remove scoped Flight Recorder projection: {residue:?} (all rows: {flight_recorder})"
         );
         self.armed = false;
         serde_json::json!({
