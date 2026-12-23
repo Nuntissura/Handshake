@@ -47682,5 +47682,26 @@
     "decision": "Patch 83, tests only: a cloud review that succeeds, and cloud_plan_local_execute with both stages, in routing_execution_surreal_tests. The name or a comment says that the output is plain text, not the Codex event form.",
     "author": "aae5c5a0251ecda21",
     "serves": "the MT-017 obligation on the routing policies; validator_lane stays unproven"
+  },
+  "host_lead_20261223_pin_rehearsal": {
+    "recorded_at_utc": "2026-12-23T03:47:38.888250+00:00",
+    "refines": [
+      "host_lead_20261223_pins_before_diagnosis",
+      "host_lead_20261223_diagnosis_room"
+    ],
+    "by": "a668e1b86ce6575e9, rehearsal on 813036d5, no build",
+    "finding": "All five pins change, not only the final one, because 75 and 75c change the create rule of kernel_event_ledger in the shared schema.surql: base, both Atelier pins, the Loom receipt pin and final. Counts stay 4633/940 and 4049/863. 30 definitions differ from 3b166b85.",
+    "corrections_released": [
+      "check_expected.py: the record of the host lead names which pins and which parts may change; nothing else is admitted",
+      "an entry whose name stands in a constant is found",
+      "an entry that ends in a line break is found"
+    ],
+    "reviewer": "a7712e22ec5e7484e",
+    "rule": "The tool must still report every change that the record does not name; one offline case each for an unnamed pin, an unnamed part and an unnamed definition.",
+    "diagnosis": "31 cases, 8 targets, growth limit 18.0 GB instead of 15.0 (180.7 + 18.0 = 198.7 of 218.5 GB)",
+    "added_cases": [
+      "model_lane_navigation_api_tests api_scope::real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_non_mutating",
+      "model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts"
+    ]
   }
 }
