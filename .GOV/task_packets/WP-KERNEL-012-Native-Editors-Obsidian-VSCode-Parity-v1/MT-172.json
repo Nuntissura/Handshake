@@ -49961,5 +49961,56 @@
     "wrong_test": "a_stored_lane_that_was_moved_to_another_workspace_or_run_refuses_checkpoint_and_recovery changes run and workspace of a stored lane as root; the event wp012_run_attachment_update refuses that for the owner of the database too, so the test cannot pass. The GO of a7712e22ec5e7484e had not seen this.",
     "decision": "91-v3 changes this test only: it asserts the refusal of the change for both fields. What a moved row would do is shown by the probe.",
     "probe_12b": "replaced by 12c before any run: each case as its own part, missing parts counted, and an accepted control for two refusals in part E; expected SAME 136"
+  },
+  "host_lead_20261223_patches_110_86c_received": {
+    "recorded_at_utc": "2026-12-23T05:09:40.703719+00:00",
+    "author": "aae5c5a0251ecda21",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ],
+    "patch_110": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/110-checkpoint-of-a-profile-run.patch",
+      "sha256": "3ef7eab54c64822412b6ed1d4e2b6a43088b13922def2e212502e140b1744ecc",
+      "files": "model_lane_schema.surql (three lists), schema_revision171.rs (two Previous entries, as allowed), schema.rs (count of production declarations 361 to 363)"
+    },
+    "patch_86c": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/86c-launch-event-comment-in-the-function.patch",
+      "sha256": "8b408a4d6ad915d4ecaf6e31986a48d3a83efb98d8f494e69ac5b7f055f65833",
+      "why": "86 draft 3 puts a comment above a new function. The way back to revision 171 removes the function only from its DEFINE line, so the comment stays, the restored text has another hash, and by the author's calculation the tests that install a revision 171 database stop at the hash check. Not seen by the host lead or either reviewer of 86. The recognition of a real database is not affected."
+    },
+    "decision": "86c stays a patch of its own and is committed directly after 86 and 110, before any build; the text of 86 that was reviewed stays as it is. 92 gets the same correction as 92-v2.",
+    "standing_check": "The script that restores revision 171 from all 15 production sources and compares the result with the pin is run on each candidate head before a build, with every schema patch in it.",
+    "tree_of_the_stack": "02fb711e135e820a1a8949a8ba0166ac364b24a2",
+    "stack_without": "92-v2, 106, 107, 108, 109, 111-v2, 112, 113, 78b, 92b, 81, 67",
+    "count": "363 with 110; 364 with 92-v2, more with 92b if it adds a declaration"
+  },
+  "host_lead_20261223_patch_78b_ordered": {
+    "recorded_at_utc": "2026-12-23T05:09:40.703719+00:00",
+    "found_by": "abdb3223ddf00424f while checking expected values; the two database rules read by the host lead in tree 746938d0",
+    "finding": "the_lane_comparison_reads_every_lane_receipt_without_its_body expects that an unmasked source_read does not return a replaced receipt or one with a changed hash. The table rule returns both: the general path does not ask whether a receipt was replaced, and the linked read does not compare a hash.",
+    "decision": "The test is wrong, not the product. The reader sees only receipts of the own account, principal, session, space and workspace; at 98efa4d0 the table had PERMISSIONS NONE, so no protection of a record user was lost; a lane that differs from its receipt is refused by the comparison in the store, which has its own test. 78b changes the two assertions and the comment, test file only; all checks of the mask stay.",
+    "author": "abdb3223ddf00424f",
+    "reviewer": "a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_patches_91_v3_93_v2_received": {
+    "recorded_at_utc": "2026-12-23T05:09:40.703719+00:00",
+    "patch_91_v3": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/91-v3-checkpoint-after-refused-cloud-launch.patch",
+      "sha256": "66e7bdc9adfeeb10187e9b3dc3e14f01d5f72d59f92d0040e7d7a4776dd34e54",
+      "differs_from_v2": "one test",
+      "reader": "a6b0cac3c7533c6be"
+    },
+    "probe_12c": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-cloud-denial/main-12c.rs",
+      "sha256": "3c7dd5656bf3fa2cf26e04067e09d5f4c22493ff39eed24d39baf3109448adf2",
+      "expected": "SAME 136 DIFFERENT 0 parts without a result 0",
+      "state": "not released"
+    },
+    "patch_93_v2": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/93-v2-cli-cloud-consent.patch",
+      "sha256": "1e784e7e146d5d03a307f084480e3542928efbd67ff8d02eb62855d043f8b1a9",
+      "state": "found in the folder and replays; the author has not reported it yet"
+    }
   }
 }
