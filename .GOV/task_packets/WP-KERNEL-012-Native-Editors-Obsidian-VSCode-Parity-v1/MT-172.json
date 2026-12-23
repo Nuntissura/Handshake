@@ -42769,5 +42769,33 @@
       "three foreign scopes of the new refusal test are is_err only",
       "one case per process stays mandatory"
     ]
+  },
+  "host_lead_20261223_unplanned_tests_classified": {
+    "recorded_at_utc": "2026-12-23T00:13:29.105769+00:00",
+    "refines": "host_lead_20261223_rule_every_test_of_a_planned_target",
+    "classified_by": "a7712e22ec5e7484e, source and logs only; not independent for the check of draft-6",
+    "files": {
+      "integration": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/classification-20261223/classification.tsv",
+        "sha256": "c1050a1ca004c3ec8e21620f5dfa1fa303f20e2c6c4e4d9f7a345ea3da772b42"
+      },
+      "library": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/classification-20261223/lib-unplanned.txt",
+        "sha256": "3ae4dcf98e41b07ee7e10eb82e001ff4c0725c9a27f29ba7a1f3763b338a3576"
+      }
+    },
+    "integration": "115 tests of draft-5: 61 PLAN, 45 REUSE, 3 COVERED, 2 MISSING INPUT, 1 open test debt, 1 child helper, 2 with an empty body.",
+    "decisions": [
+      "the 61 are planned",
+      "the 20 storeless REUSE tests are run too, they cost seconds",
+      "the 25 REUSE tests with a store rest on batch-11 at d1b7c73f; test, product module and asserted tables unchanged by the classifier, shared store code changed; prepared as a step that runs if the final validator rejects the reuse",
+      "operator_chat_capture cwd test is planned: the earlier reuse statement does not hold after later changes of coordinator.rs and operator_chat.rs",
+      "n8_conflict_then_revocation_replay stays recorded test debt",
+      "mt_185_cascade_delete... and mt_185_check_constraint... prove nothing and are never counted",
+      "a SKIP of mt207 is not a pass"
+    ],
+    "library": "732 unplanned unit tests in 67 files touched by commits naming MT-172. The 231 that passed in union-13 in files changed after d1b7c73f are planned, and the three model_run tests in workflows.rs; the other groups are listed by file with their run.",
+    "open_failures": "13 library tests failed in union-04 and union-13: ac9 pair (open record exists), four in api::loom, workspace deletion in api::workspaces and storage::surreal::workspaces, two local_accounts, two producer_authority, one llm. Cause, owner and present state are being traced before any build.",
+    "limit": "Expected green is a forecast from reading source."
   }
 }
