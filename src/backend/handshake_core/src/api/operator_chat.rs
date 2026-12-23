@@ -273,6 +273,10 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
             guard("fs.write", ResourceAction::Create, post(scoped_designate_validator_runner)),
         )
         .route(
+            "/operator-chat/artifact-approval",
+            guard("fs.write", ResourceAction::Create, post(scoped_approve_artifact)),
+        )
+        .route(
             "/operator-chat/cloud/single-run/grant-launch",
             post(scoped_launch_single_run_cloud_consent),
         )
@@ -577,6 +581,49 @@ async fn scoped_designate_validator_runner(
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": "validator_designation_projection_unavailable"})),
         ))
+    }
+    #[cfg(not(feature = "runtime-full"))]
+    {
+        let _ = (headers, request);
+        Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "role_authority_authentication_unavailable"})),
+        ))
+    }
+}
+
+async fn scoped_approve_artifact(
+    State(state): State<OperatorChatState>,
+    scope: RequestAccountScope,
+    headers: HeaderMap,
+    Json(request): Json<crate::swarm_orchestration::operator_chat::ArtifactApprovalRequest>,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    #[cfg(feature = "runtime-full")]
+    {
+        use crate::storage::surreal::resource_authority::{ResourceAction, RoleAuthorityAuthInput};
+        let bootstrap = state.account_bootstrap.as_ref().ok_or_else(|| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error": "role_authority_authentication_unavailable"})),
+            )
+        })?;
+        let session = crate::api::authority::authenticated_session_credentials_bootstrap(
+            bootstrap, &headers,
+        ).await?;
+        let authentication =
+            RoleAuthorityAuthInput::new(session.session_token, session.channel_binding_hash);
+        let service = routing_service(&state)?;
+        // Type-erased, because the nested futures are too deep for the compiler to prove `Send`.
+        let approval: std::pin::Pin<Box<
+            dyn std::future::Future<Output = Result<Result<Value, OperatorChatError>, OperatorChatError>> + Send + '_,
+        >> = Box::pin(async {
+            Ok(service.approve_message_artifact(bootstrap, authentication, scope.exact(), request).await)
+        });
+        with_routing_request_authority(&state, &headers, ResourceAction::Create, approval)
+            .await?
+            .map(Json)
+            .map_err(designation_api_error)
     }
     #[cfg(not(feature = "runtime-full"))]
     {
@@ -1578,6 +1625,10 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
         OperatorChatError::ValidatorDesignationIdsUsed => (
             StatusCode::CONFLICT,
             Json(json!({"error": "validator_designation_ids_used"})),
+        ),
+        OperatorChatError::ArtifactApprovalIdUsed => (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "artifact_approval_id_used"})),
         ),
         OperatorChatError::SingleRunConsentInRouting => (
             StatusCode::BAD_REQUEST,

@@ -4113,6 +4113,78 @@ mod stage_launch {
         ModelCatalog::from_registry(Arc::new(registry))
     }
 
+    /// What `POST /operator-chat/artifact-approval` answers to `login` on `router`.
+    async fn approve_artifact(launch: &StageLaunch, router: &Router, login: &AuthenticatedModelLaneFixture,
+        request: &Value) -> (StatusCode, Value) {
+        let request = Request::post("/operator-chat/artifact-approval")
+            .header("content-type", "application/json")
+            .header("x-hsk-session-token", &login.identity.session_token)
+            .header("x-hsk-channel-binding-token", &launch.channel.token)
+            .body(Body::from(request.to_string())).expect("approval request");
+        let response = Box::pin(router.clone().oneshot(request)).await.expect("dispatch the mounted approval route");
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.expect("bounded approval response");
+        (status, serde_json::from_slice(&body).expect("approval response JSON"))
+    }
+
+    /// Only the Owner approves a chat message. The approval names a new run with the lane of its validator, and the same
+    /// request again stores nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_artifact_approval_of_the_owner_stores_one_run_with_its_plan() {
+        let launch = StageLaunch::create("artifact-approval", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        let owner = &launch.seeded.authority;
+        let capture = json!({ "text": "The text to approve." });
+        let mut answer = run_message(&launch.plan.run, "artifact-approval", "chat-answer");
+        answer.payload_sha256 = canonical_sha256(&capture);
+        answer.diagnostic_payload["capture"] = capture.clone();
+        let answer = signed_in(owner, ResourceAction::Create, launch.seeded.store.record_message(answer)).await
+            .expect("store the chat message");
+        let request = json!({
+            "operation_id": Uuid::now_v7(), "source_run_id": answer.run_id, "source_message_id": answer.message_id,
+            "policy": "validator_lane",
+            "stages": [{ "stage_id": "validation-candidate", "lane_kind": "local", "model_id": launch.plan.model_id }],
+        });
+
+        let agent = owner.agent("approver").await.expect("a spawned agent");
+        owner.grant_to(&agent, ResourceKind::Workspace, &owner.identity.workspace_id,
+            &[ResourceAction::Create, ResourceAction::Read]).await.expect("let the agent read and create");
+        let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(agent.storage.clone()));
+        let bootstrap = AccountBootstrapState::new(database, agent.storage.clone(), agent.capabilities.clone());
+        let factory = LocalFactory { ledger: launch.ledger.clone(), scope: launch.process_scope.clone(), end: End::AtOnce,
+            probe: launch.probe.clone() };
+        let agent_app = StageLaunch::mount(&agent, bootstrap, &agent.store(), &launch.catalog, factory);
+        let before = launch.seeded.rows("model_lane_authority").await;
+        assert_eq!(approve_artifact(&launch, &agent_app.2, &agent, &request).await,
+            (StatusCode::FORBIDDEN, json!({ "error": "HSK-403-PROTECTED-RESOURCE" })));
+        assert_eq!(launch.seeded.rows("model_lane_authority").await, before, "nothing is stored for the agent");
+        drop(agent_app);
+
+        let (status, approved) = approve_artifact(&launch, &launch.router, owner, &request).await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        let run_id = approved["context"]["run_id"].as_str().expect("the new run");
+        let stored = signed_in(owner, ResourceAction::Read, launch.seeded.store.replay_run(run_id)).await
+            .expect("read the new run");
+        let lane = approved["validator_lane_id"].as_str().expect("the lane of the validator").to_owned();
+        assert_eq!((stored.run.routing_policy.as_str(), stored.run.engine_profile.is_none()), ("validator_lane", true));
+        assert!(stored.run.lane_ids.contains(&lane), "{:?}", stored.run.lane_ids);
+        assert_eq!(approved["launch_plan"][1]["lane_id"], json!(lane));
+        let [message] = stored.messages.as_slice() else { panic!("one message: {:?}", stored.messages) };
+        assert_eq!(message.diagnostic_payload["capture"]["content"], capture);
+        assert_eq!(approved["artifact"]["sha256"], json!(message.payload_sha256));
+        assert_eq!(message.diagnostic_payload["routing_stage_models"]["validation-candidate"]["artifact_sha256"],
+            json!(hex::encode(artifact_sha256(&launch.plan.model_id))));
+
+        let after = launch.seeded.rows("model_lane_authority").await;
+        assert_eq!(approve_artifact(&launch, &launch.router, owner, &request).await, (StatusCode::OK, approved));
+        let mut other = request.clone();
+        other["source_message_id"] = "another-message".into();
+        assert_eq!(approve_artifact(&launch, &launch.router, owner, &other).await,
+            (StatusCode::CONFLICT, json!({ "error": "artifact_approval_id_used" })));
+        assert_eq!(launch.seeded.rows("model_lane_authority").await, after, "a repeat stores nothing");
+        drop(agent);
+        launch.finish().await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_execution_launches_and_completes_its_local_stage() {
         let launch = StageLaunch::create("stage-execute", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;

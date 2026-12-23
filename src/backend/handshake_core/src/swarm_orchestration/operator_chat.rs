@@ -61,10 +61,12 @@ use super::model_lane::{
     ModelLaneRoutingMetadata, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, ModelLaneTarget,
     NewModelLane, NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan,
     NewModelLaneContextBundleArtifactBinding, NewModelLaneDiagnosticTierStatus,
-    NewModelLaneMessage, RuntimeBinding,
+    NewModelLaneMessage, NewModelLaneRun, RuntimeBinding,
 };
 use super::resource_scope::{AccountBoundAuthority, ActorPrincipalId, ExactResourceScopeAttribution};
 use super::routing::ModelLaneRoutingAuthority;
+#[cfg(feature = "runtime-full")]
+use super::routing::{ModelLaneRoutingDispatchTarget, ModelLaneRoutingGraph, ModelLaneRoutingStageLaunchPlan};
 use super::routing_execution::{
     ModelLaneRoutingDispatchBatch, ModelLaneRoutingExecutionContext,
     ModelLaneRoutingExecutionState, ModelLaneRoutingStageLaunch,
@@ -931,6 +933,8 @@ pub enum OperatorChatError {
     },
     #[error("the action id, idempotency key or operation id belongs to another validator designation")]
     ValidatorDesignationIdsUsed,
+    #[error("the operation id belongs to another artifact approval")]
+    ArtifactApprovalIdUsed,
     #[error("validator association readback failed: {0}")]
     ValidatorAssociationReadback(crate::storage::surreal::resource_authority::ResourceAuthorityError),
     #[error("validator association reservation rejected")]
@@ -1056,6 +1060,31 @@ pub struct OperatorChatRoutingLifecycleRequest {
     pub authority: ModelLaneRoutingAuthority,
     pub context: ModelLaneRoutingExecutionContext,
     pub stages: Vec<OperatorChatRoutingStageRequest>,
+}
+
+/// The workspace Owner approves the text of one stored chat message as the input of a new run. `policy` and `stages`
+/// fix the launch plan of that run, because the approval and the later decision must name the same plan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactApprovalRequest {
+    /// A new UUID version 7 for each approval. The same request again gives the same answer.
+    pub operation_id: Uuid,
+    pub source_run_id: String,
+    pub source_message_id: String,
+    pub policy: super::routing::ModelLaneRoutingPolicy,
+    /// One entry for each model stage of the policy.
+    pub stages: Vec<ArtifactApprovalStage>,
+}
+
+/// The model of one stage, with the names of [`OperatorChatSelection`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactApprovalStage {
+    pub stage_id: String,
+    pub lane_kind: OperatorChatLaneKind,
+    pub model_id: String,
+    #[serde(default)]
+    pub cli_provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1416,6 +1445,14 @@ fn write_canonical_json(output: &mut String, value: &Value) {
     }
 }
 
+/// The version in the payload of an approved artifact, and in its approval.
+#[cfg(feature = "runtime-full")]
+const APPROVED_ARTIFACT_VERSION: &str = "1";
+
+fn message_payload_manifest_ref(run_id: &str, message_id: &str) -> String {
+    format!("artifact-store://operator-chat/{run_id}/{message_id}.json")
+}
+
 fn build_message_payload_binding(
     message: &NewModelLaneMessage,
     payload_json: Value,
@@ -1446,10 +1483,7 @@ fn build_message_payload_binding(
         artifact_sha256: message.payload_sha256.clone(),
         content_hash: message.payload_sha256.clone(),
         artifact_kind: "model_lane_message_payload".to_string(),
-        artifact_manifest_ref: format!(
-            "artifact-store://operator-chat/{}/{}.json",
-            message.run_id, message.message_id
-        ),
+        artifact_manifest_ref: message_payload_manifest_ref(&message.run_id, &message.message_id),
         artifact_payload_ref: message.payload_ref.clone(),
         payload_json,
         event_ledger_stream_id: message.event_ledger_stream_id.clone(),
@@ -1832,8 +1866,8 @@ fn build_cloud_projection_artifact_binding_plan(
 /// `validate_locus_common` holds; `linked_span_contexts`, `routing`, and
 /// `tool_gate_decision_refs` satisfy the ModelLaneStore message validators.
 pub fn build_captured_message(
-    run: &ModelLaneRunRecord,
-    lane: &ModelLaneRecord,
+    run: &NewModelLaneRun,
+    lane: &NewModelLane,
     plan: &CapturedMessagePlan,
     ordered_index: u64,
     turn_role: &str,
@@ -2220,7 +2254,7 @@ fn operator_lane_for_run(
     operator_lane_for_owner(run, &selection.owner_session)
 }
 
-fn operator_lane_for_owner(run: &ModelLaneRunRecord, owner_session: &str) -> Result<NewModelLane, OperatorChatError> {
+fn operator_lane_for_owner(run: &NewModelLaneRun, owner_session: &str) -> Result<NewModelLane, OperatorChatError> {
     let work_packet_id = run.work_packet_id.clone().ok_or_else(|| {
         OperatorChatError::Invalid(format!(
             "run {} is missing work_packet_id required for operator prompt lane",
@@ -4330,6 +4364,322 @@ impl OperatorChatLaunchService {
                 issuance.retain_runtime_failure(error),
             )))?;
         Ok((producer, issuance))
+    }
+
+    /// Copies the text of a stored chat message into a run of its own, fixes the launch plan of that run, and stores the
+    /// approval of the workspace Owner for the copy. The run of a chat cannot be used: it has an engine profile, and a
+    /// run with a profile takes no validator runner.
+    ///
+    /// Every stored value comes from the request, so a repeat writes the same rows again and stores nothing twice.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn approve_message_artifact(
+        &self,
+        bootstrap: &crate::AccountBootstrapState,
+        authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+        scope: &ExactResourceScopeAttribution,
+        request: ArtifactApprovalRequest,
+    ) -> Result<Value, OperatorChatError> {
+        use handshake_role_authority::domain as role;
+        let invalid = |reason: &str| OperatorChatError::Invalid(reason.to_owned());
+        let store = self.coordinator.model_lane_store()
+            .ok_or_else(|| invalid("artifact approval requires canonical storage"))?;
+        let lifecycle = bootstrap.surreal.resource_access_lifecycle();
+        if store.surreal_storage().resource_access_lifecycle() != lifecycle
+            || store.access().lifecycle_authority() != Some(&lifecycle)
+            || store.access().exact_read_scope() != Some(scope)
+        {
+            return Err(invalid("artifact approval authority unavailable"));
+        }
+        // The approval itself asks for the Owner too, but only after the run is stored.
+        bootstrap.surreal.authorize_validator_delegation_parent(
+            &bootstrap.capability_registry, authentication.clone(), scope,
+        ).await.map_err(OperatorChatError::ValidatorAssociationReadback)?;
+
+        let operation_id = request.operation_id;
+        if operation_id.get_version_num() != 7 {
+            return Err(invalid("operation_id is not a UUID version 7"));
+        }
+        let run_id = format!("run-artifact-approval-{operation_id}");
+        let request_hash = sha256_hex(&serde_json::to_vec(&request).map_err(ModelLaneError::from)?);
+        let idempotency_key = format!("artifact-approval::{operation_id}::{request_hash}");
+        let stored = match Box::pin(bootstrap.surreal.read_owner_model_lane_replay(
+            bootstrap, authentication.clone(), &store, &run_id,
+        )).await {
+            Ok(replay) => Some(replay),
+            Err(ModelLaneError::NotFound(_)) => None,
+            Err(error) => return Err(error.into()),
+        };
+        if stored.as_ref().is_some_and(|stored| stored.run.idempotency_key != idempotency_key) {
+            return Err(OperatorChatError::ArtifactApprovalIdUsed);
+        }
+        let complete = stored.as_ref().and_then(|stored| {
+            let message = stored.messages.iter()
+                .find(|message| message.diagnostic_payload.get("routing_launch_plan").is_some())?;
+            Some((stored.run.clone(), message.clone()))
+        });
+        let (run, message) = match complete {
+            Some(complete) => complete,
+            // Nothing is stored yet, or an earlier request stopped before its message.
+            None => {
+                let created_at = operation_id.get_timestamp()
+                    .and_then(|time| {
+                        let (seconds, nanos) = time.to_unix();
+                        chrono::DateTime::<Utc>::from_timestamp(i64::try_from(seconds).ok()?, nanos)
+                    })
+                    .filter(|at| stored.is_some() || (Utc::now() - *at).abs() <= Duration::minutes(10))
+                    .ok_or_else(|| invalid("the time in operation_id is not the present time"))?
+                    .to_rfc3339();
+                let source = match Box::pin(bootstrap.surreal.read_owner_model_lane_replay(
+                    bootstrap, authentication.clone(), &store, &request.source_run_id,
+                )).await {
+                    Ok(replay) => replay,
+                    Err(ModelLaneError::NotFound(_)) => return Err(invalid("the source run does not exist")),
+                    Err(error) => return Err(error.into()),
+                };
+                let records = self.approved_artifact_records(&request, &source, run_id, idempotency_key, created_at)?;
+                let (run, _, _, mut messages) = Box::pin(store.record_authenticated_creation(
+                    bootstrap, authentication.workspace_creation_request(scope.workspace_id.as_str()), records,
+                )).await?;
+                (run, messages.remove(0))
+            }
+        };
+
+        let plan: Vec<ModelLaneRoutingStageLaunchPlan> =
+            serde_json::from_value(message.diagnostic_payload["routing_launch_plan"].clone())
+                .map_err(ModelLaneError::from)?;
+        let hash = |hex: &str| role::ContentSha256::from_hex(hex)
+            .map_err(|error| OperatorChatError::Invalid(error.to_string()));
+        let required = |value: &Option<String>| value.clone()
+            .ok_or_else(|| invalid("the approved run is not bound to a work packet"));
+        let binding = role::RunBinding {
+            run_id: run.run_id.clone(),
+            trace_id: run.trace_id.clone(),
+            coordinator_session_id: run.coordinator_session_id.clone(),
+            owner_session: run.owner_session.clone(),
+            work_packet_id: required(&run.work_packet_id)?,
+            micro_task_id: required(&run.micro_task_id)?,
+            task_board_id: required(&run.task_board_id)?,
+            locus_binding_ref: run.locus_binding.as_ref().map(|locus| locus.locus_binding_ref.clone())
+                .ok_or_else(|| invalid("the approved run is not bound to a work packet"))?,
+            launch_plan_hash: hash(&sha256_hex(&serde_json::to_vec(&plan).map_err(ModelLaneError::from)?))?,
+        };
+        let action_id = operation_id.to_string();
+        let retention_ref = "retention://operator-chat/artifact-approval";
+        let approval = role::ApproveOperatorArtifact {
+            action: role::ActionKey {
+                action_id: action_id.clone(),
+                request_id: action_id.clone(),
+                idempotency_key: action_id,
+            },
+            scope: scope.clone(),
+            run: binding.clone(),
+            subject: role::ArtifactSubject {
+                artifact_ref: message.payload_ref.clone(),
+                manifest_ref: message_payload_manifest_ref(&run.run_id, &message.message_id),
+                version: APPROVED_ARTIFACT_VERSION.into(),
+                sha256: hash(&message.payload_sha256)?,
+            },
+            // As the decision will name it: the message is the expected base, and no document lies under it.
+            expected: role::ExpectedBase {
+                aggregate_id: message.message_id.clone(),
+                aggregate_version: u64::try_from(message.event_stream_version)
+                    .map_err(|_| invalid("the approved message has no version"))?,
+                base_ref: Some("not-applicable".into()),
+                base_vector_ref: Some("not-applicable".into()),
+                schema_id: "hsk.model_lane_message@1".into(),
+            },
+            retention: role::RetentionBinding {
+                policy_ref: retention_ref.into(),
+                authority_class: "Owner".into(),
+                replay_policy_ref: retention_ref.into(),
+                artifact_retention_ttl_days: None,
+            },
+        };
+        let approved = Box::pin(store.approve_artifact(
+            bootstrap, authentication.workspace_creation_request(scope.workspace_id.as_str()),
+            super::model_lane::ArtifactOperatorApprovalRequest { operation_id, approval },
+        )).await?;
+        let validator_lane_id = plan.iter()
+            .find(|stage| stage.dispatch_target == ModelLaneRoutingDispatchTarget::Validator)
+            .and_then(|stage| stage.lane_id.clone());
+        Ok(json!({
+            "operation_id": operation_id,
+            "policy": request.policy,
+            // The `context` of a routing request on this run.
+            "context": ModelLaneRoutingExecutionContext {
+                run_id: binding.run_id,
+                trace_id: binding.trace_id,
+                run_span_id: run.run_span_id.clone(),
+                coordinator_session_id: binding.coordinator_session_id,
+                locus_ref: binding.locus_binding_ref,
+                work_packet_id: binding.work_packet_id,
+                micro_task_id: Some(binding.micro_task_id),
+                task_board_id: binding.task_board_id,
+                owner_session: binding.owner_session,
+                initial_input_ref: format!("model-lane-message://{}", message.message_id),
+                initial_input_sha256: message.payload_sha256.clone(),
+            },
+            "message_id": message.message_id,
+            "artifact": {
+                "artifact_ref": message.payload_ref,
+                "sha256": message.payload_sha256,
+                "version": APPROVED_ARTIFACT_VERSION,
+            },
+            "launch_plan": plan,
+            "validator_lane_id": validator_lane_id,
+            "operator_authority_ref":
+                format!("eventledger://role-authority/{}", approved.receipt().event.event_id),
+        }))
+    }
+
+    /// The run, the lane of the person, the artifact and the message of an approval. The message keeps the plan and the
+    /// model of every stage for the later decision.
+    #[cfg(feature = "runtime-full")]
+    fn approved_artifact_records(
+        &self,
+        request: &ArtifactApprovalRequest,
+        source: &super::model_lane::ModelLaneReplay,
+        run_id: String,
+        idempotency_key: String,
+        created_at: String,
+    ) -> Result<(
+        NewModelLaneRun, NewModelLane, NewModelLaneContextBundleArtifactBinding, Vec<NewModelLaneMessage>,
+    ), OperatorChatError> {
+        use super::routing_execution::{planned_stage_models, validate_launch_plan, RoutingStageModel, STAGE_MODELS};
+        let content = source.messages.iter()
+            .find(|message| message.message_id == request.source_message_id)
+            .and_then(|message| message.diagnostic_payload.get("capture").filter(|capture| {
+                super::model_lane::artifact_payload_has_hash(capture, &message.payload_sha256)
+            }).map(|capture| (message, capture)));
+        let Some((source_message, content)) = content else {
+            return Err(OperatorChatError::Invalid(
+                "the source is not a chat message of that run with its whole text".into(),
+            ));
+        };
+        let operation_id = request.operation_id;
+        let mut run = NewModelLaneRun {
+            engine_profile: None,
+            trace_id: format!("trace-artifact-approval-{operation_id}"),
+            run_span_id: format!("span-{run_id}-run"),
+            routing_policy: request.policy.as_str().into(),
+            context_bundle_id: format!("context-bundle://artifact-approval/{operation_id}"),
+            lane_ids: Vec::new(),
+            event_ledger_stream_id: format!("event-ledger://artifact-approval/{operation_id}"),
+            artifact_namespace: format!("artifact://operator-chat/{run_id}"),
+            projection_plan_ref: None,
+            consent_receipt_ref: None,
+            idempotency_key,
+            replay_order_key: format!("artifact-approval-{operation_id}"),
+            replay_after_event_ledger_seq: None,
+            recovery_state: ModelLaneRecoveryState::Restartable,
+            failstate_code: None,
+            reason_ref: None,
+            selected_model_id: None,
+            candidate_model_ids: Vec::new(),
+            run_id,
+            ..source.run.inner.clone()
+        };
+        let mut lane = operator_lane_for_owner(&run, &source.run.owner_session)?;
+        lane.heartbeat_at_utc = Some(created_at.clone());
+        run.locus_binding = lane.locus_binding.clone();
+        run.lane_ids.push(lane.lane_id.clone());
+
+        let graph = ModelLaneRoutingGraph::for_policy(request.policy);
+        let mut plan = Vec::with_capacity(graph.stages.len());
+        let mut models = serde_json::Map::new();
+        for stage in &graph.stages {
+            let mut entry = ModelLaneRoutingStageLaunchPlan {
+                stage_id: stage.stage_id.clone(),
+                dispatch_target: stage.target,
+                lane_id: Some(format!("lane-{}-{operation_id}", stage.stage_id)),
+                model_id: None,
+                provider: None,
+            };
+            match stage.target {
+                ModelLaneRoutingDispatchTarget::LocalModel | ModelLaneRoutingDispatchTarget::CloudModel => {
+                    let mut chosen = request.stages.iter().filter(|chosen| chosen.stage_id == stage.stage_id);
+                    let (Some(chosen), None) = (chosen.next(), chosen.next()) else {
+                        return Err(OperatorChatError::Invalid(
+                            format!("the model stage {} needs exactly one model", stage.stage_id),
+                        ));
+                    };
+                    if chosen.lane_kind == OperatorChatLaneKind::Cloud {
+                        return Err(OperatorChatError::Invalid(
+                            "a cloud model with an API key needs a consent for its lane, and an approval stores none".into(),
+                        ));
+                    }
+                    // The model is only looked up here; nothing starts, so folder and prompt are never used.
+                    let selection = OperatorChatSelection {
+                        engine_profile_session: None,
+                        engine_profile: None,
+                        lane_kind: chosen.lane_kind,
+                        model_id: chosen.model_id.clone(),
+                        cloud_provider: None,
+                        cli_provider: chosen.cli_provider.clone(),
+                        working_dir: ".".into(),
+                        worktree_id: None,
+                        prompt: "not used".into(),
+                        owner_session: run.owner_session.clone(),
+                        parent_session_id: run.coordinator_session_id.clone(),
+                        work_packet_id: run.work_packet_id.clone(),
+                        micro_task_id: run.micro_task_id.clone(),
+                    };
+                    // The identity of the planned session. It must be the same for a repeat.
+                    let digest = Sha256::digest(format!("{operation_id}:{}", stage.stage_id));
+                    let mut identity = [0_u8; 16];
+                    identity.copy_from_slice(&digest[..16]);
+                    let model_id = ModelId::from(uuid::Builder::from_random_bytes(identity).into_uuid());
+                    let spawn = build_spawn_request_with_identity(
+                        &selection, self.next_instance(), self.catalog.as_deref(), Some(model_id),
+                    )?;
+                    let model = RoutingStageModel::of_request(&spawn).ok_or_else(|| OperatorChatError::Invalid(
+                        format!("the model of stage {} has no complete identity", stage.stage_id),
+                    ))?;
+                    models.insert(stage.stage_id.clone(), serde_json::to_value(model).map_err(ModelLaneError::from)?);
+                    run.selected_model_id.get_or_insert_with(|| model_id.to_string());
+                    run.candidate_model_ids.push(model_id.to_string());
+                    entry.model_id = Some(model_id.to_string());
+                    entry.provider = spawn.provider;
+                }
+                // The person answers from the lane that this approval stores.
+                ModelLaneRoutingDispatchTarget::Operator => entry.lane_id = Some(lane.lane_id.clone()),
+                ModelLaneRoutingDispatchTarget::Validator => {}
+                ModelLaneRoutingDispatchTarget::CoordinatorJoin => entry.lane_id = None,
+            }
+            run.lane_ids.extend(entry.lane_id.iter().filter(|id| **id != lane.lane_id).cloned());
+            plan.push(entry);
+        }
+        if request.stages.len() != models.len() {
+            return Err(OperatorChatError::Invalid("a named stage is no model stage of the policy".into()));
+        }
+        validate_launch_plan(&graph, &plan).map_err(OperatorChatError::Invalid)?;
+        let models = json!({ (STAGE_MODELS): models });
+        planned_stage_models(&graph, &models).map_err(OperatorChatError::Invalid)?;
+
+        let payload = json!({
+            "artifact_version": APPROVED_ARTIFACT_VERSION,
+            "source": {
+                "run_id": source.run.run_id,
+                "message_id": source_message.message_id,
+                "payload_sha256": source_message.payload_sha256,
+            },
+            "content": content,
+        });
+        let captured = CapturedMessagePlan {
+            kind: ModelLaneMessageKind::Status,
+            activity_kind: AgentActivityKind::Text.label(),
+            summary: source_message.summary.clone(),
+            payload: payload.clone(),
+            is_tool: false,
+        };
+        let mut message = build_captured_message(&run, &lane, &captured, 0, "approved-artifact")?;
+        message.created_at_utc = created_at.clone();
+        message.diagnostic_payload["routing_launch_plan"] =
+            serde_json::to_value(&plan).map_err(ModelLaneError::from)?;
+        message.diagnostic_payload[STAGE_MODELS] = models[STAGE_MODELS].clone();
+        let mut artifact = build_message_payload_binding(&message, payload)?;
+        artifact.created_at_utc = created_at;
+        Ok((run, lane, artifact, vec![message]))
     }
 
     #[cfg(feature = "runtime-full")]

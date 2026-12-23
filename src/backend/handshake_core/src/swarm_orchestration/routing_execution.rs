@@ -1628,7 +1628,7 @@ fn check_launches(
 }
 
 /// The key of the diagnostic payload of a selecting decision that names the model of every model stage, by stage id.
-const STAGE_MODELS: &str = "routing_stage_models";
+pub(crate) const STAGE_MODELS: &str = "routing_stage_models";
 
 /// The model that a selecting decision names for a stage, or that a launch asks for. The model id of the launch
 /// plan does not tell: it is only the identity of the planned session. A local model is known by its artifact,
