@@ -50267,5 +50267,29 @@
     "found_by": "af7b957f013b5deab",
     "question": "proposal_receipt (schema.surql) demands exactly one snapshot at the base of a proposal; the rule is of 34fb6f34. By reading about nine present tests record a proposal without such a snapshot. If 98efa4d0 accepted it and the product does not store a snapshot at each base, it is a loss under rule 1.",
     "state": "OPEN, the author examines it before the design of 116"
+  },
+  "host_lead_20261223_reviews_fourteenth_round": {
+    "recorded_at_utc": "2026-12-23T05:17:51.557561+00:00",
+    "basis": "source reading, nothing compiled or run",
+    "patch_93_v2": {
+      "sha256": "1e784e7e146d5d03a307f084480e3542928efbd67ff8d02eb62855d043f8b1a9",
+      "verdict": "GO a7712e22ec5e7484e, after GO af19d44964f4edc04; complete",
+      "limit": "a consent of another login session counts as unknown and passes; the reviewer found no product path to it",
+      "not_traced": [
+        "the case of one consent for the whole run",
+        "the exact detail text of the refused stage"
+      ],
+      "runtime": "the new query has never been run"
+    },
+    "patch_92b": {
+      "sha256": "4d5d973da63646a7619b97292e70d2e57e025ea1f0a9e4d169fce69ed2b78246",
+      "verdict": "GO a6b0cac3c7533c6be; af19d44964f4edc04 open",
+      "limit": "for an ended lane the test shows that the call is refused and stores nothing, not which rule refused it"
+    },
+    "pin_tool_r4": {
+      "verdict": "GO a7712e22ec5e7484e by reading; accepted by the host lead for the list and the projection on the final head",
+      "files": "hashes in host_lead_20261223_pin_tool_r4_received",
+      "not_covered_by_its_test": "a changed field whose last definition stands in the shared part; if the final head has one, the work stops and the host lead decides"
+    }
   }
 }
