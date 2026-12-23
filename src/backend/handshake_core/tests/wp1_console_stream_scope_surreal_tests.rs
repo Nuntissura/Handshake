@@ -357,6 +357,7 @@ impl MountedConsole {
 enum Ending {
     Logout,
     Revocation,
+    GrantWithdrawal,
     Unmount,
 }
 
@@ -378,8 +379,50 @@ impl Ending {
                 .revoke_session(&reader.exact.authenticated_session_id.to_string())
                 .await
                 .expect("revoke the session"),
+            Self::GrantWithdrawal => {
+                let grant = console_grant(reader).await;
+                reader.authority.surreal.revoke_grant(&grant).await.expect("withdraw the workspace grant");
+            }
             Self::Unmount => console.runtime.end_open_streams(),
         }
+    }
+}
+
+/// The grant that admits this session to the console.
+async fn console_grant(reader: &ConsoleReader) -> String {
+    use handshake_core::storage::surreal::resource_authority::{
+        AuthorizationRequest, ResourceAction, ResourceKind,
+    };
+    let header = |name: &str| reader.headers[name].to_str().expect("header text").to_owned();
+    reader
+        .authority
+        .surreal
+        .authorize_protected_resource(AuthorizationRequest {
+            session_token: header(SESSION_TOKEN_HEADER),
+            channel_binding_hash: Some(sha256_hex(&header(CHANNEL_BINDING_TOKEN_HEADER))),
+            capability_id: "fs.read".to_owned(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: reader.exact.workspace_id.as_str().to_owned(),
+            action: ResourceAction::Read,
+        })
+        .await
+        .expect("the mounted session reads its workspace")
+        .grant_id
+}
+
+/// The session itself is still good and only the grant is gone.
+async fn assert_only_the_grant_is_gone(console: &MountedConsole, reader: &ConsoleReader) {
+    for (path, expected) in [
+        ("/authority/session", reqwest::StatusCode::OK),
+        ("/wp1/diagnostics/console/stream", reqwest::StatusCode::FORBIDDEN),
+    ] {
+        let answer = reqwest::Client::new()
+            .get(format!("{}{path}", console.base))
+            .headers(reader.headers.clone())
+            .send()
+            .await
+            .expect("ask with the same session");
+        assert_eq!(answer.status(), expected, "{path}");
     }
 }
 
@@ -415,6 +458,9 @@ async fn open_streams_end_after(ending: Ending) {
         }
         let rest = rest.unwrap_or_else(|| panic!("{case}: the stream is still open"));
         assert!(!rest.contains("row-after-the-end"), "{case}: a later row arrived: {rest}");
+        if matches!(ending, Ending::GrantWithdrawal) {
+            assert_only_the_grant_is_gone(&console, &reader).await;
+        }
         console.retire().await;
     }
     accounts.close().await;
@@ -435,6 +481,15 @@ fn console_stream_ends_after_revocation() {
         "console_stream_ends_after_revocation",
         Flavor::MultiThread { worker_threads: 2 },
         || open_streams_end_after(Ending::Revocation),
+    );
+}
+
+#[test]
+fn console_stream_ends_after_its_grant_is_withdrawn() {
+    run_on_large_stack(
+        "console_stream_ends_after_its_grant_is_withdrawn",
+        Flavor::MultiThread { worker_threads: 2 },
+        || open_streams_end_after(Ending::GrantWithdrawal),
     );
 }
 
