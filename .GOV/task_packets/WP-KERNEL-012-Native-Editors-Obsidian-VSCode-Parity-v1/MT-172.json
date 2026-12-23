@@ -42624,5 +42624,16 @@
       "two simultaneous registry writers are not proven by a planned test"
     ],
     "ordered": "Patch 29 (registry, workspace settings), patch 30 (restart tests, stale head), examination of the open items."
+  },
+  "operator_hold_20261223_gaming": {
+    "recorded_at_utc": "2026-12-23T00:01:48.315984+00:00",
+    "operator_words": "keep orchestrating your agents until ready for build. wait for the build itself, because i am gaming now ... so set timers for tests accordingly. after the gaming and if the tests are finished and build is ready to go. we we do the build. you can keep running the agents while i game, that should be fine for me. not sure about the agents tests though",
+    "host_reading": "Agents continue with reading, writing patches, reviews, records and plans. The build waits for the Operator's word. The Operator was unsure about tests, so the host also holds every compile check, test run and engine probe until then.",
+    "applies_to": [
+      "cargo and rustc in any form, including the short check-only compiles",
+      "B7, production check, stage builds, runtime tests, engine probes"
+    ],
+    "timers": "No running time is measured and no time limit judged while the PC is under other load. The six queue samples are taken again before the first step afterwards.",
+    "ends": "Only when the Operator says so."
   }
 }
