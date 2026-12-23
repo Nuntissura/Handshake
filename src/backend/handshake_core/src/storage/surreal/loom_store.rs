@@ -15,7 +15,7 @@ use serde_json::{json, Value as JsonValue};
 use surrealdb::types::{Datetime, RecordId, RecordIdKey, SurrealValue};
 use uuid::Uuid;
 
-use super::{event_ledger, SurrealDataContext, SurrealStorageError};
+use super::{event_ledger, SurrealDataContext, SurrealStorage, SurrealStorageError};
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::storage::{
     Asset, LoomArtifactBinding, LoomArtifactBindingState, LoomBacklink, LoomBlock,
@@ -3038,11 +3038,68 @@ fn loom_retrieval_bias_metadata(block: &LoomBlock, score: f64) -> JsonValue {
     })
 }
 
+/// The rows of the product manual that a graph search looks through.
+#[derive(Default)]
+pub(crate) struct ManualSearchRows {
+    pages: Vec<UserManualPageSearchRow>,
+    sections: Vec<UserManualSectionSearchRow>,
+}
+
+/// Reads the manual for [`search_loom_graph`] as the store owner, also inside the operation of a signed-in user.
+/// Both tables are closed to every login, but the `/usermanual` routes show the same rows to everybody. Nothing is
+/// read for a search that cannot return a manual page.
+pub(crate) async fn manual_search_rows(
+    storage: &SurrealStorage,
+    query: &str,
+    filters: &LoomSearchFilters,
+    limit: u32,
+) -> StorageResult<ManualSearchRows> {
+    if query.trim().is_empty()
+        || limit == 0
+        || loom_search_has_block_scoped_filters(filters)
+        || !loom_search_source_allowed(filters, LoomSearchSourceKind::UserManualPage)
+    {
+        return Ok(ManualSearchRows::default());
+    }
+    let read = storage.with_lease(|client| {
+        Box::pin(async move {
+            let owner = SurrealDataContext {
+                client,
+                transaction: None,
+            };
+            Ok(ManualSearchRows {
+                pages: owner
+                    .query_values(
+                        "SELECT page_id, slug, title, body FROM user_manual_pages WHERE status = 'current';",
+                        EmptySearchBinding {},
+                    )
+                    .await?,
+                sections: owner
+                    .query_values(
+                        "SELECT page_id, title, body_md FROM user_manual_sections;",
+                        EmptySearchBinding {},
+                    )
+                    .await?,
+            })
+        })
+    });
+    let wait = storage.effective_statement_timeout();
+    tokio::time::timeout(wait, read)
+        .await
+        .unwrap_or_else(|_| {
+            Err(SurrealStorageError::StatementTimeout {
+                waited_ms: wait.as_millis(),
+            })
+        })
+        .map_err(map_err)
+}
+
 pub(crate) async fn search_loom_graph(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
     query: &str,
     filters: LoomSearchFilters,
+    manual: ManualSearchRows,
     limit: u32,
     offset: u32,
 ) -> StorageResult<Vec<LoomGraphSearchResult>> {
@@ -3202,28 +3259,14 @@ pub(crate) async fn search_loom_graph(
         }
 
         if loom_search_source_allowed(&filters, LoomSearchSourceKind::UserManualPage) {
-            let pages = db
-                .query_values::<UserManualPageSearchRow, _>(
-                    "SELECT page_id, slug, title, body FROM user_manual_pages WHERE status = 'current';",
-                    EmptySearchBinding {},
-                )
-                .await
-                .map_err(map_err)?;
-            let sections = db
-                .query_values::<UserManualSectionSearchRow, _>(
-                    "SELECT page_id, title, body_md FROM user_manual_sections;",
-                    EmptySearchBinding {},
-                )
-                .await
-                .map_err(map_err)?;
             let mut sections_by_page: HashMap<String, Vec<(String, String)>> = HashMap::new();
-            for section in sections {
+            for section in manual.sections {
                 sections_by_page
                     .entry(record_key(section.page_id, "user_manual_pages")?)
                     .or_default()
                     .push((section.title, section.body_md));
             }
-            for row in pages {
+            for row in manual.pages {
                 let sections = sections_by_page.remove(&row.page_id).unwrap_or_default();
                 let body = row.body.to_string();
                 if loom_search_path_matches(&filters, &[&row.slug, &row.title]) {
@@ -5761,6 +5804,14 @@ mod tests {
             .expect("seed every graph-search source");
 
         let workspace = workspace_id.to_owned();
+        let manual = manual_search_rows(
+            &store,
+            "cross-source-needle",
+            &LoomSearchFilters::default(),
+            20,
+        )
+        .await
+        .expect("read the manual");
         let results = store
             .with_storage_operation(move |db| {
                 Box::pin(async move {
@@ -5769,6 +5820,7 @@ mod tests {
                         &workspace,
                         "cross-source-needle",
                         LoomSearchFilters::default(),
+                        manual,
                         20,
                         0,
                     )
@@ -5791,6 +5843,18 @@ mod tests {
 
         for source_kind in LOOM_GRAPH_SOURCE_ORDER {
             let workspace = workspace_id.to_owned();
+            let filters = LoomSearchFilters {
+                source_kinds: vec![source_kind],
+                ..LoomSearchFilters::default()
+            };
+            let manual = manual_search_rows(&store, "cross-source-needle", &filters, 20)
+                .await
+                .expect("read the manual");
+            assert_eq!(
+                manual.pages.len(),
+                usize::from(source_kind == LoomSearchSourceKind::UserManualPage),
+                "only a search for manual pages reads them"
+            );
             let filtered = store
                 .with_storage_operation(move |db| {
                     Box::pin(async move {
@@ -5798,10 +5862,8 @@ mod tests {
                             &db,
                             &workspace,
                             "cross-source-needle",
-                            LoomSearchFilters {
-                                source_kinds: vec![source_kind],
-                                ..LoomSearchFilters::default()
-                            },
+                            filters,
+                            manual,
                             20,
                             0,
                         )
@@ -5827,6 +5889,7 @@ mod tests {
                             source_kinds: vec![LoomSearchSourceKind::Symbol],
                             ..LoomSearchFilters::default()
                         },
+                        ManualSearchRows::default(),
                         10,
                         0,
                     )

@@ -1695,6 +1695,8 @@ impl Database for SurrealDatabase {
         limit: u32,
         offset: u32,
     ) -> StorageResult<Vec<LoomGraphSearchResult>> {
+        let manual =
+            super::loom_store::manual_search_rows(&self.storage, query, &filters, limit).await?;
         let workspace_id = workspace_id.to_owned();
         let query = query.to_owned();
         self.storage
@@ -1705,6 +1707,7 @@ impl Database for SurrealDatabase {
                         &workspace_id,
                         &query,
                         filters,
+                        manual,
                         limit,
                         offset,
                     )

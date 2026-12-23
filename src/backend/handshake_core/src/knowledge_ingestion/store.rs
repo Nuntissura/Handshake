@@ -12,7 +12,10 @@ use super::repair::{NewRepairEntry, RepairAttemptOutcome, RepairEntry, RepairSta
 use super::spans::{ExtractedSpan, SpanAnchor, SpanRedaction};
 use super::{new_ingestion_id, IngestionError, IngestionResult};
 use crate::ai_ready_data::chunking::sha256_hex;
-use crate::storage::surreal::{SurrealDatabase, SurrealStorageError};
+use crate::storage::surreal::resource_authority::{
+    AuthorizationRequest, RecordUserScope, ResourceAction, ResourceAuthorityError, ResourceKind,
+};
+use crate::storage::surreal::{current_record_user_scope, SurrealDatabase, SurrealStorageError};
 use crate::storage::StorageError;
 
 const WORKSPACES: &str = "workspaces";
@@ -20,6 +23,42 @@ const SOURCES: &str = "knowledge_sources";
 const EVENTS: &str = "kernel_event_ledger";
 const POLICIES: &str = "knowledge_ingestion_root_policies";
 const RECEIPTS: &str = "knowledge_ingestion_receipts";
+/// [`KnowledgeIngestionStore::replace_source_spans`] for a signed-in user, run as the store owner in one transaction,
+/// because no login may delete a span. It repeats the conditions under which the user may create these spans; if one
+/// fails, or a new span is refused, the old spans stay. The loop is `fn::mt120_index_source_write` of the schema for
+/// `$login`: any valid grant will do, as in `fn::mt109_has_grant` and `fn::mt109_has_workspace_access`.
+const REPLACE_SPANS_OF_SIGNED_IN_USER: &str = "\
+    IF $source.workspace_id != $workspace OR !($source.source_kind IN ['file', 'rich_document']) \
+        OR $receipt.source_id != $source OR $receipt.workspace_id != $workspace { \
+        THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    IF !fn::mt109_session_lineage_live($login) { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    FOR $right IN [ \
+        { kind: 'knowledge_source', external: record::id($source), action: 'update', capability: 'memory.propose' }, \
+        { kind: 'workspace', external: record::id($workspace), action: 'read', capability: 'memory.read' }] { \
+        LET $resource = (SELECT VALUE id FROM protected_resources WHERE resource_kind = $right.kind \
+            AND external_resource_id = $right.external LIMIT 1)[0]; \
+        LET $grants = SELECT VALUE id FROM resource_grants WHERE account_id = $login.account_id \
+            AND principal_id = $login.principal_id AND access_space_id = $login.access_space_id \
+            AND resource_id = $resource AND status = 'active' AND revoked_at = NONE \
+            AND (expires_at = NONE OR expires_at > time::now()) \
+            AND $resource.policy_version <= policy_version AND policy_version <= $login.policy_version \
+            AND actions CONTAINS $right.action AND capability_ids CONTAINS $right.capability \
+            AND delegation_chain = $login.delegation_chain; \
+        IF !($login.delegated_capabilities CONTAINS '*' \
+                OR $login.delegated_capabilities CONTAINS $right.capability) \
+            OR !($login.principal_id.delegated_capabilities CONTAINS '*' \
+                OR $login.principal_id.delegated_capabilities CONTAINS $right.capability) \
+            OR $resource = NONE OR $resource.lifecycle_state != 'active' \
+            OR $resource.created_by_principal_id.status != 'enabled' \
+            OR $resource.owner_account_id != $login.account_id \
+            OR $resource.access_space_id != $login.access_space_id OR array::len($grants) = 0 { \
+            THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; \
+    DELETE knowledge_ingestion_spans WHERE source_id = $source; \
+    FOR $span IN $spans { \
+        CREATE type::record('knowledge_ingestion_spans', $span.span_id) CONTENT $span; }; \
+    SELECT * FROM knowledge_ingestion_spans WHERE source_id = $source ORDER BY span_index;";
+/// The position of the last statement, which returns the new spans.
+const REPLACED_SPANS: usize = 5;
 static REPAIR_MUTATION_LOCK: Mutex<()> = Mutex::const_new(());
 
 fn thing(table: &str, key: &str) -> RecordId {
@@ -484,6 +523,37 @@ impl KnowledgeIngestionStore {
         .transpose()
     }
 
+    /// The login of the signed-in user, if that user holds this right now.
+    async fn authorize_signed_in(
+        &self,
+        scope: &RecordUserScope,
+        resource_kind: ResourceKind,
+        external_resource_id: &str,
+        action: ResourceAction,
+        capability_id: &str,
+    ) -> IngestionResult<RecordId> {
+        let decision = self
+            .db
+            .storage()
+            .authorize_protected_resource(AuthorizationRequest {
+                session_token: scope.session_token.clone(),
+                channel_binding_hash: scope.channel_binding_hash.clone(),
+                capability_id: capability_id.to_owned(),
+                resource_kind,
+                external_resource_id: external_resource_id.to_owned(),
+                action,
+            })
+            .await
+            .map_err(|error| match error {
+                ResourceAuthorityError::Storage(error) => storage_error(error),
+                _ => IngestionError::Storage(StorageError::Validation(
+                    "HSK-403-PROTECTED-RESOURCE",
+                )),
+            })?;
+        Ok(thing("authenticated_sessions", &decision.session_id))
+    }
+
+    /// Replaces every span of the source by `spans`, all or nothing.
     pub async fn replace_source_spans(
         &self,
         workspace_id: &str,
@@ -515,6 +585,14 @@ impl KnowledgeIngestionStore {
             source: RecordId,
             spans: Vec<SpanInput>,
         }
+        #[derive(SurrealValue)]
+        struct SignedInBindings {
+            source: RecordId,
+            workspace: RecordId,
+            receipt: RecordId,
+            login: RecordId,
+            spans: Vec<SpanInput>,
+        }
         let source = thing(SOURCES, source_id);
         let inputs = spans
             .iter()
@@ -535,6 +613,58 @@ impl KnowledgeIngestionStore {
                 link_candidates: serde_json::json!(span.link_candidates),
             })
             .collect();
+        if let Some(scope) = current_record_user_scope() {
+            let login = self
+                .authorize_signed_in(
+                    &scope,
+                    ResourceKind::KnowledgeSource,
+                    source_id,
+                    ResourceAction::Update,
+                    "memory.propose",
+                )
+                .await?;
+            self.authorize_signed_in(
+                &scope,
+                ResourceKind::Workspace,
+                workspace_id,
+                ResourceAction::Read,
+                "memory.read",
+            )
+            .await?;
+            let bindings = SignedInBindings {
+                source,
+                workspace: thing(WORKSPACES, workspace_id),
+                receipt: thing(RECEIPTS, receipt_id),
+                login,
+                spans: inputs,
+            };
+            let storage = self.db.storage();
+            let replaced = storage.with_transaction::<Vec<SpanRecord>, SurrealStorageError, _>(
+                move |owner| {
+                    Box::pin(async move {
+                        owner
+                            .query_values_at(
+                                REPLACE_SPANS_OF_SIGNED_IN_USER,
+                                bindings,
+                                REPLACED_SPANS,
+                            )
+                            .await
+                    })
+                },
+            );
+            let wait = storage.config().statement_timeout();
+            return tokio::time::timeout(wait, replaced)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(SurrealStorageError::StatementTimeout {
+                        waited_ms: wait.as_millis(),
+                    })
+                })
+                .map_err(storage_error)?
+                .into_iter()
+                .map(span_from_record)
+                .collect();
+        }
         let rows: Vec<SpanRecord> = self.rows_at("BEGIN TRANSACTION; DELETE knowledge_ingestion_spans WHERE source_id = $source; FOR $span IN $spans { CREATE type::record('knowledge_ingestion_spans', $span.span_id) CONTENT $span; }; SELECT * FROM knowledge_ingestion_spans WHERE source_id = $source ORDER BY span_index; COMMIT TRANSACTION;", Bindings { source, spans: inputs }, 3).await?;
         rows.into_iter().map(span_from_record).collect()
     }
@@ -883,5 +1013,379 @@ mod tests {
         assert_eq!(persisted_spans.len(), 1);
         assert_eq!(persisted_spans[0].content, "durable span");
         reopened.shutdown().await.expect("close reopened store");
+    }
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod signed_in_replacement_tests {
+    //! Two runs over one file by a signed-in person, through the production engine. The stored spans are read by the
+    //! store owner, who sees every row.
+    use super::*;
+    use crate::kernel::KernelActor;
+    use crate::knowledge_ingestion::backpressure::IngestionLimits;
+    use crate::knowledge_ingestion::engine::{
+        FileIngestOutcome, IngestionContext, IngestionEngine, RootRegistrationRequest,
+    };
+    use crate::storage::knowledge::{KnowledgeRootKind, KnowledgeSourceRoot};
+    use crate::storage::surreal::event_ledger::with_loom_session_receipt;
+    use crate::storage::surreal::resource_authority::ResourceGrantSpec;
+    use crate::storage::surreal::SurrealStorage;
+    use crate::storage::tests::embedded_test_backend;
+    use crate::swarm_orchestration::model_lane::ModelLaneError;
+    use crate::test_harness::crdt_workspace::{
+        AuthenticatedModelLaneFixture as Login, AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES,
+    };
+    use serde_json::json;
+    use std::future::Future;
+
+    /// Runs `operation` as the ingestion route does: signed in, with the right to create in the own workspace.
+    async fn act<T>(
+        login: &Login,
+        operation: impl Future<Output = IngestionResult<T>>,
+    ) -> IngestionResult<T> {
+        let workspace = login.identity.workspace_id.as_str();
+        login
+            .operation(
+                ResourceKind::Workspace,
+                workspace,
+                ResourceAction::Create,
+                "memory.propose",
+            )
+            .await
+            .expect("the login may ingest into its workspace")
+            .run(Box::pin(with_loom_session_receipt(
+                KernelActor::Operator(login.identity.actor_id.clone()),
+                workspace.to_owned(),
+                async { Ok::<_, ModelLaneError>(operation.await) },
+            )))
+            .await
+            .expect("the operation runs signed in")
+    }
+
+    fn context(login: &Login) -> IngestionContext {
+        IngestionContext {
+            actor: KernelActor::Operator(login.identity.actor_id.clone()),
+            kernel_task_run_id: "signed-in-replacement".to_owned(),
+            session_run_id: login.identity.session_id.clone(),
+            correlation_id: None,
+        }
+    }
+
+    async fn register_root(login: &Login, engine: &IngestionEngine) -> KnowledgeSourceRoot {
+        let request = RootRegistrationRequest {
+            workspace_id: login.identity.workspace_id.clone(),
+            display_name: "signed-in root".to_owned(),
+            root_kind: KnowledgeRootKind::ProjectRepo,
+            repo_relative_path: String::new(),
+            file_allowlist_policy: json!({"include": ["**/*"], "exclude": []}),
+            operator_approved: true,
+        };
+        act(login, engine.register_root(&context(login), request))
+            .await
+            .expect("register the root")
+            .0
+    }
+
+    async fn ingest(
+        login: &Login,
+        engine: &IngestionEngine,
+        root: &KnowledgeSourceRoot,
+        path: &str,
+        text: &str,
+    ) -> FileIngestOutcome {
+        act(
+            login,
+            engine.ingest_file_bytes(
+                &context(login),
+                root,
+                path,
+                text.as_bytes(),
+                "KIRUN-signed-in",
+                &IngestionLimits::default(),
+                false,
+            ),
+        )
+        .await
+        .expect("ingest the file")
+    }
+
+    fn span(text: &str, byte_start: i64) -> ExtractedSpan {
+        let anchor = SpanAnchor::LineRange {
+            line_start: 1,
+            line_end: 1,
+            heading_path: Vec::new(),
+        };
+        ExtractedSpan::new(anchor, text).with_bytes(byte_start, 1)
+    }
+
+    /// Red before the repair: the login may not delete spans, so the second run left the old ones in place.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_second_run_leaves_only_its_own_spans() {
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "span-replacement", &[]))
+            .await
+            .expect("signed-in owner");
+        let engine =
+            IngestionEngine::from_database(Arc::new(SurrealDatabase::new(backend.storage.clone())));
+        let root = register_root(&owner, &engine).await;
+        let other = ingest(&owner, &engine, &root, "notes/other.md", "# Other\n\nslate\n").await;
+        let first = ingest(&owner, &engine, &root, "notes/a.md", "# Quarry\n\ngranite\n").await;
+        let second = ingest(&owner, &engine, &root, "notes/a.md", "# Quarry\n\nmarble\n").await;
+        assert_eq!(first.source.source_id, second.source.source_id);
+        assert!(!first.spans.is_empty() && !second.spans.is_empty());
+
+        let stored = engine
+            .store()
+            .list_source_spans(&second.source.source_id)
+            .await
+            .expect("read the spans");
+        assert_eq!(stored, second.spans, "only the spans of the second run");
+        assert!(stored
+            .iter()
+            .all(|span| span.receipt_id == second.receipt.receipt_id));
+        assert!(stored.iter().any(|span| span.content.contains("marble")));
+        assert!(!stored.iter().any(|span| span.content.contains("granite")));
+        let untouched = engine
+            .store()
+            .list_source_spans(&other.source.source_id)
+            .await
+            .expect("read the spans of the other file");
+        assert_eq!(untouched, other.spans, "another source keeps its spans");
+        drop((owner, engine));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Red before the repair at the foreign person and the foreign receipt: both were told that all went well. The
+    /// failed run was green before; it proves that the deletion is undone with the creation.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_or_failed_replacement_keeps_the_old_spans() {
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "span-owner", &[]))
+            .await
+            .expect("signed-in owner");
+        let stranger = Box::pin(Login::create(&backend.storage, "span-stranger", &[]))
+            .await
+            .expect("signed-in stranger");
+        let engine =
+            IngestionEngine::from_database(Arc::new(SurrealDatabase::new(backend.storage.clone())));
+        let root = register_root(&owner, &engine).await;
+        let other = ingest(&owner, &engine, &root, "notes/other.md", "# Other\n\nslate\n").await;
+        let file = ingest(&owner, &engine, &root, "notes/a.md", "# Quarry\n\ngranite\n").await;
+        let store = engine.store();
+        let (workspace, source) = (&owner.identity.workspace_id, &file.source.source_id);
+
+        let half_valid = [span("valid", 0), span("invalid", -1)];
+        let failed = store.replace_source_spans(workspace, source, &file.receipt.receipt_id, &half_valid);
+        act(&owner, failed)
+            .await
+            .expect_err("a span with a negative position is refused");
+        let kept = store.list_source_spans(source).await.expect("read the spans");
+        assert_eq!(kept, file.spans, "a failed run keeps the old spans");
+
+        let valid = [span("valid", 0)];
+        for (login, receipt, reason) in [
+            (&stranger, &file.receipt.receipt_id, "a person without a right on the source"),
+            (&owner, &other.receipt.receipt_id, "the receipt of another source"),
+        ] {
+            let refused = act(login, store.replace_source_spans(workspace, source, receipt, &valid))
+                .await
+                .expect_err(reason);
+            assert!(
+                refused.to_string().contains("HSK-403-PROTECTED-RESOURCE"),
+                "{reason}: {refused}"
+            );
+            let kept = store.list_source_spans(source).await.expect("read the spans");
+            assert_eq!(kept, file.spans, "{reason}");
+        }
+        drop((owner, stranger, engine));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Changes stored rights as the store owner.
+    async fn change(storage: &SurrealStorage, statement: &str, bindings: Value) {
+        storage
+            .test_admin_query_bound(statement.to_owned(), bindings)
+            .await
+            .expect("run the change")
+            .check()
+            .expect("the change is stored");
+    }
+
+    /// Only the transaction, without the authorization before it, with no new span.
+    async fn replace_by_nothing(
+        login: &Login,
+        file: &FileIngestOutcome,
+    ) -> Result<Vec<SpanRecord>, SurrealStorageError> {
+        #[derive(SurrealValue)]
+        struct Bindings {
+            source: RecordId,
+            workspace: RecordId,
+            receipt: RecordId,
+            login: RecordId,
+            spans: Vec<String>,
+        }
+        let bindings = Bindings {
+            source: thing(SOURCES, &file.source.source_id),
+            workspace: thing(WORKSPACES, &login.identity.workspace_id),
+            receipt: thing(RECEIPTS, &file.receipt.receipt_id),
+            login: thing("authenticated_sessions", &login.identity.session_id),
+            spans: Vec::new(),
+        };
+        login
+            .storage
+            .with_transaction::<Vec<SpanRecord>, SurrealStorageError, _>(move |owner| {
+                Box::pin(async move {
+                    owner
+                        .query_values_at(REPLACE_SPANS_OF_SIGNED_IN_USER, bindings, REPLACED_SPANS)
+                        .await
+                })
+            })
+            .await
+    }
+
+    /// The authorization before the transaction refuses a disabled creator too, so this test runs the transaction
+    /// alone. The last step shows that nothing else refused it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_transaction_refuses_a_resource_of_a_disabled_creator() {
+        const CREATED_BY: &str = "UPDATE protected_resources SET created_by_principal_id = \
+            type::record('principals', $person) WHERE resource_kind = $kind AND external_resource_id = $id;";
+        const STATUS: &str = "UPDATE type::record('principals', $person) SET status = $status;";
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "span-creator", &[]))
+            .await
+            .expect("signed-in owner");
+        let creator = Box::pin(owner.colleague("creator"))
+            .await
+            .expect("a colleague");
+        let engine =
+            IngestionEngine::from_database(Arc::new(SurrealDatabase::new(backend.storage.clone())));
+        let root = register_root(&owner, &engine).await;
+        let file = ingest(&owner, &engine, &root, "notes/a.md", "# Quarry\n\ngranite\n").await;
+        let source = file.source.source_id.as_str();
+        let person = creator.identity.principal_id.as_str();
+        for (kind, id) in [
+            ("knowledge_source", source),
+            ("workspace", owner.identity.workspace_id.as_str()),
+        ] {
+            change(&backend.storage, STATUS, json!({"person": person, "status": "disabled"})).await;
+            change(&backend.storage, CREATED_BY, json!({"person": person, "kind": kind, "id": id})).await;
+            let refused = replace_by_nothing(&owner, &file).await.err().expect(kind);
+            assert!(
+                refused.to_string().contains("HSK-403-PROTECTED-RESOURCE"),
+                "{kind}: {refused}"
+            );
+            let kept = engine.store().list_source_spans(source).await.expect("read the spans");
+            assert_eq!(kept, file.spans, "{kind}");
+            change(&backend.storage, STATUS, json!({"person": person, "status": "enabled"})).await;
+            let back = json!({"person": owner.identity.principal_id, "kind": kind, "id": id});
+            change(&backend.storage, CREATED_BY, back).await;
+        }
+        let left = replace_by_nothing(&owner, &file)
+            .await
+            .expect("the same call goes through when the creators are enabled");
+        assert!(left.is_empty());
+        drop((owner, creator, engine));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// The login still names both capabilities; the person has lost one of them.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_person_who_lost_a_capability_keeps_the_old_spans() {
+        const CAPABILITIES: &str = "UPDATE type::record('principals', $person) \
+            SET delegated_capabilities = $capabilities;";
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "span-capability", &[]))
+            .await
+            .expect("signed-in owner");
+        let engine =
+            IngestionEngine::from_database(Arc::new(SurrealDatabase::new(backend.storage.clone())));
+        let root = register_root(&owner, &engine).await;
+        let file = ingest(&owner, &engine, &root, "notes/a.md", "# Quarry\n\ngranite\n").await;
+        let store = engine.store();
+        let (workspace, source) = (&owner.identity.workspace_id, &file.source.source_id);
+        let person = owner.identity.principal_id.as_str();
+        let new = [span("valid", 0)];
+        for lost in ["memory.propose", "memory.read"] {
+            let rest: Vec<&str> = AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES
+                .into_iter()
+                .filter(|capability| *capability != lost)
+                .collect();
+            change(&backend.storage, CAPABILITIES, json!({"person": person, "capabilities": rest})).await;
+            let replace = store.replace_source_spans(workspace, source, &file.receipt.receipt_id, &new);
+            let refused = act(&owner, replace).await.expect_err(lost);
+            assert!(
+                refused.to_string().contains("HSK-403-PROTECTED-RESOURCE"),
+                "{lost}: {refused}"
+            );
+            let kept = store.list_source_spans(source).await.expect("read the spans");
+            assert_eq!(kept, file.spans, "{lost}");
+        }
+        drop((owner, engine));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Beside the grant of the creator, which is outdated here, a second grant on the source is enough.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn any_valid_grant_on_the_source_is_enough() {
+        const OUTDATE: &str = "UPDATE protected_resources SET policy_version += 1 \
+            WHERE resource_kind = 'knowledge_source' AND external_resource_id = $id; \
+            UPDATE authenticated_sessions SET policy_version += 1 WHERE id = type::record('authenticated_sessions', $login);";
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "span-grants", &[]))
+            .await
+            .expect("signed-in owner");
+        let engine =
+            IngestionEngine::from_database(Arc::new(SurrealDatabase::new(backend.storage.clone())));
+        let root = register_root(&owner, &engine).await;
+        let file = ingest(&owner, &engine, &root, "notes/a.md", "# Quarry\n\ngranite\n").await;
+        let (source, identity) = (file.source.source_id.as_str(), &owner.identity);
+        let update = owner
+            .operation(ResourceKind::KnowledgeSource, source, ResourceAction::Update, "memory.propose")
+            .await;
+        assert!(update.is_ok(), "the creator holds the first grant");
+        change(&backend.storage, OUTDATE, json!({"id": source, "login": identity.session_id})).await;
+        let refused = replace_by_nothing(&owner, &file).await;
+        assert!(refused.is_err(), "the outdated grant alone is refused");
+
+        let resource = backend
+            .storage
+            .authorize_protected_resource(AuthorizationRequest {
+                session_token: identity.session_token.clone(),
+                channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+                capability_id: "memory.propose".to_owned(),
+                resource_kind: ResourceKind::KnowledgeSource,
+                external_resource_id: source.to_owned(),
+                action: ResourceAction::Update,
+            })
+            .await
+            .expect("the source")
+            .resource_id;
+        let second = ResourceGrantSpec {
+            principal_id: identity.principal_id.clone(),
+            resource_id: resource,
+            actions: vec![ResourceAction::Read, ResourceAction::Update],
+            capability_ids: vec!["memory.propose".to_owned(), "memory.read".to_owned()],
+            expires_at: None,
+            delegation_chain: Vec::new(),
+        };
+        backend
+            .storage
+            .grant_resource(&identity.account_id, &identity.access_space_id, second)
+            .await
+            .expect("a second grant");
+        let new = [span("valid", 0)];
+        let store = engine.store();
+        let replace = store.replace_source_spans(
+            &identity.workspace_id,
+            source,
+            &file.receipt.receipt_id,
+            &new,
+        );
+        let stored = act(&owner, replace).await.expect("the second grant is valid");
+        assert_eq!(stored.len(), 1);
+        let kept = store.list_source_spans(source).await.expect("read the spans");
+        assert_eq!(kept, stored);
+        drop((owner, engine));
+        backend.close_and_remove().await.expect("remove the store");
     }
 }

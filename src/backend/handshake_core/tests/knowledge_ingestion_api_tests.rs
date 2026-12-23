@@ -399,3 +399,100 @@ async fn mt095_routes_cover_register_run_inspect_and_repair_with_ledger_receipts
     assert_eq!(retry.len(), 1, "the repair left its receipt");
     assert_eq!(retry[0].payload["kind"], "extraction_receipt");
 }
+
+/// A signed-in owner runs over a file, changes it and runs again. Red before the repair of the replacement: the spans
+/// of the first run stayed, with the removed text. The refusal of the stranger was green before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt172_a_second_run_of_the_owner_removes_the_old_text_and_a_stranger_changes_nothing() {
+    let env = open_embedded_ingestion_fixture()
+        .await
+        .expect("embedded store");
+    let account = AccountFixture::install(&env.store.storage).await;
+    let stranger =
+        account_session_support::OwnerSession::provision(&env.store.storage, account.binding_token())
+            .await;
+    let state = app_state_for(&env.store).await;
+    let workspace_id = account.create_workspace(&state).await;
+    let (base_url, server) = start_server(state).await;
+    let http = account.client();
+    let temp = tempfile::tempdir().expect("temp dir");
+
+    let response = mutation_headers(
+        http.post(format!("{base_url}/knowledge/ingestion/roots")),
+        "replace-register",
+    )
+    .json(&json!({
+        "workspace_id": workspace_id,
+        "display_name": "replacement root",
+        "root_kind": "project_repo",
+        "repo_relative_path": "",
+        "operator_approved": false,
+    }))
+    .send()
+    .await
+    .expect("register root");
+    assert_eq!(response.status(), reqwest::StatusCode::CREATED);
+    let created: Value = response.json().await.expect("json");
+    let run_body = json!({
+        "workspace_id": workspace_id,
+        "root_id": created["root"]["root_id"],
+        "fs_anchor": temp.path().to_string_lossy(),
+    });
+    let run = async |client: &reqwest::Client, label: &str| {
+        mutation_headers(
+            client.post(format!("{base_url}/knowledge/ingestion/runs")),
+            label,
+        )
+        .json(&run_body)
+        .send()
+        .await
+        .expect("trigger run")
+    };
+
+    let mut stored = Vec::new();
+    for (text, label) in [("granite", "replace-first"), ("marble", "replace-second")] {
+        write(
+            temp.path(),
+            "notes/quarry.md",
+            format!("# Quarry\n\n{text}\n").as_bytes(),
+        );
+        let response = run(&http, label).await;
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let summary: Value = response.json().await.expect("json");
+        let outcomes = summary["outcomes"].as_array().expect("outcomes");
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0]["status"], "success");
+        let source_id = outcomes[0]["source_id"].as_str().expect("source id");
+        stored = env
+            .engine
+            .store()
+            .list_source_spans(source_id)
+            .await
+            .expect("read the spans as the store owner");
+        assert!(
+            stored.iter().any(|span| span.content.contains(text)),
+            "the text of the run is stored: {text}"
+        );
+    }
+    assert!(
+        !stored.iter().any(|span| span.content.contains("granite")),
+        "the removed text is gone"
+    );
+    let receipt_id = &stored[0].receipt_id;
+    assert!(
+        stored.iter().all(|span| span.receipt_id == *receipt_id),
+        "every span belongs to one run"
+    );
+
+    write(temp.path(), "notes/quarry.md", b"# Quarry\n\nslate\n");
+    let refused = run(&stranger.client(), "replace-stranger").await;
+    assert_eq!(refused.status(), reqwest::StatusCode::FORBIDDEN);
+    let after = env
+        .engine
+        .store()
+        .list_source_spans(&stored[0].source_id)
+        .await
+        .expect("read the spans after the refusal");
+    assert_eq!(after, stored, "the stranger changed nothing");
+    server.abort();
+}

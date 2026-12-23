@@ -952,3 +952,110 @@ fn mt172_wired_diagnostics_surfaces_of_the_manual_really_exist() {
     }
     assert!(in_bridge > 0 && in_catalog > 0, "both kinds of surface must be checked");
 }
+
+/// A signed-in owner finds the manual through the Loom graph search and its visual-debug view. Red before the repair:
+/// both manual tables are closed to a login, so the search returned no page and no section.
+#[tokio::test]
+async fn mt172_a_signed_in_owner_finds_the_manual_by_graph_search() {
+    with_manual_store(|kpg| {
+        Box::pin(mt172_a_signed_in_owner_finds_the_manual_by_graph_search_proof(
+            kpg,
+        ))
+    })
+    .await;
+}
+
+async fn mt172_a_signed_in_owner_finds_the_manual_by_graph_search_proof(kpg: &ManualTestBackend) {
+    const SLUG: &str = "kernel-write-governance";
+    let fx = router_fixture(kpg).await;
+    let workspace_id = fx
+        .account
+        .create_workspace(&app_state_for(&kpg.db).await)
+        .await;
+    let loom = format!("{}/workspaces/{workspace_id}/loom", fx.base);
+    let get = async |url: String, query: &[(&str, &str)]| -> Value {
+        let response = fx
+            .http
+            .get(&url)
+            .query(query)
+            .send()
+            .await
+            .expect("send the request");
+        assert_eq!(response.status(), 200, "{url} {query:?}");
+        response.json().await.expect("json")
+    };
+    let search = async |query: &[(&str, &str)]| -> Vec<Value> {
+        get(format!("{loom}/graph-search"), query)
+            .await
+            .as_array()
+            .expect("search results")
+            .clone()
+    };
+
+    for query in [
+        vec![("q", SLUG), ("limit", "500")],
+        vec![("q", SLUG), ("limit", "500"), ("source_kinds", "user_manual_page")],
+    ] {
+        let hits = search(&query).await;
+        for table in ["user_manual_pages", "user_manual_sections"] {
+            assert!(
+                hits.iter().any(|hit| {
+                    hit["ref_id"] == SLUG && hit["metadata"]["authority_table"] == table
+                }),
+                "{query:?} finds a row of {table}: {hits:?}"
+            );
+        }
+        // The search names nothing that the public manual route does not show for the same page.
+        for hit in &hits {
+            assert_eq!(hit["source_kind"], "user_manual_page", "{hit}");
+            let slug = hit["ref_id"].as_str().expect("slug");
+            let shown = get(format!("{}/usermanual/pages/{slug}", fx.base), &[]).await;
+            assert_eq!(shown["page"]["status"], "current");
+            let titles: Vec<&Value> = if hit["metadata"]["authority_table"] == "user_manual_pages" {
+                vec![&shown["page"]["title"]]
+            } else {
+                let sections = shown["sections"].as_array().expect("sections");
+                sections.iter().map(|section| &section["title"]).collect()
+            };
+            assert!(titles.contains(&&hit["title"]), "{hit} is not in {titles:?}");
+        }
+    }
+
+    let nothing = uuid::Uuid::now_v7().simple().to_string();
+    assert!(search(&[("q", nothing.as_str())]).await.is_empty());
+    assert!(
+        search(&[("q", SLUG), ("source_kinds", "document")])
+            .await
+            .is_empty(),
+        "another source kind excludes the manual"
+    );
+
+    let block: Value = fx
+        .http
+        .post(format!("{loom}/blocks"))
+        .json(&json!({"content_type": "note", "title": "start"}))
+        .send()
+        .await
+        .expect("create the start block")
+        .json()
+        .await
+        .expect("block json");
+    let start = block["block_id"].as_str().expect("block id");
+    let expected = search(&[("q", SLUG), ("limit", "100")]).await;
+    let snapshot = get(
+        format!("{loom}/visual-debug"),
+        &[("start_block_id", start), ("q", SLUG), ("limit", "100")],
+    )
+    .await;
+    assert!(!expected.is_empty());
+    assert_eq!(snapshot["search"]["result_count"], expected.len());
+    let refs = |rows: &[Value]| -> Vec<(Value, Value)> {
+        rows.iter()
+            .map(|row| (row["ref_id"].clone(), row["title"].clone()))
+            .collect()
+    };
+    assert_eq!(
+        refs(snapshot["search"]["results"].as_array().expect("results")),
+        refs(&expected)
+    );
+}
