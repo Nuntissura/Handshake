@@ -50291,5 +50291,101 @@
       "files": "hashes in host_lead_20261223_pin_tool_r4_received",
       "not_covered_by_its_test": "a changed field whose last definition stands in the shared part; if the final head has one, the work stops and the host lead decides"
     }
+  },
+  "host_lead_20261223_patch_91_v4_received": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/91-v4-checkpoint-after-refused-cloud-launch.patch",
+    "sha256": "ef25604a846b4e47c7dceb878c8e8190a4739741c80cc9aa7f5fc6a24cb7b098",
+    "author": "a672583dc5aa3fd19",
+    "replaces": "91-v3; the host lead replayed the whole stack with both, only three comment lines differ",
+    "answer_to_probe_12c": "by reading no rule of 91, 105 or 69b needs the permission before the WHERE; the recorded limit of a moved or deleted row stays",
+    "tree_of_the_whole_stack": "810ebe7e92302b7050eccd83bb9816262cbf85d8",
+    "reviewer_of_the_difference": "a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_reviews_fifteenth_round": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "patch_92b": "GO af19d44964f4edc04, after GO a6b0cac3c7533c6be; complete",
+    "patch_92_v2": "GO also from af19d44964f4edc04",
+    "patch_106": {
+      "verdict": "GO a7712e22ec5e7484e, after GO af19d44964f4edc04, with the condition that two small losses go into 112 in the same head",
+      "losses": [
+        "lock_target_identity refuses a bound folder on a volume that is mounted in a folder without a drive letter, and a parent folder without READ_CONTROL; 98efa4d0 opened only the target",
+        "after a withdrawal of rights that keeps failing the real exit code is never given"
+      ]
+    }
+  },
+  "host_lead_20261223_lost_limits_result": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "reader": "ac958711ea80ac78b",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-limits.tsv",
+    "sha256": "bc88eb99ac1d79c5b9e87acf0b334023533b6b45d063da9936ff64b038f39147",
+    "method": "782 limit lines in 149 files compared by script, the places that differ opened; main.rs not judged",
+    "read_by_host_lead": "the loop, reconciliation_authority, the audit write and the order in the reaper; the counts per hour and the origin are of the reader",
+    "patch_118, aae5c5a0251ecda21, on top of 114": [
+      "the reconciler of native editor events opens a login session and stores an audit row every 2 seconds, also with nothing to do",
+      "before the first owner exists a healthy installation logs a failure every 2 seconds",
+      "a row that is refused for good is read, authorized and logged every 2 seconds for ever; a row without a workspace ends the whole pass"
+    ],
+    "patch_119, ac958711ea80ac78b, after 115 and on top of 113": [
+      "terminate waits without a limit for the withdrawal of a delegated validator login",
+      "the reaper repeats stuck orphans before it ends expired leases"
+    ],
+    "why_blocking": "api/flight_recorder.rs belongs to MT-172 in the source map and 98efa4d0 has no such loop; that the cause is older than 34fb6f34 on this branch does not settle it. The second point of 119 is unclear and only an order.",
+    "still_to_read": "backend_runtime/mod.rs and startup_recovery.rs, which are in both path lists"
+  },
+  "host_lead_20261223_lost_behaviour_read_1": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "reader": "af19d44964f4edc04",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-behaviour-read-1.tsv",
+    "sha256": "e84e50d02b5f33333508eb36b6e5261f7f9ac021d9156ccf8cf0af43a1b8344c",
+    "rows": "61, swarm_orchestration: 55 no loss, 5 small losses, 1 known blocking loss (98); no lost check of a right, login, scope, hash or limit found",
+    "patch_123, a672583dc5aa3fd19, after 113 and 107": [
+      "navigation: the failstate code of a run and of a message can no longer be searched or shown",
+      "navigation: a sequence number that is no number, or an empty value, answers not found instead of invalid input",
+      "session start: a lane that could not be recorded is missing from the error when the breaker opens at the same time",
+      "promotion: a refused caller without role evidence leaves no lasting denied record; the author also shows what demands operator and validator where 98efa4d0 asked for one of them"
+    ],
+    "for_the_author_of_98": "a lane save that lands late before a crash leaves a cleanup receipt without a lane"
+  },
+  "host_lead_20261223_lost_behaviour_read_3_part_1": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "reader": "a6b0cac3c7533c6be",
+    "rows": "118 to 141, process_ledger",
+    "read_by_host_lead": "the two ORDER BY lines, the update of record_failure, the gap check and the accepted state kinds, against 98efa4d0",
+    "patch_121, abdb3223ddf00424f, after 117": [
+      "latest_for_job lost the second sort key, so of two checkpoints at the same instant any one is taken",
+      "record_failure no longer stores recovery_error on the queue row",
+      "record_failure no longer checks that exactly one row was changed and marks the write as done",
+      "a recovery_failed checkpoint, which only the present code writes, is refused when it is read, so a session that failed once cannot be repeated"
+    ],
+    "gap_in_the_event_numbers": "Judged again with the fact that 98efa4d0 demanded only increasing numbers. The gap check is a protection that WP012 already had and that its test demands, so AC1 asks to keep it. Its false alarm after a write that was rolled back is worse than 98efa4d0 and is not settled by an owner. EXCEPTION REQUESTED from the final validator by name, together with the limits of host_lead_20261223_event_sequence_gap."
+  },
+  "host_lead_20261223_design_114_decided": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "author": "aae5c5a0251ecda21",
+    "corrected": "Two orders of the host lead in host_lead_20261223_lost_behaviour_read_2 rested on wrong assumptions. The event_id of a chat event is the fixed code of its kind and no identity, so a workspace can store one receipt for each kind and every later event is refused after its row was written. And an exact match with the session would hide the own history after each new login.",
+    "chat_events": "The recorder id comes from the workspace, the five scope fields and the whole content, which includes the time of the event; the receipt key uses this id. An identical repeat gives the same answer; other content is a new event and is not refused.",
+    "list_events": "account, principal, access space and workspace must be equal; the session may differ. Limit: the cut at 200 rows happens before this check, as at 98efa4d0."
+  },
+  "host_lead_20261223_memory_events_not_readable": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "found_by": "aae5c5a0251ecda21",
+    "finding": "FR-EVT-MEM-001 to 004 are stored without scope fields, and the scoped read of duckdb.rs, added by 34fb6f34, hides them from their own author too. A loss against the branch before 34fb6f34, so it blocks.",
+    "read_by_host_lead": "the event of a proposal has no scope fields; the read demands owner_account_id",
+    "order": "patch_122, aae5c5a0251ecda21, design first: repair in allowed files if that can be done soundly, otherwise the narrowest list of lines outside. Rows without scope are never let through."
+  },
+  "host_lead_20261223_snapshot_rule_decided": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "author": "af7b957f013b5deab",
+    "finding": "98efa4d0 asked for no snapshot when a proposal is recorded or applied; the author found no product code that stores a snapshot and no product caller of the proposal functions",
+    "decision": "patch_120: the stored update at the base with the same state vector replaces the snapshot condition, a snapshot that exists is compared as today, recording and applying in one patch, the nine tests stay. A base that does not exist stays refused on purpose. Base 0 is accepted for recording and applying as far as 98efa4d0 carried it, only with the empty state vector; the author shows that first."
+  },
+  "host_lead_20261223_design_116_approved": {
+    "recorded_at_utc": "2026-12-23T05:20:27.712161+00:00",
+    "author": "af7b957f013b5deab",
+    "decision": "Approved: before a workspace is active the reading routes answer from the built-in corpus, name that source and give no receipt; freshness and resync stay 503. No stored content and no database.",
+    "legacy_model_manual": "stays 503 before activation, because its compatibility receipt cannot be given honestly; its answer points to the quickstart. Limit against 98efa4d0.",
+    "sign_in": "a short section on setup and login goes into the manual, without example credentials",
+    "test_function": "the small function for the answer without a workspace is accepted, the product calls the same one"
   }
 }
