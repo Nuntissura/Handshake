@@ -503,7 +503,7 @@ impl StaleSessionSource for SurrealModelLaneStaleSessionSource {
             .with_data_operation(|database| {
                 Box::pin(async move {
                     database
-                        .query_values::<LifecycleRow, _>(OPEN_ADAPTERLESS_SESSION_ROWS, bindings)
+                        .query_values::<LifecycleRow, _>(OPEN_ADAPTERLESS_ROWS, bindings)
                         .await
                 })
             })
@@ -3665,8 +3665,9 @@ WHERE stopped_at = NONE
 ORDER BY parent_session_id, owner_runtime_instance_id;
 "#;
 
-/// Open session rows of another runtime instance on this host that no adapter owns.
-const OPEN_ADAPTERLESS_SESSION_ROWS: &str = r#"
+/// Open rows of another runtime instance on this host that no adapter owns, with or without a
+/// session: the row of a loaded model has none. `ran_inside_its_runtime` decides afterwards.
+const OPEN_ADAPTERLESS_ROWS: &str = r#"
 SELECT process_uuid, os_pid, parent_session_id, parent_process_id, sandbox_adapter_id,
     sandbox_internal_id, engine_kind, started_at, stopped_at, exit_code, stop_reason,
     model_artifact_sha256, work_profile_id, owner_role, owner_wp, role_id, wp_id, mt_id,
@@ -3678,7 +3679,6 @@ SELECT process_uuid, os_pid, parent_session_id, parent_process_id, sandbox_adapt
     reclaim_lease_expires_at_unix_ms
 FROM kernel_process_lifecycle
 WHERE stopped_at = NONE AND stop_reason = NONE AND sandbox_adapter_id = NONE
-    AND parent_session_id != NONE
     AND owner_runtime_instance_id != NONE
     AND owner_runtime_instance_id != $runtime_instance_id
     AND owner_host_scope_id = $host_scope_id

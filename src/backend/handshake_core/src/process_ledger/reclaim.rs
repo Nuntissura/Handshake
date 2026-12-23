@@ -3133,19 +3133,26 @@ pub struct StaleSessionProcessSet {
 
 /// Whether the START itself proves that this adapter-less row was no process of its own:
 /// it ran inside the Handshake runtime that wrote it. The markers are the ones that
-/// `swarm_orchestration::production_factory` writes. The engine name proves nothing, and
-/// an OS pid on a kind that has none contradicts the marker.
+/// `swarm_orchestration::production_factory`, `backend_runtime::genie_x` and
+/// `llm::embedded_ledger` write. The engine name proves nothing, and an OS pid on a kind
+/// that has none contradicts the marker.
 pub(crate) fn ran_inside_its_runtime(os_pid: Option<i64>, metadata: &Value) -> bool {
     let text = |key: &str| metadata.get(key).and_then(Value::as_str);
     match text("lifecycle_kind") {
-        Some("in_process_cloud_session" | "in_process_genie_x_adapter_session") => os_pid.is_none(),
+        Some(
+            "in_process_cloud_session"
+            | "in_process_genie_x_adapter_session"
+            | "in_process_genie_x_configured_adapter",
+        ) => os_pid.is_none(),
         // Its pid is the pid of the runtime. A CLI child has a row of its own.
         Some("official_cli_bridge_session") => os_pid.is_some(),
         Some(_) => false,
         None => {
             os_pid.is_none()
-                && text("no_os_process_reason")
+                && (text("no_os_process_reason")
                     == Some("runtime executes in-process; numeric handle is coordinator-local only")
+                    || text("os_pid_absent_reason")
+                        == Some("in_process_library_load_no_os_process"))
         }
     }
 }
@@ -3184,8 +3191,8 @@ pub trait StaleSessionSource: Send + Sync + 'static {
         ))
     }
 
-    /// Writes the STOP of open session rows that ran inside a runtime which is provably
-    /// dead and that therefore leave no operating-system process to end. No adapter owns
+    /// Writes the STOP of open rows, of a session or of a loaded model, that ran inside a
+    /// runtime which is provably dead and that therefore leave no operating-system process to end. No adapter owns
     /// such a row, so no reclaim claim ever takes it. One row that cannot be closed does
     /// not keep the later rows open; `cancelled` is asked before every row.
     async fn close_ended_in_process_rows(
@@ -3492,7 +3499,7 @@ async fn reconcile_restart_orphans_again(
                     tracing::info!(
                         target: "handshake::process_ledger::reclaim",
                         closed = rows.closed,
-                        "closed the rows of in-process sessions whose runtime is dead"
+                        "closed the in-process rows whose runtime is dead"
                     );
                 }
                 let mut causes = rows.row_errors.clone();

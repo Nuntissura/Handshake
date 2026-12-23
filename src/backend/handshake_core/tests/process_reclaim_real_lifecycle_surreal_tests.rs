@@ -841,7 +841,7 @@ async fn mt019_dead_owner_probe_requires_two_corroborating_samples() {
     fixture.shutdown().await;
 }
 
-/// MT-172 startup reclaim order: a session row that ran inside its runtime has no process
+/// MT-172 startup reclaim order: a row that ran inside its runtime, with or without a session, has no process
 /// to kill and no adapter, so only the proof that the runtime is dead can close it. Every
 /// row without that proof stays open. A row whose STOP fails does not keep later rows open.
 #[tokio::test]
@@ -866,8 +866,11 @@ async fn mt172_reconcile_closes_only_proven_in_process_rows_without_adapter() {
     let local = json!({
         "no_os_process_reason": "runtime executes in-process; numeric handle is coordinator-local only"
     });
+    // As `llm::embedded_ledger` and `backend_runtime::genie_x` write them; those rows have no session.
+    let embedded = |reason: &str| json!({ "in_process": true, "os_pid_absent_reason": reason });
+    let library_load = "in_process_library_load_no_os_process";
     let cases = [
-        // name, engine, OS pid, marker, runtime owner, closed
+        // name (a "model" row has no session), engine, OS pid, marker, runtime owner, closed
         // This row is the oldest, so every pass meets it first.
         ("rejected STOP", ProcessEngineKind::LlamaCpp, None, local.clone(), &dead_owner, false),
         // `record_start` in `swarm_orchestration::production_factory` (local Candle and
@@ -879,7 +882,17 @@ async fn mt172_reconcile_closes_only_proven_in_process_rows_without_adapter() {
         ("GenieX session", ProcessEngineKind::OfficialCliBridge, None, kind("in_process_genie_x_adapter_session"), &dead_owner, true),
         ("marker with an OS pid", ProcessEngineKind::LlamaCpp, Some(u32::MAX), local.clone(), &dead_owner, false),
         ("no marker", ProcessEngineKind::LlamaCpp, None, json!({}), &dead_owner, false),
-        ("unexamined kind", ProcessEngineKind::LlamaCpp, None, kind("in_process_genie_x_configured_adapter"), &dead_owner, false),
+        ("unexamined kind", ProcessEngineKind::LlamaCpp, None, kind("in_process_kind_nobody_examined"), &dead_owner, false),
+        ("model, embedded", ProcessEngineKind::Candle, None, embedded(library_load), &dead_owner, true),
+        ("model, configured GenieX", ProcessEngineKind::GenieX, None, kind("in_process_genie_x_configured_adapter"), &dead_owner, true),
+        ("model, embedded, living owner", ProcessEngineKind::Candle, None, embedded(library_load), &living_owner, false),
+        ("model, GenieX, living owner", ProcessEngineKind::GenieX, None, kind("in_process_genie_x_configured_adapter"), &living_owner, false),
+        ("model, unexamined reason", ProcessEngineKind::Candle, None, embedded("a_reason_nobody_examined"), &dead_owner, false),
+        ("model, unexamined kind", ProcessEngineKind::GenieX, None, kind("in_process_kind_nobody_examined"), &dead_owner, false),
+        ("model, no marker", ProcessEngineKind::Candle, None, json!({}), &dead_owner, false),
+        ("model, embedded, with an OS pid", ProcessEngineKind::Candle, Some(u32::MAX), embedded(library_load), &dead_owner, false),
+        ("model, GenieX, with an OS pid", ProcessEngineKind::GenieX, Some(u32::MAX), kind("in_process_genie_x_configured_adapter"), &dead_owner, false),
+        ("model, embedded, other host scope", ProcessEngineKind::Candle, None, embedded(library_load), &foreign_owner, false),
         ("living owner", ProcessEngineKind::LlamaCpp, None, local.clone(), &living_owner, false),
         ("one descriptor of two", ProcessEngineKind::LlamaCpp, None, local.clone(), &one_descriptor, false),
         ("other descriptor of two", ProcessEngineKind::LlamaCpp, None, local.clone(), &other_descriptor, false),
@@ -896,9 +909,11 @@ async fn mt172_reconcile_closes_only_proven_in_process_rows_without_adapter() {
             .extend(marker.as_object().unwrap().clone());
         let mut start = ProcessStart::new(engine, "MT-172-IN-PROCESS", None)
             .with_process_uuid(process_uuid)
-            .with_parent_session_id(format!("session-{process_uuid}"))
             .with_runtime_owner(owner.clone())
             .with_metadata_jsonb(metadata.clone());
+        if !name.starts_with("model") {
+            start = start.with_parent_session_id(format!("session-{process_uuid}"));
+        }
         if let Some(os_pid) = os_pid {
             start = start.with_os_pid(os_pid);
         }

@@ -49,8 +49,9 @@ pub const EMBEDDED_MODEL_OWNER_ROLE: &str = "handshake-embedded-default";
 /// STOP row is emitted only through the explicit [`Self::shutdown`] seam after
 /// runtime quiescence and successful `ModelRuntime::unload` have both been
 /// proven by the owning client. Dropping an unquiesced or not-unloaded holder
-/// deliberately leaves START open. Nothing closes that row later: the restart pass
-/// closes in-process rows of a session only, and these rows have no session.
+/// deliberately leaves START open. While this process lives, nothing else closes that row.
+/// The restart pass of a later start closes it once this runtime is provably dead, see
+/// `StaleSessionSource::close_ended_in_process_rows`.
 ///
 /// This is deliberately NOT keyed on an OS pid: the START/STOP rows are keyed on
 /// `process_uuid`. On the valid path it equals the model's minted UUIDv7
@@ -360,7 +361,7 @@ impl EmbeddedModelProcess {
 
     /// Consume the reserved STOP capacity without publishing STOP because the
     /// caller could not prove runtime quiescence. The START row then stays open;
-    /// no later pass closes it, see [`EmbeddedModelProcess`].
+    /// only a later start closes it, see [`EmbeddedModelProcess`].
     pub fn leave_open_for_reconciliation(&self) -> bool {
         self.lifecycle.leave_open_for_reconciliation()
     }
@@ -370,7 +371,7 @@ impl Drop for EmbeddedModelProcess {
     fn drop(&mut self) {
         // A dropped client does not prove detached generation or blocking
         // inference workers have stopped. Never forge a clean STOP here: the
-        // START row stays open, and no later pass closes it.
+        // START row stays open until a later start proves that this runtime is dead.
         if self.leave_open_for_reconciliation() {
             tracing::warn!(
                 target: "handshake_core::llm",
