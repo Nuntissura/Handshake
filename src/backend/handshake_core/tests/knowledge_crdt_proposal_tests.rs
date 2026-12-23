@@ -376,6 +376,78 @@ mod mt_068_graph_proposals {
             "rejected unevidenced proposal must not persist"
         );
     }
+
+    /// The table itself refuses an empty list, also for the database owner, whose write passes no Rust check. The copy of
+    /// a stored proposal differs only in its id and its span refs; the same copy with one span ref is stored.
+    #[tokio::test]
+    async fn the_table_refuses_a_graph_proposal_without_source_spans() {
+        use handshake_core::storage::knowledge_crdt::get_graph_proposal;
+        use handshake_core::storage::surreal::{RowFilter, TestFieldMutation, TestMutationValue};
+        let backend = embedded_backend_or_blocked().await;
+        let operator = KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op").expect("actor");
+        let workspace = format!("ws-graph-table-{}", Uuid::now_v7().simple());
+        let recorded = match record_graph_proposal(
+            backend.database.as_ref(),
+            &backend.storage,
+            request(&workspace, &operator, None),
+        )
+        .await
+        .expect("record flow")
+        {
+            RecordGraphProposalOutcomeV1::Recorded(row) => *row,
+            other => panic!("expected recorded draft, got {other:?}"),
+        };
+
+        let inspector = backend.storage.test_inspector();
+        let table = inspector
+            .table_selector("knowledge_crdt_graph_proposals")
+            .await
+            .expect("graph proposal table");
+        let count = || async {
+            inspector
+                .row_count(&table, RowFilter::All)
+                .await
+                .expect("count graph proposals")
+        };
+        assert_eq!(count().await, 1);
+        let copy = format!("KGP-{}", Uuid::now_v7().simple());
+        let overrides = |spans: serde_json::Value| {
+            [
+                TestFieldMutation::new(
+                    table.field("proposal_id").expect("proposal id field"),
+                    TestMutationValue::string(copy.as_str()),
+                ),
+                TestFieldMutation::new(
+                    table.field("source_span_refs").expect("span refs field"),
+                    TestMutationValue::json(spans),
+                ),
+            ]
+        };
+        let mutator = backend.storage.test_mutator();
+        let refused = mutator
+            .duplicate_row(&table, recorded.proposal_id.as_str(), copy.as_str(), &overrides(json!([])))
+            .await
+            .expect_err("the table must refuse an empty list")
+            .to_string();
+        assert!(
+            refused.contains("for field `source_span_refs`")
+                && refused.contains("but field must conform to: array::len($value) >= 1"),
+            "refused for another reason: {refused}"
+        );
+        assert_eq!(count().await, 1, "the refused copy is not stored");
+
+        let spans = ["KSP-of-the-copy"];
+        mutator
+            .duplicate_row(&table, recorded.proposal_id.as_str(), copy.as_str(), &overrides(json!(spans)))
+            .await
+            .expect("positive control: the same copy with one span ref");
+        assert_eq!(count().await, 2);
+        let stored = get_graph_proposal(&backend.storage, &copy)
+            .await
+            .expect("read the copy")
+            .expect("the copy is stored");
+        assert_eq!(json!(stored.source_span_refs), json!(spans));
+    }
 }
 
 mod mt_069_claim_promotion {

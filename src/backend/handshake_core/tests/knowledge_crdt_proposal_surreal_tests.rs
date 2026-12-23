@@ -1263,6 +1263,20 @@ impl ProposalLedgerCase {
         })).await
     }
 
+    /// Writes the actor kind of one ledger event as the store owner and answers the kind it had.
+    async fn set_ledger_actor_kind(&self, event_id: &str, kind: &str) -> String {
+        use handshake_core::storage::surreal::{RowFilter, TestFieldMutation, TestMutationValue};
+        let inspector = self.storage.test_inspector();
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
+        let field = || ledger.field("actor_kind").expect("ledger actor kind field");
+        let rows = inspector.project(&ledger, &[field()], RowFilter::IdEquals(event_id.to_owned())).await
+            .expect("read the ledger event");
+        assert_eq!(rows.len(), 1, "{event_id}");
+        self.storage.test_mutator().update_row(&ledger, event_id,
+            &[TestFieldMutation::new(field(), TestMutationValue::string(kind))]).await.expect("write the ledger event");
+        rows[0].values["actor_kind"].as_str().expect("actor kind").to_owned()
+    }
+
     async fn event_rows(&self, event_id: &str) -> u64 {
         use handshake_core::storage::surreal::{RowFilter, ScalarValue};
         let inspector = self.storage.test_inspector();
@@ -1755,6 +1769,63 @@ async fn mt172_proposal_of_another_document_is_answered_like_an_unknown_one() {
     assert_eq!(case.stored().await, before, "the stored proposal and the ledger are unchanged");
     case.approve().await.expect("positive control: the proposal's own document").expect("proposal present");
     drop(other_update);
+    case.cleanup().await;
+}
+
+/// A local model writes its ledger events as `model_adapter`. When the event of the record says `operator`, the signed-in
+/// user no longer sees the proposal: a decision and an application get the answer for an unknown proposal and store nothing.
+#[tokio::test]
+async fn mt172_proposal_whose_ledger_event_has_another_actor_kind_is_neither_decided_nor_applied() {
+    let case = ProposalLedgerCase::create("n7-proposal").await;
+    let recorded = case.record().await.expect("record the proposal");
+    assert_eq!(recorded.actor_kind, "local_model");
+    let event_id = recorded.recorded_event_id.as_str();
+
+    assert_eq!(case.set_ledger_actor_kind(event_id, "operator").await, "model_adapter");
+    let before = case.stored().await;
+    assert_eq!(before.0.len(), 1, "the store owner still sees the proposal");
+    assert_eq!(case.approve().await.expect("the decision answers without an error"), None);
+    assert_eq!(case.stored().await, before, "the refused decision stores nothing");
+    assert_eq!(case.set_ledger_actor_kind(event_id, "model_adapter").await, "operator");
+    let approved = case.approve().await.expect("positive control: the same decision").expect("proposal present");
+    assert_eq!(approved.review_state, "approved");
+
+    let update_id = case.append_realizing_update().await;
+    assert_eq!(case.set_ledger_actor_kind(event_id, "operator").await, "model_adapter");
+    let before = case.stored().await;
+    assert_eq!(case.apply(&update_id).await.expect("the application answers without an error"), None);
+    assert_eq!(case.stored().await, before, "the refused application stores nothing");
+    assert_eq!(case.set_ledger_actor_kind(event_id, "model_adapter").await, "operator");
+    let applied = case.apply(&update_id).await.expect("positive control: the same application").expect("proposal present");
+    assert_eq!(applied.applied_update_id, Some(update_id));
+    case.cleanup().await;
+}
+
+/// The same for a lease, separately for the event of its claim and the event of its last transition.
+#[tokio::test]
+async fn mt172_lease_whose_ledger_event_has_another_actor_kind_is_not_released() {
+    let case = ProposalLedgerCase::create("n7-lease").await;
+    let lease_id = case.posture.lease.lease_id.clone();
+    assert_eq!(case.posture.lease.actor_kind, "local_model");
+    let renewed = case.lease_transition("renew", &lease_id).await.expect("renew").expect("open lease");
+    assert_ne!(renewed.recorded_event_id, renewed.last_transition_event_id);
+
+    for event_id in [&renewed.recorded_event_id, &renewed.last_transition_event_id] {
+        assert_eq!(case.set_ledger_actor_kind(event_id, "operator").await, "model_adapter");
+        let before = case.stored_lease(&lease_id).await;
+        assert_eq!(before.0.len(), 1, "the store owner still sees the lease");
+        match case.lease_transition("release", &lease_id).await {
+            Err(ModelLaneError::AuthorityDenied(detail)) => assert_eq!(detail,
+                "CX-MM-006 ModelLane CRDT authority resolution failed: lease transition source is unavailable in exact scope"),
+            other => panic!("a lease with a changed event must be refused, got {other:?}"),
+        }
+        assert_eq!(case.stored_lease(&lease_id).await, before, "the refused release stores nothing");
+        assert_eq!(case.set_ledger_actor_kind(event_id, "model_adapter").await, "operator");
+    }
+
+    let released = case.lease_transition("release", &lease_id).await
+        .expect("positive control: the same release").expect("open lease");
+    assert!(released.released_at_utc.is_some());
     case.cleanup().await;
 }
 

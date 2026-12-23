@@ -4930,7 +4930,7 @@ async fn a_restarted_lane_records_a_proposal_that_is_approved_applied_sent_and_p
         state_vector_after: vector.encode(),
         replay_order_key: "0003-again".into(),
         dependency_update_ids: vec![posture.update.update_id.clone()],
-        site_id: site.site_id,
+        site_id: site.site_id.clone(),
         kernel_task_run_id: run.run_id.clone(),
         idempotency_key: "update-again".into(),
     })).await.expect("append the approved change") {
@@ -4959,9 +4959,56 @@ async fn a_restarted_lane_records_a_proposal_that_is_approved_applied_sent_and_p
     assert_eq!((binding.lane_id.as_str(), &binding.lane_session_id, binding.lease_id.as_str()),
         ("lane-again", &lane.session_id, "lease-again"));
 
-    let promoted = harness.on_document(harness.store.decide_crdt_proposal("proposal-again",
+    // The document moves on before the promotion: one more change, written by the same client on top of the approved one.
+    let approved_change = posture.next_yjs_update_bytes("[again]").expect("the approved Yjs update");
+    state.transact_mut().apply_update(Update::decode_v1(&approved_change).expect("the approved Yjs update"))
+        .expect("apply the approved Yjs update");
+    let known = state.transact().state_vector();
+    text.insert(&mut state.transact_mut(), 0, "[later]");
+    let later_change = state.transact().encode_state_as_update_v1(&known);
+    let before = vector.encode();
+    vector.increment(&site.site_id);
+    let later = harness.on_document(harness.store.append_crdt_update(NewModelLaneCrdtUpdate {
+        schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        update_id: "update-later".into(),
+        update_seq: 4,
+        update_bytes: later_change,
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: lane.session_id.clone(),
+        trace_id: posture.trace_id.clone(),
+        state_vector_before: before,
+        state_vector_after: vector.encode(),
+        replay_order_key: "0004-later".into(),
+        dependency_update_ids: vec![update.update_id.clone()],
+        site_id: site.site_id.clone(),
+        kernel_task_run_id: run.run_id.clone(),
+        idempotency_key: "update-later".into(),
+    })).await.expect("append the later change");
+    assert!(matches!(later, ModelLaneCrdtUpdateAppendOutcome::Stored(_)), "a new update: {later:?}");
+    let promote = || harness.on_document(harness.store.decide_crdt_proposal("proposal-again",
         ModelLaneCrdtProposalDecision::Promoted, &reviewer, Some("reviewed".into()), &run.run_id, &review_session,
-        "promote-again")).await.expect("promote the proposal").expect("a stored proposal");
+        "promote-again"));
+    let written = harness.written().await;
+    let stale = promote().await.expect_err("the document has moved on").to_string();
+    assert!(stale.contains("model-lane CRDT promotion applied head is stale"), "refused for another reason: {stale}");
+    assert_eq!(harness.written().await, written, "the stale promotion stores nothing");
+
+    // Without the later change the same request is stored. Only the database owner can take a change away.
+    {
+        let inspector = harness.storage.test_inspector();
+        let updates = inspector.table_selector("kernel_crdt_updates").await.expect("cataloged table");
+        let update_id = updates.field("update_id").expect("cataloged field");
+        let rows = inspector.project(&updates, &[update_id.clone()], handshake_core::storage::surreal::RowFilter::FieldEquals {
+            field: update_id, value: "update-later".into(),
+        }).await.expect("find the later change");
+        assert_eq!(rows.len(), 1);
+        harness.storage.test_mutator().delete_row(&updates, rows[0].record_id.key_string().expect("string record key")).await
+            .expect("take the later change away");
+    }
+    let promoted = promote().await.expect("promote the proposal").expect("a stored proposal");
     assert_eq!(promoted.review_state, "promoted");
     harness.cleanup().await;
 }
