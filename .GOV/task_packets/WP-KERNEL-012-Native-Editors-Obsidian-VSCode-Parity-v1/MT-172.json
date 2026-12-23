@@ -50630,5 +50630,38 @@
     "patch_121": "121-v2 also refuses a process number or schema version out of range, as 98efa4d0 did, instead of cutting it to the maximum. Limit as at 98efa4d0: a session that cannot be read ends the whole pass.",
     "patch_124": "the reclaim of Cloud Hypervisor reports no success for a restore folder without the pid file; the same gap existed at 98efa4d0, the repair is small and belongs to slice S5",
     "for_the_author_of_98": "reconcile_durable_cleanup_receipts_after_boot sends the two session events again under their old ids with a new trace id, which the outbox refuses; found by a672583dc5aa3fd19"
+  },
+  "host_lead_20261223_patch_124_received": {
+    "recorded_at_utc": "2026-12-23T05:29:17.829909+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/124-sandboxes-without-pgrep-and-pkill.patch",
+    "sha256": "c122ed8c4f27951d58d6983aa3ae3542baab0d4a4d1b391742b1cb791c3c80bb",
+    "author": "ac958711ea80ac78b",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "tree_of_the_whole_stack": "cd3fb4feecf45e0a39c001ac4e53114bbe53e240",
+    "order": "after 107",
+    "not_run": "only a real WSL run shows the arguments of a running runsc in /proc and whether its child processes end with it",
+    "limit": "a foreign program that merely names the id is left alone, and the row then stays open until that program ends"
+  },
+  "host_lead_20261223_patch_124b_ordered": {
+    "recorded_at_utc": "2026-12-23T05:29:17.829909+00:00",
+    "author": "ac958711ea80ac78b",
+    "same_head_as": [
+      "124",
+      "126"
+    ],
+    "corrected": "host_lead_20261223_decisions_113_121_124 ordered a refusal for a restore folder without the pid file. Withdrawn for a folder with neither owner file: by the reading of two authors no checked build starts a machine before it writes an owner file, and a leftover folder could block the reclaim. It becomes a named limit.",
+    "work": [
+      "Cloud Hypervisor: refuse_unrecorded_restore also refuses a restore folder that has the pid file but no token, as 82a7c967 left it; 82a7c967 is an ancestor of the published head",
+      "gVisor: a status after a restart that asks /proc instead of its own memory",
+      "Cloud Hypervisor: ORPHANED comes from a search of /proc that found no machine, read by the host lead in detached_vm_status_script; it needs a status that says proven end, so that 126 does not keep such rows open"
+    ]
+  },
+  "host_lead_20261223_empty_workspace_name": {
+    "recorded_at_utc": "2026-12-23T05:29:17.829909+00:00",
+    "decision": "400 after the login check and before any store call, in 115b",
+    "limit": "98efa4d0 accepted an empty name; the refusal itself lies in storage/surreal/workspaces.rs, which the source map gives to MT-173"
   }
 }
