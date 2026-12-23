@@ -23,18 +23,40 @@
 //!
 //! The OS-keychain leak proof (key stored only in the keychain, never in logs /
 //! FR / EventLedger / audit rows) lives in `cloud_byok_access_config_leak_tests`.
+//!
+//! `cli_login_start_is_one_console_line_for_the_signed_in_owner_only` is the one test here that
+//! signs in accounts on an own embedded store: a console line reaches a reader only by its owner.
+
+mod account_session_support;
+mod large_stack_support;
+mod surreal_test_store_support;
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex, Once, OnceLock, RwLock};
+use std::time::Duration;
 
-use handshake_core::api::model_access::{routes, CloudAccessProvider, ModelAccessState};
+use account_session_support::{
+    NativeBindingEnv, CHANNEL_BINDING_TOKEN_HEADER, NATIVE_BINDING_ENV_LOCK, SESSION_TOKEN_HEADER,
+};
+use handshake_core::api::account_scope::ProductLocalResourceScope;
+use handshake_core::api::model_access::{
+    authenticated_routes, routes, CloudAccessProvider, ModelAccessState,
+};
+use handshake_core::console_stream::{
+    ConsoleBroadcast, ConsoleCategory, ConsoleEntry, ConsoleEntryDraft, ConsoleSeverity,
+};
 use handshake_core::model_runtime::cloud::{
     AccessConfigError, ByokProvider, CliBridgeAuthStatus, CliBridgeAuthStatusProbe,
     CliBridgeLoginLaunchError, CliBridgeLoginLauncher, CliBridgeProvider, CloudModelAccess,
     InMemorySecretsVault, InteractiveLoginTransport, SecretsVault, SecretsVaultError,
 };
+use handshake_core::storage::surreal::{SurrealDatabase, SurrealStorage};
+use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+use handshake_core::{AccountBootstrapState, AppState};
+use large_stack_support::{run_on_large_stack, Flavor};
 use serde_json::Value;
+use surreal_test_store_support::IsolatedSurrealTestStore;
 use zeroize::Zeroizing;
 
 #[derive(Clone, Default)]
@@ -258,11 +280,14 @@ fn in_memory_state() -> (ModelAccessState, Arc<InMemorySecretsVault>) {
 }
 
 async fn start_server(state: ModelAccessState) -> (String, tokio::task::JoinHandle<()>) {
+    serve(routes(state)).await
+}
+
+async fn serve(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback listener");
     let addr = listener.local_addr().expect("local addr");
-    let app = routes(state);
     let handle = tokio::spawn(async move {
         axum::serve(listener, app)
             .await
@@ -420,6 +445,218 @@ async fn cli_login_session_is_pollable_typeable_and_cancellable() {
         .expect("poll evicted");
     assert_eq!(missing.status().as_u16(), 404);
     server.abort();
+}
+
+/// Refuses every login start with the given error; starts nothing.
+struct RefusingCliLoginLauncher(fn() -> CliBridgeLoginLaunchError);
+
+impl CliBridgeLoginLauncher for RefusingCliLoginLauncher {
+    fn launch_login(
+        &self,
+        _provider: CliBridgeProvider,
+    ) -> Result<Arc<dyn InteractiveLoginTransport>, CliBridgeLoginLaunchError> {
+        Err((self.0)())
+    }
+}
+
+/// One account signed in on the test's own store, with its workspace scope.
+struct SignedInAccount {
+    fixture: AuthenticatedModelLaneFixture,
+    headers: reqwest::header::HeaderMap,
+}
+
+impl SignedInAccount {
+    async fn sign_in(storage: &SurrealStorage, label: &str, channel_token: &str) -> Self {
+        use sha2::{Digest, Sha256};
+        let channel_hash = hex::encode(Sha256::digest(channel_token.as_bytes()));
+        let fixture = AuthenticatedModelLaneFixture::create_with_channel_binding(
+            storage, label, &[], Some(&channel_hash),
+        )
+        .await
+        .expect("signed-in account with a workspace");
+        let mut headers = reqwest::header::HeaderMap::new();
+        for (name, value) in [
+            (SESSION_TOKEN_HEADER, fixture.identity.session_token.as_str()),
+            (CHANNEL_BINDING_TOKEN_HEADER, channel_token),
+        ] {
+            headers.insert(name, value.parse().expect("credential header value"));
+        }
+        Self { fixture, headers }
+    }
+
+    /// The login routes as the backend mounts them for this account.
+    async fn serve_logins(
+        &self,
+        launcher: Arc<dyn CliBridgeLoginLauncher>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let app_state = AppState {
+            storage: Arc::new(SurrealDatabase::new(self.fixture.storage.clone())),
+            surreal: self.fixture.storage.clone(),
+            flight_recorder: recorder.clone(),
+            diagnostics: recorder,
+            llm_client: Arc::new(handshake_core::llm::InMemoryLlmClient::new("unused".into())),
+            capability_registry: self.fixture.capabilities.clone(),
+            session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+        };
+        let state = ModelAccessState::production_for_owner(
+            self.fixture.identity.exact.clone(),
+            Arc::new(TypedCliAuthProbe::default()),
+            launcher,
+        );
+        serve(authenticated_routes(state, app_state)).await
+    }
+
+    /// What this account reads on the live console, from the replay up to a line of its own.
+    async fn read_console(&self) -> String {
+        let exact = self.fixture.identity.exact.clone();
+        let marker = format!("console-read-end-{}", uuid::Uuid::now_v7());
+        ConsoleBroadcast::shared().publish(
+            ConsoleEntryDraft::new(
+                ConsoleSeverity::Info, ConsoleCategory::System, marker.clone(), "end of the read", None,
+            )
+            .with_resource_scope(exact.clone()),
+        );
+        let authority = AccountBootstrapState::new(
+            Arc::new(SurrealDatabase::new(self.fixture.storage.clone())),
+            self.fixture.storage.clone(),
+            self.fixture.capabilities.clone(),
+        );
+        let mounted = ProductLocalResourceScope::from_exact(exact).expect("exact console scope");
+        let app = handshake_core::api::console_stream::routes(ConsoleBroadcast::shared(), authority)
+            .layer(axum::Extension(mounted));
+        let (base, server) = serve(app).await;
+        let mut response = reqwest::Client::new()
+            .get(format!("{base}/wp1/diagnostics/console/stream"))
+            .headers(self.headers.clone())
+            .send()
+            .await
+            .expect("open the console stream");
+        assert_eq!(response.status().as_u16(), 200);
+        let mut body = String::new();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !body.contains(&marker) {
+                let bytes = response.chunk().await.expect("console read").expect("open console stream");
+                body.push_str(&String::from_utf8_lossy(&bytes));
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("the console did not reach the end marker: {body}"));
+        server.abort();
+        body
+    }
+}
+
+/// The cloud-access lines published since the last call. The hub is shared by the whole process and
+/// other tests start logins too, so a line counts when it carries the scope of `owner` or `mention`.
+fn cloud_access_lines(
+    lines: &mut tokio::sync::broadcast::Receiver<ConsoleEntry>,
+    owner: &SignedInAccount,
+    mention: Option<&str>,
+) -> Vec<ConsoleEntry> {
+    let mut found = Vec::new();
+    loop {
+        match lines.try_recv() {
+            Ok(line) => {
+                if line.category == ConsoleCategory::CloudAccess
+                    && (line.resource_scope.as_ref() == Some(&owner.fixture.identity.exact)
+                        || mention.is_some_and(|text| line.detail.contains(text)))
+                {
+                    found.push(line);
+                }
+            }
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty) => return found,
+            Err(error) => panic!("console lines were lost: {error}"),
+        }
+    }
+}
+
+/// A started login is exactly one console line, readable by the account that started it and by no
+/// other signed-in account; a refused start is none.
+#[test]
+fn cli_login_start_is_one_console_line_for_the_signed_in_owner_only() {
+    run_on_large_stack(
+        "cli_login_start_is_one_console_line_for_the_signed_in_owner_only",
+        Flavor::MultiThread { worker_threads: 2 },
+        cli_login_start_is_one_console_line_for_the_signed_in_owner_only_body,
+    );
+}
+
+async fn cli_login_start_is_one_console_line_for_the_signed_in_owner_only_body() {
+    let _lock = NATIVE_BINDING_ENV_LOCK.lock().await;
+    let binding = NativeBindingEnv::install();
+    let mut store = IsolatedSurrealTestStore::create().await.expect("own login store");
+    let owner = SignedInAccount::sign_in(store.storage(), "login-owner", binding.token()).await;
+    let other = SignedInAccount::sign_in(store.storage(), "login-other", binding.token()).await;
+    let mut lines = ConsoleBroadcast::shared().subscribe();
+    let client = reqwest::Client::new();
+
+    let launcher = Arc::new(CapturingCliLoginLauncher::default());
+    let (base, server) = owner.serve_logins(launcher.clone()).await;
+    let login = |base: &str, provider: &str| {
+        client.post(format!("{base}/model-access/cli-bridge/{provider}/login"))
+    };
+
+    // Refused before the launcher: no credentials, the session of another account, no such provider.
+    for (request, status) in [
+        (login(&base, "codex"), 403),
+        (login(&base, "codex").headers(other.headers.clone()), 403),
+        (login(&base, "gemini").headers(owner.headers.clone()), 404),
+    ] {
+        let refused = request.send().await.expect("refused login start");
+        assert_eq!(refused.status().as_u16(), status);
+    }
+    assert!(launcher.calls.lock().expect("login calls lock").is_empty());
+    // Refused by the launcher itself.
+    let refusals: [(fn() -> CliBridgeLoginLaunchError, u16); 2] = [
+        (|| CliBridgeLoginLaunchError::Unavailable, 503),
+        (|| CliBridgeLoginLaunchError::LaunchFailed, 500),
+    ];
+    for (error, status) in refusals {
+        let (refusing, refusing_server) =
+            owner.serve_logins(Arc::new(RefusingCliLoginLauncher(error))).await;
+        let refused = login(&refusing, "codex")
+            .headers(owner.headers.clone())
+            .send()
+            .await
+            .expect("login start the launcher refuses");
+        assert_eq!(refused.status().as_u16(), status);
+        refusing_server.abort();
+    }
+    let after_refusals = cloud_access_lines(&mut lines, &owner, None);
+    assert!(after_refusals.is_empty(), "a refused start is no login: {after_refusals:?}");
+
+    let started = login(&base, "codex")
+        .headers(owner.headers.clone())
+        .send()
+        .await
+        .expect("login start");
+    assert_eq!(started.status().as_u16(), 200);
+    let started: Value = started.json().await.expect("login start JSON");
+    let session_id = started["session_id"].as_str().expect("login session id");
+    let published = cloud_access_lines(&mut lines, &owner, Some(session_id));
+    assert_eq!(published.len(), 1, "one start is one line: {published:?}");
+    let line = &published[0];
+    assert_eq!(line.severity, ConsoleSeverity::Info);
+    assert_eq!(line.subject, "cli-bridge:codex");
+    assert_eq!(
+        line.detail,
+        format!("official-CLI login session started in-app (provider=codex, session={session_id})")
+    );
+    assert_eq!(line.trace_id, None);
+    assert_eq!(line.resource_scope.as_ref(), Some(&owner.fixture.identity.exact));
+
+    let seen = owner.read_console().await;
+    assert_eq!(seen.matches(session_id).count(), 1, "the owner reads the line once: {seen}");
+    let foreign = other.read_console().await;
+    assert!(!foreign.contains(session_id), "another account reads the login: {foreign}");
+    assert!(!foreign.contains("cli-bridge:"), "another account reads a login: {foreign}");
+
+    server.abort();
+    drop((owner, other));
+    store.cleanup().await.expect("remove the login store");
 }
 
 /// A login session id the backend never issued is a typed 404, and unknown-session

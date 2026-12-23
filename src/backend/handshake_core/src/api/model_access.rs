@@ -691,6 +691,24 @@ async fn launch_cli_login(
                 Json(json!({"error": "cli_login_launch_failed"})),
             ),
         })?;
+    // MT-015: tee the cloud-access login into the live debug console (non-authoritative
+    // observability; carries only the provider id + the server-generated login session id — never
+    // key material, never the login transcript). `publish` is infallible + non-blocking and can
+    // never affect this handler's result. The console serves an entry only to the exact scope it
+    // carries, so without the owner nobody could read this one.
+    let mut started = crate::console_stream::ConsoleEntryDraft::new(
+        crate::console_stream::ConsoleSeverity::Info,
+        crate::console_stream::ConsoleCategory::CloudAccess,
+        format!("cli-bridge:{}", provider.id()),
+        format!(
+            "official-CLI login session started in-app (provider={}, session={})",
+            provider.id(),
+            snapshot.session_id
+        ),
+        None,
+    );
+    started.resource_scope = state.owner.clone();
+    crate::console_stream::ConsoleBroadcast::shared().publish(started);
     state.ensure_authority(&headers, "fs.write", crate::storage::surreal::resource_authority::ResourceAction::Update).await?;
     login_snapshot_json(&snapshot)
 }
