@@ -2126,8 +2126,10 @@ async fn configured_real_candle_load_has_scoped_owned_registry_and_http_process_
         let ledger = SurrealProcessLedgerStore::new(storage.clone());
         let exact_process = original_owner.resource_scope.clone();
         integrity_restore = Some((exact_process.clone(), current_id.as_uuid(), original_owner.event_ledger_event_id.clone()));
+        // The field rule refuses a link to a receipt that does not exist, so the damage is the START
+        // receipt of the other loaded model's process in the same scope.
         ledger.test_set_inspection_event_link(&exact_process, current_id.as_uuid(), Some(RecordId::new(
-            "kernel_event_ledger", format!("fixture-unresolved-process-event-{}", Uuid::now_v7()),
+            "kernel_event_ledger", format!("process-lifecycle-{}-start", target_id.as_uuid()),
         ))).await.expect("owned integrity fixture changes only the ledger reference");
         let corrupted = account.client().get(format!("{base}/model-runtime/process-ownership/{current_id}"))
             .send().await;
