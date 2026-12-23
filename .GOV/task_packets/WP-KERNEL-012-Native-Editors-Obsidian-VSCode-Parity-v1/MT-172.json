@@ -56217,5 +56217,23 @@
       "the other managed_generation tests",
       "the AC9 role production tests"
     ]
+  },
+  "host_lead_20261223_reviews_186_and_187": {
+    "recorded_at_utc": "2026-12-23T08:08:19.044294+00:00",
+    "by": "a2539380c15b9591e, source reading only",
+    "187": "GO; no product place writes an operator decision or a validator verdict as a lane message, so none would now fail; accepted by both reviewers with af19d44964f4edc04",
+    "186": "NOT YET: content, hash and order are right, but the stored summary says that the selected prompt is exported while this launch sends no prompt; correction as 186-v2 ordered from a672583dc5aa3fd19, with payload_sha256 in the manual registry in the same patch",
+    "186_facts": [
+      "the launch only starts the sessions, the stored prompt hash is an announcement and nothing compares a later prompt with it",
+      "a repeated launch never found its reservation, unchanged"
+    ],
+    "186_limit_for_the_manual": "payload_artifact_ref, source_artifact_refs, redaction_policy_ref, provider_profile_ref, retention_policy and export_posture stay the caller's words",
+    "187_limits": [
+      "the rule is in Rust, not in the database",
+      "a repeat of a message stored earlier is answered without the check",
+      "the routing authority route needs an operator decision message that no product code creates, older than 187"
+    ],
+    "correction_damaged_run_row": "one run row that is no JSON breaks the read of the latest run since 34fb6f34, where table, store and read are new; so the limit counts as MT-172's own work and not as older; whether it blocks is judged under rule 2 of the strict boundary",
+    "ordered": "a2539380c15b9591e reads whether a product path can store such a row and what the smallest repair is"
   }
 }
