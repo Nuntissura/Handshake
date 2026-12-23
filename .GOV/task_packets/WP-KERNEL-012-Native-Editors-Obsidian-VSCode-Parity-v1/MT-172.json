@@ -54378,5 +54378,25 @@
       "a message bound to a CRDT update is refused as a scope denial without the kind"
     ],
     "open_condition": "the output of a helper agent may carry the authority of an operator decision or validator verdict if it has the required reference text; the store forbids that only for cloud lanes; the reviewer calls it not new; owner UNASSIGNED"
+  },
+  "host_lead_20261223_patch_81a_and_draft_9": {
+    "recorded_at_utc": "2026-12-23T07:28:06.080419+00:00",
+    "author": "af7b957f013b5deab",
+    "81a": {
+      "sha256": "f6c2102fc0cadef26c5db8ed968a315f5776ff30e4523e37628c71c55d07b418",
+      "state": "replaced by 81a-v2 before review: three more texts",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "a37e1919321a7c901"
+      ]
+    },
+    "schema_counts": "316 tables, 3988 fields, 863 indexes, 50 events, 2 views, 2 sequences: manual and schema.surql agree on tree 81a884ae; an author who adds or removes one changes schema.rs from 5508 and seed.rs 1169 and 1221-1228 in the same patch",
+    "schema_surql_sha256": "a9697d273f3d9640ad6cc9bf40c9ffb376454818cad6304cc237991dd73db9b2",
+    "draft_9": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-9.txt",
+      "sha256": "4505b56a264070e3abfc03043a729b0633aa6d57c0721488b2386695f1a5a5de"
+    },
+    "limit": "three answer texts in llm/local_router.rs (1320, 1789, 2266) still speak of a reconciliation at boot; a test reads one of them",
+    "release_9": "being prepared, only patches with both verdicts"
   }
 }
