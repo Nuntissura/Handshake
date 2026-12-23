@@ -43385,5 +43385,76 @@
     },
     "still_unproven": "Everything the original test asserts from record_producer_source_run onwards: commit, stored run and ledger event, exact state change, acknowledgement, refusal inside the callback with its origin, rollback. 39c shows only the check of the empty candidate list.",
     "state": "In review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_patches_36_37_received": {
+    "recorded_at_utc": "2026-12-23T00:45:10.989990+00:00",
+    "refines": "host_lead_20261223_startup_reclaim_order_design",
+    "author": "a672583dc5aa3fd19",
+    "base": "ea89ae02f3c66f88d4b3be2f1643f6bab29c29cc",
+    "36_v2": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/36-v2-hold-session-with-open-process.patch",
+      "sha256": "ae7a6ecfb8dcba372643c15b4eb265f2a4f0efebd3ec6c57c781491eb1f1b56c"
+    },
+    "36b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/36b-manual-held-session.patch",
+      "sha256": "d2f144a953c957f1d77d4aa34b2eb07a0f322a572dd2a46533a8219715e74865"
+    },
+    "37": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/37-stop-proven-in-process-rows.patch",
+      "sha256": "74bee118cb48682e577dfd87c6a12fc30672858f7017b0d7aa2f8ae6d8cfbb5b"
+    },
+    "37b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/37b-manual-in-process-rows.patch",
+      "sha256": "8e0a37dde0a407eaaa95eacba1c8ac9d14554a2650b507adcf77f0c42e76fa9c"
+    },
+    "order_and_trees": {
+      "39_v2": "0df8a829abcbeac0d75e0bb90beed6f30fd2f261",
+      "39c": "2124e0d016cc7be5d0d089d409ae5a1d05b64be9",
+      "36_v2": "5fddf31fe0ab0f9baa58c421b1a20ee05321245f",
+      "36b": "bfcae4e81b1629f9da94271d634d49bf893c3470",
+      "37": "dd2759e7f27d82178a2f28d7a99750cf5dae71e3",
+      "37b": "9b107fcf80848a855a4d23e091d06a6218a6f41e"
+    },
+    "state": "In review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_sign_in_tests_cause_and_waiver": {
+    "recorded_at_utc": "2026-12-23T00:45:10.989990+00:00",
+    "refines": "host_lead_20261223_producer_tests_and_sign_in_probe",
+    "found_by": "a7712e22ec5e7484e, read again by the host",
+    "cause_by_reading": "The test binds the tuple ('account', id). query_values_at sends every binding through original_operation_bindings, and append_protected_role_bindings (resource_authority.rs:2772) replaces anything that is not an object with an empty object. $account is then unset and the query finds no row, the recorded failure. Not yet shown by a run.",
+    "origin": {
+      "assertion": "0b9e1b71 (2026-11-11), recorded in MT-172 only",
+      "replacement": "fb5624af (2026-10-22)"
+    },
+    "probe": "NO-GO by the reviewer: it binds straight to the SDK and would skip the suspected step. It is not run.",
+    "waiver": {
+      "authority": "packet.json#/operator_delegation_20261221",
+      "file": "src/backend/handshake_core/src/storage/surreal/local_accounts.rs",
+      "covers": "only the binding form of this one query inside the test, tuple to object; no assertion, no product code",
+      "patch": "40"
+    },
+    "product_hazard": "Bindings of another shape vanish without an error. No product caller found by a scan of literal bindings. Not repaired in MT-172; owner UNASSIGNED, final list."
+  },
+  "host_lead_20261223_ac2_consumed_checks_mapping": {
+    "recorded_at_utc": "2026-12-23T00:45:10.989990+00:00",
+    "author": "a7712e22ec5e7484e, reading only",
+    "checks": 157,
+    "table_sha256": "6e59b48a373b7b2b0d0174596fec86daa2b21e32aaeb9458a17e3e0adef3aa5f",
+    "result": {
+      "planned": 55,
+      "planned_rest_green_in_batch_11": 2,
+      "green_run_only": 8,
+      "partly_covered": 8,
+      "compile_only": 8,
+      "test_gone_candidate_named": 29,
+      "open": 47
+    },
+    "correction": "The earlier AC2 records checked target files, not test names; some of the named tests no longer exist.",
+    "decision": [
+      "AC2 asks for a recorded owner and proof requirement of every consumed source; no check is counted as shown without a run or an evidenced reason",
+      "open checks that touch a protection and whose inputs MT-172 changed are planned; the others get a named owner and stay open",
+      "the 29 candidates count only after their assertions were compared",
+      "the planned column is confirmed by someone other than its author"
+    ]
   }
 }
