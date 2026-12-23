@@ -68080,5 +68080,39 @@
     "release": "One repeat of the test build by the same owner on C:, same target, same three parts, but from the merged tree 75a65228a349c3e8ca02c78f762f858b11e67e0d (commit 627e5f47dc063ff1df6a79a48fd2ba8aa7955f30, 43c51d6a plus fix-6). It is the tree of the next head if the production-features check is clean, so its results need no carry-over then.",
     "if_it_crashes_again": "No third unchanged attempt. Report whether it stopped at the same place.",
     "tests": "The selection released for 43c51d6a applies to this tree without change, the nine first steps first."
+  },
+  "host_lead_20261224_final_compile_40d100f1_release": {
+    "recorded_by": "host lead",
+    "head": "40d100f1876fd9d4c15c45d6a7cc0ff254e411e2",
+    "tree": "75a65228a349c3e8ca02c78f762f858b11e67e0d",
+    "commands": [
+      "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 8",
+      "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 4",
+      "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 2"
+    ],
+    "release": "One final contract compile (AC1+AC2 command) of this head from clone r52/c3-40d100f1 by r52/final-head-4, folder r51/b7-40d100f1; -j 8 with 60 GB or more commit memory free just before the start, -j 4 from 30 GB, else -j 2. May run beside a build on C:.",
+    "head_origin": "One commit on 43c51d6a: fix-6, one line, reviewer GO. The production-features check of this tree is clean: r52/early-compile-6/result.json sha256 5b8de4fa8e839e750fd34e84bd02cacdfa23faffb6d4258b2ee9fc17071efb70 (backend 477 s, app 90 s, without --release, no linking)."
+  },
+  "host_lead_20261224_production_build_40d100f1_release": {
+    "recorded_by": "host lead",
+    "build": {
+      "head": "40d100f1876fd9d4c15c45d6a7cc0ff254e411e2",
+      "tree": "75a65228a349c3e8ca02c78f762f858b11e67e0d",
+      "input_sha256": "caa63c5e23b33dd4f1ced7f5cb4fe82499a7dc19a1deaa192fc70788da1af8c2",
+      "scripts": {
+        "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "build.py": "7b945716c544c94391d24167cc789da949424f5414ccf4100daa06cb7c44dd56",
+        "run.sh": "46f05a86b2d82a0509f79d45745387dcae3824a8391f86889b7da4e8c958e5b5",
+        "fresh.py": "4971ae09a7f6768d1bec25ec1965cb615707a5d575f075157d67589d9ff2795c",
+        "jobs.py": "3d8b9c0372c4279777fca50429f98c16877fa625f3fcaa88f6a61afa439c8460"
+      }
+    },
+    "release": "One production (release profile) build of this head after the final compile has ended clean, from its own fresh clone, by r52/final-head-4."
+  },
+  "host_lead_20261224_asset_host_check_40d100f1_release": {
+    "recorded_by": "host lead",
+    "head": "40d100f1876fd9d4c15c45d6a7cc0ff254e411e2",
+    "owner": "a672583dc5aa3fd19",
+    "release": "Replaces the unused release for 43c51d6a. After the production build has ended: build the handshake-native unit test program of this head with cargo's JSON report saved to a file, then run the host check of handshake_rich_formatting 0.1.1 (staged commit 7d7822096463297fded3f51c44adebdcddb6bbcf) as a5a91c24c4ca84445 instructs. No publication by this record."
   }
 }
