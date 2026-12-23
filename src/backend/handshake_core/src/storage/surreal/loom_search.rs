@@ -80,7 +80,7 @@ pub(crate) struct KernelReceiptWrite {
     session_run_id: String,
     aggregate_type: String,
     aggregate_id: String,
-    idempotency_key: String,
+    pub(crate) idempotency_key: String,
     event_type: String,
     actor_kind: String,
     actor_id: String,
@@ -494,7 +494,8 @@ LET $receipt = IF array::len($existing) = 1 {
        AND workspace_id = record::id($content.workspace_id)
      LIMIT 2); $hsk_rows
 } ELSE { [] };
-LET $event_existing = (SELECT event_id FROM kernel_event_ledger
+LET $event_existing = (SELECT event_id, event_type, aggregate_type, aggregate_id, source_component, actor_kind, actor_id,
+    payload_hash, payload, wsids, authority_session_id FROM kernel_event_ledger
 WHERE idempotency_key = $event.idempotency_key
   AND owner_account_id = $event.owner_account_id
   AND actor_principal_id = $event.actor_principal_id
@@ -526,11 +527,26 @@ IF array::len($source) != 1 {
     };
     RETURN $result;
 } ELSE {
-    IF array::len($event_existing) != 0 {
+    -- A text that returns within one login has its receipt already, and the row points to it again.
+    IF array::len($event_existing) = 0 {
+        CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT $event;
+    } ELSE IF $event_existing[0].event_type != $event.event_type
+        OR $event_existing[0].aggregate_type != $event.aggregate_type
+        OR $event_existing[0].aggregate_id != $event.aggregate_id
+        OR $event_existing[0].source_component != $event.source_component
+        OR $event_existing[0].actor_kind != $event.actor_kind
+        OR $event_existing[0].actor_id != $event.actor_id
+        OR $event_existing[0].payload_hash != $event.payload_hash
+        OR $event_existing[0].payload != $event.payload
+        OR $event_existing[0].wsids != $event.wsids
+        OR $event_existing[0].authority_session_id != $event.authority_session_id {
         THROW 'MT-016 Loom index receipt exists without its mutation';
     };
-    CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT $event;
-    UPSERT $index_record CONTENT $content;
+    LET $written = object::extend($content, {
+        index_event_id: IF array::len($event_existing) = 0 { $content.index_event_id }
+            ELSE { type::record('kernel_event_ledger', $event_existing[0].event_id) }
+    });
+    UPSERT $index_record CONTENT $written;
     LET $result = (SELECT record::id(block_id) AS block_id, embedding_model,
         record::id(index_event_id) AS index_event_id, mutation_fingerprint,
         true AS changed FROM $index_record
@@ -539,7 +555,7 @@ IF array::len($source) != 1 {
           AND authenticated_session_id = $content.authenticated_session_id
           AND access_space_id = $content.access_space_id
           AND workspace_id = $content.workspace_id
-          AND index_event_id = $content.index_event_id
+          AND index_event_id = $written.index_event_id
         LIMIT 2);
     IF array::len($result) != 1 {
         THROW 'MT-016 Loom index has inconsistent receipt evidence';
@@ -2226,6 +2242,143 @@ mod search_after_a_new_login_tests {
         assert!(refused.contains("MT-016 Loom source is absent, unattributed, or outside exact scope"), "{refused}");
         assert_eq!(stored_logins(&storage, &harbour).await, before, "the refusal wrote nothing");
         drop((first, owner, reader, storage));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// The edit of a title, as the route does it.
+    async fn retitle(login: &Login, block: &str, title: &str) -> StorageResult<LoomBlock> {
+        let database = SurrealDatabase::new(login.storage.clone());
+        let context = WriteContext::human(Some(login.identity.actor_id.clone()));
+        act(login, ResourceKind::LoomBlock, block, ResourceAction::Update, database.update_loom_block(
+            &context, &login.identity.workspace_id, block,
+            LoomBlockUpdate { title: Some(title.to_owned()), ..Default::default() },
+        )).await
+    }
+
+    /// How many index receipts a block has.
+    async fn index_receipts(storage: &SurrealStorage, block: &str) -> usize {
+        let key = row_key(block);
+        storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<String, _>("SELECT VALUE event_id FROM kernel_event_ledger \
+                WHERE aggregate_type = 'loom_block_search_index' AND aggregate_id = record::id($index_record);", key).await
+        })).await.expect("the database owner reads the receipts").len()
+    }
+
+    /// Red at the state before this change: the first return ended the edit at the unique key of the ledger, with a
+    /// model and without one. With the edit repaired alone, the run with a model stays red: the re-index then ends at
+    /// 'receipt exists without its mutation' and leaves the block without its vector.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_title_that_returns_in_one_login_is_saved_and_found_again() {
+        for with_model in [false, true] {
+            let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+            let storage = backend.storage.clone();
+            let login = Box::pin(Login::create(&storage, "loom-title", &[])).await.expect("signed-in owner");
+            let exact = &login.identity.exact;
+            let store = SurrealLoomSearchStore::new(storage.clone());
+            let model = if with_model {
+                let registration = RoleBoundModelRegistration::embedding(crate::model_runtime::ModelRegistration {
+                    model_id: crate::model_runtime::ModelId::new_v7(),
+                    artifact_path: std::path::PathBuf::from("title-embedding"),
+                    sha256: [0x54; 32],
+                    runtime_binding: crate::model_runtime::RuntimeBinding::Candle,
+                    declared_capabilities: ModelCapabilities {
+                        supports_embedding: true, embedding_dimension: Some(EMBEDDING_DIMENSION), ..Default::default()
+                    },
+                    base_model_tag: crate::model_runtime::BaseModelTag::new("title-embedding"),
+                    registered_at_utc: Utc::now(),
+                    registered_by: crate::model_runtime::OperatorId::new(login.identity.account_id.clone()),
+                    provider: crate::model_runtime::ProviderKind::Local,
+                });
+                Some(act(&login, ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Create,
+                    store.register_embedding_model(exact, &registration)).await.expect("the embedding model is registered"))
+            } else {
+                None
+            };
+            // One direction for each title, so that a vector belongs to one of them only.
+            let vector = |title: &str| {
+                let mut vector = vec![0.0_f32; EMBEDDING_DIMENSION];
+                vector[usize::from(title == "quartz")] = 1.0;
+                vector
+            };
+            let block = note(&login, "harbour").await;
+            let mut receipts = BTreeMap::new();
+            for (step, title) in ["harbour", "quartz", "harbour", "quartz", "harbour"].into_iter().enumerate() {
+                if step > 0 {
+                    let edited = retitle(&login, &block, title).await.expect("the title is saved");
+                    assert_eq!(edited.title.as_deref(), Some(title), "step {step}");
+                }
+                let stored = read_block(&login, &block).await.expect("the block is read");
+                assert_eq!(stored.title.as_deref(), Some(title), "step {step}");
+                let saved = stored_logins(&storage, &block).await.receipt_id;
+                let indexed = act(&login, ResourceKind::LoomBlock, &block, ResourceAction::Update, store.reindex_block(
+                    exact, &stored, model.as_ref(), model.as_ref().map(|_| vector(title)),
+                )).await.expect("the re-index runs");
+                assert_eq!(indexed.changed, with_model, "step {step}: only a vector changes what the edit wrote");
+                assert_eq!(stored_logins(&storage, &block).await.receipt_id, indexed.index_event_id, "step {step}");
+                let pair = (saved, indexed.index_event_id);
+                assert_eq!(receipts.entry(title).or_insert_with(|| pair.clone()), &pair, "step {step}: the same receipts");
+
+                let other = if title == "quartz" { "harbour" } else { "quartz" };
+                assert_eq!(search(&login, title).await, [(block.clone(), 0)], "step {step}");
+                assert!(search(&login, other).await.is_empty(), "step {step}: the earlier title is gone");
+                let Some(model) = &model else { continue };
+                for (asked, hits) in [(title, 1), (other, 0)] {
+                    // The words match neither title, so only the vector can find the block.
+                    let request = LoomSearchV2Request {
+                        query: "mmm".to_owned(), limit: 25, query_embedding: Some(vector(asked)),
+                        query_embedding_model: Some(model.embedding_space_id.clone()), ..Default::default()
+                    };
+                    let found = act(&login, ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Read,
+                        store.search(exact, &request)).await.expect("the search by vector runs").response.hits;
+                    assert_eq!(found.len(), hits, "step {step}: the vector of {asked}");
+                    assert!(found.iter().all(|hit| hit.block.block_id == block && hit.vector_sim > 0.99), "step {step}");
+                }
+            }
+            assert_eq!(index_receipts(&storage, &block).await, if with_model { 4 } else { 2 }, "one for each text");
+            drop((login, store, storage));
+            backend.close_and_remove().await.expect("remove the store");
+        }
+    }
+
+    /// Held before this change as well, through the unique key of the ledger. It goes red if a receipt were used again
+    /// without the comparison of its content.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_receipt_with_another_content_is_not_used_again() {
+        #[derive(SurrealValue)]
+        struct ReceiptKey { event: KernelReceiptWrite }
+
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let login = Box::pin(Login::create(&storage, "loom-receipt-content", &[])).await.expect("signed-in owner");
+        let block = note(&login, "harbour").await;
+        let mut projected = read_block(&login, &block).await.expect("the block is read");
+        projected.title = Some("quartz".to_owned());
+        let exact = &login.identity.exact;
+        let mut event = act(&login, ResourceKind::LoomBlock, &block, ResourceAction::Update, async {
+            keyword_index(exact, &projected).map(|(_, event)| event)
+        }).await.expect("the receipt that the edit would write");
+        event.payload["embedding_space_id"] = json!("another space");
+        event.payload_hash = crate::kernel::context_bundle::sha256_hex(
+            &crate::kernel::context_bundle::canonical_json_bytes(&event.payload),
+        );
+        let key = ReceiptKey { event };
+        storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_bound(
+                "CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT $event;", key,
+            ).await
+        })).await.expect("the database owner stores a receipt with this key and another content");
+        assert_eq!(index_receipts(&storage, &block).await, 2, "positive control");
+        let before = stored_logins(&storage, &block).await;
+
+        let refused = retitle(&login, &block, "quartz").await.expect_err("the edit must not use it").to_string();
+        assert!(refused.contains("HSK-LOOM-INDEX-RECEIPT-CONFLICT"), "{refused}");
+        let refused = reindex(&login, ResourceKind::LoomBlock, &block, ResourceAction::Update, &projected).await
+            .expect_err("the re-index must not use it").to_string();
+        assert!(refused.contains("MT-016 Loom index receipt exists without its mutation"), "{refused}");
+        assert_eq!(read_block(&login, &block).await.expect("the block is read").title.as_deref(), Some("harbour"));
+        assert_eq!(stored_logins(&storage, &block).await, before, "the index row is unchanged");
+        assert_eq!(index_receipts(&storage, &block).await, 2);
+        drop((login, storage));
         backend.close_and_remove().await.expect("remove the store");
     }
 }

@@ -1460,6 +1460,8 @@ pub(crate) async fn find_loom_block_by_asset_id(
 struct BlockUpdateBinding {
     index_content: Option<super::loom_search::IndexContent>,
     index_event: Option<super::loom_search::KernelReceiptWrite>,
+    /// Bare copy of `index_event.idempotency_key`, as `ledger_key` below.
+    index_key: Option<String>,
     block: RecordId,
     workspace: RecordId,
     title: Option<String>,
@@ -1488,6 +1490,9 @@ struct BlockUpdateBinding {
 /// value already equals the stored value) is a no-op: no write, no receipt. An exact retry of an
 /// already-committed request (same `MutationMetadata`, hence the same deterministic idempotency
 /// key) re-reads the committed row without re-applying or re-receipting it.
+///
+/// The key of the index receipt comes from the indexed text. A title that returns to an earlier text of the same login
+/// therefore meets the receipt that this text already has, and the index row points to that receipt again.
 pub(crate) async fn update_loom_block(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
@@ -1577,9 +1582,9 @@ pub(crate) async fn update_loom_block(
                 "IF $expected_updated_at != NONE AND (SELECT VALUE updated_at FROM $block LIMIT 1)[0] != $expected_updated_at { THROW 'HSK-LOOM-STALE'; }; ",
                 "IF array::len((UPDATE $block SET title = IF $title = NONE { title } ELSE { $title }, pinned = IF $pinned = NONE { pinned } ELSE { $pinned }, favorite = IF $favorite = NONE { favorite } ELSE { $favorite }, pin_order = IF $pin_order = NONE { pin_order } ELSE { $pin_order }, journal_date = IF $journal_date = NONE { journal_date } ELSE { $journal_date }, last_job_id = $last_job_id, last_workflow_id = $last_workflow_id, last_actor_id = $last_actor_id, edit_event_id = $edit_event_id, last_actor_kind = $last_actor_kind, updated_at = $updated_at, event_ledger_event_id = $receipt RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; ",
                 "IF $index_content != NONE { ",
-                "LET $indexed_receipts = (SELECT * FROM kernel_event_ledger WHERE event_id = $index_event.event_id LIMIT 2); ",
+                "LET $indexed_receipts = (SELECT * FROM kernel_event_ledger WHERE idempotency_key = $index_key LIMIT 2); ",
                 "IF array::len($indexed_receipts) = 0 { IF array::len((CREATE type::record('kernel_event_ledger', $index_event.event_id) CONTENT $index_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; } ELSE IF array::len($indexed_receipts) != 1 OR $indexed_receipts[0].payload_hash != $index_event.payload_hash OR $indexed_receipts[0].payload != $index_event.payload OR $indexed_receipts[0].source_component != $index_event.source_component OR $indexed_receipts[0].aggregate_type != $index_event.aggregate_type OR $indexed_receipts[0].aggregate_id != $index_event.aggregate_id OR $indexed_receipts[0].actor_kind != $index_event.actor_kind OR $indexed_receipts[0].actor_id != $index_event.actor_id OR $indexed_receipts[0].wsids != $index_event.wsids OR $indexed_receipts[0].authority_session_id != $index_event.authority_session_id { THROW 'HSK-LOOM-INDEX-RECEIPT-CONFLICT'; }; ",
-                "IF array::len((UPSERT $search CONTENT $index_content RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; ",
+                "IF array::len((UPSERT $search CONTENT object::extend($index_content, { index_event_id: IF array::len($indexed_receipts) = 0 { $index_content.index_event_id } ELSE { $indexed_receipts[0].id } }) RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; ",
                 "} ELSE IF (SELECT VALUE id FROM $search)[0] != NONE AND array::len((UPDATE $search SET search_text = $search_text, indexed_at = time::now() RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; ",
                 "}; ",
                 "SELECT * FROM $block; ",
@@ -1587,6 +1592,7 @@ pub(crate) async fn update_loom_block(
             ),
             BlockUpdateBinding {
                 index_content,
+                index_key: index_event.as_ref().map(|event| event.idempotency_key.clone()),
                 index_event,
                 block: thing(BLOCKS_TABLE, block_id),
                 workspace: thing("workspaces", workspace_id),
