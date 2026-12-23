@@ -57435,5 +57435,16 @@
       "production_socket_model_runtime_rows_refresh_receipt_negative_states_and_detached",
       "the tests of test_wp1_console_stream_pane_argus.rs that use open_console"
     ]
+  },
+  "host_lead_20261223_patch_210_v2": {
+    "recorded_at_utc": "2026-12-23T08:36:28.266410+00:00",
+    "author": "abdb3223ddf00424f",
+    "sha256": "88213f8d3dbd2976001d054cb27268375aedd154a65236a2dbc628538aabbcfa",
+    "difference": "a fixed list of 42 event family names from FR_EVENT_REGISTRY.json and the header of row 114",
+    "reviewers": [
+      "a37e1919321a7c901, difference only",
+      "a6addd25ecae27ab8"
+    ],
+    "replaces": "210"
   }
 }
