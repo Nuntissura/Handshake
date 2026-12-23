@@ -45887,5 +45887,18 @@
     ],
     "manual": "seed.rs ~5269 says the lease reaper ends an expired session; corrected in patch 64.",
     "patch_65_limit": "Covers repeats within one process only: the trace id is new after a restart, and reconcile_durable_cleanup_receipts_after_boot has no production caller."
+  },
+  "host_lead_20261223_patches_56_59a_committed": {
+    "recorded_at_utc": "2026-12-23T02:32:59.203213+00:00",
+    "refines": "host_lead_20261223_commit_release_56_59a",
+    "committer": "af7b957f013b5deab",
+    "verified_by": "host lead: heads, trees, parent and clean checkout",
+    "commits": {
+      "56-v2": "867adb48e95a4315171ad3d1f648afefa4ad8d55",
+      "59a": "bab9b9536c1e1721c843c3143b07a4393b355661"
+    },
+    "head": "bab9b9536c1e1721c843c3143b07a4393b355661",
+    "tree": "22999eabfb5b1438ce40ab4513c395a089a5238a",
+    "state": "Not pushed, compiled or run; not the final head."
   }
 }
