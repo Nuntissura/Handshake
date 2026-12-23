@@ -46343,5 +46343,38 @@
       "thirteen planned tests prove less than their row or name says"
     ],
     "host_decision": "The table names for each weak test whether another planned test closes the gap. An AC1 protection that no planned test proves gets a test or an accepted, named limit for the final validator; a weak test name alone does not block."
+  },
+  "host_lead_20261223_patches_59b_65b_received": {
+    "recorded_at_utc": "2026-12-23T02:53:37.740820+00:00",
+    "author": "aae5c5a0251ecda21",
+    "tests_only": true,
+    "patches": [
+      {
+        "patch": "59b",
+        "sha256": "9a039a2bbbd9304bf316f60afb9dd3046a6914d16e43078d2f267ff1a749df55",
+        "tree_after_70": "376700c006db604cb2dd36ab40d57d34260ff4dd",
+        "reviewer": "af19d44964f4edc04"
+      },
+      {
+        "patch": "65b",
+        "sha256": "2feed49bf26abcc4c96b35029d09523ec16aa7ff821c9a4a5742290f44d91f59",
+        "tree_after_59b": "e3becef342150b81aa677d413c3b51c2b3334df0",
+        "reviewer": "a6b0cac3c7533c6be"
+      }
+    ],
+    "paths": "All eleven files are in both path lists; checked by the host lead.",
+    "limits_named_by_author": [
+      "a deleted receipt under an existing link is not tested, because the schema forbids that state",
+      "removing only return_to in the sandbox adapter stays unnoticed",
+      "the registry owner test runs the real availability probes of the sandbox adapters"
+    ],
+    "state": "In review; not committed, compiled or run."
+  },
+  "host_lead_20261223_receipt_corruption_fixture": {
+    "recorded_at_utc": "2026-12-23T02:53:37.740820+00:00",
+    "test": "model_runtime_registry_api::unowned_rows_with_missing_foreign_or_tampered_receipts_remain_unavailable_without_leakage, planned in draft-10",
+    "finding": "By reading, the fixture deletes a receipt that is still linked and sets a link to a receipt that does not exist. process_ledger_schema.surql line 18 refuses both: ASSERT record::exists and REFERENCE ON DELETE REJECT. The test would probably fail while preparing its data; not run.",
+    "decision": "Patch 73 by aae5c5a0251ecda21, tests only: the test first shows that the database refuses both damages, then uses the damages that can exist (no link, link to another existing receipt, receipt moved to a foreign scope). Every assertion on the HTTP answer stays. The schema is not loosened. Reviewer af19d44964f4edc04.",
+    "real_model_test": "The real-model test near line 2028 has the same false link. It is never selected in this round and is listed for the final validator."
   }
 }
