@@ -44545,5 +44545,16 @@
       "M5": "the two measured tests are never part of a reported number of passed tests"
     },
     "note": "The follow_up of a red step in stage b is free text; the host checks that it names a task and an owner."
+  },
+  "host_lead_20261223_direct_cloud_launch_known_refusal": {
+    "recorded_at_utc": "2026-12-23T01:36:58.593896+00:00",
+    "found_by": "a672583dc5aa3fd19 while preparing patch 44; code and records read by the host; not run",
+    "fact": "POST /operator-chat/launch starts only a local model with an engine profile. BYOK, Official CLI and SUBAGENT selections carry no profile, take the Delegation branch and are refused before any factory call.",
+    "known": "Deliberate and recorded: DX-172-OPCHAT-CAPTURE-PURPOSE-01, commit 9bba86ac. The Operator decided on 2026-12-11 (packet.json#/operator_decisions_20261211_delegated_launch) that MT-224 replaces it after MT-172 has a validated PASS. MT-224 is PENDING.",
+    "corrects": [
+      "The fault of host_lead_20261223_failed_byok_launch_not_stored is in the coordinator and the service path launch_scoped; through this product route a BYOK launch does not get that far today. Patch 48 stays: it is reviewed, small and needed once MT-224 opens the route."
+    ],
+    "manual": "Patch 44 also corrects the two older manual passages in seed.rs, about 4778-4781 and 6041-6049, that present direct cloud launches as working, because MT-172's own commit closed that way.",
+    "proposal": "The whole-WP condition on routed BYOK stages has no owner; MT-224 is the natural candidate, because both need an issued, limited identity for a cloud launch. Goes on the Operator list."
   }
 }
