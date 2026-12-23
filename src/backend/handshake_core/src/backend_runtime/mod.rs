@@ -665,6 +665,7 @@ async fn run(
 
         tracing::info!(target: "handshake_core", listen_addr = %actual_addr, "handshake_core started");
 
+        let document_index = activation.document_index_catch_up();
         let mut publication = mounted.write().await;
         let publication_result = activation.acknowledge_with(&runtime_instance, || {
             *publication = Some(api::workspace_activation_readiness::MountedApi::new(
@@ -676,6 +677,10 @@ async fn run(
             *publication = None;
         }
         drop(publication);
+        // Older documents get their search receipt in the background, as the person who activated the workspace.
+        let document_index_stop = tokio_util::sync::CancellationToken::new();
+        let document_index_handle = publication_result.is_ok()
+            .then(|| tokio::spawn(document_index.run(document_index_stop.clone())));
         let (consumer_cancel, consumer_cancelled) = tokio::sync::watch::channel(false);
         let mut consumer_work: ConsumerFuture<'_> = match (&consumer, publication_result.is_ok()) {
             (Some(consumer), true) => consumer.consume(&state, consumer_cancelled),
@@ -714,6 +719,7 @@ async fn run(
                 }
             }
         };
+        document_index_stop.cancel();
         // An open stream holds the read side of `mounted`, which the unmount below waits for.
         api_runtime.end_open_streams();
         let _ = consumer_cancel.send(true);
@@ -746,6 +752,12 @@ async fn run(
         let _ = recovery_handle.await;
         janitor_handle.abort();
         let _ = janitor_handle.await;
+        // Not aborted: the document that is being indexed ends first. The statement timeout bounds the wait.
+        if let Some(handle) = document_index_handle {
+            if handle.await.is_err() {
+                tracing::warn!(target: "handshake_core::document_index", "indexing of older documents did not end normally");
+            }
+        }
 
         // A timed-out Axum drain leaves spawned connection tasks alive with
         // AppState clones. Pre-abandon STOP authority before quiescing so even a

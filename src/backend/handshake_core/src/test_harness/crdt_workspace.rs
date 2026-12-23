@@ -428,6 +428,22 @@ impl AuthenticatedModelLaneFixture {
         self.signed_in_as(person.session, key)
     }
 
+    /// A spawned agent of the same account and access space, signed in on the same channel, without any right on a
+    /// resource. The product stores its actor kind as 'agent'.
+    pub async fn agent(&self, label: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        let account_key = self.identity.actor_id.as_str();
+        let key = format!("{account_key}-{label}");
+        let agent = self.storage.provision_principal(
+            account_key, &key, "spawned_agent", &key, "Operator",
+            &AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES.map(str::to_owned), account_key,
+            Some(&self.identity.channel_binding_hash), std::time::Duration::from_secs(3600)).await?;
+        let mut login = self.signed_in_as(agent.session, key)?;
+        login.identity.actor_kind = self.storage.authenticate_local_session(
+            &login.identity.session_token, &login.identity.channel_binding_hash).await?.actor_kind;
+        assert_eq!(login.identity.actor_kind, "agent", "the stored actor kind");
+        Ok(login)
+    }
+
     /// Gives `other` the `actions` on a resource that this login may read. Returns the id of the grant.
     pub async fn grant_to(
         &self,
@@ -451,6 +467,41 @@ impl AuthenticatedModelLaneFixture {
             principal_id: other.identity.principal_id.clone(), resource_id: resource, actions: actions.to_vec(),
             capability_ids, expires_at: None, delegation_chain: Vec::new(),
         }).await?.grant_id)
+    }
+
+    /// A document as it was stored before documents wrote a search receipt: created by the product, then its scope
+    /// and receipt fields emptied by the database owner.
+    pub async fn create_document_without_receipt(&self, title: &str)
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<String> {
+        let document = self.create_document(title).await?;
+        let key = json!({ "id": document });
+        self.storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_bound("UPDATE type::record('loom_block_search_index', $id) SET owner_account_id = NONE, \
+                actor_principal_id = NONE, authenticated_session_id = NONE, access_space_id = NONE, \
+                source_content_hash = NONE, mutation_fingerprint = NONE, index_event_id = NONE; \
+                UPDATE type::record('loom_blocks', $id) SET owner_account_id = NONE, actor_principal_id = NONE, \
+                authenticated_session_id = NONE, access_space_id = NONE;", key).await
+        })).await?;
+        Ok(document)
+    }
+
+    /// The person and the login that the block, the index row and its receipt of a document name alike, or `None` if
+    /// all three are empty. Read by the database owner.
+    pub async fn document_indexed_by(&self, document: &str)
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<Option<(String, String)>> {
+        let key = json!({ "id": document });
+        let rows = self.storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<serde_json::Value, _>("SELECT \
+                [block_id.actor_principal_id, block_id.authenticated_session_id] AS block, \
+                [actor_principal_id, authenticated_session_id] AS row, \
+                [index_event_id.actor_principal_id, index_event_id.authenticated_session_id] AS receipt \
+                FROM type::record('loom_block_search_index', $id);", key).await
+        })).await?;
+        assert_eq!(rows.len(), 1, "one index row");
+        assert_eq!(rows[0]["row"], rows[0]["block"], "row and block name the same login");
+        assert_eq!(rows[0]["row"], rows[0]["receipt"], "row and receipt name the same login");
+        Ok(rows[0]["row"][0].as_str().zip(rows[0]["row"][1].as_str())
+            .map(|(person, login)| (person.to_owned(), login.to_owned())))
     }
 
     /// Withdraws the right by which this login reads a resource.

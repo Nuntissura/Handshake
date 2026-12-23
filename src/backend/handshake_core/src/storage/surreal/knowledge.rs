@@ -1333,7 +1333,12 @@ where
 
 const LOOM_PROJECTION_STATEMENT: &str = "IF (SELECT VALUE id FROM loom_blocks WHERE block_id = $doc_block_id LIMIT 1)[0] != NONE { IF (SELECT VALUE id FROM loom_blocks WHERE block_id = $doc_block_id AND workspace_id = $workspace AND content_type = 'note' LIMIT 1)[0] = NONE { THROW 'HSK-KRD-LOOM-IDENTITY'; }; UPDATE loom_blocks SET source_rich_document_id = type::record('knowledge_rich_documents', $doc_block_id), title = $doc_title, content_hash = $doc_content_sha256, derived_json = $doc_derived_json, last_actor_kind = $loom_actor_kind, last_actor_id = $loom_actor_id, edit_event_id = $loom_edit_event_id, updated_at = time::now() WHERE block_id = $doc_block_id RETURN NONE; } ELSE { CREATE type::record('loom_blocks', $doc_block_id) CONTENT { source_rich_document_id: type::record('knowledge_rich_documents', $doc_block_id), block_id: $doc_block_id, workspace_id: $workspace, content_type: 'note', title: $doc_title, content_hash: $doc_content_sha256, derived_json: $doc_derived_json, last_actor_kind: $loom_actor_kind, last_actor_id: $loom_actor_id, edit_event_id: $loom_edit_event_id } RETURN NONE; };";
 
-const SEARCH_PROJECTION_STATEMENT: &str = "IF (SELECT VALUE id FROM loom_block_search_index WHERE block_id = type::record('loom_blocks', $doc_block_id) LIMIT 1)[0] != NONE { IF (SELECT VALUE id FROM loom_block_search_index WHERE block_id = type::record('loom_blocks', $doc_block_id) AND workspace_id = $workspace AND content_type = 'note' LIMIT 1)[0] = NONE { THROW 'HSK-KRD-SEARCH-IDENTITY'; }; UPDATE loom_block_search_index SET search_text = $doc_search_text, indexed_at = time::now() WHERE block_id = type::record('loom_blocks', $doc_block_id) RETURN NONE; } ELSE { CREATE type::record('loom_block_search_index', type::record('loom_blocks', $doc_block_id)) CONTENT { block_id: type::record('loom_blocks', $doc_block_id), workspace_id: $workspace, content_type: 'note', search_text: $doc_search_text } RETURN NONE; };";
+/// Without a signed-in user the row carries no scope and no receipt, as before. If a signed-in principal without a
+/// receipt of its own replaces a text, the earlier entry is emptied: its receipt is for the replaced text and names
+/// somebody else. The document then waits, as an older one, for its creator or for the next save. As a signed-in user
+/// the document writer is also the index writer: block, index row and receipt name this person and the present login.
+/// A text that returns within one login repeats the idempotency key, so the statement then uses the receipt that exists.
+const SEARCH_PROJECTION_STATEMENT: &str = "IF $doc_index_event = NONE { IF (SELECT VALUE id FROM loom_block_search_index WHERE block_id = type::record('loom_blocks', $doc_block_id) LIMIT 1)[0] != NONE { IF (SELECT VALUE id FROM loom_block_search_index WHERE block_id = type::record('loom_blocks', $doc_block_id) AND workspace_id = $workspace AND content_type = 'note' LIMIT 1)[0] = NONE { THROW 'HSK-KRD-SEARCH-IDENTITY'; }; UPDATE loom_block_search_index SET search_text = $doc_search_text, indexed_at = time::now() WHERE block_id = type::record('loom_blocks', $doc_block_id) RETURN NONE; IF $auth != NONE AND (SELECT VALUE index_event_id FROM loom_block_search_index WHERE block_id = type::record('loom_blocks', $doc_block_id) LIMIT 1)[0] != NONE { IF array::len((UPDATE loom_block_search_index SET owner_account_id = NONE, actor_principal_id = NONE, authenticated_session_id = NONE, access_space_id = NONE, source_content_hash = NONE, mutation_fingerprint = NONE, index_event_id = NONE, embedding = NONE, embedding_model = NONE, embedding_dimension = NONE WHERE block_id = type::record('loom_blocks', $doc_block_id) RETURN VALUE id)) != 1 OR array::len((UPDATE loom_blocks SET owner_account_id = NONE, actor_principal_id = NONE, authenticated_session_id = NONE, access_space_id = NONE WHERE block_id = $doc_block_id RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; } ELSE { CREATE type::record('loom_block_search_index', type::record('loom_blocks', $doc_block_id)) CONTENT { block_id: type::record('loom_blocks', $doc_block_id), workspace_id: $workspace, content_type: 'note', search_text: $doc_search_text } RETURN NONE; }; } ELSE { LET $index_row = (SELECT VALUE id FROM loom_block_search_index WHERE block_id = type::record('loom_blocks', $doc_block_id) LIMIT 1)[0]; IF $index_row != NONE AND array::len((SELECT VALUE id FROM $index_row WHERE workspace_id = $workspace AND content_type = 'note')) != 1 { THROW 'HSK-KRD-SEARCH-IDENTITY'; }; LET $index_receipts = (SELECT id, payload_hash FROM kernel_event_ledger WHERE idempotency_key = $doc_index_event.idempotency_key LIMIT 2); IF array::len($index_receipts) = 0 { IF array::len((CREATE type::record('kernel_event_ledger', $doc_index_event.event_id) CONTENT $doc_index_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; } ELSE IF array::len($index_receipts) != 1 OR $index_receipts[0].payload_hash != $doc_index_event.payload_hash { THROW 'HSK-403-PROTECTED-RESOURCE'; }; IF array::len((UPDATE loom_blocks SET owner_account_id = $doc_index_content.owner_account_id, actor_principal_id = $doc_index_content.actor_principal_id, authenticated_session_id = $doc_index_content.authenticated_session_id, access_space_id = $doc_index_content.access_space_id WHERE block_id = $doc_block_id RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; LET $index_content = object::extend($doc_index_content, { index_event_id: IF array::len($index_receipts) = 0 { $doc_index_content.index_event_id } ELSE { $index_receipts[0].id } }); IF $index_row != NONE { IF array::len((UPDATE $index_row CONTENT $index_content RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; } ELSE { IF array::len((CREATE type::record('loom_block_search_index', $doc_block_id) CONTENT $index_content RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; };";
 
 const LOOM_IDENTITY_GUARDS: [(&str, fn() -> StorageError); 2] = [
     ("HSK-KRD-LOOM-IDENTITY", || {
@@ -1343,6 +1348,105 @@ const LOOM_IDENTITY_GUARDS: [(&str, fn() -> StorageError); 2] = [
         StorageError::Conflict("rich document LoomBlock search projection identity mismatch")
     }),
 ];
+
+/// The index row and the receipt of a document's search text, written by the signed-in user. Both are absent without
+/// one, and for a signed-in principal of a kind that no receipt can name.
+type DocumentIndexWrite = (
+    Option<super::loom_search::IndexContent>,
+    Option<super::loom_search::KernelReceiptWrite>,
+);
+
+#[derive(SurrealValue)]
+struct SignedInActor {
+    actor_kind: String,
+    actor_id: String,
+}
+
+/// Prepares the index row and the receipt for `search_text`, with the helper that Loom blocks use. The scope and the
+/// actor come from the session that the database authenticated, never from the caller.
+///
+/// The product also signs in principals of the kind 'agent', which `KernelActor` does not have. Such a principal still
+/// writes the document, but without a search receipt, because a receipt would have to name another kind.
+async fn document_index_write(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    document_id: &str,
+    content_sha256: &str,
+    search_text: &str,
+) -> StorageResult<DocumentIndexWrite> {
+    use crate::kernel::KernelActor;
+    if super::current_record_user_scope().is_none() {
+        return Ok((None, None));
+    }
+    let workspace = workspace_id.to_owned();
+    let (exact, actors) = storage
+        .with_data_operation(move |database| {
+            Box::pin(async move {
+                let exact =
+                    super::event_ledger::current_loom_exact_scope(&database, &workspace).await;
+                let actors = database
+                    .query_values::<SignedInActor, _>(
+                        "RETURN [{ actor_kind: $auth.principal_id.actor_kind, actor_id: $auth.principal_id.actor_id }];",
+                        serde_json::json!({}),
+                    )
+                    .await?;
+                Ok((exact, actors))
+            })
+        })
+        .await
+        .map_err(map_err)?;
+    let exact = exact?;
+    let SignedInActor { actor_kind, actor_id: id } = actors
+        .into_iter()
+        .next()
+        .ok_or(StorageError::Guard("HSK-403-PROTECTED-RESOURCE"))?;
+    let actor = match actor_kind.as_str() {
+        "operator" => KernelActor::Operator(id),
+        "system" => KernelActor::System(id),
+        "session_broker" => KernelActor::SessionBroker(id),
+        "model_adapter" => KernelActor::ModelAdapter(id),
+        "toolgate" => KernelActor::ToolGate(id),
+        "validation_runner" => KernelActor::ValidationRunner(id),
+        "promotion_gate" => KernelActor::PromotionGate(id),
+        _ => {
+            tracing::info!(target: "handshake_core::document_index", outcome = "actor_kind_without_receipt",
+                "a document is stored without a search receipt");
+            return Ok((None, None));
+        }
+    };
+    // `keyword_index` joins the text fields of a block. The title alone carries the document's search text here, so
+    // the stored text stays byte-equal to `$doc_search_text`.
+    let now = Utc::now();
+    let block = crate::storage::LoomBlock {
+        block_id: document_id.to_owned(),
+        workspace_id: workspace_id.to_owned(),
+        content_type: crate::storage::LoomBlockContentType::Note,
+        document_id: None,
+        asset_id: None,
+        title: Some(search_text.to_owned()),
+        original_filename: None,
+        content_hash: Some(content_sha256.to_owned()),
+        pinned: false,
+        favorite: false,
+        pin_order: None,
+        journal_date: None,
+        created_at: now,
+        updated_at: now,
+        imported_at: None,
+        derived: crate::storage::LoomBlockDerived::default(),
+    };
+    let (content, event) = super::event_ledger::with_loom_session_receipt(
+        actor,
+        workspace_id.to_owned(),
+        async { super::loom_search::keyword_index(&exact, &block) },
+    )
+    .await?;
+    Ok((Some(content), Some(event)))
+}
+
+fn document_index_binds((content, event): DocumentIndexWrite) -> Binds {
+    vec![b("doc_index_content", content), b("doc_index_event", event)]
+}
 
 /// Binds shared by every transaction embedding the two projection statements.
 #[allow(clippy::too_many_arguments)]
@@ -1355,8 +1459,10 @@ fn projection_binds(
     search_text: &str,
     loom_actor_kind: &str,
     loom_actor_id: Option<String>,
+    index: DocumentIndexWrite,
 ) -> Binds {
-    vec![
+    let mut binds = document_index_binds(index);
+    binds.extend([
         b("doc_block_id", document_id.to_owned()),
         b("workspace", workspace),
         b("doc_title", title.to_owned()),
@@ -1366,7 +1472,8 @@ fn projection_binds(
         b("loom_actor_kind", loom_actor_kind.to_owned()),
         b("loom_actor_id", loom_actor_id),
         b("loom_edit_event_id", uuid::Uuid::now_v7().to_string()),
-    ]
+    ]);
+    binds
 }
 
 fn loom_projection_inputs(
@@ -1998,6 +2105,14 @@ async fn create_rich_document_transaction(
     // backlink writes(5..9) title anchor(10) COMMIT. The document row is read
     // back from index 1, so appending the anchor keeps every index stable.
     let anchor_statement = title_anchor_statement(TITLE_ANCHOR_SLOT_CURRENT);
+    let index = document_index_write(
+        storage,
+        &new_document.workspace_id,
+        &rich_document_id,
+        &content_sha256,
+        &search_text,
+    )
+    .await?;
     let statement = format!(
         "BEGIN TRANSACTION;\n\
          CREATE type::record('knowledge_rich_documents', $doc_id) CONTENT {{ rich_document_id: $doc_id, workspace_id: $workspace, document_id: $legacy_document_id, title: $doc_title, schema_version: $schema_version, content_json: $content_json, content_sha256: $doc_content_sha256, crdt_document_id: $crdt_document_id, crdt_snapshot_id: $crdt_snapshot_id, promotion_receipt_event_id: $promotion_receipt, project_ref: $project_ref, folder_ref: $folder_ref, authority_label: $authority_label, owner_actor_kind: $owner_actor_kind, owner_actor_id: $owner_actor_id }} RETURN AFTER;\n\
@@ -2040,6 +2155,7 @@ async fn create_rich_document_transaction(
         &search_text,
         loom_actor_kind,
         new_document.owner_actor_id.clone(),
+        index,
     ));
     binds.extend(backlink_write_binds(
         thing(WORKSPACES_TABLE, &new_document.workspace_id),
@@ -2261,6 +2377,14 @@ async fn save_rich_document_version_transaction(
 
     let content_sha256 = knowledge_canonical_json_sha256(content_json);
     let (derived_json, search_text) = loom_projection_inputs(&current.title, content_json)?;
+    let index = document_index_write(
+        storage,
+        &current.workspace_id,
+        rich_document_id,
+        &content_sha256,
+        &search_text,
+    )
+    .await?;
 
     // Statements: BEGIN(0) guarded-update(1) loom(2) search(3) version(4)
     // draft-delete(5) [claim(6)] final-select(6|7) COMMIT.
@@ -2310,6 +2434,7 @@ async fn save_rich_document_version_transaction(
             }
             .to_owned(),
         ),
+        index,
     ));
     if let Some(claim) = &claim {
         binds.extend(idempotency_claim_binds(
@@ -4385,6 +4510,14 @@ impl KnowledgeStore for SurrealDatabase {
                 }
             }
             let (_, search_text) = loom_projection_inputs(title, &current.content_json)?;
+            let index = document_index_write(
+                self.storage(),
+                &current.workspace_id,
+                rich_document_id,
+                &current.content_sha256,
+                &search_text,
+            )
+            .await?;
             // A rename changes which live documents hold BOTH titles, and the
             // atomic delete decides its backlink scope from exactly that set,
             // so the transaction writes both anchors (R1-1-2 remediation (b)).
@@ -4422,6 +4555,7 @@ impl KnowledgeStore for SurrealDatabase {
                 b("doc_block_id", rich_document_id.to_owned()),
                 b("doc_search_text", search_text),
             ];
+            binds.extend(document_index_binds(index));
             binds.extend(title_anchor_binds(TITLE_ANCHOR_SLOT_CURRENT, &new_anchor));
             if !previous_anchor_statement.is_empty() {
                 binds.extend(title_anchor_binds(
@@ -6010,6 +6144,141 @@ impl SurrealDatabase {
     }
 }
 
+/// What one batch of [`SurrealDatabase::index_own_documents_batch`] did. Counts only: it goes into the log.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct DocumentIndexBatch {
+    /// The last document that the batch looked at. `None` after the last batch.
+    pub(crate) next: Option<String>,
+    pub(crate) indexed: u64,
+    /// Documents that this person did not create. They wait for a save.
+    pub(crate) of_others: u64,
+    /// Changed, deleted, indexed or withdrawn from this person since the batch was read.
+    pub(crate) skipped: u64,
+    pub(crate) failed: u64,
+}
+
+#[derive(SurrealValue)]
+struct UnindexedDocument {
+    rich_document_id: String,
+    own: bool,
+}
+
+const INDEX_CATCH_UP_SKIPPED: &str = "HSK-KRD-INDEX-SKIPPED";
+
+impl SurrealDatabase {
+    /// Indexes up to `limit` documents after `after` that no signed-in user has indexed yet. The caller must run as
+    /// a signed-in user, whose table rules decide every read and write.
+    ///
+    /// Only documents that this person created in this account and access space count as own. Their resource row
+    /// proves it: `created_by_principal_id` is fixed by the database at the creation and cannot change. Who saved a
+    /// document last is not stored in a provable way, so nothing is derived from that.
+    pub(crate) async fn index_own_documents_batch(
+        &self,
+        workspace_id: &str,
+        after: &str,
+        limit: u32,
+        stop: &tokio_util::sync::CancellationToken,
+    ) -> StorageResult<DocumentIndexBatch> {
+        if super::current_record_user_scope().is_none() {
+            return Err(StorageError::Guard("HSK-403-PROTECTED-RESOURCE"));
+        }
+        let rows: Vec<UnindexedDocument> = query_rows(
+            self.storage(),
+            "SELECT rich_document_id, array::len((SELECT VALUE id FROM protected_resources WHERE resource_kind = 'rich_document' AND external_resource_id = $parent.rich_document_id AND created_by_principal_id = $auth.principal_id AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id AND lifecycle_state = 'active')) = 1 AS own FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE AND rich_document_id > $after AND type::record('loom_block_search_index', rich_document_id).index_event_id = NONE ORDER BY rich_document_id LIMIT $limit;",
+            vec![
+                b("workspace", thing(WORKSPACES_TABLE, workspace_id)),
+                b("after", after.to_owned()),
+                b("limit", i64::from(limit)),
+            ],
+        )
+        .await?;
+        let mut batch = DocumentIndexBatch::default();
+        if rows.len() == limit as usize {
+            batch.next = rows.last().map(|row| row.rich_document_id.clone());
+        }
+        for row in rows {
+            if stop.is_cancelled() {
+                batch.next = None;
+                break;
+            }
+            if !row.own {
+                batch.of_others += 1;
+                continue;
+            }
+            match self.index_own_document(workspace_id, &row.rich_document_id).await {
+                Ok(true) => batch.indexed += 1,
+                Ok(false) => batch.skipped += 1,
+                Err(_) => batch.failed += 1,
+            }
+        }
+        Ok(batch)
+    }
+
+    /// Indexes one document, or returns `false` if it no longer qualifies. The transaction checks again what the
+    /// batch read: the creator, the content, and that nobody has indexed the document. It never replaces an entry. A
+    /// save, a rename or a deletion at the same time writes the same block, so one of the two runs again.
+    async fn index_own_document(
+        &self,
+        workspace_id: &str,
+        rich_document_id: &str,
+    ) -> StorageResult<bool> {
+        let keys = vec![LockKey::record(
+            KNOWLEDGE_RICH_DOCUMENTS_TABLE,
+            rich_document_id.to_owned(),
+        )];
+        let replay_key = format!("krd-index:{rich_document_id}");
+        guarded_mutation(self, keys, replay_key, None, || async move {
+            let Some(current) = read_live_rich_document(self.storage(), rich_document_id).await?
+            else {
+                return Ok(false);
+            };
+            if current.workspace_id != workspace_id {
+                return Ok(false);
+            }
+            let (_, search_text) = loom_projection_inputs(&current.title, &current.content_json)?;
+            let index = document_index_write(
+                self.storage(),
+                workspace_id,
+                rich_document_id,
+                &current.content_sha256,
+                &search_text,
+            )
+            .await?;
+            if index.1.is_none() {
+                return Ok(false);
+            }
+            let statement = format!(
+                "BEGIN TRANSACTION;\n\
+                 IF array::len((SELECT VALUE id FROM protected_resources WHERE resource_kind = 'rich_document' AND external_resource_id = $doc_block_id AND created_by_principal_id = $auth.principal_id AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id AND lifecycle_state = 'active')) != 1 \
+                 OR array::len((SELECT VALUE id FROM knowledge_rich_documents WHERE rich_document_id = $doc_block_id AND workspace_id = $workspace AND deleted_at = NONE AND content_sha256 = $doc_content_sha256 AND title = $doc_title)) != 1 \
+                 OR array::len((SELECT VALUE id FROM loom_blocks WHERE block_id = $doc_block_id AND workspace_id = $workspace AND content_type = 'note' AND owner_account_id = NONE AND actor_principal_id = NONE AND authenticated_session_id = NONE AND access_space_id = NONE)) != 1 \
+                 OR array::len((SELECT VALUE id FROM loom_block_search_index WHERE block_id = type::record('loom_blocks', $doc_block_id) AND (owner_account_id != NONE OR actor_principal_id != NONE OR authenticated_session_id != NONE OR access_space_id != NONE OR index_event_id != NONE))) != 0 \
+                 {{ THROW '{INDEX_CATCH_UP_SKIPPED}'; }};\n\
+                 {SEARCH_PROJECTION_STATEMENT}\n\
+                 COMMIT TRANSACTION;"
+            );
+            let mut binds = vec![
+                b("workspace", thing(WORKSPACES_TABLE, workspace_id)),
+                b("doc_block_id", rich_document_id.to_owned()),
+                b("doc_title", current.title.clone()),
+                b("doc_content_sha256", current.content_sha256.clone()),
+                b("doc_search_text", search_text),
+            ];
+            binds.extend(document_index_binds(index));
+            match raw_execute(self.storage(), statement, binds).await {
+                Ok(()) => Ok(true),
+                Err(error) if error.to_string().contains(INDEX_CATCH_UP_SKIPPED) => Ok(false),
+                Err(error) => match map_guarded_err(error, &[LOOM_IDENTITY_GUARDS[1]]) {
+                    // The table rules refused the write: this person may not update the document.
+                    StorageError::Guard(_) => Ok(false),
+                    error => Err(error),
+                },
+            }
+        })
+        .await
+    }
+}
+
 #[cfg(test)]
 mod guarded_error_tests {
     use super::*;
@@ -6742,5 +7011,242 @@ impl handshake_document_surreal::DocumentQuery for SurrealStorage {
                 Some(guards) => map_guarded_err(error, guards),
                 None => map_err(error),
             })
+    }
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod document_index_receipt_tests {
+    //! Documents write a search receipt, and older documents get one at the activation. Everything runs through the
+    //! production operations as signed-in people. Stored rows are read back by the database owner.
+    use super::super::resource_authority::{ResourceAction, ResourceKind};
+    use super::*;
+    use crate::storage::tests::embedded_test_backend;
+    use crate::swarm_orchestration::model_lane::ModelLaneError;
+    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture as Login;
+    use serde_json::json;
+    use tokio_util::sync::CancellationToken;
+
+    fn body(text: &str) -> JsonValue {
+        json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]})
+    }
+
+    /// Saves `text` as the version after `version`, as the signed-in user of a document update.
+    async fn save(login: &Login, document: &str, version: i64, text: &str) {
+        let database = SurrealDatabase::new(login.storage.clone());
+        login.operation(ResourceKind::RichDocument, document, ResourceAction::Update, "fs.write").await
+            .expect("the login may update the document")
+            .run(async {
+                database.save_knowledge_rich_document_version(document, version, body(text), None, None, None).await
+                    .map_err(ModelLaneError::from)
+            }).await.expect("the save commits");
+    }
+
+    /// One batch of the activation, with the right that the activation holds.
+    async fn batch(login: &Login, after: &str, limit: u32, stop: &CancellationToken) -> DocumentIndexBatch {
+        let database = SurrealDatabase::new(login.storage.clone());
+        let workspace = login.identity.workspace_id.as_str();
+        login.operation(ResourceKind::Workspace, workspace, ResourceAction::Create, "fs.write").await
+            .expect("the login may create in the workspace")
+            .run(async {
+                database.index_own_documents_batch(workspace, after, limit, stop).await.map_err(ModelLaneError::from)
+            }).await.expect("the batch runs")
+    }
+
+    async fn indexed_by(login: &Login, document: &str) -> Option<(String, String)> {
+        login.document_indexed_by(document).await.expect("the database owner reads the index row")
+    }
+
+    fn name(login: &Login) -> Option<(String, String)> {
+        Some((login.identity.principal_id.clone(), login.identity.session_id.clone()))
+    }
+
+    fn counts(indexed: u64, of_others: u64, skipped: u64) -> DocumentIndexBatch {
+        DocumentIndexBatch { next: None, indexed, of_others, skipped, failed: 0 }
+    }
+
+    /// Red at the state before this change: a document wrote no receipt, so no search found it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_document_is_found_after_create_save_and_rename_in_a_later_login() {
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let first = Box::pin(Login::create(&backend.storage, "document-receipt", &[])).await.expect("signed-in owner");
+        let document = first.create_document("quarry").await.expect("the document is created");
+        let hit = vec![(document.clone(), 0)];
+        assert_eq!(first.search_loom("quarry").await.expect("search"), hit, "created");
+        assert_eq!(indexed_by(&first, &document).await, name(&first));
+
+        let second = Box::pin(first.log_in_again()).await.expect("logout and login");
+        assert_eq!(second.search_loom("quarry").await.expect("search"), hit, "created in the earlier login");
+        // The third save returns to the first text, in the same login and so under the same receipt key.
+        for (version, text) in [(1, "granite"), (2, "marble"), (3, "granite")] {
+            save(&second, &document, version, text).await;
+            assert_eq!(second.search_loom(text).await.expect("search"), hit, "saved as version {}", version + 1);
+        }
+        assert!(second.search_loom("marble").await.expect("search").is_empty(), "the replaced text is gone");
+        assert_eq!(indexed_by(&second, &document).await, name(&second));
+
+        let database = SurrealDatabase::new(backend.storage.clone());
+        second.operation(ResourceKind::RichDocument, &document, ResourceAction::Update, "fs.write").await
+            .expect("the login may update the document")
+            .run(async {
+                database.rename_knowledge_rich_document(&document, "lighthouse", None).await.map_err(ModelLaneError::from)
+            }).await.expect("the rename commits");
+        let third = Box::pin(second.log_in_again()).await.expect("logout and login");
+        assert_eq!(third.search_loom("lighthouse").await.expect("search"), hit, "renamed in the earlier login");
+        assert!(third.search_loom("quarry").await.expect("search").is_empty(), "the old title is gone");
+        drop((first, second, third, database));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Red at the state before this change: nothing indexed an older document. The two checks on the member go red if
+    /// the batch took documents of another person or replaced an entry.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_member_who_activates_first_does_not_take_over_the_documents_of_the_owner() {
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "document-member-first", &[])).await.expect("signed-in owner");
+        let document = owner.create_document_without_receipt("quarry").await.expect("an older document");
+        assert_eq!(indexed_by(&owner, &document).await, None);
+        assert!(owner.search_loom("quarry").await.expect("search").is_empty(), "nobody finds it yet");
+        let member = Box::pin(owner.colleague("member")).await.expect("second person");
+        let workspace = owner.identity.workspace_id.clone();
+        for (kind, id) in [(ResourceKind::Workspace, &workspace), (ResourceKind::RichDocument, &document)] {
+            owner.grant_to(&member, kind, id, &[ResourceAction::Read, ResourceAction::Create, ResourceAction::Update])
+                .await.expect("the member may read and update");
+        }
+        let run = CancellationToken::new();
+        assert_eq!(batch(&member, "", 16, &run).await, counts(0, 1, 0), "the member only counts it");
+        assert_eq!(indexed_by(&owner, &document).await, None, "still free for its creator");
+
+        let stopped = CancellationToken::new();
+        stopped.cancel();
+        assert_eq!(batch(&owner, "", 16, &stopped).await, counts(0, 0, 0), "a stopped run writes nothing");
+        let later = Box::pin(owner.log_in_again()).await.expect("logout and login");
+        assert_eq!(batch(&later, "", 16, &run).await, counts(1, 0, 0), "the creator indexes it");
+        assert_eq!(indexed_by(&later, &document).await, name(&later));
+        assert_eq!(later.search_loom("quarry").await.expect("search"), [(document.clone(), 0)]);
+
+        // The member saves and becomes the index writer. The next activation of the creator leaves that entry alone.
+        save(&member, &document, 1, "granite").await;
+        assert_eq!(batch(&later, "", 16, &run).await, counts(0, 0, 0), "nothing is left to index");
+        let database = SurrealDatabase::new(backend.storage.clone());
+        let taken = later.operation(ResourceKind::Workspace, &workspace, ResourceAction::Create, "fs.write").await
+            .expect("the creator may create in the workspace")
+            .run(async { database.index_own_document(&workspace, &document).await.map_err(ModelLaneError::from) })
+            .await.expect("the check runs");
+        assert!(!taken, "the transaction itself refuses to replace an entry");
+        assert_eq!(indexed_by(&later, &document).await, name(&member));
+        drop((owner, member, later, database));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Red with the first version of this change: every write of an agent ended at HSK-403. It goes red as well if the
+    /// agent's text stayed under the receipt of the person whose text it replaced.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_agent_creates_saves_and_renames_a_document_without_a_receipt() {
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "document-agent", &[])).await.expect("signed-in owner");
+        let agent = Box::pin(owner.agent("agent")).await.expect("an agent of the same account");
+        let workspace = owner.identity.workspace_id.clone();
+        owner.grant_to(&agent, ResourceKind::Workspace, &workspace, &[ResourceAction::Read, ResourceAction::Create])
+            .await.expect("the agent may create in the workspace");
+        let database = SurrealDatabase::new(backend.storage.clone());
+        let rename = |document: String, title: &'static str| {
+            let (agent, database) = (&agent, &database);
+            async move {
+                agent.operation(ResourceKind::RichDocument, &document, ResourceAction::Update, "fs.write").await
+                    .expect("the agent may update the document")
+                    .run(async {
+                        database.rename_knowledge_rich_document(&document, title, None).await.map_err(ModelLaneError::from)
+                    }).await.expect("the rename commits")
+            }
+        };
+        let read = |document: String| {
+            let (agent, database) = (&agent, &database);
+            async move {
+                agent.operation(ResourceKind::RichDocument, &document, ResourceAction::Read, "fs.read").await
+                    .expect("the agent may read the document")
+                    .run(async {
+                        read_live_rich_document(database.storage(), &document).await.map_err(ModelLaneError::from)
+                    }).await.expect("the read runs").expect("the document is live")
+            }
+        };
+
+        let own = agent.create_document("quarry").await.expect("the agent creates a document");
+        save(&agent, &own, 1, "granite").await;
+        rename(own.clone(), "lighthouse").await;
+        let stored = read(own.clone()).await;
+        assert_eq!((stored.title.as_str(), stored.content_json), ("lighthouse", body("granite")));
+        assert_eq!(indexed_by(&owner, &own).await, None, "no entry names an actor");
+
+        // A document of the owner that the agent changes.
+        let shared = owner.create_document("harbour").await.expect("the owner creates a document");
+        owner.grant_to(&agent, ResourceKind::RichDocument, &shared, &[ResourceAction::Read, ResourceAction::Update])
+            .await.expect("the agent may update this document");
+        assert_eq!(indexed_by(&owner, &shared).await, name(&owner), "positive control");
+        save(&agent, &shared, 1, "marble").await;
+        assert_eq!(read(shared.clone()).await.content_json, body("marble"));
+        assert_eq!(indexed_by(&owner, &shared).await, None, "the receipt of the replaced text is no longer named");
+        assert!(owner.search_loom("harbour").await.expect("search").is_empty(), "without a receipt nobody finds it");
+        let run = CancellationToken::new();
+        assert_eq!(batch(&owner, "", 16, &run).await, counts(1, 0, 0), "the next activation of the owner indexes it");
+        assert_eq!(owner.search_loom("marble").await.expect("search"), [(shared, 0)]);
+        assert_eq!(batch(&agent, "", 16, &run).await, counts(0, 0, 1), "the agent's own document is passed over");
+        assert_eq!(indexed_by(&owner, &own).await, None);
+        drop((owner, agent, database));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Red at the state before this change, where no batch exists. The document whose right ends goes red if a later
+    /// batch relied on what an earlier one had checked.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_right_that_ends_between_two_batches_ends_the_indexing_of_that_document() {
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "document-right-ends", &[])).await.expect("signed-in owner");
+        let mut documents = Vec::new();
+        for title in ["quarry", "harbour", "lighthouse"] {
+            documents.push(owner.create_document_without_receipt(title).await.expect("an older document"));
+        }
+        documents.sort();
+        let run = CancellationToken::new();
+        let first = batch(&owner, "", 1, &run).await;
+        assert_eq!(first, DocumentIndexBatch { next: Some(documents[0].clone()), ..counts(1, 0, 0) });
+
+        // One document stays readable but no longer writable, the other is withdrawn entirely.
+        backend.storage.test_admin_query(format!(
+            "UPDATE resource_grants SET actions = ['read'] WHERE resource_id.external_resource_id = '{}';", documents[1]
+        )).await.expect("narrow the right").check().expect("the right is narrowed");
+        owner.give_up(ResourceKind::RichDocument, &documents[2]).await.expect("the right is withdrawn");
+        assert_eq!(batch(&owner, &documents[0], 16, &run).await, counts(0, 0, 1), "read right alone does not index");
+        assert_eq!(indexed_by(&owner, &documents[0]).await, name(&owner));
+        assert_eq!(indexed_by(&owner, &documents[1]).await, None);
+        assert_eq!(indexed_by(&owner, &documents[2]).await, None);
+        drop(owner);
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Red at the state before this change, where no batch exists. The counts go red if one document were indexed
+    /// twice or if the loser of the race reported a failure.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn two_activations_at_once_index_every_document_once() {
+        let backend = embedded_test_backend().await.expect("isolated store");
+        let owner = Box::pin(Login::create(&backend.storage, "document-two-runs", &[])).await.expect("signed-in owner");
+        let mut documents = Vec::new();
+        for title in ["quarry", "harbour", "lighthouse"] {
+            documents.push(owner.create_document_without_receipt(title).await.expect("an older document"));
+        }
+        let owner = Box::pin(owner.log_in_again()).await.expect("logout and login");
+        let run = CancellationToken::new();
+        // Two database handles, so that no lock inside the process orders the two runs.
+        let (left, right) = tokio::join!(batch(&owner, "", 16, &run), batch(&owner, "", 16, &run));
+        assert_eq!(left.indexed + right.indexed, 3, "{left:?} {right:?}");
+        assert_eq!(left.failed + right.failed, 0, "{left:?} {right:?}");
+        for document in &documents {
+            assert_eq!(indexed_by(&owner, document).await, name(&owner));
+            assert_eq!(owner.storage.test_admin_query(format!(
+                "SELECT VALUE event_id FROM kernel_event_ledger WHERE aggregate_type = 'loom_block_search_index' \
+                 AND aggregate_id = '{document}' AND authenticated_session_id = '{}';", owner.identity.session_id
+            )).await.expect("read the receipts").take::<Vec<String>>(0).expect("event ids").len(), 1, "one receipt");
+        }
+        drop(owner);
+        backend.close_and_remove().await.expect("remove the store");
     }
 }

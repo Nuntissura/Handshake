@@ -316,6 +316,16 @@ impl WorkspaceActivationRequest {
             &self.state, &self.headers, self.scope.exact(), operation,
         ).await
     }
+
+    /// The indexing of older documents for this activation. Take it before `acknowledge_with` consumes the request.
+    pub(crate) fn document_index_catch_up(&self) -> DocumentIndexCatchUp {
+        DocumentIndexCatchUp {
+            state: self.state.clone(),
+            headers: self.headers.clone(),
+            scope: self.scope.exact().clone(),
+        }
+    }
+
     pub async fn acknowledge_with<R, F>(self, runtime: &R, publication: F) -> Result<(), (StatusCode, Json<Value>)>
     where
         R: serde::Serialize + Sync,
@@ -353,6 +363,84 @@ impl WorkspaceActivationRequest {
 
     pub fn unavailable(self) {
         let _ = self.reply.send(Err(activation_unavailable()));
+    }
+}
+
+const DOCUMENT_INDEX_BATCH: u32 = 16;
+
+/// Indexes the documents that the signed-in person created before documents wrote a search receipt. It holds the
+/// issued credentials of the activation, never the service client, and checks them again before every batch, so a
+/// logout or a withdrawn right ends it. No `Debug`: the headers carry the session token.
+pub(crate) struct DocumentIndexCatchUp {
+    state: AccountBootstrapState,
+    headers: HeaderMap,
+    scope: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+}
+
+/// What the whole run did, in counts, and why it ended.
+#[derive(Debug, PartialEq)]
+struct DocumentIndexReport {
+    outcome: &'static str,
+    indexed: u64,
+    of_others: u64,
+    skipped: u64,
+    failed: u64,
+}
+
+impl DocumentIndexCatchUp {
+    /// Runs until every document was looked at, `stop` is cancelled or the authority ends. `stop` takes effect
+    /// between two documents, so whoever cancels it waits for this future. A failure is logged and goes no further.
+    pub(crate) async fn run(self, stop: tokio_util::sync::CancellationToken) {
+        let report = self.index_batches(&stop, DOCUMENT_INDEX_BATCH).await;
+        if matches!(report.outcome, "complete" | "stopped") && report.failed == 0 {
+            tracing::info!(target: "handshake_core::document_index", outcome = report.outcome,
+                indexed = report.indexed, of_others = report.of_others, skipped = report.skipped,
+                "indexing of older documents ended");
+        } else {
+            tracing::warn!(target: "handshake_core::document_index", outcome = report.outcome,
+                indexed = report.indexed, of_others = report.of_others, skipped = report.skipped,
+                failed = report.failed, "indexing of older documents ended with failures");
+        }
+    }
+
+    async fn index_batches(
+        &self,
+        stop: &tokio_util::sync::CancellationToken,
+        limit: u32,
+    ) -> DocumentIndexReport {
+        let database = crate::storage::surreal::SurrealDatabase::new(self.state.surreal.clone());
+        let mut report = DocumentIndexReport {
+            outcome: "complete", indexed: 0, of_others: 0, skipped: 0, failed: 0,
+        };
+        let mut after = String::new();
+        loop {
+            if stop.is_cancelled() {
+                report.outcome = "stopped";
+                return report;
+            }
+            let batch = with_registry_initializer_authority(
+                &self.state, &self.headers, &self.scope,
+                Box::pin(database.index_own_documents_batch(
+                    self.scope.workspace_id.as_str(), &after, limit, stop,
+                )),
+            ).await;
+            let batch = match batch {
+                Ok(Ok(batch)) => batch,
+                Ok(Err(_)) => { report.outcome = "batch_failed"; return report; }
+                Err(_) => { report.outcome = "authority_ended"; return report; }
+            };
+            report.indexed += batch.indexed;
+            report.of_others += batch.of_others;
+            report.skipped += batch.skipped;
+            report.failed += batch.failed;
+            match batch.next {
+                Some(next) => after = next,
+                None => {
+                    if stop.is_cancelled() { report.outcome = "stopped"; }
+                    return report;
+                }
+            }
+        }
     }
 }
 
@@ -1514,6 +1602,53 @@ mod local_account_http_tests {
     use super::*;
     use std::sync::Arc;
     use super::local_account_http_test_support::{request, BindingFile};
+
+    /// Red at the state before this change, where nothing indexed an older document. The last two runs go red if the
+    /// indexing kept an authority that it had checked once, or ignored the stop signal.
+    #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_indexing_of_older_documents_ends_with_the_stop_signal_and_with_the_login() {
+        use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture as Login;
+        let binding = BindingFile::new();
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let mut headers = HeaderMap::new();
+        headers.insert(crate::api::stage::HSK_HEADER_CHANNEL_BINDING_TOKEN, binding.channel.parse().expect("header"));
+        let channel = crate::api::stage::capture_channel_binding(&headers).expect("native channel").binding_hash;
+        let owner = Box::pin(Login::create_with_channel_binding(
+            &backend.storage, "document-catch-up", &[], Some(&channel),
+        )).await.expect("signed-in owner");
+        headers.insert(HSK_HEADER_SESSION_TOKEN, owner.identity.session_token.parse().expect("header"));
+        let activation = || DocumentIndexCatchUp {
+            state: AccountBootstrapState::new(backend.database.clone(), backend.storage.clone(),
+                Arc::new(crate::capabilities::CapabilityRegistry::new())),
+            headers: headers.clone(),
+            scope: owner.identity.exact.clone(),
+        };
+        let mut documents = Vec::new();
+        for title in ["quarry", "harbour", "lighthouse"] {
+            documents.push(owner.create_document_without_receipt(title).await.expect("an older document"));
+        }
+        let report = |outcome, indexed| DocumentIndexReport { outcome, indexed, of_others: 0, skipped: 0, failed: 0 };
+        let stopped = tokio_util::sync::CancellationToken::new();
+        stopped.cancel();
+        assert_eq!(activation().index_batches(&stopped, 2).await, report("stopped", 0));
+        let run = tokio_util::sync::CancellationToken::new();
+        assert_eq!(activation().index_batches(&run, 2).await, report("complete", 3), "two batches");
+        for document in &documents {
+            assert_eq!(owner.document_indexed_by(document).await.expect("index row"),
+                Some((owner.identity.principal_id.clone(), owner.identity.session_id.clone())));
+        }
+
+        let late = owner.create_document_without_receipt("bridge").await.expect("an older document");
+        let after_logout = activation();
+        let next = Box::pin(owner.log_in_again()).await.expect("logout and login");
+        assert_eq!(after_logout.index_batches(&run, 2).await, report("authority_ended", 0), "the login has ended");
+        assert_eq!(next.document_indexed_by(&late).await.expect("index row"), None, "nothing was written");
+        drop(after_logout);
+        drop(activation);
+        drop((owner, next));
+        backend.close_and_remove().await.expect("remove the store");
+    }
 
     #[tokio::test]
     async fn route_issued_owner_session_resolves_before_vault() {
