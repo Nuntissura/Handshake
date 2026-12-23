@@ -51307,5 +51307,65 @@
     "open": "af19d44964f4edc04 and a2539380c15b9591e",
     "protection": "the job is read under the login of the caller, so a job that he may not see is answered like an unknown one; a job without a workspace or with several is visible to nobody and is refused, 98efa4d0 read jobs without this limit",
     "limit": "a login that is withdrawn between its check and the reading of the job gives 500 instead of 403; nothing is created"
+  },
+  "host_lead_20261223_cancel_of_a_boxed_model": {
+    "recorded_at_utc": "2026-12-23T05:54:01.009261+00:00",
+    "found_by": "a6b0cac3c7533c6be, read again by the host lead",
+    "status": "BLOCKS 124c and 124d until repaired, patch_124e by ac958711ea80ac78b",
+    "what": "with a kill that really ends the exec, a cancelled generation of a sandboxed local model ends as an error instead of the end token Cancelled. The old desktop app takes a local error as a reason to go on to the cloud model, so a cancelled local text could leave the computer.",
+    "path_exception": {
+      "authority": "packet.json#/operator_delegation_20261221",
+      "path": "src/backend/handshake_core/src/model_runtime/sandbox_runtime.rs",
+      "limit": "only the two error branches after the exec in streaming_generate, the wrong comments on a dropped child in that file, and tests in it",
+      "shown_to": "final validator and Operator list"
+    },
+    "rule": "when the request or the runtime is cancelled, an exec error and an exit that is not zero both end with Cancelled; every other error stays an error"
+  },
+  "host_lead_20261223_gap_read_b": {
+    "recorded_at_utc": "2026-12-23T05:54:01.009261+00:00",
+    "by": "a6addd25ecae27ab8",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/gap-read-b.tsv",
+    "sha256": "80a42336684800def97c49a13f67aad0c91f77bad92216bc2d99eed26c1de28c",
+    "rows": 404,
+    "result": "333 no loss, 51 known, 16 protection, 3 loss, 1 older, nothing unread",
+    "losses": {
+      "windows_path": "BLOCKS: windows_to_wsl_path refuses the form that std::fs::canonicalize gives on Windows, so by reading no fresh warm VM can start there; 98efa4d0 removed the prefix. The host lead compared the three states. patch_133 by ac958711ea80ac78b, with the older same fault for Podman.",
+      "claude_config_dir": "before 34fb6f34 the official command-line tools got CLAUDE_CONFIG_DIR; goes into 112c. NODE_EXTRA_CA_CERTS stays out as a protection, because it adds trusted certificates.",
+      "staleness_task": "errors of a clean-up task without a product caller are no longer logged; goes with 127-v2"
+    },
+    "protections_for_the_final_validator": [
+      "official command-line tools that are Windows command files other than codex.cmd are refused, as at 98efa4d0",
+      "a model split into several GGUF files is refused, as at 98efa4d0"
+    ]
+  },
+  "host_lead_20261223_patch_119_received": {
+    "recorded_at_utc": "2026-12-23T05:54:01.009261+00:00",
+    "author": "ac958711ea80ac78b",
+    "sha256": "c6249f0a10a7ed94120db6459ee62b1651c924acee0601acf37e8a26ea794439",
+    "checked_by_host_lead": "the whole stack applies, tree b1c3ab5e553f1fb36b0d0bcd4ba6e4e1708ea719",
+    "open": "af19d44964f4edc04 and a6b0cac3c7533c6be",
+    "accepted": "expired leases and orphans run in two loops of their own instead of one after the other",
+    "limits": [
+      "no test of a hanging withdrawal through a whole termination",
+      "expired leases are ended one after another, as before 34fb6f34"
+    ],
+    "patch_119b_ordered": "the wait for the login, invitation, recipient and revocation workers at shutdown gets a limit of 75 seconds, above the 60 seconds that the engine allows a write; after it the error is reported and the owner kept"
+  },
+  "host_lead_20261223_reviews_twenty_fourth_round": {
+    "recorded_at_utc": "2026-12-23T05:54:01.009261+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "126-v2": "GO",
+      "123": "GO, complete with af19d44964f4edc04",
+      "124c": "NO GO only for the cancel above",
+      "124d": "NO GO only for the cancel above; the memory of an exec whose end script failed must be tried again before a new exec is refused"
+    },
+    "a7712e22ec5e7484e": {
+      "108b-v2": "GO",
+      "129": "GO",
+      "131": "GO"
+    },
+    "small_loss": "empty behavior_id, tier or mt_id in the navigation diagnostics gave 200 with the run at 98efa4d0 and gives 400 today; goes into 123b",
+    "limit": "129: the same end state repeated with the old claim is now a conflict"
   }
 }
