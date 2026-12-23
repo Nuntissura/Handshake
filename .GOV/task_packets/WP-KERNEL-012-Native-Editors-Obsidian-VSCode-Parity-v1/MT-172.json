@@ -55417,5 +55417,52 @@
       "every writer of the stream respects the run fence",
       "tests that count events"
     ]
+  },
+  "host_lead_20261223_reviews_seventy_third_round": {
+    "recorded_at_utc": "2026-12-23T07:49:41.764090+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "173": "GO",
+      "174": "GO",
+      "172": "GO",
+      "171-v2": "GO, manual sentence seed.rs 7719 follows in 81",
+      "177": "NO-GO, its new unit test panics, product part sound",
+      "177b": "GO together with a corrected 177",
+      "171": "GO withdrawn"
+    },
+    "open": {
+      "173, 174": "a37e1919321a7c901",
+      "172": "a6b0cac3c7533c6be",
+      "171-v2": "af19d44964f4edc04"
+    },
+    "ordered": "177-v2",
+    "limits": [
+      "172: a reader that stops without dropping lets the generation run on to its end, the tokens wait in memory",
+      "172: a cancel after the last token with waiting tokens reports Cancelled",
+      "173: no test crashes the app and looks at the worker"
+    ]
+  },
+  "host_lead_20261223_patch_175_v2": {
+    "recorded_at_utc": "2026-12-23T07:49:41.764090+00:00",
+    "author": "a2539380c15b9591e",
+    "sha256": "b3bee5bf82fb1fc94b00cbde667f7c5e4b2efb9d18be62ff8b26f9f46b967501",
+    "tree_on_9b_part": "92663a14454b77ee95412a14ae72d7c5c9dc3829",
+    "tree_with_all_open_patches": "8234703bb409f0195750875d59650586c214153d",
+    "superseded": "175",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "changed_definitions": [
+      "fn::wp012_model_lane_navigation_source_input_access",
+      "TABLE model_lane_authority, first branch of the select rule, with 166-v2"
+    ],
+    "definitions_added_or_removed": "none",
+    "standing_check": {
+      "script": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/fn_arguments.py",
+      "sha256": "faaba648f6eff6f3a290179b6abb69e2bd3231ec4b5532a873e85a2899510caa",
+      "use": "on every candidate head before a build",
+      "not_seen": "calls inside Rust strings, types and order of arguments"
+    }
   }
 }
