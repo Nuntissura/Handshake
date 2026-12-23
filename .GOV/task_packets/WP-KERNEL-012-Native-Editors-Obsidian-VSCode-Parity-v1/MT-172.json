@@ -62038,5 +62038,14 @@
       "longer upper limit for the clean-up check"
     ],
     "not_proven": "that 330 s are always enough for the native request; with 250 a longer launch still stores its answer"
+  },
+  "host_lead_20261223_review_af19_of_250": {
+    "recorded_at_utc": "2026-12-23T12:20:43.562176+00:00",
+    "sha256": "d300d6457a08a3b359647b6e6c4ca6d37b7c31d1c4c267488f8907eecd9941c5",
+    "verdict": "accepted with conditions, by reading; no way found for a right to outlive the login; a7712e22ec5e7484e still open",
+    "condition_1": "250b, author aae5c5a0251ecda21, same release: after a proven end of the access the session of the launch ends as at shutdown, so that slot and folder become free; test with a real revoke_session and a second launch in the same folder under a new login",
+    "condition_2": "NAMED LIMIT: one running chat launch cannot be stopped by itself; signing out or closing the app stops it; the manual says so; a stop route is proposed for MT-212, UNASSIGNED; the final validator reads it by name",
+    "low": "the check of the access does not see a disabled principal, a withdrawn capability or a raised epoch alone; such a launch can store nothing and ends with its lifetime of 300 s",
+    "note": "a process that runs keeps working on its folder up to about 30 s after the end of the login, by the limits in the code"
   }
 }
