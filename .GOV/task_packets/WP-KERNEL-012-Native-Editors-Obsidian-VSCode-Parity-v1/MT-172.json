@@ -62376,5 +62376,39 @@
     "adds": "250b after 250n",
     "tree": "9c2142a176410267d0f4808f04ffcf55f63cd51b",
     "released": false
+  },
+  "host_lead_20261223_spec_text_package_1": {
+    "recorded_at_utc": "2026-12-23T12:36:37.302484+00:00",
+    "file": "r52/closeout-drafts/spec-and-packet-text-package-1.md",
+    "sha256": "ed9ca956287e89c16fbdbc1ddb390121151acb9c21cb59d544da014e2e5890ba",
+    "author": "a6b0cac3c7533c6be",
+    "state": "draft; nothing under .GOV changed; wording not reviewed",
+    "decisions": [
+      "the reattachment gets its own number, WP012-ADOPT-044",
+      "041 to 044 stand under a new heading 11.1.6.6",
+      "the reading of 030 with 038 becomes spec text and is part of the question to the Operator",
+      "one version step for everything, on a copy"
+    ],
+    "ask_the_Operator_before_applying": [
+      "the change of the specification as a whole, its writer and the version step",
+      "041 to 043: the import writes and retires a key, while the yes speaks of showing as reading only",
+      "jobs whose program was never recorded are shown as not proven",
+      "the number of open earlier jobs that are not listed",
+      "the reads and writes outside the rights of the signed-in person",
+      "the change in MT-007"
+    ],
+    "to_settle": "clean-up design 5, design 101 version 4, a review of the wording by another agent",
+    "for_design_101_version_4": "unknown, foreign, still running and never adopted share one reason, so that 041 and the equal answer fit together"
+  },
+  "host_lead_20261223_patch_A2a": {
+    "recorded_at_utc": "2026-12-23T12:36:37.302484+00:00",
+    "sha256": "45aa48bbe5217128a53252abb0da5aa7cf796286447a2cd8e9dbfdee314757b9",
+    "base": "6ab55a1ff090ad2dab897539bc52cc864e8e5c8c",
+    "result": "bce03b1867548dc22f1e898f184530548418364f",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a6addd25ecae27ab8"
+    ],
+    "open": "cost and index use of the owner walk, probe 21"
   }
 }
