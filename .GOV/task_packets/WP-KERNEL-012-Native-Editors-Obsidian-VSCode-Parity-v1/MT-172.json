@@ -51826,5 +51826,13 @@
     "recorded_at_utc": "2026-12-23T06:10:11.492040+00:00",
     "corrects": "host_lead_20261223_failed_workspace_creation_blocks_shutdown, author",
     "author": "ad1ca30f2ac10807d instead of a672583dc5aa3fd19, who has 139b and the reason code"
+  },
+  "host_lead_20261223_reviews_thirty_first_round": {
+    "recorded_at_utc": "2026-12-23T06:10:27.744775+00:00",
+    "basis": "source reading only",
+    "123b": "GO confirmed by a6b0cac3c7533c6be, ACCEPT af19d44964f4edc04: complete. The reason code of a handoff follows as 123c.",
+    "139": "GO a7712e22ec5e7484e; a6b0cac3c7533c6be open",
+    "corrects": "host_lead_20261223_decisions_128b_139, 139_limit_2: by a7712e22ec5e7484e, 98efa4d0 stored no recovery_failed checkpoint at all, its failure statement only changed the queue row, so a second one is no loss against it. Since 121-v2 the recovery skips these rows, so a second one changes no result. The fixed id is no longer required; if it is already written and small, it may stay and is reviewed.",
+    "139_limit_1": "stays ordered: the claim of a pass dropped in the same start keeps its 30 seconds"
   }
 }
