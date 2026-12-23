@@ -64978,5 +64978,23 @@
     },
     "101_h1_c1": "GO by a7712e22ec5e7484e, by reading, no finding",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_rights_101_e_rust_and_h2": {
+    "recorded_at_utc": "2026-12-23T14:08:02.874929+00:00",
+    "by": "af19d44964f4edc04, by reading; nothing compiled or run",
+    "101_e_rust": "ACCEPT WITH CONDITIONS, both go into 101-e-rust-c2: the older way leaves the product route; a file that cannot be read is answered 503 and never report_invalid, because the app moves the file away on that word",
+    "101_e_rust_c1": "ACCEPT",
+    "101_h2": "ACCEPT",
+    "ordered": {
+      "101-e-rust-c2": "a2539380c15b9591e",
+      "101-h2-c1": "a37e1919321a7c901: the older folder scan leaves a report that cannot be read at the moment where it is",
+      "d2": "abdb3223ddf00424f: a request to /start without mode creates no older slot and starts nothing"
+    },
+    "named_limit": "if the own watcher ends during a pass a report can be marked as imported without its notice",
+    "open_with_the_same_reviewer": [
+      "101-e-rust-c2, difference",
+      "watcher part c: scope values of the original START and a STOP on a really adopted row",
+      "error codes of c and d2 against settle()"
+    ]
   }
 }
