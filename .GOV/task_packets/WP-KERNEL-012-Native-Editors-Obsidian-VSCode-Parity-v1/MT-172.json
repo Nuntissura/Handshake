@@ -63058,5 +63058,14 @@
       "the live VM cases of PT026 are the last step"
     ],
     "ubuntu_read_only": "14:02 local: no /dev/kvm; only init and one idle catatonit process; docker-desktop stopped; nothing restarted"
+  },
+  "host_lead_20261223_n4_schema_b": {
+    "recorded_at_utc": "2026-12-23T13:03:23.839437+00:00",
+    "patch": "n4-schema-b-routing-write-changes-only-what-the-product-changes.patch, e8a205c85c61e6df2c94b84796f9bb1d3ea6ee645bb8f292f442a00aa601a2d0",
+    "replaces": "n4-schema-a, 5ef80738",
+    "tree_on_32e9d3d7": "17f5fea630b0aa57f321ab54631b1b74d51ebc53",
+    "combined_with": "N4 tests, 101-d1 and N1: 6eeedf0851a03303595a49c914556dc69a3ffee3",
+    "checked_by_host_lead": "the difference to version a is only the ordered check; restore EQUAL, 0 wrong calls, no double names; not compiled",
+    "open": "second looks of af19d44964f4edc04 and a6addd25ecae27ab8 on the changed function"
   }
 }
