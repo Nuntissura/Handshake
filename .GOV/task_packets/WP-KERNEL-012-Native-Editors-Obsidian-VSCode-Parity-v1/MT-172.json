@@ -56463,5 +56463,68 @@
       "part_2": "a672583dc5aa3fd19"
     },
     "second_look": "a7712e22ec5e7484e, 40 rows"
+  },
+  "host_lead_20261223_patch_202_decision": {
+    "recorded_at_utc": "2026-12-23T08:15:08.391517+00:00",
+    "by": "aae5c5a0251ecda21, source reading only",
+    "history": "98efa4d0 answered 503 or 500 for an outage, the shared login check that answers 403 came before 34fb6f34; the loss against 98efa4d0 counts under rule 1",
+    "native_app": "a 403 or 401 on the session check ends the login, so an outage at that moment logs the user out; a 503 keeps the login but shows a misleading text, a native change and a limit",
+    "two_expectations": {
+      "places": [
+        "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs line 987",
+        "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs line 1723"
+      ],
+      "origin": "checked by the host lead: absent at 98efa4d0, at 34fb6f34~1 and at 34fb6f34, came with eaeaace1 of 2026-10-15, so no original assertion",
+      "decision": "403 becomes 503, only the status in these two lines",
+      "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator; the first file is new on that list"
+    },
+    "routes_that_keep_their_own_denial": "named as a limit, their files stay unchanged",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_reviews_eighty_third_round": {
+    "recorded_at_utc": "2026-12-23T08:15:08.391517+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "181b": "GO",
+      "194b": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "181b"
+    ],
+    "open": {
+      "194b": "a37e1919321a7c901"
+    },
+    "199": {
+      "author": "a6b0cac3c7533c6be",
+      "sha256": "2b306637c775a97d44052d5b15c30971d3e163a5aa5f75fb1b7aafe0a7443ce1",
+      "reviewers": [
+        "a6addd25ecae27ab8",
+        "a7712e22ec5e7484e"
+      ],
+      "content": "five corruptions each give one stored denial with InputRefMismatch; no product fault found by reading; if a run shows a visible tampered row, that is a product finding"
+    },
+    "ac2_row_143": "mt018_scope_stale_revoked_mixed_and_incomplete_rows_deny_without_mutation_or_leakage checks six refusals only as errors and does not compare message rows; repair 204, author a6b0cac3c7533c6be, reviewers a37e1919321a7c901 and a6addd25ecae27ab8"
+  },
+  "host_lead_20261223_patch_193b": {
+    "recorded_at_utc": "2026-12-23T08:15:08.391517+00:00",
+    "author": "a3a61f433a76b1283",
+    "sha256": "5eb1289df0cb3fddf6e49607ad67dd70977d6093a6e5632e9b1a8f89b52e9a57",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_activation_after_a_backend_restart": {
+    "recorded_at_utc": "2026-12-23T08:15:08.391517+00:00",
+    "by": "a3a61f433a76b1283, source reading only, a run must confirm",
+    "finding": "after a restart of only the backend the native app never activates the workspace again, neither by itself nor on a click, until the app is closed",
+    "second_suspicion": "a new login in the same window carries the old activation request over and blocks every activation until the app is closed",
+    "files": "native app.rs and the workspace_activation crate, outside the paths",
+    "ordered": "a3a61f433a76b1283 finds since when, the owner by contract and how a quiet test would show it",
+    "earlier_logins": "open process rows of earlier logins are closed by the restart pass; their queue sessions stay unfinished and are named",
+    "condition_for_the_writers_half": "the hold of 193 must then also cover records with another complete scope"
   }
 }
