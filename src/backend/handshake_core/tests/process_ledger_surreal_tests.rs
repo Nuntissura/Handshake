@@ -1371,6 +1371,147 @@ allocator
     assert!(diagnostics.error.is_none());
 }
 
+/// Stores the first batch and then reports a failure, like a store whose answer is lost.
+struct LostAnswerStore {
+    inner: Arc<SurrealProcessLedgerStore>,
+    batches: Mutex<Vec<Vec<Uuid>>>,
+    stored: tokio::sync::Notify,
+    lose_answer: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl ProcessLedgerStore for LostAnswerStore {
+    async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+        let first = {
+            let mut batches = self.batches.lock().unwrap();
+            batches.push(events.iter().map(LedgerEvent::process_uuid).collect());
+            batches.len() == 1
+        };
+        self.inner.write_batch(events).await?;
+        if first {
+            self.stored.notify_one();
+            self.lose_answer.notified().await;
+            return Err(ProcessLedgerError::Store("the answer is lost".to_owned()));
+        }
+        Ok(())
+    }
+}
+
+/// The writer keeps a batch whose answer is lost and sends it again together with the rows
+/// that arrived since. The repeat must not cost the row of the other session.
+#[tokio::test]
+async fn mt172_repeated_start_stop_batch_keeps_the_waiting_row_of_another_session() {
+    let fixture = SurrealFixture::open().await;
+    let store = Arc::new(LostAnswerStore {
+        inner: fixture.store.clone(),
+        batches: Mutex::new(Vec::new()),
+        stored: tokio::sync::Notify::new(),
+        lose_answer: tokio::sync::Notify::new(),
+    });
+    let (writer, join) = ProcessLedgerWriter::spawn(
+        store.clone(),
+        Arc::new(NoopOverflowSink),
+        // No tick: the arrival of the other row causes the repeat.
+        WriterConfig {
+            capacity: 8,
+            batch_size: 2,
+            flush_interval: Duration::from_secs(3600),
+        },
+    );
+    let ended = start_event(&fixture.scope, "kernel_builder", "WP-KERNEL-004");
+    let stop = ProcessStop::from_start(&ended, Some(0)).with_stop_reason("graceful");
+    let other_scope = exact_scope();
+    let waiting = start_event(&other_scope, "kernel_builder", "WP-KERNEL-004");
+
+    writer.append_start(ended.clone()).expect("queue START");
+    writer.append_stop(stop.clone()).expect("queue STOP");
+    tokio::time::timeout(Duration::from_secs(60), store.stored.notified())
+        .await
+        .expect("the first batch is stored");
+    let receipts = [LedgerEventKind::Start, LedgerEventKind::Stop];
+    let mut stored_at = Vec::new();
+    for kind in receipts {
+        let event = fixture.event(ended.process_uuid, kind, &fixture.scope).await;
+        stored_at.push(event.expect("stored receipt").created_at);
+    }
+    writer.append_start(waiting.clone()).expect("queue the other session");
+    store.lose_answer.notify_one();
+    drop(writer);
+    tokio::time::timeout(Duration::from_secs(60), join)
+        .await
+        .expect("the writer ends")
+        .expect("the writer task joins")
+        .expect("the repeat is no conflict");
+
+    assert_eq!(
+        *store.batches.lock().unwrap(),
+        [
+            vec![ended.process_uuid; 2],
+            vec![ended.process_uuid, ended.process_uuid, waiting.process_uuid],
+        ]
+    );
+    let row = fixture.lifecycle(ended.process_uuid, &fixture.scope).await.expect("ended row");
+    assert_eq!((row.stopped_at, row.exit_code), (Some(stop.stopped_at), Some(0)));
+    for (kind, stored_at) in receipts.into_iter().zip(stored_at) {
+        let event = fixture.event(ended.process_uuid, kind, &fixture.scope).await;
+        assert_eq!(event.expect("receipt after the repeat").created_at, stored_at);
+    }
+    assert_eq!(fixture.process_event_count(&fixture.scope).await, 2);
+    let row = fixture.lifecycle(waiting.process_uuid, &other_scope).await.expect("other row");
+    assert_eq!(row.stopped_at, None);
+    assert_eq!(fixture.lifecycle_count(waiting.process_uuid, &other_scope).await, 1);
+    assert_eq!(fixture.process_event_count(&other_scope).await, 1);
+    drop(store);
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn mt172_only_the_identical_start_stop_batch_repeats_on_an_ended_row() {
+    let fixture = SurrealFixture::open().await;
+    let start = start_event(&fixture.scope, "kernel_builder", "WP-KERNEL-004");
+    let stop = ProcessStop::from_start(&start, Some(0)).with_stop_reason("graceful");
+    let batch = |start: &ProcessStart, stop: &ProcessStop| {
+        vec![LedgerEvent::Start(start.clone()), LedgerEvent::Stop(stop.clone())]
+    };
+    fixture.store.write_batch(batch(&start, &stop)).await.expect("store START and STOP");
+    let read = || fixture.lifecycle(start.process_uuid, &fixture.scope);
+    let before = format!("{:?}", read().await.expect("ended row"));
+
+    let mut other_metadata = scope_metadata(&fixture.scope);
+    other_metadata["note"] = json!("not in the stored event");
+    let noted_start = start.clone().with_metadata_jsonb(other_metadata.clone());
+    let mut noted_stop = stop.clone();
+    noted_stop.metadata_jsonb = other_metadata;
+    let other_pid = start.clone().with_os_pid(41_003);
+    let mut later_stop = stop.clone();
+    later_stop.stopped_at += ChronoDuration::seconds(1);
+    let mut start_after_stop = batch(&start, &stop);
+    start_after_stop.reverse();
+    for (case, events) in [
+        ("START alone", vec![LedgerEvent::Start(start.clone())]),
+        ("START after the STOP", start_after_stop),
+        ("other end time", batch(&start, &later_stop)),
+        ("other exit code", batch(&start, &ProcessStop { exit_code: Some(9), ..stop.clone() })),
+        ("other reason", batch(&start, &stop.clone().with_stop_reason("rewrite"))),
+        ("other STOP metadata", batch(&start, &noted_stop)),
+        ("other START metadata", batch(&noted_start, &stop)),
+        ("other identity", batch(&other_pid, &stop)),
+    ] {
+        let error = fixture.store.write_batch(events).await.expect_err(case);
+        assert!(
+            matches!(error, ProcessLedgerError::StartIdentityConflict { process_uuid, .. }
+                if process_uuid == start.process_uuid),
+            "{case}: {error:?}"
+        );
+        assert_eq!(format!("{:?}", read().await.expect("ended row")), before, "{case}");
+    }
+
+    fixture.store.write_batch(batch(&start, &stop)).await.expect("the identical batch");
+    assert_eq!(format!("{:?}", read().await.expect("ended row")), before);
+    assert_eq!(fixture.process_event_count(&fixture.scope).await, 2);
+    fixture.close().await;
+}
+
 /// MT-019 orphan-receipt counterfactual: a canonical kernel EventLedger receipt
 /// that exists WITHOUT its lifecycle projection must make the identical START
 /// retry, the matching STOP, and any batch containing the retry fail closed

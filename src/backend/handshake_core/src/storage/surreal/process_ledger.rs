@@ -1955,6 +1955,9 @@ struct BatchApplyItem {
     record: RecordId,
     incoming: LifecycleRow,
     is_start: bool,
+    /// The STOP that ends this START later in the same batch; on that STOP, itself. Only
+    /// with it may a START meet a row that has already ended.
+    batch_stop: Option<LifecycleRow>,
     event_record: RecordId,
     event_id: String,
     event_type: String,
@@ -2500,6 +2503,9 @@ FOR $item IN $items {
         AND $existing.owner_lease_address = $item.incoming.owner_lease_address
         AND $existing.owner_lease_port = $item.incoming.owner_lease_port
         AND $existing.sandbox_capabilities_snapshot = $item.incoming.sandbox_capabilities_snapshot;
+    -- The writer sends a batch again when it did not learn that the batch was stored.
+    LET $repeats_ended = $existing != NONE AND $existing.stopped_at != NONE
+        AND $item.batch_stop != NONE;
     IF $existing != NONE AND (
         $existing.metadata.__handshake_internal_reclaim_receipt_v1 != NONE
         OR $existing.metadata.__handshake_internal_reclaim_durable_receipt_v1 != NONE
@@ -2536,9 +2542,15 @@ FOR $item IN $items {
     };
     IF $item.is_start {
         IF $existing != NONE {
-            IF $same_identity = false OR $existing.stopped_at != NONE {
-                THROW $item.identity_conflict_marker;
-            };
+            IF $same_identity = false
+                OR ($existing.stopped_at != NONE AND $repeats_ended = false)
+            { THROW $item.identity_conflict_marker; };
+            IF $repeats_ended AND (
+                $existing.stopped_at != $item.batch_stop.stopped_at
+                OR $existing.exit_code != $item.batch_stop.exit_code
+                OR $existing.stop_reason != $item.batch_stop.stop_reason
+                OR $existing.metadata != $item.batch_stop.metadata
+            ) { THROW $item.identity_conflict_marker; };
         } ELSE {
             LET $prior_event = SELECT * FROM ONLY $item.event_record
                 WHERE owner_account_id = $item.incoming.owner_account_id
@@ -2679,6 +2691,7 @@ FOR $item IN $items {
         OR $final_event.access_space_id != $item.incoming.access_space_id
         OR $final_event.workspace_id != $item.incoming.workspace_id
     {
+        IF $repeats_ended { THROW $item.identity_conflict_marker; };
         THROW $item.verification_mismatch_marker;
     };
 };
@@ -3687,8 +3700,9 @@ impl ProcessLedgerStore for SurrealProcessLedgerStore {
             return Ok(());
         }
 
-        let mut items = Vec::with_capacity(events.len());
+        let mut items: Vec<BatchApplyItem> = Vec::with_capacity(events.len());
         let mut expected_final_rows: Vec<ExpectedLifecycleRow> = Vec::new();
+        let mut unended_starts: HashMap<Uuid, Vec<usize>> = HashMap::new();
         for (index, event) in events.iter().enumerate() {
             let kind = event.kind();
             let process_uuid = event.process_uuid();
@@ -3717,10 +3731,21 @@ impl ProcessLedgerStore for SurrealProcessLedgerStore {
                 "PROCESS_LEDGER_VERIFICATION_MISMATCH:{index}:{process_uuid}:{}",
                 kind.as_str()
             );
+            let is_start = kind == LedgerEventKind::Start;
+            let mut batch_stop = None;
+            if is_start {
+                unended_starts.entry(process_uuid).or_default().push(index);
+            } else if let Some(starts) = unended_starts.remove(&process_uuid) {
+                for start in starts {
+                    items[start].batch_stop = Some(incoming.clone());
+                }
+                batch_stop = Some(incoming.clone());
+            }
             let item = BatchApplyItem {
                 record: record.clone(),
                 incoming: incoming.clone(),
-                is_start: kind == LedgerEventKind::Start,
+                is_start,
+                batch_stop,
                 event_record: event_record.clone(),
                 event_id,
                 event_type: format!("PROCESS_{}", kind.as_str()),
