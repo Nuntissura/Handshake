@@ -59639,5 +59639,46 @@
       "the two desktop tests of 205 wait for the result of the desktop check",
       "step stack3-lib-keychain-read selects no test because its module is named twice: correct it, and check every exact selector of the plan against the source by script"
     ]
+  },
+  "host_lead_20261223_patch_232": {
+    "recorded_at_utc": "2026-12-23T09:56:36.229708+00:00",
+    "file": "232-a-workspace-with-an-atelier-link-is-deleted-by-its-owner.patch",
+    "sha256": "0fb4daad3d2b86b58a017f9967fee40899f0a62ade02c45187bfa2b7e0d59656",
+    "author": "abdb3223ddf00424f",
+    "reviews": {
+      "a7712e22ec5e7484e": "GO by reading",
+      "aae5c5a0251ecda21": "open"
+    },
+    "checked_by_host_lead": {
+      "base": "45007e3b83f1717ba4c72d41e2c8bc81200a52b3 (planned release 16)",
+      "tree": "e4440af9b8097d2d565adaabfbb003cad64001d1",
+      "restore": "EQUAL",
+      "calls": "2151, 0 wrong",
+      "query_bindings": "no protected name, no variable without a value; two new places read: a test helper and the restore text"
+    },
+    "path_exception": "storage/surreal/workspaces.rs: one line of the #[cfg(test)] generator of guard lines, without which the cascade graph test compares with the old text; on the delegation of 2026-12-21, goes on the list for the Operator",
+    "limits_of_the_test": "foreign person and missing delete right are refused in the route before the store; if the test stores a plain note instead of a document block it does not show the exact form of the route",
+    "state": "not committed, not compiled, not run"
+  },
+  "host_lead_20261223_validator_designation_answers": {
+    "recorded_at_utc": "2026-12-23T09:56:36.229708+00:00",
+    "by": "af7b957f013b5deab and a7712e22ec5e7484e, source reading only",
+    "finding": "POST /operator-chat/validator-designation answers a caller without the right, a non-Owner and another login with 500 launch_failed_closed instead of 403",
+    "decision": "new route of MT-172; access is refused and nothing is stored, no AC1 protection is broken: named limit for the final validator, described in the manual with 81"
+  },
+  "host_lead_20261223_order_of_probes_15b_16b": {
+    "recorded_at_utc": "2026-12-23T09:56:36.229708+00:00",
+    "decision": "probe 15b runs before 16b, because patch 234 waits for its result; corrects only the order in host_lead_20261223_release_probe_15b"
+  },
+  "host_lead_20261223_order_234": {
+    "recorded_at_utc": "2026-12-23T09:56:36.229708+00:00",
+    "found_by": "a2539380c15b9591e",
+    "basis": "source reading only, UNVERIFIED until probe 15b",
+    "finding": "SELECTs of a login run read rules that search the ledger or model_lane_authority again for every judged row with field = $row.x, which SurrealDB 3.2.0 answers without the index",
+    "order": "patch 234: LET before the read with exactly the same meaning; released only if probe 15b confirms the mechanism; blocks where MT-172 made a path slower than before; the schema round stays open for it",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "aae5c5a0251ecda21"
+    ]
   }
 }
