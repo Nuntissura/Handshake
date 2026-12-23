@@ -47179,5 +47179,17 @@
       "the comparison only refuses; it never returns or repairs a lane",
       "one test that the masked read shows no body and that a normal read of a changed receipt still returns nothing"
     ]
+  },
+  "host_lead_20261223_probe_7b_result": {
+    "recorded_at_utc": "2026-12-23T03:28:37.536048+00:00",
+    "refines": "host_lead_20261223_probe_7b_release",
+    "runner": "a668e1b86ce6575e9",
+    "last_line": "## finished: SAME 246 DIFFERENT 0",
+    "source_sha256": "df3bc617ac45a639cfcfbb6373ca65b82dc6ce552909266afc77d29ef94ee76d",
+    "run_log": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/run-7b/run.log",
+    "run_log_sha256": "b042d37576108f28d78d6a68801aa42304a67135b29b3f39c4845f4fc299af8a",
+    "seconds": 45,
+    "read_by": "host lead: last line and hash of the log",
+    "limit": "behaviour of copied definitions in the in-memory engine with the stand-ins named in its header; not a product test"
   }
 }
