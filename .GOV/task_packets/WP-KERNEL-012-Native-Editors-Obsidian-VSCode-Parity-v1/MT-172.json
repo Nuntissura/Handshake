@@ -65895,5 +65895,31 @@
     ],
     "repair": "ui-2-c1 by a37e1919321a7c901, with both notes and the findings of a7712e22ec5e7484e",
     "lesson": "the test of the author used an answer that the backend never gives; tests of a screen name the source line of each answer"
+  },
+  "host_lead_20261223_ui_4a_set_go": {
+    "recorded_at_utc": "2026-12-23T14:56:17.749665+00:00",
+    "by": "a7712e22ec5e7484e",
+    "verdict": "GO as one set in the same build: ui-4a 5f1080fa, ui-4a-c1 bf9bbd69, ui-4c ffa38e0c",
+    "order": "behind ui-3",
+    "not_proven_by_a_run": "a restart of only the backend; the text tells the person to close and reopen Handshake if it stays"
+  },
+  "host_lead_20261223_ui_2_code_review": {
+    "recorded_at_utc": "2026-12-23T14:56:17.749665+00:00",
+    "by": "a7712e22ec5e7484e",
+    "verdict": "NOT YET",
+    "findings": [
+      "F1 a refusal of the validator is shown as an acceptance (the same as the condition of af19d44964f4edc04)",
+      "F2 the next work takes the place of the shown one by itself, so a click can approve work that was not read",
+      "F3 an existing composition test looks for a field that is now under Details"
+    ],
+    "all_binding_for": "ui-2-c1, a37e1919321a7c901"
+  },
+  "host_lead_20261223_watcher_in_another_workspace_settled": {
+    "recorded_at_utc": "2026-12-23T14:56:17.749665+00:00",
+    "by": "abdb3223ddf00424f with file and line, tree eae2d99a",
+    "answer": "with the same sign-in the watcher is connected in every workspace that is opened: receipts are recorded under the open one, reports come from the workspace in which it was registered; up to 60 s after the change the line can still say connected",
+    "settles": "host_lead_20261223_watcher_in_another_workspace",
+    "manual": "corrected by af7b957f013b5deab",
+    "header_of_101_h1_c3": "its phrase on a 403 in another workspace is not confirmed; no effect on the code"
   }
 }
