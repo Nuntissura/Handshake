@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-225",
   "created_at_utc": "2026-12-14T00:34:07Z",
-  "updated_at_utc": "2026-12-14T00:34:07Z",
+  "updated_at_utc": "2026-12-24T20:05:44.543498+00:00",
   "identity": {
     "mt_id": "MT-225",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Move the Flight Recorder durable event store from DuckDB to Handshake-managed SurrealDB",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -1128,14 +1128,14 @@
     {
       "tier": "INTERNAL_DIAGNOSTICS",
       "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
-      "reason": "Expected NOT_APPLICABLE (storage change only); confirm per slice.",
-      "result": "NOT_IMPLEMENTED_NOT_RUN"
+      "reason": "Expected NOT_APPLICABLE (storage change only); confirm per slice. Disposition by the implementer, 2026-12-24, from the source, not run: the DiagnosticsStore rows move with the recorder and keep their interface; no internal diagnostic instrument is added or removed. The recorder's own loss counts are in GET /health (flight_recorder_loss) and the debug panel.",
+      "result": "NOT_APPLICABLE"
     },
     {
       "tier": "PALMISTRY",
       "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
-      "reason": "Expected NOT_APPLICABLE (no watched process changes); confirm per slice.",
-      "result": "NOT_IMPLEMENTED_NOT_RUN"
+      "reason": "Expected NOT_APPLICABLE (no watched process changes); confirm per slice. Disposition by the implementer, 2026-12-24, from the source, not run: no process is added, removed or newly watched; the recorder writer is a task inside the existing process, and on close the desktop app stays up to five seconds longer while it writes its queue.",
+      "result": "NOT_APPLICABLE"
     }
   ],
   "handoff": {
@@ -1561,7 +1561,8 @@
     },
     {
       "id": "OI225-2",
-      "item": "Retention default: 11:4620 (7 days SHOULD) vs 11:4748 FR-EVT-004 (default 30 days); code uses 7. MT-225 keeps 7 configurable unless the Operator decides; a spec decision removes the conflict."
+      "item": "Retention default: 11:4620 (7 days SHOULD) vs 11:4748 FR-EVT-004 (default 30 days); code uses 7. MT-225 keeps 7 configurable unless the Operator decides; a spec decision removes the conflict.",
+      "note_20261224": "Host lead, 2026-12-24: diagnostics that no event refers to are deleted once they are older than the retention window (7 days now), as AC225-7 says; diagnostics that a kept event refers to stay. In app-recorder-1 at cd1491a20 this is purge_older_than_window in flight_recorder/surreal.rs. The default itself is still open here."
     },
     {
       "id": "OI225-3",
@@ -1573,7 +1574,8 @@
     },
     {
       "id": "OI225-5",
-      "item": "30-day volume figure and performance budget: no measured event rate exists. Host lead measures row counts and rate from a real data directory with the pre-change build and records the fixture size and budget (proposal: each p95 no worse than 2x the DuckDB baseline on the same host) before claim. Budget figure is a proposal, not a verified requirement."
+      "item": "30-day volume figure and performance budget: no measured event rate exists. Host lead measures row counts and rate from a real data directory with the pre-change build and records the fixture size and budget (proposal: each p95 no worse than 2x the DuckDB baseline on the same host) before claim. Budget figure is a proposal, not a verified requirement.",
+      "status": "OPEN until the old store has been measured (host lead, 2026-12-24)."
     },
     {
       "id": "OI225-6",
@@ -1602,6 +1604,30 @@
     {
       "id": "OI225-12",
       "item": "depends_on includes MT-120 (BLOCKED on MT-043) and MT-154 (FAIL_V4) because they list api/flight_recorder.rs; the Operator may instead accept a single-writer allocation so MT-225 is not held by them."
+    },
+    {
+      "id": "OI225-13",
+      "status": "OPEN, not decided. Operator approval is needed before PASS (AC225-4).",
+      "recorded_at_utc": "2026-12-24T20:05:44.543498+00:00",
+      "item": "Difference between the old and the new event store. The old store wrote 14 event types under their own names but gave them back as \"system\" when they were read. The new store gives them back under their own names. Does the Operator approve this difference?",
+      "event_types": [
+        "model_swap_requested",
+        "model_swap_completed",
+        "model_swap_failed",
+        "model_swap_timeout",
+        "model_swap_rollback",
+        "loom_projection_rebuilt",
+        "loom_folder_mutated",
+        "distill.dataset_assembled",
+        "distill.teacher_run",
+        "distill.student_run",
+        "distill.score_computed",
+        "distill.checkpoint_created",
+        "distill.eval_completed",
+        "distill.promotion_decided"
+      ],
+      "cause": "The reader of the old store (flight_recorder/duckdb.rs, line 1782 at 0569e2b99) had no entry for these 14 names and turned every unknown name into \"system\".",
+      "source_read": "Lane copy app-recorder-1, commit cd1491a20: names compared in the source; nothing was run for this record."
     }
   ],
   "hbr_delta_20261221": {
