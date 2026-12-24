@@ -71964,5 +71964,17 @@
     "difference": "it also holds the repair lanes-34 before its review, prints the result of the old check first and then goes on, so that one build shows the cause and the rest of the path",
     "limits": "throwaway build, never in a head, no result of it counts for MT-172; lanes-34 needs its own independent GO and a run on head 11",
     "likely_cause_by_reading": "publish_protected_role_evidence_consumption opens a transaction with the Owner's login and reads inside it with the validator's login, which the storage layer always refuses"
+  },
+  "host_lead_20261224_release_trace_build_final_promotion": {
+    "by": "host lead",
+    "date": "2026-12-24",
+    "found": [
+      "trace of 0830 (el5/0830f): storing a validator's review was always refused; lanes-34 repairs it and its GO condition is met",
+      "trace of 0972 (el5/0972c): the promotion after it fails with 'canonical role evidence is missing or ambiguous'; 0984 stops at the same step"
+    ],
+    "release": "one more throwaway trace build of model_lane_promotion_surreal_tests on head b5da03e3 with lanes-32-2, 34-2, 35 and prints; it may read changed table rules from a file, so that each attempt costs a run and no build; then runs of 0972, 0984, 0973, 0974 and 0830 on isolated test stores",
+    "limits": "never in a head, no result counts for MT-172, no login token, password or prompt text in the print",
+    "contract": "PT010 and PT034 name the actual promotion; this is no added requirement",
+    "next": "lanes-36 with an independent GO, then head 11 = head 10 + lanes-32-2, 33, 34-2, 35, 36; its build needs a further release"
   }
 }
