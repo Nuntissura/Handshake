@@ -644,7 +644,7 @@ async fn run(
             session_registry,
         };
 
-        let catalog = state.llm_client.model_catalog();
+        let catalog = state.llm_client.model_catalog().or_else(|| Some(crate::model_runtime::ModelCatalog::empty()));
 
         match workflows::repair_model_run_workflow_bindings(&state).await {
             Ok(repaired) => tracing::info!(
