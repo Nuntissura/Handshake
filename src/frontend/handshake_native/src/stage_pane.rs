@@ -101,6 +101,23 @@ impl StageContent {
         self.described(usize::MAX)
     }
 
+    /// The routed item as an undo notice names it.
+    pub fn notice_name(&self) -> String {
+        match self {
+            StageContent::Empty => "nothing".to_owned(),
+            StageContent::Document(doc) if doc.title.trim().is_empty() => {
+                format!("document {}", doc.rich_document_id)
+            }
+            StageContent::Document(doc) => format!("the document \"{}\"", doc.title),
+            StageContent::Selection(text, _) => {
+                let beginning: String = text.chars().take(40).collect();
+                let more = if text.chars().nth(40).is_some() { "..." } else { "" };
+                format!("the text \"{beginning}{more}\"")
+            }
+            StageContent::AtelierItem(item) => format!("\"{}\"", item.display_label()),
+        }
+    }
+
     fn described(&self, selection_chars: usize) -> String {
         match self {
             StageContent::Empty => "(nothing routed to Stage)".to_owned(),

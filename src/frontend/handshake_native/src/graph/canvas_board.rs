@@ -1237,6 +1237,15 @@ impl LoomCanvasBoard {
         }
     }
 
+    /// The name a person knows a block by: the title a card of it shows, or the one it was dropped with.
+    pub fn block_name(&self, block_id: &str) -> Option<&str> {
+        self.placements
+            .iter()
+            .filter(|card| card.placed_block_id == block_id)
+            .find_map(|card| card.live_title.as_deref().filter(|title| !title.trim().is_empty()))
+            .or_else(|| self.unresolved_title_hints.get(block_id).map(String::as_str))
+    }
+
     pub fn apply_live_block_resolution(
         &mut self,
         block_id: &str,

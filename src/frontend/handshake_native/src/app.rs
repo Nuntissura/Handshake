@@ -33860,7 +33860,7 @@ impl HandshakeApp {
             },
             CreatedPlacement {
                 spec: crate::backend_client::RequestSpec,
-                description: &'static str,
+                description: String,
                 // WP-KERNEL-012 MT-080 FIX A: `true` only for `AddCard` (a free-text card). When the
                 // create resolves, the host records the minted `placed_block_id` as a TextCard so the
                 // inline text-card editor is reachable after the board re-loads.
@@ -33944,7 +33944,14 @@ impl HandshakeApp {
                             DEFAULT_CARD_W as f64,
                             DEFAULT_CARD_H as f64,
                         ),
-                        description: "canvas: place block",
+                        description: {
+                            let name = self.editor_mounts.secondary.canvas_board.lock().ok()
+                                .and_then(|board| board.block_name(&placed_block_id).map(str::to_owned));
+                            match name {
+                                Some(name) => format!("placing \"{name}\" on the canvas"),
+                                None => format!("placing block {placed_block_id} on the canvas"),
+                            }
+                        },
                         is_text_card: false,
                     }]
                 }
@@ -33961,7 +33968,7 @@ impl HandshakeApp {
                         DEFAULT_CARD_W as f64,
                         DEFAULT_CARD_H as f64,
                     ),
-                    description: "canvas: add card",
+                    description: format!("adding the card \"{title}\""),
                     is_text_card: true,
                 }],
                 CanvasEvent::Group {
@@ -34189,7 +34196,7 @@ impl HandshakeApp {
                                 workspace_id: workspace_id.clone(),
                                 canvas_block_id: canvas_block_id.clone(),
                                 operation_sequence,
-                                description: description.to_owned(),
+                                description,
                                 is_text_card,
                             });
                     }
@@ -34215,7 +34222,7 @@ impl HandshakeApp {
                                 workspace_id: workspace_id.clone(),
                                 canvas_block_id: canvas_block_id.clone(),
                                 operation_sequence,
-                                description: "canvas: resolve Atelier item and place".to_owned(),
+                                description: format!("placing \"{}\" on the canvas", atelier_ref.display_label()),
                                 is_text_card: false,
                             });
                     }
@@ -36466,7 +36473,7 @@ impl HandshakeApp {
                                 &stage,
                                 previous,
                                 next,
-                                "Route to Stage",
+                                format!("sending {} to Stage", route.content.notice_name()),
                             );
                             Some(acknowledged.receipt)
                         })

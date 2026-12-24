@@ -1809,8 +1809,9 @@ impl InteractionBus {
         let action_id = action.async_action_id.clone();
         let description = action.description.clone();
         let result = self.invoke_undo(action);
-        if result.ok {
-            self.undo_notice = Some(format!("Undid a cross-pane action: {description}."));
+        // A backend action is only dispatched here; its notice comes with the answer.
+        if result.ok && action_id.is_none() {
+            self.undo_notice = Some(format!("Undid {description}."));
         }
         // MT-036: emit the ONE-ledger `undo_fired` with scope=cross_pane (POLICY-2). This path was
         // ENTIRELY silent before MT-036 (UndoScope::CrossPane was dead-in-prod). The originating pane label
@@ -1852,9 +1853,10 @@ impl InteractionBus {
         }
         let action = self.undo_scope.pop_redo_cross_pane()?;
         let description = action.description.clone();
+        let answers_later = action.async_action_id.is_some();
         let result = self.invoke_redo(action);
-        if result.ok {
-            self.undo_notice = Some(format!("Redid a cross-pane action: {description}."));
+        if result.ok && !answers_later {
+            self.undo_notice = Some(format!("Redid {description}."));
         }
         // MT-036: emit the ONE-ledger `undo_fired` with scope=cross_pane (POLICY-2) at the cross-pane redo
         // choke point (silent before MT-036, same as the cross-pane undo above).
@@ -1881,6 +1883,18 @@ impl InteractionBus {
             .undo_scope
             .complete_cross_pane_async(action_id, direction, success);
         if finalized {
+            if let Some(pending) = &pending_before {
+                let (done, verb) = match direction {
+                    crate::undo_stack::AsyncUndoDirection::Undo => ("Undid", "undo"),
+                    crate::undo_stack::AsyncUndoDirection::Redo => ("Redid", "redo"),
+                };
+                let what = &pending.description;
+                self.undo_notice = Some(if success {
+                    format!("{done} {what}.")
+                } else {
+                    format!("Could not {verb} {what}: the backend did not confirm it. Check the canvas before you try again.")
+                });
+            }
             self.record_undo_transition(UndoTransitionObservation {
                 generation: 0,
                 operation: if success {
