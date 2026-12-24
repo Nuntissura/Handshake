@@ -244,7 +244,7 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "PASS_V1",
     "depends_on": [],
     "blocks": [
       "MT-198",
@@ -255,10 +255,84 @@
       "MT-203"
     ],
     "active": false,
-    "validator_verdict": "PENDING",
+    "validator_verdict": "PASS_V1 (validation_v1_20261224)",
     "claimed_by": null,
-    "completed_by": null,
-    "blocked_on": null
+    "completed_by": "WP_VALIDATOR aca28458b069ea267",
+    "blocked_on": null,
+    "next_actor": "Host lead: MT-198, MT-200, MT-201 and MT-203 may start on this design; see validation_v1_20261224.told_openly."
+  },
+  "validation_v1_20261224": {
+    "verdict": "PASS_V1",
+    "at": "2026-12-24",
+    "validated_by": "WP_VALIDATOR independent subagent aca28458b069ea267; wrote no part of the design, the prototype or the tester record",
+    "recorded_by": "the validator, on order of the host lead",
+    "independent_design_review": "This verdict is the named independent design review of proof check UI197-OWNING-PROOF. None of AC197-1 to AC197-8 asks for a further one.",
+    "candidate": {
+      "design_commit": "74471868b9aad295804848c1736a7ddf302652e3",
+      "contract_blob_judged": "06492c872c7a235e005a502add1fdc40f3bfdef3",
+      "prototype": "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/prototype.html",
+      "prototype_sha256": "8be94f583fe3c94a02e5d0246bc629ac0cf54b361dfd7631d01d9f63397d31e1",
+      "product_source_read": "87a9c9ff7"
+    },
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/kernel-verdicts.json",
+      "entry": "verdicts/MT-197",
+      "sha256": "b9c06b02658beb9152c277de2239ea86b33946df44b9dfc7ae0f5a56c030d309",
+      "note": "The file also holds other MTs, so this hash can change later."
+    },
+    "yardstick": "AC197-1 to AC197-8, literally. An earlier FAIL of the same day, before the design was written, stands only in the verdict file.",
+    "criteria": [
+      {
+        "id": "AC197-1",
+        "result": "met",
+        "evidence": "WP012 218, CKC 68 and WP1 30 contract files = 316. MT-212 holds 302 rows (all but WP012 212 to 225, which are bound by pointers), 92 items and 468 links, none unknown or unused; the workflow map equals the rows. All reference kinds resolve as the recheck says; the 98 and 196 that do not are stated there. Unresolved cases: CKC MT-042, 043, 044. The eight WP012 cases are stated by class and count only; by the class of the 2026-11-29 record (no proof and no proof_targets) they are MT-151, 152, 189, 190, 191, 192, 193 and 194."
+      },
+      {
+        "id": "AC197-2",
+        "result": "met",
+        "evidence": "Five different layouts. Their rectangles were computed pixel by pixel at 1280x800 and 1920x1080: no gap, no overlap, nothing outside, shared edges 1 px. The 54 listed contrast pairs recompute as stated and meet 4.5:1 for text and 3:1 otherwise. Colour, type, spacing, icons and scrollbars are given."
+      },
+      {
+        "id": "AC197-3",
+        "result": "met",
+        "evidence": "Tester a9dcac6dfce1f4cac is not the author. Two rounds of actions, feasibility, consistency and readability findings and the five states, stated as prototype and paper evidence, not real-app acceptance. Both prototype hashes match the record. A copy of the round 2 prototype ran headless without script errors: three window sizes, light theme, Settings, the states, and a new note, find, close, reopen and chat flow. The wording changed after round 2 was not tried again, and canvas, journal, terminal, code editing, docking, pop out and Stash were read on paper only; the record says both, and the criterion asks for representative actions."
+      },
+      {
+        "id": "AC197-4",
+        "result": "met",
+        "evidence": "The 2026-12-01 record and renderer_decision: direct Vulkan through the MT-203 GpuOwner with ash 0.38.0, three existing paths compared, gaps KG-01 to KG-11, owner and source-or-host disposition. All 18 cited primary pages answered 200; product commit and tree pins and the ash, winit 0.30.13, accesskit 0.21.1 and 0.29.2 and Handpick 944a306f pins match the manifests. The criterion asks for no named reviewer."
+      },
+      {
+        "id": "AC197-5",
+        "result": "met",
+        "evidence": "Two disjoint coder scopes, one writer per shared hook, front-to-back, dependency and adversarial roles kept, no spec rule added (module 15 is unchanged in v02.232)."
+      },
+      {
+        "id": "AC197-6",
+        "result": "met",
+        "evidence": "One Cabinet tree and page: General, Engine Profiles inside Settings, six modules with 43 feature routes counted from MODULE_DEFINITIONS; all 26 pane kinds other than Placeholder have a row. Persistence hsk.workspace_settings_state@1, discoverability, DEX-EP-001 to 023 kept, and the five states."
+      },
+      {
+        "id": "AC197-7",
+        "result": "met",
+        "evidence": "One GpuOwner and typed clients, admission, budget, staging, shared or dedicated, in-flight work, reclaim, shutdown, device loss, windows, module attach, CPU and NPU runtimes left where they are, and what exists against what is open. It records one device per process as the existing owner does; the client contract names no adapter."
+      },
+      {
+        "id": "AC197-8",
+        "result": "met",
+        "evidence": "GUI and GPU event tables with numbers, producers and phases on the existing 56-byte DiagEvent, allowlist without text, path or name, session, launch nonce, target PID with creation time, retention, signed shutdown acknowledgement, MT-081 to 096 reused, crash survival left to an owned crash under MT-202 AC202-7. Spot-checked source lines at product 87a9c9ff7 agree."
+      }
+    ],
+    "meaning": "PASS of the design and its records. No build, run or real-app acceptance; those belong to MT-198 to MT-203.",
+    "told_openly": [
+      "MT-200 has to change the module tab-set rule of WP-KERNEL-011 MT-012 (design layout_rules 10). Its own contract does not say so yet; it records that before it adopts the design.",
+      "The Operator asked on 2026-12-23 that the menu lists the open windows of CastKit (packet.json#/operator_atelier_castkit_20261223; the host lead put the list under each module). The design has no such rule. Owner there: MT-212 and MT-213. No AC197 criterion names it.",
+      "design_result/renderer_decision/recheck_20261224 says handshake_shell has no winit. It has: handshake_shell/window pins winit 0.30.13. The binding is the 2026-12-01 record, which says so.",
+      "The condition states under renderer_decision/ui_layer are of 2026-11-25. The current ones are in the condition table of MT-198.",
+      "Light theme, pairs the design does not list: accent on raised 4.19:1 and on selected 4.24:1. Do not use accent as text colour on those two.",
+      "No canvas, journal, terminal, code editing, docking, pop out or Stash was tried in a prototype. Nothing of the design is built or seen in the real app."
+    ],
+    "next": "MT-198, MT-200, MT-201 and MT-203 are no longer held by MT-197. MT-199 also waits for MT-198 and its own runtime blocker; MT-202 for MT-199, 200, 201 and 203."
   },
   "scope": {
     "summary": "Reviewed desktop UI design and exact implementation slices cover every original MT across all three WPs without dropping held cases.",
@@ -608,7 +682,7 @@
     ]
   },
   "validation": {
-    "review_verdict": "PENDING",
+    "review_verdict": "PASS_V1 (validation_v1_20261224)",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
   },
