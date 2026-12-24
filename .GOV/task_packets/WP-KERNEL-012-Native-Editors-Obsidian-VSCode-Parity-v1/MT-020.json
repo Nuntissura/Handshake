@@ -575,5 +575,25 @@
     ],
     "refactor_exposure": "high: Conflict, recovery banner and export dialogs become shell dialogs; save and draft logic stays pure. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the rich editor Kumihimo pane, HANDSHAKE-RICH-DOCUMENT-MODEL-ASSET-001 with shared dialogs. Egui-bound today: rich_editor/renderer/rich_editor_widget.rs, rich_editor/renderer/input_handler.rs, rich_editor/save/conflict_ui.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "host_lead_20261224_export_pictures_after_mt172": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "state": "written, in review, not compiled, not run; lands after MT-172 (patches p5-1 and p5-2 in after-172/patches)",
+    "why": "exporting one note lost its pictures: a picture in a sentence became only its name, and a picture on its own line was linked to the backend address of this PC",
+    "now": [
+      "HTML carries pictures inside the file, in place; Markdown and reference-linked HTML write them to a <name>-files folder beside the file",
+      "pictures that cannot be fetched, albums and slideshows are named to the person",
+      "the reference-linked HTML format still exists; the menu uses the self-contained one"
+    ],
+    "unchanged_from_this_contract": [
+      "a video is never put inside the HTML",
+      "10 MB per picture, 50 MB in total, data-hs-export-error on what falls back"
+    ],
+    "for_the_validator_of_mt_020": [
+      "departure: a picture over the limit, and media in the reference-linked HTML, point at the file beside the export instead of the backend content URL, because that URL works only on this PC while logged in",
+      "every file is fetched because it is written to the folder, so the limits are checked before a picture goes into the HTML and not before the fetch as red_team.minimum_controls[0] says",
+      "older than this patch: over the total limit the label is total_size_exceeded, while red_team.minimum_controls[0] says size_exceeded; kept, because it tells the two limits apart"
+    ]
   }
 }
