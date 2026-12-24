@@ -44323,6 +44323,7 @@ impl eframe::App for HandshakeApp {
             || self.mcp_server.is_none()
             || self.mcp_window_registry().take_previous_frame_published();
         let operator_mutation_in_frame = raw_input_contains_operator_mutation(raw_input);
+        code_explorer_view::note_person_input(ctx, &raw_input.events);
         let fresh_snapshot = match self.mcp_snapshot.lock() {
             Ok(snapshot) => snapshot.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),

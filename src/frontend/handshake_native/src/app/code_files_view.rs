@@ -40,6 +40,8 @@ struct SavedAs {
     state: (u64, u64),
     /// `None`: the person closed the window.
     written: Option<(std::path::PathBuf, Result<Baseline, String>)>,
+    /// See [`super::code_explorer_view::asked_now`].
+    asked: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
@@ -94,6 +96,7 @@ impl HandshakeApp {
     /// Save As for the code tab in front. The Windows window asks for the file, and asks again before an
     /// existing one is replaced. True when the window was opened.
     pub(super) fn save_code_as(&mut self, ctx: &egui::Context) -> bool {
+        let asked = super::code_explorer_view::asked_now(ctx);
         if super::code_explorer_view::by_model(ctx) {
             self.quick_switcher_nav_status =
                 Some("Only the person at this computer picks where a file is saved.".to_owned());
@@ -144,6 +147,7 @@ impl HandshakeApp {
             key,
             state: (panel.host_incarnation(), panel.buffer_version_for_test()),
             written: None,
+            asked,
         };
         let cell = Arc::new(Mutex::new(None));
         let done = Arc::clone(&cell);
@@ -231,7 +235,7 @@ impl HandshakeApp {
                     Some(format!("Saved as {shown}. What you typed meanwhile is still in the old tab."));
             }
         }
-        self.open_code_file(ctx, target, None, true);
+        self.open_code_file(ctx, target, None, done.asked);
     }
 
     /// Look once a second whether another program changed an open file.

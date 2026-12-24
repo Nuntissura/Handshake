@@ -15,13 +15,13 @@ const INDENT: f32 = 12.0;
 type Affected = Vec<(String, PathBuf)>;
 
 enum Done {
-    Picked { folder: bool, workspace_id: String, path: Option<PathBuf> },
+    Picked { folder: bool, workspace_id: String, path: Option<PathBuf>, asked: Option<u64> },
     /// The folder the person opened in this workspace in an earlier run.
     Remembered { workspace_id: String, folder: Option<PathBuf> },
-    /// `focus`: a person asked for it, so its editor takes the keyboard.
-    Opened { path: PathBuf, key: String, read: Result<DiskText, String>, focus: bool },
-    Made { workspace_id: String, path: PathBuf, is_dir: bool },
-    Renamed { workspace_id: String, from: PathBuf, to: PathBuf, affected: Affected },
+    /// `asked`: see [`asked_now`].
+    Opened { path: PathBuf, key: String, read: Result<DiskText, String>, asked: Option<u64> },
+    Made { workspace_id: String, path: PathBuf, is_dir: bool, asked: Option<u64> },
+    Renamed { workspace_id: String, from: PathBuf, to: PathBuf, affected: Affected, asked: Option<u64> },
     Deleted { workspace_id: String, path: PathBuf, affected: Affected },
     Failed(String),
 }
@@ -83,6 +83,40 @@ pub(super) fn note_model_acting(ctx: &egui::Context, model: bool) {
 /// Only the person's own input opens a folder or changes files. A screen reader's action is the person's.
 pub(super) fn by_model(ctx: &egui::Context) -> bool {
     ctx.data(|data| data.get_temp::<bool>(model_acting_id())).unwrap_or(false)
+}
+
+fn person_input_id() -> egui::Id {
+    egui::Id::new("code-explorer-person-input")
+}
+
+fn person_input(ctx: &egui::Context) -> u64 {
+    ctx.data(|data| data.get_temp::<u64>(person_input_id())).unwrap_or(0)
+}
+
+/// Said by the input hook with the person's own input, before a model's is added: counts the frames with a
+/// click, a key or typed text.
+pub(super) fn note_person_input(ctx: &egui::Context, events: &[egui::Event]) {
+    let acted = events.iter().any(|event| {
+        matches!(
+            event,
+            egui::Event::Text(_)
+                | egui::Event::Paste(_)
+                | egui::Event::Cut
+                | egui::Event::Ime(egui::ImeEvent::Commit(_))
+                | egui::Event::Key { pressed: true, .. }
+                | egui::Event::PointerButton { pressed: true, .. }
+                | egui::Event::AccessKitActionRequest(_)
+        )
+    });
+    if acted {
+        ctx.data_mut(|data| *data.get_temp_mut_or_default::<u64>(person_input_id()) += 1);
+    }
+}
+
+/// Taken when the person asks for a file that opens later: its editor takes the keyboard only if they have
+/// not clicked or typed since. None when a model asks.
+pub(super) fn asked_now(ctx: &egui::Context) -> Option<u64> {
+    (!by_model(ctx)).then(|| person_input(ctx))
 }
 
 impl Explorer {
@@ -273,8 +307,8 @@ impl HandshakeApp {
                                 tree.toggle(&entry.path);
                             } else {
                                 let root = tree.root().to_path_buf();
-                                let focus = !by_model(ctx);
-                                self.open_code_file(ctx, entry.path, Some(root), focus);
+                                let asked = asked_now(ctx);
+                                self.open_code_file(ctx, entry.path, Some(root), asked);
                             }
                             None
                         }
@@ -315,6 +349,7 @@ impl HandshakeApp {
         let done = Arc::clone(&explorer.done);
         let workspace_id = workspace_id.to_owned();
         let wake = ctx.clone();
+        let asked = asked_now(ctx);
         explorer.picking = std::thread::Builder::new()
             .name("code-open-dialog".to_owned())
             .spawn(move || {
@@ -323,7 +358,8 @@ impl HandshakeApp {
                     dialog = dialog.set_directory(start);
                 }
                 let path = if folder { dialog.pick_folder() } else { dialog.pick_file() };
-                done.lock().unwrap_or_else(|e| e.into_inner()).push(Done::Picked { folder, workspace_id, path });
+                let picked = Done::Picked { folder, workspace_id, path, asked };
+                done.lock().unwrap_or_else(|e| e.into_inner()).push(picked);
                 wake.request_repaint();
             })
             .is_ok();
@@ -347,7 +383,7 @@ impl HandshakeApp {
         ctx: &egui::Context,
         path: PathBuf,
         inside: Option<PathBuf>,
-        focus: bool,
+        asked: Option<u64>,
     ) {
         self.file_work(ctx, move || {
             let refused = |why: String| Done::Failed(format!("Cannot open {}: {why}", file_name(&path)));
@@ -359,7 +395,7 @@ impl HandshakeApp {
                     let resolved = PathBuf::from(documents::plain(&resolved));
                     let key = code_document_key(&resolved);
                     let read = documents::read_text_file(&resolved);
-                    Done::Opened { path: resolved, key, read, focus }
+                    Done::Opened { path: resolved, key, read, asked }
                 }
                 Err(error) => refused(error.to_string()),
             }
@@ -381,10 +417,11 @@ impl HandshakeApp {
 
     fn show_opened_file(
         &mut self,
+        ctx: &egui::Context,
         path: PathBuf,
         key: String,
         read: Result<DiskText, String>,
-        focus: bool,
+        asked: Option<u64>,
     ) {
         let (content_id, panel) = match self.code_panel_for_key(&key) {
             // Already open: its text stays; an outside change is found by the watcher.
@@ -408,6 +445,13 @@ impl HandshakeApp {
                 }
             },
         };
+        // The person clicked or typed since they asked: the file opens without taking the keyboard.
+        let moved_on = asked.is_some_and(|then| then != person_input(ctx));
+        let pane_before = self.active_pane.clone();
+        let tab_before = pane_before
+            .as_ref()
+            .and_then(|pane| self.tab_bar_states.get(pane))
+            .map(|bar| bar.active_index);
         match self.code_tab(&content_id) {
             Some((pane_id, index)) => {
                 if let Some(bar) = self.tab_bar_states.get_mut(&pane_id) {
@@ -425,7 +469,16 @@ impl HandshakeApp {
                 }
             }
         }
-        if focus {
+        if moved_on {
+            // Where they are typing, the tab in front stays in front.
+            if ctx.wants_keyboard_input() {
+                let bar = pane_before.as_ref().and_then(|pane| self.tab_bar_states.get_mut(pane));
+                if let (Some(bar), Some(index)) = (bar, tab_before) {
+                    bar.activate(index);
+                }
+            }
+            self.active_pane = pane_before;
+        } else if asked.is_some() {
             panel.request_text_focus();
         }
     }
@@ -464,19 +517,20 @@ impl HandshakeApp {
     fn confirm_file_work(&mut self, ctx: &egui::Context, dialog: NameDialog) {
         let workspace_id = self.active_project_id.clone();
         let NameDialog { ask, name, .. } = dialog;
+        let asked = asked_now(ctx);
         // Checked again where the work runs: a link inside the folder is no way to change files elsewhere.
         let root = self.code_files.explorer.trees.get(&workspace_id).map(|tree| tree.root().to_path_buf());
         match ask {
             Ask::NewFile(dir) => self.file_work(ctx, move || match code_files::keep_inside(root.as_deref(), Some(&dir))
                 .and_then(|()| code_files::new_file(&dir, &name))
             {
-                Ok(path) => Done::Made { workspace_id, path, is_dir: false },
+                Ok(path) => Done::Made { workspace_id, path, is_dir: false, asked },
                 Err(why) => Done::Failed(why),
             }),
             Ask::NewFolder(dir) => self.file_work(ctx, move || match code_files::keep_inside(root.as_deref(), Some(&dir))
                 .and_then(|()| code_files::new_folder(&dir, &name))
             {
-                Ok(path) => Done::Made { workspace_id, path, is_dir: true },
+                Ok(path) => Done::Made { workspace_id, path, is_dir: true, asked },
                 Err(why) => Done::Failed(why),
             }),
             Ask::Rename(path) | Ask::Delete(path, _) if self.open_code_below(&path).iter().any(|open| open.2) => {
@@ -495,7 +549,7 @@ impl HandshakeApp {
                     {
                         Ok(_) => {
                             let to = from.with_file_name(&name);
-                            Done::Renamed { workspace_id, from, to, affected }
+                            Done::Renamed { workspace_id, from, to, affected, asked }
                         }
                         Err(why) => Done::Failed(why),
                     }
@@ -519,11 +573,11 @@ impl HandshakeApp {
         for done in done {
             ctx.request_repaint();
             match done {
-                Done::Picked { folder, workspace_id, path } => {
+                Done::Picked { folder, workspace_id, path, asked } => {
                     self.code_files.explorer.picking = false;
                     let Some(path) = path else { continue };
                     if !folder {
-                        self.open_code_file(ctx, path, None, true);
+                        self.open_code_file(ctx, path, None, asked);
                         continue;
                     }
                     // The picked folder is also the workspace folder of terminals and model sessions.
@@ -536,14 +590,14 @@ impl HandshakeApp {
                     self.left_rail_open = true;
                     self.left_rail.state.files_open = true;
                 }
-                Done::Opened { path, key, read, focus } => self.show_opened_file(path, key, read, focus),
+                Done::Opened { path, key, read, asked } => self.show_opened_file(ctx, path, key, read, asked),
                 Done::Remembered { workspace_id, folder } => {
                     let explorer = &mut self.code_files.explorer;
                     if let Some(folder) = folder.filter(|_| !explorer.trees.contains_key(&workspace_id)) {
                         explorer.show_folder(ctx, &workspace_id, folder);
                     }
                 }
-                Done::Made { workspace_id, path, is_dir } => {
+                Done::Made { workspace_id, path, is_dir, asked } => {
                     if let Some(tree) = self.code_files.explorer.trees.get_mut(&workspace_id) {
                         if let Some(dir) = path.parent() {
                             tree.open_and_reload(dir);
@@ -551,10 +605,10 @@ impl HandshakeApp {
                         tree.select(Some(path.clone()));
                     }
                     if !is_dir {
-                        self.open_code_file(ctx, path, None, true);
+                        self.open_code_file(ctx, path, None, asked);
                     }
                 }
-                Done::Renamed { workspace_id, from, to, affected } => {
+                Done::Renamed { workspace_id, from, to, affected, asked } => {
                     if let Some(tree) = self.code_files.explorer.trees.get_mut(&workspace_id) {
                         tree.select(None);
                         tree.refresh();
@@ -570,7 +624,7 @@ impl HandshakeApp {
                             Ok(rest) if !rest.as_os_str().is_empty() => to.join(rest),
                             _ => to.clone(),
                         };
-                        self.open_code_file(ctx, moved, None, true);
+                        self.open_code_file(ctx, moved, None, asked);
                     }
                 }
                 Done::Deleted { workspace_id, path, affected } => {
