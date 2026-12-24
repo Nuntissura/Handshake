@@ -10,7 +10,8 @@ mod user_manual_support;
 
 use handshake_core::kernel::KernelEventType;
 use handshake_core::storage::{
-    Database, StorageError, WorkbenchLayoutStateInput, WORKBENCH_LAYOUT_SCHEMA_ID,
+    Database, StorageError, WorkbenchLayoutStateInput, NATIVE_LAYOUT_SCHEMA_ID,
+    WORKBENCH_LAYOUT_SCHEMA_ID,
 };
 use serde_json::json;
 use user_manual_support::manual_test_backend;
@@ -155,6 +156,51 @@ async fn mt246_workbench_layout_rejects_schema_correct_malformed_state_before_ev
         event_count, 0,
         "invalid layout must fail before EventLedger append"
     );
+    backend
+        .close_and_remove()
+        .await
+        .expect("close embedded backend");
+}
+
+/// A layout that lost a pane is refused, unless it says that the person closed one.
+#[tokio::test]
+async fn a_native_layout_lacks_a_pane_only_when_the_person_closed_it() {
+    let backend = manual_test_backend().await.expect("open embedded backend");
+    let ws = backend.create_workspace().await;
+    let pane = |id: &str| {
+        json!({
+            "pane_id": id, "pane_type": "CodeSymbol", "project_id": ws, "content_id": null,
+            "lock_state": "Unlocked", "dirty": "Clean", "authority": "Operator"
+        })
+    };
+    let tab_bar = |id: &str| json!({"pane_id": id, "tabs": [], "active_index": 0});
+    let without_pane_b = json!({
+        "schema_id": NATIVE_LAYOUT_SCHEMA_ID,
+        "version": 1,
+        "project_id": ws,
+        "active_module": "MAIN",
+        "active_pane": "pane-d",
+        "split_weights": {"vertical": 0.5, "horizontal": 0.5},
+        "drawers": {"project": true, "bottom": false},
+        "panes": {"pane-a": pane("pane-a"), "pane-c": pane("pane-c"), "pane-d": pane("pane-d")},
+        "tab_bars": {"pane-a": tab_bar("pane-a"), "pane-c": tab_bar("pane-c"), "pane-d": tab_bar("pane-d")},
+        "pop_outs": {}
+    });
+    let save = async |layout_state: &serde_json::Value| {
+        let layout_state = layout_state.clone();
+        backend.db.save_workbench_layout_state(&ws, WorkbenchLayoutStateInput { layout_state }).await
+    };
+
+    let refused = save(&without_pane_b).await.expect_err("a lost pane");
+    assert!(matches!(
+        refused,
+        StorageError::Validation("workbench layout_state must match hsk.native_worksurface_layout@1 shape")
+    ));
+    let mut closed = without_pane_b;
+    closed["free_panes"] = json!(true);
+    save(&closed).await.expect("a closed pane");
+    let stored = backend.db.get_workbench_layout_state(&ws).await.expect("read the layout").expect("a stored layout");
+    assert_eq!(stored.layout_state["free_panes"], true);
     backend
         .close_and_remove()
         .await

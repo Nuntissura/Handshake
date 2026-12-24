@@ -1127,8 +1127,10 @@ const NATIVE_LAYOUT_SHAPE_ERROR: &str =
     "workbench layout_state must match hsk.native_worksurface_layout@1 shape";
 /// Far above a real layout, and below the 2 MB at which the route itself refuses a request.
 const NATIVE_LAYOUT_MAX_BYTES: usize = 1024 * 1024;
-/// The panes that the app itself requires in every layout (`CANONICAL_PANE_IDS`).
+/// The panes of a layout in which none of them was closed (`CANONICAL_PANE_IDS`). The app sets `free_panes` when one was.
 const NATIVE_LAYOUT_PANE_IDS: [&str; 3] = ["pane-a", "pane-b", "pane-c"];
+/// Far above a real layout.
+const NATIVE_LAYOUT_MAX_PANES: usize = 32;
 
 /// Accepts what the app can restore. The names of the surfaces, and the dock model that the app keeps as text, stay
 /// with the app, which checks them in full before it uses a layout.
@@ -1200,9 +1202,14 @@ fn validate_native_layout(workspace_id: &str, layout: &Value, bytes: usize) -> S
                 })
                 && flag(&layout["drawers"]["project"])
                 && flag(&layout["drawers"]["bottom"])
-                && NATIVE_LAYOUT_PANE_IDS
-                    .iter()
-                    .all(|pane| panes.contains_key(*pane) && tab_bars.contains_key(*pane))
+                && match layout.get("free_panes") {
+                    None | Some(Value::Bool(false)) => NATIVE_LAYOUT_PANE_IDS
+                        .iter()
+                        .all(|pane| panes.contains_key(*pane)),
+                    free => free == Some(&Value::Bool(true)),
+                }
+                && (1..=NATIVE_LAYOUT_MAX_PANES).contains(&panes.len())
+                && panes.keys().all(|pane| tab_bars.contains_key(pane))
                 && match layout.get("active_pane")? {
                     Value::Null => true,
                     active => panes.contains_key(active.as_str()?),
