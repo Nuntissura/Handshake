@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-227",
   "created_at_utc": "2026-12-24T14:45:45Z",
-  "updated_at_utc": "2026-12-24T15:03:55Z",
+  "updated_at_utc": "2026-12-24T15:04:16Z",
   "identity": {
     "mt_id": "MT-227",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Handshake starts and ends its own backend",
     "version": 1,
-    "contract_revision": 3
+    "contract_revision": 4
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -113,11 +113,12 @@
       "The Cargo files of src/frontend/handshake_native, if needed",
       "src/backend/handshake_core/src/main.rs",
       "The tests of this MT",
-      "src/backend/handshake_core/src/user_manual/seed.rs (only the line about starting the backend, and its version)",
+      "src/backend/handshake_core/src/user_manual/seed.rs (only the line about starting the backend)",
+      "src/backend/handshake_core/src/user_manual/mod.rs (only the line USER_MANUAL_VERSION)",
       "src/frontend/handshake_native/src/lib.rs (one module line)",
       "Native tests, only the data folder of spawned apps: src/frontend/handshake_native/tests/test_argus_production_socket_live.rs, tests/argus_socket_support/live_socket.rs, tests/test_focus_audit_live.rs and any like them"
     ],
-    "allowed_write_paths_note": "Granted by the host lead on 2026-12-24 to a1efb8a726a9fbda7. manual_content_editors.rs is granted in MT-226 and in MT-227: one writer at a time. The last three entries were granted later the same day.",
+    "allowed_write_paths_note": "Granted by the host lead on 2026-12-24 to a1efb8a726a9fbda7. manual_content_editors.rs, user_manual/seed.rs and user_manual/mod.rs are granted in MT-226 and in MT-227. Each builder works in its own clone. Merge order: MT-227 first, then MT-226 with the next USER_MANUAL_VERSION. The last four entries were granted later the same day.",
     "forbidden_write_paths": [
       ".GOV/** from the product implementation lane",
       "Any path not allocated by the host lead"
@@ -220,7 +221,8 @@
       "The Cargo files of src/frontend/handshake_native, if needed",
       "src/backend/handshake_core/src/main.rs",
       "The tests of this MT",
-      "src/backend/handshake_core/src/user_manual/seed.rs (only the line about starting the backend, and its version)",
+      "src/backend/handshake_core/src/user_manual/seed.rs (only the line about starting the backend)",
+      "src/backend/handshake_core/src/user_manual/mod.rs (only the line USER_MANUAL_VERSION)",
       "src/frontend/handshake_native/src/lib.rs (one module line)",
       "Native tests, only the data folder of spawned apps: src/frontend/handshake_native/tests/test_argus_production_socket_live.rs, tests/argus_socket_support/live_socket.rs, tests/test_focus_audit_live.rs and any like them"
     ],
