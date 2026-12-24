@@ -68160,5 +68160,21 @@
     "PT030_PT031_PT040": "No test belongs to them: they bind verdicts of other owners and the independent verdict.",
     "published": "feat/WP-KERNEL-012 moved by fast-forward from 5979c3aa to 40d100f1 on 2026-12-24.",
     "no_new_requirement": "Nothing is added to host_lead_20261223_finish_line_locked."
+  },
+  "operator_approvals_20261224": {
+    "recorded_by": "host lead",
+    "question": "Do you approve all three: running three database tests at once, letting 195 tests make and remove temporary entries in Windows' password storage, and the 188 extra changed files?",
+    "operator_answer": "Yes to all three",
+    "approved": {
+      "three_store_tests_at_once": "For this test run of tree 75a65228 and its repeats: up to three, each with its own process, store and temp folder. The first nine steps and tests with a time limit stay alone. Exception to the earlier instruction 'no concurrent embedded runs'.",
+      "sign_in_tests": "The 195 held tests that sign in (17 + 178) may create and remove their own temporary credential entries. Only an entry whose name belongs to the store of the same test is removed; any other difference stops the run. Exception to 'No credential changes' for these entries only.",
+      "files_outside_the_list": {
+        "count": 188,
+        "file": "r52/closeout-drafts/files-outside-allowed-paths-draft-22.txt",
+        "sha256": "b6077143a6ff66a86081090de8768ae906890e4276df5e11fd5d6fa11c46dcb4",
+        "head": "40d100f1876fd9d4c15c45d6a7cc0ff254e411e2"
+      }
+    },
+    "not_covered": "routing-real-model-and-cli (provider account), byok-os-keychain, cli-login-quiet; files changed after this head."
   }
 }
