@@ -1282,7 +1282,7 @@ ts_utc=RFC3339; kind=one accepted action; pane_id=non-empty string; \
 actor_id, actor_kind and workspace_id are NOT client authority - each is optional and, when present, \
 must exactly equal the authenticated context or the request is rejected 403 HSK-403-FR-ACTOR-SPOOF / \
 403 HSK-403-FR-WORKSPACE before any durable write; the shell OMITS all three so the server derives \
-them (actor_id=handshake-native:{pid}:{process_birth_fingerprint} from the binding, \
+them (actor_id=the principal of the signed-in account, \
 actor_kind=optional human|agent|system derived as human for an operator binding, workspace_id from the \
 path); surface=optional non-empty string (otherwise pane_id); \
 session_id=optional non-nil UUID; work_packet_id=optional non-empty string; payload=an object no larger than 64 KiB. \

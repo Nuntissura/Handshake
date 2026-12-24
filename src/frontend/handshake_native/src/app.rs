@@ -27738,6 +27738,16 @@ impl HandshakeApp {
                     });
                 if let Some(decision) = requested_review {
                     self.dispatch_memory_proposal_review(ctx, decision);
+                    if self.memory_proposal_review_operation.is_some() {
+                        use crate::fems::memory_proposal::{
+                            ProposalReviewDecision, FEMS_REVIEW_APPROVE_AUTHOR_ID, FEMS_REVIEW_REJECT_AUTHOR_ID,
+                        };
+                        let author_id = match decision {
+                            ProposalReviewDecision::Approved => FEMS_REVIEW_APPROVE_AUTHOR_ID,
+                            ProposalReviewDecision::Rejected => FEMS_REVIEW_REJECT_AUTHOR_ID,
+                        };
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, author_id);
+                    }
                 }
                 if retry_refresh {
                     self.memory_proposal_status = None;
