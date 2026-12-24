@@ -1006,6 +1006,20 @@ async fn build_default_local_client_impl(
     }
     let active_application_model_id =
         active_application_model_id.expect("checked active application model id");
+    for registration in durable_registrations.iter().map(|row| &row.registration) {
+        let runtime: &dyn crate::model_runtime::ModelRuntime = match registration.runtime_binding {
+            RuntimeBinding::LlamaCpp => &llama_runtime,
+            _ => &candle_runtime,
+        };
+        crate::model_runtime::chat_models::log_model(
+            Some(&flight_recorder),
+            "loaded",
+            "backend_starts",
+            runtime,
+            registration.model_id,
+        )
+        .await;
+    }
     let runtime_roles = committed_registrations
         .iter()
         .map(|row| (row.last_observed_runtime_model_id, row.runtime_role))

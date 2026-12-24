@@ -3,6 +3,7 @@ pub mod built_in_profile;
 pub mod candle;
 pub mod capabilities;
 pub mod catalog;
+pub(crate) mod chat_models;
 pub mod cloud;
 pub mod error;
 pub mod invariant;

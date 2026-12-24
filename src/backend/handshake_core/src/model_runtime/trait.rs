@@ -34,6 +34,14 @@ pub trait ModelRuntime: Send + Sync {
         Ok(output)
     }
 
+    /// The number of tokens that a generation with this prompt starts from.
+    fn count_prompt_tokens(&self, _id: ModelId, _prompt: &str) -> Result<u64, ModelRuntimeError> {
+        Err(ModelRuntimeError::CapabilityNotSupported {
+            capability: "count_prompt_tokens".into(),
+            adapter: self.adapter_name().into(),
+        })
+    }
+
     async fn score(&self, id: ModelId, sequence: Vec<u32>) -> Result<Score, ModelRuntimeError>;
 
     async fn embed(&self, id: ModelId, text: &str) -> Result<Embedding, ModelRuntimeError>;

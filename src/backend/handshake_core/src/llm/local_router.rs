@@ -44,6 +44,8 @@ use super::{
     MODEL_RUNTIME_CONTROL_SCHEMA_VERSION,
 };
 
+use crate::model_runtime::chat_models::{model_event, record};
+
 const EMBEDDED_RUNTIME_QUIESCE_TIMEOUT: Duration = Duration::from_secs(5);
 const MODEL_RUNTIME_CONTROL_RECEIPT_CACHE_CAPACITY: usize = 128;
 
@@ -406,6 +408,8 @@ impl LocalModelRuntimeLlmClient {
     /// enumeration surface can never drift from the registry that dispatches.
     pub fn with_catalog(mut self, catalog: Arc<ModelCatalog>) -> Self {
         catalog.bind_runtime_availability(self.router.runtime_availability());
+        let router = self.router.clone();
+        catalog.chat_models().find_at_start_with(Arc::new(move |model_id| router.resolve(model_id).ok()));
         self.catalog = Some(catalog);
         self
     }
@@ -666,12 +670,14 @@ impl LocalModelRuntimeLlmClient {
                     ))
                 })?;
                 for model_id in model_ids {
+                    let unloaded = model_event("unloaded", "backend_closes", &*runtime, model_id);
                     runtime.unload(model_id).await.map_err(|error| {
                         LlmError::ProviderError(format!(
                             "embedded {} runtime unload failed for {model_id}: {error}",
                             binding.adapter_id()
                         ))
                     })?;
+                    record(Some(&self.flight_recorder), unloaded).await;
                 }
                 Ok(())
             }
@@ -1325,6 +1331,7 @@ impl LlmClient for LocalModelRuntimeLlmClient {
                         registration.runtime_binding.adapter_id()
                     )));
                 }
+                let unloaded = model_event("unloaded", "asked_for", &*owned_runtime, model_id);
                 let unload_result = Arc::get_mut(&mut owned_runtime)
                     .expect("strong_count == 1 proves unique unload runtime ownership")
                     .unload(model_id)
@@ -1340,6 +1347,7 @@ impl LlmClient for LocalModelRuntimeLlmClient {
                 }
                 drop(owned_runtime);
                 let catalog_revision = availability.mark_unloaded(model_id);
+                record(Some(&self.flight_recorder), unloaded).await;
                 let stop_result = match Self::remaining_control_timeout(
                     control_started,
                     total_timeout,
@@ -2220,6 +2228,9 @@ impl LlmClient for LocalModelRuntimeLlmClient {
             return Ok(());
         }
         self.cancel_all_active_requests();
+        if let Some(catalog) = &self.catalog {
+            catalog.chat_models().close().await;
+        }
         let embedded_processes = self.embedded_processes();
         if embedded_processes.is_empty() {
             self.graceful_shutdown_complete

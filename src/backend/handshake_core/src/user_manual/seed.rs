@@ -5388,6 +5388,12 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 "Make an engine profile for a model inside the backend",
                 "A model that the backend itself has loaded (HANDSHAKE_LOCAL_MODEL_PATH, engine `candle` or \
                  `llama_cpp`) answers in a chat only with an engine profile.\n\n\
+                 The model stays loaded between two messages. A chat uses the model that the backend loaded at its \
+                 start when the engine, the files and the CPU are those of the profile. Otherwise it loads one \
+                 other model, which is released after 10 minutes without a chat \
+                 (`HANDSHAKE_CHAT_MODEL_IDLE_SECS`, `0` releases it after each answer), when 90 percent of the \
+                 memory is in use, when a chat needs another model and when the backend closes. The Flight \
+                 Recorder shows each load and unload as `system` with `hsk.local_model_residency@1`.\n\n\
                  1. In Runtime Chat click \"Choose a model\" (`runtime-chat-choose-model`); in Operator Chat click \
                  \"Refresh models\".\n\
                  2. A loaded model without a profile has a button \"Local: <name> needs a profile. Make one with \
