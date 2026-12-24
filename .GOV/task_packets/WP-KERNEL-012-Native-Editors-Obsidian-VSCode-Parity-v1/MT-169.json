@@ -433,5 +433,16 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_20261224_save_in_one_transaction": {
+    "date": "2026-12-24",
+    "by": "host lead under the Operator's delegation of 2026-12-24 (resolve operator choices with the team), advised by reviewer aca9235a952885e81",
+    "patch": "after-172/patches/schema-1-save-speed.patch 35b95cbf91a193b732759c97b0b89f7da807d0b509c03130a6157b609f1237b0",
+    "decisions": [
+      "one allow audit row per save instead of two: version and receipt are now written in one checked transaction, so one check is made and one is recorded",
+      "a database error while writing the receipt undoes the save, so that no version exists without its receipt",
+      "waiver: event_ledger.rs may be edited for this, although the contract excludes it"
+    ],
+    "status": "not compiled, not measured; lands after MT-172"
   }
 }

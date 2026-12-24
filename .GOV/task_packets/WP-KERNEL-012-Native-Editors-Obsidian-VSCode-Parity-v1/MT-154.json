@@ -5408,5 +5408,17 @@
     "verdict": "Focused results only. No MT verdict or native credit.",
     "ref": "MT-172.json#/host_lead_20261221_r25_custody/custody",
     "outcome": "All eight core custody cases passed individually (1/1 each). Default sync, fresh stores empty after exit, exact 50-entry vault baseline restored each time. This does not cover the separate native owned backend."
+  },
+  "host_lead_20261224_own_claims_after_new_login": {
+    "date": "2026-12-24",
+    "by": "host lead under the Operator's delegation of 2026-12-24 (resolve operator choices with the team), advised by reviewer aca9235a952885e81",
+    "decision": "A person sees the swarm claims made under their own account and principal again after a new login. The session must match only for writing. Account, principal, access space, workspace and a live right stay required.",
+    "replaces": "only the word session in the read limits of operator_decision_20261221_dashboard_claim",
+    "reason": "the owner proposal behind that decision had no session in the read rule; with it, every earlier claim disappears at each login",
+    "reversible": true,
+    "open": [
+      "claims made by the person's own models are not shown yet",
+      "no product code calls the claim function yet"
+    ]
   }
 }
