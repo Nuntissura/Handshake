@@ -407,16 +407,109 @@ impl StoredCodeNavFile {
     }
 }
 
-/// The files of a folder that an index run found.
+/// The files of a folder that an index run looks at, by their path in the folder.
+#[derive(Default)]
+pub(crate) struct CodeNavPaths {
+    pub(crate) files: Vec<(String, PathBuf)>,
+    pub(crate) skipped: usize,
+    /// The given paths where no file is any more.
+    pub(crate) gone: HashSet<String>,
+}
+
+/// The files of the folder, or only those of the `given` paths. The same rules hold for both.
+pub(crate) fn find_code_nav_files(
+    root: &KnowledgeSourceRoot,
+    fs_anchor: &Path,
+    given: Option<&[String]>,
+) -> IngestionResult<CodeNavPaths> {
+    companion::require_filesystem_root(root)?;
+    let root_dir = if root.repo_relative_path.is_empty() {
+        fs_anchor.to_path_buf()
+    } else {
+        fs_anchor.join(&root.repo_relative_path)
+    };
+    let filter = compile_file_allowlist(&root.allowlist_policy)?;
+    let mut found = CodeNavPaths::default();
+    if let Some(given) = given {
+        let mut seen = HashSet::new();
+        for path in given {
+            let path = normalize_source_relative_path(path)?;
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            let mut folders = path.split('/');
+            folders.next_back();
+            if folders.any(|name| ALWAYS_SKIPPED_DIRS.contains(&name)) || !filter.allows(&path) {
+                found.skipped += 1;
+                continue;
+            }
+            match file_without_links(&root_dir, &path) {
+                Ok(Some(file)) => found.files.push((path, file)),
+                Ok(None) => found.skipped += 1,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    found.gone.insert(path);
+                }
+                Err(error) => {
+                    return Err(IngestionError::Io {
+                        path,
+                        detail: error.to_string(),
+                    })
+                }
+            }
+        }
+        return Ok(found);
+    }
+    let mut walked = Vec::new();
+    let mut walk_errors = Vec::new();
+    walk_files(&root_dir, &root_dir, &mut walked, &mut walk_errors);
+    if let Some(error) = walk_errors.first() {
+        return Err(IngestionError::Io {
+            path: root_dir.display().to_string(),
+            detail: error.clone(),
+        });
+    }
+    for (relative, absolute, _) in walked {
+        let path = normalize_source_relative_path(&relative)?;
+        if filter.allows(&path) {
+            found.files.push((path, absolute));
+        } else {
+            found.skipped += 1;
+        }
+    }
+    Ok(found)
+}
+
+/// The file at `path` in `root_dir`; `None` when a part of the path is a link, or when it is no file.
+fn file_without_links(root_dir: &Path, path: &str) -> std::io::Result<Option<PathBuf>> {
+    let mut file = root_dir.to_path_buf();
+    let mut is_file = false;
+    for name in path.split('/') {
+        file.push(name);
+        let kind = std::fs::symlink_metadata(&file)?.file_type();
+        if kind.is_symlink() {
+            return Ok(None);
+        }
+        is_file = kind.is_file();
+    }
+    Ok(is_file.then_some(file))
+}
+
+/// What an index run read of the files of a folder.
 #[derive(Default)]
 pub(crate) struct CodeNavFiles {
     /// The new and the changed ones.
     pub(crate) prepared: Vec<PreparedCodeNavFile>,
-    /// The paths of the others, and how many of them the code index reads, with their symbols.
-    pub(crate) unchanged: Vec<String>,
+    /// The others, how many of them the code index reads, and their symbols.
+    pub(crate) unchanged: usize,
     pub(crate) unchanged_code_files: usize,
     pub(crate) unchanged_symbols: usize,
-    pub(crate) skipped: usize,
+    /// The files that could not be read, because another program holds them for example. What is stored of them stays.
+    pub(crate) unreadable: usize,
 }
 
 pub(crate) fn prepare_code_nav_file(
@@ -498,67 +591,55 @@ impl IngestionEngine {
     pub(crate) async fn prepare_code_nav_files(
         &self,
         root: &KnowledgeSourceRoot,
-        fs_anchor: &Path,
+        paths: &[(String, PathBuf)],
         limits: &IngestionLimits,
         stored: &HashMap<String, StoredCodeNavFile>,
     ) -> IngestionResult<CodeNavFiles> {
-        companion::require_filesystem_root(root)?;
-        let root_dir = if root.repo_relative_path.is_empty() {
-            fs_anchor.to_path_buf()
-        } else {
-            fs_anchor.join(&root.repo_relative_path)
-        };
-        let filter = compile_file_allowlist(&root.allowlist_policy)?;
-        let mut walked = Vec::new();
-        let mut walk_errors = Vec::new();
-        walk_files(&root_dir, &root_dir, &mut walked, &mut walk_errors);
-        if let Some(error) = walk_errors.first() {
-            return Err(IngestionError::Io {
-                path: root_dir.display().to_string(),
-                detail: error.clone(),
-            });
-        }
         let mut files = CodeNavFiles::default();
-        for (relative, absolute, _) in walked {
-            let normalized = normalize_source_relative_path(&relative)?;
-            if !filter.allows(&normalized) {
-                files.skipped += 1;
-                continue;
-            }
-            let bytes = std::fs::read(&absolute).map_err(|err| IngestionError::Io {
-                path: absolute.display().to_string(),
-                detail: err.to_string(),
-            })?;
+        for (path, absolute) in paths {
+            // Reading and parsing keep this thread busy: other requests get their turn between two files.
+            tokio::task::yield_now().await;
+            let bytes = match std::fs::read(absolute) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!(
+                        target: "handshake_core::code_nav_index",
+                        path = %absolute.display(),
+                        %error,
+                        "code_nav_index_file_not_readable"
+                    );
+                    files.unreadable += 1;
+                    continue;
+                }
+            };
             let content_hash = hex::encode(Sha256::digest(&bytes));
             if let Some(known) = stored
-                .get(&normalized)
-                .filter(|known| known.is_of(root.root_kind, &normalized, &content_hash))
+                .get(path)
+                .filter(|known| known.is_of(root.root_kind, path, &content_hash))
             {
                 if let Some(code) = &known.code {
                     files.unchanged_code_files += 1;
                     files.unchanged_symbols += usize::try_from(code.symbols_indexed).unwrap_or(0);
                 }
-                files.unchanged.push(normalized);
+                files.unchanged += 1;
                 continue;
             }
-            files.prepared.push(prepare_code_nav_file(
-                root.root_kind,
-                &normalized,
-                &bytes,
-                limits,
-            )?);
+            files
+                .prepared
+                .push(prepare_code_nav_file(root.root_kind, path, &bytes, limits)?);
         }
         Ok(files)
     }
 
+    /// Stores the prepared files. The stored files of the folder whose path `is_gone` accepts are marked stale.
     pub(crate) async fn persist_code_nav_batch(
         &self,
         ctx: &IngestionContext,
         root: &KnowledgeSourceRoot,
         run_token: &str,
-        files: &CodeNavFiles,
+        prepared: &[PreparedCodeNavFile],
+        is_gone: Option<&(dyn Fn(&str) -> bool + Send + Sync)>,
     ) -> IngestionResult<Vec<(String, String)>> {
-        let prepared = &files.prepared;
         ctx.validate()?;
         companion::require_filesystem_root(root)?;
         let start_event_id = self
@@ -629,21 +710,20 @@ impl IngestionEngine {
             }
         };
 
-        let seen_paths: HashSet<&str> = prepared
-            .iter()
-            .map(|file| file.relative_path.as_str())
-            .chain(files.unchanged.iter().map(String::as_str))
-            .collect();
         let mut stale_marked = 0usize;
-        for source in self
-            .db
-            .list_knowledge_sources_for_root(&root.root_id)
-            .await?
-        {
+        let stored = match is_gone {
+            Some(_) => {
+                self.db
+                    .list_knowledge_sources_for_root(&root.root_id)
+                    .await?
+            }
+            None => Vec::new(),
+        };
+        for source in stored {
             let Some(relative_path) = source.relative_path.as_deref() else {
                 continue;
             };
-            if source.stale || seen_paths.contains(relative_path) {
+            if source.stale || !is_gone.is_some_and(|is_gone| is_gone(relative_path)) {
                 continue;
             }
             self.mark_source_and_code_file_stale(&source.source_id)

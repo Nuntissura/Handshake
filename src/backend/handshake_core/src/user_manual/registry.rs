@@ -323,8 +323,26 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/code-nav/index",
         "Index a configured local workspace root through the real ingestion and code-index pipelines; bounded per-file fanout keeps the embedded SurrealDB store responsive and every run finishes with a terminal receipt.",
-        "Required identity headers; JSON {root_path, full?} for the operator-configured local root; a file whose content did not change is not written again unless full is true. Per-file fanout uses bounded local concurrency while reserving control-plane capacity; a single available worker remains serial.",
+        "Required identity headers; JSON {root_path, full?, background?, paths?} for the operator-configured local root; a file whose content did not change is not written again unless full is true; background answers at once with 202 {run_id, state} and 409 index_running while a run is active; paths (relative, forward slashes) indexes only those files, after a save for example, and marks a missing one stale. Per-file fanout uses bounded local concurrency while reserving control-plane capacity; a single available worker remains serial.",
         "JSON {symbol_count, files_ingested, files_indexed, files_unchanged, files_failed, files_skipped, root_id, index_run_id}; inspect the index-run record and EventLedger receipt on failure or retry."
+    ),
+    surface!(
+        "knowledge.code.workspace_index_status",
+        SurfaceGroup::CodeNavigation,
+        "GET",
+        "/workspaces/:workspace_id/code-nav/index/status",
+        "Read how far the latest background index run of a workspace is; kept in memory, so it is idle after a restart.",
+        "Required identity headers.",
+        "JSON {run_id, state: idle|running|stopping|stopped|completed|failed, root_path, files_total (null while the folder is read), files_done, files_unchanged, files_failed, symbol_count, error}."
+    ),
+    surface!(
+        "knowledge.code.workspace_index_stop",
+        SurfaceGroup::CodeNavigation,
+        "POST",
+        "/workspaces/:workspace_id/code-nav/index/stop",
+        "Stop a background index run after the files it is writing; everything written stays, and a new run writes only what is missing.",
+        "Required identity headers; JSON {run_id}.",
+        "202 JSON {run_id, state: stopping}; 409 not_running when that run is not active."
     ),
     // -- knowledge_documents (api/knowledge_documents.rs) ------------------
     surface!(

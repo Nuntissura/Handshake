@@ -2444,7 +2444,7 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  |---|---|\n\
                  | documents | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `forbidden`, `not_found`, `conflict` (409), `receipt_build_failed`, `internal_error` |\n\
                  | ingestion | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `conflict`, `policy_denied`, `io_error`, `not_found`, `internal_error` |\n\
-                 | code-nav | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `policy_denied`, `io_error`, `not_found`, `serialize_failed`, `receipt_build_failed`, `quiet_receipt_failed`, `internal_error` |\n\
+                 | code-nav | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `path_already_indexed`, `index_running`, `not_running`, `policy_denied`, `io_error`, `not_found`, `serialize_failed`, `receipt_build_failed`, `quiet_receipt_failed`, `internal_error` |\n\
                  | retrieval / memory | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `not_found`, `receipt_build_failed`, `internal_error` |\n\
                  | Notes/Loom | `HSK-403-PROTECTED-RESOURCE`, `HSK-400-LOOM-VALIDATION`, `workspace_not_found`/`not_found`, `HSK-403-SILENT-EDIT`, \
                  `HSK-500-LOOM`; request-specific 400: `HSK-400-LOOM-AI-ACTOR`, `HSK-400-LOOM-AI-NO-BLOCKS`, \
