@@ -68460,5 +68460,38 @@
       "another route if the safety check blocks the script again"
     ],
     "run": "the V3 run itself still needs a review of the script and a release record of the host lead; not part of MT-172"
+  },
+  "operator_direction_20261224_sole_operator_and_short_proof": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "operator_verbatim": [
+      "stop asking for my input i am away from the pc and unresponsive, sleeping.",
+      "i want you to solve all blockers and test in the least amount of time and tokens spent. ... use sonnet 5.6 on high when possible dor opus to high if escallation is needed. try avoid fable.",
+      "you are the sole operator of this devices from now on for the remainder of this session. if mt 172 finally passes, move to the next mt's and finish so every mt validates pass if they have pico tasks make sure to also let them pass. resolve blockers, operator choices and unknowns by deliberating with your team. just make sure not to drop features described in the wp/mt/master spec. stop doing long tests and proofs, fix only what is needed to make the mt or pt pass. ofcourse address failures and if we can speed up the app it is also allowed.",
+      "make sure to remove all dead code and tests. i rather have it gone completely and rebuild then to drag dead weight every built. if you haver no idea how castkit under atelier should behave look at the old castkit codex app on this disk and cui studio. castkit codex is built idea first and is most likely stale in many ways but things how openpose editor works is worth saving and how character sheet and template works connecting to galleries too. evreything else not so much, like the moodboard,, stories, etc. because we will be linking the notes app to all these features and have loom cover tags, so tags become univarsal app wide.",
+      "cui studio is built the other way arround, what i needed after working with cui studio, add hoc. but a lot of its modules and features i want and will rebuilt now or at some point so handshake can take over its place.",
+      "but lets focus on mt 172 so it can pass, then remove all dead code and tests that somehow got in the app and then make sure we have a feature parity of obsidian and vs code. and every mt satisfied vs the master spec"
+    ],
+    "order_of_work": [
+      "MT-172 to an independent PASS",
+      "removal of dead code and dead tests, together with the backend split the Operator ordered right after MT-172",
+      "feature parity with Obsidian and VS Code",
+      "every remaining MT and picotask of WP-012 validated against the Master Spec"
+    ],
+    "mt172_proof_selection": {
+      "decision": "The round on 40d100f1 stops. One short selection runs once on the final head: for every one of the 41 picotasks its main behaviour, its refusal and its recovery where it has one; every test that was red; the tests of B1 to B7; the desktop tests of the app. Plain tests that cost minutes stay. Aim: at most about 150 store tests and 20 sign-in tests.",
+      "reuse": "a green result on 5979c3aa or 40d100f1 counts when its inputs did not change",
+      "open_statement": "every plan test that is not run is listed as NOT_RUN by the Operator's direction, never as green; no assertion is weakened",
+      "changes": "replaces 'by the tests of draft-15' in host_lead_20261223_finish_line_locked; the 41 picotasks, AC1, AC2, B1 to B7 and the independent verdict stay"
+    },
+    "next_head_content": "the 13 reviewed patches, lanes-1 with jail-2 or its repair, candle-1, editor-14; nothing else. Later editor faults go to their own MTs.",
+    "agents": "new agents run on sonnet with high effort, opus with high effort only on escalation; existing agents finish their current order and are not reused for new subjects",
+    "vulkan_lane": "paused at its next commit until MT-172 has passed",
+    "limits_kept": [
+      "independent verdict by somebody who wrote none of it",
+      "no force push, no edits to main, no other programs of the Operator",
+      "no provider account, money, credentials or outside publication",
+      "deletions of files outside git only from an inspected exact list"
+    ]
   }
 }
