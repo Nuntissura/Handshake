@@ -68194,5 +68194,25 @@
       "desktop-tests-run-2",
       "second production build for comparison"
     ]
+  },
+  "host_lead_20261224_next_head_patch_decisions_1": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed; nothing below is compiled or merged",
+    "reviewer": "ad1ca30f2ac10807d, by reading only",
+    "patches": {
+      "menu-4 (sha256 6f0c9a35...)": "NO-GO until 'Launch Model Session' is confirmed only when its dialog is open",
+      "live-2 (sha256 0ae5fe38...)": "accepted, together with menu-4",
+      "castkit-1 (sha256 6f7cdab3...)": "accepted with the limit below"
+    },
+    "accepted_limit": "A model's Argus click on a CastKit write is stored under the signed-in person; only the Argus receipt names the agent. Before castkit-1 such a click failed with 400. Accepted by the host lead for MT-172; a separate repair needs the backend to know the acting agent.",
+    "open_faults": [
+      "Model Ops claim, renew, release, receipts and writes under a lease answer 400 because the backend accepts only the session's principal (atelier_ckc_ops.rs); not repaired in this head, owner to be assigned after MT-172",
+      "api/atelier_ckc_intake_facial.rs routes are not merged into the router and answer 404; needs its own microtask"
+    ],
+    "tests": {
+      "model_lane_crdt_surreal_queries_scope_the_selected_row_on_all_five_fields": "red twice; outdated test by the reviewer's reading, no access gap; a real denied-read test is ordered",
+      "cloud launch of an approved batch": "red; cause not known yet; with a672583dc5aa3fd19"
+    },
+    "speed": "Sandbox probe once per workspace opening ordered for the next head; the namespace selection before the sign-in moves to the first steps after MT-172"
   }
 }
