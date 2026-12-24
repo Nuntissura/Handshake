@@ -234,7 +234,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) {
 
 #[test]
 #[cfg(feature = "integration")]
-fn mt025_mounted_wiki_current_source_pg_gpu_argus_edit_cancel_save_readback() {
+fn mt025_mounted_wiki_current_source_gpu_argus_edit_cancel_save_readback() {
     let mut live = backend_proof_support::require_live_backend();
     let run_id = format!("run-{}", uuid::Uuid::new_v4());
     let backend_binding = live.owned_backend_binding_receipt();
@@ -674,7 +674,7 @@ fn mt025_mounted_wiki_current_source_pg_gpu_argus_edit_cancel_save_readback() {
         "screenshot_mtime_unix_ms": screenshot_mtime_unix_ms,
         "png_signature_hex": "89504e470d0a1a0a",
         "backend_binary_sha256": backend_binding["backend_binary_sha256"],
-        "published_after_argus_finish_and_pg_cleanup": true,
+        "published_after_argus_finish_and_cleanup": true,
     });
     write_atomic(
         &manifest_path,
