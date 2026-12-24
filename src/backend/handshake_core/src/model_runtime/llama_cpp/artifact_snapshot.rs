@@ -60,11 +60,15 @@ impl CapturedGgufArtifact {
         &self.tokenizer
     }
 
-    /// Re-read the retained stage after native construction. This catches any
-    /// mutation between preflight and the point the runtime publishes the
-    /// model, including changes by same-user processes on platforms where
-    /// read-only file permissions are advisory.
+    /// Verify the retained stage after native construction. While the stage is
+    /// held against writers (a deny-write share on Windows, a sealed memfd on
+    /// Linux/Android) its bytes are those that were hashed at capture, and a
+    /// second pass over a model of many gigabytes would tell nothing new.
+    /// Without that hold the stage is read and compared again.
     pub(super) fn post_verify(&self) -> Result<(), ModelRuntimeError> {
+        if self.stage.immutability_guard.is_some() {
+            return Ok(());
+        }
         let (component, tokenizer) = inspect_staged_gguf(&self.stage.load_path)?;
         let expected = match &self.receipt {
             RuntimeArtifactIntegrityReceipt::LlamaCpp(receipt) => &receipt.gguf,
