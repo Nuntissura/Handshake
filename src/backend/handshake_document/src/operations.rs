@@ -104,16 +104,25 @@ pub struct SaveDocumentBody {
     pub promotion_receipt_event_id: Option<String>,
 }
 
+/// `newly_created`: this request created the document, so no source for it can exist yet.
 pub async fn index_document_into_knowledge_index(
     db: &impl DocumentStore,
     document: &KnowledgeRichDocument,
+    newly_created: bool,
 ) -> Result<(), StorageError> {
-    let source = match observe_result(
-        "index_source_lookup",
-        db.get_knowledge_source_by_document_id(&document.workspace_id, &document.rich_document_id),
-    )
-    .await?
-    {
+    let known_source = if newly_created {
+        None
+    } else {
+        observe_result(
+            "index_source_lookup",
+            db.get_knowledge_source_by_document_id(
+                &document.workspace_id,
+                &document.rich_document_id,
+            ),
+        )
+        .await?
+    };
+    let source = match known_source {
         Some(existing) => {
             if existing.content_hash != document.content_sha256 && !existing.stale {
                 // The document changed since the source was indexed: stale is
@@ -183,8 +192,9 @@ pub async fn index_document_into_knowledge_index(
 pub async fn index_document_non_fatal(
     db: &impl DocumentStore,
     document: &KnowledgeRichDocument,
+    newly_created: bool,
 ) -> (bool, Option<String>) {
-    match index_document_into_knowledge_index(db, document).await {
+    match index_document_into_knowledge_index(db, document, newly_created).await {
         Ok(()) => (true, None),
         Err(err) => {
             tracing::error!(
@@ -319,7 +329,7 @@ pub async fn create_document(
     if host.require_index().is_ok() {
         (knowledge_indexed, knowledge_index_error) = observe_document_phase(
             "create_index",
-            index_document_non_fatal(db, &created),
+            index_document_non_fatal(db, &created, true),
             |result| result.1.is_some(),
         )
         .await;
@@ -475,7 +485,7 @@ pub async fn save_document(
             // Index (source row + title entity; staleness on content change).
             (knowledge_indexed, knowledge_index_error) = observe_document_phase(
                 "save_index",
-                index_document_non_fatal(db, &saved),
+                index_document_non_fatal(db, &saved, false),
                 |result| result.1.is_some(),
             )
             .await;

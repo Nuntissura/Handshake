@@ -918,7 +918,9 @@ pub async fn owned_source_upsert_rows(
             "CONTENT { created_in_session_id: $creator, source_id:",
         );
     let authority = storage.source_authority_sql();
-    let sql = format!("BEGIN TRANSACTION; {mutation} {authority} IF array::len((UPDATE knowledge_sources SET content_hash = $content_hash WHERE source_id = $result_id AND workspace_id = $workspace RETURN VALUE id)) != 1 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }}; SELECT * FROM type::record('knowledge_sources', $result_id) WHERE source_id = $result_id AND workspace_id = $workspace; COMMIT TRANSACTION;");
+    let sql = format!("BEGIN TRANSACTION; {mutation} {authority} IF array::len((UPDATE type::record('knowledge_sources', $result_id) SET content_hash = $content_hash WHERE source_id = $result_id AND workspace_id = $workspace RETURN VALUE id)) != 1 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }}; SELECT * FROM type::record('knowledge_sources', $result_id) WHERE source_id = $result_id AND workspace_id = $workspace; COMMIT TRANSACTION;");
+    // The fence names its record: an UPDATE over the table would take the workspace index and check
+    // the permission of every source in the workspace.
     // BEGIN, mutation IF, authority FOR, count fence IF, SELECT, COMMIT.
     // The host checks every result, including COMMIT, before decoding slot 4.
     observe_result(
@@ -936,6 +938,32 @@ pub async fn get_knowledge_source_by_document_id(
     // Provenance-keyed rich-document linkage (MT-154): the `document_id`
     // column links the legacy `documents` table, so a RichDocument source
     // carries its id in `provenance.rich_document_id`.
+    // The document's entity names its source and has a unique key; only without a readable entity are
+    // all sources of the workspace searched.
+    let entity = query_first_row::<EntityRecord>(
+        storage,
+        "SELECT * FROM knowledge_entities WHERE workspace_id = $workspace AND entity_kind = 'rich_document' AND entity_key = $document_id LIMIT 1;",
+        vec![
+            b("workspace", thing(WORKSPACES_TABLE, workspace_id)),
+            b("document_id", document_id.to_owned()),
+        ],
+    )
+    .await?;
+    if let Some(source) = entity.and_then(|entity| entity.primary_source_id) {
+        let source = query_first_row::<SourceRecord>(
+            storage,
+            "SELECT * FROM $source WHERE workspace_id = $workspace AND source_kind = 'rich_document' AND provenance.rich_document_id = $document_id;",
+            vec![
+                b("source", source),
+                b("workspace", thing(WORKSPACES_TABLE, workspace_id)),
+                b("document_id", document_id.to_owned()),
+            ],
+        )
+        .await?;
+        if let Some(source) = source {
+            return source_to_domain(source).map(Some);
+        }
+    }
     query_first_row::<SourceRecord>(
             storage,
             "SELECT * FROM knowledge_sources WHERE workspace_id = $workspace AND source_kind = 'rich_document' AND provenance.rich_document_id = $document_id ORDER BY created_at ASC LIMIT 1;",
