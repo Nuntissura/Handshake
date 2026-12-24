@@ -7689,7 +7689,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_member_parent_metadata($r: object) {
     IF !fn::mt109_live_session() OR $r.resource_kind != 'workspace' OR $r.lifecycle_state != 'active'
         OR $r.owner_account_id != $auth.account_id OR $r.access_space_id != $auth.access_space_id
         OR $r.created_by_principal_id.status != 'enabled' { RETURN false; };
-    LET $children = SELECT VALUE id FROM protected_resources
+    LET $children = SELECT VALUE id FROM protected_resources WITH INDEX protected_resources_external_unique
         WHERE resource_kind = 'account_administration' AND parent_resource_id = $r.id
         AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
         AND lifecycle_state = 'active' LIMIT 1;

@@ -790,6 +790,8 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     };
     IF !fn::mt109_live_session()"#,
              r#"    IF !fn::mt109_live_session()"#),
+            // Revision 173 names the index of this SELECT.
+            (" WITH INDEX protected_resources_external_unique", ""),
         ]),
     ),
     (

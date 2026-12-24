@@ -27,9 +27,11 @@ mod revision169;
 mod revision170;
 #[path = "schema_revision171.rs"]
 mod revision171;
+#[path = "schema_revision172.rs"]
+mod revision172;
 
 pub const SCHEMA_VERSION: &str = "wp-kernel-012-surreal-v1";
-pub const SCHEMA_REVISION: i64 = 172;
+pub const SCHEMA_REVISION: i64 = 173;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 // DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin: measured by
@@ -93,8 +95,9 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Naming a validator (MT-172 lanes-23), CALCULATED, NOT MEASURED by an engine: fn::wp012_validator_association_snapshot. Previous af133841.
 // A lookup checks only the run of the row (MT-172 lanes-29), CALCULATED, NOT MEASURED by an engine: fn::wp012_model_lane_navigation_selector. Previous dbb3554e.
 // The ledger entry of an approval is found (MT-172 lanes-36), CALCULATED, NOT MEASURED by an engine: fn::wp012_promotion_receipt. Previous 07b2499b.
+// Revision 173 (fn::wp012_member_parent_metadata names its index), CALCULATED from captured INFO rows, NOT MEASURED by an engine; revision 172 keeps its own pin in schema_revision172.rs.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "45ade0987cf96eeaf9ac88e2e8a6d09ca90ec9bba5d6a0e8f63c4d217e8c437d",
+    "b5c0b60df7c9dd8da687f5969188dc8837dd4cda80d31bd72003ebc18ee26bc9",
     4650,
     943,
 ));
@@ -103,8 +106,9 @@ const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 68932805ba806629c7204bb05e6cc93e47f72e0289fd0ed5d9ac9c4e1e3bdca5.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 473aee6870e67288c96066e48b811cbed0fc9dbf34f05e27cffa742c7ab49c20.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b97481e13e66a9257bff2ecada642911e4645b1352dda7c1382689c560764752.
+// Revision 173 (fn::wp012_member_parent_metadata names its index), CALCULATED from captured INFO rows, NOT MEASURED by an engine; revision 172 keeps its own pin in schema_revision172.rs.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("15145f740bae38e2aaf9ed479f2f6b40446c22c2d7050b197c9b45b4be2b0242");
+    Some("e4461c0ef3a2f6a4bc4b20370c2521475b136c462f556ffd8548094f4e63290e");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -5027,8 +5031,9 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 round 52: reads of ended and restarted lanes, deletes by the workspace owner, reads that use their index, the
 // search of blocks, and the crash watcher that is connected later. Previous 79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee.
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
+// Revision 173: fn::wp012_member_parent_metadata names its index. Revision 172 keeps its own pin in schema_revision172.rs.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "5c647c4ab548cea004d3004c1f270f23e7129e5d7a07dd7a2d17ca8e0d3ee176";
+    "ad4036130ef0d3f7477d9e07d50db03bfa1019b5c65f7db81d0219b3e36b22d6";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -8224,7 +8229,8 @@ async fn production_reopen_report(storage: &SurrealStorage) -> Result<Option<Sch
         let mut response = database.query(format!("SELECT * FROM ONLY {BOOTSTRAP_STATE_ID};")).await?;
         let state: Option<SchemaState> = response.take(0)?;
         let Some(mut state) = state else { return Ok(None); };
-        if revision171::recognizes(&state, true, &database.config)
+        if revision172::recognizes(&state, true, &database.config)
+            || revision171::recognizes(&state, true, &database.config)
             || revision170::recognizes(&state, true, &database.config)
             || revision169::recognizes(&state, true, &database.config)
             || revision168::recognizes(&state, true, &database.config)
@@ -8493,7 +8499,8 @@ async fn bootstrap_schema_unbounded(
                         ensure_knowledge_schema_registry(&database).await?;
                         SchemaBootstrapOutcome::ReusedExactCurrent
                     }
-                    Some(state) if revision171::recognizes(&state, false, &database.config)
+                    Some(state) if revision172::recognizes(&state, false, &database.config)
+                        || revision171::recognizes(&state, false, &database.config)
                         || revision170::recognizes(&state, false, &database.config)
                         || revision169::recognizes(&state, false, &database.config)
                         || revision168::recognizes(&state, false, &database.config)
@@ -9924,6 +9931,11 @@ async fn upgrade_workspace_claim_predecessor(
     production: bool,
 ) -> Result<ObservedSchema, SurrealStorageError> {
     let (exact_predecessor, mismatch) = match previous_state.revision {
+        revision172::REVISION => (
+            revision172::recognizes(previous_state, production, &database.config)
+                && revision172::matches_observed_catalog(&predecessor, production),
+            "HANDSHAKE_SURREAL_REVISION_172_PREDECESSOR_MISMATCH",
+        ),
         revision171::REVISION => (
             revision171::recognizes(previous_state, production, &database.config)
                 && revision171::matches_observed_catalog(&predecessor, production),
@@ -9964,7 +9976,8 @@ async fn upgrade_workspace_claim_predecessor(
         return fail_closed(database, "HANDSHAKE_SURREAL_MEMBER_PASSWORD_POLICY_INFO_UNMEASURED".to_owned()).await;
     }
     let resume_predecessor = previous_state.apply_state == "schema_applied"
-        && matches!(previous_state.revision, revision170::REVISION | revision171::REVISION);
+        && matches!(previous_state.revision,
+            revision170::REVISION | revision171::REVISION | revision172::REVISION);
     if resume_predecessor && !production {
         ensure_knowledge_schema_registry(database).await?;
     }
@@ -9995,13 +10008,15 @@ async fn upgrade_workspace_claim_predecessor(
     let source = if production { production_source_sha256() } else { SCHEMA_LINEAGE_SHA256.to_owned() };
     let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
     let mut schema_delta = match previous_state.revision {
+        // Revision 173 changes this one function; the refresh of retained inputs below belongs to revision 172.
+        revision172::REVISION => schema_function_definition(revision172::CHANGED_FUNCTION).to_owned(),
         revision171::REVISION | revision170::REVISION | revision169::REVISION => String::new(),
         revision168::REVISION => revision168::append_upgrade_statements(String::new()),
         _ => revision168::append_upgrade_statements(
             schema_function_definition("wp012_member_redemption_password_read").to_owned(),
         ),
     };
-    if previous_state.revision != revision171::REVISION {
+    if !matches!(previous_state.revision, revision171::REVISION | revision172::REVISION) {
         if previous_state.revision != revision170::REVISION {
             schema_delta.push_str(&revision169::upgrade_statements());
         }
@@ -10010,9 +10025,11 @@ async fn upgrade_workspace_claim_predecessor(
             schema_delta.push('\n');
         }
     }
-    let delta = revision171::upgrade_statements(production, &schema_delta);
-    schema_delta.push_str(&delta);
-    if production {
+    if previous_state.revision != revision172::REVISION {
+        let delta = revision171::upgrade_statements(production, &schema_delta);
+        schema_delta.push_str(&delta);
+    }
+    if production && previous_state.revision != revision172::REVISION {
         // This path never reaches the ModelLane bootstrap and its refresh, so the inputs of retained rows are
         // derived again here. This is a precaution: no known product path wrote such rows under revisions 164
         // to 171. An error in the statement rolls the whole upgrade back. A damaged row whose derivation raises
@@ -13121,11 +13138,128 @@ mod tests {
         assert_workspace_claim_predecessor_upgrade(revision171::REVISION).await;
     }
 
+    #[tokio::test]
+    async fn revision_172_upgrade_and_reopen_preserves_base_and_final() {
+        assert_workspace_claim_predecessor_upgrade(revision172::REVISION).await;
+    }
+
+    /// Revision 173 names the index of the SELECT with which a workspace row looks for its administration row.
+    /// For every kind of row the SELECT finds the same with and without that name, the rows stay as they were,
+    /// and an upgrade that was cut off before or after its transaction is finished at the next start.
+    #[tokio::test]
+    async fn revision_172_upgrade_with_rows_keeps_the_answer_and_continues_after_a_cut_off(
+    ) -> Result<(), SurrealStorageError> {
+        // (name, kind, workspace above it, state, account, space)
+        const ROWS: [(&str, &str, &str, &str, &str, &str); 7] = [
+            ("administration", "account_administration", "own", "active", "a", "s"),
+            ("note", "document", "only_a_note", "active", "a", "s"),
+            ("quarantined", "account_administration", "quarantined", "quarantined", "a", "s"),
+            ("deleted", "account_administration", "deleted", "deleted", "a", "s"),
+            ("other_account", "account_administration", "other_account", "active", "b", "s"),
+            ("other_space", "account_administration", "other_space", "active", "a", "t"),
+            ("elsewhere", "account_administration", "elsewhere", "active", "a", "s"),
+        ];
+        const WORKSPACES: [&str; 8] = ["own", "only_a_note", "quarantined", "deleted", "other_account",
+            "other_space", "elsewhere", "without_children"];
+
+        fn select(function: &str) -> String {
+            let start = function.find("SELECT VALUE id FROM protected_resources").expect("the children SELECT");
+            let end = start + function[start..].find(';').expect("the children SELECT ends");
+            function[start..end]
+                .replace("$auth.account_id", "local_accounts:a")
+                .replace("$auth.access_space_id", "access_spaces:s")
+        }
+
+        async fn rows(storage: &SurrealStorage) -> Result<SurrealValueData, SurrealStorageError> {
+            storage.with_admin_operation(|database| Box::pin(async move {
+                let mut response = database.query("SELECT * FROM protected_resources ORDER BY id;").await?;
+                Ok(response.take::<SurrealValueData>(0)?)
+            })).await
+        }
+
+        async fn found(storage: &SurrealStorage, select: String) -> Result<Vec<usize>, SurrealStorageError> {
+            storage.with_admin_operation(move |database| Box::pin(async move {
+                let query = WORKSPACES.iter()
+                    .map(|name| format!("{};", select.replace("$r.id", &format!("protected_resources:{name}"))))
+                    .collect::<String>();
+                let mut response = database.query(query).await?;
+                (0..WORKSPACES.len())
+                    .map(|index| response.take::<Vec<RecordId>>(index).map(|ids| ids.len()).map_err(Into::into))
+                    .collect()
+            })).await
+        }
+
+        async fn cut_off(storage: &SurrealStorage) -> Result<(), SurrealStorageError> {
+            storage.with_admin_operation(|database| Box::pin(async move {
+                database.query(format!(
+                    "UPDATE ONLY handshake_schema_state:primary SET apply_state = 'schema_applied',
+                     info_fingerprint_sha256 = '{PENDING_SCHEMA_INFO_SHA256}';"
+                )).await?;
+                Ok(())
+            })).await
+        }
+
+        let directory = tempfile::Builder::new().prefix("wp012-rev173-rows-").tempdir().expect("own store folder");
+        let storage = open_test_storage(&directory).await?;
+        install_workspace_claim_predecessor(&storage, true, revision172::REVISION).await?;
+        let resources = WORKSPACES.iter()
+            .map(|name| (*name, "workspace", None, "active", "a", "s"))
+            .chain(ROWS.iter().map(|&(name, kind, parent, state, account, space)|
+                (name, kind, Some(parent), state, account, space)));
+        // A child has its own record id, because some share their name with their workspace.
+        let create = resources.map(|(name, kind, parent, state, account, space)| format!(
+            "OPTION IMPORT; CREATE protected_resources:{child}{name} CONTENT {{ resource_kind: '{kind}',
+             external_resource_id: '{child}{name}', owner_account_id: local_accounts:{account},
+             created_by_principal_id: principals:p, created_in_session_id: NONE, creator_grant_id: NONE,
+             access_space_id: access_spaces:{space}, parent_resource_id: {parent}, schema_version: 1,
+             lifecycle_state: '{state}', policy_version: 1, classification: 'account_private',
+             storage_locator_hash: crypto::sha256('{child}{name}'), authorization_touch_nonce: 0,
+             account_administration_lifetime: {lifetime}, created_at: time::now(), updated_at: time::now() }};",
+            child = if parent.is_some() { "child_" } else { "" },
+            parent = parent.map_or("NONE".to_owned(), |parent| format!("protected_resources:{parent}")),
+            lifetime = if kind == "account_administration" { "{ mode: 'no_expiry' }" } else { "NONE" },
+        )).collect::<Vec<_>>();
+        storage.with_admin_operation(move |database| Box::pin(async move {
+            for statement in create {
+                database.query(statement).await?;
+            }
+            Ok(())
+        })).await?;
+        let before = rows(&storage).await?;
+        let expected = [1, 0, 0, 0, 0, 0, 1, 0];
+        assert_eq!(found(&storage, select(&revision172::previous_function())).await?, expected);
+
+        // Cut off before the transaction of the upgrade, while the older revision was not finished either.
+        cut_off(&storage).await?;
+        storage.shutdown().await?;
+        drop(storage);
+        let storage = open_test_storage(&directory).await?;
+        let report = super::super::bootstrap_production_schemas(&storage).await?;
+        assert_eq!(report.outcome, SchemaBootstrapOutcome::UpgradedSupportedPredecessor);
+        assert_eq!(rows(&storage).await?, before);
+        let current = select(schema_function_definition(revision172::CHANGED_FUNCTION));
+        assert!(current.contains(" WITH INDEX protected_resources_external_unique"));
+        assert_eq!(found(&storage, current).await?, expected);
+
+        // Cut off after that transaction, before the new revision was marked as complete.
+        cut_off(&storage).await?;
+        storage.shutdown().await?;
+        drop(storage);
+        let storage = open_test_storage(&directory).await?;
+        let report = super::super::bootstrap_production_schemas(&storage).await?;
+        assert_eq!(report.outcome, SchemaBootstrapOutcome::ReusedExactCurrent);
+        assert_eq!(report.info_fingerprint_sha256, ROUTING_SUCCESSOR_PRODUCTION_INFO.expect("FINAL INFO pin").0);
+        assert_eq!(rows(&storage).await?, before);
+        storage.shutdown().await?;
+        Ok(())
+    }
+
     fn workspace_claim_predecessor_pins(
         revision: i64,
         production: bool,
     ) -> (&'static str, &'static str, &'static str) {
         match (revision, production) {
+            (revision172::REVISION, production) => revision172::receipt_pins(production),
             (revision171::REVISION, production) => revision171::receipt_pins(production),
             (revision170::REVISION, production) => revision170::receipt_pins(production),
             (revision169::REVISION, production) => revision169::receipt_pins(production),
@@ -13200,6 +13334,11 @@ mod tests {
         predecessor_revision: i64,
     ) -> Result<(), SurrealStorageError> {
         let shared = match predecessor_revision {
+            revision172::REVISION => {
+                let restored = revision172::restore_shared_schema(SCHEMA.to_owned());
+                assert_eq!(revision172::restore_shared_schema(restored.clone()), restored);
+                restored
+            }
             revision171::REVISION => {
                 let restored = revision171::restore_shared_schema(SCHEMA.to_owned());
                 assert_eq!(revision171::restore_shared_schema(restored.clone()), restored);
@@ -13233,10 +13372,13 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(sources[0].0, "shared");
             sources[0].1 = shared.clone();
-            revision171::restore_production_sources(&mut sources);
-            let mut restored_again = sources.clone();
-            revision171::restore_production_sources(&mut restored_again);
-            assert_eq!(restored_again, sources);
+            // Revision 173 leaves the modules of revision 172 as they are.
+            if predecessor_revision != revision172::REVISION {
+                revision171::restore_production_sources(&mut sources);
+                let mut restored_again = sources.clone();
+                revision171::restore_production_sources(&mut restored_again);
+                assert_eq!(restored_again, sources);
+            }
             assert_eq!(
                 sha256_hex(&serde_json::to_vec(&sources).unwrap()),
                 generated,
@@ -13274,6 +13416,9 @@ mod tests {
             }
             let observed = read_schema_catalog(&database).await?;
             assert_eq!(observed.info_fingerprint_sha256, expected_info);
+            if predecessor_revision == revision172::REVISION {
+                assert!(revision172::matches_observed_catalog(&observed, production));
+            }
             if predecessor_revision == revision171::REVISION {
                 assert!(revision171::matches_observed_catalog(&observed, production));
             }
@@ -13298,6 +13443,7 @@ mod tests {
             }).await?;
             let state = read_context_and_state(&database).await?.expect("exact predecessor receipt");
             assert!(match predecessor_revision {
+                revision172::REVISION => revision172::recognizes(&state, production, &database.config),
                 revision171::REVISION => revision171::recognizes(&state, production, &database.config),
                 revision170::REVISION => revision170::recognizes(&state, production, &database.config),
                 revision169::REVISION => revision169::recognizes(&state, production, &database.config),
@@ -13351,6 +13497,11 @@ mod tests {
         }
 
         let (current_policy, previous_policy, mixed_catalog_error) = match predecessor_revision {
+            revision172::REVISION => (
+                schema_function_definition(revision172::CHANGED_FUNCTION),
+                revision172::previous_function(),
+                "HANDSHAKE_SURREAL_REVISION_172_PREDECESSOR_MISMATCH",
+            ),
             revision171::REVISION => {
                 const HEADER: &str =
                     "DEFINE FIELD OVERWRITE original ON TABLE member_enrollment_redemption_permits ";
