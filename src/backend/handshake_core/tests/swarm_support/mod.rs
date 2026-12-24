@@ -11,7 +11,10 @@
 
 #[path = "../knowledge_ingestion_support/mod.rs"]
 mod knowledge_ingestion_support;
+#[path = "../account_session_support/mod.rs"]
+mod account_session_support;
 
+use account_session_support::AccountFixture;
 // `open_embedded_store` still backs the one-time template bootstrap and the
 // clone-equivalence gate's fresh comparison store; every test's own store is a
 // clone of that template (see `SwarmStore`).
@@ -37,6 +40,9 @@ use handshake_core::llm::{
 };
 use handshake_core::storage::knowledge::{
     KnowledgeEntityKind, KnowledgeRichDocument, KnowledgeStore, NewKnowledgeRichDocument,
+};
+use handshake_core::storage::surreal::resource_authority::{
+    ProvisionedIdentity, ResourceAction, ResourceGrantSpec, ResourceKind,
 };
 use handshake_core::storage::surreal::retry::{classify_storage_error, RetryClass};
 use handshake_core::storage::surreal::swarm_load_report::{
@@ -1339,15 +1345,18 @@ pub enum DeleteFailure {
 }
 
 /// Loopback axum server over `api::knowledge_documents::routes` (QUIET: no
-/// foreground window, loopback only).
+/// foreground window, loopback only), called by a signed-in owner.
 pub struct DocApi {
     pub base_url: String,
     pub client: reqwest::Client,
+    account: AccountFixture,
+    storage: SurrealStorage,
     server: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl DocApi {
     pub async fn boot(store: &SwarmStore) -> DocApi {
+        let account = AccountFixture::install(&store.storage).await;
         let app = docs_api::routes(app_state(store));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -1360,12 +1369,65 @@ impl DocApi {
         });
         DocApi {
             base_url: format!("http://{addr}"),
-            client: reqwest::Client::new(),
+            client: account.client(),
+            account,
+            storage: store.storage.clone(),
             server: Some(server),
         }
     }
 
-    /// `DELETE /knowledge/documents/:id` as the operator; the route runs the
+    /// A workspace of the signed-in owner, made through `POST /workspaces`.
+    pub async fn create_workspace(&self, store: &SwarmStore) -> String {
+        self.account.create_workspace(&app_state(store)).await
+    }
+
+    /// Gives the owner the rights on a document that the storage layer made without a login, as
+    /// `POST /knowledge/documents` gives them. The delete route refuses a document without them.
+    pub async fn give_to_owner(&self, workspace_id: &str, rich_document_id: &str) {
+        let owner = ProvisionedIdentity {
+            account_id: self.account.account_id.clone(),
+            principal_id: self.account.principal_id.clone(),
+            access_space_id: self.account.access_space_id.clone(),
+        };
+        let workspace = self
+            .storage
+            .register_workspace_resource(&owner, workspace_id)
+            .await
+            .expect("the workspace belongs to the signed-in owner");
+        let document = self
+            .storage
+            .register_protected_resource(
+                &owner,
+                ResourceKind::RichDocument,
+                rich_document_id,
+                Some(&workspace.resource_id),
+                "account_private",
+            )
+            .await
+            .expect("register the document for its owner");
+        self.storage
+            .grant_resource(
+                &owner.account_id,
+                &owner.access_space_id,
+                ResourceGrantSpec {
+                    principal_id: owner.principal_id.clone(),
+                    resource_id: document.resource_id,
+                    actions: vec![
+                        ResourceAction::Read,
+                        ResourceAction::Create,
+                        ResourceAction::Update,
+                        ResourceAction::Delete,
+                    ],
+                    capability_ids: vec!["fs.read".to_owned(), "fs.write".to_owned()],
+                    expires_at: None,
+                    delegation_chain: Vec::new(),
+                },
+            )
+            .await
+            .expect("grant the owner the document");
+    }
+
+    /// `DELETE /knowledge/documents/:id` as the signed-in operator; the route runs the
     /// atomic tombstone + ledger receipt + projection cleanup transaction.
     pub async fn delete_document(
         &self,

@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use futures::StreamExt;
 use handshake_core::storage::knowledge::{
     KnowledgeEntityKind, KnowledgeRichDocument, KnowledgeStore, NewKnowledgeEntity,
 };
@@ -698,6 +699,9 @@ struct Worker {
     cache: Cache,
     metrics: SwarmMetrics,
     sub: u64,
+    /// Documents of the running operation with their workspace. They enter the cold pool, and so can be
+    /// deleted, once the owner has the rights on them; that stays outside the measured operation.
+    created: Vec<(DocRef, String)>,
 }
 
 impl Worker {
@@ -880,9 +884,12 @@ impl Worker {
                     document.rich_document_id.clone(),
                     (document.doc_version, document.content_sha256.clone()),
                 );
-                self.shared.pool.push_cold(DocRef {
-                    rich_document_id: document.rich_document_id,
-                });
+                self.created.push((
+                    DocRef {
+                        rich_document_id: document.rich_document_id,
+                    },
+                    workspace,
+                ));
                 OpOutcome::Ok
             }
         }
@@ -1199,9 +1206,12 @@ impl Worker {
                         document.rich_document_id.clone(),
                         (document.doc_version, document.content_sha256.clone()),
                     );
-                    self.shared.pool.push_cold(DocRef {
-                        rich_document_id: document.rich_document_id.clone(),
-                    });
+                    self.created.push((
+                        DocRef {
+                            rich_document_id: document.rich_document_id.clone(),
+                        },
+                        workspace,
+                    ));
                     (
                         OpOutcome::Ok,
                         Some((
@@ -1297,6 +1307,13 @@ impl Worker {
             };
             self.metrics
                 .record(class, &outcome, started.elapsed(), self.id, operation);
+            for (doc, workspace) in std::mem::take(&mut self.created) {
+                shared
+                    .doc_api
+                    .give_to_owner(&workspace, &doc.rich_document_id)
+                    .await;
+                shared.pool.push_cold(doc);
+            }
             if outcome == OpOutcome::Timeout {
                 // A timeout is a failure; stop this worker so the report names
                 // the class instead of cascading further timeouts.
@@ -1380,9 +1397,10 @@ async fn run_profile(config: WorkloadConfig) -> ProfileOutcome {
     let open_started = Instant::now();
     let store = open_store_measured().await;
     let store_open_ms = open_started.elapsed().as_millis() as u64;
+    let doc_api = DocApi::boot(&store).await;
     let mut workspaces = Vec::with_capacity(config.workspaces as usize);
     for _ in 0..config.workspaces {
-        workspaces.push(store.create_workspace().await);
+        workspaces.push(doc_api.create_workspace(&store).await);
     }
     let inspector = store.storage.test_inspector();
     let baseline = table_counts(&inspector).await;
@@ -1400,7 +1418,6 @@ async fn run_profile(config: WorkloadConfig) -> ProfileOutcome {
             .await
             .expect("search index selector"),
     };
-    let doc_api = DocApi::boot(&store).await;
 
     // Dataset seeding (parallel lanes, deterministic titles).
     let seeding_started = Instant::now();
@@ -1437,6 +1454,12 @@ async fn run_profile(config: WorkloadConfig) -> ProfileOutcome {
     let seeding_lock_wait_samples = store.db.lock_registry().take_lock_wait_samples().len();
     let lock_mode = config.lock_mode;
     let hot_len = config.hot_len().min(seeded.len());
+    // The hot set is never deleted, so only the cold documents need an owner.
+    futures::stream::iter(&seeded[hot_len..])
+        .for_each_concurrent(config.workers.min(16) as usize, |(document, workspace)| {
+            doc_api.give_to_owner(workspace, &document.rich_document_id)
+        })
+        .await;
     let refs: Vec<DocRef> = seeded
         .iter()
         .map(|(document, _)| DocRef {
@@ -1495,6 +1518,7 @@ async fn run_profile(config: WorkloadConfig) -> ProfileOutcome {
             cache: HashMap::new(),
             metrics: SwarmMetrics::default(),
             sub: u64::from(worker_id),
+            created: Vec::new(),
         };
         let bound = config.per_worker_timeout;
         tasks.push(tokio::spawn(async move {
