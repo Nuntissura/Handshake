@@ -2241,7 +2241,10 @@ fn handoff(
         decision_ref: Some(format!("decision://mt005/{suffix}")),
         reviewer_ref: Some(format!("reviewer://mt005/{suffix}")),
         replay_hint: "load typed handoff and exact artifact ref".into(),
-        crdt_payload,
+        // The store refuses the handoff of a message with a document binding that does not carry its metadata.
+        crdt_payload: crdt_payload.or_else(|| {
+            source.crdt_authority_binding.is_some().then(|| crdt_metadata(posture, source))
+        }),
         loom_refs: vec![ModelLaneLoomHandoffRef {
             workspace_id: source
                 .crdt_authority_binding
