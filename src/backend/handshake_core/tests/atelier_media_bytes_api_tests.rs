@@ -13,6 +13,7 @@
 //! scenario is `catch_unwind`-attributed by name so a failure still says which one broke. This
 //! mirrors `atelier_prompt_feedback_tests.rs`.
 
+mod account_session_support;
 mod atelier_surreal_support;
 
 use std::fs;
@@ -20,13 +21,12 @@ use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use account_session_support::AccountFixture;
 use async_trait::async_trait;
-use atelier_surreal_support::{
-    write_native_media_artifact_in_workspace, AtelierSurrealHarness, NativeMediaArtifact,
-};
+use atelier_surreal_support::{AtelierSurrealHarness, NativeMediaArtifact};
 use futures::{FutureExt, StreamExt};
 use handshake_core::api::atelier as atelier_api;
-use handshake_core::atelier::{AtelierStore, MediaAssetBytesError, NewMediaAsset};
+use handshake_core::atelier::{AtelierStore, MediaAssetBytesError};
 use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::diagnostics::{DiagFilter, Diagnostic, DiagnosticsStore, ProblemGroup};
 use handshake_core::flight_recorder::{
@@ -139,6 +139,7 @@ fn app_state(harness: &AtelierSurrealHarness) -> AppState {
 /// workspace root the ArtifactStore writes under.
 struct Ctx {
     base: String,
+    /// Sends the credentials of the signed-in Owner.
     client: reqwest::Client,
     store: AtelierStore,
     workspace_root: PathBuf,
@@ -201,22 +202,37 @@ fn l1_tmp_files(ctx: &Ctx) -> usize {
         .count()
 }
 
-/// Catalogue an asset from a payload written directly through the ArtifactStore (the WRITE path
-/// that already existed), so the READ scenarios do not depend on the ingest route.
+/// Catalogue an asset for the signed-in account through the ingest route: a row that the store writes
+/// without a login has no owner, and the byte route does not show it to an account.
 async fn catalogued_asset(ctx: &Ctx, payload: &[u8]) -> (Uuid, NativeMediaArtifact) {
-    let artifact = write_native_media_artifact_in_workspace(&ctx.workspace_root, payload);
-    let asset = ctx
-        .store
-        .materialize_media_asset(&NewMediaAsset {
-            content_hash: artifact.content_hash.clone(),
-            mime: "image/png".to_string(),
-            byte_len: artifact.byte_len,
-            source_provenance: Some("mt-057 media bytes read-path fixture".to_string()),
-            artifact_ref: artifact.artifact_ref.clone(),
-        })
+    let body: serde_json::Value = ctx
+        .client
+        .post(format!("{}/atelier/media-assets", ctx.base))
+        .header("content-type", "image/png")
+        .header("x-hsk-source-provenance", "mt-057 media bytes read-path fixture")
+        .body(payload.to_vec())
+        .send()
         .await
-        .expect("materialize media asset against the real ArtifactStore payload");
-    (asset.asset_id, artifact)
+        .expect("catalogue a media asset")
+        .json()
+        .await
+        .expect("catalogued asset json");
+    let asset_id = body["asset_id"].as_str().expect("asset_id");
+    let artifact_ref = body["artifact_ref"].as_str().expect("artifact_ref").to_owned();
+    let relative = artifact_ref
+        .strip_prefix("artifact://")
+        .expect("native artifact ref");
+    let payload_path = ctx.workspace_root.join(relative);
+    let artifact = NativeMediaArtifact {
+        manifest_path: payload_path.with_file_name("artifact.json"),
+        payload_path,
+        artifact_ref,
+        content_hash: sha256_hex(payload),
+        byte_len: payload.len() as i64,
+        workspace_root: ctx.workspace_root.clone(),
+        stored_payload: payload.to_vec(),
+    };
+    (asset_id.parse().expect("asset uuid"), artifact)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -541,7 +557,6 @@ async fn ingest_streams_raw_body_into_artifact_store_and_serves_it_back(ctx: &Ct
         .client
         .post(format!("{}/atelier/media-assets", ctx.base))
         .header("content-type", "video/mp4")
-        .header("x-hsk-actor-id", "operator:mt-057-test")
         .header("x-hsk-source-provenance", "mt-057 streaming ingest fixture")
         .header("x-hsk-filename-hint", "clip.mp4")
         .body(payload.clone())
@@ -611,7 +626,6 @@ async fn ingest_dedups_identical_bytes_and_removes_the_duplicate_blob(ctx: &Ctx)
         .client
         .post(format!("{}/atelier/media-assets", ctx.base))
         .header("content-type", "image/png")
-        .header("x-hsk-actor-id", "operator:mt-057-test")
         .body(payload.clone())
         .send()
         .await
@@ -625,7 +639,6 @@ async fn ingest_dedups_identical_bytes_and_removes_the_duplicate_blob(ctx: &Ctx)
         .client
         .post(format!("{}/atelier/media-assets", ctx.base))
         .header("content-type", "image/png")
-        .header("x-hsk-actor-id", "model:mt-057-second-writer")
         .body(payload.clone())
         .send()
         .await
@@ -658,7 +671,6 @@ async fn ingest_over_limit_is_413_and_leaves_no_artifact_behind(ctx: &Ctx) {
         .client
         .post(format!("{}/atelier/media-assets", ctx.base))
         .header("content-type", "video/mp4")
-        .header("x-hsk-actor-id", "operator:mt-057-test")
         .body(oversized.clone())
         .send()
         .await
@@ -676,7 +688,6 @@ async fn ingest_over_limit_is_413_and_leaves_no_artifact_behind(ctx: &Ctx) {
         .client
         .post(format!("{}/atelier/media-assets", ctx.base))
         .header("content-type", "video/mp4")
-        .header("x-hsk-actor-id", "operator:mt-057-test")
         .body(reqwest::Body::wrap_stream(stream))
         .send()
         .await
@@ -695,23 +706,21 @@ async fn ingest_over_limit_is_413_and_leaves_no_artifact_behind(ctx: &Ctx) {
     assert_eq!(l1_tmp_files(ctx), 0, "no temp residue may survive a capped upload");
 }
 
-async fn ingest_requires_actor_and_content_type_and_rejects_empty_body(ctx: &Ctx) {
+async fn ingest_requires_login_and_content_type_and_rejects_empty_body(ctx: &Ctx) {
     let before = l1_dirs(ctx);
 
-    let no_actor = ctx
-        .client
+    let anonymous = reqwest::Client::new()
         .post(format!("{}/atelier/media-assets", ctx.base))
         .header("content-type", "image/png")
         .body(b"abc".to_vec())
         .send()
         .await
-        .expect("send without actor");
-    assert_eq!(no_actor.status().as_u16(), 400);
+        .expect("send without a login");
+    assert_eq!(anonymous.status().as_u16(), 403);
 
     let no_mime = ctx
         .client
         .post(format!("{}/atelier/media-assets", ctx.base))
-        .header("x-hsk-actor-id", "operator:mt-057-test")
         .body(b"abc".to_vec())
         .send()
         .await
@@ -722,7 +731,6 @@ async fn ingest_requires_actor_and_content_type_and_rejects_empty_body(ctx: &Ctx
         .client
         .post(format!("{}/atelier/media-assets", ctx.base))
         .header("content-type", "image/png")
-        .header("x-hsk-actor-id", "operator:mt-057-test")
         .body(Vec::<u8>::new())
         .send()
         .await
@@ -749,6 +757,7 @@ async fn media_artifact_byte_read_and_streaming_ingest_proof_on_one_embedded_sto
     );
 
     let harness = AtelierSurrealHarness::create().await;
+    let owner = AccountFixture::install(&harness.storage).await;
     let store = harness.atelier.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -763,7 +772,7 @@ async fn media_artifact_byte_read_and_streaming_ingest_proof_on_one_embedded_sto
 
     let ctx = Ctx {
         base: format!("http://{addr}"),
-        client: reqwest::Client::new(),
+        client: owner.owner.client(),
         store,
         workspace_root,
     };
@@ -810,8 +819,8 @@ async fn media_artifact_byte_read_and_streaming_ingest_proof_on_one_embedded_sto
         ingest_over_limit_is_413_and_leaves_no_artifact_behind(&ctx)
     );
     scenario!(
-        "ingest_requires_actor_and_content_type_and_rejects_empty_body",
-        ingest_requires_actor_and_content_type_and_rejects_empty_body(&ctx)
+        "ingest_requires_login_and_content_type_and_rejects_empty_body",
+        ingest_requires_login_and_content_type_and_rejects_empty_body(&ctx)
     );
 
     server.abort();

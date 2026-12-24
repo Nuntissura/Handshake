@@ -392,6 +392,8 @@ pub(crate) async fn list_quick_switcher_recents(
                             "SELECT workspace_id, hit_key, source_kind, ref_id, result_kind, title, excerpt, \
                                metadata, selected_count, selected_at, event_ledger_event_id \
                              FROM knowledge_quick_switcher_recents WHERE workspace_id = $workspace \
+                               AND (source_kind != 'document' OR ref_id IN (SELECT VALUE rich_document_id \
+                                 FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE)) \
                              ORDER BY selected_at DESC, hit_key ASC LIMIT $limit;",
                             Bindings {
                                 workspace,

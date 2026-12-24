@@ -2594,7 +2594,16 @@ fn text_matcher(
         };
         let regex = Regex::new(&pattern)
             .map_err(|_| StorageError::Validation("invalid loom search regex"))?;
-        return Ok(Box::new(move |haystack| regex.is_match(haystack)));
+        let whole_word = filters.whole_word;
+        return Ok(Box::new(move |haystack| {
+            if whole_word {
+                regex
+                    .find_iter(haystack)
+                    .any(|found| stands_alone(haystack, found.start(), found.end()))
+            } else {
+                regex.is_match(haystack)
+            }
+        }));
     }
     let case_sensitive = filters.case_sensitive;
     let needles: Vec<String> = query
@@ -2626,18 +2635,16 @@ fn text_matcher(
 }
 
 fn contains_whole_word(haystack: &str, needle: &str) -> bool {
-    haystack.match_indices(needle).any(|(start, matched)| {
-        let end = start + matched.len();
-        let before_is_word = haystack[..start]
-            .chars()
-            .next_back()
-            .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
-        let after_is_word = haystack[end..]
-            .chars()
-            .next()
-            .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
-        !before_is_word && !after_is_word
-    })
+    haystack
+        .match_indices(needle)
+        .any(|(start, matched)| stands_alone(haystack, start, start + matched.len()))
+}
+
+/// No letter, digit or underscore directly before or after `haystack[start..end]`.
+fn stands_alone(haystack: &str, start: usize, end: usize) -> bool {
+    let is_word = |ch: char| ch.is_alphanumeric() || ch == '_';
+    !haystack[..start].chars().next_back().is_some_and(is_word)
+        && !haystack[end..].chars().next().is_some_and(is_word)
 }
 
 fn loom_search_source_allowed(
@@ -2645,6 +2652,81 @@ fn loom_search_source_allowed(
     source_kind: LoomSearchSourceKind,
 ) -> bool {
     filters.source_kinds.is_empty() || filters.source_kinds.contains(&source_kind)
+}
+
+/// A tag as written (`#Rust`, `rust`) in the form that is compared.
+fn tag_name(raw: &str) -> String {
+    raw.trim().trim_start_matches('#').to_lowercase()
+}
+
+/// `tag` is `wanted` or one nested below it (`rust/async` below `rust`).
+fn tag_covers(wanted: &str, tag: &str) -> bool {
+    tag.strip_prefix(wanted)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The tag names asked for. A value may be a name or the block id of a tag.
+fn tag_names(values: &[String], hubs: &[(String, String)]) -> Vec<String> {
+    values
+        .iter()
+        .map(|value| match hubs.iter().find(|(id, _)| id == value) {
+            Some((_, title)) => tag_name(title),
+            None => tag_name(value),
+        })
+        .collect()
+}
+
+/// The tag blocks asked for by id or by name. A value that fits no tag stays, and matches nothing.
+fn tag_hub_ids(values: &[String], hubs: &[(String, String)]) -> Vec<String> {
+    let mut ids = Vec::new();
+    for value in values {
+        let wanted = tag_name(value);
+        let before = ids.len();
+        ids.extend(
+            hubs.iter()
+                .filter(|(id, title)| id == value || tag_covers(&wanted, &tag_name(title)))
+                .map(|(id, _)| id.clone()),
+        );
+        if ids.len() == before {
+            ids.push(value.clone());
+        }
+    }
+    ids
+}
+
+/// The note has one of these tags written in it.
+fn note_has_tag(content: &JsonValue, wanted: &[String]) -> bool {
+    match content {
+        JsonValue::Object(node) => {
+            let attrs = node.get("attrs");
+            let attr = |key| attrs.and_then(|attrs| attrs.get(key)).and_then(JsonValue::as_str);
+            let here = attr("refKind") == Some("tag")
+                && attr("refValue").is_some_and(|value| {
+                    let tag = tag_name(value);
+                    wanted.iter().any(|wanted| tag_covers(wanted, &tag))
+                });
+            here || node.get("content").is_some_and(|content| note_has_tag(content, wanted))
+        }
+        JsonValue::Array(nodes) => nodes.iter().any(|node| note_has_tag(node, wanted)),
+        _ => false,
+    }
+}
+
+/// The tags asked for, by name and as the blocks that stand for them. Nothing is read when no tag is asked for.
+async fn asked_tags(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    values: &[String],
+) -> StorageResult<(Vec<String>, Vec<String>)> {
+    if values.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let hubs: Vec<(String, String)> = tag_hubs_named(storage, workspace_id, |_| true)
+        .await?
+        .into_iter()
+        .map(|hub| (hub.block_id, hub.title.unwrap_or_default()))
+        .collect();
+    Ok((tag_names(values, &hubs), tag_hub_ids(values, &hubs)))
 }
 
 fn loom_search_has_block_scoped_filters(filters: &LoomSearchFilters) -> bool {
@@ -3153,9 +3235,11 @@ pub(crate) async fn search_loom_blocks(
     offset: u32,
 ) -> StorageResult<SearchAnswer<LoomBlockSearchResult>> {
     let query = query.trim().to_owned();
-    if query.is_empty() || limit == 0 {
+    if (query.is_empty() && filters.tag_ids.is_empty()) || limit == 0 {
         return Ok(SearchAnswer::nothing());
     }
+    let mut filters = filters;
+    filters.tag_ids = asked_tags(storage, workspace_id, &filters.tag_ids).await?.1;
     let readable = readable_rows::readable_rows(storage, workspace_id)
         .await
         .map_err(map_err)?;
@@ -3397,7 +3481,7 @@ fn loom_document_score(
     if !loom_search_path_matches(filters, &[&row.rich_document_id, &document_id, &row.title]) {
         return Ok(None);
     }
-    let content = row.content_json.to_string();
+    let content = note_plain_text(&row.content_json);
     Ok(loom_graph_match_score(
         matcher,
         fuzzy_query,
@@ -3463,6 +3547,7 @@ async fn document_hits(
     readable: Option<&ReadableRows>,
     query: &str,
     filters: &LoomSearchFilters,
+    note_tags: &[String],
     unreadable: &mut HashSet<String>,
 ) -> StorageResult<Vec<GraphHit>> {
     if !loom_search_source_allowed(filters, LoomSearchSourceKind::Document) {
@@ -3498,8 +3583,11 @@ async fn document_hits(
         "rich_document_id",
         unreadable,
         |row: RichDocumentSearchRow| {
-            let score =
-                loom_document_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)?;
+            let score = if !note_tags.is_empty() && !note_has_tag(&row.content_json, note_tags) {
+                None
+            } else {
+                loom_document_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)?
+            };
             Ok((row.rich_document_id, score))
         },
     );
@@ -3660,9 +3748,18 @@ pub(crate) async fn search_loom_graph(
     offset: u32,
 ) -> StorageResult<SearchAnswer<LoomGraphSearchResult>> {
     let query = query.trim().to_owned();
-    if query.is_empty() || limit == 0 {
+    if (query.is_empty() && filters.tag_ids.is_empty()) || limit == 0 {
         return Ok(SearchAnswer::nothing());
     }
+    // Notes carry their tags in their text, so a tag filter alone does not leave them out.
+    let tagged_notes = !filters.tag_ids.is_empty()
+        && !loom_search_has_block_scoped_filters(&LoomSearchFilters {
+            tag_ids: Vec::new(),
+            ..filters.clone()
+        });
+    let mut filters = filters;
+    let (note_tags, hub_ids) = asked_tags(storage, workspace_id, &filters.tag_ids).await?;
+    filters.tag_ids = hub_ids;
     let manual = manual_search_rows(storage, &query, &filters, limit).await?;
     let readable = readable_rows::readable_rows(storage, workspace_id)
         .await
@@ -3692,6 +3789,9 @@ pub(crate) async fn search_loom_graph(
             )
             .await?,
         );
+        hits.extend(manual_hits(manual, &query, &filters, &mut unreadable)?);
+    }
+    if whole_workspace || tagged_notes {
         hits.extend(
             document_hits(
                 storage,
@@ -3699,11 +3799,11 @@ pub(crate) async fn search_loom_graph(
                 readable,
                 &query,
                 &filters,
+                &note_tags,
                 &mut unreadable,
             )
             .await?,
         );
-        hits.extend(manual_hits(manual, &query, &filters, &mut unreadable)?);
     }
     let workspace_id = workspace_id.to_owned();
     storage
@@ -3734,7 +3834,10 @@ pub(crate) async fn search_loom_graph(
                     if page.is_empty() {
                         break;
                     }
-                    results.extend(read_graph_hits(&db, &workspace_id, page).await?);
+                    results.extend(
+                        read_graph_hits(&db, &workspace_id, page, &query, &filters, &note_tags)
+                            .await?,
+                    );
                 }
                 Ok(SearchAnswer {
                     results,
@@ -3751,6 +3854,9 @@ async fn read_graph_hits(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
     hits: Vec<GraphHit>,
+    query: &str,
+    filters: &LoomSearchFilters,
+    note_tags: &[String],
 ) -> StorageResult<Vec<LoomGraphSearchResult>> {
     let (mut blocks, mut entities, mut documents) = (Vec::new(), Vec::new(), Vec::new());
     for hit in hits.iter().filter(|hit| hit.result.is_none()) {
@@ -3794,7 +3900,16 @@ async fn read_graph_hits(
             results.push(*result);
         } else if hit.source_kind == LoomSearchSourceKind::Document {
             if let Some(row) = documents.remove(&hit.ref_id) {
-                results.push(document_result(row, hit.score)?);
+                // A tag alone: the excerpt shows the place of the tag.
+                match note_tags.first() {
+                    Some(tag) if query.is_empty() => results.push(document_result(
+                        row,
+                        hit.score,
+                        &format!("#{tag}"),
+                        &LoomSearchFilters::default(),
+                    )?),
+                    _ => results.push(document_result(row, hit.score, query, filters)?),
+                }
             }
         } else if ENTITY_SOURCE_KINDS.contains(&hit.source_kind) {
             results.extend(
@@ -3806,7 +3921,7 @@ async fn read_graph_hits(
             results.extend(
                 blocks
                     .remove(&hit.ref_id)
-                    .map(|block| block_result(block, hit.score)),
+                    .map(|block| block_result(block, hit.score, query, filters)),
             );
         }
     }
@@ -3834,7 +3949,12 @@ async fn reader_records<R: SurrealValue>(
     .map_err(map_err)
 }
 
-fn block_result(block: LoomBlock, score: f64) -> LoomGraphSearchResult {
+fn block_result(
+    block: LoomBlock,
+    score: f64,
+    query: &str,
+    filters: &LoomSearchFilters,
+) -> LoomGraphSearchResult {
     LoomGraphSearchResult {
         result_kind: LoomSearchResultKind::LoomBlock,
         source_kind: source_kind(&block),
@@ -3848,7 +3968,7 @@ fn block_result(block: LoomBlock, score: f64) -> LoomGraphSearchResult {
             .derived
             .full_text_index
             .as_deref()
-            .map(loom_search_excerpt)
+            .map(|text| loom_search_excerpt_at(text, query, filters))
             .unwrap_or_default(),
         metadata: loom_retrieval_bias_metadata(&block, score),
         block: Some(block),
@@ -3877,17 +3997,19 @@ fn entity_result(
     }
 }
 
-fn document_result(row: RichDocumentSearchRow, score: f64) -> StorageResult<LoomGraphSearchResult> {
+fn document_result(
+    row: RichDocumentSearchRow,
+    score: f64,
+    query: &str,
+    filters: &LoomSearchFilters,
+) -> StorageResult<LoomGraphSearchResult> {
     let document_id = opt_record_key(row.document_id, "documents")?;
     Ok(LoomGraphSearchResult {
         result_kind: LoomSearchResultKind::KnowledgeEntity,
         source_kind: LoomSearchSourceKind::Document,
         ref_id: row.rich_document_id.clone(),
         title: row.title,
-        excerpt: loom_search_excerpt(&crate::knowledge_wiki::compiler::prosemirror_excerpt(
-            &row.content_json,
-            240,
-        )),
+        excerpt: loom_search_excerpt_at(&note_plain_text(&row.content_json), query, filters),
         block: None,
         score,
         metadata: json!({
@@ -5665,9 +5787,103 @@ pub(crate) async fn test_insert_loom_traversal_perf_fixture(
     Ok(start_block_id)
 }
 
+/// The words of a note as a person reads them: text runs of a block are joined, so that formatting does
+/// not split a word, each block is a line, and links and code count with what they show. No key or node
+/// name of the stored JSON is in it.
+fn note_plain_text(content: &JsonValue) -> String {
+    fn push(out: &mut String, value: &str) {
+        out.push(' ');
+        out.push_str(value);
+        out.push(' ');
+    }
+    fn walk(node: &JsonValue, out: &mut String, depth: usize) {
+        if depth > 64 {
+            return;
+        }
+        if let Some(text) = node.get("text").and_then(JsonValue::as_str) {
+            out.push_str(text);
+        }
+        for key in ["code", "label", "refValue"] {
+            if let Some(value) = node.get("attrs").and_then(|attrs| attrs.get(key)).and_then(JsonValue::as_str) {
+                push(out, value);
+            }
+        }
+        for mark in node.get("marks").and_then(JsonValue::as_array).into_iter().flatten() {
+            if let Some(href) = mark.pointer("/attrs/href").and_then(JsonValue::as_str) {
+                push(out, href);
+            }
+        }
+        if let Some(children) = node.get("content").and_then(JsonValue::as_array) {
+            for child in children {
+                walk(child, out, depth + 1);
+            }
+            out.push('\n');
+        } else if node.get("type").and_then(JsonValue::as_str) == Some("hardBreak") {
+            out.push('\n');
+        }
+    }
+    let mut out = String::new();
+    walk(content, &mut out, 0);
+    out
+}
+
+/// The excerpt of a search result: the first line that has a searched word, from a little before it, so
+/// that the result shows the place. The start of the text when only a name matched.
+fn loom_search_excerpt_at(text: &str, query: &str, filters: &LoomSearchFilters) -> String {
+    let pattern = if filters.is_regex {
+        query.to_owned()
+    } else {
+        query.split_whitespace().map(regex::escape).collect::<Vec<_>>().join("|")
+    };
+    let pattern = if filters.case_sensitive { pattern } else { format!("(?i:{pattern})") };
+    let place = Regex::new(&pattern)
+        .ok()
+        .filter(|_| !query.trim().is_empty())
+        .and_then(|regex| text.lines().find_map(|line| regex.find(line).map(|found| (line, found.start()))));
+    let Some((line, at)) = place else {
+        return loom_search_excerpt(text);
+    };
+    let before = line[..at].chars().count();
+    if before <= 40 {
+        return loom_search_excerpt(line);
+    }
+    let cut: String = line.chars().skip(before - 40).collect();
+    format!("\u{2026}{}", loom_search_excerpt(&cut))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tag_is_found_by_its_name_in_notes_and_on_cards() {
+        let note = json!({"type": "doc", "content": [{"type": "paragraph", "content": [
+            {"type": "hsLink", "attrs": {"refKind": "tag", "refValue": "rust/async", "label": "#Rust/async"}}]}]});
+        assert!(note_has_tag(&note, &[tag_name("#Rust")]));
+        assert!(!note_has_tag(&note, &[tag_name("rus")]));
+        let hubs = [("hub-1".to_owned(), "#Rust".to_owned()), ("hub-2".to_owned(), "rustic".to_owned())];
+        assert_eq!(tag_hub_ids(&["rust".to_owned()], &hubs), ["hub-1"]);
+    }
+
+    #[test]
+    fn a_whole_word_pattern_does_not_find_part_of_a_word() {
+        let filters = LoomSearchFilters { is_regex: true, whole_word: true, ..Default::default() };
+        let matcher = text_matcher("ca.", &filters).expect("matcher");
+        assert!(matcher("the cat sleeps"));
+        assert!(!matcher("category"));
+    }
+
+    #[test]
+    fn a_note_is_searched_by_its_words_and_shows_where() {
+        let note = json!({"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "x ".repeat(200)}]},
+            {"type": "paragraph", "content": [
+                {"type": "text", "text": "The ket"},
+                {"type": "text", "text": "tle boils", "marks": [{"type": "bold"}]}]}]});
+        let text = note_plain_text(&note);
+        assert!(!text.contains("paragraph"), "the stored form is not searched");
+        assert_eq!(loom_search_excerpt_at(&text, "KETTLE", &LoomSearchFilters::default()), "The kettle boils");
+    }
 
     #[test]
     fn loom_folder_sibling_key_is_injective_for_legal_adversarial_components() {

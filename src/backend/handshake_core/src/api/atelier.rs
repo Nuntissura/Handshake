@@ -12,7 +12,7 @@
 //! relational fallback exists.
 
 use axum::{
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
@@ -40,10 +40,45 @@ use crate::atelier::stealth_window::ResolvedContentRef;
 use crate::atelier::{
     AtelierStore, BulkOperationReceipt, ClipboardImageImportRequest, DeletionArchiveRequest,
     DeletionImpactPreview, DeletionImpactPreviewRequest, DeletionRestoreRequest, DeletionTargetRef,
-    ImageImportRecord, UrlImageImportRequest,
+    ImageImportRecord, NewMediaAsset, UrlImageImportRequest,
+};
+use crate::storage::artifacts::{
+    artifact_root_rel, remove_file_artifact, resolve_workspace_root,
+    write_file_artifact_streaming, ArtifactClassification, ArtifactError, ArtifactLayer,
+    StreamingFileArtifactSpec,
 };
 use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
 use crate::AppState;
+
+/// Ceiling in bytes of one streamed media upload, 4 GiB unless this variable sets another.
+const HSK_MEDIA_INGEST_MAX_BYTES_ENV: &str = "HANDSHAKE_MEDIA_INGEST_MAX_BYTES";
+const DEFAULT_MEDIA_INGEST_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// How much of a refused upload is still read, so that the sender receives the answer instead of a
+/// reset connection.
+const REJECTED_BODY_DRAIN_BUDGET_BYTES: u64 = 16 * 1024 * 1024;
+
+fn media_ingest_max_bytes() -> u64 {
+    std::env::var(HSK_MEDIA_INGEST_MAX_BYTES_ENV)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(DEFAULT_MEDIA_INGEST_MAX_BYTES)
+}
+
+/// Read and discard up to the drain budget of a body that is already refused.
+async fn drain_rejected_body<S, B, E>(stream: &mut S)
+where
+    S: futures_util::Stream<Item = Result<B, E>> + Unpin,
+    B: AsRef<[u8]>,
+{
+    let mut seen: u64 = 0;
+    while seen < REJECTED_BODY_DRAIN_BUDGET_BYTES {
+        match futures_util::StreamExt::next(stream).await {
+            Some(Ok(chunk)) => seen = seen.saturating_add(chunk.as_ref().len() as u64),
+            _ => break,
+        }
+    }
+}
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -85,6 +120,7 @@ pub fn routes(state: AppState) -> Router {
         )
         .route("/atelier/image-import/url", post(record_url_image_import))
         .route("/atelier/media-assets/:asset_id/bytes", get(get_media_asset_bytes))
+        .route("/atelier/media-assets", post(ingest_media_asset_bytes))
         .route(
             "/atelier/ai-tag-suggestions",
             post(record_ai_tag_suggestion),
@@ -940,6 +976,137 @@ async fn import_folder_picture(
             batch_id: imported.batch_id,
             item_id: imported.item.item_id,
             already_imported: imported.already_imported,
+        }),
+    ))
+}
+
+#[derive(Debug, Serialize)]
+struct MediaAssetIngestResponse {
+    asset_id: Uuid,
+    content_hash: String,
+    byte_len: i64,
+    mime: String,
+    artifact_ref: String,
+    /// The account already held these bytes: its asset is answered and the new copy is removed.
+    dedup_hit: bool,
+}
+
+/// POST /atelier/media-assets: one picture or video as the raw request body, streamed into the
+/// ArtifactStore and catalogued for the caller's account. `Content-Type` is the catalog type;
+/// `x-hsk-source-provenance` and `x-hsk-filename-hint` are optional. The route takes no path.
+///
+/// The payload is written first and the catalog row second. A refused or duplicate row removes the
+/// payload again; a crash between the two can leave a payload that no row names and nothing serves.
+async fn ingest_media_asset_bytes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<(StatusCode, Json<MediaAssetIngestResponse>), ApiError> {
+    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
+    let refuse = |status: StatusCode, error: &'static str| -> ApiError {
+        (status, Json(ErrorResponse { error }))
+    };
+    let mime = header_str(&headers, header::CONTENT_TYPE.as_str())
+        .map(|value| value.split(';').next().unwrap_or(value).trim().to_owned())
+        .filter(|value| !value.is_empty() && !value.starts_with("multipart/"))
+        .ok_or_else(|| {
+            refuse(
+                StatusCode::BAD_REQUEST,
+                "missing_or_unsupported_content_type",
+            )
+        })?;
+    let max_bytes = media_ingest_max_bytes();
+    let mut stream = body.into_data_stream();
+    let declared = header_str(&headers, header::CONTENT_LENGTH.as_str())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|declared| declared > max_bytes) {
+        drain_rejected_body(&mut stream).await;
+        return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"));
+    }
+    let source_provenance = header_str(&headers, "x-hsk-source-provenance")
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| format!("http-ingest:{}", account.actor_id));
+
+    let workspace_root = resolve_workspace_root().map_err(internal_error)?;
+    let artifact_id = Uuid::now_v7();
+    let layer = ArtifactLayer::L1;
+    let spec = StreamingFileArtifactSpec {
+        artifact_id,
+        layer,
+        mime: mime.clone(),
+        filename_hint: header_str(&headers, "x-hsk-filename-hint").map(ToOwned::to_owned),
+        created_by_job_id: None,
+        source_entity_refs: Vec::new(),
+        source_artifact_refs: Vec::new(),
+        classification: ArtifactClassification::Low,
+        exportable: true,
+        retention_ttl_days: None,
+        pinned: None,
+        max_bytes,
+    };
+    // The writer removes its temporary file when the ceiling is passed or the upload breaks off.
+    let manifest = match write_file_artifact_streaming(&workspace_root, spec, &mut stream).await {
+        Ok(manifest) => manifest,
+        Err(ArtifactError::SizeLimitExceeded { .. }) => {
+            drain_rejected_body(&mut stream).await;
+            return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"));
+        }
+        Err(ArtifactError::Stream(detail)) => {
+            tracing::warn!(target: "handshake_core::atelier", %detail, "media upload broke off");
+            return Err(refuse(StatusCode::BAD_REQUEST, "payload_stream_failed"));
+        }
+        Err(ArtifactError::Io(error)) if error.kind() == std::io::ErrorKind::InvalidData => {
+            return Err(refuse(StatusCode::BAD_REQUEST, "empty_payload"));
+        }
+        Err(other) => return Err(internal_error(other)),
+    };
+    let artifact_ref = format!("artifact://{}/payload", artifact_root_rel(layer, artifact_id));
+    let discard = || {
+        if let Err(error) = remove_file_artifact(&workspace_root, layer, artifact_id) {
+            tracing::error!(target: "handshake_core::atelier", %artifact_id, %error, "unused media payload kept");
+        }
+    };
+    let new = NewMediaAsset {
+        content_hash: manifest.content_hash.clone(),
+        mime,
+        byte_len: manifest.size_bytes as i64,
+        source_provenance: Some(source_provenance),
+        artifact_ref: artifact_ref.clone(),
+    };
+    let store = atelier_store(&state);
+    let asset = match as_account(&state, &account, store.materialize_media_asset(&new)).await {
+        Ok(asset) => asset,
+        Err(error) => {
+            discard();
+            return Err(atelier_error(error));
+        }
+    };
+    let dedup_hit = asset.artifact_ref != artifact_ref;
+    if dedup_hit {
+        discard();
+    }
+    tracing::info!(
+        target: "handshake_core::atelier",
+        route = "/atelier/media-assets",
+        actor = %account.actor_id,
+        asset_id = %asset.asset_id,
+        byte_len = asset.byte_len,
+        dedup_hit,
+        "media asset ingested"
+    );
+    Ok((
+        if dedup_hit {
+            StatusCode::OK
+        } else {
+            StatusCode::CREATED
+        },
+        Json(MediaAssetIngestResponse {
+            asset_id: asset.asset_id,
+            content_hash: asset.content_hash,
+            byte_len: asset.byte_len,
+            mime: asset.mime,
+            artifact_ref: asset.artifact_ref,
+            dedup_hit,
         }),
     ))
 }

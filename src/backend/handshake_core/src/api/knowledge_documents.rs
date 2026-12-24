@@ -1657,6 +1657,36 @@ async fn load_history(
         .await
         .map_err(storage_error)?;
 
+    // Who saved each version, from its receipt. The history is still listed when the receipts cannot be read.
+    let receipts = db
+        .list_kernel_events_for_aggregate("knowledge_rich_document", &document_id)
+        .await
+        .unwrap_or_default();
+    let mut saved_by = std::collections::HashMap::new();
+    for receipt in &receipts {
+        if !matches!(receipt.payload["event"].as_str(), Some("saved" | "created")) {
+            continue;
+        }
+        if let Some(version) = receipt.payload["doc_version"].as_i64() {
+            saved_by.insert(
+                version,
+                json!({
+                    "actor_id": receipt.actor.actor_id(),
+                    "declared_actor_id": receipt.payload["declared_actor_id"],
+                }),
+            );
+        }
+    }
+    let versions: Vec<Value> = versions
+        .into_iter()
+        .map(|version| {
+            let by = saved_by.remove(&version.doc_version);
+            let mut row = json!(version);
+            row["saved_by"] = json!(by);
+            row
+        })
+        .collect();
+
     Ok(Json(json!({
         "rich_document_id": document.rich_document_id,
         "current_version": document.doc_version,

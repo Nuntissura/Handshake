@@ -3919,6 +3919,9 @@ async fn import_loom_asset_inner(
     if bytes.len() > LOOM_IMPORT_MAX_BYTES {
         return Err(import_too_large());
     }
+    if bytes.is_empty() {
+        return Err(bad_request("HSK-400-LOOM-EMPTY-PAYLOAD"));
+    }
     let content_hash = sha256_hex(&bytes);
     let handshake_root = resolve_handshake_root().map_err(internal_error)?;
 
@@ -5951,9 +5954,6 @@ async fn search_loom_graph(
     ensure_workspace_exists(&state, &workspace_id).await?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
-    if q.trim().is_empty() {
-        return Err(bad_request("HSK-400-LOOM-QUERY-REQUIRED"));
-    }
 
     let filters = LoomSearchFilters {
         content_type: query.content_type,
@@ -5972,6 +5972,11 @@ async fn search_loom_graph(
         is_regex: query.is_regex.unwrap_or(false),
         path: operators.path.or(query.path),
     };
+
+    // A tag alone is a search.
+    if q.trim().is_empty() && filters.tag_ids.is_empty() {
+        return Err(bad_request("HSK-400-LOOM-QUERY-REQUIRED"));
+    }
 
     let limit = query.limit.unwrap_or(50).min(500);
     let offset = query.offset.unwrap_or(0);
@@ -6240,6 +6245,9 @@ struct PlaceBlockRequest {
     /// MT-033: the Atelier items the card stands for.
     #[serde(default)]
     atelier_refs: Vec<String>,
+    /// Set when a text card is placed again (a deleted canvas that is brought back).
+    #[serde(default)]
+    is_text_card: bool,
 }
 
 async fn place_block_on_canvas(
@@ -6292,9 +6300,8 @@ async fn place_block_on_canvas(
                     h: payload.h,
                     z_index: payload.z_index.unwrap_or(0),
                     group_id: payload.group_id,
-                    // Generic block reference (existing block placed on the canvas),
-                    // not the inline text-card editor path.
-                    is_text_card: false,
+                    // False for a generic block reference (existing block placed on the canvas).
+                    is_text_card: payload.is_text_card,
                     stage_provenance_key: None,
                     atelier_refs: payload.atelier_refs,
                 },
@@ -11260,6 +11267,55 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "AI reject: {rejected}");
         assert_eq!(rejected["review_state"], "rejected");
+    }
+
+    /// A screenshot is larger than axum's default request limit: the account's import route takes it and
+    /// the stored bytes come back unchanged.
+    #[cfg(feature = "os-keychain")]
+    #[tokio::test]
+    async fn a_screenshot_sized_picture_is_stored_and_read_back_through_the_account_routes() {
+        let binding = LoomCreateBinding::new();
+        let (state, _store) = setup_state().await.unwrap();
+        let (router, headers, ws) = owned_loom_session(&state, &binding).await;
+        let mut seed = 1u32;
+        let picture = image::RgbImage::from_fn(900, 900, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgb([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        assert!(png.len() > 2 * 1024 * 1024);
+
+        let (status, imported) = loom_create_request(
+            &router,
+            "POST",
+            &format!("/workspaces/{ws}/loom/import"),
+            &headers,
+            serde_json::json!({"bytes_b64": STANDARD.encode(&png), "original_filename": "screenshot.png", "mime": "image/png"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "picture import: {imported}");
+        let asset_id = imported["asset_id"].as_str().unwrap();
+        let (status, stored) = c3_raw_request(
+            &router,
+            "GET",
+            &format!("/workspaces/{ws}/assets/{asset_id}/content"),
+            &headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(stored == png, "the stored picture differs: {} of {} bytes", stored.len(), png.len());
+
+        let (status, empty) = loom_create_request(
+            &router,
+            "POST",
+            &format!("/workspaces/{ws}/loom/import"),
+            &headers,
+            serde_json::json!({"bytes_b64": "", "original_filename": "empty.png", "mime": "image/png"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "an empty file is refused: {empty}");
     }
 
     #[cfg(feature = "os-keychain")]

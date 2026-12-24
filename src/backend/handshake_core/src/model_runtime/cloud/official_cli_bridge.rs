@@ -4906,9 +4906,9 @@ mod tests {
         ));
     }
 
+    /// A folder that passes for an npm installation of the Codex CLI: `codex.cmd`, its script and its program.
     #[cfg(windows)]
-    #[test]
-    fn codex_npm_shim_builds_direct_injection_safe_argv_for_metacharacters() {
+    fn codex_npm_fixture() -> (PathBuf, PathBuf, PathBuf, PathBuf, PathBuf) {
         let root =
             std::env::temp_dir().join(format!("handshake-codex-shim-{}", uuid::Uuid::now_v7()));
         let script = root
@@ -4966,6 +4966,63 @@ mod tests {
             b"@echo off\r\n\"%dp0%\\node.exe\" \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
         )
         .expect("fixture shim");
+        (root, node, script, native, shim)
+    }
+
+    /// One configuration file can name both official CLIs, and a file with a single record keeps working.
+    #[cfg(windows)]
+    #[test]
+    fn one_configuration_file_offers_both_official_clis() {
+        use crate::api::model_access::{
+            load_official_cli_config_from_path, load_official_cli_configs_from_path, OfficialCliConfigError,
+        };
+        use crate::model_runtime::cloud::CliBridgeProvider;
+        let (root, ..) = codex_npm_fixture();
+        std::fs::write(root.join("claude-fixture"), b"fixture").expect("claude fixture");
+        let record = |provider: &str, executable: &str, args: &[&str], output_format: &str| {
+            serde_json::json!({
+                "version": 1, "configured": true, "provider": provider, "executable_path": executable,
+                "args_template": args, "output_format": output_format, "env_vars": {}, "working_dir": null,
+                "timeout_seconds": 30, "model_allowlist": ["a-model"],
+            })
+        };
+        let claude = record("claude_code", "claude-fixture", &["--model", "{model}", "-p", "{prompt}"], "raw_text");
+        let codex = record("codex", "codex.cmd", &["exec", "--json", "--model", "{model}", "{prompt}"], "json_stream");
+        let file = root.join("official-cli.json");
+        let write = |value: serde_json::Value| std::fs::write(&file, value.to_string()).expect("configuration");
+
+        write(serde_json::json!([claude.clone(), codex]));
+        let both = load_official_cli_configs_from_path(&file).expect("both records");
+        assert_eq!(
+            both.iter().map(|(provider, _)| *provider).collect::<Vec<_>>(),
+            [CliBridgeProvider::ClaudeCode, CliBridgeProvider::Codex]
+        );
+        assert!(load_official_cli_config_from_path(&file, CliBridgeProvider::Codex).is_ok());
+
+        write(claude.clone());
+        assert_eq!(load_official_cli_configs_from_path(&file).expect("one record").len(), 1);
+        assert!(matches!(
+            load_official_cli_config_from_path(&file, CliBridgeProvider::Codex),
+            Err(OfficialCliConfigError::Contract("provider"))
+        ));
+
+        write(serde_json::json!([claude.clone(), claude]));
+        assert!(matches!(
+            load_official_cli_configs_from_path(&file),
+            Err(OfficialCliConfigError::Contract("duplicate_provider"))
+        ));
+        write(serde_json::json!([]));
+        assert!(matches!(
+            load_official_cli_configs_from_path(&file),
+            Err(OfficialCliConfigError::Contract("empty_list"))
+        ));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn codex_npm_shim_builds_direct_injection_safe_argv_for_metacharacters() {
+        let (root, node, script, native, shim) = codex_npm_fixture();
         let rendered = vec![
             "exec".to_string(),
             "--json".to_string(),

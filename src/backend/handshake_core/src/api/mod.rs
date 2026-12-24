@@ -263,6 +263,7 @@ pub mod preferences;
 pub mod role_mailbox;
 pub mod source_control;
 pub mod stage;
+pub mod terminal;
 pub mod user_manual;
 pub mod workspace_activation_readiness;
 pub mod workspaces;
@@ -312,6 +313,7 @@ pub fn routes(state: AppState) -> Router {
         .merge(atelier_ckc_sheets::routes(state.clone()));
     let source_control_routes = source_control::routes(state.clone());
     let stage_routes = stage::routes(state.clone());
+    let terminal_routes = terminal::routes(state.clone());
     let debug_adapter_routes = debug_adapter::routes(state.clone());
     let log_routes = Router::new()
         .route(
@@ -357,6 +359,7 @@ pub fn routes(state: AppState) -> Router {
         .merge(atelier_routes)
         .merge(source_control_routes)
         .merge(stage_routes)
+        .merge(terminal_routes)
         .merge(debug_adapter_routes)
         .layer(axum::middleware::from_fn_with_state(state, authority::configured_registry_context))
 }

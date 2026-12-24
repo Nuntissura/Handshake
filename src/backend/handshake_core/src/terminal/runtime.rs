@@ -446,7 +446,14 @@ impl TerminalRuntime {
                     None => return Ok(()),
                 }
             };
-            self.record_interactive_command(session_id, &trace_id, session_type, bytes)
+            self.record_interactive_command(
+                session_id,
+                &trace_id,
+                session_type,
+                bytes,
+                FlightRecorderActor::Agent,
+                "ai_interactive_stdin",
+            )
                 .await;
         }
         Ok(())
@@ -542,6 +549,34 @@ impl TerminalRuntime {
     }
 
     /// Scrollback snapshot for backfilling a freshly-attached xterm.js terminal.
+    /// A command line a person entered at their shell's prompt, secrets redacted (TERM-LOG-001
+    /// commands only; no output).
+    pub(crate) async fn record_typed_command(&self, session_id: &str, line: &str) {
+        let found = self
+            .lock_sessions()
+            .get(session_id)
+            .map(|entry| (entry.info.trace_id.clone(), entry.info.session_type));
+        if let Some((trace_id, session_type)) = found {
+            self.record_interactive_command(
+                session_id,
+                &trace_id,
+                session_type,
+                line.as_bytes(),
+                FlightRecorderActor::Human,
+                "human_prompt",
+            )
+            .await;
+        }
+    }
+
+    /// The live shell of an interactive session.
+    pub(crate) fn pty(&self, session_id: &str) -> Result<Arc<PtySession>, RuntimeError> {
+        self.lock_sessions()
+            .get(session_id)
+            .and_then(|entry| entry.pty.clone())
+            .ok_or_else(|| RuntimeError::UnknownSession(session_id.to_string()))
+    }
+
     pub fn scrollback(&self, session_id: &str) -> Result<Vec<u8>, RuntimeError> {
         let sessions = self.lock_sessions();
         let entry = sessions
@@ -707,6 +742,8 @@ impl TerminalRuntime {
         trace_id: &str,
         session_type: TerminalSessionType,
         bytes: &[u8],
+        actor: FlightRecorderActor,
+        origin: &str,
     ) {
         let trace = Uuid::parse_str(trace_id).unwrap_or_else(|_| Uuid::now_v7());
         let redacted = if self.inner.redaction_enabled {
@@ -720,7 +757,7 @@ impl TerminalRuntime {
             "session_id": session_id,
             "session_type": session_type.as_str(),
             "command": redacted.trim_end_matches(['\r', '\n']),
-            "origin": "ai_interactive_stdin",
+            "origin": origin,
             "cwd": "",
             "exit_code": 0,
             "duration_ms": 0,
@@ -732,7 +769,7 @@ impl TerminalRuntime {
         });
         let event = FlightRecorderEvent::new(
             FlightRecorderEventType::TerminalCommand,
-            FlightRecorderActor::Agent,
+            actor,
             trace,
             payload,
         )

@@ -1,7 +1,7 @@
 use std::{fs, path::Path, process::Command};
 
 use handshake_core::source_control::{
-    DiffScope, SourceControlError, SourceControlRepository, StatusCode,
+    DiffScope, SourceControlError, SourceControlRepository, StatusCode, StoredVersion, VersionState,
 };
 use tempfile::tempdir;
 
@@ -127,6 +127,38 @@ fn source_control_commit_log_branch_and_blame_use_real_git_history() {
     assert!(blame.lines.iter().any(|line| line.line_number == 2
         && line.commit_id == second_commit.id
         && line.content == "two"));
+
+    let files = repo.commit_files(&second_commit.id).expect("files");
+    assert_eq!(files.entries.len(), 1);
+    assert_eq!(files.entries[0].path, "story.txt");
+    assert_eq!(files.entries[0].index, Some(StatusCode::Modified));
+    let text = |version, commit: &str| {
+        let stored = repo.file_version("story.txt", version, Some(commit));
+        stored.expect("stored version").text.replace('\r', "")
+    };
+    assert_eq!(text(StoredVersion::Parent, &second_commit.id), "one\n");
+    assert_eq!(text(StoredVersion::Commit, &second_commit.id), "one\ntwo\n");
+    assert_eq!(text(StoredVersion::Parent, &first_commit.id), "");
+    assert!(repo.commit_files("--all").is_err());
+
+    fs::create_dir_all(repo_dir.path().join("plain/inner")).expect("folder");
+    init_repo(&repo_dir.path().join("plain/inner"));
+    write(repo_dir.path(), "plain/inner/kept.txt", "kept\n");
+    write(repo_dir.path(), "plain/new.txt", "new\n");
+    let receipt = repo.discard(&["plain"], true).expect("discard folder");
+    assert_eq!(receipt.left_alone, ["plain/inner"]);
+    assert!(!repo_dir.path().join("plain/new.txt").exists());
+    assert!(repo_dir.path().join("plain/inner/kept.txt").exists());
+    assert!(matches!(
+        repo.discard(&["plain/inner"], true),
+        Err(SourceControlError::RepositoryLeftAlone { .. })
+    ));
+
+    assert!(SourceControlRepository::without_history(repo_dir.path()).is_err());
+    let bare = tempdir().expect("folder without history");
+    let folder = SourceControlRepository::without_history(bare.path()).expect("no history yet");
+    folder.init().expect("init");
+    assert!(SourceControlRepository::open(bare.path()).is_ok());
 }
 
 #[test]
@@ -295,4 +327,78 @@ fn git(path: &Path, args: &[&str]) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn source_control_keeps_the_staged_part_and_reads_the_stored_versions() {
+    let repo_dir = tempdir().expect("temp git repo");
+    init_repo(repo_dir.path());
+    write(repo_dir.path(), "a.txt", "one\n");
+    let repo = SourceControlRepository::open(repo_dir.path()).expect("open source control repo");
+    // Before the first commit a staged file can be taken back.
+    repo.stage(&["a.txt"]).expect("stage");
+    repo.unstage(&["a.txt"])
+        .expect("unstage before the first commit");
+    let status = repo.status().expect("status");
+    assert_eq!(status.entries[0].index, Some(StatusCode::Untracked));
+
+    repo.stage(&["a.txt"]).expect("stage");
+    repo.commit("one").expect("commit");
+    write(repo_dir.path(), "a.txt", "one\ntwo\n");
+    repo.stage(&["a.txt"]).expect("stage");
+    write(repo_dir.path(), "a.txt", "one\ntwo\nthree\n");
+    // The same for a file in a folder, next to one that is only staged and one that is new.
+    write(repo_dir.path(), "src/both.txt", "staged\n");
+    write(repo_dir.path(), "src/staged.txt", "staged\n");
+    repo.stage(&["src/both.txt", "src/staged.txt"])
+        .expect("stage");
+    write(repo_dir.path(), "src/both.txt", "edited further\n");
+    write(repo_dir.path(), "src/new.txt", "new\n");
+    repo.discard(&["src"], true).expect("discard the folder");
+    let on_disk = |path: &str| {
+        let text = fs::read_to_string(repo_dir.path().join(path)).expect("file is there");
+        text.replace('\r', "")
+    };
+    assert!(matches!(
+        repo.discard(&["src"], true),
+        Err(SourceControlError::NothingToDiscard { .. })
+    ));
+    assert_eq!(on_disk("src/both.txt"), "staged\n");
+    assert_eq!(on_disk("src/staged.txt"), "staged\n");
+    assert_eq!(on_disk("src/new.txt"), "new\n");
+    let status = repo.status().expect("status");
+    for path in ["src/both.txt", "src/staged.txt"] {
+        let entry = status.entries.iter().find(|entry| entry.path == path);
+        let entry = entry.expect("still staged");
+        assert_eq!(
+            (entry.index, entry.worktree),
+            (Some(StatusCode::Added), None)
+        );
+    }
+
+    let text = |version| {
+        let stored = repo
+            .file_version("a.txt", version, None)
+            .expect("stored version");
+        assert_eq!(stored.state, VersionState::Text);
+        stored.text.replace('\r', "")
+    };
+    assert_eq!(text(StoredVersion::Head), "one\n");
+    assert_eq!(text(StoredVersion::Index), "one\ntwo\n");
+    let absent = repo
+        .file_version("none.txt", StoredVersion::Head, None)
+        .expect("no version");
+    assert_eq!(absent.state, VersionState::Absent);
+
+    for unstaged_only in [false, true] {
+        write(repo_dir.path(), "a.txt", "one\ntwo\nthree\n");
+        if unstaged_only {
+            repo.discard_unstaged(&["a.txt"], true).expect("discard");
+        } else {
+            repo.discard(&["a.txt"], true).expect("discard");
+        }
+        let left = fs::read_to_string(repo_dir.path().join("a.txt")).expect("text");
+        assert_eq!(left.replace('\r', ""), "one\ntwo\n");
+        assert_eq!(text(StoredVersion::Index), "one\ntwo\n");
+    }
 }

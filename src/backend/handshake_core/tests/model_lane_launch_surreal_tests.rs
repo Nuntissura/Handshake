@@ -109,6 +109,21 @@ impl Harness {
             .collect()
     }
 
+    /// The same, once the first is there: a launch stores its checkpoint behind itself if that takes long.
+    async fn first_checkpoints(&self, run_id: &str) -> Vec<String> {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let checkpoints = self.checkpoints(run_id).await;
+                if !checkpoints.is_empty() {
+                    return checkpoints;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the checkpoint of the launch is stored")
+    }
+
     /// Every test owns an exclusive embedded store: sharing one database across
     /// concurrent tests was measured to fail with key-value commit conflicts.
     async fn create(label: &str) -> Self {
@@ -1996,7 +2011,7 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
             "adapter {adapter_kind:?} must append exactly one run and one lane event atomically"
         );
         assert_eq!(
-            harness.checkpoints(&launch.run_id).await,
+            harness.first_checkpoints(&launch.run_id).await,
             [format!("checkpoint-{}", lane.event_ledger_event_id)],
             "adapter {adapter_kind:?}: the launch is followed by one checkpoint of its lane"
         );
@@ -2171,8 +2186,8 @@ async fn a_launch_names_its_cleanup_and_a_failed_subagent_start_is_stored_as_rec
     harness.cleanup().await;
 }
 
-/// Red when the end of a lane has no checkpoint, or when a checkpoint that never finishes stops a launch, an end or the
-/// shutdown, or turns up as an error of one of them.
+/// Red when the end of a lane has no checkpoint, when a slow checkpoint of a launch is given up or stored twice, or when a
+/// checkpoint that never finishes stops a launch, an end or the shutdown, or turns up as an error of one of them.
 #[tokio::test]
 async fn an_ended_lane_is_checkpointed_and_a_stalled_checkpoint_changes_no_launch_end_or_shutdown() {
     let (harness, auth) = authenticated_launch_harness("launch-checkpoints").await;
@@ -2224,6 +2239,7 @@ async fn an_ended_lane_is_checkpointed_and_a_stalled_checkpoint_changes_no_launc
 
     let (session, run_id) = start(0).await;
     let launched = lane(&run_id).await;
+    harness.first_checkpoints(&run_id).await;
     cancel(session).await;
     let ended = lane(&run_id).await;
     assert_eq!(ended.status, ModelLaneStatus::Cancelled);
@@ -2232,7 +2248,15 @@ async fn an_ended_lane_is_checkpointed_and_a_stalled_checkpoint_changes_no_launc
         [&launched, &ended].map(|lane| format!("checkpoint-{}", lane.event_ledger_event_id))
     );
 
-    coordinator.stall_checkpoints_for_test();
+    coordinator.stall_checkpoints_for_test(true);
+    let (session, late) = start(4).await;
+    assert_eq!(harness.checkpoints(&late).await, Vec::<String>::new(), "the launch did not wait for it");
+    coordinator.stall_checkpoints_for_test(false);
+    let expected = [format!("checkpoint-{}", lane(&late).await.event_ledger_event_id)];
+    assert_eq!(harness.first_checkpoints(&late).await, expected);
+    cancel(session).await;
+
+    coordinator.stall_checkpoints_for_test(true);
     let (session, cancelled) = start(1).await;
     cancel(session).await;
     let (_, first) = start(2).await;

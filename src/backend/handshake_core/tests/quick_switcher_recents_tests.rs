@@ -251,7 +251,8 @@ async fn mt256_quick_switcher_recents_accept_breadth_source_kinds() {
         .iter()
         .map(|recent| recent.source_kind.as_str())
         .collect();
-    assert_eq!(source_kinds, vec!["document", "tag_hub", "file"]);
+    // No note with that id exists, so it is not offered again.
+    assert_eq!(source_kinds, vec!["tag_hub", "file"]);
     backend
         .close_and_remove()
         .await

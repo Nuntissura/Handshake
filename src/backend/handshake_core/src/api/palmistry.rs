@@ -741,7 +741,8 @@ impl PalmistryLaunchState {
             receipt_capability_registry: None,
             ledger,
             recorder,
-            model_lane_store: ModelLaneStore::new_scoped(surreal_storage.clone(), resource_scope),
+            model_lane_store: ModelLaneStore::new_scoped_with_lifecycle(
+                surreal_storage.clone(), resource_scope, surreal_storage.resource_access_lifecycle()),
             palmistry_store: SurrealPalmistryStore::new_exact(surreal_storage, exact_scope),
             reclaim,
             reclaim_scope,
@@ -4991,10 +4992,61 @@ fn argus_action_uuid(action_id: &str) -> Result<Uuid, PalmistryLaunchError> {
         .ok_or_else(|| PalmistryLaunchError::bad_request("invalid Argus action UUID"))
 }
 
+/// The signed-in owner's right on the workspace for one kind of work on a run, read anew at each call.
+async fn observation_rights(
+    state: &PalmistryLaunchState,
+    authentication: &AdoptionCallerAuthentication,
+    capability: &str,
+    action: crate::storage::surreal::resource_authority::ResourceAction,
+) -> Result<crate::storage::surreal::resource_authority::RecordUserScope, PalmistryLaunchError> {
+    use crate::storage::surreal::resource_authority::{AuthorizationRequest, RecordUserScope, ResourceKind};
+    let registry = state.receipt_capability_registry.as_ref()
+        .ok_or_else(PalmistryLaunchError::receipt_permission_denied)?;
+    let (token, channel) = (&authentication.token, &authentication.caller.channel);
+    let workspace_id = state.receipt_scope.workspace_id.as_str();
+    let decision = state.receipt_storage.authorize_profiled_resource(registry, AuthorizationRequest {
+        session_token: token.clone(), channel_binding_hash: Some(channel.clone()),
+        capability_id: capability.to_owned(), resource_kind: ResourceKind::Workspace,
+        external_resource_id: workspace_id.to_owned(), action,
+    }).await.map_err(adoption_authority_error)?;
+    Ok(RecordUserScope {
+        grant_id: Some(decision.grant_id), workspace_id: Some(workspace_id.to_owned()),
+        session_token: token.clone(), channel_binding_hash: Some(channel.clone()),
+        resource_id: decision.resource_id, session_id: decision.session_id,
+        capability_id: capability.to_owned(), action,
+    })
+}
+
+/// Runs work of the run store under one such right.
+fn as_run_owner<T>(
+    state: &PalmistryLaunchState,
+    right: crate::storage::surreal::resource_authority::RecordUserScope,
+    work: impl std::future::Future<Output = T>,
+) -> impl std::future::Future<Output = T> {
+    let subject = crate::storage::surreal::ModelLaneOperationSubject {
+        kind: crate::storage::surreal::resource_authority::ResourceKind::Workspace,
+        external_id: state.receipt_scope.workspace_id.as_str().to_owned(),
+    };
+    state.receipt_storage.with_record_user_scope(
+        right, crate::storage::surreal::with_model_lane_subject(subject, work))
+}
+
 async fn record_model_lane_observation(
     State(state): State<PalmistryLaunchState>,
+    headers: HeaderMap,
     Json(request): Json<DiagnosticObservationRequest>,
 ) -> Result<Json<serde_json::Value>, PalmistryLaunchError> {
+    use crate::storage::surreal::resource_authority::ResourceAction;
+    // The run is read and its two tiers are written as the signed-in owner of this installation.
+    let authentication = adoption_credentials(&state, &headers).await?;
+    let (caller, owner) = (&authentication.caller, &state.receipt_scope);
+    if caller.account != owner.owner_account_id.to_string()
+        || caller.principal != owner.actor_principal_id.to_string()
+        || caller.space != owner.access_space_id.to_string()
+        || caller.session != owner.authenticated_session_id.to_string()
+    {
+        return Err(PalmistryLaunchError::receipt_permission_denied());
+    }
     let (launch, receipt, signing_secret, watcher_verifying_key) = {
         let active = state
             .active
@@ -5092,9 +5144,9 @@ async fn record_model_lane_observation(
         })?;
     verify_behavior_correlation(&request, behavior_observation, signing_secret.as_bytes())?;
 
-    let replay = state
-        .model_lane_store
-        .replay_run(&request.run_id)
+    let read = observation_rights(&state, &authentication, "fs.read", ResourceAction::Read).await?;
+    let write = observation_rights(&state, &authentication, "fs.write", ResourceAction::Create).await?;
+    let replay = as_run_owner(&state, read, state.model_lane_store.replay_run(&request.run_id))
         .await
         .map_err(|error| PalmistryLaunchError::bad_request(error.to_string()))?;
     if !replay
@@ -5149,53 +5201,58 @@ async fn record_model_lane_observation(
         .task_board_id
         .clone()
         .ok_or_else(|| PalmistryLaunchError::bad_request("run has no task_board_id"))?;
-    for (tier, evidence_ref, producer) in [
-        (
-            ModelLaneDiagnosticTier::InternalDiagnostics,
-            format!(
-                "internal-diagnostics://session/{}/heartbeat/{}",
-                launch.session_id, request.heartbeat_counter
+    let posture = as_run_owner(&state, write, async {
+        for (tier, evidence_ref, producer) in [
+            (
+                ModelLaneDiagnosticTier::InternalDiagnostics,
+                format!(
+                    "internal-diagnostics://session/{}/heartbeat/{}",
+                    launch.session_id, request.heartbeat_counter
+                ),
+                "native_ring",
             ),
-            "native_ring",
-        ),
-        (
-            ModelLaneDiagnosticTier::Palmistry,
-            format!(
-                "palmistry-observation://session/{}/heartbeat/{}",
-                launch.session_id, request.heartbeat_counter
+            (
+                ModelLaneDiagnosticTier::Palmistry,
+                format!(
+                    "palmistry-observation://session/{}/heartbeat/{}",
+                    launch.session_id, request.heartbeat_counter
+                ),
+                "palmistry_watcher",
             ),
-            "palmistry_watcher",
-        ),
-    ] {
-        let tier_label = tier.as_str();
-        state.model_lane_store.record_diagnostic_tier_status(NewModelLaneDiagnosticTierStatus {
-            diagnostic_status_id: format!(
-                "diag-{}-{}-{tier_label}", request.run_id, request.lane_id
-            ),
-            behavior_id: request.behavior_id.clone(),
-            run_id: request.run_id.clone(),
-            tier,
-            state: ModelLaneDiagnosticTierState::Wired,
-            reason: format!("{producer} produced and read back the correlated observation"),
-            evidence_ref,
-            follow_up_ref: None,
-            event_ledger_stream_id: replay.run.event_ledger_stream_id.clone(),
-            work_packet_id: work_packet_id.clone(),
-            micro_task_id: micro_task_id.clone(),
-            task_board_id: task_board_id.clone(),
-            owner_session: replay.run.owner_session.clone(),
-            idempotency_key: format!(
-                "diagnostic-observation::{}::{}::{tier_label}",
-                request.run_id, request.lane_id
-            ),
-            diagnostic_payload: json!({"producer": producer, "run_id": request.run_id, "lane_id": request.lane_id, "diagnostics_session_id": launch.session_id, "heartbeat_counter": request.heartbeat_counter}),
-        }).await.map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
-    }
-    let posture = state
-        .model_lane_store
-        .validate_diagnostic_tier_posture(&request.run_id, &request.behavior_id)
+        ] {
+            let tier_label = tier.as_str();
+            state.model_lane_store.record_diagnostic_tier_status(NewModelLaneDiagnosticTierStatus {
+                diagnostic_status_id: format!(
+                    "diag-{}-{}-{tier_label}", request.run_id, request.lane_id
+                ),
+                behavior_id: request.behavior_id.clone(),
+                run_id: request.run_id.clone(),
+                tier,
+                state: ModelLaneDiagnosticTierState::Wired,
+                reason: format!("{producer} produced and read back the correlated observation"),
+                evidence_ref,
+                follow_up_ref: None,
+                event_ledger_stream_id: replay.run.event_ledger_stream_id.clone(),
+                work_packet_id: work_packet_id.clone(),
+                micro_task_id: micro_task_id.clone(),
+                task_board_id: task_board_id.clone(),
+                owner_session: replay.run.owner_session.clone(),
+                idempotency_key: format!(
+                    "diagnostic-observation::{}::{}::{tier_label}",
+                    request.run_id, request.lane_id
+                ),
+                diagnostic_payload: json!({"producer": producer, "run_id": request.run_id, "lane_id": request.lane_id, "diagnostics_session_id": launch.session_id, "heartbeat_counter": request.heartbeat_counter}),
+            }).await?;
+        }
+        // These rows are readable to this login under the recording purpose only.
+        crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::DiagnosticRecord,
+            state.model_lane_store.validate_diagnostic_tier_posture(&request.run_id, &request.behavior_id),
+        )
         .await
-        .map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
+    })
+    .await
+    .map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
     Ok(Json(json!({"recorded": true, "posture": posture})))
 }
 
@@ -5246,6 +5303,7 @@ pub fn receipt_routes(state: PalmistryLaunchState) -> Router {
         .route("/internal-diagnostics/argus/action-receipt", post(record_argus_receipt))
         .route("/internal-diagnostics/palmistry/start", post(connect_own_watcher))
         .route("/internal-diagnostics/palmistry/recover", post(recover_own_report))
+        .route("/internal-diagnostics/model-lane/observe", post(record_model_lane_observation))
         .with_state(state)
 }
 
@@ -9124,5 +9182,196 @@ mod adoption_lock_tests {
             }
             case.close().await;
         }
+    }
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod observation_route_tests {
+    use super::*;
+    use crate::api::stage::HSK_HEADER_CHANNEL_BINDING_TOKEN;
+    use crate::api::workspaces::tests::WorkspaceBindingFixture;
+    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::process_ledger::{
+        KillError, LedgerBatcherConfig, NoopOverflowSink, ReclaimKillOperationStatus,
+        ReclaimResourceScope, ScopedSandboxKill,
+    };
+    use crate::storage::surreal::SurrealProcessLedgerStore;
+    use crate::swarm_orchestration::model_lane::NewModelLaneDiagnosticTierStatus;
+    use crate::test_harness::crdt_workspace::{
+        build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
+    };
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+    use ed25519_dalek::Signer;
+    use tower::ServiceExt;
+
+    struct NoKill;
+    #[async_trait::async_trait]
+    impl ScopedSandboxKill for NoKill {
+        async fn kill(&self, _: &ReclaimResourceScope, _: Uuid, _: Uuid) -> Result<(), KillError> {
+            Ok(())
+        }
+        async fn kill_operation_status(
+            &self,
+            _: &ReclaimResourceScope,
+            _: Uuid,
+            _: Uuid,
+        ) -> Result<ReclaimKillOperationStatus, KillError> {
+            Ok(ReclaimKillOperationStatus::Succeeded)
+        }
+    }
+
+    fn keyed(secret: &SessionSigningSecret, values: &[&str]) -> String {
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(secret.as_bytes()).expect("proof key");
+        for value in values {
+            mac.update(&(value.len() as u64).to_le_bytes());
+            mac.update(value.as_bytes());
+        }
+        hex::encode(mac.finalize().into_bytes())
+    }
+
+    /// The route the app calls after a launch is served, asks for the owner's login, reads the run and records the
+    /// tiers of internal diagnostics and Palmistry. No watcher runs: its files and its launch slot are written here.
+    #[tokio::test]
+    async fn the_observe_route_records_both_tiers_for_the_signed_in_owner() {
+        let binding = WorkspaceBindingFixture::new().expect("native channel binding");
+        let channel = binding.token().to_owned();
+        let mut isolated = IsolatedSurrealTestStore::create().await.expect("isolated database");
+        let fixture = AuthenticatedModelLaneFixture::create_with_channel_binding(
+            isolated.storage(), "observe", &[], Some(&hex::encode(Sha256::digest(channel.as_bytes()))),
+        ).await.expect("signed-in operator with a workspace");
+        let storage = isolated.storage().clone();
+
+        let document = fixture.create_document("Observed run").await.expect("document");
+        let store = fixture.store();
+        let create = fixture.workspace_create().await.expect("workspace Create");
+        let update = fixture.document_update(&document).await.expect("document Update");
+        let posture = build_surreal_admissible_crdt_posture_authenticated(
+            &store, &fixture.identity.workspace_id, "observe", "model://local/mt018", &document, &create, &update,
+        ).await.expect("run and lane");
+        create.run(store.record_diagnostic_tier_status(NewModelLaneDiagnosticTierStatus {
+            diagnostic_status_id: format!("diag-{}-flight_recorder", posture.run_id),
+            behavior_id: "HBR-INT-009".to_owned(),
+            run_id: posture.run_id.clone(),
+            tier: ModelLaneDiagnosticTier::FlightRecorder,
+            state: ModelLaneDiagnosticTierState::Wired,
+            reason: "the launch wrote the run's ledger row".to_owned(),
+            evidence_ref: "eventledger://observe".to_owned(),
+            follow_up_ref: None,
+            event_ledger_stream_id: posture.message.event_ledger_stream_id.clone(),
+            work_packet_id: "WP-KERNEL-012".to_owned(),
+            micro_task_id: "MT-174".to_owned(),
+            task_board_id: "task-board://wp-1".to_owned(),
+            owner_session: posture.message.owner_session.clone(),
+            idempotency_key: format!("observe-flight::{}", posture.run_id),
+            diagnostic_payload: json!({"tier": "flight_recorder"}),
+        })).await.expect("FlightRecorder tier");
+
+        let processes =
+            Arc::new(SurrealProcessLedgerStore::open(storage.clone()).await.expect("open the ProcessLedger"));
+        let (ledger, writer) =
+            LedgerBatcher::spawn(processes.clone(), Arc::new(NoopOverflowSink), LedgerBatcherConfig::default());
+        let reclaim = Arc::new(ScopedReclaim::new(processes, Arc::new(NoKill), Arc::new(ledger.clone())));
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let state = PalmistryLaunchState::new(
+            ledger, recorder, storage.clone(), fixture.identity.exact.clone(), reclaim,
+        ).with_capability_registry(fixture.capabilities.clone());
+
+        let (session_id, heartbeat) = (Uuid::now_v7(), 3_u64);
+        let secret = SessionSigningSecret::generate();
+        let mut launch = super::adoption_wire_tests::request();
+        let proof = keyed(&secret, &[&session_id.to_string(), "HBR-INT-009", &posture.run_id, &posture.lane_id,
+            &heartbeat.to_string()]);
+        let router = receipt_routes(state.clone());
+        let body = json!({
+            "diagnostics_session_id": session_id, "behavior_id": "HBR-INT-009", "run_id": posture.run_id,
+            "lane_id": posture.lane_id, "heartbeat_counter": heartbeat, "proof": proof,
+        }).to_string();
+        let ask = |token: Option<String>| {
+            let (router, body, channel) = (router.clone(), body.clone(), channel.clone());
+            async move {
+                let mut request = axum::http::Request::post("/internal-diagnostics/model-lane/observe")
+                    .header("content-type", "application/json")
+                    .header(HSK_HEADER_CHANNEL_BINDING_TOKEN, channel);
+                if let Some(token) = token {
+                    request = request.header("x-hsk-session-token", token);
+                }
+                let response = router.oneshot(request.body(axum::body::Body::from(body)).expect("request"))
+                    .await.expect("answer");
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.expect("answer body");
+                (status, String::from_utf8_lossy(&bytes).into_owned())
+            }
+        };
+        assert_eq!(ask(None).await.0, StatusCode::UNAUTHORIZED);
+        // Another login of the same person is not the login this installation runs under.
+        let other = fixture.another_login().await.expect("a second login");
+        assert_eq!(ask(Some(other.identity.session_token.clone())).await.0, StatusCode::FORBIDDEN);
+
+        // What a connected watcher leaves behind: the launch slot, the app's ring and its own signed observation.
+        let directory = tempfile::tempdir().expect("diagnostics directory");
+        let now = current_unix_ms();
+        launch.session_id = session_id;
+        launch.ring = directory.path().join("app.ring");
+        let watcher = SigningKey::from_bytes(&[7; 32]);
+        let snapshot = serde_json::to_vec(&json!({
+            "schema_id": "hsk.internal_diagnostics.snapshot@1", "ring_version": 1,
+            "session_id": session_id, "launch_nonce": launch.launch_nonce, "process_id": launch.parent_pid,
+            "heartbeat_counter": heartbeat, "heartbeat_unix_ms": now,
+        })).expect("snapshot");
+        let mut ring = vec![0_u8; 128 + 2 * 128 * 1024];
+        ring[..8].copy_from_slice(b"HSKIDG01");
+        ring[8..12].copy_from_slice(&1_u32.to_le_bytes());
+        ring[16..24].copy_from_slice(&1_u64.to_le_bytes());
+        ring[128..136].copy_from_slice(&1_u64.to_le_bytes());
+        ring[136..140].copy_from_slice(&(snapshot.len() as u32).to_le_bytes());
+        ring[140..172].copy_from_slice(Sha256::digest(&snapshot).as_slice());
+        ring[172..172 + snapshot.len()].copy_from_slice(&snapshot);
+        std::fs::write(&launch.ring, ring).expect("write the ring");
+        let (beat, seen) = (heartbeat.to_string(), now.to_string());
+        let mut observation = PalmistryObservationRecord {
+            schema_id: "hsk.palmistry.observation@1".to_owned(),
+            session_id,
+            launch_nonce: launch.launch_nonce,
+            heartbeat_counter: heartbeat,
+            watcher_pid: 43,
+            observed_at_unix_ms: now,
+            behavior_observations: vec![BehaviorObservationRecord {
+                mechanism: "model_lane_behavior_observation".to_owned(),
+                heartbeat_counter: heartbeat,
+                observed_at_unix_ms: now,
+                correlation_hmac: keyed(&secret, &["HBR-INT-009", &posture.run_id, &posture.lane_id, &beat, &seen]),
+            }],
+            watcher_creation_time_100ns: 4,
+            source_proof: String::new(),
+        };
+        let signed = serde_json::to_vec(&serde_json::to_value(&observation).expect("observation"))
+            .expect("observation bytes");
+        observation.source_proof = hex::encode(watcher.sign(&signed).to_bytes());
+        std::fs::write(
+            directory.path().join(format!("observation-{session_id}.json")),
+            serde_json::to_vec(&observation).expect("observation"),
+        ).expect("write the observation");
+        state.active.lock().unwrap_or_else(|error| error.into_inner()).insert(session_id, LaunchSlot::Active {
+            request: launch,
+            receipt: PalmistryLaunchReceipt {
+                session_id, process_uuid: Uuid::now_v7(), os_pid: 43, sandbox_adapter_id: "fixture",
+                ledger_start_durable: true, os_creation_time_100ns: 4,
+            },
+            signing_secret: secret,
+            watcher_verifying_key: watcher.verifying_key().to_bytes(),
+            diagnostic_envelopes: Default::default(),
+            lifecycle_ownership: WatcherLifecycleOwnership::AttachedReaper,
+        });
+
+        let (status, answer) = ask(Some(fixture.identity.session_token.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let answer: serde_json::Value = serde_json::from_str(&answer).expect("JSON answer");
+        assert_eq!(answer["recorded"], json!(true));
+        assert_eq!(answer["posture"]["tiers"].as_array().map(Vec::len), Some(3), "{answer}");
+
+        drop((router, state, fixture, other, store, create, update, storage));
+        writer.abort();
+        let _ = writer.await;
+        isolated.cleanup().await.expect("remove the database");
     }
 }

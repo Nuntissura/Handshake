@@ -144,6 +144,8 @@ struct Scrollback {
     buf: std::collections::VecDeque<u8>,
     cap: usize,
     truncated: bool,
+    /// Bytes ever pushed; the offset a reader of [`PtySession::output_since`] continues from.
+    total: u64,
 }
 
 impl Scrollback {
@@ -152,10 +154,22 @@ impl Scrollback {
             buf: std::collections::VecDeque::new(),
             cap: cap.max(1),
             truncated: false,
+            total: 0,
         }
     }
 
+    fn since(&self, offset: u64, max: usize) -> (Vec<u8>, u64, bool) {
+        let start = self.total - self.buf.len() as u64;
+        let from = offset.clamp(start, self.total);
+        let first = (from - start) as usize;
+        let end = self.buf.len().min(first.saturating_add(max));
+        let bytes: Vec<u8> = self.buf.range(first..end).copied().collect();
+        let next = from + bytes.len() as u64;
+        (bytes, next, offset < start)
+    }
+
     fn push(&mut self, bytes: &[u8]) {
+        self.total += bytes.len() as u64;
         self.buf.extend(bytes.iter().copied());
         if self.buf.len() > self.cap {
             // Flood path: drop oldest bytes and record the marker exactly once.
@@ -527,6 +541,15 @@ impl PtySession {
             .unwrap_or_default()
     }
 
+    /// At most `max` retained bytes from `offset` on, the offset to continue from, and whether
+    /// bytes between `offset` and the first one returned were already dropped.
+    pub fn output_since(&self, offset: u64, max: usize) -> (Vec<u8>, u64, bool) {
+        self.scrollback
+            .lock()
+            .map(|s| s.since(offset, max))
+            .unwrap_or_else(|_| (Vec::new(), offset, false))
+    }
+
     /// Whether the scrollback byte cap has been hit at least once.
     pub fn scrollback_truncated(&self) -> bool {
         self.scrollback.lock().map(|s| s.truncated).unwrap_or(false)
@@ -696,7 +719,7 @@ fn default_shell_command_builder() -> CommandBuilder {
 }
 
 #[cfg(windows)]
-fn resolve_windows_default_shell() -> String {
+pub(crate) fn resolve_windows_default_shell() -> String {
     let path_var = std::env::var_os("PATH");
     resolve_windows_default_shell_from_path(path_var.as_deref())
 }

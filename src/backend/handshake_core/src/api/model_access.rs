@@ -121,25 +121,20 @@ fn required_cli_working_dir<'de, D: serde::Deserializer<'de>>(deserializer: D)
     Option::<std::path::PathBuf>::deserialize(deserializer)
 }
 
-/// Read one operator-supplied version-1 JSON record. Relative executable/cwd paths
-/// resolve against that record's parent; no PATH lookup, fallback, writes or token reads.
-/// Required fields: version, configured, provider, executable_path, args_template,
+/// Reads the operator's configuration file: one version-1 JSON record, or a list with at most one record per
+/// provider, so that both official CLIs can be offered side by side. Relative executable/cwd paths resolve against
+/// the file's parent; no PATH lookup, fallback, writes or token reads.
+/// Required fields of a record: version, configured, provider, executable_path, args_template,
 /// output_format (json/raw_text/json_stream), env_vars, working_dir (path or null),
 /// timeout_seconds, model_allowlist. Values and authentication must come from the operator.
 /// Validation does not pin executable bytes, validate host environment policy,
 /// authenticate a CLI, establish model readiness or wire a host runtime. The
 /// existing launcher must still validate env and pin the same entrypoint at its
-/// runtime boundary; this source can change later.
-pub fn load_official_cli_config_from_path(
+/// runtime boundary; this source can change later. One bad record refuses the whole file.
+pub fn load_official_cli_configs_from_path(
     path: &std::path::Path,
-    expected_provider: CliBridgeProvider,
-) -> Result<crate::model_runtime::cloud::AllowlistedCliBridgeConfig, OfficialCliConfigError> {
+) -> Result<Vec<(CliBridgeProvider, crate::model_runtime::cloud::AllowlistedCliBridgeConfig)>, OfficialCliConfigError> {
     use std::io::Read;
-    use crate::model_runtime::cloud::{
-        AllowlistedCliBridgeConfig, CliBridgeConfig, CliKind, CliModelAllowlist, CliOutputFormat,
-        validate_cli_executable_path,
-    };
-    use crate::model_runtime::cloud::official_cli_bridge::validate_cli_bridge_config_contract;
     const MAX_BYTES: u64 = 1024 * 1024;
     if path.as_os_str().is_empty() || !path.is_absolute() {
         return Err(OfficialCliConfigError::InvalidSource);
@@ -150,12 +145,50 @@ pub fn load_official_cli_config_from_path(
     file.take(MAX_BYTES + 1).read_to_end(&mut bytes)
         .map_err(|error| OfficialCliConfigError::Io(error.kind()))?;
     if bytes.len() as u64 > MAX_BYTES { return Err(OfficialCliConfigError::TooLarge); }
-    let record: OfficialCliConfigV1 = serde_json::from_slice(&bytes)
-        .map_err(|error| OfficialCliConfigError::Json { line: error.line(), column: error.column() })?;
+    let json = |error: serde_json::Error| OfficialCliConfigError::Json { line: error.line(), column: error.column() };
+    let records: Vec<OfficialCliConfigV1> =
+        if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'[') {
+            serde_json::from_slice(&bytes).map_err(json)?
+        } else {
+            vec![serde_json::from_slice(&bytes).map_err(json)?]
+        };
+    if records.is_empty() { return Err(OfficialCliConfigError::Contract("empty_list")); }
+    let mut configs = Vec::new();
+    for record in records {
+        let (provider, config) = official_cli_config(record, parent)?;
+        if configs.iter().any(|(known, _)| *known == provider) {
+            return Err(OfficialCliConfigError::Contract("duplicate_provider"));
+        }
+        configs.push((provider, config));
+    }
+    Ok(configs)
+}
+
+/// The record of one provider out of [`load_official_cli_configs_from_path`].
+pub fn load_official_cli_config_from_path(
+    path: &std::path::Path,
+    expected_provider: CliBridgeProvider,
+) -> Result<crate::model_runtime::cloud::AllowlistedCliBridgeConfig, OfficialCliConfigError> {
+    load_official_cli_configs_from_path(path)?
+        .into_iter()
+        .find(|(provider, _)| *provider == expected_provider)
+        .map(|(_, config)| config)
+        .ok_or(OfficialCliConfigError::Contract("provider"))
+}
+
+fn official_cli_config(
+    record: OfficialCliConfigV1,
+    parent: &std::path::Path,
+) -> Result<(CliBridgeProvider, crate::model_runtime::cloud::AllowlistedCliBridgeConfig), OfficialCliConfigError> {
+    use crate::model_runtime::cloud::{
+        AllowlistedCliBridgeConfig, CliBridgeConfig, CliKind, CliModelAllowlist, CliOutputFormat,
+        validate_cli_executable_path,
+    };
+    use crate::model_runtime::cloud::official_cli_bridge::validate_cli_bridge_config_contract;
     let reject = OfficialCliConfigError::Contract;
     if record.version != 1 { return Err(reject("version")); }
     if !record.configured { return Err(reject("configured")); }
-    if record.provider != expected_provider.id() { return Err(reject("provider")); }
+    let provider = CliBridgeProvider::from_id(&record.provider).ok_or(reject("provider"))?;
     if record.env_vars.keys().any(|name| name.eq_ignore_ascii_case(
         crate::model_runtime::cloud::cli_bridge_runtime::CLI_BRIDGE_MODEL_ALLOWLIST_METADATA_ENV)) {
         return Err(reject("reserved_environment_metadata"));
@@ -185,7 +218,7 @@ pub fn load_official_cli_config_from_path(
         return Err(reject("working_directory"));
     }
     let config = CliBridgeConfig {
-        cli_kind: match expected_provider {
+        cli_kind: match provider {
             CliBridgeProvider::ClaudeCode => CliKind::ClaudeCode,
             CliBridgeProvider::Codex => CliKind::CodexCli,
         },
@@ -200,7 +233,7 @@ pub fn load_official_cli_config_from_path(
     validate_cli_bridge_config_contract(&config).map_err(|_| reject("launch_contract"))?;
     validate_cli_executable_path(&config.executable_path).map_err(|_| reject("executable_contract"))?;
     let allowlist = CliModelAllowlist::new(record.model_allowlist).map_err(|_| reject("model_allowlist"))?;
-    Ok(AllowlistedCliBridgeConfig::new(config, allowlist))
+    Ok((provider, AllowlistedCliBridgeConfig::new(config, allowlist)))
 }
 
 /// Request body for storing a BYOK key. The key deserialises straight into a
