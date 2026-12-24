@@ -72180,5 +72180,21 @@
     ],
     "hand_test_of_777d80c5": "MT-172/trial-777d80c5/GUI-TEST-FINDINGS-20261224.md: writing, saving, list, search, journal, backlinks and restart work; six visible faults go to app-front-2. Not published yet: real mouse and keyboard not tried.",
     "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work."
+  },
+  "host_lead_20261224_release_front_build_4c5271d3": {
+    "recorded_at_utc": "2026-12-24T13:21:14.725041+00:00",
+    "build": {
+      "head": "4c5271d347028418bab3bbd6fdfce1ff5866e1f2",
+      "tree": "640afdd6c45138f7a1ca1111bd9402bc7fb1460e"
+    },
+    "what": "handshake-native.exe alone; handshake_core.exe from production-build-chat-1 (faf3d965, sha256 e8dc8189573814ea680a127206e40f192eb7aca87a1d7daf6b2802fda3df749e) and palmistry.exe of bcd095f4 go with it",
+    "clone": "r52/app-front-2-release, made from r52/app-front-2, same head and tree, detached",
+    "scripts": "Same rule as host_lead_20261224_release_backend_build_faf3d965. The patch also changes tests/test_font_coverage.rs, which is no input of the program; the path check may allow handshake_native/tests for that reason.",
+    "slot": "disk D:",
+    "by": "a672583dc5aa3fd19",
+    "why": "Six faults seen in the hand test of 777d80c5, and a hand test of the first chat before the larger build with app-state-1, app-front-3, app-chat-2 and app-atelier-1.",
+    "review": "afe34c560918f0b95: GO by reading for all three commits",
+    "use": "trial copy MT-172/trial-4c5271d3 with its own empty data; test by hand",
+    "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work."
   }
 }
