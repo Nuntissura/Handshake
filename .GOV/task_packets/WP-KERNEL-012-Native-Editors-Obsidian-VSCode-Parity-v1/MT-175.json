@@ -14689,9 +14689,10 @@
     "counts": {
       "paths": 110,
       "equal": 19,
-      "changed": 80,
-      "replaced": 10,
-      "removed": 1
+      "changed": 76,
+      "replaced": 9,
+      "removed": 1,
+      "lost": 5
     },
     "equal_paths": [
       "src/frontend/handshake_native/src/bin/palmistry.rs",
