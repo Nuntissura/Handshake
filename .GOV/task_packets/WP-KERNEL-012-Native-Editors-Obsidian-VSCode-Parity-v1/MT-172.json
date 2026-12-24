@@ -72305,5 +72305,10 @@
       "the folder is free only when the last turn has ended and cleaned up"
     ],
     "unchanged": "All conditions of 2026-12-23 for batches; the PASS of MT-172 stands on its own head."
+  },
+  "host_lead_20261224_shared_folder_review": {
+    "reviewer": "afe34c560918f0b95",
+    "verdict": "GO by reading, r52/app-line-2 9bff50b2e72d3eee76d81cf4992fb805a6e6f12e; not compiled or run yet",
+    "accepted_by_host_lead": "Condition 3 is met more widely than worded: two turns without a program may also share when only the folder or only the worktree id is equal. Accepted, because the reviewer found that neither turn can write or start anything. If such a turn ever gets a tool, it must hold the folder alone."
   }
 }
