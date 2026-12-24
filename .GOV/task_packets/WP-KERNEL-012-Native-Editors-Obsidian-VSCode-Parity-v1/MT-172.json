@@ -68919,5 +68919,19 @@
     "fact": "library tests of c5c85ef2 not built: linker misses a symbol with one wrong bit (handshace_core), exit 101 after 1214 s, no source error",
     "released_slot_c": "either the same link command once more, if the object files are still there and hold no wrong name; or, after the 5 programs, the library tests from 89ebb72d (or its named successor), debuginfo=0 for this crate, -j 1",
     "replaces": "counts_from_before.c5c85ef2, unless the repeated linking succeeds"
+  },
+  "host_lead_20261224_release_last_head_89ebb72d_amendment_3": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "amends": "host_lead_20261224_release_last_head_89ebb72d",
+    "successor_head": "13b7267f3a53b0b37b588ab3ef22f8ec52f21509",
+    "tree": "3490fac4ea804dd0b3a1468472e020cd80e5f0a9",
+    "clone": "MT-172/r52/last-head-2",
+    "adds": "lanes-6 (865501036a3fe4f5f5b4d51457125b6af1d7bfe700b1eaa9aa9104445caa7e4e): only tests/model_lane_launch_surreal_tests.rs; the test expected the lane before a revocation, Master Spec 04-llm-infrastructure.md:1703 wants the ended lane; GO by reading of afe34c560918f0b95",
+    "released_slot_c": "model_lane_launch_surreal_tests again from this head in MT-172/r52/c8-core; results of the other 4 programs from 89ebb72d count, their inputs are the same; then the library tests as in amendment 2",
+    "reds_twice_on_e8e7f84b": [
+      "model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch (repaired by lanes-6)",
+      "api_scope::the_list_of_earlier_runs_shows_no_running_and_no_ended_run (being judged by a30b50cee0b16c332; production build waits for it)"
+    ]
   }
 }
