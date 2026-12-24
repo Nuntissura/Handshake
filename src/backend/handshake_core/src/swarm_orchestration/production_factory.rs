@@ -43,7 +43,10 @@ use std::sync::OnceLock;
 use async_trait::async_trait;
 use serde_json::json;
 
-use crate::model_runtime::candle::{load_local_candle_model_on, CandleDeviceKind, CandleDevicePreference, LoadedCandleModel};
+use crate::model_runtime::candle::{
+    load_local_candle_model, load_local_candle_model_on, CandleDeviceKind, CandleDevicePreference, LoadedCandleModel,
+};
+use crate::model_runtime::chat_models::{ChatModelKey, ChatModels, FreshModel};
 use crate::model_runtime::registry::RuntimeBinding;
 use crate::model_runtime::{CancellationToken, ModelId, ModelRuntime, ProviderKind};
 use crate::process_ledger::{
@@ -1221,6 +1224,9 @@ struct PinnedLocalLaunch {
     profile: handshake_dexterity::ResolvedProfile,
     /// What the loader compares. The digest of the profile covers more for safetensors.
     weights_sha256: String,
+    /// The model of the catalog. The backend loaded it when it started and may hold it still.
+    at_start: ModelId,
+    chat_models: Arc<ChatModels>,
 }
 
 impl PinnedLocalLaunch {
@@ -1327,14 +1333,72 @@ impl ProductionModelSessionFactory {
         {
             return Err(refused("the launch names another engine or model"));
         }
-        let entry = self.model_catalog.as_ref()
-            .and_then(|catalog| catalog.entry_for_engine_profile(&snapshot.profile))
-            .filter(|entry| request.model_artifact_path() == Some(entry.artifact_path.as_str()))
+        let (catalog, entry) = self.model_catalog.as_ref()
+            .and_then(|catalog| Some((catalog, catalog.entry_for_engine_profile(&snapshot.profile)?)))
+            .filter(|(_, entry)| request.model_artifact_path() == Some(entry.artifact_path.as_str()))
             .ok_or_else(|| refused("its model is not loaded in this backend"))?;
         let profile = handshake_dexterity::Registry::new(vec![snapshot.profile.clone()])
             .and_then(|registry| registry.resolve(&snapshot.profile.id))
             .map_err(|error| refused(&error.to_string()))?;
-        Ok(Some(PinnedLocalLaunch { profile, weights_sha256: entry.artifact_sha256 }))
+        let at_start = uuid::Uuid::parse_str(&entry.model_id).map_err(|error| refused(&error.to_string()))?.into();
+        Ok(Some(PinnedLocalLaunch {
+            profile,
+            weights_sha256: entry.artifact_sha256,
+            at_start,
+            chat_models: catalog.chat_models().clone(),
+        }))
+    }
+
+    /// The session of a launch that an Engine Profile of a built-in engine pins. The loading policy decides whether
+    /// `load` runs, and whether the model stays loaded after the session.
+    async fn create_on_chat_model<F>(
+        &self,
+        request: &SpawnRequest,
+        pinned: PinnedLocalLaunch,
+        context_tokens: Option<u32>,
+        engine: ProcessEngineKind,
+        load: impl FnOnce() -> F,
+    ) -> SwarmResult<LiveSession>
+    where
+        F: std::future::Future<Output = Result<FreshModel, crate::model_runtime::ModelRuntimeError>>,
+    {
+        let resource_scope = self.require_exact_resource_scope("local model launch")?;
+        let key = ChatModelKey {
+            engine: request.runtime_binding,
+            content_sha256: pinned.profile.profile().model.content_sha256.clone(),
+            context_tokens,
+        };
+        let chat_models = pinned.chat_models.clone();
+        let model = chat_models.take(key, pinned.at_start, self.recorder.clone(), load).await
+            .map_err(|error| SwarmError::FactoryFailed(error.to_string()))?;
+        let model_id = model.id();
+        let ending = model.clone();
+        let teardown: SessionTeardown = Arc::new(move || {
+            let model = ending.clone();
+            Box::pin(async move {
+                model.end().await
+                    .map_err(|error| SwarmError::Internal(format!("the model of the run was not unloaded: {error}")))
+            })
+        });
+        let counting = model.clone();
+        let count_prompt = Arc::new(move |prompt: &str| counting.count_prompt_tokens(model_id, prompt));
+        let run = match pinned.observed(&*model, model_id, model.on_cpu(), count_prompt) {
+            Ok(run) => run,
+            Err(error) => return Err(end_unrecorded_runtime(error, &teardown).await),
+        };
+        // Record the START only AFTER the load succeeded so a load failure never
+        // leaves an orphan START (C7).
+        let os_pid = self.synthetic_pid(request);
+        let record_id = match self.record_start(request, &resource_scope, model_id, os_pid, engine) {
+            Ok(record_id) => record_id,
+            Err(error) => return Err(end_unrecorded_runtime(error, &teardown).await),
+        };
+        let client = self.pinned_client(model.clone(), model_id, run);
+        let mut live = LiveSession::new(model, model_id, CancellationToken::new(), teardown, record_id, os_pid);
+        // The START carries no OS pid. The cleanup compares the two exactly and refuses the
+        // STOP of a session that claims one.
+        live.ledger_os_pid = None;
+        Ok(live.with_llm_client(client))
     }
 
     /// The client that holds every request of a session to its Engine Profile.
@@ -2188,22 +2252,25 @@ impl ProductionModelSessionFactory {
 
         let resource_scope = self.require_exact_resource_scope("local model launch")?;
 
-        let pinned = self.pinned_local_launch(request, handshake_dexterity::Engine::BuiltInCandle)?;
-        let (sha256, device) = match &pinned {
-            // A profile for a built-in engine always names the CPU. `Auto` would take a graphics card.
-            Some(pinned) => (pinned.weights_sha256.clone(), CandleDevicePreference::Cpu),
-            None => (sha256, CandleDevicePreference::Auto),
-        };
+        if let Some(pinned) = self.pinned_local_launch(request, handshake_dexterity::Engine::BuiltInCandle)? {
+            let sha256 = pinned.weights_sha256.clone();
+            return self.create_on_chat_model(request, pinned, None, ProcessEngineKind::Candle, move || async move {
+                // A profile for a built-in engine always names the CPU. `Auto` would take a graphics card.
+                let loaded = load_local_candle_model_on(artifact_path, sha256, CandleDevicePreference::Cpu).await?;
+                let on_cpu = loaded.runtime.device_selection().selected() == CandleDeviceKind::Cpu;
+                Ok(FreshModel { runtime: Box::new(loaded.runtime), model_id: loaded.model_id, on_cpu })
+            })
+            .await;
+        }
 
         // REAL load via the exact shared helper the single-load IPC uses.
         let LoadedCandleModel {
             runtime,
             model_id,
             capabilities: _capabilities,
-        } = load_local_candle_model_on(artifact_path, sha256, device)
+        } = load_local_candle_model(artifact_path, sha256)
             .await
             .map_err(|e| SwarmError::FactoryFailed(e.to_string()))?;
-        let on_cpu = runtime.device_selection().selected() == CandleDeviceKind::Cpu;
 
         // Wrap the owning runtime in a shared Mutex so the coordinator's
         // `Arc<dyn ModelRuntime>` (used for cancel + the real generate path) and
@@ -2211,30 +2278,12 @@ impl ProductionModelSessionFactory {
         // ONE engine. Teardown deterministically unloads then drops the last Arc
         // — the D1 free, mirroring `kernel_model_runtime_unload`'s detach-drop.
         let owning = Arc::new(tokio::sync::Mutex::new(runtime));
-        let pinned = match pinned {
-            Some(pinned) => {
-                let counting = owning.clone();
-                let count_prompt = Arc::new(move |prompt: &str| -> Result<u64, crate::model_runtime::ModelRuntimeError> {
-                    let runtime = counting.try_lock().map_err(|_| {
-                        crate::model_runtime::ModelRuntimeError::GenerateError("the loaded model is busy".into())
-                    })?;
-                    Ok(runtime.tokenize_prompt(model_id, prompt)?.len() as u64)
-                });
-                Some(pinned.observed(&*owning.lock().await, model_id, on_cpu, count_prompt))
-            }
-            None => None,
-        };
         let shared: Arc<dyn ModelRuntime> = Arc::new(SharedRuntimeHandle {
             inner: owning.clone(),
             model_id,
         });
         let cancel = CancellationToken::new();
         let teardown = shared_runtime_teardown(owning, model_id);
-        let pinned = match pinned {
-            Some(Ok(run)) => Some(self.pinned_client(shared.clone(), model_id, run)),
-            Some(Err(error)) => return Err(end_unrecorded_runtime(error, &teardown).await),
-            None => None,
-        };
 
         // Record the START only AFTER the load succeeded so a load failure never
         // leaves an orphan START (C7).
@@ -2253,10 +2302,7 @@ impl ProductionModelSessionFactory {
         // The START carries no OS pid. The cleanup compares the two exactly and refuses the
         // STOP of a session that claims one.
         live.ledger_os_pid = None;
-        Ok(match pinned {
-            Some(client) => live.with_llm_client(client),
-            None => live,
-        })
+        Ok(live)
     }
 
     async fn create_local_llama(&self, request: &SpawnRequest) -> SwarmResult<LiveSession> {
@@ -2281,10 +2327,6 @@ impl ProductionModelSessionFactory {
 
         let pinned = self.pinned_local_launch(request, handshake_dexterity::Engine::BuiltInLlamaCpp)?;
         let mut load_config = LlamaCppLoadConfig::default();
-        if let Some(pinned) = &pinned {
-            load_config.model.gpu_layers = GpuLayerOffload::CpuOnly;
-            load_config.context.n_ctx = pinned.context_limit();
-        }
         let spec = LoadSpec {
             artifact_path,
             sha256_expected: pinned.as_ref().map_or(sha256, |pinned| pinned.weights_sha256.clone()),
@@ -2296,6 +2338,18 @@ impl ProductionModelSessionFactory {
             engine_origin: Some("llama_cpp".to_string()),
             external_engine_import: None,
         };
+        if let Some(pinned) = pinned {
+            let context = pinned.context_limit();
+            load_config.model.gpu_layers = GpuLayerOffload::CpuOnly;
+            load_config.context.n_ctx = context;
+            return self
+                .create_on_chat_model(request, pinned, Some(context), ProcessEngineKind::LlamaCpp, move || async move {
+                    let mut runtime = LlamaCppRuntime::with_load_config(KvCachePolicy::default(), load_config);
+                    let model_id = runtime.load(spec).await?;
+                    Ok(FreshModel { runtime: Box::new(runtime), model_id, on_cpu: true })
+                })
+                .await;
+        }
 
         let mut runtime = LlamaCppRuntime::with_load_config(KvCachePolicy::default(), load_config);
         // REAL load. If the GGUF is absent / unreadable the adapter returns a
@@ -2306,30 +2360,12 @@ impl ProductionModelSessionFactory {
             .map_err(|e| SwarmError::FactoryFailed(e.to_string()))?;
 
         let owning = Arc::new(tokio::sync::Mutex::new(runtime));
-        let pinned = match pinned {
-            Some(pinned) => {
-                let counting = owning.clone();
-                let count_prompt = Arc::new(move |prompt: &str| -> Result<u64, crate::model_runtime::ModelRuntimeError> {
-                    let runtime = counting.try_lock().map_err(|_| {
-                        crate::model_runtime::ModelRuntimeError::GenerateError("the loaded model is busy".into())
-                    })?;
-                    Ok(runtime.tokenize_prompt(model_id, prompt)?.len() as u64)
-                });
-                Some(pinned.observed(&*owning.lock().await, model_id, true, count_prompt))
-            }
-            None => None,
-        };
         let shared: Arc<dyn ModelRuntime> = Arc::new(SharedRuntimeHandle {
             inner: owning.clone(),
             model_id,
         });
         let cancel = CancellationToken::new();
         let teardown = shared_runtime_teardown(owning, model_id);
-        let pinned = match pinned {
-            Some(Ok(run)) => Some(self.pinned_client(shared.clone(), model_id, run)),
-            Some(Err(error)) => return Err(end_unrecorded_runtime(error, &teardown).await),
-            None => None,
-        };
 
         // Record the START only AFTER the load succeeded so a load failure never
         // leaves an orphan START (C7).
@@ -2348,10 +2384,7 @@ impl ProductionModelSessionFactory {
         // The START carries no OS pid. The cleanup compares the two exactly and refuses the
         // STOP of a session that claims one.
         live.ledger_os_pid = None;
-        Ok(match pinned {
-            Some(client) => live.with_llm_client(client),
-            None => live,
-        })
+        Ok(live)
     }
 
     async fn create_cloud(

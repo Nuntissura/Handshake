@@ -767,6 +767,10 @@ impl ModelRuntime for CandleRuntime {
         self.activity.quiesce(timeout).await
     }
 
+    fn count_prompt_tokens(&self, id: ModelId, prompt: &str) -> Result<u64, ModelRuntimeError> {
+        Ok(self.tokenize_prompt(id, prompt)?.len() as u64)
+    }
+
     fn artifact_integrity(
         &self,
         id: ModelId,
@@ -1640,6 +1644,62 @@ mod tests {
         assert!(error.to_string().contains("safetensors"), "{error}");
         assert!(runtime.models.is_empty());
         assert_eq!(runtime.tokenizer_cache_len(), 0);
+    }
+
+    /// MT226-LOADED: two messages to one model are answered, and it is loaded once.
+    #[cfg(feature = "candle-runtime-engine")]
+    #[tokio::test]
+    async fn a_hot_chat_model_answers_two_messages_after_one_load() {
+        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::flight_recorder::{EventFilter, FlightRecorder};
+        use crate::model_runtime::chat_models::{ChatModelKey, ChatModels, FreshModel};
+        use futures::StreamExt;
+
+        let bundle = TinyCandleBundle::new(true);
+        let weights = sha256_file(&bundle.weights).expect("hash the weights");
+        let load = || async {
+            let loaded =
+                load_local_candle_model_on(bundle.weights.clone(), weights.clone(), CandleDevicePreference::Cpu).await?;
+            Ok::<_, ModelRuntimeError>(FreshModel { runtime: Box::new(loaded.runtime), model_id: loaded.model_id, on_cpu: true })
+        };
+        let first = load().await.expect("the model");
+        let key = ChatModelKey {
+            engine: crate::model_runtime::RuntimeBinding::Candle,
+            content_sha256: first.runtime.artifact_integrity(first.model_id).unwrap().profile_content_sha256().to_owned(),
+            context_tokens: None,
+        };
+        let recorder: Arc<dyn FlightRecorder> = Arc::new(DuckDbFlightRecorder::new_in_memory(1).expect("recorder"));
+        let models = Arc::new(ChatModels::new(std::time::Duration::from_secs(600), || false));
+        for _ in 0..2 {
+            let model = models.take(key.clone(), ModelId::new_v7(), Some(recorder.clone()), load).await.expect("model");
+            let request = GenerateRequest {
+                id: model.id(),
+                prompt: crate::model_runtime::GenPrompt::new("hello"),
+                sampling: SamplingParams::default(),
+                lora_overrides: Vec::new(),
+                steering_overrides: Vec::new(),
+                kv_prefix_handle: None,
+                cancel: CancellationToken::new(),
+                max_tokens: 2,
+                stop_sequences: Vec::new(),
+                speculative_mode: None,
+                structured_decoding: None,
+            };
+            let answer: Vec<_> = model.generate(request).collect().await;
+            assert!(!answer.is_empty() && answer.iter().all(Result::is_ok), "{answer:?}");
+            model.end().await.expect("the end of the launch");
+        }
+        models.close().await;
+
+        let events = recorder.list_events(EventFilter::default()).await.expect("events");
+        let changes = |change: &str| {
+            let of = |event: &&crate::flight_recorder::FlightRecorderEvent| event.payload["change"] == change;
+            events.iter().filter(of).map(|event| event.payload.clone()).collect::<Vec<_>>()
+        };
+        let (loaded, unloaded) = (changes("loaded"), changes("unloaded"));
+        assert_eq!((loaded.len(), unloaded.len()), (1, 1), "{events:?}");
+        assert_eq!(loaded[0]["engine"]["device"], "Cpu");
+        assert_eq!(unloaded[0]["performance"]["total_calls"], 2);
     }
 
     #[cfg(feature = "candle-runtime-engine")]

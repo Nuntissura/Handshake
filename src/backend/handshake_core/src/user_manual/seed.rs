@@ -5398,7 +5398,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 "Local Engine Profile choice and ordinary audited launch",
                 "First create/inspect the intended workspace profile in Settings > Engine Profiles. The pane reads the backend inventory by itself when a workspace opens; Refresh models (operator-chat.action.refresh-models) reads it again. A local row uses operator-chat.profile.<fingerprint> and displays profile ID/revision, engine, device and preset. Same-model distinct profiles remain separate. A local row requires both the backend ready flag and a validated full snapshot. Active is only a candidate label; it does not override readiness or accept automatically. Clicking a local row is pending choice, not an audited launch.\n\n\"Your chat in this workspace\" is already chosen as the owner session; another listed one can be chosen. Check the folder/worktree (operator-chat.picker.folder), and prompt (operator-chat.input.prompt), then Launch (operator-chat.action.launch). The ordinary POST /operator-chat/launch request carries top-level engine_profile with the entire canonical snapshot/fingerprint and these complete original inputs. Coordinator-owned genuine run/lane/Locus preparation and selection audit precede the factory; consume the same original request/run binding once. Audit or validation failure must not create a runtime. Retain full ID/revision, artifact digest, engine, preset/options, device and fingerprint in audit/run/lane/session lineage. Recovery uses that pinned snapshot, never a later active lookup. GenieX QAIRT and GenieX llama_cpp use the profile executor, with no model-ID-only Candle or official-CLI substitute.\n\nOnly a matching successful response echoing the captured engine_profile promotes the local candidate. Request ownership and current account/workspace context reject late acknowledgements. Inspect operator-chat.launch.status, operator-chat.error and durable transcript; a click is not launch success. The \
                  answer to a launch comes when its turn has ended, and the native app waits up to 330 seconds \
-                 for it. When the connection of the request closes earlier, the launch goes on without its \
+                 for it; meanwhile it shows what the model has written (operator-chat.written). When the connection of the request closes earlier, the launch goes on without its \
                  caller; `Pick a model + folder, launch, and watch the transcript` says for how long and how to \
                  read the text. Changing workspace does not cancel backend execution. Returned but unaccepted references can remain visible as Unaccepted launch response after switching back to their original workspace only while the original account and factory lifetime remain active. Inactive-account handling clears entries, and account binding replaces the factory; this in-memory retention promises no recovery across logout/relogin or app restart. operator-chat.launch-recovery.dismiss.<ui_key> dismisses returned references only: ui_key is a stable client recovery identity, not a run ID or cancellation receipt. Within that same active account/factory lifetime, return to the original workspace to inspect retained references; never infer cleanup from a closed pane or blindly launch again.\n\nThese are source-declared workflow/correlation contracts. Coverage does not prove selected engine/device success, process cleanup or independent acceptance; obtain actual operation evidence separately.",
             ),
@@ -5407,6 +5407,12 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 "Make an engine profile for a model inside the backend",
                 "A model that the backend itself has loaded (HANDSHAKE_LOCAL_MODEL_PATH, engine `candle` or \
                  `llama_cpp`) answers in a chat only with an engine profile.\n\n\
+                 The model stays loaded between two messages. A chat uses the model that the backend loaded at its \
+                 start when the engine, the files and the CPU are those of the profile. Otherwise it loads one \
+                 other model, which is released after 10 minutes without a chat \
+                 (`HANDSHAKE_CHAT_MODEL_IDLE_SECS`, `0` releases it after each answer), when 90 percent of the \
+                 memory is in use, when a chat needs another model and when the backend closes. The Flight \
+                 Recorder shows each load and unload as `system` with `hsk.local_model_residency@1`.\n\n\
                  1. In Runtime Chat click \"Choose a model\" (`runtime-chat-choose-model`); in Operator Chat click \
                  \"Refresh models\".\n\
                  2. A loaded model without a profile has a button \"Local: <name> needs a profile. Make one with \
@@ -5466,8 +5472,35 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  engine profile is listed with `chat_requires_engine_profile = true`: a chat with it is \
                  refused, but when it is `ready` a routing stage can run it. A GenieX model runs only with a \
                  profile, so without one it is never `ready`.\n\n\
-                 Each Launch starts a new run, and the model receives only the prompt of that launch, not \
-                 the earlier turns that the pane still shows above it. After a new login the pane is empty. The \
+                 Each Launch starts a new run. With `previous_run_id`, the last run of the chat, the model also \
+                 gets the earlier prompts and answers of that chat; both chat panes send it by themselves, and \
+                 \"New chat\" (`operator-chat.action.new-chat`) begins without them. The backend reads the \
+                 earlier turns itself, with the caller's right to read, only from ended runs of the same login \
+                 and the same owner session, and records that read in the Flight Recorder (run ids and a hash). \
+                 Any other run answers 409 `previous_chat_unavailable`, and no model starts. For a cloud model \
+                 the stored consent names the number, the size and the SHA-256 of the turns that go along. The oldest \
+                 turns stay out when they no longer fit: a model inside the backend has the context limit of its \
+                 engine profile, a local model that runs as a program gets two bytes for each token of that limit \
+                 without the answer, a cloud model gets at most 98,304 bytes of earlier turns, and a command-line \
+                 tool, the local program too, what fits in its command line. `HANDSHAKE_CHAT_HISTORY_BYTES_<PROVIDER>` (for example \
+                 `_ANTHROPIC`, `_OPENAI`, `_CODEX`) sets another number of bytes. `history` in the answer gives \
+                 `sent_turns` and `older_left_out`. A helper agent gets no earlier turns.\n\n\
+                 While the model writes, `GET /operator-chat/launch/:launch_id/answer` gives the same login the \
+                 text so far: `text`, and `end`, which is null until the last part has come and then `completed`, \
+                 `cancelled` or `failed`. The panes read it four times a second (`operator-chat.written`). A model \
+                 inside the backend and a cloud model write word by word, a command-line tool gives each finished \
+                 message, and GenieX gives the whole answer at its end. This text is only in memory, up to ten \
+                 seconds after the end; what counts is the transcript.\n\n\
+                 \"Stop\" (`operator-chat.action.stop`, in Runtime Chat `runtime-chat-cancel`) ends the running \
+                 answer. For that the launch carries a `launch_id`, a new UUID of the client, and `POST \
+                 /operator-chat/launch/:launch_id/stop` of the same login ends it: no further output of the model \
+                 is taken, the process is ended, the lane and the model session are cancelled, and the launch \
+                 itself answers 409 `chat_stopped`. What was stored before stays in the transcript. The stop \
+                 answers 404 `chat_not_running` when the launch has ended or has only just been sent; the panes \
+                 repeat it until the launch has ended. The panes continue a chat after its last whole answer, so a \
+                 stopped message does not go along.\n\n\
+                 After a new login the \
+                 pane is empty and a new chat begins. The \
                  chats of earlier logins can be listed and read over the API (`GET /operator-chat/earlier-chats` \
                  and `GET /operator-chat/transcript/:run_id`); in the pane they are in the closed fold \"Earlier \
                  chats and runs\" (`operator-chat.earlier`). \"Read\" (`operator-chat.earlier.read.<run_id>`) \
@@ -5695,7 +5728,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  (`runtime-chat-input`) and choose Send (`runtime-chat-send`). It uses the own chat session and shows \
                  the stored text of the run as the answer. It offers no SUBAGENT, because that lane does not answer.\n\n\
                  The launch route answers only when the turn has ended. The pane waits up to 330 seconds for \
-                 that answer and shows the chat when it arrives. Until then the prompt, the folder and the owner session \
+                 that answer, shows what the model writes meanwhile, and shows the stored chat when it arrives. Until then the prompt, the folder and the owner session \
                  cannot be changed, and no second launch is offered. When the workspace is changed or a refresh of \
                  the models fails meanwhile, the pane does not show this answer. For a launch that loads slowly 330 \
                  seconds can be too short; the launch then goes on without the pane.\n\n\
@@ -6122,6 +6155,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
             route_anchor("POST", "/operator-chat/artifact-approval"),
             route_anchor("POST", "/operator-chat/routing/validator-review"),
             route_anchor("GET", "/operator-chat/earlier-chats"),
+            route_anchor("GET", "/operator-chat/launch/:launch_id/answer"),
+            route_anchor("POST", "/operator-chat/launch/:launch_id/stop"),
             route_anchor("GET", "/operator-chat/routing/waiting"),
             NewManualAnchor {
                 anchor_kind: "http_route",
@@ -8985,6 +9020,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 launch_failed_closed / model_lane_error / recorder_error (fail-closed authority path)"
                 .into(),
             "409 folder_in_use (another launch still runs in this folder or Git repository)".into(),
+            "409 chat_stopped (the person stopped the answer) / 404 chat_not_running (nothing to stop) / 409 launch_id_in_use".into(),
             "409 validator_runner_refused / artifact_approval_id_used / routing_decision_refused (see Review an artifact with a validator)".into(),
             "503 earlier_runs_not_listed_yet (the list of earlier chats is not complete after a start)".into(),
             "500 selection_audit_failed (durable selection audit write failed)".into(),

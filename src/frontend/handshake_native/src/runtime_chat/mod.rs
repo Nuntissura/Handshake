@@ -1,11 +1,13 @@
 //! WP-KERNEL-012 MT-098: Runtime Chat pane mounted beside the native editor work surface.
 //!
 //! For a signed-in person the pane sends through the same routes as Operator Chat
-//! (`POST /operator-chat/launch`, then `GET /operator-chat/transcript/:run_id`) and shows the stored answer.
+//! (`POST /operator-chat/launch`, then `GET /operator-chat/transcript/:run_id`), shows what the model has written so far
+//! (`GET /operator-chat/launch/:launch_id/answer`) and then the stored answer.
 //! Without a sign-in the production client probes `POST /chat` through the local HTTP transport and maps
 //! handshake_core's real 404 fallback to the typed [`ChatSendError::EndpointMissing`] blocker. It never
 //! fabricates an assistant turn or misuses Flight Recorder runtime-chat event ingestion as a chat backend.
 
+pub mod live;
 mod panel;
 mod route;
 

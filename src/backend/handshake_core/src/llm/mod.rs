@@ -227,6 +227,7 @@ struct InvocationControlInner {
     kind: Mutex<InvocationResourceKind>,
     finished: tokio::sync::watch::Sender<Option<tokio::time::Instant>>,
     model_binding: Option<BoundLlmModel>,
+    on_text: OnceLock<Arc<dyn Fn(&str) + Send + Sync>>,
 }
 
 #[derive(Clone)]
@@ -258,12 +259,19 @@ impl LlmInvocationControl {
         Self { inner: Arc::new(InvocationControlInner {
             deadline, cancel: CancellationToken::observed(observer.clone()), observer,
             kind: Mutex::new(InvocationResourceKind::NeverSubmitted), finished, model_binding,
+            on_text: OnceLock::new(),
         }) }
     }
 
     pub fn deadline(&self) -> tokio::time::Instant { self.inner.deadline }
 
     pub fn cancel(&self) { self.inner.cancel.cancel(); }
+
+    /// Calls `write` with each part of the answer as it comes, when the client gets its answer in parts. To be set before
+    /// the completion is polled.
+    pub(crate) fn on_text(&self, write: Arc<dyn Fn(&str) + Send + Sync>) {
+        let _ = self.inner.on_text.set(write);
+    }
 
     fn mark_dispatch(&self, kind: InvocationResourceKind) {
         let mut current = self.inner.kind.lock().unwrap_or_else(|error| error.into_inner());
@@ -1154,6 +1162,11 @@ impl ModelRuntimeLlmClient {
         let mut text = String::new();
         let mut completion_tokens = 0_u64;
         while let Some(token) = stream.next().await {
+            let cancelled = control.is_some_and(|control| control.inner.cancel.is_cancelled());
+            let token = match token {
+                Ok(_) if cancelled => Err(ModelRuntimeError::Cancelled),
+                token => token,
+            };
             let token = match token {
                 Ok(token) => token,
                 Err(runtime_error) => {
@@ -1184,6 +1197,7 @@ impl ModelRuntimeLlmClient {
                 }
             };
             text.push_str(&token.text);
+            if let Some(write) = control.and_then(|control| control.inner.on_text.get()) { write(&token.text); }
             completion_tokens = completion_tokens.saturating_add(1);
         }
         let usage = TokenUsage {

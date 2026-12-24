@@ -3,19 +3,22 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::live::LiveAnswer;
 use crate::backend_client::EngineProfileSnapshotV1;
 use handshake_layout_snapshot::ChatChoice;
 use crate::operator_chat_pane::{
     launch_refusal_reason, model_gone, models_that_cannot_have_a_profile, profile_offers, same_model, usable_models,
     FolderCheck, FolderOffer, LaunchCell, MadeProfileCell, ModelsCell, OperatorChatBackend,
     OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell, CHOOSE_FOLDER_WIDTH,
-    FOLDER_PURPOSE, NO_MODEL_HINT, PROFILE_NOT_MADE,
+    BEGINS_NEW_CHAT, CHAT_STOPPED, CONTINUES_CHAT, FOLDER_PURPOSE, NO_MODEL_HINT, OLDER_LEFT_OUT,
+    PREVIOUS_CHAT_UNAVAILABLE, PROFILE_NOT_MADE, STOPPED_ANSWER,
 };
 use crate::theme::HsPalette;
 
 const CHOOSE_MODEL_AUTHOR_ID: &str = "runtime-chat-choose-model";
 const FOLDER_AUTHOR_ID: &str = "runtime-chat-folder";
 const CHOOSE_FOLDER_AUTHOR_ID: &str = "runtime-chat-choose-folder";
+const NEW_CHAT_AUTHOR_ID: &str = "runtime-chat-new-chat";
 const NOTE_AUTHOR_ID: &str = "runtime-chat-note";
 /// Under this name the model and the folder of this chat are kept.
 const KEPT_CHAT: &str = "runtime-chat";
@@ -40,13 +43,21 @@ struct Pending {
     generation: u64,
     message: String,
     step: Step,
+    live: LiveAnswer,
 }
 
-/// The end of one message: the answer, or `Err` after the reason was noted.
 pub(super) struct Finished {
     pub generation: u64,
     pub message: String,
-    pub result: Result<String, ()>,
+    pub end: End,
+}
+
+/// The end of one message. The note says why there is no answer.
+pub(super) enum End {
+    Answer(String),
+    /// The person stopped it after the model had written this.
+    Stopped(String),
+    NoAnswer,
 }
 
 pub(super) struct ChatRoute {
@@ -66,6 +77,8 @@ pub(super) struct ChatRoute {
     folder_offer: FolderOffer,
     folder_check: FolderCheck,
     pending: Option<Pending>,
+    /// The last run of the chat that the next message continues. A new sign-in begins with none.
+    previous_run_id: Option<String>,
     note: Option<String>,
     /// What the stored layout holds for this chat, as far as it was taken over.
     kept: ChatChoice,
@@ -100,6 +113,7 @@ impl ChatRoute {
             folder_offer: FolderOffer::default(),
             folder_check: FolderCheck::default(),
             pending: None,
+            previous_run_id: None,
             note: None,
             kept: ChatChoice::default(),
             wanted: None,
@@ -178,11 +192,14 @@ impl ChatRoute {
             return false;
         };
         let cell: LaunchCell = Arc::new(Mutex::new(None));
+        let live = LiveAnswer::new();
         self.backend.launch(
+            live.launch_id,
             selection.clone(),
             session,
             self.folder.trim(),
             message,
+            self.previous_run_id.as_deref(),
             Arc::clone(&cell),
         );
         self.note = None;
@@ -190,17 +207,31 @@ impl ChatRoute {
             generation,
             message: message.to_owned(),
             step: Step::Launch(cell),
+            live,
         });
         true
     }
 
-    /// Forgets the running message here. The backend has no route that stops one launch.
-    pub(super) fn stop_waiting(&mut self) -> Option<u64> {
-        let pending = self.pending.take()?;
-        self.note = Some(format!(
-            "You stopped waiting. The model may still finish its answer. {SEE_EARLIER}"
-        ));
-        Some(pending.generation)
+    /// Forgets the running message here, because the pane or its sign-in goes away. The model goes on.
+    pub(super) fn forget(&mut self) -> Option<u64> {
+        self.pending.take().map(|pending| pending.generation)
+    }
+
+    /// Whether a model is working whose answer can still be stopped.
+    pub(super) fn can_stop(&self) -> bool {
+        matches!(&self.pending, Some(Pending { step: Step::Launch(_), live, .. }) if !live.is_stopping())
+    }
+
+    /// What the model has written so far of the answer that is not complete yet.
+    pub(super) fn written(&self) -> Option<&str> {
+        self.pending.as_ref().map(|pending| pending.live.text()).filter(|text| !text.is_empty())
+    }
+
+    /// Asks the backend to end the running answer. The message ends when the launch has.
+    pub(super) fn stop(&mut self) {
+        if let Some(Pending { step: Step::Launch(_), live, .. }) = &mut self.pending {
+            live.stop(self.backend.as_ref());
+        }
     }
 
     /// Takes the answers that have come; the end of a message is returned once.
@@ -254,9 +285,14 @@ impl ChatRoute {
         let pending = self.pending.as_mut()?;
         let result = match &mut pending.step {
             Step::Launch(cell) => {
+                pending.live.follow(self.backend.as_ref());
                 let answer = cell.lock().ok()?.take()?;
                 match answer {
                     Ok(launched) if !launched.run_id.trim().is_empty() => {
+                        self.note = launched
+                            .left_out_older_turns()
+                            .then(|| OLDER_LEFT_OUT.to_owned());
+                        self.previous_run_id = Some(launched.run_id.clone());
                         pending.step = Step::Read {
                             run_id: launched.run_id,
                             left: READS,
@@ -269,9 +305,18 @@ impl ChatRoute {
                     Ok(_) => Err(format!(
                         "The backend did not say which run this was. {SEE_EARLIER}"
                     )),
-                    Err(error) => Err(launch_refusal_reason(&error)
-                        .unwrap_or("The message was not accepted, and no model has answered.")
-                        .to_owned()),
+                    Err(error) if error.contains(CHAT_STOPPED) => {
+                        self.note = Some(STOPPED_ANSWER.to_owned());
+                        Ok(End::Stopped(pending.live.text().to_owned()))
+                    }
+                    Err(error) => {
+                        if error.contains(PREVIOUS_CHAT_UNAVAILABLE) {
+                            self.previous_run_id = None;
+                        }
+                        Err(launch_refusal_reason(&error)
+                            .unwrap_or("The message was not accepted, and no model has answered.")
+                            .to_owned())
+                    }
                 }
             }
             Step::Read {
@@ -295,7 +340,7 @@ impl ChatRoute {
                     .collect::<Vec<_>>()
                     .join("\n");
                 if !text.is_empty() {
-                    Ok(text)
+                    Ok(End::Answer(text))
                 } else if *left > 0 {
                     *at = Instant::now() + READ_AGAIN_AFTER;
                     return None;
@@ -312,7 +357,10 @@ impl ChatRoute {
         Some(Finished {
             generation: pending.generation,
             message: pending.message,
-            result: result.map_err(|note| self.note = Some(note)),
+            end: result.unwrap_or_else(|note| {
+                self.note = Some(note);
+                End::NoAnswer
+            }),
         })
     }
 
@@ -384,8 +432,10 @@ impl ChatRoute {
     pub(super) fn status_text(&self) -> &'static str {
         if !self.open {
             "Open a workspace to chat here."
+        } else if matches!(&self.pending, Some(Pending { step: Step::Launch(_), live, .. }) if live.is_stopping()) {
+            "Stopping the answer..."
         } else if self.pending.is_some() {
-            "The model is working. The answer comes when its turn has ended."
+            "The model is working. Its answer appears while it writes."
         } else if self.making.is_some() {
             "Making the engine profile..."
         } else if self.models.is_some() {
@@ -396,8 +446,10 @@ impl ChatRoute {
             "Choose a model, then write a message."
         } else if self.folder.trim().is_empty() {
             "Name the folder in which the model works."
+        } else if self.previous_run_id.is_some() {
+            CONTINUES_CHAT
         } else {
-            "Ready. Each message is a new question: the model does not see the earlier ones."
+            BEGINS_NEW_CHAT
         }
     }
 
@@ -425,6 +477,18 @@ impl ChatRoute {
                     CHOOSE_MODEL_AUTHOR_ID,
                 );
                 read = choose.clicked();
+                if self.previous_run_id.is_some() {
+                    let new_chat = ui.button("New chat");
+                    crate::accessibility::emit_interactive_node(ui.ctx(), new_chat.id, NEW_CHAT_AUTHOR_ID);
+                    if new_chat.clicked() {
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                            ui.ctx(),
+                            NEW_CHAT_AUTHOR_ID,
+                        );
+                        self.previous_run_id = None;
+                        self.note = None;
+                    }
+                }
             });
             if self.choosing
                 && self.models.is_none()
@@ -535,6 +599,24 @@ impl ChatRoute {
                 node.set_author_id(NOTE_AUTHOR_ID.to_owned());
                 node.set_label(note.clone());
             });
+        }
+    }
+}
+
+#[cfg(test)]
+impl ChatRoute {
+    /// A route with a chosen model and folder.
+    pub(super) fn ready_for_test(backend: Arc<dyn OperatorChatBackend>) -> Self {
+        Self {
+            open: true,
+            asked_for_models: true,
+            choice: Some((OperatorChatLaunchSelection::cli("a model", "codex"), "a model".to_owned())),
+            inventory: OperatorChatModelInventory {
+                own_session_id: Some("own".to_owned()),
+                ..OperatorChatModelInventory::default()
+            },
+            folder: ".".to_owned(),
+            ..Self::new(backend)
         }
     }
 }

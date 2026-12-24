@@ -93,10 +93,12 @@ impl OperatorChatBackend for RecordingBackend {
 
     fn launch(
         &self,
+        _: uuid::Uuid,
         selection: OperatorChatLaunchSelection,
         owner_session_id: &str,
         working_dir: &str,
         prompt: &str,
+        _: Option<&str>,
         cell: LaunchCell,
     ) {
         if selection.lane_kind == "local" {
@@ -116,7 +118,7 @@ impl OperatorChatBackend for RecordingBackend {
                 engine_profile,
                 instance_id: "inst-1".to_string(),
                 run_id: self.run_id.clone(),
-                lane_id: "lane-1".to_string(),
+                lane_id: "lane-1".to_string(), history: None,
             }));
         }
     }
@@ -223,10 +225,12 @@ impl OperatorChatBackend for RejectingSelectionBackend {
 
     fn launch(
         &self,
+        _: uuid::Uuid,
         selection: OperatorChatLaunchSelection,
         owner_session_id: &str,
         working_dir: &str,
         prompt: &str,
+        _: Option<&str>,
         cell: LaunchCell,
     ) {
         assert_eq!(selection,
@@ -696,8 +700,8 @@ impl OperatorChatBackend for DeferredLaunchBackend {
             .expect("selection audit cells")
             .push((selection, cell));
     }
-    fn launch(&self, selection: OperatorChatLaunchSelection, owner: &str, folder: &str,
-        prompt: &str, cell: LaunchCell) {
+    fn launch(&self, _: uuid::Uuid, selection: OperatorChatLaunchSelection, owner: &str, folder: &str,
+        prompt: &str, _: Option<&str>, cell: LaunchCell) {
         assert_eq!(owner, "component-owner");
         assert_eq!(folder, "D:/work/deferred-component");
         assert_eq!(prompt, "deferred component request");
@@ -837,7 +841,7 @@ fn rejected_or_cancelled_replacement_selection_cannot_launch_the_previous_model(
         engine_profile: Some(profile.clone()),
         instance_id: "accepted-instance".to_owned(),
         run_id: "accepted-run".to_owned(),
-        lane_id: "accepted-lane".to_owned(),
+        lane_id: "accepted-lane".to_owned(), history: None,
     }));
     harness.run();
     harness.run();
@@ -921,7 +925,7 @@ fn deferred_local_launch_recovery_does_not_accept_stale_or_mismatched_reply_or_c
             } else { profile.clone() }),
             instance_id: "component-instance-A".to_owned(),
             run_id: if case == "empty-run-id" { "" } else { "component-run-A" }.to_owned(),
-            lane_id: "component-lane-A".to_owned(),
+            lane_id: "component-lane-A".to_owned(), history: None,
         }));
         harness.run(); harness.run();
         assert!(live_labels(&harness).iter().any(|label|
@@ -937,14 +941,14 @@ fn deferred_local_launch_recovery_does_not_accept_stale_or_mismatched_reply_or_c
         let b = backend.launches.lock().expect("launch cells")[1].1.clone();
         *a.lock().expect("late A") = Some(Ok(OperatorChatLaunched {
             engine_profile: Some(profile.clone()), instance_id: "late-instance-A".to_owned(),
-            run_id: "late-run-A".to_owned(), lane_id: "late-lane-A".to_owned(),
+            run_id: "late-run-A".to_owned(), lane_id: "late-lane-A".to_owned(), history: None,
         }));
         harness.run(); harness.run();
         assert!(node_by_author(&harness, LAUNCH_AUTHOR_ID).accesskit_node().is_disabled());
         assert!(backend.transcript_calls.lock().expect("transcript calls").is_empty());
         *b.lock().expect("B") = Some(Ok(OperatorChatLaunched {
             engine_profile: Some(profile), instance_id: "component-instance-B".to_owned(),
-            run_id: "component-run-B".to_owned(), lane_id: "component-lane-B".to_owned(),
+            run_id: "component-run-B".to_owned(), lane_id: "component-lane-B".to_owned(), history: None,
         }));
         harness.run(); harness.run();
         assert_eq!(*backend.transcript_calls.lock().expect("transcript calls"), vec!["component-run-B".to_owned()]);
@@ -954,7 +958,7 @@ fn deferred_local_launch_recovery_does_not_accept_stale_or_mismatched_reply_or_c
         let c = backend.launches.lock().expect("launch cells")[2].1.clone();
         *c.lock().expect("C") = Some(Ok(OperatorChatLaunched {
             engine_profile: None, instance_id: "component-instance-C".to_owned(),
-            run_id: "component-run-C".to_owned(), lane_id: "component-lane-C".to_owned(),
+            run_id: "component-run-C".to_owned(), lane_id: "component-lane-C".to_owned(), history: None,
         }));
         harness.run(); harness.run();
         let c_dismiss = "operator-chat.launch-recovery.dismiss.2";
@@ -1015,7 +1019,7 @@ impl OperatorChatBackend for CardBackend {
         *cell.lock().unwrap() = Some(Ok(OperatorChatModelInventory::default()));
     }
     fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, _: SelectionCell) {}
-    fn launch(&self, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: LaunchCell) {}
+    fn launch(&self, _: uuid::Uuid, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, _: LaunchCell) {}
     fn fetch_transcript(&self, run_id: &str, cell: TranscriptCell) {
         self.read.lock().unwrap().push(run_id.to_owned());
         *cell.lock().unwrap() = Some(Ok(Vec::new()));

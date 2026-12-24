@@ -690,10 +690,7 @@ impl OpenAiByokRuntime {
         let url = format!("{}{}", self.api_base, OPENAI_CHAT_COMPLETIONS_PATH);
         let body = ChatCompletionsRequest {
             model: &handle.openai_model_name,
-            messages: vec![ChatMessage {
-                role: "user",
-                content: req.prompt.as_str(),
-            }],
+            messages: req.prompt.messages().map(|(role, content)| ChatMessage { role, content }).collect(),
             stream: true,
             max_tokens: Some(req.max_tokens),
             temperature: req.sampling.temperature,
@@ -746,7 +743,8 @@ impl OpenAiByokRuntime {
         // count. The FR-event field need not be exact (the recorder
         // does not constrain it for cloud lanes); a server-side exact
         // count is not available before the response.
-        let prompt_tokens_estimate = req.prompt.as_str().split_whitespace().count() as u64;
+        let prompt_tokens_estimate =
+            req.prompt.messages().map(|(_, text)| text.split_whitespace().count() as u64).sum::<u64>();
 
         // The reqwest+SSE pipeline runs inside a spawned task and
         // pumps `GeneratedToken`s onto an mpsc channel; the

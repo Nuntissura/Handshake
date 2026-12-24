@@ -1146,7 +1146,7 @@ mod tests {
             *cell.lock().unwrap() = Some(Ok(OperatorChatModelInventory::default()));
         }
         fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, _: SelectionCell) {}
-        fn launch(&self, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: LaunchCell) {}
+        fn launch(&self, _: uuid::Uuid, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, _: LaunchCell) {}
         fn fetch_transcript(&self, _: &str, _: TranscriptCell) {}
         fn routing_action(&self, _: OperatorChatRoutingAction, _: String, _: RoutingCell) {}
     }

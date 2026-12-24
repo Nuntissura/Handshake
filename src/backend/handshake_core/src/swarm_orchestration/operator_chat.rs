@@ -46,8 +46,10 @@ use crate::process_ledger::RetainedLedgerBatcher;
 use crate::terminal::redaction::{PatternRedactor, SecretRedactor};
 use futures::{FutureExt, StreamExt};
 
+use super::chat_history::{ChatHistory, ChatHistoryUse, MOST_RUNS};
 use super::error::SwarmError;
 use super::ids::{ByokCloudProvider, ModelInstanceId, SpawnRequest};
+use super::live_chats::{LiveAnswer, LiveChats, Written};
 use super::coordinator::{CloudBatchFailure, ReservedCloudBatch};
 use super::model_lane::{
     canonicalize_cloud_consent_targets, dexterity_spawn_model_session_id, CloudExportDelegation, DexterityLaunchAdapterKind,
@@ -919,6 +921,12 @@ pub enum OperatorChatError {
     /// Nothing has run. The count is in tokens.
     #[error("the text is {0} tokens too long for the engine profile")]
     EngineProfilePromptTooLong(u32),
+    /// Nothing has run. The run is unknown, of another login or another session, no chat, or still answering.
+    #[error("the chat to continue cannot be read")]
+    PreviousChatUnavailable,
+    /// The person stopped the answer. The session is over, and its lane is cancelled.
+    #[error("the person stopped the answer")]
+    StoppedByPerson,
     #[error("a routing stage cannot use a cloud consent for a whole run; it needs a consent for its own lane")]
     SingleRunConsentInRouting,
     #[error("a SingleRun cloud launch needs a login that may also revoke its consent (fs.write update on the workspace); nothing was started")]
@@ -1184,6 +1192,9 @@ pub struct OperatorChatLaunched {
     /// no `ModelLaneStore` to persist into.
     #[serde(default)]
     pub captured_message_count: usize,
+    /// Set when the prompt continued an earlier chat run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<ChatHistoryUse>,
 }
 
 /// Max tokens the operator-chat turn requests from the launched runtime. The CLI
@@ -1876,14 +1887,26 @@ fn require_consent_ends_within_a_working_day(valid_until_utc: &str) -> Result<()
     Ok(())
 }
 
+/// The consent of a cloud launch is given for the hash of its payload, so the payload names the earlier turns that go along.
+fn with_history_hash(history: Option<&ChatHistory>, mut payload: Value) -> Value {
+    if let Some(turns) = history.map(ChatHistory::turns).filter(|turns| !turns.is_empty()) {
+        let content = canonical_json_bytes(&json!(turns));
+        payload["history_turns"] = json!(turns.len());
+        payload["history_bytes"] = json!(content.len());
+        payload["history_sha256"] = json!(sha256_hex(&content));
+    }
+    payload
+}
+
 fn build_cloud_projected_payload(
     selection: &OperatorChatSelection,
     contract: &DexterityLaunchContract,
     provider_kind: &str,
     requested_model_id: &str,
     model_session_id: &str,
+    history: Option<&ChatHistory>,
 ) -> Value {
-    json!({
+    with_history_hash(history, json!({
         "schema_id": "hsk.operator_chat_cloud_projection@1",
         "surface": OPERATOR_CHAT_SURFACE_ID,
         "run_id": &contract.run_id,
@@ -1896,7 +1919,7 @@ fn build_cloud_projected_payload(
         "working_dir": &selection.working_dir,
         "worktree_id": &selection.worktree_id,
         "context_bundle_id": &contract.context_bundle_id,
-    })
+    }))
 }
 
 /// The content of a launch of several lanes: for every lane, in the order sent, what a launch of that lane alone
@@ -1920,6 +1943,7 @@ fn single_run_projected_payload(
                 cloud_provider_kind_for_request(request)?,
                 &cloud_requested_model_id(request, contract),
                 &dexterity_spawn_model_session_id(request),
+                None,
             ))
         })
         .collect::<Result<Vec<_>, _>>()
@@ -1932,8 +1956,9 @@ fn build_cloud_input_payload(
     provider_kind: &str,
     requested_model_id: &str,
     model_session_id: &str,
+    history: Option<&ChatHistory>,
 ) -> Value {
-    json!({
+    with_history_hash(history, json!({
         "schema_id": "hsk.operator_chat_cloud_input@1",
         "surface": OPERATOR_CHAT_SURFACE_ID,
         "run_id": &contract.run_id,
@@ -1949,12 +1974,13 @@ fn build_cloud_input_payload(
         "projection_plan_ref": &contract.projection_plan_ref,
         "consent_receipt_ref": &contract.consent_receipt_ref,
         "payload_artifact_ref": cloud_projection_payload_artifact_ref(&contract.run_id),
-    })
+    }))
 }
 
 fn build_cloud_projection_artifact_binding_plan(
     selection: &OperatorChatSelection,
     request: &SpawnRequest,
+    history: Option<&ChatHistory>,
 ) -> Result<Option<CloudProjectionArtifactBindingPlan>, OperatorChatError> {
     if request.provider != Some(ProviderKind::ByokCloud) {
         return Ok(None);
@@ -1984,6 +2010,7 @@ fn build_cloud_projection_artifact_binding_plan(
             provider_kind,
             &requested_model_id,
             &model_session_id,
+            history,
         ),
         projected_payload: build_cloud_projected_payload(
             selection,
@@ -1991,6 +2018,7 @@ fn build_cloud_projection_artifact_binding_plan(
             provider_kind,
             &requested_model_id,
             &model_session_id,
+            history,
         ),
     }))
 }
@@ -2242,23 +2270,29 @@ impl ModelLaneCaptureRecorder {
 
     /// Persist the operator's own prompt as a typed message under a
     /// `HUMAN_OPERATOR` ModelLane (contract F1 / spec 1619). The prompt is a
-    /// `Status` message discriminated by `diagnostic_payload.activity_kind="text"`.
+    /// `Status` message discriminated by `diagnostic_payload.activity_kind="text"`. It also holds the link to the run
+    /// that the prompt continues.
     pub async fn record_operator_prompt(
         &self,
         operator_run: &ModelLaneRunRecord,
         operator_lane: &ModelLaneRecord,
         prompt: &str,
+        previous_run_id: Option<&str>,
     ) -> Result<crate::swarm_orchestration::model_lane::ModelLaneMessageRecord, OperatorChatError>
     {
+        let mut payload = json!({
+            "activity_kind": AgentActivityKind::Text.label(),
+            "turn_role": "operator",
+            "text": prompt,
+        });
+        if let Some(previous_run_id) = previous_run_id {
+            payload["previous_run_id"] = json!(previous_run_id);
+        }
         let plan = CapturedMessagePlan {
             kind: ModelLaneMessageKind::Status,
             activity_kind: AgentActivityKind::Text.label(),
             summary: short_summary(prompt, "operator_prompt"),
-            payload: json!({
-                "activity_kind": AgentActivityKind::Text.label(),
-                "turn_role": "operator",
-                "text": prompt,
-            }),
+            payload,
             is_tool: false,
         };
         let activity = AgentActivity::Text {
@@ -2729,14 +2763,19 @@ pub struct OperatorChatLaunchService {
     recorder: Arc<dyn FlightRecorder>,
     instance_counter: Arc<AtomicU32>,
     _process_ledger_runtime: Option<RetainedLedgerBatcher>,
+    live_chats: Arc<LiveChats>,
     #[cfg(feature = "runtime-full")]
     validator_routes: Arc<super::validator_route::ValidatorRoutes>,
 }
+
+/// With earlier turns in its prompt a model without a chat template can go on and write the next words of the user.
+const NEXT_USER: &str = "\n\nUser:";
 
 /// One process-backed chat launch, from its spawn to the settled end of its session. A routed stage is none: when
 /// its request goes away it stays in flight, and the recovery after its lease ends its session.
 struct ChatLaunch {
     selection: OperatorChatSelection,
+    history: Option<ChatHistory>,
     contract: DexterityLaunchContract,
     instance_id: ModelInstanceId,
     model_session_id: String,
@@ -2747,6 +2786,8 @@ struct ChatLaunch {
     lifetime: std::time::Duration,
     /// Cancelled once the launch has to stop. That its caller went away does not stop it.
     stopped: CancellationToken,
+    /// Under the id that the client chose, for a launch that the person can stop.
+    live: Option<LiveAnswer>,
 }
 
 impl ChatLaunch {
@@ -2761,7 +2802,19 @@ impl ChatLaunch {
         self.lifetime.saturating_sub(from.elapsed())
     }
 
+    fn stopped_by_person(&self) -> bool {
+        self.live.as_ref().is_some_and(LiveAnswer::stop_asked)
+    }
+
+    async fn until_person_stops(&self) {
+        match &self.live {
+            Some(live) => live.until_stop_asked().await,
+            None => std::future::pending().await,
+        }
+    }
+
     fn not_stopped(&self) -> Result<(), OperatorChatError> {
+        if self.stopped_by_person() { return Err(OperatorChatError::StoppedByPerson); }
         if self.stopped.is_cancelled() {
             return Err(OperatorChatError::Invalid(
                 "the launch was stopped because its access or its lifetime had ended".into(),
@@ -3045,6 +3098,7 @@ impl OperatorChatLaunchService {
             recorder,
             instance_counter: Arc::new(AtomicU32::new(1)),
             _process_ledger_runtime: None,
+            live_chats: Arc::default(),
             #[cfg(feature = "runtime-full")]
             validator_routes: Arc::default(),
         }
@@ -3062,6 +3116,7 @@ impl OperatorChatLaunchService {
             recorder,
             instance_counter: Arc::new(AtomicU32::new(1)),
             _process_ledger_runtime: Some(process_ledger_runtime),
+            live_chats: Arc::default(),
             #[cfg(feature = "runtime-full")]
             validator_routes: Arc::default(),
         }
@@ -4105,6 +4160,7 @@ impl OperatorChatLaunchService {
         selection: &OperatorChatSelection,
         request: &mut SpawnRequest,
         request_scope: Option<&ExactResourceScopeAttribution>,
+        history: Option<&ChatHistory>,
     ) -> Result<(), OperatorChatError> {
         if request.provider != Some(ProviderKind::ByokCloud) {
             return Ok(());
@@ -4147,6 +4203,7 @@ impl OperatorChatLaunchService {
             provider_kind,
             &requested_model_id,
             &model_session_id,
+            history,
         );
         let payload_sha256 = sha256_hex(&canonical_json_bytes(&projected_payload));
         let scope_basis = json!({
@@ -4404,7 +4461,7 @@ impl OperatorChatLaunchService {
         &self,
         selection: &OperatorChatSelection,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
-        self.launch_for_scope(selection, None, None).await
+        self.launch_for_scope(selection, None, None, None, None).await
     }
 
     /// Launch through an HTTP boundary whose exact resource attribution has
@@ -4415,7 +4472,7 @@ impl OperatorChatLaunchService {
         selection: &OperatorChatSelection,
         request_scope: &ExactResourceScopeAttribution,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
-        self.launch_for_scope(selection, Some(request_scope), None).await
+        self.launch_for_scope(selection, Some(request_scope), None, None, None).await
     }
 
     #[cfg(feature = "runtime-full")]
@@ -4426,6 +4483,8 @@ impl OperatorChatLaunchService {
         bootstrap: &crate::AccountBootstrapState,
         authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
         local_execution_revisions: Option<(i64, i64)>,
+        history: Option<ChatHistory>,
+        live: Option<LiveAnswer>,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
         let denied = || OperatorChatError::Invalid("authenticated scoped launch authority unavailable".into());
         let store = self.coordinator.model_lane_store().ok_or_else(denied)?;
@@ -4505,7 +4564,7 @@ impl OperatorChatLaunchService {
                 crate::storage::surreal::ModelLaneOperationSubject {
                     kind: crate::storage::surreal::resource_authority::ResourceKind::Workspace,
                     external_id: request_scope.workspace_id.to_string(),
-                }, self.launch_for_scope(selection, Some(request_scope), invocation_authority),
+                }, self.launch_for_scope(selection, Some(request_scope), invocation_authority, history, live),
             )).await;
         }
         Err(denied())
@@ -4895,8 +4954,8 @@ impl OperatorChatLaunchService {
         contract.routing_policy = candidate_run.routing_policy.clone();
         contract.task_board_id = candidate_run.task_board_id.clone().ok_or_else(denied)?;
         contract.locus_binding_ref = candidate_run.locus_binding.as_ref().ok_or_else(denied)?.locus_binding_ref.clone();
-        self.attach_cloud_launch_authority(selection, &mut request, Some(request_scope)).await?;
-        let plan = build_cloud_projection_artifact_binding_plan(selection, &request)?;
+        self.attach_cloud_launch_authority(selection, &mut request, Some(request_scope), None).await?;
+        let plan = build_cloud_projection_artifact_binding_plan(selection, &request, None)?;
         let original = self.capture_original_launch(selection, &request, Some(request_scope))?;
         let instance_id = self.coordinator
             .spawn_session_with_original_operator_chat_launch(
@@ -5475,17 +5534,40 @@ impl OperatorChatLaunchService {
         selection: &OperatorChatSelection,
         request_scope: Option<&ExactResourceScopeAttribution>,
         local_execution_authority: Option<super::ids::LocalExecutionInvocationAuthority>,
+        mut history: Option<ChatHistory>,
+        live: Option<LiveAnswer>,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
         if selection.lane_kind == OperatorChatLaneKind::Subagent {
-            return self.launch_subagent(selection).await;
+            let launched = self.launch_subagent(selection).await;
+            if let (Some(live), Ok(_)) = (&live, &launched) { live.end("completed"); }
+            return launched;
+        }
+        // The consent below is for exactly these turns. A model inside the backend counts its tokens once it is loaded, so
+        // its turns are fitted later.
+        if let Some(history) = &mut history {
+            // A session gets no turns of another session.
+            if (&history.session.0, &history.session.1) != (&selection.owner_session, &selection.parent_session_id) {
+                return Err(OperatorChatError::PreviousChatUnavailable);
+            }
+            match selection.lane_kind {
+                OperatorChatLaneKind::Cloud => history.fit_cloud(selection.cloud_provider.as_deref()),
+                OperatorChatLaneKind::Cli => history.fit_cli(&selection.prompt, selection.cli_provider.as_deref()),
+                OperatorChatLaneKind::Local => match selection.engine_profile.as_ref().map(|snapshot| &snapshot.profile) {
+                    None => history.fit_cli(&selection.prompt, None),
+                    Some(profile) if !profile.engine.is_built_in() => history.fit_local_tool(&selection.prompt,
+                        profile.preset.context_limit.saturating_sub(profile.preset.max_tokens)),
+                    Some(_) => {}
+                },
+                OperatorChatLaneKind::Subagent => {}
+            }
         }
         let began = tokio::time::Instant::now();
         let mut request = self.build_spawn_request(selection)?;
         request.local_execution_authority = local_execution_authority;
-        self.attach_cloud_launch_authority(selection, &mut request, request_scope)
+        self.attach_cloud_launch_authority(selection, &mut request, request_scope, history.as_ref())
             .await?;
         let cloud_artifact_binding_plan =
-            build_cloud_projection_artifact_binding_plan(selection, &request)?;
+            build_cloud_projection_artifact_binding_plan(selection, &request, history.as_ref())?;
         let contract = request.dexterity_launch.clone().ok_or_else(|| {
             OperatorChatError::Invalid("missing dexterity launch contract".into())
         })?;
@@ -5508,6 +5590,7 @@ impl OperatorChatLaunchService {
         let original = self.capture_original_launch(selection, &request, request_scope)?;
         let launch = ChatLaunch {
             selection: selection.clone(),
+            history,
             contract,
             instance_id: request.instance_id,
             model_session_id: dexterity_spawn_model_session_id(&request),
@@ -5515,6 +5598,7 @@ impl OperatorChatLaunchService {
             ready: std::sync::OnceLock::new(),
             lifetime: self.coordinator.launch_lifetime(&request),
             stopped: CancellationToken::new(),
+            live,
         };
         let Some(store) = self.coordinator.model_lane_store() else {
             // The coordinator refuses this launch before it starts anything.
@@ -5543,6 +5627,13 @@ impl OperatorChatLaunchService {
                 crate::storage::surreal::with_captured_model_lane_operation(&storage, captured, run)
                     .await
             };
+            if let Some(live) = &launch.live {
+                live.end(match &outcome {
+                    Ok(_) => "completed",
+                    Err(OperatorChatError::StoppedByPerson) => "cancelled",
+                    Err(_) => "failed",
+                });
+            }
             // The caller may close the store as soon as it has the result.
             drop((storage, launch, service));
             if let Err(unread) = result.send(outcome) {
@@ -5567,7 +5658,7 @@ impl OperatorChatLaunchService {
 
     /// Runs a launch to its settled end. When `caller_gone` resolves, the launch goes on as if the caller were there,
     /// until its lifetime is over. When that is so, when its login or right was withdrawn, with or without its caller,
-    /// or when the launch panics, its session ends through the same path as a failed turn.
+    /// when the person stops it, or when the launch panics, its session ends through the same path as a failed turn.
     async fn run_launch_for_caller(
         &self,
         launch: &ChatLaunch,
@@ -5585,6 +5676,7 @@ impl OperatorChatLaunchService {
         .catch_unwind();
         let finished = tokio::select! {
             biased;
+            () = launch.until_person_stops() => Err(OperatorChatError::StoppedByPerson.to_string()),
             reason = self.reason_to_stop(launch, caller_gone) => Err(reason),
             outcome = &mut run => Ok(outcome),
         };
@@ -5639,6 +5731,10 @@ impl OperatorChatLaunchService {
             if let Some(ended) = self.coordinator.ended_access_of_current_launch(launch.instance_id).await {
                 self.end_unfinished_launch(launch, ended).await;
             }
+        }
+        // A session that could not be ended keeps its error.
+        if result.is_err() && launch.stopped_by_person() && self.coordinator.session_state(launch.instance_id).is_none() {
+            return Err(OperatorChatError::StoppedByPerson);
         }
         result
     }
@@ -5697,8 +5793,12 @@ impl OperatorChatLaunchService {
     /// Ends the session of a turn that failed. The model session of a profile is closed first: see `run_launch`.
     async fn end_failed_turn(&self, launch: &ChatLaunch, reason: &str) -> Result<(), SwarmError> {
         let model_session_id = &launch.model_session_id;
-        match self.close_profile_session(&launch.selection, model_session_id,
-            crate::storage::ModelSessionState::Failed, "ordinary profile invocation failed").await
+        let stopped = launch.stopped_by_person().then(|| OperatorChatError::StoppedByPerson.to_string());
+        let (state, close_reason) = match &stopped {
+            Some(stopped) => (crate::storage::ModelSessionState::Cancelled, stopped.as_str()),
+            None => (crate::storage::ModelSessionState::Failed, "ordinary profile invocation failed"),
+        };
+        match self.close_profile_session(&launch.selection, model_session_id, state, close_reason).await
         {
             Ok(true) => {},
             // The turn can fail before it creates its model session.
@@ -5711,7 +5811,7 @@ impl OperatorChatLaunchService {
         self.coordinator
             .end_session_of_launch(
                 launch.instance_id,
-                format!("operator-chat capture failed: {reason}"),
+                stopped.unwrap_or_else(|| format!("operator-chat capture failed: {reason}")),
             )
             .await
     }
@@ -5753,11 +5853,11 @@ impl OperatorChatLaunchService {
         // as failed: its generation is not started, or its output may have been cut off.
         let captured_result = async {
             launch.not_stopped()?;
-            let count = self
-                .drive_and_capture(selection, &contract.run_id, instance_id)
+            let captured = self
+                .drive_and_capture(selection, launch.history.as_ref(), launch.live.as_ref(), &contract.run_id, instance_id)
                 .await?;
             launch.not_stopped()?;
-            Ok::<_, OperatorChatError>(count)
+            Ok::<_, OperatorChatError>(captured)
         }
         .await;
 
@@ -5768,8 +5868,8 @@ impl OperatorChatLaunchService {
         // A profile's model session is closed first: the database accepts that write only
         // while the lane still has its launch event, and ending the session replaces it.
         // A failed close never keeps the session from ending.
-        let captured_message_count = match captured_result {
-            Ok(count) => {
+        let (captured_message_count, history) = match captured_result {
+            Ok(captured) => {
                 let closed = self.close_profile_session(selection, model_session_id,
                     crate::storage::ModelSessionState::Completed, "completed").await;
                 let ended = self.coordinator.complete_session(instance_id).await;
@@ -5783,7 +5883,7 @@ impl OperatorChatLaunchService {
                         "profile model session {model_session_id} was not found when its turn completed"
                     )));
                 }
-                count
+                captured
             }
             Err(err) => {
                 let err_text = err.to_string();
@@ -5808,6 +5908,7 @@ impl OperatorChatLaunchService {
             trace_id: contract.trace_id.clone(),
             lane_kind: selection.lane_kind,
             captured_message_count,
+            history,
         })
     }
 
@@ -5846,7 +5947,7 @@ impl OperatorChatLaunchService {
         record_hbr_int_009_tiers(&store, &run).await?;
         let capture = ModelLaneCaptureRecorder::new(store, self.recorder.clone());
         capture
-            .record_operator_prompt(&run, &operator_lane, &selection.prompt)
+            .record_operator_prompt(&run, &operator_lane, &selection.prompt, None)
             .await?;
         let run_id = run.run_id.clone();
         let lane_id = run
@@ -5863,6 +5964,7 @@ impl OperatorChatLaunchService {
             trace_id,
             lane_kind: selection.lane_kind,
             captured_message_count: 0,
+            history: None,
         })
     }
 
@@ -5895,7 +5997,8 @@ impl OperatorChatLaunchService {
         instance_id: ModelInstanceId, model_id: ModelId, request_id: Uuid,
         capture: &ModelLaneCaptureRecorder,
         snapshot: &crate::model_runtime::EngineProfileSnapshotV1,
-    ) -> Result<usize, OperatorChatError> {
+        mut history: Option<ChatHistory>, live: Option<&LiveAnswer>,
+    ) -> Result<(usize, Option<ChatHistoryUse>), OperatorChatError> {
         let declaration = selection.engine_profile_session.as_ref()
             .ok_or_else(|| OperatorChatError::Invalid("profile session declaration absent".into()))?;
         declaration.validate().map_err(|error| OperatorChatError::Invalid(error.to_string()))?;
@@ -5929,7 +6032,7 @@ impl OperatorChatLaunchService {
         crate::storage::Database::update_model_session_state(&database, &lane.model_session_id,
             crate::storage::ModelSessionState::Active, None).await
             .map_err(|error| OperatorChatError::Invalid(error.to_string()))?;
-        // EPHEMERAL uses only the original prompt. This branch has no MemoryPack,
+        // EPHEMERAL uses only the prompt and the earlier turns of the same chat. This branch has no MemoryPack,
         // capsule, cached KV prefix, override or memory-write proposal path.
         let temperature = match &snapshot.profile.preset.sampling {
             handshake_dexterity::Sampling::Qairt { temperature, .. }
@@ -5937,17 +6040,30 @@ impl OperatorChatLaunchService {
                 | handshake_dexterity::Sampling::BuiltInCandle { temperature, .. }
                 | handshake_dexterity::Sampling::BuiltInLlamaCpp { temperature, .. } => *temperature as f32,
         };
-        let request = crate::llm::CompletionRequest::new(request_id, selection.prompt.clone(),
-            actual_model_id.to_string()).with_max_tokens(snapshot.profile.preset.max_tokens)
-            .with_temperature(temperature);
-        let (mut future, control) = client.owned_completion(request, deadline).into_parts();
-        let outcome = tokio::select! { biased;
-            _ = cancel.cancelled() => { control.cancel(); Err(crate::llm::LlmError::ProviderError("profile invocation cancelled".into())) },
-            _ = tokio::time::sleep_until(deadline) => { control.cancel(); Err(crate::llm::LlmError::ProviderError("profile invocation expired".into())) },
-            result = &mut future => result,
+        let (outcome, drain) = loop {
+            let prompt = history.as_ref()
+                .map_or_else(|| selection.prompt.clone(), |history| history.text_for_local(&selection.prompt));
+            let request = crate::llm::CompletionRequest::new(request_id, prompt,
+                actual_model_id.to_string()).with_max_tokens(snapshot.profile.preset.max_tokens)
+                .with_temperature(temperature);
+            let (mut future, control) = client.clone().owned_completion(request, deadline).into_parts();
+            if let Some(live) = live {
+                let has_turns = history.as_ref().is_some_and(|history| history.usage().sent_turns > 0);
+                control.on_text(live.writer(has_turns.then_some(NEXT_USER)));
+            }
+            let outcome = tokio::select! { biased;
+                _ = cancel.cancelled() => { control.cancel(); Err(crate::llm::LlmError::ProviderError("profile invocation cancelled".into())) },
+                _ = tokio::time::sleep_until(deadline) => { control.cancel(); Err(crate::llm::LlmError::ProviderError("profile invocation expired".into())) },
+                result = &mut future => result,
+            };
+            drop(future);
+            let drain = control.drain().await;
+            // Too long, and nothing has run: once more without the oldest turn.
+            if matches!((&outcome, &drain), (Err(crate::llm::LlmError::BudgetExceeded(_)),
+                    crate::llm::InvocationDrainOutcome::NeverSubmitted))
+                && history.as_mut().is_some_and(ChatHistory::leave_out_oldest) { continue; }
+            break (outcome, drain);
         };
-        drop(future);
-        let drain = control.drain().await;
         // A request that the profile refuses never reaches the engine.
         if let (Err(error), crate::llm::InvocationDrainOutcome::NeverSubmitted) = (&outcome, &drain) {
             return Err(match error {
@@ -5962,10 +6078,16 @@ impl OperatorChatLaunchService {
         if cancel.is_cancelled() || tokio::time::Instant::now() >= deadline {
             return Err(OperatorChatError::Invalid("profile output arrived after its original lifetime".into()));
         }
+        let history = history.map(|history| history.usage());
+        let mut text = response.text;
+        // A model without a chat template can go on and write the next words of the user, too.
+        if history.as_ref().is_some_and(|history| history.sent_turns > 0) {
+            if let Some(end) = text.find(NEXT_USER) { text.truncate(end); }
+        }
         capture.record_activity_with_adapter(run, lane, model_id, request_id, 1,
-            &AgentActivity::Text { text: response.text },
+            &AgentActivity::Text { text },
             crate::model_runtime::built_in_profile::catalog_binding(snapshot.profile.engine)).await?;
-        Ok(1)
+        Ok((1, history))
     }
 
     /// Drive the just-spawned runtime with the operator prompt and persist its
@@ -5976,9 +6098,11 @@ impl OperatorChatLaunchService {
     async fn drive_and_capture(
         &self,
         selection: &OperatorChatSelection,
+        history: Option<&ChatHistory>,
+        live: Option<&LiveAnswer>,
         run_id: &str,
         instance_id: ModelInstanceId,
-    ) -> Result<usize, OperatorChatError> {
+    ) -> Result<(usize, Option<ChatHistoryUse>), OperatorChatError> {
         let store = self.coordinator.model_lane_store().ok_or_else(|| {
             OperatorChatError::Invalid("operator-chat launch requires a ModelLaneStore".into())
         })?;
@@ -6007,7 +6131,8 @@ impl OperatorChatLaunchService {
         record_hbr_int_009_tiers(&store, &run).await?;
         let capture = ModelLaneCaptureRecorder::new(store, self.recorder.clone());
         capture
-            .record_operator_prompt(&run, &operator_lane, &selection.prompt)
+            .record_operator_prompt(&run, &operator_lane, &selection.prompt,
+                history.map(|history| history.previous_run_id.as_str()))
             .await?;
 
         let model_id = self
@@ -6021,15 +6146,21 @@ impl OperatorChatLaunchService {
         let capture_request_id = Uuid::new_v4();
         if let Some(snapshot) = selection.engine_profile.as_ref() {
             return self.drive_profile_completion(selection, &run, &lane, instance_id,
-                model_id, capture_request_id, &capture, snapshot).await;
+                model_id, capture_request_id, &capture, snapshot, history.cloned(), live).await;
         }
         // `generate_session` replaces this placeholder token with the
         // coordinator-owned session token before the runtime receives it.
         // Callers therefore cannot bypass the coordinator's terminal ledger
         // transition by supplying their own cancellation token.
+        let prompt = match (history, selection.lane_kind) {
+            (Some(history), OperatorChatLaneKind::Cloud) =>
+                GenPrompt::new(selection.prompt.clone()).with_history(history.turns()),
+            (Some(history), _) => GenPrompt::new(history.text_for_cli(&selection.prompt)),
+            (None, _) => GenPrompt::new(selection.prompt.clone()),
+        };
         let request = GenerateRequest {
             id: model_id,
-            prompt: GenPrompt::new(selection.prompt.clone()),
+            prompt,
             sampling: SamplingParams::default(),
             lora_overrides: vec![],
             steering_overrides: vec![],
@@ -6081,12 +6212,16 @@ impl OperatorChatLaunchService {
                         continue;
                     }
                     if token.finish_reason.is_none() && !token.text.is_empty() {
+                        if let Some(live) = live.filter(|_| selection.lane_kind == OperatorChatLaneKind::Cloud) {
+                            live.write(&token.text);
+                        }
                         stdout_buffer.push_str(&token.text);
                         while let Some(newline_index) = stdout_buffer.find('\n') {
                             let line = stdout_buffer[..newline_index]
                                 .trim_end_matches('\r')
                                 .to_string();
                             stdout_buffer.drain(..=newline_index);
+                            show_tool_line(live, selection, &line);
                             let stored = capture
                                 .capture_answer_line(
                                     selection,
@@ -6118,6 +6253,7 @@ impl OperatorChatLaunchService {
         // is intentionally not promoted: only newline-complete activity blocks
         // observed before the terminal boundary are durable.
         if !stream_cancelled && !cancellation_requested() && !stdout_buffer.trim().is_empty() {
+            show_tool_line(live, selection, &stdout_buffer);
             captured_message_count += capture
                 .capture_answer_line(
                     selection,
@@ -6138,7 +6274,72 @@ impl OperatorChatLaunchService {
                 "operator-chat runtime stream cancelled for {instance_id}"
             )));
         }
-        Ok(captured_message_count)
+        Ok((captured_message_count, history.map(ChatHistory::usage)))
+    }
+
+    /// The earlier turns of the chat that a new prompt continues after `previous_run_id`, all of one owner session. Runs
+    /// as a read of the caller: the links between the runs give no right, and a chat of an earlier login can be read but
+    /// not continued. Each run has a model session of its own, so the read is recorded: the run ids and a hash, no text.
+    #[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
+    pub(crate) async fn read_chat_history(&self, previous_run_id: &str) -> Result<ChatHistory, OperatorChatError> {
+        let store = self.coordinator.model_lane_store().ok_or_else(|| {
+            OperatorChatError::Invalid("an earlier chat requires a ModelLaneStore".into())
+        })?;
+        let mut turns = Vec::new();
+        let mut read = std::collections::BTreeSet::new();
+        let mut session = None;
+        let mut next = Some(previous_run_id.to_owned());
+        while let Some(run_id) = next.take() {
+            if read.contains(&run_id) { break; }
+            if read.len() == MOST_RUNS {
+                next = Some(run_id);
+                break;
+            }
+            match read_chat_turn(&store, &run_id, &mut session).await {
+                Ok((turn, previous)) => {
+                    turns.extend(turn);
+                    next = previous;
+                }
+                Err(error) if read.is_empty() => return Err(error),
+                Err(error) => {
+                    tracing::warn!(target: "handshake_core::operator_chat", %error,
+                        "an older run of a chat could not be read; the chat goes on without it");
+                    next = Some(run_id);
+                    break;
+                }
+            }
+            read.insert(run_id);
+        }
+        let event = FlightRecorderEvent::new(
+            crate::flight_recorder::FlightRecorderEventType::WorkspaceCrossSessionApproved,
+            crate::flight_recorder::FlightRecorderActor::Human, Uuid::now_v7(),
+            json!({
+                "schema_id": "hsk.operator_chat_history_read@1",
+                "approval": "the person continues the chat",
+                "owner_session": session.as_ref().map(|(owner, _)| owner),
+                "run_ids": read,
+                "history_sha256": sha256_hex(&canonical_json_bytes(&json!(turns))),
+            }),
+        );
+        self.recorder.record_event(event_of_the_signed_in_request(event)).await?;
+        Ok(ChatHistory::new(previous_run_id.to_owned(), session.unwrap_or_default(), turns, next.is_some()))
+    }
+
+    /// The place of a new answer under the id `launch_id` of its client. `None` when another launch has this id.
+    #[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
+    pub(crate) fn begin_answer(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> Option<LiveAnswer> {
+        self.live_chats.begin(launch_id, scope)
+    }
+
+    /// Asks the launch `launch_id` of the login `scope` to stop. Its own request reports the end. `false` when this
+    /// login has no such launch, or it has ended.
+    pub(crate) fn stop_answer(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> bool {
+        self.live_chats.stop(launch_id, scope)
+    }
+
+    /// What the launch `launch_id` of the login `scope` has written so far.
+    pub(crate) fn written_answer(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> Option<Written> {
+        self.live_chats.read(launch_id, scope)
     }
 
     /// The chat sessions that `scope` started and that run now.
@@ -6315,6 +6516,54 @@ impl OperatorChatLaunchService {
 /// Project one captured message record into a transcript row: the `role` is the
 /// `activity_kind` discriminator (`operator|thinking|tool_call|tool_result|text|
 /// other`) and the `text` is the captured turn text (falling back to the summary).
+/// The turn of one chat run, when it has an answer, and the run that its prompt continued. `session` is the owner session of
+/// the runs and its parent, taken from the first run.
+#[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
+async fn read_chat_turn(
+    store: &ModelLaneStore, run_id: &str, session: &mut Option<(String, String)>,
+) -> Result<(Option<crate::model_runtime::types::PromptTurn>, Option<String>), OperatorChatError> {
+    let replay = store.replay_run(run_id).await.map_err(|error| match error {
+        ModelLaneError::NotFound(_) => OperatorChatError::PreviousChatUnavailable,
+        error => error.into(),
+    })?;
+    let own = (replay.run.owner_session.clone(), replay.run.coordinator_session_id.clone());
+    let mut models = replay.lanes.iter().filter(|lane| lane.kind != ModelLaneKind::HumanOperator).peekable();
+    if *session.get_or_insert_with(|| own.clone()) != own || models.peek().is_none()
+        || !models.all(|lane| matches!(lane.status,
+            ModelLaneStatus::Completed | ModelLaneStatus::Failed | ModelLaneStatus::Cancelled))
+    {
+        return Err(OperatorChatError::PreviousChatUnavailable);
+    }
+    chat_turn(&replay.messages).ok_or(OperatorChatError::PreviousChatUnavailable)
+}
+
+/// `None` when the messages are no chat: then there is no prompt of a person.
+fn chat_turn(
+    messages: &[crate::swarm_orchestration::model_lane::ModelLaneMessageRecord],
+) -> Option<(Option<crate::model_runtime::types::PromptTurn>, Option<String>)> {
+    let said = |role: &'static str| messages.iter().map(|message| (&message.kind, &message.diagnostic_payload))
+        .filter(move |(_, said)| said["surface"] == OPERATOR_CHAT_SURFACE_ID && said["turn_role"] == role);
+    // The link comes from here alone. The capture of an answer is text of a model.
+    let (_, prompt) = said("operator").find(|(_, said)| said["ordered_index"] == 0)?;
+    let prompt = &prompt["capture"];
+    let answer = said("model")
+        .filter(|(kind, said)| **kind == ModelLaneMessageKind::Status && said["activity_kind"] == AgentActivityKind::Text.label())
+        .filter_map(|(_, said)| said["capture"]["text"].as_str())
+        .collect::<Vec<_>>().join("\n");
+    let turn = (!answer.trim().is_empty()).then(|| crate::model_runtime::types::PromptTurn {
+        prompt: prompt["text"].as_str().unwrap_or_default().to_owned(), answer,
+    });
+    Some((turn, prompt["previous_run_id"].as_str().map(str::to_owned)))
+}
+
+/// Shows the text in a line of a command-line tool. The other lines tell what the tool does.
+fn show_tool_line(live: Option<&LiveAnswer>, selection: &OperatorChatSelection, line: &str) {
+    let Some(live) = live.filter(|_| selection.lane_kind != OperatorChatLaneKind::Cloud) else { return };
+    for activity in parse_agent_activity_line(cli_kind_for_selection(selection), line) {
+        if let AgentActivity::Text { text } = activity { live.write(&format!("{text}\n")); }
+    }
+}
+
 fn transcript_row_from_message(
     msg: crate::swarm_orchestration::model_lane::ModelLaneMessageRecord,
 ) -> OperatorChatTranscriptRow {

@@ -128,6 +128,8 @@ pub struct ModelCatalog {
     runtime_availability: Arc<std::sync::RwLock<Arc<ModelRuntimeAvailability>>>,
     /// What the files of the models of the built-in engines say, by model id. Read once; a load checks again.
     built_in: Arc<std::sync::Mutex<HashMap<String, Result<BuiltInModel, &'static str>>>>,
+    /// The loaded models that a chat can use again. Here because every coordinator of this backend shares the catalog.
+    chat_models: Arc<super::chat_models::ChatModels>,
 }
 
 impl ModelCatalog {
@@ -148,6 +150,7 @@ impl ModelCatalog {
                 ModelRuntimeAvailability::default(),
             ))),
             built_in: Arc::default(),
+            chat_models: Arc::default(),
         })
     }
 
@@ -167,6 +170,7 @@ impl ModelCatalog {
                 ModelRuntimeAvailability::default(),
             ))),
             built_in: Arc::default(),
+            chat_models: Arc::default(),
         })
     }
 
@@ -187,6 +191,7 @@ impl ModelCatalog {
                 ModelRuntimeAvailability::default(),
             ))),
             built_in: Arc::default(),
+            chat_models: Arc::default(),
         })
     }
 
@@ -203,6 +208,7 @@ impl ModelCatalog {
                 ModelRuntimeAvailability::default(),
             ))),
             built_in: Arc::default(),
+            chat_models: Arc::default(),
         })
     }
 
@@ -252,6 +258,10 @@ impl ModelCatalog {
             .runtime_availability
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = availability;
+    }
+
+    pub(crate) fn chat_models(&self) -> &Arc<super::chat_models::ChatModels> {
+        &self.chat_models
     }
 
     pub fn runtime_availability_revision(&self) -> u64 {

@@ -478,6 +478,10 @@ impl ModelRuntime for LlamaCppRuntime {
             })
     }
 
+    fn count_prompt_tokens(&self, id: ModelId, prompt: &str) -> Result<u64, ModelRuntimeError> {
+        Ok(self.tokenize_prompt(id, prompt)?.len() as u64)
+    }
+
     fn artifact_integrity(
         &self,
         id: ModelId,

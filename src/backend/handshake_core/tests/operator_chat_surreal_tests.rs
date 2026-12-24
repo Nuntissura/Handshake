@@ -164,6 +164,8 @@ struct LaunchProbe {
     answer_held: AtomicBool,
     /// While set, a generation answers with this text, as a cloud model does, instead of the block of a tool.
     plain_answer: Mutex<Option<&'static str>>,
+    /// The last prompt that a generation got.
+    prompt: Mutex<Option<handshake_core::model_runtime::GenPrompt>>,
     /// While set, the prefix has no line end, so the launch stores it only after the generation ended.
     open_prefix: AtomicBool,
     /// Set once the caller asks for more after the prefix, so it has finished with the prefix.
@@ -325,6 +327,7 @@ impl ModelRuntime for ProofRuntime {
     }
 
     fn generate(&self, request: GenerateRequest) -> TokenStream {
+        *self.probe.prompt.lock().expect("prompt probe") = Some(request.prompt.clone());
         // Registered as the shipped runtimes do; a profile turn accepts output only when the
         // generation it owns has settled.
         let activity = self
@@ -7484,6 +7487,8 @@ async fn operator_chat_launch_route_starts_cloud_command_line_and_helper_chats_f
 
 /// In a workspace without any session a person starts a chat under the chat session that the model list names, also
 /// after a restart. Another person of the same workspace has another chat session, and is refused under this one.
+/// A cloud model gets the earlier turns of the chat that a message continues, and the person's consent names just these;
+/// another person and a new login cannot continue that chat.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
     use axum::http::StatusCode;
@@ -7508,6 +7513,7 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
         )
         .await
         .expect("the other person may work in the workspace");
+    let prompt = std::sync::Mutex::new(None);
     // Every request meets a new session registry, as after a restart.
     let send = async |caller: &AuthenticatedModelLaneFixture, method: &str, path: &str, body: Value| {
         let mut harness = build_service_durable(
@@ -7524,7 +7530,11 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
             Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
             harness.service.clone(),
         );
+        if body["lane_kind"] == json!("cloud") {
+            *harness.probe.plain_answer.lock().expect("plain answer") = Some("An answer.");
+        }
         let answer = send_as_owner(&router, caller, binding.token(), method, path, body).await;
+        *prompt.lock().expect("prompt") = harness.probe.prompt.lock().expect("prompt probe").take();
         flush_durable(&mut harness, "first chat").await;
         answer
     };
@@ -7559,7 +7569,136 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
     }
     assert_eq!(table_count(&storage, "model_sessions").await, 1);
 
-    drop((person, colleague));
+    let cloud = &without_profile_chats()[0];
+    let mut previous: Option<String> = None;
+    let mut turns = Vec::new();
+    for text in ["one", "two", "three"] {
+        let mut body = route_launch(cloud, &own);
+        body["prompt"] = json!(text);
+        body["previous_run_id"] = json!(previous);
+        let (status, launched) = send(&person, "POST", "/operator-chat/launch", body).await;
+        assert_eq!(status, StatusCode::OK, "{launched}");
+        let sent = prompt.lock().expect("prompt").take().expect("the prompt of the model");
+        assert_eq!((sent.as_str(), json!(sent.history)), (text, json!(turns)));
+        let run_id = launched["run_id"].as_str().expect("run_id").to_owned();
+        if previous.is_some() {
+            assert_eq!(launched["history"], json!({"sent_turns": turns.len(), "older_left_out": false}));
+            let store = person.store();
+            let read = person.workspace_read().await.expect("authorize canonical workspace Read");
+            let consented = read
+                .run(store.replay_cloud_consent_authority(&run_id))
+                .await
+                .expect("replay the consent of the run");
+            let [plan] = consented.projection_plans.as_slice() else {
+                panic!("one projection plan expected");
+            };
+            let payload = &plan.diagnostic_payload["payload"];
+            use sha2::{Digest, Sha256};
+            assert_eq!(
+                (&payload["history_turns"], &payload["history_bytes"], &payload["history_sha256"]),
+                (
+                    &json!(turns.len()),
+                    &json!(json!(turns).to_string().len()),
+                    &json!(hex::encode(Sha256::digest(json!(turns).to_string())))
+                )
+            );
+        }
+        turns.push(json!({"answer": "An answer.", "prompt": text}));
+        previous = Some(run_id);
+    }
+    let later = sign_in_again(&person).await;
+    for (caller, session) in [(&colleague, &other), (&later, &own)] {
+        let mut body = route_launch(cloud, session);
+        body["previous_run_id"] = json!(previous);
+        let refused = send(caller, "POST", "/operator-chat/launch", body).await;
+        assert_eq!(refused, (StatusCode::CONFLICT, json!({"error": "previous_chat_unavailable"})));
+        assert!(prompt.lock().expect("prompt").is_none(), "no model has started");
+    }
+
+    drop((person, colleague, later));
+    drop(process_store);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// The person reads the first part of an answer while the model has not written the next one, and stops it there. The
+/// launch ends as stopped and its lane as cancelled; the first part stays, and nothing that comes later is taken.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_answer_is_shown_while_it_is_written_and_stopped_between_two_chunks() {
+    use axum::http::StatusCode;
+
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, person) =
+        open_authenticated_scope_bound("stopped-chat", Some(&channel_binding_hash)).await;
+    let store = person.store();
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::WaitForCancellation,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    harness.probe.late_block.store(true, Ordering::SeqCst);
+    *harness.probe.plain_answer.lock().expect("plain answer") = Some("The first line.");
+    let router = mounted_chat(
+        &storage,
+        &person,
+        ModelCatalog::empty(),
+        Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+        harness.service.clone(),
+    );
+    let send = async |method: &str, path: &str, body: Value| {
+        send_as_owner(&router, &person, binding.token(), method, path, body).await
+    };
+
+    let (_, models) = send("GET", "/operator-chat/models", Value::Null).await;
+    let own = models["own_session_id"].as_str().expect("the own chat session");
+    let launch_id = Uuid::new_v4();
+    let stop = format!("/operator-chat/launch/{launch_id}/stop");
+    let answer = format!("/operator-chat/launch/{launch_id}/answer");
+    let not_running = (StatusCode::NOT_FOUND, json!({"error": "chat_not_running"}));
+    assert_eq!(send("POST", &stop, json!({})).await, not_running);
+    let mut body = route_launch(&without_profile_chats()[0], own);
+    body["launch_id"] = json!(launch_id);
+    let (ended, ()) = tokio::join!(send("POST", "/operator-chat/launch", body), async {
+        wait_for!(
+            "the model waits before its next part",
+            harness.probe.prefix_consumed.load(Ordering::SeqCst)
+        );
+        let written = send("GET", &answer, Value::Null).await;
+        assert_eq!(written, (StatusCode::OK, json!({"text": "The first line.\n", "end": null})));
+        let stopping = send("POST", &stop, json!({})).await;
+        assert_eq!(stopping, (StatusCode::OK, json!({"status": "stopping"})));
+    });
+    assert_eq!(ended, (StatusCode::CONFLICT, json!({"error": "chat_stopped"})));
+    assert_eq!(send("POST", &stop, json!({})).await, not_running);
+    let written = send("GET", &answer, Value::Null).await;
+    assert_eq!(written, (StatusCode::OK, json!({"text": "The first line.\n", "end": "cancelled"})));
+
+    let run_id = harness.probe.run_id().expect("launched run");
+    let (_, transcript) =
+        send("GET", &format!("/operator-chat/transcript/{run_id}"), Value::Null).await;
+    let shown = transcript["rows"]
+        .as_array()
+        .expect("rows array")
+        .iter()
+        .map(|row| row["text"].as_str().expect("text"))
+        .collect::<Vec<_>>();
+    assert_eq!(shown, ["audit the repo", "The first line."]);
+    let lane_id = harness.probe.lane_id().expect("launched lane");
+    assert_eq!(stored_lane_status(&storage, &lane_id).await, json!("cancelled"));
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+
+    flush_durable(&mut harness, "stopped chat").await;
+    drop(router);
+    drop(harness);
+    drop((store, person));
     drop(process_store);
     cleanup_scope(isolated, storage).await;
 }

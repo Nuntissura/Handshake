@@ -527,10 +527,7 @@ impl AnthropicByokRuntime {
         let url = format!("{}{}", self.api_base, ANTHROPIC_MESSAGES_PATH);
         let body = MessagesRequest {
             model: &handle.anthropic_model_name,
-            messages: vec![AnthropicMessage {
-                role: "user",
-                content: req.prompt.as_str(),
-            }],
+            messages: req.prompt.messages().map(|(role, content)| AnthropicMessage { role, content }).collect(),
             max_tokens: req.max_tokens,
             stream: true,
             temperature: req.sampling.temperature,
@@ -583,7 +580,8 @@ impl AnthropicByokRuntime {
         // count. The FR-event field need not be exact (the recorder
         // does not constrain it for cloud lanes); a server-side exact
         // count is not available before the response.
-        let prompt_tokens_estimate = req.prompt.as_str().split_whitespace().count() as u64;
+        let prompt_tokens_estimate =
+            req.prompt.messages().map(|(_, text)| text.split_whitespace().count() as u64).sum::<u64>();
 
         // The reqwest+SSE pipeline runs inside a spawned task and
         // pumps `GeneratedToken`s onto an mpsc channel; the
