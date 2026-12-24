@@ -917,3 +917,8 @@ required-features = ["app-runtime", "test-utils", "surreal-test-support", "os-ke
 name = "local_account_http_setup_tests"
 path = "tests/local_account_http_setup_tests.rs"
 required-features = ["runtime-full", "os-keychain", "test-utils", "surreal-test-support", "duckdb-flight-recorder"]
+
+# llama.cpp itself is built in Release. With debug assertions its build script still links the debug C runtime,
+# and two C runtimes in one program corrupt its memory (a debug build crashed in the flight recorder).
+[profile.dev.package.llama-cpp-sys-2]
+debug-assertions = false
