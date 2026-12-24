@@ -1051,7 +1051,8 @@ impl RichEditorState {
     /// `SaveState::Saving` and (with a runtime) spawns the real `PUT /knowledge/documents/{id}/save`
     /// backend call off the frame thread. Returns `true` when the save entry was reached (a save context
     /// is installed), `false` when no save context exists (the honest "save not yet wireable" path the
-    /// host keeps the leaf disabled for). No shell-local / SQLite write — the SaveManager owns the
+    /// host keeps the leaf disabled for) or the manager refused the save because the note's account or
+    /// workspace changed; it then shows a failed save. No shell-local / SQLite write — the SaveManager owns the
     /// handshake_core SurrealDB/EventLedger write (MC-004 / RISK-004).
     ///
     /// A new note has nothing on the server that could be saved: the shell creates its document first.
@@ -1081,6 +1082,8 @@ impl RichEditorState {
         let document_id = save.document_id().to_owned();
         let doc_version = save.doc_version;
         let attempt = owner.with_save_gate(|gate| save.request_save(snapshot, gate));
+        let refused = attempt.is_none()
+            && !save.is_saving() && !save.has_conflict() && !save.requires_recovery();
         if let Some(attempt) = attempt {
             self.pending_tag_edge_intent = Some(crate::rich_editor::inline_tags::TagEdgeIntent {
                 document_id, doc_version, payload: tag_payload, inline_references,
@@ -1088,7 +1091,7 @@ impl RichEditorState {
             });
             crate::rich_editor::save::save_manager::SaveManager::launch_admitted(attempt);
         }
-        true
+        !refused
     }
 
     /// Store an edit that still waits for the draft debounce, because the note or the app is being left.
@@ -4757,11 +4760,10 @@ impl RichEditorWidget {
             );
         }
         state.pending_stage_embed_save = Some(pending);
-        let dispatched = state.request_save_for_host();
-        assert!(
-            dispatched,
-            "Stage embed save context was prevalidated under the same exclusive state borrow"
-        );
+        if !state.request_save_for_host() {
+            state.pending_stage_embed_save = None;
+            return Err("the embed is in the note, but the note could not be saved".to_owned());
+        }
         Ok(())
     }
 
