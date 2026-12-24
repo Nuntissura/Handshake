@@ -5462,5 +5462,25 @@
       "repairs": []
     },
     "updated_at_utc": "2026-12-24T20:32:30Z"
+  },
+  "validation_ac1_20261224": {
+    "scope": "AC1 (reconcile) only; no whole verdict, lifecycle unchanged",
+    "result": "PASS",
+    "at": "2026-12-24T21:31:09Z",
+    "validated_by": "WP_VALIDATOR aca28458b069ea267",
+    "candidate": {
+      "commit": "df9c4e515bcd3e73dad40092058e8ca2ea383835",
+      "tree": "036526538a3acd1e4fc9287f8a30be5b767f46b5",
+      "clone": "MT-172/r52/app-join-2"
+    },
+    "evidence": "Account checked against source_import_binding and the trees at bf58c9ae: 85 owned paths, 50 identical to a source blob (all confirmed), 35 with a written disposition, none unaccounted. Its one lost item (contact sheet, intake classification and facial routes not mounted) is repaired in 5229a9fb8: api/mod.rs atelier_routes merges atelier_ckc_intake_facial::routes, which carries the require_authenticated_session layer; test mt171_intake_facial_routes_serve_only_the_owning_account exists. Source names gone between bf58c9ae and df9c4e515 are later WP012 work (MT-167 9bd8246d5, MT-225 d862354e6, MT-171 review d9cd6c678), not dropped import.",
+    "open_gap": null,
+    "told_openly": [
+      "By reading only: nothing built or run; the repair tests are not counted as passed (they belong to the run criterion).",
+      "The path account (path_account_bf58c9ae_20261224, written by the implementing side) is mixed in depth: some entries compare bodies, others names only. AC1 names no depth.",
+      "\"Shared edits serial\" and \"original history\" are judged from git only: import commits 00caecea and 34fb6f344 are ancestors of the candidate and no conflict marker is left.",
+      "The verdict holds for df9c4e515. The desktop line 1074f2baf carries the same repairs (lines compared) but was not judged."
+    ],
+    "next": null
   }
 }

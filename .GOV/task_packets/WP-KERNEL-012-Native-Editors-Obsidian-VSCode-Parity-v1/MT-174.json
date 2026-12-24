@@ -13596,5 +13596,27 @@
     },
     "unchanged": "Status, claim and acceptance criteria.",
     "authority": "packet.json#/operator_words_20261224_decide_with_the_team"
+  },
+  "validation_ac1_20261224": {
+    "scope": "AC1 (reconcile) only; no whole verdict, lifecycle unchanged",
+    "result": "PASS",
+    "at": "2026-12-24T21:31:09Z",
+    "validated_by": "WP_VALIDATOR aca28458b069ea267",
+    "candidate": {
+      "commit": "df9c4e515bcd3e73dad40092058e8ca2ea383835",
+      "tree": "036526538a3acd1e4fc9287f8a30be5b767f46b5",
+      "clone": "MT-172/r52/app-join-2"
+    },
+    "evidence": "Account checked against source_import_binding and the trees at bf58c9ae: 16 owned paths, 1 identical to a source blob (all confirmed), 15 with a written disposition, none unaccounted. The six lost items of the account are repaired in the candidate: upload route df26cdff9, facial routes 5229a9fb8, model-lane observe route 337de5a4b, empty-file refusal 9bca66008, both official CLIs d5af9180f, and state recovery protection (313977859), checked here: claim creation is guarded by fn::mt154_workspace_claim and fn::mt154_claim_origin (live session, account, principal, access space, workspace resource, grant active and not revoked, fs.write); quiet work by fn::mt120_nav_quiet_row; the handoff, checkpoint, recovery receipt and lease tables are PERMISSIONS NONE and no product code writes them (api/kernel.rs:283; the one lease writer, start_quiet_run, has no caller).",
+    "open_gap": null,
+    "told_openly": [
+      "Cargo.lock was not compared entry by entry; the account compared the manifests.",
+      "A future writer of the four closed state tables has to bring its own account and workspace check.",
+      "By reading only: nothing built or run; the repair tests are not counted as passed (they belong to the run criterion).",
+      "The path account (path_account_bf58c9ae_20261224, written by the implementing side) is mixed in depth: some entries compare bodies, others names only. AC1 names no depth.",
+      "\"Shared edits serial\" and \"original history\" are judged from git only: import commits 00caecea and 34fb6f344 are ancestors of the candidate and no conflict marker is left.",
+      "The verdict holds for df9c4e515. The desktop line 1074f2baf carries the same repairs (lines compared) but was not judged."
+    ],
+    "next": null
   }
 }
