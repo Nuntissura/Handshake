@@ -995,7 +995,7 @@ impl SurrealFlightRecorder {
 
     async fn stored_content(&self, event_id: Uuid) -> Result<Option<String>, RecorderError> {
         let mut bindings = Object::new();
-        bind(&mut bindings, "event_row", RecordId::new(EVENTS, event_id));
+        bind(&mut bindings, "event_row", event_record(EVENTS, event_id));
         Ok(self
             .rows::<String>(
                 RecorderSession::Writer,
@@ -1104,7 +1104,7 @@ impl SurrealFlightRecorder {
 
         let source = match filter.event_id {
             Some(event_id) => {
-                bind(&mut bindings, "event_row", RecordId::new(EVENTS, event_id));
+                bind(&mut bindings, "event_row", event_record(EVENTS, event_id));
                 "$event_row"
             }
             None => EVENTS,
@@ -1468,7 +1468,7 @@ impl SurrealFlightRecorder {
     ) -> Result<Option<TerminalOutputRow>, RecorderError> {
         self.settle().await;
         let mut bindings = Object::new();
-        bind(&mut bindings, "row", RecordId::new(TERMINAL_OUTPUT, event_id));
+        bind(&mut bindings, "row", event_record(TERMINAL_OUTPUT, event_id));
         Ok(self
             .rows(
                 RecorderSession::Writer,
@@ -1607,7 +1607,7 @@ impl SurrealFlightRecorder {
         }
         let source = match id {
             Some(id) => {
-                bind(&mut bindings, "diagnostic", RecordId::new(DIAGNOSTICS, id));
+                bind(&mut bindings, "diagnostic", event_record(DIAGNOSTICS, id));
                 "$diagnostic"
             }
             None => DIAGNOSTICS,
@@ -1704,7 +1704,7 @@ impl SurrealFlightRecorder {
         let pending = locked(&self.inner.state.pending_diagnostics).contains_key(&id);
         let stored = pending || {
             let mut bindings = Object::new();
-            bind(&mut bindings, "diagnostic", RecordId::new(DIAGNOSTICS, id));
+            bind(&mut bindings, "diagnostic", event_record(DIAGNOSTICS, id));
             !self
                 .rows::<Uuid>(
                     RecorderSession::Writer,
@@ -1824,18 +1824,23 @@ impl Batch {
     }
 }
 
+/// The record of a row that is keyed by a uuid.
+fn event_record(table: &str, id: Uuid) -> RecordId {
+    RecordId::new(table, surrealdb::types::Uuid::from(id))
+}
+
 fn row_record(row: &Row) -> RecordId {
     match row {
-        Row::Event(row) => RecordId::new(EVENTS, row.event_id),
-        Row::Diagnostic(row) => RecordId::new(DIAGNOSTICS, row.diagnostic_id),
+        Row::Event(row) => event_record(EVENTS, row.event_id),
+        Row::Diagnostic(row) => event_record(DIAGNOSTICS, row.diagnostic_id),
         Row::Breadcrumb(row) => RecordId::new(FR_EVENTS, row.event_id),
-        Row::TerminalOutput(row) => RecordId::new(TERMINAL_OUTPUT, row.event_id),
+        Row::TerminalOutput(row) => event_record(TERMINAL_OUTPUT, row.event_id),
         Row::ToolPayload(row) => RecordId::new(
             TOOL_PAYLOADS,
-            vec![
+            surrealdb::types::Array::from(vec![
                 SurrealValue::into_value(row.tool_call_id),
                 StoreValue::String(row.payload_kind.clone()),
-            ],
+            ]),
         ),
     }
 }
