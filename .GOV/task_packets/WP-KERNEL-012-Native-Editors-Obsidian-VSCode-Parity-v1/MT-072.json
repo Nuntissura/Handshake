@@ -1424,5 +1424,14 @@
     ],
     "refactor_exposure": "high: The editor sections join the one Vulkan Settings tree; live preview of fonts and syntax runs on the Vulkan text layer. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the one Settings tree with editor subtabs. Egui-bound today: settings_dialog.rs, settings_editor_section.rs, code_editor/highlight.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "specification_note_20261224": {
+    "schema_id": "hsk.mt_specification_note@1",
+    "at": "2026-12-24",
+    "by": "papers agent af7b957f013b5deab, on order of the host lead",
+    "criterion_ref": "#/scope/acceptance_criteria/0",
+    "note": "In AC-001, 'a recoverable receipt (SET-EVT-002)' no longer asks that older versions of a setting can be restored. Since Master Spec v02.232, SET-EVT-002 asks for a receipt with the before/after revision and pointers to the EventLedger entry and the Flight Recorder event. That receipt still exists.",
+    "decision_ref": "packet.json#/operator_decision_20261224_settings_persist_no_version_restore",
+    "effect": "Reading note only. The criterion text, the status and the verdict PASS_V5 are unchanged."
   }
 }

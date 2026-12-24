@@ -18330,7 +18330,20 @@
       "Reset to default stays."
     ],
     "closes": "Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-window-layout-receipts.md",
-    "master_spec": "Text prepared, not published. v02.231 stays in force until a new version is activated under CX-105 and KB-SPEC-001.",
+    "master_spec": {
+      "version": "v02.232",
+      "activated": "2026-12-24",
+      "changed": [
+        "SET-EVT-002",
+        "SET-INV-003"
+      ],
+      "new": [
+        "SET-REC-005"
+      ],
+      "predecessor": ".GOV/spec/spec_archive/master-spec-v02.231",
+      "published_on": "Order of the host lead, without a further question to the Operator. The Operator decided the content; the text was not shown to them before publication, and the host lead tells them the text in plain words."
+    },
+    "host_lead_decision_small_rows": "No limit is set for the small rows that each save of the window layout leaves behind; they stay small. This is a decision of the host lead, not of the Operator.",
     "effect": "No verdict, status or acceptance criterion is changed here."
   }
 }
