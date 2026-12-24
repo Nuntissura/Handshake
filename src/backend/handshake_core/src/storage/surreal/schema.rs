@@ -86,15 +86,17 @@ pub const SCHEMA_REVISION: i64 = 172;
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 13be7fca0b43f26916e7718d46c9e2cf5c080c187e86a1e86ec55bfd89857030.
 // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: three purposes in authority_purpose of model_lane_context_coordination; previous 7f02c9b001d1d823dbc16eed2e811b5295bcc1f2b856774f2d64af543c583276.
 // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: fn::wp012_profile_admission_current_head and fn::wp012_lane_cut_off; previous 6617bf8336d361d90af27f3daf816af8166a713f677a9646c3dbe9be00b42782.
+// MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 3b7c9fc3c97f70399c7fd0b4ada018cdee3039cc965bf60d313e88c2ca826637.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "3b7c9fc3c97f70399c7fd0b4ada018cdee3039cc965bf60d313e88c2ca826637",
+    "d85eba2ed2ceb96400173371533d2fcc8b20f76d818a25c0f25ace58e8af23af",
     4650,
     943,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab.
+// MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 68932805ba806629c7204bb05e6cc93e47f72e0289fd0ed5d9ac9c4e1e3bdca5.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("68932805ba806629c7204bb05e6cc93e47f72e0289fd0ed5d9ac9c4e1e3bdca5");
+    Some("473aee6870e67288c96066e48b811cbed0fc9dbf34f05e27cffa742c7ab49c20");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -5010,8 +5012,9 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 a routing transition reads the receipt of an ended or restarted lane. Previous 4fd5c3a1677fb103ae6c7ccc516be32b5285123518dc16a430c64b77a40b20bc.
 // MT-172 round 52: reads of ended and restarted lanes, deletes by the workspace owner, reads that use their index, the
 // search of blocks, and the crash watcher that is connected later. Previous 79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee.
+// MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54";
+    "5eedf9709a55a65f5d4ac74aa4ccdeb025418cddac6d06211b2438e5c7c04e56";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5179,11 +5182,13 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // The complete production schema overrides the shared kernel_event_ledger payload
 // permissions. MT139 measures this projection after all production modules have loaded.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d5c6ca08a4c2a74e3d900e29eb6d08545d38571fdd662c7643043fc97b5d8565.
+// MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous eddb28725e92241c0e0dd35cd13cc2cdefae3fdcadfdf60a9a25b420ef2d35c6.
 const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
-    "eddb28725e92241c0e0dd35cd13cc2cdefae3fdcadfdf60a9a25b420ef2d35c6";
+    "0313dfc331ca5c167ff37b918f804be69253b7cce2a3d64e7008a6c1d3721ae1";
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 38558bd763c3ff7d879c91ff1ce4f8f8815f84ae0adbf05354f265c49f05f6d0.
+// MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous ece924e9bca87ffd107318842510d85c0af4ac00b6197bafb68bb55edebb7ab5.
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "ece924e9bca87ffd107318842510d85c0af4ac00b6197bafb68bb55edebb7ab5";
+    "bbc96713ff87a5af055a546a079a953c7adf9ce53b536389ba8578d3b1606a9c";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -6092,8 +6097,9 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // 32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54).
     // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968.
     // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
+    // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d46c22c439546510a1f8ba014c708d3b582f9453de98a8d9cc31dd56a35cec42.
     const EXPECTED_CATALOG_SHA256: &str =
-        "d46c22c439546510a1f8ba014c708d3b582f9453de98a8d9cc31dd56a35cec42";
+        "9c860e710343ad2fef9e585bf13e01485b93cb9156ec1092e47328a746cbff8d";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -12861,7 +12867,7 @@ mod tests {
             // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968.
             // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
             fingerprints[0],
-            "d46c22c439546510a1f8ba014c708d3b582f9453de98a8d9cc31dd56a35cec42"
+            "9c860e710343ad2fef9e585bf13e01485b93cb9156ec1092e47328a746cbff8d"
         );
     }
 

@@ -6351,8 +6351,11 @@ DEFINE ACCESS IF NOT EXISTS authenticated_session ON DATABASE TYPE RECORD
 
 DEFINE FUNCTION OVERWRITE fn::mt109_session_row_live($session: record<authenticated_sessions>) {
     -- Short statements on purpose: every rule stands on this function, and a long condition uses up the depth of the engine.
-    IF $session = NONE OR !record::exists($session) { RETURN false; };
+    -- No record::exists here: inside a select permission it asks with the rights of the reader, and another login is hidden
+    -- from them, so a live login looked ended. $session.* reads without them there. A session that is not stored gives NONE.
+    IF $session = NONE { RETURN false; };
     LET $row = $session.*;
+    IF !type::is_object($row) { RETURN false; };
     IF $row.revoked_at != NONE OR !($row.expires_at > time::now()) { RETURN false; };
     LET $account = $row.account_id.*;
     LET $principal = $row.principal_id.*;
