@@ -101,7 +101,8 @@
     "census_rows": [
       "C26"
     ],
-    "status": "proposal of the papers agent; changes no criterion and no status",
-    "text": "Natively there is no screen that starts a download; the Jobs list shows such jobs. This stub starts from a finished download. Proposed: take in the native start screen when the stub is activated."
+    "status": "pointer; changes no criterion and no status",
+    "text": "Decided by the host lead on 2026-12-24: the native start of a media download is made under WP-KERNEL-012 MT-221. The scope of this stub stays as it is.",
+    "updated_at_utc": "2026-12-24T21:18:20Z"
   }
 }

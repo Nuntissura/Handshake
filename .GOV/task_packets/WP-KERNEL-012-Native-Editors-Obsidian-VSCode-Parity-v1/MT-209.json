@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-209",
   "created_at_utc": "2026-10-25T16:25:54.364Z",
-  "updated_at_utc": "2026-12-24T21:16:41Z",
+  "updated_at_utc": "2026-12-24T21:18:20Z",
   "identity": {
     "mt_id": "MT-209",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Dev Command Center runtime reliability GUI",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "closure_unit": {
     "outcome": "Operators and model clients can inspect and steer actual runtime reliability through DCC, with backend-authoritative state, scoped actions, genuine native rendering and proven GUI/runtime independence.",
@@ -994,6 +994,12 @@
       "C16"
     ],
     "status": "proposal of the papers agent; changes no criterion and no status",
-    "text": "Timeline and Evidence drawer have no native page yet. AC209-1 says that the Operator Consoles retain them, but no criterion orders them built; to be confirmed here or given to another owner. The session spawn tree of the old Kernel DCC page has no owner either."
+    "text": "Timeline and Evidence drawer have no native page yet. AC209-1 says that the Operator Consoles retain them, but no criterion orders them built; to be confirmed here or given to another owner. The session spawn tree of the old Kernel DCC page has no owner either.",
+    "updated_at_utc": "2026-12-24T21:18:20Z",
+    "decision": {
+      "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+      "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
+      "text": "Timeline and Evidence drawer belong to this MT, in the new window: AC209-1 says that the Operator Consoles retain them, and the Master Spec says MUST. This is a note, not a new criterion. The session spawn tree goes to MT-221."
+    }
   }
 }
