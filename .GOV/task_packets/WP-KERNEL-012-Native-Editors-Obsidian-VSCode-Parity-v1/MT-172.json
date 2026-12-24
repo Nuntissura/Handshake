@@ -69123,5 +69123,10 @@
       "the other programs, diagnostics and the library wait for the head with lanes-17"
     ],
     "production_build": "held (host_lead_20261224_hold_builds_for_unrun_tests)"
+  },
+  "host_lead_20261224_release_last_head_0903671c_amendment_1": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "adds": "cloud_model_lane_policy_surreal_tests from 0903671c, directly after the three released programs; it holds a_run_that_names_a_lane_that_was_never_stored_stays_usable, the first proof of lanes-12 and lanes-14"
   }
 }
