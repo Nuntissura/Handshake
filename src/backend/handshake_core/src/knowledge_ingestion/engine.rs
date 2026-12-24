@@ -429,45 +429,49 @@ impl IngestionEngine {
             )
             .await?;
 
-        let sources_result = if prepared
+        // A file without a clean extraction, a picture for example, goes alone
+        // to the per-file writer. The others stay in the one batch.
+        let (clean, single): (Vec<&PreparedCodeNavFile>, Vec<&PreparedCodeNavFile>) = prepared
             .iter()
-            .all(|file| file.extraction.status == ExtractionStatus::Success)
-        {
-            self.persist_clean_code_nav_batch(ctx, root, run_token, prepared)
-                .await
+            .partition(|file| file.extraction.status == ExtractionStatus::Success);
+        let mut sources_result = if clean.is_empty() {
+            Ok(Vec::new())
         } else {
-            let mut sources = Vec::with_capacity(prepared.len());
-            let mut failure = None;
-            for file in prepared {
-                let hashes = compute_content_hashes(&file.content);
-                match self
-                    .persist_attempt(
-                        ctx,
-                        root,
-                        &file.relative_path,
-                        &hashes,
-                        file.size_bytes,
-                        run_token,
-                        file.extraction.clone(),
-                        file.duration_ms,
-                        false,
-                    )
-                    .await
-                {
-                    Ok(outcome) => {
-                        sources.push((outcome.source.source_id, file.relative_path.clone()))
-                    }
-                    Err(error) => {
-                        failure = Some(error);
-                        break;
-                    }
-                }
-            }
-            match failure {
-                Some(error) => Err(error),
-                None => Ok(sources),
-            }
+            self.persist_clean_code_nav_batch(ctx, root, run_token, &clean)
+                .await
         };
+        for file in single {
+            let Ok(sources) = sources_result.as_mut() else {
+                break;
+            };
+            let hashes = compute_content_hashes(&file.content);
+            match self
+                .persist_attempt(
+                    ctx,
+                    root,
+                    &file.relative_path,
+                    &hashes,
+                    file.size_bytes,
+                    run_token,
+                    file.extraction.clone(),
+                    file.duration_ms,
+                    false,
+                )
+                .await
+            {
+                Ok(outcome) => sources.push((outcome.source.source_id, file.relative_path.clone())),
+                Err(error) => sources_result = Err(error),
+            }
+        }
+        if let Ok(sources) = sources_result.as_mut() {
+            // The caller pairs the sources with `prepared` by position.
+            let positions: std::collections::HashMap<&str, usize> = prepared
+                .iter()
+                .enumerate()
+                .map(|(index, file)| (file.relative_path.as_str(), index))
+                .collect();
+            sources.sort_by_key(|(_, path)| positions.get(path.as_str()).copied());
+        }
         let sources = match sources_result {
             Ok(sources) => sources,
             Err(error) => {
@@ -528,7 +532,7 @@ impl IngestionEngine {
         ctx: &IngestionContext,
         root: &KnowledgeSourceRoot,
         run_token: &str,
-        prepared: &[PreparedCodeNavFile],
+        prepared: &[&PreparedCodeNavFile],
     ) -> IngestionResult<Vec<(String, String)>> {
         let existing_sources = self
             .db

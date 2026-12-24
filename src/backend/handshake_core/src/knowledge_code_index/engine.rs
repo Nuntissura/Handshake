@@ -621,6 +621,13 @@ pub struct CodeFileIndexOutcome {
     pub receipt_event_id: String,
 }
 
+/// What one prepared batch did, and what it leaves to the per-file writer.
+pub(crate) struct PreparedBatchOutcome {
+    pub written: Vec<CodeFileIndexOutcome>,
+    /// `(source_id, relative_path)` of the files the batch does not write.
+    pub per_file: Vec<(String, String)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct QuietCodeIndexRun {
     pub index_run_id: String,
@@ -1054,9 +1061,10 @@ impl CodeIndexEngine {
     }
 
     /// Use one embedded-SurrealDB transaction for the narrow clean-code shape
-    /// exercised by large repository indexing. Richer files still return
-    /// `None` and use the established per-file writer, preserving its complete
-    /// relationship, passage, test-mapping, config, and failure semantics.
+    /// exercised by large repository indexing. A richer or damaged file is handed
+    /// back in `per_file` for the established per-file writer, which keeps its
+    /// complete relationship, test-mapping, config, and failure semantics. Such a
+    /// file does not take its siblings out of the batch.
     pub(crate) async fn try_index_prepared_batch(
         &self,
         ctx: &CodeIndexContext,
@@ -1064,11 +1072,19 @@ impl CodeIndexEngine {
         prepared: &[PreparedCodeNavFile],
         persisted_sources: &[(String, String)],
         index_run_id: &str,
-    ) -> CodeIndexResult<Option<Vec<CodeFileIndexOutcome>>> {
+    ) -> CodeIndexResult<PreparedBatchOutcome> {
         ctx.validate()?;
-        if prepared.is_empty() || prepared.len() != persisted_sources.len() {
-            return Ok(None);
+        if prepared.len() != persisted_sources.len()
+            || prepared
+                .iter()
+                .zip(persisted_sources)
+                .any(|(file, (_, relative_path))| &file.relative_path != relative_path)
+        {
+            return Err(CodeIndexError::from(StorageError::Database(
+                "prepared files and persisted sources do not match".to_owned(),
+            )));
         }
+        let mut per_file = Vec::new();
         // MT-167: every span this batch inserts is newer than this instant.
         let pass_started = surrealdb::types::Datetime::from(chrono::Utc::now());
 
@@ -1077,28 +1093,27 @@ impl CodeIndexEngine {
         let mut file_extras = Vec::with_capacity(prepared.len());
         let mut outcomes = Vec::with_capacity(prepared.len());
         for (file, (source_id, relative_path)) in prepared.iter().zip(persisted_sources) {
-            if &file.relative_path != relative_path {
-                return Ok(None);
-            }
             let Some(language) = super::parser::detect_code_language(relative_path) else {
-                if detect_config_format(relative_path).is_none() {
-                    // Neither code nor configuration, a README for example. Neither writer indexes it.
-                    continue;
+                // Neither code nor configuration, a README for example: neither writer indexes it.
+                if detect_config_format(relative_path).is_some() {
+                    per_file.push((source_id.clone(), relative_path.clone()));
                 }
-                return Ok(None);
+                continue;
             };
             let Ok(text) = std::str::from_utf8(&file.content) else {
-                return Ok(None);
+                per_file.push((source_id.clone(), relative_path.clone()));
+                continue;
             };
             let adapter = CodeParserAdapter::new(language);
             let parser_version = adapter.parser_version();
             let started = Instant::now();
-            let Ok(tree) = adapter.parse(text) else {
-                return Ok(None);
+            let tree = match adapter.parse(text) {
+                Ok(tree) if !tree.root_has_error => tree,
+                _ => {
+                    per_file.push((source_id.clone(), relative_path.clone()));
+                    continue;
+                }
             };
-            if tree.root_has_error {
-                return Ok(None);
-            }
             let symbols = extract_symbols(&tree, text);
             let mut docs = extract_doc_passages(text);
             let operators = extract_operator_strings(&tree, text);
@@ -1109,9 +1124,23 @@ impl CodeIndexEngine {
             // MT-167: passages and calls/implements relationships are written in
             // this same transaction below. Test mappings and imports keep the per-file
             // writer (validates edges and import module concepts are not mirrored here).
-            if !test_mappings.is_empty() {
-                return Ok(None);
-            }
+            let file_key = format!("file:{relative_path}");
+            let extras = if test_mappings.is_empty() {
+                batch_file_extras(
+                    language,
+                    relative_path,
+                    &file_key,
+                    &symbols,
+                    &docs,
+                    &relationships,
+                )
+            } else {
+                None
+            };
+            let Some((extras, relationships_written)) = extras else {
+                per_file.push((source_id.clone(), relative_path.clone()));
+                continue;
+            };
 
             let budget = CodeIndexBudget::default();
             let perf = PerfSample::measure(
@@ -1143,17 +1172,6 @@ impl CodeIndexEngine {
                 "perf_budget": perf_sample_json(&perf, &budget),
             }));
 
-            let file_key = format!("file:{relative_path}");
-            let Some((extras, relationships_written)) = batch_file_extras(
-                language,
-                relative_path,
-                &file_key,
-                &symbols,
-                &docs,
-                &relationships,
-            ) else {
-                return Ok(None);
-            };
             let edges_indexed = symbols.len() + relationships_written;
             let file_entity_id = new_knowledge_id("KEN");
             let mut symbol_writes = Vec::with_capacity(symbols.len());
@@ -1241,7 +1259,7 @@ impl CodeIndexEngine {
         }
 
         if writes.is_empty() {
-            return Ok(None);
+            return Ok(PreparedBatchOutcome { written: Vec::new(), per_file });
         }
         let entity_keys = writes
             .iter()
@@ -1703,7 +1721,7 @@ impl CodeIndexEngine {
             stage_elapsed_ms = projection_started.elapsed().as_millis() as u64,
             "knowledge_code_index_batch_stage_completed"
         );
-        Ok(Some(outcomes))
+        Ok(PreparedBatchOutcome { written: outcomes, per_file })
     }
 
     async fn build_receipt_event(
