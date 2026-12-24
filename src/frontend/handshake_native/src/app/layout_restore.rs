@@ -4,6 +4,7 @@
 //! A tab of the layout only names its content. Files are read again. A file whose drive is not there has no
 //! tab now, but stays in the stored layout and is asked for again at the next start. A note that is gone or may not be read
 //! any more loses its tab, before a view of it asks for the text and reports an error.
+use super::code_documents::DiskText;
 use super::*;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ const NOTE_CHECKS_AT_ONCE: usize = 4;
 
 enum Answer {
     Note { document_id: String, gone: bool },
-    File { content_id: String, read: Result<(PathBuf, String), FileNotRead> },
+    File { content_id: String, read: Result<(PathBuf, DiskText), FileNotRead> },
 }
 
 #[derive(PartialEq)]
@@ -93,7 +94,7 @@ fn path_of_code_tab(content_id: &str) -> PathBuf {
     PathBuf::from(content_id.strip_prefix("//?/").unwrap_or(content_id))
 }
 
-fn read_code_tab(content_id: &str) -> Result<(PathBuf, String), FileNotRead> {
+fn read_code_tab(content_id: &str) -> Result<(PathBuf, DiskText), FileNotRead> {
     let path = path_of_code_tab(content_id);
     if !path.is_absolute() {
         return Err(FileNotRead::Gone);
@@ -101,11 +102,14 @@ fn read_code_tab(content_id: &str) -> Result<(PathBuf, String), FileNotRead> {
     // Windows calls a file on a missing drive "not found" as well.
     let drive_is_there = path.ancestors().last().is_some_and(|root| root.exists());
     let path = canonical_or_lexical_code_path(&path);
-    match std::fs::read_to_string(&path) {
-        Ok(text) => Ok((path, text)),
+    // Read like any opened file: its form is kept, and a save checks the file first.
+    match super::code_documents::read_text_file(&path) {
+        Ok(disk) => Ok((path, disk)),
         Err(error) => {
             tracing::info!(path = %path.display(), %error, "a file of the stored layout was left out");
-            Err(if drive_is_there && error.kind() == std::io::ErrorKind::NotFound {
+            let not_found = std::fs::metadata(&path)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+            Err(if drive_is_there && not_found {
                 FileNotRead::Gone
             } else {
                 FileNotRead::NotNow
@@ -206,13 +210,15 @@ impl HandshakeApp {
                         self.leave_out_tabs(&PaneType::LoomWikiPage, &document_id);
                     }
                 }
-                Answer::File { content_id, read: Ok((path, text)) } => {
+                Answer::File { content_id, read: Ok((path, disk)) } => {
                     let documents = Arc::clone(&self.editor_mounts.code_documents);
                     let has_tab = self.tab_bar_states.values().flat_map(|bar| &bar.tabs).any(|tab| {
                         tab.pane_type == PaneType::CodeSymbol && tab.content_id.as_deref() == Some(content_id.as_str())
                     });
                     if has_tab && !documents.contains(&content_id) {
-                        let panel = documents.insert_loaded_document(content_id.clone(), &path, &text);
+                        let panel = documents.insert_loaded_document(content_id.clone(), &path, &disk.text);
+                        self.code_files.forget(&content_id);
+                        self.code_files.baselines.set(&content_id, disk.form);
                         self.code_document_saved_versions.insert(content_id, panel.buffer_version_for_test());
                         self.sync_editor_prefs_to_panel();
                     }

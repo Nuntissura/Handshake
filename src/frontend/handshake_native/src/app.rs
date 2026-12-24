@@ -3,6 +3,12 @@
 //! a central work-surface placeholder. Render logic lives in `ui()` (no eframe::Frame) so it is
 //! driveable headlessly by egui_kittest.
 
+mod code_documents;
+mod code_explorer_view;
+mod code_files;
+mod code_files_view;
+mod code_index_view;
+mod code_recovery_view;
 mod journal_editor;
 mod layout_restore;
 mod new_note;
@@ -5066,6 +5072,7 @@ mod replace_file_failure_tests {
                 &backup,
                 b"new snapshot\n",
                 Some(b"old snapshot\n"),
+                None,
             )
             .expect_err("partial ReplaceFileW state remains a failed save");
             assert!(error.to_string().contains("HSK_PRESERVE_TEMP:"));
@@ -5093,6 +5100,7 @@ mod replace_file_failure_tests {
             &backup,
             b"new snapshot\n",
             Some(b"old snapshot\n"),
+            None,
         )
         .expect_err("restored original still reports the uncommitted save");
         assert!(error.to_string().contains("original target restored"));
@@ -5119,6 +5127,7 @@ mod replace_file_failure_tests {
             &backup,
             b"new snapshot\n",
             Some(b"old snapshot\n"),
+            None,
         )
         .expect_err("injected restore failure must remain visible");
         assert!(error.to_string().contains("HSK_PRESERVE_TEMP_AND_BACKUP:"));
@@ -5146,6 +5155,7 @@ mod replace_file_failure_tests {
             &backup,
             b"new snapshot\n",
             Some(b"old snapshot\n"),
+            None,
         )
         .expect_err("a post-move API error must not acknowledge the save");
         assert!(error.to_string().contains("HSK_PRESERVE_TEMP:"));
@@ -5153,6 +5163,55 @@ mod replace_file_failure_tests {
         assert_eq!(std::fs::read(&temp).unwrap(), b"new snapshot\n");
         assert!(!backup.exists());
         std::fs::remove_dir_all(root).expect("clean partial-effect fixture");
+    }
+
+    /// Another program holds the file, writes it and lets go while the save tries again.
+    struct WrittenWhileHeld {
+        tries: u32,
+    }
+
+    impl Win32CodeSaveApi for WrittenWhileHeld {
+        fn replace(
+            &mut self,
+            _replaced: &std::path::Path,
+            _replacement: &std::path::Path,
+            _backup: &std::path::Path,
+        ) -> std::io::Result<()> {
+            Err(std::io::Error::from_raw_os_error(32))
+        }
+
+        fn move_replace(
+            &mut self,
+            source: &std::path::Path,
+            target: &std::path::Path,
+        ) -> std::io::Result<()> {
+            self.tries += 1;
+            if self.tries == 1 {
+                std::fs::write(target, b"their snapshot\n")?;
+                return Err(std::io::Error::from_raw_os_error(32));
+            }
+            std::fs::rename(source, target)
+        }
+    }
+
+    #[test]
+    fn what_another_program_writes_while_the_save_retries_is_not_replaced() {
+        CODE_SAVE_REPLACEFILE_AVAILABLE.store(true, Ordering::Relaxed);
+        let (root, target, temp, backup) = partial_effect_fixture("written-while-held");
+        let still = super::code_documents::disk_hash(&target).unwrap();
+        let error = replace_code_save_temp_with_api(
+            &mut WrittenWhileHeld { tries: 0 },
+            &temp,
+            &target,
+            &backup,
+            b"new snapshot\n",
+            Some(b"old snapshot\n"),
+            Some(still),
+        )
+        .expect_err("the other program's text stays");
+        assert_eq!(error.to_string(), super::code_documents::CHANGED_ON_DISK);
+        assert_eq!(std::fs::read(&target).unwrap(), b"their snapshot\n");
+        std::fs::remove_dir_all(root).expect("clean fixture");
     }
 }
 
@@ -5437,6 +5496,7 @@ fn replace_code_save_temp_with_api<A: Win32CodeSaveApi>(
     backup_path: &std::path::Path,
     expected: &[u8],
     original: Option<&[u8]>,
+    still: Option<Option<code_documents::Hash>>,
 ) -> std::io::Result<()> {
     if let Some(original) = original {
         if CODE_SAVE_REPLACEFILE_AVAILABLE.load(std::sync::atomic::Ordering::Relaxed) {
@@ -5484,24 +5544,39 @@ fn replace_code_save_temp_with_api<A: Win32CodeSaveApi>(
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut attempt = 0_u64;
     loop {
-        match api.move_replace(temp_path, path) {
-            Ok(()) => {
-                sync_code_save_snapshot(path)?;
-                let _ = std::fs::remove_file(backup_path);
-                return Ok(());
+        // Another program may have written while it held the file: the content that was checked is the only
+        // one ever replaced, so it is checked again before every try.
+        let unchanged = match still {
+            None => Ok(true),
+            Some(still) => code_documents::disk_hash(path).map(|now| now == still),
+        };
+        match unchanged {
+            Ok(false) => return Err(std::io::Error::other(code_documents::CHANGED_ON_DISK)),
+            // It cannot be read now: nothing is replaced before it can be compared.
+            Err(why) => {
+                if std::time::Instant::now() >= deadline {
+                    return Err(std::io::Error::other(why));
+                }
             }
-            Err(error) => {
-                if code_save_bytes_match(path, expected) {
-                    let _ = std::fs::remove_file(temp_path);
+            Ok(true) => match api.move_replace(temp_path, path) {
+                Ok(()) => {
                     sync_code_save_snapshot(path)?;
                     let _ = std::fs::remove_file(backup_path);
                     return Ok(());
                 }
-                let transient_sharing_denial = matches!(error.raw_os_error(), Some(5 | 32 | 33));
-                if !transient_sharing_denial || std::time::Instant::now() >= deadline {
-                    return Err(error);
+                Err(error) => {
+                    if code_save_bytes_match(path, expected) {
+                        let _ = std::fs::remove_file(temp_path);
+                        sync_code_save_snapshot(path)?;
+                        let _ = std::fs::remove_file(backup_path);
+                        return Ok(());
+                    }
+                    let transient_sharing_denial = matches!(error.raw_os_error(), Some(5 | 32 | 33));
+                    if !transient_sharing_denial || std::time::Instant::now() >= deadline {
+                        return Err(error);
+                    }
                 }
-            }
+            },
         }
         attempt = attempt.wrapping_add(1);
         std::thread::sleep(std::time::Duration::from_millis(1 + attempt % 7));
@@ -5515,6 +5590,7 @@ fn replace_code_save_temp(
     backup_path: &std::path::Path,
     expected: &[u8],
     original: Option<&[u8]>,
+    still: Option<Option<code_documents::Hash>>,
 ) -> std::io::Result<()> {
     replace_code_save_temp_with_api(
         &mut SystemWin32CodeSaveApi,
@@ -5523,6 +5599,7 @@ fn replace_code_save_temp(
         backup_path,
         expected,
         original,
+        still,
     )
 }
 
@@ -5533,12 +5610,18 @@ fn replace_code_save_temp(
     _backup_path: &std::path::Path,
     _expected: &[u8],
     _original: Option<&[u8]>,
+    _still: Option<Option<code_documents::Hash>>,
 ) -> std::io::Result<()> {
     std::fs::rename(temp_path, path)?;
     std::fs::File::open(path.parent().unwrap_or_else(|| std::path::Path::new(".")))?.sync_all()
 }
 
-fn atomic_save_code_document(path: &std::path::Path, text: &str) -> Result<(), String> {
+/// `still`: the content the file must still have when it is replaced (`Some(None)`: there is no file).
+fn atomic_save_code_document(
+    path: &std::path::Path,
+    bytes: &[u8],
+    still: Option<Option<code_documents::Hash>>,
+) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -5612,7 +5695,7 @@ fn atomic_save_code_document(path: &std::path::Path, text: &str) -> Result<(), S
                 .create_new(true)
                 .open(&temp_path)?
         };
-        temp.write_all(text.as_bytes()).map_err(|error| {
+        temp.write_all(bytes).map_err(|error| {
             std::io::Error::new(
                 error.kind(),
                 format!("writing temp content failed: {error}"),
@@ -5647,14 +5730,25 @@ fn atomic_save_code_document(path: &std::path::Path, text: &str) -> Result<(), S
             })?;
         }
         drop(temp);
+        // Another program may have written since the file was checked: look once more, then replace.
+        if let Some(still) = still {
+            if code_documents::disk_hash(path).map_err(std::io::Error::other)? != still {
+                return Err(std::io::Error::other(code_documents::CHANGED_ON_DISK));
+            }
+        }
         replace_code_save_temp(
             &temp_path,
             path,
             &backup_path,
-            text.as_bytes(),
+            bytes,
             original_bytes.as_deref(),
+            still,
         )
         .map_err(|error| {
+            // The caller knows this one by its words and asks the person.
+            if error.to_string() == code_documents::CHANGED_ON_DISK {
+                return error;
+            }
             std::io::Error::new(error.kind(), format!("atomic replacement failed: {error}"))
         })?;
         Ok(())
@@ -6209,6 +6303,7 @@ pub struct HandshakeApp {
     pending_dirty_code_tab_close: Option<String>,
     /// Notes without a document on the server: their first saves and their closing.
     new_notes: new_note::NewNotes,
+    code_files: code_files_view::CodeFiles,
     /// What the tabs of a restored layout show, while it is fetched.
     layout_restore: layout_restore::LayoutRestore,
     stored_layout: layout_restore::StoredLayoutWait,
@@ -8654,6 +8749,7 @@ impl HandshakeApp {
             code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
+            code_files: Default::default(),
             layout_restore: Default::default(),
             stored_layout: Default::default(),
             layout_save_failed: false,
@@ -13747,6 +13843,7 @@ impl HandshakeApp {
             code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
+            code_files: Default::default(),
             layout_restore: Default::default(),
             stored_layout: Default::default(),
             layout_save_failed: false,
@@ -15911,6 +16008,10 @@ impl HandshakeApp {
             }
             // ── Save As -> the REAL export path's format picker (MT-069 REMEDIATION) ──────────────────
             cr::CMD_EDITOR_FILE_SAVE_AS => {
+                if self.active_editor_target(ctx) == Some(ActiveEditorTarget::Code) {
+                    let pane = self.front_pane();
+                    return self.save_code_as(ctx, pane);
+                }
                 // Save As names a NEW destination: that is the MT-020 export surface (format picker ->
                 // `export_document` -> the NativeFileSaveSink rfd save dialog), NOT a silent same-id
                 // SaveManager PUT (the pre-remediation lying-enabled path). Opening the picker is the
@@ -25191,6 +25292,9 @@ impl HandshakeApp {
             self.rich_code_block_bindings.remove(&content_id);
             self.pending_rich_code_block_saves.remove(&content_id);
             self.code_document_saved_versions.remove(&document_key);
+            // A save that was still waiting goes with the tab: the person gave the text up.
+            self.code_document_saves_queued.remove(&document_key);
+            self.close_code_document(&document_key);
             self.code_document_source_ids
                 .retain(|(_, content_id), _| content_id != &document_key);
         }
@@ -25265,6 +25369,13 @@ impl HandshakeApp {
             active_panel.request_save_for_host();
             self.pending_dirty_code_tab_close = None;
             return true;
+        }
+        if active_panel.file_path().trim().is_empty() {
+            // Text without a file: Save As names one and the tab moves there. Nothing closes until then.
+            self.pending_dirty_code_tab_close = None;
+            self.pending_tab_close_batch.clear();
+            let (ctx, pane_id) = (self.frame_ctx.clone(), self.active_pane.clone());
+            return ctx.is_some_and(|ctx| self.save_code_as(&ctx, pane_id));
         }
         let Some((key, _, version, incarnation, _)) = self.active_code_document_snapshot() else {
             return false;
@@ -25695,6 +25806,11 @@ impl HandshakeApp {
             match self.bind_workspace_root(&target_workspace_id, dialog.path.trim()) {
                 Ok(()) => match self.project_tabs.workspace_root_text(&target_workspace_id) {
                     Ok(root) => {
+                        // The person who opens a folder also sees its files.
+                        if !code_explorer_view::by_model(ctx) {
+                            let folder = code_documents::plain(std::path::Path::new(&root));
+                            self.open_chosen_folder(ctx, &target_workspace_id, folder.into());
+                        }
                         self.terminal_launch_status = Some(format!(
                                 "Terminal: WorkspaceRootBound workspace_id={target_workspace_id} root={root}; retry terminal launch"
                             ));
@@ -26104,6 +26220,14 @@ impl HandshakeApp {
             MenuBarAction::OpenModelSessionLaunch => self.open_model_session_launch_dialog(),
             MenuBarAction::OpenTerminal => self.open_workspace_terminal(),
             MenuBarAction::OpenWorkspacePicker => self.open_workspace_root_dialog(),
+            MenuBarAction::OpenCodeFile => {
+                self.pick_code_file(ctx);
+                true
+            }
+            MenuBarAction::OpenCodeFolder => {
+                self.pick_code_folder(ctx);
+                true
+            }
             MenuBarAction::QuitApp => {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 false
@@ -28322,13 +28446,17 @@ impl HandshakeApp {
         );
         let cell = Arc::clone(&self.code_document_load_cell);
         let path_for_read = target_path.clone();
+        let loading = Arc::clone(&self.code_files.loading);
         let repaint = ctx.clone();
         let runtime = self
             .runtime_handle
             .clone()
             .unwrap_or_else(|| self.runtime().handle().clone());
         runtime.spawn_blocking(move || {
-            let result = std::fs::read_to_string(&path_for_read).map_err(|error| error.to_string());
+            let result = code_documents::read_text_file(&path_for_read).map(|disk| {
+                loading.lock().unwrap_or_else(|error| error.into_inner()).insert(generation, disk.form);
+                disk.text
+            });
             let delivery = (
                 generation,
                 target_id,
@@ -28351,6 +28479,7 @@ impl HandshakeApp {
             .map(|mut queue| std::mem::take(&mut *queue))
             .unwrap_or_default();
         for (generation, target_id, path, line, result) in delivered {
+            let form = self.code_files.loading.lock().unwrap_or_else(|error| error.into_inner()).remove(&generation);
             let pending = self.code_document_load_pending.remove(&generation);
             let is_current = pending.as_ref().is_some_and(|pending| {
                 pending.generation == generation && pending.target_id == target_id
@@ -28373,11 +28502,16 @@ impl HandshakeApp {
             }
             match result {
                 Ok(text) => {
+                    let fresh = !self.editor_mounts.code_documents.contains(&target_id);
                     let panel = self.editor_mounts.code_documents.insert_loaded_document(
                         target_id.clone(),
                         &path,
                         &text,
                     );
+                    if let Some(form) = form.filter(|_| fresh) {
+                        self.code_files.forget(&target_id);
+                        self.code_files.baselines.set(&target_id, form);
+                    }
                     self.code_document_saved_versions
                         .insert(target_id.clone(), panel.buffer_version_for_test());
                     if let Some((workspace_id, canonical_source_id)) =
@@ -28459,7 +28593,7 @@ impl HandshakeApp {
             self.code_document_snapshot(content_id, panel)
         else {
             self.quick_switcher_nav_status = Some(
-                "Code save failed: the requesting code buffer is not backed by a local file"
+                "Code save failed: this text has no file yet. Use FILE > Save As (Ctrl+Shift+S)."
                     .to_owned(),
             );
             return;
@@ -28641,6 +28775,10 @@ impl HandshakeApp {
         ctx: &egui::Context,
     ) {
         self.code_document_saves_in_flight.insert(key.clone());
+        let baselines = self.code_files.baselines.clone();
+        let baseline = baselines.get(&key);
+        let documents = &self.editor_mounts.code_documents;
+        let eol = documents.panel_for_content_id(documents.contains(&key).then_some(key.as_str())).eol();
         let cell = Arc::clone(&self.code_document_save_cell);
         let repaint = ctx.clone();
         let runtime = self
@@ -28648,7 +28786,9 @@ impl HandshakeApp {
             .clone()
             .unwrap_or_else(|| self.runtime().handle().clone());
         runtime.spawn_blocking(move || {
-            let result = atomic_save_code_document(&path, &text);
+            let result = baselines.save(&key, &path, baseline, &text, eol, |bytes, still| {
+                atomic_save_code_document(&path, bytes, still)
+            });
             let delivery = (key, path, version, incarnation, result);
             match cell.lock() {
                 Ok(mut queue) => queue.push_back(delivery),
@@ -28677,7 +28817,9 @@ impl HandshakeApp {
                             .code_documents
                             .panel_for_content_id((!content_id.is_empty()).then_some(content_id))
                     })
-            });
+            })
+            // A change of workspace resets the tabs and keeps the documents: the save still counts for one.
+            .or_else(|| self.code_panel_for_key(&key).map(|(_, panel)| panel));
             let same_incarnation = current_panel
                 .as_ref()
                 .is_some_and(|panel| panel.host_incarnation() == saved_incarnation);
@@ -28721,6 +28863,11 @@ impl HandshakeApp {
                     self.quick_switcher_nav_status =
                         Some(format!("Code save failed for {}: {error}", path.display()));
                     tracing::warn!(path = %path.display(), %error, "atomic code document save failed");
+                    if error.starts_with(code_documents::CHANGED_ON_DISK) {
+                        // A queued save would fail the same way: the person decides first.
+                        self.code_document_saves_queued.remove(&key);
+                        self.code_files.watch.ask(&key, &path);
+                    }
                 }
             }
             if let Some((queued_path, queued_version, queued_incarnation, queued_text)) =
@@ -39747,6 +39894,7 @@ impl HandshakeApp {
     }
 
     fn reset_account_workspace(&mut self, ctx: &egui::Context) {
+        self.finish_unsaved_code();
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).retire_capture_context();
         self.rebind_atelier_client(None);
         self.workspace_activation.invalidate();
@@ -40039,7 +40187,9 @@ impl HandshakeApp {
         if self.local_account.take_workspace_created() {
             self.refetch_workspaces();
         }
-        self.drive_leaving(ctx);
+        if !self.drive_code_quit(ctx) {
+            self.drive_leaving(ctx);
+        }
 
         if self.account_has_private_state
             && !self
@@ -40461,6 +40611,25 @@ impl HandshakeApp {
             ctx.request_repaint();
         }
 
+        // Code files: Save As before Save, because `consume_key` lets Ctrl+Shift+S pass as Ctrl+S.
+        let save_as_chord = !suppress_global_chords
+            && ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)
+            });
+        if save_as_chord {
+            self.dispatch_palette_action(ctx, crate::command_registry::CMD_EDITOR_FILE_SAVE_AS);
+            ctx.request_repaint();
+        }
+        // Ctrl+O opens a file. Not with Shift (go to symbol) or Alt (the Operator menu, AltGr).
+        let open_file_chord = !suppress_global_chords
+            && ctx.input_mut(|i| {
+                !i.modifiers.shift && !i.modifiers.alt && i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)
+            });
+        if open_file_chord {
+            self.pick_code_file(ctx);
+            ctx.request_repaint();
+        }
+
         // MT-099: route the platform Save chord through the same editor command arm as FILE > Save, so
         // keyboard and menu saves share the mounted RichEditor SaveManager and the knowledge-documents
         // backend adapter. The rich editor also handles Ctrl+S when focused; consuming here keeps one
@@ -40827,13 +40996,21 @@ impl HandshakeApp {
             crate::person_view::forget_shown_width(ctx, "left-rail");
         }
         let rail_width = crate::person_view::panel_width(ctx, "left-rail", 220.0);
+        let explorer_shown = rail_open && self.left_rail.state.files_open;
+        let mut explorer_actions = Vec::new();
         let rail_event = {
             let left_rail = &mut self.left_rail;
+            let explorer = &mut self.code_files.explorer;
+            let explorer_workspace = self.active_project_id.as_str();
+            let index_line = self.code_files.index.line(explorer_workspace);
             let rail = egui::SidePanel::left("left-rail")
                 .resizable(rail_open)
                 .min_width(if rail_open { 180.0 } else { 40.0 })
                 .default_width(if rail_open { rail_width } else { 40.0 })
                 .show(ctx, |ui| {
+                    if explorer_shown {
+                        explorer_actions = explorer.show(ui, explorer_workspace, &index_line);
+                    }
                     left_rail.show(ui, rail_open, &quick_link_entries, left_rail_colors)
                 });
             if rail_open {
@@ -40846,10 +41023,12 @@ impl HandshakeApp {
                 ctx.request_repaint();
             }
         }
+        self.apply_explorer_actions(ctx, explorer_actions);
         // MT-020 explorer-row rename: drain any delivered PATCH result, then render the rename dialog.
         self.drive_rename(ctx);
         self.drive_dirty_code_tab_close_dialog(ctx);
         self.drive_new_note_close_dialog(ctx);
+        self.drive_code_files(ctx);
         // MT-125 canonical workspace-root recovery: FILE > Open Workspace and launch-time no-root
         // blockers open this in-app, AccessKit-addressable binding dialog.
         self.drive_workspace_root_dialog(ctx);
@@ -41209,6 +41388,9 @@ impl HandshakeApp {
         // a window of its own has its own snapshot.
         let drawn_inside = self.frame_ctx.as_ref().is_some_and(|ctx| ctx.embed_viewports());
         let mut descriptors: HashMap<PaneId, crate::mcp::ArgusWindowDescriptor> = HashMap::new();
+        // Ctrl+Shift+S pressed in a popped-out window: the pane, and whether a model pressed it.
+        let mut save_as_asked: Option<(PaneId, bool)> = None;
+        let settings_open = self.settings_open;
         let _merged_back = self
             .popout_manager
             .show_all(ctx, title_for, |ctx, _class, pane_id| {
@@ -41244,6 +41426,8 @@ impl HandshakeApp {
                     PopOutLifecycle::BeforeRender { pane_id, ctx, class, open, close_requested } => {
                         let window_id = crate::popout_window::argus_window_id(pane_id);
                         if class == egui::ViewportClass::Embedded { return true; }
+                        // The main window's input hook does not see this window's input.
+                        code_explorer_view::note_person_input(ctx, &ctx.input(|input| input.events.clone()));
                         if open {
                             let Some(descriptor) = descriptors.get(pane_id).filter(|descriptor| descriptor.viewport_id == ctx.viewport_id()) else { return true; };
                             if let Ok(epoch) = windows.register(descriptor.clone()) { epochs.insert(pane_id.clone(), epoch); }
@@ -41252,8 +41436,16 @@ impl HandshakeApp {
                             windows.begin_close(&window_id);
                             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                         }
+                        let own_events = ctx.input(|input| input.events.len());
                         if windows.pump_viewport_input(ctx, &window_id, open && !close_requested).unwrap_or(false) {
                             ctx.request_repaint();
+                        }
+                        let model = ctx.input(|input| input.events.len()) > own_events;
+                        // Taken before the editor reads it as Save: it means here what it means in the main window.
+                        if open && !close_requested && !settings_open
+                            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S))
+                        {
+                            save_as_asked = Some((pane_id.clone(), model));
                         }
                         true
                     }
@@ -41338,6 +41530,9 @@ impl HandshakeApp {
         // Detached panes render after the docked drain. Consume only commands/navigation from the
         // document-tagged pop-out sources; unrelated feeds and retries remain once-per-frame.
         self.drive_popout_code_editor_mounts(ctx, &popout_documents, &popout_panes);
+        if let Some((pane_id, model)) = save_as_asked {
+            self.save_as_in_popout(ctx, &pane_id, model);
+        }
 
         // ── Command palette overlay (MT-016) ────────────────────────────────────────────────────────
         // Rendered LAST (after the menu bar, the title/project strips, the left rail, the central pane
@@ -44384,6 +44579,7 @@ impl eframe::App for HandshakeApp {
     /// events here is exactly the path the in-process steering test proves.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if raw_input.viewport_id == egui::ViewportId::ROOT {
+            code_explorer_view::note_model_acting(ctx, false);
             let windows = self.mcp_window_registry();
             windows.install_output_plugin(ctx);
             if windows.divider_witness.is_active() { ctx.enable_accesskit(); }
@@ -44394,6 +44590,7 @@ impl eframe::App for HandshakeApp {
             || self.mcp_server.is_none()
             || self.mcp_window_registry().take_previous_frame_published();
         let operator_mutation_in_frame = raw_input_contains_operator_mutation(raw_input);
+        code_explorer_view::note_person_input(ctx, &raw_input.events);
         let fresh_snapshot = match self.mcp_snapshot.lock() {
             Ok(snapshot) => snapshot.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
@@ -44423,6 +44620,7 @@ impl eframe::App for HandshakeApp {
         };
         if !events.is_empty() {
             self.mcp_window_registry().note_model_acted();
+            code_explorer_view::note_model_acting(ctx, true);
             raw_input.events.extend(events);
         }
     }
@@ -44435,6 +44633,7 @@ impl eframe::App for HandshakeApp {
     /// before their runtime is dropped, avoiding shutdown-time background panics in headless and GUI
     /// teardown paths.
     fn on_exit(&mut self) {
+        self.finish_unsaved_code();
         self.store_unsaved_text_before_exit();
         self.store_layout_before_exit();
         self.shutdown_kumihimo();

@@ -377,6 +377,7 @@ pub fn editors_manual_section() -> ManualSection {
     // no-context model can operate each surface directly from its own manual topic.
     for (heading, body) in [
         ("Code Editor", code_editor_body()),
+        ("Code Files and Folders", code_files_body()),
         ("Rich Text Editor", rich_text_editor_body()),
         ("Wiki Projection", wiki_projection_body()),
         ("Knowledge Graph", knowledge_graph_body()),
@@ -1713,6 +1714,54 @@ fn wiki_projection_body() -> String {
             "The overlay route does not claim a Flight Recorder/EventLedger business event; internal_diagnostics and Palmistry remain general runtime recovery surfaces rather than MT-025 acceptance evidence.",
             "The overlay insert and KNOWLEDGE_LOOM_WIKI_MUTATED EventLedger business event are committed atomically in SurrealDB; the event is projected into Flight Recorder for replay and audit. If EventLedger append fails, the overlay insert rolls back. internal_diagnostics and Palmistry remain general runtime recovery surfaces for transport, freeze, and crash investigation.",
         )
+}
+
+fn code_files_body() -> String {
+    "\
+The code folder (left rail, Files activity, lower panel). code-explorer.open-folder shows the normal Windows \
+window; the chosen folder is listed and becomes the workspace folder (as FILE > Open Workspace does). \
+code-explorer.open-file opens any one file. The same two windows are FILE > Open Code Folder… \
+(menu.file.open-code-folder) and FILE > Open File… (menu.file.open-file, Ctrl+O). FILE > Open \
+Workspace… (menu.file.open-workspace) is something else: it sets only the folder of terminals and model sessions, \
+with a path typed into a dialog. A folder is read only when it is opened, .git is not shown, links \
+are shown and not followed out of the folder. code-explorer.row.<path below the folder> opens a file or a \
+folder; code-explorer.page-up / page-down move through a long folder. code-explorer.new-file, new-folder, \
+rename and delete (also on a row's right-click menu) ask in code-explorer.dialog (code-explorer.name, \
+code-explorer.confirm, code-explorer.cancel); delete goes to the Windows Recycle Bin, and a file with unsaved \
+code is not renamed or deleted. Opening a folder or file with the Windows window, Save As, new, rename and delete \
+are for the person at the computer, with a screen reader or another Windows accessibility tool too; a model opens \
+and reads the files of the folder the person opened. After a \
+restart the tree of that folder is shown again for its workspace, and the folder of terminals and model \
+sessions is the one the window layout holds. A file or folder that cannot go to the Recycle Bin (a drive \
+without one, or an item \
+too large for it) is not deleted and the status line says so; nothing is deleted on network and removable drives.\n\n\
+Save As (Ctrl+Shift+S, FILE > Save As…) on a code tab shows the Windows save window, for a file, for text without \
+a file and for recovered text; the window asks before an existing file is replaced. The byte order mark and line \
+endings stay, and the tab moves to the new file. A file that is open with unsaved text is not written over. Code \
+that belongs to a note is saved with Save. In a popped-out window Ctrl+Shift+S does the same as in the main \
+window, for code and for notes.\n\n\
+Index this folder. code-explorer.index indexes the opened folder for symbols, references and code search; \
+code-explorer.index-status shows how far it is, code-explorer.index-stop stops it. With a server that reports \
+progress, a stopped run keeps the files indexed so far. With an older server only the waiting can be given up: \
+the server may have stopped partway or may still finish. A workspace keeps one code folder; indexing another \
+one asks first (code-index.dialog, code-index.confirm, code-index.cancel). Only the person starts, stops and \
+confirms. Without an index the symbol list, references and Find in Files say so.\n\n\
+Opening. A code file is opened as text only when it is UTF-8 (with or without a byte order mark), holds no \
+NUL byte and is at most 10 MB; otherwise the status line says in plain words why it is not opened.\n\n\
+Saving (Ctrl+S, FILE > Save) keeps the byte order mark and the line endings of the file (CRLF stays CRLF; a \
+file with mixed line endings is written as typed). The content of the file is compared with what was opened or \
+saved last; when another program changed it, nothing is written and the window code-conflict.dialog asks.\n\n\
+Changed outside Handshake. Open files are looked at once a second. A tab without unsaved text takes the new \
+content by itself (Undo takes it back). With unsaved text code-conflict.dialog offers code-conflict.keep-mine \
+(write my text over the file), code-conflict.take-file (replace my text; Undo brings it back), \
+code-conflict.compare (file on the left, my text on the right) and code-conflict.later.\n\n\
+Unsaved code survives. Typed and unsaved code is written within about a second to Handshake's data folder, \
+in unsaved-code, one folder for each account: under HANDSHAKE_DATA_DIR when that is set for the app as for \
+the server, otherwise under handshake in the local application data. Never into a project folder; removed \
+after saving. Closing Handshake asks first: code-leaving.save, \
+code-leaving.discard or code-leaving.cancel. After a crash or forced end the text comes back into its tab \
+(\"Recovered text\" for text without a file) as unsaved text.\n\n"
+        .to_owned()
 }
 
 fn folder_tree_body() -> String {
@@ -3480,7 +3529,11 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: editor_menu_leaf_surface(author_id),
             action_label: "Use an operator editor menu leaf",
             mcp_tool: "click_widget",
-            description: "Open the matching FILE, EDIT, or GO dropdown, then click_widget targets this real menu leaf by author_id.",
+            description: if matches!(author_id, "menu.file.open-file" | "menu.file.open-code-folder") {
+                "Opens a Windows window and is for the person at the computer: a model's click is refused and the status line says so."
+            } else {
+                "Open the matching FILE, EDIT, or GO dropdown, then click_widget targets this real menu leaf by author_id."
+            },
         });
     }
 
@@ -4165,6 +4218,7 @@ fn editor_menu_leaf_surface(author_id: &str) -> ManualSurface {
         | "menu.file.export-md"
         | "menu.file.export-txt"
         | "menu.file.export-json" => ManualSurface::RichText,
+        "menu.file.open-file" | "menu.file.open-code-folder" => ManualSurface::Code,
         "menu.edit.command-palette"
         | "menu.edit.quick-switcher"
         | crate::command_registry::CMD_EDITOR_GO_TO_SYMBOL => ManualSurface::Knowledge,

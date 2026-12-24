@@ -2561,6 +2561,21 @@ impl CodeEditorPanel {
         self.set_buffer_snapshot(TextBuffer::new(text))
     }
 
+    /// The line ending this document is saved with, when its text alone does not tell it.
+    pub(crate) fn set_eol(&self, eol: super::file_meta::Eol) {
+        *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = eol;
+    }
+
+    /// Take the content of the file as the text of this tab, as one step that Undo takes back.
+    pub fn replace_text_from_disk(&self, text: &str) {
+        *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = super::file_meta::Eol::detect(text);
+        self.apply_text_edit_undoable("code: take the file's version", |panel| {
+            panel.set_text(text);
+            1
+        });
+        self.mark_buffer_version_saved(self.buffer_version_for_test());
+    }
+
     /// Delete at every cursor (selection, else the char before the caret — Backspace), then
     /// re-highlight. Returns the number of deletions applied.
     pub fn delete_text(&self) -> usize {
@@ -8480,6 +8495,9 @@ impl CodeEditorPanel {
                     ReferencesPayload::Lsp(locations) => {
                         if locations.is_empty() {
                             self.close_references();
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(egui::Id::new(crate::code_explorer::NOTHING_FOUND_FLAG), true)
+                            });
                         } else {
                             let items = locations
                                 .iter()
@@ -8513,6 +8531,9 @@ impl CodeEditorPanel {
                     ReferencesPayload::CodeNav { raw, items } => {
                         if items.is_empty() {
                             self.close_references();
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(egui::Id::new(crate::code_explorer::NOTHING_FOUND_FLAG), true)
+                            });
                         } else {
                             tracing::debug!(
                                 total = raw.total(),
@@ -9632,7 +9653,14 @@ impl CodeEditorPanel {
                     .show(ui, |ui| {
                         if results.is_empty() {
                             ui.label(
-                                egui::RichText::new("No matching symbols")
+                                egui::RichText::new(if ui.data(|data| {
+                                    data.get_temp::<bool>(egui::Id::new(crate::code_explorer::NO_INDEX_FLAG))
+                                }) == Some(true)
+                                {
+                                    crate::code_explorer::NO_INDEX_NOTE
+                                } else {
+                                    "No matching symbols"
+                                })
                                     .italics()
                                     .color(syntax.comment),
                             );

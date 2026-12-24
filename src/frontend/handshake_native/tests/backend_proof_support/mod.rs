@@ -1696,6 +1696,14 @@ impl LiveBackend {
     /// `bind_initial_account` seam (the same path a completed login takes). Call it BEFORE
     /// `set_backend_base_url_for_test` so every rebound client carries the session.
     pub fn bind_app_account(&self, app: &mut handshake_native::app::HandshakeApp) {
+        // Unsaved code of the proof account is kept with the test artifacts, never in the operator's own data
+        // folder.
+        static UNSAVED_CODE_DIR: std::sync::Once = std::sync::Once::new();
+        UNSAVED_CODE_DIR.call_once(|| {
+            if std::env::var_os("HANDSHAKE_UNSAVED_CODE_DIR").is_none() {
+                std::env::set_var("HANDSHAKE_UNSAVED_CODE_DIR", external_artifact_root().join("unsaved-code"));
+            }
+        });
         app.bind_initial_account(self.account_context.clone())
             .expect("bind the fixture's authenticated proof account into the mounted app");
     }

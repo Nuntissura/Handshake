@@ -182,6 +182,8 @@ pub const MENU_RUN_MODEL_SESSION_LAUNCH_AUTHOR_ID: &str = "menu.run.model-sessio
 pub const EDITOR_MENU_LEAF_AUTHOR_IDS: &[&str] = &[
     "menu.file.new-document",
     "menu.file.open-workspace",
+    "menu.file.open-file",
+    "menu.file.open-code-folder",
     "menu.file.save",
     "menu.file.save-all",
     "menu.file.save-as",
@@ -453,6 +455,8 @@ pub enum MenuBarAction {
     // FILE
     NewDocument, // disabled in MT-015 (needs document model)
     OpenWorkspacePicker,
+    OpenCodeFile,
+    OpenCodeFolder,
     SaveActiveDocument, // disabled in MT-015 (needs document model)
     SaveAllDocuments,   // disabled in MT-015 (needs document model)
     CloseActiveTab,
@@ -805,6 +809,24 @@ impl MenuBar {
                 );
                 self.item(
                     ui,
+                    "menu.file.open-file",
+                    "Open File…",
+                    Some("Ctrl+O"),
+                    true,
+                    MenuBarAction::OpenCodeFile,
+                    action,
+                );
+                self.item(
+                    ui,
+                    "menu.file.open-code-folder",
+                    "Open Code Folder…",
+                    None,
+                    true,
+                    MenuBarAction::OpenCodeFolder,
+                    action,
+                );
+                self.item(
+                    ui,
                     "menu.file.open-workspace",
                     "Open Workspace…",
                     None,
@@ -836,7 +858,7 @@ impl MenuBar {
                     "menu.file.save-as",
                     "Save As…",
                     Some("Ctrl+Shift+S"),
-                    rich,
+                    active,
                     MenuBarAction::EditorCommand(crate::command_registry::CMD_EDITOR_FILE_SAVE_AS),
                     action,
                 );
@@ -2568,6 +2590,8 @@ mod tests {
             match a {
                 MenuBarAction::NewDocument => "new-document",
                 MenuBarAction::OpenWorkspacePicker => "open-workspace",
+                MenuBarAction::OpenCodeFile => "open-file",
+                MenuBarAction::OpenCodeFolder => "open-code-folder",
                 MenuBarAction::SaveActiveDocument => "save",
                 MenuBarAction::SaveAllDocuments => "save-all",
                 MenuBarAction::CloseActiveTab => "close-tab",
