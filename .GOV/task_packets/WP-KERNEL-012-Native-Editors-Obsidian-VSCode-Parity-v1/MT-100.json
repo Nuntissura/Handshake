@@ -357,5 +357,18 @@
     ],
     "refactor_exposure": "medium: The launch command moves to the shell descriptors; the backend PTY and terminal runtime are unchanged. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane and Cabinet for the workspace folder pick. Egui-bound today: app.rs, top_menu_bar.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "host_lead_20261224_new_verdict_needed_terminal": {
+    "date": "2026-12-24",
+    "by": "host lead, read in the source at c5028af3",
+    "fact": "the native client open_workspace_terminal (src/frontend/handshake_native/src/backend_client.rs:1136) always returns EndpointMissing; no terminal opens in the real app",
+    "why_it_passed": "AC-100-2 and AC-100-LIVE accept an honest typed blocker as an alternative (path b)",
+    "decision": "path (a), a real terminal, is now built as package P6 of the parity gaps, after MT-172; the PTY runtime exists in handshake_core and gets a route",
+    "limits_of_the_decision": [
+      "only a signed-in person may open and type in it; models get nothing through it",
+      "the model jail is not touched",
+      "no new dependency"
+    ],
+    "consequence": "after that repair MT-100 needs a new independent verdict on path (a); test_terminal_launch.rs asserts the blocker and is replaced"
   }
 }
