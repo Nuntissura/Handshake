@@ -14,7 +14,7 @@
   "title": "D8-MT-088-BackendDown-GracefulDegradation-FreezeFix",
   "group": "D2 internal_diagnostics (Tier 2 — backend-down HARD requirement)",
   "created_at_utc": "2026-06-27T00:00:00Z",
-  "updated_at_utc": "2026-12-24T19:41:23.382093+00:00",
+  "updated_at_utc": "2026-12-24T19:42:15.840617+00:00",
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-088.json",
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json"
@@ -2777,7 +2777,7 @@
   "mt215_mcp_move_note_20261224": {
     "recorded_at_utc": "2026-12-24T19:41:23.382093+00:00",
     "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
-    "authority": "The host lead names the Operator's general order of 2026-12-24 to finish WP-012 as its authority. Recorded words: packet.json#/operator_order_20261224_finish_wp012. That the team decides such points itself is stated by the host lead; it is not in the recorded words.",
+    "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
     "file": "src/frontend/handshake_native/tests/test_backend_down_responsive.rs",
     "what_changes": "MT-215 moves the code of src/mcp files that MT088_INTEGRATED_PROOF_PATHS names out of the egui host, and changes the two include paths of this test for server.rs and binding.rs.",
     "files": {
