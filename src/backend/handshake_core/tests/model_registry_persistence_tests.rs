@@ -1143,6 +1143,8 @@ impl LocalOwner {
         let capabilities = CapabilityRegistry::new().profile_by_id("Operator")
             .expect("production Operator profile").allowed.clone();
         storage.setup_local_owner(&name, verifier, capabilities).await.expect("first Owner setup");
+        // As in the setup of the app: a workspace cannot be created without this service account.
+        storage.provision_reconciliation_principal(&[], None).await.expect("reconciliation principal");
         Self { name, password }
     }
 

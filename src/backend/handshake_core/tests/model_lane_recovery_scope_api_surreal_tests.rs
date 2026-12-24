@@ -520,6 +520,8 @@ impl Harness {
         let account_name = format!("recovery-{label}");
         let identity = storage.setup_local_owner(&account_name, verifier, capabilities)
             .await.expect("normal first Owner setup");
+        // As in the setup of the app: a workspace cannot be created without this service account.
+        storage.provision_reconciliation_principal(&[], None).await.expect("reconciliation principal");
         let credential = storage.login_local_owner(&account_name, password)
             .await.expect("normal Owner password login");
         assert_eq!(credential.account_id, identity.account_id);
