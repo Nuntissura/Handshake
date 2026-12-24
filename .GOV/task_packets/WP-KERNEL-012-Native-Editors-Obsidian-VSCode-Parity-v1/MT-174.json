@@ -12511,8 +12511,9 @@
       "paths": 16,
       "equal": 1,
       "changed": 10,
-      "lost": 4,
-      "replaced": 1
+      "replaced": 1,
+      "removed": 0,
+      "lost": 4
     },
     "equal_paths": [
       "src/backend/handshake_core/build.rs"
