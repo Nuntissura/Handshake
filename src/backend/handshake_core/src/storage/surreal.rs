@@ -95,7 +95,7 @@ pub mod swarm_load_report;
 mod test_inspector;
 mod visual_debug_store;
 mod wiki_store;
-mod workflow_store;
+pub(crate) mod workflow_store;
 mod workspaces;
 
 #[cfg(test)]

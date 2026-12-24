@@ -460,6 +460,39 @@ fn page_core_workflows() -> NewUserManualPage {
                  A job goes to another model at most 10 times (`max_swaps_per_job`, can be set); after that it \
                  fails with `model_swap_failed`.",
             ),
+            section_with_json(
+                "workflows",
+                "Micro task jobs: after a crash or restart",
+                "Every attempt of a micro task has a record in the store (a workflow node execution of the type \
+                 `micro_task_step_attempt`). It is written before the model is asked and then gets the answer and \
+                 the result of the checks. Only this record says what an attempt did. The files under the job's \
+                 folder (`progress_artifact.json`, `run_ledger.json`, `step_outputs/`) are copies: a missing, \
+                 damaged or foreign `output.json` neither completes a step nor starts it again.\n\n\
+                 When the job is resumed:\n\n\
+                 - **Never started** (no record): the model is asked.\n\
+                 - **Confirmed** (answer and check result recorded): the files are written again from the record. \
+                 The model is not asked a second time.\n\
+                 - **Unconfirmed** (the model was asked and no result is recorded, or the answer is recorded and \
+                 the checks did not finish): nothing runs by itself. The job waits for a person with the reason \
+                 `unconfirmed_side_effect`. The model or the checks may already have done something, so nothing \
+                 promises that a repeat happens only once.\n\
+                 - **Another account or access** (`recovery_context_mismatch`): the job waits and nothing of what \
+                 the attempt did is shown.\n\n\
+                 The job's output holds the field `recovery` with `status`, `reason`, `attempt_id`, `mt_id`, \
+                 `iteration`, `escalation_level`, `provider_result_recorded` and `allowed_actions`. To run an \
+                 unconfirmed attempt again, send `POST /jobs/:id/resume` with \
+                 `{\"retry_unconfirmed_attempt\": \"<attempt_id>\"}`. A recorded answer is kept, so then only the \
+                 checks run again; without one the model is asked again. A resume without this body stops at the \
+                 same place. The app has no button for this yet.\n\n\
+                 A job that was running when the backend ended becomes `stalled` first. A job of this kind that \
+                 already runs cannot be started a second time.",
+                json!({
+                    "recovery_schema": "hsk.workflow_step_recovery@1",
+                    "statuses": ["unconfirmed_side_effect", "recovery_context_mismatch"],
+                    "retry": {"route": "POST /jobs/:id/resume", "body": {"retry_unconfirmed_attempt": "<attempt_id>"}, "refused": [400, "HSK-400-JOB-RESUME-BODY", 409, "HSK-409-WORKFLOW-ATTEMPT-NOT-UNCONFIRMED"]},
+                    "authority": "workflow_node_executions; EventLedger aggregate_type workflow_step_attempt"
+                }),
+            ),
             section(
                 "workflows",
                 "Operate this manual",

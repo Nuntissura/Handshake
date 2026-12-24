@@ -117,6 +117,9 @@ pub mod locus;
 #[path = "spec_router/mod.rs"]
 mod spec_router;
 
+mod recovery;
+pub(crate) use recovery::{allow_unconfirmed_retry, ATTEMPT_NOT_UNCONFIRMED};
+
 #[derive(Error, Debug)]
 pub enum WorkflowError {
     #[error("Storage error: {0}")]
@@ -11021,6 +11024,33 @@ pub async fn start_workflow_for_job_with_artifact_authority(
     start_workflow_for_job_inner(state, job, memory_pack_authority, Some(artifact_authority)).await
 }
 
+pub(crate) const JOB_ALREADY_RUNNING: &str = "HSK-409-WORKFLOW-JOB-ALREADY-RUNNING";
+
+/// Micro-task jobs that run in this process. A second run of one of them would write over the first.
+static RUNNING_MICRO_TASK_JOBS: Lazy<Mutex<HashSet<Uuid>>> = Lazy::new(Default::default);
+
+struct MicroTaskJobRun(Uuid);
+
+impl MicroTaskJobRun {
+    fn begin(job_id: Uuid) -> Result<Self, WorkflowError> {
+        let mut running = RUNNING_MICRO_TASK_JOBS
+            .lock()
+            .map_err(|_| WorkflowError::Terminal("micro task run set poisoned".to_string()))?;
+        if !running.insert(job_id) {
+            return Err(WorkflowError::Terminal(JOB_ALREADY_RUNNING.to_string()));
+        }
+        Ok(Self(job_id))
+    }
+}
+
+impl Drop for MicroTaskJobRun {
+    fn drop(&mut self) {
+        if let Ok(mut running) = RUNNING_MICRO_TASK_JOBS.lock() {
+            running.remove(&self.0);
+        }
+    }
+}
+
 async fn start_workflow_for_job_inner(
     state: &AppState,
     job: AiJob,
@@ -11028,6 +11058,9 @@ async fn start_workflow_for_job_inner(
     artifact_authority: Option<Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>>,
 ) -> Result<WorkflowRun, WorkflowError> {
     let trace_id = derive_trace_id(&job, None);
+    let _only_run = matches!(job.job_kind, JobKind::MicroTaskExecution)
+        .then(|| MicroTaskJobRun::begin(job.job_id))
+        .transpose()?;
 
     if let Err(err) = enforce_capabilities(state, &job, trace_id).await {
         let err_text = err.to_string();
@@ -14008,6 +14041,9 @@ struct LedgerStep {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     pub recoverable: bool,
+    /// The canonical attempt record of this step. Steps written before there was one have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -17877,6 +17913,86 @@ fn refresh_aggregate_stats(progress: &mut ProgressArtifact) {
     progress.aggregate_stats.distillation_candidates_generated = distillation_candidates;
 }
 
+/// MT-208: the job waits for a person at a step whose outcome nothing proves. The attempt stays as it
+/// is. For an attempt of another owner the files of that owner are left alone.
+#[allow(clippy::too_many_arguments)]
+async fn pause_for_step_recovery(
+    state: &AppState,
+    job: &AiJob,
+    workflow_run_id: Uuid,
+    wp_id: &str,
+    locus_session_id: Option<&str>,
+    repo_root: &Path,
+    job_dir_rel: &Path,
+    mt_definitions_ref: &ArtifactHandle,
+    progress: &mut ProgressArtifact,
+    run_ledger: &RunLedger,
+    step_recovery: recovery::StepRecovery,
+) -> Result<RunJobOutcome, WorkflowError> {
+    let progress_rel = job_dir_rel.join("progress_artifact.json");
+    let run_ledger_rel = job_dir_rel.join("run_ledger.json");
+    if step_recovery.status == recovery::UNCONFIRMED {
+        progress.status = ProgressStatus::Paused;
+        progress.current_state.active_mt = Some(step_recovery.mt_id.clone());
+        progress.current_state.active_model_level = step_recovery.escalation_level;
+        progress.updated_at = Utc::now();
+        write_json_atomic(repo_root, &repo_root.join(&progress_rel), &*progress)?;
+        write_json_atomic(repo_root, &repo_root.join(&run_ledger_rel), run_ledger)?;
+        maybe_submit_locus_unbind_session(
+            state,
+            job,
+            build_locus_unbind_session_params(
+                wp_id,
+                &step_recovery.mt_id,
+                locus_session_id,
+                "paused_unconfirmed_step",
+            ),
+        )
+        .await?;
+    }
+
+    record_event_safely(
+        state,
+        FlightRecorderEvent::new(
+            FlightRecorderEventType::WorkflowRecovery,
+            FlightRecorderActor::System,
+            Uuid::now_v7(),
+            json!({
+                "workflow_run_id": workflow_run_id.to_string(),
+                "job_id": job.job_id.to_string(),
+                "from_state": "running",
+                "to_state": "awaiting_user",
+                "reason": format!(
+                    "micro_task_executor recovery: {} attempt_id={}",
+                    step_recovery.status, step_recovery.attempt_id
+                ),
+                "last_heartbeat_ts": Utc::now().to_rfc3339(),
+                "threshold_secs": 0,
+                "attempt_id": step_recovery.attempt_id.to_string(),
+                "event_ledger_aggregate": format!("workflow_step_attempt/{}", step_recovery.attempt_id),
+            }),
+        )
+        .with_job_id(job.job_id.to_string())
+        .with_workflow_id(workflow_run_id.to_string()),
+    )
+    .await;
+
+    Ok(RunJobOutcome {
+        state: JobState::AwaitingUser,
+        status_reason: step_recovery.status.to_string(),
+        output: Some(json!({
+            "wp_id": wp_id,
+            "reason": step_recovery.status,
+            "mt_id": step_recovery.mt_id,
+            "recovery": step_recovery.projection(),
+            "mt_definitions_ref": mt_definitions_ref,
+            "progress_artifact_ref": artifact_handle_for_rel(&progress_rel),
+            "run_ledger_ref": artifact_handle_for_rel(&run_ledger_rel),
+        })),
+        error_message: None,
+    })
+}
+
 async fn run_micro_task_executor_v1(
     state: &AppState,
     job: &AiJob,
@@ -18059,28 +18175,69 @@ async fn run_micro_task_executor_v1(
     if loaded_existing_state && progress.status == ProgressStatus::InProgress {
         let mut steps_recovered = 0u32;
         let mut steps_to_retry = 0u32;
+        let mut steps_unconfirmed = 0u32;
+        let mut unconfirmed = None;
         for step in run_ledger.steps.iter_mut() {
             if step.status != LedgerStepStatus::InProgress {
                 continue;
             }
-
-            let output_rel = job_dir_rel
-                .join("step_outputs")
-                .join(&step.idempotency_key)
-                .join("output.json");
-            let output_abs = repo_root.join(&output_rel);
-            if output_abs.exists() {
-                step.status = LedgerStepStatus::Completed;
-                step.output_artifact_ref = Some(artifact_handle_for_rel(&output_rel));
-                steps_recovered = steps_recovered.saturating_add(1);
-            } else {
-                step.status = LedgerStepStatus::Pending;
-                step.error = Some("crash_recovery: reset in_progress -> pending".to_string());
-                steps_to_retry = steps_to_retry.saturating_add(1);
+            // MT-208: only the canonical attempt record says what happened, never an output file.
+            let Some(attempt_id) = step.attempt_id else {
+                // Without a record nothing is known. The step is decided when the loop reaches it.
+                steps_unconfirmed = steps_unconfirmed.saturating_add(1);
+                continue;
+            };
+            let found =
+                recovery::inspect(state, job.job_id, workflow_run_id, attempt_id).await?;
+            let resume_at = match &found {
+                recovery::StepState::NeverStarted { .. } => {
+                    step.status = LedgerStepStatus::Pending;
+                    step.error = Some("crash_recovery: never dispatched".to_string());
+                    steps_to_retry = steps_to_retry.saturating_add(1);
+                    None
+                }
+                recovery::StepState::Superseded => {
+                    step.status = LedgerStepStatus::Failed;
+                    step.error =
+                        Some("crash_recovery: replaced by a retry that a person allowed".to_string());
+                    None
+                }
+                recovery::StepState::Confirmed(attempt) => {
+                    let output_rel = job_dir_rel
+                        .join("step_outputs")
+                        .join(&step.idempotency_key)
+                        .join("output.json");
+                    step.status = LedgerStepStatus::Completed;
+                    step.output_artifact_ref = Some(artifact_handle_for_rel(&output_rel));
+                    step.error = None;
+                    steps_recovered = steps_recovered.saturating_add(1);
+                    Some(&attempt.lineage)
+                }
+                recovery::StepState::ValidationRerun(attempt) => Some(&attempt.lineage),
+                recovery::StepState::Unconfirmed(_) | recovery::StepState::ForeignOwner(_) => {
+                    steps_unconfirmed = steps_unconfirmed.saturating_add(1);
+                    unconfirmed = unconfirmed.or_else(|| recovery::StepRecovery::of(&found));
+                    None
+                }
+            };
+            // An iteration that the progress file lacks is replayed from its record, at its level.
+            if let Some(lineage) = resume_at {
+                let unpublished = progress.micro_tasks.iter().any(|m| {
+                    m.mt_id == lineage.mt_id
+                        && m.status != MTStatus::Completed
+                        && !m.iterations.iter().any(|r| {
+                            r.iteration == lineage.iteration
+                                && r.escalation_level == lineage.escalation_level
+                        })
+                });
+                if unpublished {
+                    progress.current_state.active_mt = Some(lineage.mt_id.clone());
+                    progress.current_state.active_model_level = lineage.escalation_level;
+                }
             }
         }
 
-        if steps_recovered > 0 || steps_to_retry > 0 {
+        if steps_recovered > 0 || steps_to_retry > 0 || steps_unconfirmed > 0 {
             run_ledger.resume_point = run_ledger
                 .steps
                 .iter()
@@ -18102,17 +18259,19 @@ async fn run_micro_task_executor_v1(
                 "from_state": "stalled",
                 "to_state": "running",
                 "reason": format!(
-                    "micro_task_executor crash recovery: wp_id={} resume_point={:?} steps_recovered={} steps_to_retry={}",
+                    "micro_task_executor crash recovery: wp_id={} resume_point={:?} steps_recovered={} steps_to_retry={} steps_unconfirmed={}",
                     inputs.wp_id.as_str(),
                     run_ledger.resume_point.as_ref(),
                     steps_recovered,
-                    steps_to_retry
+                    steps_to_retry,
+                    steps_unconfirmed
                 ),
                 "last_heartbeat_ts": progress.updated_at.to_rfc3339(),
                 "threshold_secs": 0,
                 "resume_point": run_ledger.resume_point,
                 "steps_recovered": steps_recovered,
                 "steps_to_retry": steps_to_retry,
+                "steps_unconfirmed": steps_unconfirmed,
             });
 
             record_event_safely(
@@ -18125,6 +18284,23 @@ async fn run_micro_task_executor_v1(
                 )
                 .with_job_id(job.job_id.to_string())
                 .with_workflow_id(workflow_run_id.to_string()),
+            )
+            .await;
+        }
+
+        if let Some(step_recovery) = unconfirmed {
+            return pause_for_step_recovery(
+                state,
+                job,
+                workflow_run_id,
+                &inputs.wp_id,
+                locus_session_id.as_deref(),
+                &repo_root,
+                &job_dir_rel,
+                &mt_definitions_ref,
+                &mut progress,
+                &run_ledger,
+                step_recovery,
             )
             .await;
         }
@@ -18421,6 +18597,15 @@ async fn run_micro_task_executor_v1(
                 .saturating_add(1);
             if iteration == 0 {
                 iteration = 1;
+            }
+            // A passed iteration of a micro task that is not completed lost its publication. It is
+            // replayed from its record, not asked again.
+            if let Some(last) = progress.micro_tasks[mt_progress_index].iterations.last() {
+                if last.escalation_level == escalation_level
+                    && last.outcome == IterationOutcome::Success
+                {
+                    iteration = last.iteration;
+                }
             }
 
             let mut pending_model_swap: Option<PendingModelSwapV0_4> = None;
@@ -19026,11 +19211,65 @@ async fn run_micro_task_executor_v1(
                 let model_id = level_cfg.model_id.clone();
                 let lora_id = level_cfg.lora_id.clone();
 
+                // MT-208: the canonical attempt record decides whether this step may ask the model.
+                let step_id = format!("{}_iter-{:03}", mt.mt_id, iteration);
+                let found = recovery::find(
+                    state,
+                    job.job_id,
+                    workflow_run_id,
+                    &mt.mt_id,
+                    escalation_level,
+                    iteration,
+                )
+                .await?;
+                if let Some(step_recovery) = recovery::StepRecovery::of(&found) {
+                    return pause_for_step_recovery(
+                        state,
+                        job,
+                        workflow_run_id,
+                        &inputs.wp_id,
+                        locus_session_id.as_deref(),
+                        &repo_root,
+                        &job_dir_rel,
+                        &mt_definitions_ref,
+                        &mut progress,
+                        &run_ledger,
+                        step_recovery,
+                    )
+                    .await;
+                }
+                let (replay, generation, confirmed) = match found {
+                    recovery::StepState::Confirmed(attempt) => (Some(attempt), 0, true),
+                    recovery::StepState::ValidationRerun(attempt) => (Some(attempt), 0, false),
+                    recovery::StepState::NeverStarted { generation } => (None, generation, false),
+                    _ => {
+                        return Err(WorkflowError::Terminal(format!(
+                            "HSK-500-WORKFLOW-STEP-STATE: {step_id}"
+                        )))
+                    }
+                };
+                // The files say the step was asked already, and no record says how that ended.
+                let dispatched_without_record = replay.is_none()
+                    && generation == 0
+                    && (run_ledger.steps.iter().any(|s| {
+                        s.step_id == step_id
+                            && s.status == LedgerStepStatus::InProgress
+                            && s.attempt_id.is_none()
+                    }) || progress.micro_tasks[mt_progress_index]
+                        .iterations
+                        .iter()
+                        .any(|r| {
+                            r.iteration == iteration && r.escalation_level == escalation_level
+                        }));
+
                 // Asked before the first call, and again after a resume: a restart of the app
                 // changes the local model ids. Without a local catalogue nothing is known here.
-                let refusal = model_catalog.as_deref().and_then(|catalog| {
-                    micro_task_model_refusal(Some(catalog), &model_id, level_cfg.is_cloud)
-                });
+                let refusal = model_catalog
+                    .as_deref()
+                    .filter(|_| replay.is_none())
+                    .and_then(|catalog| {
+                        micro_task_model_refusal(Some(catalog), &model_id, level_cfg.is_cloud)
+                    });
                 if let Some(refusal) = refusal {
                     progress.status = ProgressStatus::Failed;
                     progress.updated_at = Utc::now();
@@ -19113,7 +19352,9 @@ async fn run_micro_task_executor_v1(
                 )
                 .await;
 
-                let context_snapshot_id = Uuid::now_v7();
+                let context_snapshot_id = replay
+                    .as_ref()
+                    .map_or_else(Uuid::now_v7, |attempt| attempt.lineage.context_snapshot_id);
 
                 // -------------------------------------------------------------------------
                 // Â§2.6.6.8.8 MT Context Compilation (ACE-integrated; PromptEnvelope + Snapshot)
@@ -19650,17 +19891,30 @@ NEED: {{what you need to unblock}}
                 );
                 let prompt = format!("{stable_prefix}\n\n{variable_suffix}");
 
-                let stable_prefix_hash = sha256_hex_str(&stable_prefix);
-                let variable_suffix_hash = sha256_hex_str(&variable_suffix);
-                let prompt_hash = sha256_hex_str(&prompt);
-                let idempo = idempotency_key(
-                    &mt.mt_id,
-                    iteration,
-                    &model_id,
-                    lora_id.as_deref(),
-                    &prompt_hash,
+                // A replayed attempt keeps its own identity and the files it wrote before the call.
+                let envelope_hashes = replay.as_ref().map_or_else(
+                    || MtPromptEnvelopeHashes {
+                        stable_prefix_hash: sha256_hex_str(&stable_prefix),
+                        variable_suffix_hash: sha256_hex_str(&variable_suffix),
+                        full_prompt_hash: sha256_hex_str(&prompt),
+                    },
+                    |attempt| attempt.lineage.prompt_envelope_hashes.clone(),
                 );
-                let step_id = format!("{}_iter-{:03}", mt.mt_id, iteration);
+                let stable_prefix_hash = envelope_hashes.stable_prefix_hash.clone();
+                let variable_suffix_hash = envelope_hashes.variable_suffix_hash.clone();
+                let prompt_hash = envelope_hashes.full_prompt_hash.clone();
+                let idempo = replay.as_ref().map_or_else(
+                    || {
+                        idempotency_key(
+                            &mt.mt_id,
+                            iteration,
+                            &model_id,
+                            lora_id.as_deref(),
+                            &prompt_hash,
+                        )
+                    },
+                    |attempt| attempt.lineage.idempotency_key.clone(),
+                );
                 let step_dir_rel = job_dir_rel.join("step_outputs").join(&idempo);
                 let prompt_rel = step_dir_rel.join("prompt.txt");
                 let context_files_rel = step_dir_rel.join("context_files.json");
@@ -19682,16 +19936,18 @@ NEED: {{what you need to unblock}}
                 let ace_query_plan_ref = artifact_handle_for_rel(&ace_query_plan_rel);
                 let ace_retrieval_trace_ref = artifact_handle_for_rel(&ace_retrieval_trace_rel);
 
-                write_json_atomic(
-                    &repo_root,
-                    &repo_root.join(&ace_query_plan_rel),
-                    &query_plan,
-                )?;
-                write_json_atomic(
-                    &repo_root,
-                    &repo_root.join(&ace_retrieval_trace_rel),
-                    &retrieval_trace,
-                )?;
+                if replay.is_none() {
+                    write_json_atomic(
+                        &repo_root,
+                        &repo_root.join(&ace_query_plan_rel),
+                        &query_plan,
+                    )?;
+                    write_json_atomic(
+                        &repo_root,
+                        &repo_root.join(&ace_retrieval_trace_rel),
+                        &retrieval_trace,
+                    )?;
+                }
 
                 let context_files_artifact = MtContextFilesArtifact {
                     schema_version: "1.0".to_string(),
@@ -19699,11 +19955,13 @@ NEED: {{what you need to unblock}}
                     iteration,
                     files: selected_files.clone(),
                 };
-                write_json_atomic(
-                    &repo_root,
-                    &repo_root.join(&context_files_rel),
-                    &context_files_artifact,
-                )?;
+                if replay.is_none() {
+                    write_json_atomic(
+                        &repo_root,
+                        &repo_root.join(&context_files_rel),
+                        &context_files_artifact,
+                    )?;
+                }
 
                 let mut candidate_ids: Vec<String> = candidate_source_refs
                     .iter()
@@ -19783,11 +20041,14 @@ NEED: {{what you need to unblock}}
                     warnings,
                     local_only_payload_ref: Some(prompt_snapshot_ref.clone()),
                 };
-                let context_snapshot_hash = write_json_atomic_with_hash(
-                    &repo_root,
-                    &repo_root.join(&context_snapshot_rel),
-                    &snapshot,
-                )?;
+                let context_snapshot_hash = match &replay {
+                    Some(attempt) => attempt.lineage.context_snapshot_hash.clone(),
+                    None => write_json_atomic_with_hash(
+                        &repo_root,
+                        &repo_root.join(&context_snapshot_rel),
+                        &snapshot,
+                    )?,
+                };
 
                 if let Some(pending) = pending_model_swap.take() {
                     if pending.request.target_model_id == model_id {
@@ -19834,12 +20095,15 @@ NEED: {{what you need to unblock}}
 
                 // Write the prompt snapshot before any outbound call / consent decision so the
                 // ProjectionPlan can reference local artifacts deterministically.
-                write_bytes_atomic(&repo_root, &repo_root.join(&prompt_rel), prompt.as_bytes())?;
+                if replay.is_none() {
+                    write_bytes_atomic(&repo_root, &repo_root.join(&prompt_rel), prompt.as_bytes())?;
+                }
 
                 let mut cloud_bundle_for_call: Option<CloudEscalationBundleV0_4> = None;
                 let mut cloud_executed_event_payload: Option<Value> = None;
 
-                if level_cfg.is_cloud {
+                // A replayed attempt makes no call, so it needs no consent.
+                if level_cfg.is_cloud && replay.is_none() {
                     if cloud_governance_locked {
                         // Spec 11.1.7.3: GovernanceMode LOCKED => deny cloud escalation without
                         // prompting for consent (fail-closed).
@@ -20223,74 +20487,193 @@ NEED: {{what you need to unblock}}
                     }
                 }
 
-                record_micro_task_event(
-                    state,
-                    FlightRecorderEventType::MicroTaskIterationStarted,
-                    "FR-EVT-MT-002",
-                    "micro_task_iteration_started",
-                    trace_id,
-                    job.job_id,
-                    workflow_run_id,
-                    json!({ "wp_id": inputs.wp_id, "mt_id": mt.mt_id, "iteration": iteration }),
-                )
-                .await;
-
-                let started_ts = Utc::now();
-
-                run_ledger.steps.push(LedgerStep {
-                    step_id: step_id.clone(),
-                    idempotency_key: idempo.clone(),
-                    status: LedgerStepStatus::InProgress,
-                    started_at: Some(started_ts),
-                    completed_at: None,
-                    output_artifact_ref: None,
-                    error: None,
-                    recoverable: true,
-                });
-                write_json_atomic(&repo_root, &run_ledger_abs, &run_ledger)?;
-
-                let mut req = CompletionRequest::new(trace_id, prompt.clone(), model_id.clone());
-
-                if let Some(bundle) = cloud_bundle_for_call {
-                    req.cloud_escalation = Some(bundle);
-                }
-
-                if let Some(payload) = cloud_executed_event_payload {
-                    record_event_safely(
+                if replay.is_none() {
+                    record_micro_task_event(
                         state,
-                        FlightRecorderEvent::new(
-                            FlightRecorderEventType::CloudEscalationExecuted,
-                            FlightRecorderActor::System,
-                            trace_id,
-                            payload,
-                        )
-                        .with_job_id(job.job_id.to_string())
-                        .with_workflow_id(workflow_run_id.to_string()),
+                        FlightRecorderEventType::MicroTaskIterationStarted,
+                        "FR-EVT-MT-002",
+                        "micro_task_iteration_started",
+                        trace_id,
+                        job.job_id,
+                        workflow_run_id,
+                        json!({ "wp_id": inputs.wp_id, "mt_id": mt.mt_id, "iteration": iteration }),
                     )
                     .await;
                 }
 
-                let response = state.llm_client.completion(req).await?;
-                let completed_ts = Utc::now();
+                let lineage = match &replay {
+                    Some(attempt) => attempt.lineage.clone(),
+                    None => {
+                        let context = recovery::request_context(state).await?;
+                        recovery::AttemptLineage {
+                            schema_id: recovery::ATTEMPT_SCHEMA_ID.to_string(),
+                            job_id: job.job_id,
+                            workflow_run_id,
+                            mt_id: mt.mt_id.clone(),
+                            step_id: step_id.clone(),
+                            escalation_level,
+                            iteration,
+                            generation,
+                            idempotency_key: idempo.clone(),
+                            prompt_envelope_hashes: envelope_hashes.clone(),
+                            context_snapshot_id,
+                            context_snapshot_hash: context_snapshot_hash.clone(),
+                            model_id: model_id.clone(),
+                            lora_id: lora_id.clone(),
+                            owner: context.owner,
+                            authenticated_session_id: context.authenticated_session_id,
+                            grant_id: context.grant_id,
+                            claim_nonce: Uuid::now_v7(),
+                        }
+                    }
+                };
+                let attempt_id = lineage.attempt_id();
+                let started_ts = replay
+                    .as_ref()
+                    .map_or_else(Utc::now, |attempt| attempt.started_at);
+
+                // A step written before there were attempt records is taken over by this attempt.
+                let ledger_index = match run_ledger.steps.iter().position(|s| {
+                    s.attempt_id == Some(attempt_id)
+                        || (s.attempt_id.is_none()
+                            && s.step_id == step_id
+                            && s.status == LedgerStepStatus::InProgress)
+                }) {
+                    Some(index) => index,
+                    None => {
+                        run_ledger.steps.push(LedgerStep {
+                            step_id: step_id.clone(),
+                            idempotency_key: idempo.clone(),
+                            status: LedgerStepStatus::InProgress,
+                            started_at: Some(started_ts),
+                            completed_at: None,
+                            output_artifact_ref: None,
+                            error: None,
+                            recoverable: true,
+                            attempt_id: Some(attempt_id),
+                        });
+                        run_ledger.steps.len() - 1
+                    }
+                };
+                run_ledger.steps[ledger_index].status = LedgerStepStatus::InProgress;
+                run_ledger.steps[ledger_index].attempt_id = Some(attempt_id);
+                run_ledger.steps[ledger_index].error = None;
+                write_json_atomic(&repo_root, &run_ledger_abs, &run_ledger)?;
+
+                let mut attempt_result = replay
+                    .as_ref()
+                    .map(|attempt| attempt.result.clone())
+                    .unwrap_or_default();
+                if replay.is_none() {
+                    // The attempt is on record before the model is asked.
+                    recovery::claim(state, &lineage).await?;
+                    if dispatched_without_record {
+                        let found =
+                            recovery::inspect(state, job.job_id, workflow_run_id, attempt_id)
+                                .await?;
+                        let step_recovery =
+                            recovery::StepRecovery::of(&found).ok_or_else(|| {
+                                WorkflowError::Terminal(format!(
+                                    "HSK-500-WORKFLOW-STEP-STATE: {step_id}"
+                                ))
+                            })?;
+                        return pause_for_step_recovery(
+                            state,
+                            job,
+                            workflow_run_id,
+                            &inputs.wp_id,
+                            locus_session_id.as_deref(),
+                            &repo_root,
+                            &job_dir_rel,
+                            &mt_definitions_ref,
+                            &mut progress,
+                            &run_ledger,
+                            step_recovery,
+                        )
+                        .await;
+                    }
+                    recovery::receipt(
+                        state,
+                        &lineage,
+                        crate::kernel::KernelEventType::ModelAdapterInvoked,
+                        "dispatch",
+                    )
+                    .await?;
+
+                    let mut req =
+                        CompletionRequest::new(trace_id, prompt.clone(), model_id.clone());
+
+                    if let Some(bundle) = cloud_bundle_for_call {
+                        req.cloud_escalation = Some(bundle);
+                    }
+
+                    if let Some(payload) = cloud_executed_event_payload {
+                        record_event_safely(
+                            state,
+                            FlightRecorderEvent::new(
+                                FlightRecorderEventType::CloudEscalationExecuted,
+                                FlightRecorderActor::System,
+                                trace_id,
+                                payload,
+                            )
+                            .with_job_id(job.job_id.to_string())
+                            .with_workflow_id(workflow_run_id.to_string()),
+                        )
+                        .await;
+                    }
+
+                    let response = state.llm_client.completion(req).await?;
+                    attempt_result.provider = Some(recovery::ProviderResult::of(&response));
+                }
+                let provider = attempt_result.provider.clone().ok_or_else(|| {
+                    WorkflowError::Terminal(format!("HSK-500-WORKFLOW-STEP-STATE: {step_id}"))
+                })?;
+                let response = provider.response();
+                let completed_ts = provider.completed_at;
                 let completion_signal = parse_completion_signal(&response.text);
 
-                let validation_outcome = if completion_signal.claimed_complete {
-                    Some(
-                        run_validation_via_mex(
-                            &mex_runtime,
-                            &repo_root,
-                            &mt.verify,
-                            &inputs.wp_scope.in_scope_paths,
-                            &job.capability_profile_id,
-                            &validation_evidence_rel,
-                            validation_evidence_ref.clone(),
+                if !confirmed {
+                    if completion_signal.claimed_complete {
+                        // The answer is on record before the checks run.
+                        attempt_result.retry_decision = None;
+                        recovery::record(state, attempt_id, &attempt_result, JobState::Running)
+                            .await?;
+                        recovery::receipt(
+                            state,
+                            &lineage,
+                            crate::kernel::KernelEventType::ModelResponseRecorded,
+                            "provider_result",
                         )
-                        .await?,
+                        .await?;
+                        attempt_result.validation = Some(
+                            run_validation_via_mex(
+                                &mex_runtime,
+                                &repo_root,
+                                &mt.verify,
+                                &inputs.wp_scope.in_scope_paths,
+                                &job.capability_profile_id,
+                                &validation_evidence_rel,
+                                validation_evidence_ref.clone(),
+                            )
+                            .await?,
+                        );
+                    }
+                    recovery::record(state, attempt_id, &attempt_result, JobState::Completed)
+                        .await?;
+                    recovery::receipt(
+                        state,
+                        &lineage,
+                        if completion_signal.claimed_complete {
+                            crate::kernel::KernelEventType::ValidationRecorded
+                        } else {
+                            crate::kernel::KernelEventType::ModelResponseRecorded
+                        },
+                        "result",
                     )
-                } else {
-                    None
-                };
-                if let Some(out) = &validation_outcome {
+                    .await?;
+                }
+                let validation_outcome = attempt_result.validation.clone();
+                if let Some(out) = validation_outcome.as_ref().filter(|_| !confirmed) {
                     record_micro_task_event(
                         state,
                         FlightRecorderEventType::MicroTaskValidation,
@@ -20348,7 +20731,15 @@ NEED: {{what you need to unblock}}
                     _ => IterationOutcome::Retry,
                 };
 
-                progress.current_state.total_iterations += 1;
+                // A replayed iteration that the progress file has already is counted once.
+                let recorded = &mut progress.micro_tasks[mt_progress_index].iterations;
+                let recorded_before = recorded.len();
+                recorded.retain(|r| {
+                    r.iteration != iteration || r.escalation_level != escalation_level
+                });
+                if recorded.len() == recorded_before {
+                    progress.current_state.total_iterations += 1;
+                }
                 progress.updated_at = Utc::now();
 
                 write_bytes_atomic(
@@ -20367,6 +20758,8 @@ NEED: {{what you need to unblock}}
                     &json!({
                         "step_id": step_id,
                         "idempotency_key": idempo,
+                        "attempt_id": attempt_id,
+                        "response_sha256": provider.response_sha256,
                         "prompt_hash": prompt_hash.clone(),
                         "context_snapshot_id": context_snapshot_id.to_string(),
                         "context_snapshot_hash": context_snapshot_hash.clone(),
@@ -20383,7 +20776,7 @@ NEED: {{what you need to unblock}}
                     }),
                 )?;
 
-                if let Some(step) = run_ledger.steps.last_mut() {
+                if let Some(step) = run_ledger.steps.get_mut(ledger_index) {
                     step.status = LedgerStepStatus::Completed;
                     step.completed_at = Some(completed_ts);
                     step.output_artifact_ref = Some(output_artifact_ref.clone());
@@ -20394,8 +20787,8 @@ NEED: {{what you need to unblock}}
                     .iterations
                     .push(IterationRecord {
                         iteration,
-                        model_id: model_id.clone(),
-                        lora_id: lora_id.clone(),
+                        model_id: lineage.model_id.clone(),
+                        lora_id: lineage.lora_id.clone(),
                         escalation_level,
                         started_at: started_ts,
                         completed_at: completed_ts,
@@ -20428,8 +20821,8 @@ NEED: {{what you need to unblock}}
                 write_json_atomic(&repo_root, &run_ledger_abs, &run_ledger)?;
                 let locus_iteration = locus::MicroTaskIterationRecord {
                     iteration,
-                    model_id: model_id.clone(),
-                    lora_id: lora_id.clone(),
+                    model_id: lineage.model_id.clone(),
+                    lora_id: lineage.lora_id.clone(),
                     escalation_level,
                     started_at: started_ts,
                     completed_at: completed_ts,
@@ -20475,7 +20868,7 @@ NEED: {{what you need to unblock}}
                         "wp_id": inputs.wp_id,
                         "mt_id": mt.mt_id,
                         "iteration": iteration,
-                        "model": { "base": model_id.clone(), "lora": lora_id.clone(), "lora_version": null, "quantization": null, "context_window": state.llm_client.profile().max_context_tokens },
+                        "model": { "base": lineage.model_id.clone(), "lora": lineage.lora_id.clone(), "lora_version": null, "quantization": null, "context_window": state.llm_client.profile().max_context_tokens },
                         "execution": { "tokens_prompt": response.usage.prompt_tokens, "tokens_completion": response.usage.completion_tokens, "duration_ms": response.latency_ms, "escalation_level": escalation_level },
                         "outcome": { "claimed_complete": completion_signal.claimed_complete, "validation_passed": validation_outcome.as_ref().map(|v| v.passed), "status": status_str, "failure_category": failure_category, "error_summary": error_summary.clone() },
                         "context_snapshot_id": context_snapshot_id.to_string(),

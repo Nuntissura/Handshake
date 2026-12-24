@@ -1286,7 +1286,7 @@ fn normalize_self_describing_payload(
     Ok(payload)
 }
 
-fn actor_from_parts(kind: &str, id: String) -> StorageResult<KernelActor> {
+pub(crate) fn actor_from_parts(kind: &str, id: String) -> StorageResult<KernelActor> {
     match kind {
         "operator" => Ok(KernelActor::Operator(id)),
         "system" => Ok(KernelActor::System(id)),

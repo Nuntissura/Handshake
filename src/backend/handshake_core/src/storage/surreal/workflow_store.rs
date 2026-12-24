@@ -87,6 +87,16 @@ struct NodeUpdateBindings {
 }
 
 #[derive(SurrealValue)]
+struct NodeSettleBindings {
+    record: RecordId,
+    expected: String,
+    status: String,
+    output: serde_json::Value,
+    terminal: bool,
+    now: Datetime,
+}
+
+#[derive(SurrealValue)]
 struct RecordBinding {
     record: RecordId,
 }
@@ -197,9 +207,18 @@ pub(crate) async fn create_node_execution(
     storage: &SurrealStorage,
     exec: NewNodeExecution,
 ) -> StorageResult<WorkflowNodeExecution> {
+    create_node_execution_with_id(storage, uuid::Uuid::now_v7(), exec).await
+}
+
+/// The create fails when `exec_id` exists already, so a fixed id can be claimed only once.
+pub(crate) async fn create_node_execution_with_id(
+    storage: &SurrealStorage,
+    exec_id: uuid::Uuid,
+    exec: NewNodeExecution,
+) -> StorageResult<WorkflowNodeExecution> {
     let now = chrono::Utc::now();
     let bindings = NodeCreateBindings {
-        record: RecordId::new(NODE_EXECUTIONS, uuid::Uuid::now_v7().to_string()),
+        record: RecordId::new(NODE_EXECUTIONS, exec_id.to_string()),
         run: RecordId::new(WORKFLOW_RUNS, exec.workflow_run_id.to_string()),
         node_id: exec.node_id,
         node_type: exec.node_type,
@@ -272,6 +291,63 @@ pub(crate) async fn update_node_execution_status(
     row.map(map_node)
         .transpose()?
         .ok_or(StorageError::NotFound("workflow_node_execution"))
+}
+
+/// `None` when no record has this id or the caller may not read it.
+pub(crate) async fn get_node_execution(
+    storage: &SurrealStorage,
+    exec_id: uuid::Uuid,
+) -> StorageResult<Option<WorkflowNodeExecution>> {
+    let row: Option<NodeRow> = storage
+        .with_data_operation(move |database| {
+            Box::pin(async move {
+                database
+                    .query_first(
+                        "SELECT * FROM $record;",
+                        RecordBinding {
+                            record: RecordId::new(NODE_EXECUTIONS, exec_id.to_string()),
+                        },
+                    )
+                    .await
+            })
+        })
+        .await
+        .map_err(StorageError::from)?;
+    row.map(map_node).transpose()
+}
+
+/// Writes status and output only while the record still has status `expected`; `None` otherwise.
+pub(crate) async fn settle_node_execution(
+    storage: &SurrealStorage,
+    exec_id: uuid::Uuid,
+    expected: JobState,
+    status: JobState,
+    output: serde_json::Value,
+) -> StorageResult<Option<WorkflowNodeExecution>> {
+    let bindings = NodeSettleBindings {
+        record: RecordId::new(NODE_EXECUTIONS, exec_id.to_string()),
+        expected: expected.as_str().to_owned(),
+        terminal: matches!(status, JobState::Completed | JobState::Cancelled),
+        status: status.as_str().to_owned(),
+        output,
+        now: Datetime::from(chrono::Utc::now()),
+    };
+    let row: Option<NodeRow> = storage
+        .with_data_operation(move |database| {
+            Box::pin(async move {
+                database
+                    .query_first(
+                        "UPDATE $record SET status = $status, output_payload = $output, \
+                         finished_at = IF $terminal { $now } ELSE { finished_at }, \
+                         updated_at = $now WHERE status = $expected RETURN AFTER;",
+                        bindings,
+                    )
+                    .await
+            })
+        })
+        .await
+        .map_err(StorageError::from)?;
+    row.map(map_node).transpose()
 }
 
 pub(crate) async fn list_node_executions(

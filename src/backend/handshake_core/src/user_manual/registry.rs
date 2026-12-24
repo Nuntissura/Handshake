@@ -1987,8 +1987,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/jobs/:id/resume",
         "Resume a job as the requesting account after re-checking its workspace write grant.",
-        "Account session with the workspace's fs.write grant; job id path param.",
-        "JSON workflow run, or 409 HSK-409-JOB-NOT-RESUMABLE; 500 HSK-500-DB when the store fails during the check of the job or its rights. If your request ends before the answer, the job goes on. Look it up with GET /jobs/:id before you send it again; while the job runs, a second resume gets the 409."
+        "Account session with the workspace's fs.write grant; job id path param; optional JSON body retry_unconfirmed_attempt (the attempt_id from the job output's recovery field) to run an unconfirmed micro task attempt again.",
+        "JSON workflow run, or 409 HSK-409-JOB-NOT-RESUMABLE; 400 HSK-400-JOB-RESUME-BODY; 409 HSK-409-WORKFLOW-ATTEMPT-NOT-UNCONFIRMED; 500 HSK-500-DB when the store fails during the check of the job or its rights. If your request ends before the answer, the job goes on. Look it up with GET /jobs/:id before you send it again; while the job runs, a second resume gets the 409."
     ),
     surface!(
         "jobs.cloud_escalation.consent",

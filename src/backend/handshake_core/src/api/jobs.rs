@@ -98,6 +98,15 @@ fn job_not_resumable() -> ApiError {
     )
 }
 
+/// The optional body of `POST /jobs/:id/resume`. MT-208: a micro-task step whose outcome is not proven
+/// runs again only when the signed-in person names its attempt here.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResumeJobRequest {
+    #[serde(default)]
+    retry_unconfirmed_attempt: Option<uuid::Uuid>,
+}
+
 fn job_not_awaiting_user_consent() -> ApiError {
     (
         StatusCode::CONFLICT,
@@ -108,6 +117,19 @@ fn job_not_awaiting_user_consent() -> ApiError {
 }
 
 fn workflow_error(err: WorkflowError) -> ApiError {
+    if let WorkflowError::Terminal(code) = &err {
+        if code == crate::workflows::JOB_ALREADY_RUNNING {
+            return job_not_resumable();
+        }
+        if code == crate::workflows::ATTEMPT_NOT_UNCONFIRMED {
+            return (
+                StatusCode::CONFLICT,
+                Json(ErrorResponse {
+                    error: crate::workflows::ATTEMPT_NOT_UNCONFIRMED,
+                }),
+            );
+        }
+    }
     tracing::error!(target: "handshake_core", error = %err, "jobs_api_workflow_error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -683,7 +705,23 @@ async fn resume_job(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
+    body: axum::body::Bytes,
 ) -> Result<Json<WorkflowRun>, Response> {
+    let retry_attempt = if body.is_empty() {
+        None
+    } else {
+        serde_json::from_slice::<ResumeJobRequest>(&body)
+            .map_err(|_| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(ErrorResponse {
+                        error: "HSK-400-JOB-RESUME-BODY",
+                    }),
+                )
+                    .into_response()
+            })?
+            .retry_unconfirmed_attempt
+    };
     // MT-159: resolved as the record user (unknown and foreign ids answer alike), then the job's
     // workspace write grant is re-checked and the resume runs as that account's record user.
     let job = visible_job(&state, &headers, &id)
@@ -764,6 +802,16 @@ async fn resume_job(
     } else {
         None
     };
+    if let Some(attempt_id) = retry_attempt {
+        state
+            .surreal
+            .with_record_user_scope(
+                record_user_scope.clone(),
+                crate::workflows::allow_unconfirmed_retry(&state, &job, attempt_id),
+            )
+            .await
+            .map_err(|error| workflow_error(error).into_response())?;
+    }
     let workflow_run = state
         .surreal
         .with_record_user_scope(record_user_scope, async {
