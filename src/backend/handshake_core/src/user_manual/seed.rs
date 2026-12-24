@@ -5464,7 +5464,16 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  engine profile, a cloud model gets at most 98,304 bytes of earlier turns, and a command-line \
                  tool what fits in its command line. `HANDSHAKE_CHAT_HISTORY_BYTES_<PROVIDER>` (for example \
                  `_ANTHROPIC`, `_OPENAI`, `_CODEX`) sets another number of bytes. `history` in the answer gives \
-                 `sent_turns` and `older_left_out`. A helper agent gets no earlier turns. After a new login the \
+                 `sent_turns` and `older_left_out`. A helper agent gets no earlier turns.\n\n\
+                 \"Stop\" (`operator-chat.action.stop`, in Runtime Chat `runtime-chat-cancel`) ends the running \
+                 answer. For that the launch carries a `launch_id`, a new UUID of the client, and `POST \
+                 /operator-chat/launch/:launch_id/stop` of the same login ends it: no further output of the model \
+                 is taken, the process is ended, the lane and the model session are cancelled, and the launch \
+                 itself answers 409 `chat_stopped`. What was stored before stays in the transcript. The stop \
+                 answers 404 `chat_not_running` when the launch has ended or has only just been sent; the panes \
+                 repeat it until the launch has ended. The panes continue a chat after its last whole answer, so a \
+                 stopped message does not go along.\n\n\
+                 After a new login the \
                  pane is empty and a new chat begins. The \
                  chats of earlier logins can be listed and read over the API (`GET /operator-chat/earlier-chats` \
                  and `GET /operator-chat/transcript/:run_id`); in the pane they are in the closed fold \"Earlier \
@@ -6120,6 +6129,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
             route_anchor("POST", "/operator-chat/artifact-approval"),
             route_anchor("POST", "/operator-chat/routing/validator-review"),
             route_anchor("GET", "/operator-chat/earlier-chats"),
+            route_anchor("POST", "/operator-chat/launch/:launch_id/stop"),
             route_anchor("GET", "/operator-chat/routing/waiting"),
             NewManualAnchor {
                 anchor_kind: "http_route",
@@ -8983,6 +8993,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 launch_failed_closed / model_lane_error / recorder_error (fail-closed authority path)"
                 .into(),
             "409 folder_in_use (another launch still runs in this folder or Git repository)".into(),
+            "409 chat_stopped (the person stopped the answer) / 404 chat_not_running (nothing to stop) / 409 launch_id_in_use".into(),
             "409 validator_runner_refused / artifact_approval_id_used / routing_decision_refused (see Review an artifact with a validator)".into(),
             "503 earlier_runs_not_listed_yet (the list of earlier chats is not complete after a start)".into(),
             "500 selection_audit_failed (durable selection audit write failed)".into(),

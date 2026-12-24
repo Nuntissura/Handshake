@@ -49,6 +49,7 @@ use futures::{FutureExt, StreamExt};
 use super::chat_history::{ChatHistory, ChatHistoryUse, MOST_RUNS};
 use super::error::SwarmError;
 use super::ids::{ByokCloudProvider, ModelInstanceId, SpawnRequest};
+use super::live_chats::{LiveAnswer, LiveChats};
 use super::coordinator::{CloudBatchFailure, ReservedCloudBatch};
 use super::model_lane::{
     canonicalize_cloud_consent_targets, dexterity_spawn_model_session_id, CloudExportDelegation, DexterityLaunchAdapterKind,
@@ -923,6 +924,9 @@ pub enum OperatorChatError {
     /// Nothing has run. The run is unknown, of another login or another session, no chat, or still answering.
     #[error("the chat to continue cannot be read")]
     PreviousChatUnavailable,
+    /// The person stopped the answer. The session is over, and its lane is cancelled.
+    #[error("the person stopped the answer")]
+    StoppedByPerson,
     #[error("a routing stage cannot use a cloud consent for a whole run; it needs a consent for its own lane")]
     SingleRunConsentInRouting,
     #[error("a SingleRun cloud launch needs a login that may also revoke its consent (fs.write update on the workspace); nothing was started")]
@@ -2757,6 +2761,7 @@ pub struct OperatorChatLaunchService {
     recorder: Arc<dyn FlightRecorder>,
     instance_counter: Arc<AtomicU32>,
     _process_ledger_runtime: Option<RetainedLedgerBatcher>,
+    live_chats: Arc<LiveChats>,
     #[cfg(feature = "runtime-full")]
     validator_routes: Arc<super::validator_route::ValidatorRoutes>,
 }
@@ -2776,6 +2781,8 @@ struct ChatLaunch {
     lifetime: std::time::Duration,
     /// Cancelled once the launch has to stop. That its caller went away does not stop it.
     stopped: CancellationToken,
+    /// Under the id that the client chose, for a launch that the person can stop.
+    live: Option<LiveAnswer>,
 }
 
 impl ChatLaunch {
@@ -2790,7 +2797,19 @@ impl ChatLaunch {
         self.lifetime.saturating_sub(from.elapsed())
     }
 
+    fn stopped_by_person(&self) -> bool {
+        self.live.as_ref().is_some_and(LiveAnswer::stop_asked)
+    }
+
+    async fn until_person_stops(&self) {
+        match &self.live {
+            Some(live) => live.until_stop_asked().await,
+            None => std::future::pending().await,
+        }
+    }
+
     fn not_stopped(&self) -> Result<(), OperatorChatError> {
+        if self.stopped_by_person() { return Err(OperatorChatError::StoppedByPerson); }
         if self.stopped.is_cancelled() {
             return Err(OperatorChatError::Invalid(
                 "the launch was stopped because its access or its lifetime had ended".into(),
@@ -3074,6 +3093,7 @@ impl OperatorChatLaunchService {
             recorder,
             instance_counter: Arc::new(AtomicU32::new(1)),
             _process_ledger_runtime: None,
+            live_chats: Arc::default(),
             #[cfg(feature = "runtime-full")]
             validator_routes: Arc::default(),
         }
@@ -3091,6 +3111,7 @@ impl OperatorChatLaunchService {
             recorder,
             instance_counter: Arc::new(AtomicU32::new(1)),
             _process_ledger_runtime: Some(process_ledger_runtime),
+            live_chats: Arc::default(),
             #[cfg(feature = "runtime-full")]
             validator_routes: Arc::default(),
         }
@@ -4435,7 +4456,7 @@ impl OperatorChatLaunchService {
         &self,
         selection: &OperatorChatSelection,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
-        self.launch_for_scope(selection, None, None, None).await
+        self.launch_for_scope(selection, None, None, None, None).await
     }
 
     /// Launch through an HTTP boundary whose exact resource attribution has
@@ -4446,7 +4467,7 @@ impl OperatorChatLaunchService {
         selection: &OperatorChatSelection,
         request_scope: &ExactResourceScopeAttribution,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
-        self.launch_for_scope(selection, Some(request_scope), None, None).await
+        self.launch_for_scope(selection, Some(request_scope), None, None, None).await
     }
 
     #[cfg(feature = "runtime-full")]
@@ -4458,6 +4479,7 @@ impl OperatorChatLaunchService {
         authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
         local_execution_revisions: Option<(i64, i64)>,
         history: Option<ChatHistory>,
+        live: Option<LiveAnswer>,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
         let denied = || OperatorChatError::Invalid("authenticated scoped launch authority unavailable".into());
         let store = self.coordinator.model_lane_store().ok_or_else(denied)?;
@@ -4537,7 +4559,7 @@ impl OperatorChatLaunchService {
                 crate::storage::surreal::ModelLaneOperationSubject {
                     kind: crate::storage::surreal::resource_authority::ResourceKind::Workspace,
                     external_id: request_scope.workspace_id.to_string(),
-                }, self.launch_for_scope(selection, Some(request_scope), invocation_authority, history),
+                }, self.launch_for_scope(selection, Some(request_scope), invocation_authority, history, live),
             )).await;
         }
         Err(denied())
@@ -5508,6 +5530,7 @@ impl OperatorChatLaunchService {
         request_scope: Option<&ExactResourceScopeAttribution>,
         local_execution_authority: Option<super::ids::LocalExecutionInvocationAuthority>,
         mut history: Option<ChatHistory>,
+        live: Option<LiveAnswer>,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
         if selection.lane_kind == OperatorChatLaneKind::Subagent {
             return self.launch_subagent(selection).await;
@@ -5562,6 +5585,7 @@ impl OperatorChatLaunchService {
             ready: std::sync::OnceLock::new(),
             lifetime: self.coordinator.launch_lifetime(&request),
             stopped: CancellationToken::new(),
+            live,
         };
         let Some(store) = self.coordinator.model_lane_store() else {
             // The coordinator refuses this launch before it starts anything.
@@ -5614,7 +5638,7 @@ impl OperatorChatLaunchService {
 
     /// Runs a launch to its settled end. When `caller_gone` resolves, the launch goes on as if the caller were there,
     /// until its lifetime is over. When that is so, when its login or right was withdrawn, with or without its caller,
-    /// or when the launch panics, its session ends through the same path as a failed turn.
+    /// when the person stops it, or when the launch panics, its session ends through the same path as a failed turn.
     async fn run_launch_for_caller(
         &self,
         launch: &ChatLaunch,
@@ -5632,6 +5656,7 @@ impl OperatorChatLaunchService {
         .catch_unwind();
         let finished = tokio::select! {
             biased;
+            () = launch.until_person_stops() => Err(OperatorChatError::StoppedByPerson.to_string()),
             reason = self.reason_to_stop(launch, caller_gone) => Err(reason),
             outcome = &mut run => Ok(outcome),
         };
@@ -5686,6 +5711,10 @@ impl OperatorChatLaunchService {
             if let Some(ended) = self.coordinator.ended_access_of_current_launch(launch.instance_id).await {
                 self.end_unfinished_launch(launch, ended).await;
             }
+        }
+        // A session that could not be ended keeps its error.
+        if result.is_err() && launch.stopped_by_person() && self.coordinator.session_state(launch.instance_id).is_none() {
+            return Err(OperatorChatError::StoppedByPerson);
         }
         result
     }
@@ -5744,8 +5773,12 @@ impl OperatorChatLaunchService {
     /// Ends the session of a turn that failed. The model session of a profile is closed first: see `run_launch`.
     async fn end_failed_turn(&self, launch: &ChatLaunch, reason: &str) -> Result<(), SwarmError> {
         let model_session_id = &launch.model_session_id;
-        match self.close_profile_session(&launch.selection, model_session_id,
-            crate::storage::ModelSessionState::Failed, "ordinary profile invocation failed").await
+        let stopped = launch.stopped_by_person().then(|| OperatorChatError::StoppedByPerson.to_string());
+        let (state, close_reason) = match &stopped {
+            Some(stopped) => (crate::storage::ModelSessionState::Cancelled, stopped.as_str()),
+            None => (crate::storage::ModelSessionState::Failed, "ordinary profile invocation failed"),
+        };
+        match self.close_profile_session(&launch.selection, model_session_id, state, close_reason).await
         {
             Ok(true) => {},
             // The turn can fail before it creates its model session.
@@ -5758,7 +5791,7 @@ impl OperatorChatLaunchService {
         self.coordinator
             .end_session_of_launch(
                 launch.instance_id,
-                format!("operator-chat capture failed: {reason}"),
+                stopped.unwrap_or_else(|| format!("operator-chat capture failed: {reason}")),
             )
             .await
     }
@@ -6260,6 +6293,18 @@ impl OperatorChatLaunchService {
         );
         self.recorder.record_event(event_of_the_signed_in_request(event)).await?;
         Ok(ChatHistory::new(previous_run_id.to_owned(), session.unwrap_or_default(), turns, next.is_some()))
+    }
+
+    /// The place of a new answer under the id `launch_id` of its client. `None` when another launch has this id.
+    #[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
+    pub(crate) fn begin_answer(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> Option<LiveAnswer> {
+        self.live_chats.begin(launch_id, scope)
+    }
+
+    /// Asks the launch `launch_id` of the login `scope` to stop. Its own request reports the end. `false` when this
+    /// login has no such launch, or it has ended.
+    pub(crate) fn stop_answer(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> bool {
+        self.live_chats.stop(launch_id, scope)
     }
 
     /// The chat sessions that `scope` started and that run now.

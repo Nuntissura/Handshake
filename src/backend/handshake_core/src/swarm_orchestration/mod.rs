@@ -50,6 +50,7 @@ pub mod error;
 pub mod events;
 pub mod factory;
 pub mod ids;
+pub(crate) mod live_chats;
 pub mod model_lane;
 pub mod operator_chat;
 pub mod production_factory;

@@ -14263,6 +14263,7 @@ mod tests {
             .with_authenticated_context(Some(crate::local_account::mock_account_context(&base)));
         let cell: crate::operator_chat_pane::LaunchCell = Arc::new(Mutex::new(None));
         client.launch(
+            uuid::Uuid::new_v4(),
             crate::operator_chat_pane::OperatorChatLaunchSelection {
                 lane_kind: "local".to_owned(),
                 model_id: "slow-model".to_owned(),
@@ -16862,6 +16863,7 @@ impl OperatorChatClient {
 
     pub fn launch_request(
         &self,
+        launch_id: uuid::Uuid,
         selection: &crate::operator_chat_pane::OperatorChatLaunchSelection,
         owner_session_id: &str,
         working_dir: &str,
@@ -16880,8 +16882,17 @@ impl OperatorChatClient {
                 "prompt": prompt,
                 "owner_session_id": owner_session_id,
                 "engine_profile": &selection.engine_profile,
-                "previous_run_id": previous_run_id
+                "previous_run_id": previous_run_id,
+                "launch_id": launch_id
             })),
+        }
+    }
+
+    pub fn stop_launch_request(&self, launch_id: uuid::Uuid) -> RequestSpec {
+        RequestSpec {
+            method: HttpMethod::Post,
+            url: format!("{}/operator-chat/launch/{launch_id}/stop", self.base_url),
+            body: None,
         }
     }
 
@@ -17216,6 +17227,7 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
     /// (or the fail-closed error) into `cell`.
     fn launch(
         &self,
+        launch_id: uuid::Uuid,
         selection: crate::operator_chat_pane::OperatorChatLaunchSelection,
         owner_session_id: &str,
         working_dir: &str,
@@ -17223,7 +17235,7 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         previous_run_id: Option<&str>,
         cell: crate::operator_chat_pane::LaunchCell,
     ) {
-        let spec = self.launch_request(&selection, owner_session_id, working_dir, prompt, previous_run_id);
+        let spec = self.launch_request(launch_id, &selection, owner_session_id, working_dir, prompt, previous_run_id);
         let client = self.client.clone();
         let account = self.authenticated_context.clone();
         let body = spec.body.unwrap_or_default();
@@ -17237,6 +17249,19 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
                 .map_err(|e| e.to_string());
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some(result);
+            }
+        });
+    }
+
+    fn stop_launch(&self, launch_id: uuid::Uuid) {
+        let spec = self.stop_launch_request(launch_id);
+        let client = self.client.clone();
+        let account = self.authenticated_context.clone();
+        self.runtime.spawn(async move {
+            if let Err(error) = post_operator_chat_json(
+                &client, account, &spec.url, &serde_json::json!({}), Duration::from_secs(15),
+            ).await {
+                tracing::info!(%error, "the backend did not take the stop of an answer");
             }
         });
     }

@@ -62,6 +62,7 @@ struct ScopedOperatorChatLaunchRequest {
     local_execution_revisions: Option<(i64, i64)>,
     validator_runner: Option<ValidatorRunnerLaunch>,
     previous_run_id: Option<String>,
+    launch_id: Option<Uuid>,
 }
 
 /// The fields of [`OperatorChatLaunchRequest`] and of the route. An unknown field is refused, because a misspelt
@@ -84,6 +85,8 @@ struct OperatorChatLaunchBody {
     #[serde(default, deserialize_with = "given")] validator_runner: Option<ValidatorRunnerLaunch>,
     /// The chat run of the same login that the prompt continues. The backend reads the earlier messages itself.
     #[serde(default)] previous_run_id: Option<String>,
+    /// A new id that the client chose. With it the same login can stop the answer while it is written.
+    #[serde(default)] launch_id: Option<Uuid>,
 }
 
 /// Starts the session as the validator runner of the run `run_id`, not as a chat.
@@ -114,6 +117,7 @@ impl From<OperatorChatLaunchBody> for ScopedOperatorChatLaunchRequest {
             local_execution_revisions: body.local_execution_revisions,
             validator_runner: body.validator_runner,
             previous_run_id: body.previous_run_id,
+            launch_id: body.launch_id,
         }
     }
 }
@@ -327,6 +331,10 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
         .route(
             "/operator-chat/launch",
             guard("fs.write", ResourceAction::Create, post(scoped_launch_session)),
+        )
+        .route(
+            "/operator-chat/launch/:launch_id/stop",
+            guard("fs.write", ResourceAction::Create, post(scoped_stop_launch)),
         )
         .route(
             "/operator-chat/validator-designation",
@@ -905,14 +913,21 @@ async fn scoped_launch_session(
         );
         let Json(mut input) = request;
         let previous_run_id = input.previous_run_id.take();
+        let launch_id = input.launch_id.take();
         if let Some(runner) = input.validator_runner.take() {
-            if previous_run_id.is_some() {
-                return Err(launch_api_error(OperatorChatError::Invalid("a validator runner continues no chat".into())));
+            if previous_run_id.is_some() || launch_id.is_some() {
+                return Err(launch_api_error(OperatorChatError::Invalid("a validator runner is no chat".into())));
             }
             return launch_validator_runner(
                 &state, input, runner, scope.exact(), &bootstrap, authentication, caller.record_user_scope,
             ).await;
         }
+        let live = match launch_id {
+            Some(launch_id) => Some(routing_service(&state)?.begin_answer(launch_id, scope.exact()).ok_or_else(|| (
+                StatusCode::CONFLICT, Json(json!({"error": "launch_id_in_use"})),
+            ))?),
+            None => None,
+        };
         // The earlier messages are read with the right to read, which ends here; the launch itself has the right to create.
         let history = match previous_run_id {
             Some(run_id) => {
@@ -926,7 +941,7 @@ async fn scoped_launch_session(
         };
         launch_session_for_scope(
             state, Json(input), Some(scope.exact()),
-            Some((bootstrap, authentication, caller.record_user_scope)), history,
+            Some((bootstrap, authentication, caller.record_user_scope)), history, live,
         ).await
     }
     #[cfg(not(feature = "runtime-full"))]
@@ -937,6 +952,19 @@ async fn scoped_launch_session(
             Json(json!({"error": "role_authority_authentication_unavailable"})),
         ))
     }
+}
+
+/// Stops an answer that the same login started. The request of the launch then ends with 409 `chat_stopped`.
+async fn scoped_stop_launch(
+    State(state): State<OperatorChatState>,
+    scope: RequestAccountScope,
+    Path(launch_id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    if !routing_service(&state)?.stop_answer(launch_id, scope.exact()) {
+        return Err((StatusCode::NOT_FOUND, Json(json!({"error": "chat_not_running"}))));
+    }
+    Ok(Json(json!({"status": "stopping"})))
 }
 
 async fn scoped_designate_validator_runner(
@@ -1917,6 +1945,8 @@ async fn launch_session(
         None,
         #[cfg(feature = "runtime-full")]
         None,
+        #[cfg(feature = "runtime-full")]
+        None,
     ).await
 }
 
@@ -2027,9 +2057,11 @@ async fn launch_session_for_scope(
     )>,
     #[cfg(feature = "runtime-full")]
     history: Option<crate::swarm_orchestration::chat_history::ChatHistory>,
+    #[cfg(feature = "runtime-full")]
+    live: Option<crate::swarm_orchestration::live_chats::LiveAnswer>,
 ) -> Result<Json<Value>, ApiError> {
-    // Only the scoped route starts a validator runner or continues a chat, and it has taken the fields out.
-    if input.validator_runner.is_some() || input.previous_run_id.is_some() {
+    // Only the scoped route starts a validator runner, continues a chat or can stop one, and it has taken the fields out.
+    if input.validator_runner.is_some() || input.previous_run_id.is_some() || input.launch_id.is_some() {
         return Err((StatusCode::FORBIDDEN, Json(json!({"error": "resource_scope_unavailable"}))));
     }
     let request = input.request;
@@ -2126,7 +2158,7 @@ async fn launch_session_for_scope(
     #[cfg(feature = "runtime-full")]
     let launched = match (request_scope, authentication) {
         (Some(scope), Some((bootstrap, authentication, _))) => service
-            .launch_authenticated_scoped(&selection, scope, &bootstrap, authentication, local_execution_revisions, history)
+            .launch_authenticated_scoped(&selection, scope, &bootstrap, authentication, local_execution_revisions, history, live)
             .await,
         (Some(scope), None) => service.launch_scoped(&selection, scope).await,
         (None, None) => service.launch(&selection).await,
@@ -2263,6 +2295,10 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
         OperatorChatError::PreviousChatUnavailable => (
             StatusCode::CONFLICT,
             Json(json!({"error": "previous_chat_unavailable"})),
+        ),
+        OperatorChatError::StoppedByPerson => (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "chat_stopped"})),
         ),
         OperatorChatError::ValidatorDesignationIdsUsed => (
             StatusCode::CONFLICT,

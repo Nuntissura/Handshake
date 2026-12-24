@@ -93,6 +93,7 @@ impl OperatorChatBackend for RecordingBackend {
 
     fn launch(
         &self,
+        _: uuid::Uuid,
         selection: OperatorChatLaunchSelection,
         owner_session_id: &str,
         working_dir: &str,
@@ -224,6 +225,7 @@ impl OperatorChatBackend for RejectingSelectionBackend {
 
     fn launch(
         &self,
+        _: uuid::Uuid,
         selection: OperatorChatLaunchSelection,
         owner_session_id: &str,
         working_dir: &str,
@@ -698,7 +700,7 @@ impl OperatorChatBackend for DeferredLaunchBackend {
             .expect("selection audit cells")
             .push((selection, cell));
     }
-    fn launch(&self, selection: OperatorChatLaunchSelection, owner: &str, folder: &str,
+    fn launch(&self, _: uuid::Uuid, selection: OperatorChatLaunchSelection, owner: &str, folder: &str,
         prompt: &str, _: Option<&str>, cell: LaunchCell) {
         assert_eq!(owner, "component-owner");
         assert_eq!(folder, "D:/work/deferred-component");
@@ -1017,7 +1019,7 @@ impl OperatorChatBackend for CardBackend {
         *cell.lock().unwrap() = Some(Ok(OperatorChatModelInventory::default()));
     }
     fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, _: SelectionCell) {}
-    fn launch(&self, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, _: LaunchCell) {}
+    fn launch(&self, _: uuid::Uuid, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, _: LaunchCell) {}
     fn fetch_transcript(&self, run_id: &str, cell: TranscriptCell) {
         self.read.lock().unwrap().push(run_id.to_owned());
         *cell.lock().unwrap() = Some(Ok(Vec::new()));

@@ -6,6 +6,7 @@
 //! handshake_core's real 404 fallback to the typed [`ChatSendError::EndpointMissing`] blocker. It never
 //! fabricates an assistant turn or misuses Flight Recorder runtime-chat event ingestion as a chat backend.
 
+pub(crate) mod live;
 mod panel;
 mod route;
 

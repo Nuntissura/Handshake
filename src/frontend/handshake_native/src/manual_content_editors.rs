@@ -1045,9 +1045,9 @@ answer, the pane says what is missing.\n\
 the turn of the model has ended; the app waits up to 330 seconds.\n\
 The model also gets the earlier messages of the chat, a cloud model too. When they no longer fit, the oldest stay \
 out and runtime-chat-note says so. \"New chat\" (runtime-chat-new-chat, in Operator Chat operator-chat.action.new-chat) \
-begins without them, and so does every new sign-in: older chats can then be read, but not continued. Cancel stops only the waiting here; \
-the model may still finish, and the text is then in Operator Chat under \"Earlier chats and runs\". When no \
-answer comes, runtime-chat-note says why.\n\n\
+begins without them, and so does every new sign-in: older chats can then be read, but not continued. \"Stop\" beside Send (runtime-chat-cancel, in Operator Chat \
+operator-chat.action.stop) ends the running answer in the backend, and the run counts as cancelled. The stopped \
+message does not go along with later ones. When no answer comes, runtime-chat-note says why.\n\n\
 Operator Chat (runtime-chat-open-operator-chat, or RUN > Open Operator Chat) does the same with more choices. \
 It reads the sessions and models by itself, and \"Your chat in this workspace\" is already chosen; that session \
 belongs to you and this workspace alone. Choose a model row, check the folder, write the prompt and choose \
@@ -3117,9 +3117,9 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
         AgentToolRow {
             author_id: crate::runtime_chat::RUNTIME_CHAT_CANCEL_AUTHOR_ID,
             surface: ManualSurface::Chat,
-            action_label: "Cancel active Runtime Chat request",
+            action_label: "Stop the answer",
             mcp_tool: "click_widget",
-            description: "click_widget{target:'runtime-chat-cancel'} stops waiting for the exact active request generation; a model that already works may still finish. Then enter a new draft.",
+            description: "click_widget{target:'runtime-chat-cancel'} ends the running answer in the backend; the message is over when terminal_outcome in runtime-chat-status is cancelled. Then enter a new draft. Without a sign-in it cancels the exact active request generation.",
         },
         AgentToolRow {
             author_id: crate::app::WORKSPACE_ROOT_DIALOG_AUTHOR_ID,

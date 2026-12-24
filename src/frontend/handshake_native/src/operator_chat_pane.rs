@@ -20,6 +20,7 @@ use handshake_layout_snapshot::ChatChoice;
 
 use crate::backend_client::{OperatorChatClient, OperatorChatRoutingFailure, EngineProfileSnapshotV1, EngineProfileIdentityV1};
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
+use crate::runtime_chat::live::LiveAnswer;
 
 pub const SURFACE_CONTRACT_ID: &str = "native_operator_chat_launch";
 pub const SURFACE_AUTHOR_ID: &str = "operator-chat.surface";
@@ -81,6 +82,8 @@ pub const EARLIER_AUTHOR_ID: &str = "operator-chat.earlier";
 /// Says whether the next message continues the chat.
 pub const CONTINUES_AUTHOR_ID: &str = "operator-chat.continues";
 pub const NEW_CHAT_AUTHOR_ID: &str = "operator-chat.action.new-chat";
+/// Ends the answer that a model is writing.
+pub const STOP_AUTHOR_ID: &str = "operator-chat.action.stop";
 pub const EARLIER_REFRESH_AUTHOR_ID: &str = "operator-chat.earlier.refresh";
 pub const EARLIER_MORE_AUTHOR_ID: &str = "operator-chat.earlier.more";
 
@@ -310,6 +313,10 @@ impl OperatorChatLaunched {
 
 pub(crate) const OLDER_LEFT_OUT: &str = "The oldest messages of this chat no longer went along to the model.";
 pub(crate) const PREVIOUS_CHAT_UNAVAILABLE: &str = "previous_chat_unavailable";
+/// How the backend says that the person stopped the answer.
+pub(crate) const CHAT_STOPPED: &str = "chat_stopped";
+pub(crate) const STOPPED_ANSWER: &str =
+    "You stopped the answer. The model does not get this message and its answer again later in the chat.";
 pub(crate) const BEGINS_NEW_CHAT: &str =
     "The next message begins a new chat. Chats of an earlier sign-in can be read, but not continued.";
 pub(crate) const CONTINUES_CHAT: &str = "The model also gets the earlier messages of this chat.";
@@ -1157,9 +1164,10 @@ pub trait OperatorChatBackend: Send + Sync {
         cell: SelectionCell,
     );
     /// Launch a CLI session for the operator selection into `cell`. The model also gets the earlier turns of the chat whose
-    /// last run is `previous_run_id`.
+    /// last run is `previous_run_id`. Under the new id `launch_id` the answer can be stopped.
     fn launch(
         &self,
+        launch_id: uuid::Uuid,
         selection: OperatorChatLaunchSelection,
         owner_session_id: &str,
         working_dir: &str,
@@ -1167,6 +1175,8 @@ pub trait OperatorChatBackend: Send + Sync {
         previous_run_id: Option<&str>,
         cell: LaunchCell,
     );
+    /// Ask the backend to end the answer of the launch `launch_id`. The launch itself then reports the end.
+    fn stop_launch(&self, _launch_id: uuid::Uuid) {}
     /// Fetch the captured transcript rows for a launched run into `cell` (F8,
     /// `GET /operator-chat/transcript/:run_id`).
     fn fetch_transcript(&self, run_id: &str, cell: TranscriptCell);
@@ -1313,6 +1323,7 @@ struct PendingLaunch {
     working_dir: String,
     prompt: String,
     cell: LaunchCell,
+    live: LiveAnswer,
 }
 
 struct PendingSelection {
@@ -1886,6 +1897,10 @@ impl OperatorChatLaunchPaneFactory {
                                         );
                                     }
                                 }
+                                Err(error) if error.contains(CHAT_STOPPED) => {
+                                    state.launch_status = Some(STOPPED_ANSWER.to_owned());
+                                    state.error = None;
+                                }
                                 Err(error) => {
                                     if error.contains(PREVIOUS_CHAT_UNAVAILABLE) {
                                         state.continues = None;
@@ -2083,10 +2098,12 @@ impl OperatorChatLaunchPaneFactory {
                 selection, display, workspace_id: state.workspace_id.clone(),
                 owner_session_id, working_dir: state.folder.clone(), prompt: state.prompt.clone(),
                 cell: Arc::new(Mutex::new(None)),
+                live: LiveAnswer::new(),
             };
+            let launch_id = pending.live.launch_id;
             let args = (pending.selection.clone(), pending.owner_session_id.clone(),
                 pending.working_dir.clone(), pending.prompt.clone(), pending.cell.clone(),
-                state.previous_run().map(str::to_owned));
+                state.previous_run().map(str::to_owned), launch_id);
             if !self.recovery_scope_is_active() {
                 state.error = Some("The captured launch account is no longer active.".to_owned());
                 return false;
@@ -2114,7 +2131,7 @@ impl OperatorChatLaunchPaneFactory {
             args
         };
         if let Some(client) = &self.client {
-            client.launch(pending.0, &pending.1, &pending.2, &pending.3, pending.5.as_deref(), pending.4);
+            client.launch(pending.6, pending.0, &pending.1, &pending.2, &pending.3, pending.5.as_deref(), pending.4);
             return true;
         }
         if let Ok(mut state) = self.state.lock() {
@@ -2912,6 +2929,15 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                         do_launch = true;
                     }
                 });
+                if let (Some(client), Some(pending)) = (&self.client, &mut state.pending_launch_request) {
+                    pending.live.follow(client.as_ref());
+                    if pending.live.is_stopping() {
+                        labelled_disabled_button(ui, STOP_AUTHOR_ID, "Stopping...");
+                    } else if labelled_button(ui, STOP_AUTHOR_ID, "Stop") {
+                        pending.live.stop(client.as_ref());
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), STOP_AUTHOR_ID);
+                    }
+                }
                 if !missing.is_empty() && !recording {
                     let load = if state.pending_models || state.load_models_at.is_some() {
                         " The sessions and models are being read."
@@ -3206,6 +3232,7 @@ mod client_safety_tests {
 
             fn launch(
                 &self,
+                _: uuid::Uuid,
                 selection: OperatorChatLaunchSelection,
                 _: &str,
                 _: &str,
@@ -3411,7 +3438,7 @@ mod client_safety_tests {
             fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, _: SelectionCell) {
                 panic!("local selection belongs to launch");
             }
-            fn launch(&self, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, cell: LaunchCell) {
+            fn launch(&self, _: uuid::Uuid, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, cell: LaunchCell) {
                 self.launches.lock().unwrap().push(cell);
             }
             fn fetch_transcript(&self, _: &str, cell: TranscriptCell) {

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::accesskit;
 
-use super::route::{ChatRoute, Finished};
+use super::route::{ChatRoute, End, Finished};
 use crate::operator_chat_pane::OperatorChatBackend;
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 use crate::theme::HsPalette;
@@ -17,7 +17,7 @@ pub const RUNTIME_CHAT_INPUT_AUTHOR_ID: &str = "runtime-chat-input";
 pub const RUNTIME_CHAT_STATUS_AUTHOR_ID: &str = "runtime-chat-status";
 /// Stable AccessKit author_id for the Runtime Chat send button.
 pub const RUNTIME_CHAT_SEND_AUTHOR_ID: &str = "runtime-chat-send";
-/// Stable AccessKit author_id for cancelling the exact active Runtime Chat request generation.
+/// Stable AccessKit author_id of the button that stops the running answer, or the request without a sign-in.
 pub const RUNTIME_CHAT_CANCEL_AUTHOR_ID: &str = "runtime-chat-cancel";
 /// Stable author_id for one transcript role label.
 pub fn runtime_chat_turn_role_author_id(index: usize) -> String {
@@ -457,7 +457,7 @@ impl RuntimeChatPanel {
                 active.task.abort();
                 active.generation
             })
-            .or_else(|| self.route.as_mut().and_then(ChatRoute::stop_waiting));
+            .or_else(|| self.route.as_mut().and_then(ChatRoute::forget));
         self.deliveries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -469,21 +469,25 @@ impl RuntimeChatPanel {
         let Some(Finished {
             generation,
             message,
-            result,
+            end,
         }) = self.route.as_mut().and_then(ChatRoute::drain)
         else {
             return;
         };
         self.terminal_send_generation = Some(generation);
-        let outcome = match result {
-            Ok(answer) => {
+        let outcome = match end {
+            End::Answer(answer) => {
                 self.turns.push(ChatTurn {
                     role: ChatRole::Assistant,
                     body: answer,
                 });
                 "completed"
             }
-            Err(()) => {
+            End::Stopped => {
+                self.last_cancelled_generation = Some(generation);
+                "cancelled"
+            }
+            End::NoAnswer => {
                 if self.draft.is_empty() {
                     self.draft = message;
                 }
@@ -802,25 +806,34 @@ impl RuntimeChatPanel {
             let _ = self.send_current_message(Some(ui.ctx().clone()));
         }
         if self.active_generation().is_some() {
-            let cancel = ui.add(
-                egui::Button::new(egui::RichText::new("Cancel").color(palette.text))
+            let (name, label, enabled) = match &self.route {
+                Some(route) => ("Stop", "Stop the answer", route.can_stop()),
+                None => ("Cancel", "Cancel active Runtime Chat request", true),
+            };
+            let cancel = ui.add_enabled(
+                enabled,
+                egui::Button::new(egui::RichText::new(name).color(palette.text))
                     .fill(palette.surface)
                     .wrap_mode(egui::TextWrapMode::Extend)
                     .min_size(egui::vec2(ACTION_WIDTH, 28.0)),
             );
             ui.ctx().accesskit_node_builder(cancel.id, |node| {
                 node.set_author_id(RUNTIME_CHAT_CANCEL_AUTHOR_ID.to_owned());
-                node.set_label("Cancel active Runtime Chat request".to_owned());
+                node.set_label(label.to_owned());
             });
             if cancel.clicked() {
                 self.focus_owner_author_id = Some(RUNTIME_CHAT_CANCEL_AUTHOR_ID.to_owned());
+                ui.ctx().request_repaint();
+                if let Some(route) = &mut self.route {
+                    route.stop();
+                    return;
+                }
                 self.last_cancelled_generation = self.cancel_active_send();
                 self.terminal_send_generation = self.last_cancelled_generation;
                 self.terminal_send_outcome = self
                     .last_cancelled_generation
                     .map(|_| "cancelled".to_owned());
                 self.last_error = None;
-                ui.ctx().request_repaint();
             }
         }
     }

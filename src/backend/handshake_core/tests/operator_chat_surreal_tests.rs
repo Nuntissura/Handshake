@@ -7616,6 +7616,84 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
     cleanup_scope(isolated, storage).await;
 }
 
+/// The person stops an answer between two of its parts. The launch ends as stopped and its lane as cancelled; what the
+/// model had written before stays, and nothing that comes later is taken.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_answer_is_stopped_between_two_chunks() {
+    use axum::http::StatusCode;
+
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, person) =
+        open_authenticated_scope_bound("stopped-chat", Some(&channel_binding_hash)).await;
+    let store = person.store();
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::WaitForCancellation,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    harness.probe.late_block.store(true, Ordering::SeqCst);
+    *harness.probe.plain_answer.lock().expect("plain answer") = Some("The first line.");
+    let router = mounted_chat(
+        &storage,
+        &person,
+        ModelCatalog::empty(),
+        Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+        harness.service.clone(),
+    );
+    let send = async |method: &str, path: &str, body: Value| {
+        send_as_owner(&router, &person, binding.token(), method, path, body).await
+    };
+
+    let (_, models) = send("GET", "/operator-chat/models", Value::Null).await;
+    let own = models["own_session_id"].as_str().expect("the own chat session");
+    let launch_id = Uuid::new_v4();
+    let stop = format!("/operator-chat/launch/{launch_id}/stop");
+    let not_running = (StatusCode::NOT_FOUND, json!({"error": "chat_not_running"}));
+    assert_eq!(send("POST", &stop, json!({})).await, not_running);
+    let mut body = route_launch(&without_profile_chats()[0], own);
+    body["launch_id"] = json!(launch_id);
+    let (ended, ()) = tokio::join!(send("POST", "/operator-chat/launch", body), async {
+        wait_for!(
+            "the model waits before its next part",
+            harness.probe.prefix_consumed.load(Ordering::SeqCst)
+        );
+        let stopping = send("POST", &stop, json!({})).await;
+        assert_eq!(stopping, (StatusCode::OK, json!({"status": "stopping"})));
+    });
+    assert_eq!(ended, (StatusCode::CONFLICT, json!({"error": "chat_stopped"})));
+    assert_eq!(send("POST", &stop, json!({})).await, not_running);
+
+    let run_id = harness.probe.run_id().expect("launched run");
+    let (_, transcript) =
+        send("GET", &format!("/operator-chat/transcript/{run_id}"), Value::Null).await;
+    let shown = transcript["rows"]
+        .as_array()
+        .expect("rows array")
+        .iter()
+        .map(|row| row["text"].as_str().expect("text"))
+        .collect::<Vec<_>>();
+    assert_eq!(shown, ["audit the repo", "The first line."]);
+    let lane_id = harness.probe.lane_id().expect("launched lane");
+    assert_eq!(stored_lane_status(&storage, &lane_id).await, json!("cancelled"));
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+
+    flush_durable(&mut harness, "stopped chat").await;
+    drop(router);
+    drop(harness);
+    drop((store, person));
+    drop(process_store);
+    cleanup_scope(isolated, storage).await;
+}
+
 fn registry_session(
     session_id: &str,
     parent_session_id: Option<&str>,
