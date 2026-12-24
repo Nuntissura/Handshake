@@ -38,6 +38,12 @@ pub(super) const CONTEXT_MISMATCH: &str = "recovery_context_mismatch";
 pub(super) const RETRY_ACTION: &str = "retry_unconfirmed_attempt";
 /// Why a job waits after a failure that came after the model had answered.
 pub(super) const ANSWER_KEPT: &str = "recorded_answer_kept";
+/// The model answered and the answer could not be written to the attempt.
+pub(super) const ANSWER_NOT_STORED: &str = "HSK-500-WORKFLOW-ANSWER-NOT-STORED";
+
+pub(super) fn answer_not_stored(error: WorkflowError) -> WorkflowError {
+    WorkflowError::Terminal(format!("{ANSWER_NOT_STORED}: {error}"))
+}
 
 /// Who the attempt was made for. A later login of the same account is the same owner.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]

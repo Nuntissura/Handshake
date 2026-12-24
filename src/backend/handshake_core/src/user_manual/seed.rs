@@ -488,7 +488,8 @@ fn page_core_workflows() -> NewUserManualPage {
                  already runs cannot be started a second time.\n\n\
                  A run that fails after the model answered (a file could not be written, the store was away) \
                  does not end the job. It waits with the reason `recorded_answer_kept`; resume it, and the \
-                 recorded answer is used without asking the model again. Diagnostics record these events \
+                 recorded answer is used without asking the model again. If the answer itself could not be \
+                 written, the job waits with `unconfirmed_side_effect`. Diagnostics record these events \
                  with the codes `HSK-MT-RUN-INTERRUPTED`, `HSK-MT-STEP-UNCONFIRMED`, \
                  `HSK-MT-STEP-OWNER-MISMATCH`, `HSK-MT-STEP-REPLAYED` and `HSK-MT-RETRY-REFUSED`, with ids, \
                  counts and times only.",

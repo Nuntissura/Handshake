@@ -12585,7 +12585,10 @@ async fn run_job(
             if !matches!(error, WorkflowError::SecurityViolation(_)));
         if interrupted {
             // A failure after the model answered must not cost the answer: a failed job cannot be
-            // resumed, a waiting one can.
+            // resumed, a waiting one can. If the answer itself was not written, the next run finds
+            // the attempt without one and asks the person before the model is asked again.
+            let not_stored = matches!(&result, Err(WorkflowError::Terminal(message))
+                if message.starts_with(recovery::ANSWER_NOT_STORED));
             let kept = recovery::job_keeps_an_answer(state, job.job_id).await;
             recovery::diagnose(
                 state,
@@ -12595,14 +12598,19 @@ async fn run_job(
                 format!("workflow run {workflow_run_id}; recorded answer kept: {kept}"),
             )
             .await;
-            if kept {
+            if kept || not_stored {
+                let reason = if not_stored {
+                    recovery::UNCONFIRMED
+                } else {
+                    recovery::ANSWER_KEPT
+                };
                 let error = result.err().map(|error| error.to_string()).unwrap_or_default();
                 result = Ok(RunJobOutcome {
                     state: JobState::AwaitingUser,
-                    status_reason: recovery::ANSWER_KEPT.to_string(),
+                    status_reason: reason.to_string(),
                     output: Some(json!({
                         "wp_id": wp_id,
-                        "reason": recovery::ANSWER_KEPT,
+                        "reason": reason,
                         "error": error,
                     })),
                     error_message: Some(error),
@@ -20700,7 +20708,8 @@ NEED: {{what you need to unblock}}
                         // The answer is on record before the checks run.
                         attempt_result.retry_decision = None;
                         recovery::record(state, attempt_id, &attempt_result, JobState::Running)
-                            .await?;
+                            .await
+                            .map_err(recovery::answer_not_stored)?;
                         recovery::receipt(
                             state,
                             &lineage,
@@ -20722,7 +20731,8 @@ NEED: {{what you need to unblock}}
                         );
                     }
                     recovery::record(state, attempt_id, &attempt_result, JobState::Completed)
-                        .await?;
+                        .await
+                        .map_err(recovery::answer_not_stored)?;
                     recovery::receipt(
                         state,
                         &lineage,
