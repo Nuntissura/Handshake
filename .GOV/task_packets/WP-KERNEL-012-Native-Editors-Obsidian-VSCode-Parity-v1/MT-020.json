@@ -14,7 +14,7 @@
   "title": "E2-MT020-SaveToFormatDraftRecovery",
   "group": "E2 Rich-text editor (Obsidian/Notion parity)",
   "created_at_utc": "2026-06-19T00:00:00Z",
-  "updated_at_utc": "2026-07-14T02:13:51.1836406Z",
+  "updated_at_utc": "2026-12-24T20:31:22.287561+00:00",
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-020.json",
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json"
@@ -595,5 +595,18 @@
       "every file is fetched because it is written to the folder, so the limits are checked before a picture goes into the HTML and not before the fetch as red_team.minimum_controls[0] says",
       "older than this patch: over the total limit the label is total_size_exceeded, while red_team.minimum_controls[0] says size_exceeded; kept, because it tells the two limits apart"
     ]
+  },
+  "host_lead_20261224_draft_delete_on_save": {
+    "recorded_at_utc": "2026-12-24T20:31:22.287561+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "concerns": "scope/summary: \"On successful canonical save: call DELETE /knowledge/documents/{id}/draft (clearRichDocumentDraft) to clean up.\" and \"on save call clearRichDocumentDraft\"; the same step in scope/ports_from_react/1.",
+    "decision": "After a clean save the app no longer sends that separate request, because the save transaction itself deletes the draft. The app still sends it when a draft write is open or has failed.",
+    "effect_for_the_person": "Unchanged: no draft is left after saving.",
+    "reason": "Fewer store commits per save.",
+    "backend_checked": "The save transaction in src/backend/handshake_core/src/storage/surreal/knowledge.rs deletes the drafts of the document in the same transaction (read at 7f9d06f5d, line 2509). The change in the app was not read for this record.",
+    "found_by": "aed1545319e68d549",
+    "review": "By afe34c560918f0b95.",
+    "state": "The code is not built yet.",
+    "unchanged": "Status, verdict and acceptance criteria. No criterion asks for this request after a save; criterion 6 (Discard) still uses it."
   }
 }
