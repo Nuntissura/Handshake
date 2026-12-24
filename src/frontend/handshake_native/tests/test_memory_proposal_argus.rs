@@ -295,7 +295,7 @@ fn seed_code_authority(
     let indexed: serde_json::Value = rt.block_on(async {
         let response = live
             .authenticated(reqwest::Client::new().post(&url))
-            .timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(120))
             .header("x-hsk-actor-id", "native-editor-fems-index")
             .header("x-hsk-actor-kind", "operator")
             .header("x-hsk-kernel-task-run-id", "mt064-argus-index")

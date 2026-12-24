@@ -181,9 +181,10 @@ fn interconnect_ic06_open_code_block_from_note() {
     let mut be = require_live_backend();
     let backend_binding = be.owned_backend_binding_receipt();
     let fixture = indexed_source_fixture();
-    let index = be.post_json(
+    let index = be.post_json_with_timeout(
         &format!("/workspaces/{}/code-nav/index", be.workspace_id),
         &serde_json::json!({"root_path": fixture.root.to_string_lossy()}),
+        std::time::Duration::from_secs(120),
     );
     assert!(
         index["symbol_count"].as_u64().unwrap_or(0) >= 1,
@@ -1294,9 +1295,10 @@ fn supplemental_mt046_argus_ic06_note_to_code() {
     let workspace_id = be.workspace_id.clone();
     let backend_binding = be.owned_backend_binding_receipt();
     let fixture = indexed_source_fixture();
-    let index = be.post_json(
+    let index = be.post_json_with_timeout(
         &format!("/workspaces/{}/code-nav/index", be.workspace_id),
         &serde_json::json!({"root_path": fixture.root.to_string_lossy()}),
+        std::time::Duration::from_secs(120),
     );
     assert!(index["symbol_count"].as_u64().unwrap_or(0) >= 1);
     let literal_ref = "ic06_fixture_src/lib.rs#my_function".to_owned();

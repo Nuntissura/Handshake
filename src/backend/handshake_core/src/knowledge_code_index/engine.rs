@@ -1081,6 +1081,10 @@ impl CodeIndexEngine {
                 return Ok(None);
             }
             let Some(language) = super::parser::detect_code_language(relative_path) else {
+                if detect_config_format(relative_path).is_none() {
+                    // Neither code nor configuration, a README for example. Neither writer indexes it.
+                    continue;
+                }
                 return Ok(None);
             };
             let Ok(text) = std::str::from_utf8(&file.content) else {
@@ -1236,6 +1240,9 @@ impl CodeIndexEngine {
             });
         }
 
+        if writes.is_empty() {
+            return Ok(None);
+        }
         let entity_keys = writes
             .iter()
             .flat_map(|file| {
