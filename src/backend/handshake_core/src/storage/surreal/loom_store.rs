@@ -3244,9 +3244,16 @@ pub(crate) async fn search_loom_graph(
         let mut block_filters = filters.clone();
         block_filters.source_kinds = block_kinds;
         let mut found = [0_u32; 3];
-        for row in
-            search_loom_blocks(db, workspace_id, query, block_filters, u32::MAX, 0).await?
-        {
+        let mut rows =
+            search_loom_blocks(db, workspace_id, query, block_filters, u32::MAX, 0).await?;
+        // The order of `order_loom_graph_results`: with another order here the pages overlap and leave rows out.
+        rows.sort_by(|left, right| {
+            right
+                .score
+                .total_cmp(&left.score)
+                .then_with(|| left.block.block_id.cmp(&right.block.block_id))
+        });
+        for row in rows {
             let block = row.block;
             let actual_kind = source_kind(&block);
             let found = &mut found[match actual_kind {
