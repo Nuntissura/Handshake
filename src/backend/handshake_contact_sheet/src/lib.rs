@@ -27,6 +27,9 @@ pub struct ContactSheetExportItem {
     /// from a request nor written into the receipt.
     #[serde(skip)]
     pub thumbnail: Option<String>,
+    /// The sheet's picture limit was reached before this cell. Set by the server only.
+    #[serde(skip)]
+    pub over_limit: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -107,13 +110,28 @@ pub fn generate_contact_sheet_export(
     let cell_count = rows.saturating_mul(columns);
     let rendered_item_count = request.items.len().min(cell_count);
     let omitted_item_count = request.items.len().saturating_sub(rendered_item_count);
-    let layout = contact_sheet_layout(rows, columns, dpi, request.include_labels);
+    let mut layout = contact_sheet_layout(rows, columns, dpi, request.include_labels);
     let rendered_items = &request.items[..rendered_item_count];
+    // A sheet that had to leave pictures out says so above the cells.
+    let caption = rendered_items.iter().any(|item| item.over_limit).then(|| {
+        let shown = rendered_items
+            .iter()
+            .filter(|item| item.thumbnail.is_some())
+            .count();
+        format!("{shown} of {} pictures shown", request.items.len())
+    });
+    let caption_height = if caption.is_some() {
+        (dpi / 6).max(24)
+    } else {
+        0
+    };
+    layout.height_px = layout.height_px.saturating_add(caption_height);
     let svg = render_contact_sheet_svg(
         &layout,
         rendered_items,
         request.include_labels,
         &thumbnail_fit,
+        caption.as_deref().map(|text| (text, caption_height)),
     );
     let svg_sha256 = sha256_hex(svg.as_bytes());
     let receipt_json = serde_json::json!({
@@ -203,6 +221,7 @@ fn render_contact_sheet_svg(
     items: &[ContactSheetExportItem],
     include_labels: bool,
     thumbnail_fit: &str,
+    caption: Option<(&str, usize)>,
 ) -> String {
     let mut svg = String::new();
     svg.push_str(&format!(
@@ -210,6 +229,15 @@ fn render_contact_sheet_svg(
         layout.width_px, layout.height_px, layout.width_px, layout.height_px
     ));
     svg.push_str(r##"<rect width="100%" height="100%" fill="#101316"/>"##);
+    if let Some((text, height)) = caption {
+        svg.push_str(&format!(
+            r##"<text x="{}" y="{}" fill="#d8dee4" font-size="{}" font-family="Inter, Segoe UI, sans-serif">{}</text><g transform="translate(0 {height})">"##,
+            layout.gap_px,
+            height * 3 / 4,
+            height / 2,
+            xml_escape(text)
+        ));
+    }
     for (index, item) in items.iter().enumerate() {
         let row = index / layout.columns;
         let column = index % layout.columns;
@@ -249,7 +277,7 @@ fn render_contact_sheet_svg(
         }
         let picture = match item.thumbnail.as_deref() {
             Some(thumbnail) => Some((thumbnail, "1")),
-            None => source_ref_is_svg_usable(&item.source_ref)
+            None => (!item.over_limit && source_ref_is_svg_usable(&item.source_ref))
                 .then_some((escaped_source_ref.as_str(), "0.72")),
         };
         if let Some((href, opacity)) = picture {
@@ -278,6 +306,9 @@ fn render_contact_sheet_svg(
                 xml_escape(&item.label)
             ));
         }
+        svg.push_str("</g>");
+    }
+    if caption.is_some() {
         svg.push_str("</g>");
     }
     svg.push_str("</svg>");
@@ -362,7 +393,29 @@ mod tests {
             source_ref: format!("dataset://source/{id}.png"),
             media_ref: None,
             thumbnail: None,
+            over_limit: false,
         }
+    }
+
+    #[test]
+    fn contact_sheet_over_its_picture_limit_says_how_many_are_shown() {
+        let mut shown = item("i1");
+        shown.thumbnail = Some("data:image/jpeg;base64,AA==".to_owned());
+        let mut left_out = item("i2");
+        left_out.over_limit = true;
+        let sheet = generate_contact_sheet_export(GenerateContactSheetRequest {
+            source_kind: "ingest_batch".to_owned(),
+            source_ref: "batch-4".to_owned(),
+            rows: 1,
+            columns: 2,
+            dpi: 150,
+            include_labels: true,
+            thumbnail_fit: "contain".to_owned(),
+            output_path: None,
+            items: vec![shown, left_out],
+        })
+        .expect("contact sheet");
+        assert!(sheet.svg.contains("1 of 2 pictures shown"));
     }
 
     #[test]

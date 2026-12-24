@@ -66,7 +66,10 @@ use crate::atelier::intake::{
     ApplyIntakeClassificationRequest, IntakeBatchClassificationFailure,
     IntakeClassificationApplyResult, IntakeClassificationMetadata, IntakeItem, IntakeLane,
 };
-use crate::atelier::media::parse_native_artifact_payload_ref;
+use crate::atelier::media::{
+    parse_native_artifact_payload_ref, MediaDerivativeGenerated, MediaDerivativeKind,
+    MediaDerivativeRequest, MediaDerivativeStatus,
+};
 use crate::atelier::model_lease::ModelLeaseRecord;
 use crate::atelier::refs::{collection_ref, media_asset_ref};
 use crate::atelier::{AtelierError, AtelierStore};
@@ -602,7 +605,7 @@ async fn export_contact_sheet(
             Some(expected_thread_id.as_str()),
         )
         .await?;
-        let validated_items = validate_contact_sheet_source_items(&state, &payload).await?;
+        let validated_items = validate_contact_sheet_source_items(&state, &payload, &actor).await?;
         let export = generate_contact_sheet_export(GenerateContactSheetRequest {
             source_kind: payload.source_kind,
             source_ref: payload.source_ref,
@@ -685,6 +688,7 @@ async fn export_contact_sheet(
 async fn validate_contact_sheet_source_items(
     state: &AppState,
     payload: &ContactSheetExportApiRequest,
+    actor: &str,
 ) -> Result<Vec<ContactSheetExportItem>, ApiError> {
     if payload.source_kind.trim() != "ingest_batch" {
         return Err(atelier_error(AtelierError::Validation(format!(
@@ -738,26 +742,20 @@ async fn validate_contact_sheet_source_items(
         .iter()
         .map(|item| canonical[&item.item_id].clone())
         .collect::<Vec<_>>();
-    let mut thumbnails = Vec::with_capacity(drawn);
-    for path in openable_picture_paths(&store, &drawn_items).await? {
-        thumbnails.push(match path {
-            Some(path) => tokio::task::spawn_blocking(move || contact_sheet_thumbnail(&path))
-                .await
-                .map_err(internal_error)?,
-            None => None,
-        });
-    }
-    thumbnails.resize(payload.items.len(), None);
+    let paths = openable_picture_paths(&store, &drawn_items).await?;
+    let mut pictures = contact_sheet_pictures(&store, &drawn_items, &paths, actor).await?;
+    pictures.resize(payload.items.len(), (None, false));
     Ok(payload
         .items
         .iter()
-        .zip(thumbnails)
-        .map(|(item, thumbnail)| ContactSheetExportItem {
+        .zip(pictures)
+        .map(|(item, (thumbnail, over_limit))| ContactSheetExportItem {
             item_id: item.item_id.clone(),
             label: item.label.clone(),
             source_ref: item.source_ref.clone(),
             media_ref: None,
             thumbnail,
+            over_limit,
         })
         .collect())
 }
@@ -993,19 +991,19 @@ async fn facial_analysis_items(
         .collect())
 }
 
-/// The picture of one contact-sheet cell, small enough to embed. A file that cannot be opened keeps
-/// its name tile.
-fn contact_sheet_thumbnail(path: &str) -> Option<String> {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
+/// Edge of a contact-sheet thumbnail in pixels.
+const CONTACT_SHEET_THUMBNAIL_PX: u32 = 384;
+/// Pictures decoded at the same time.
+const CONTACT_SHEET_WORKERS: usize = 4;
+/// All pictures of one sheet together stay under this; the cells after it keep their name tile.
+const CONTACT_SHEET_PICTURE_BUDGET: usize = 64 * 1024 * 1024;
+
+/// A small JPEG of the picture at `path`; `None` when this build cannot decode it.
+fn contact_sheet_thumbnail(path: &str) -> Option<Vec<u8>> {
     use image::ImageDecoder as _;
 
-    let bytes = fs::read(path).ok()?;
-    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        // No WebP decoder in this build: a small original is embedded as it is.
-        return (bytes.len() <= 2 * 1024 * 1024)
-            .then(|| format!("data:image/webp;base64,{}", STANDARD.encode(&bytes)));
-    }
-    let mut decoder = image::ImageReader::new(std::io::Cursor::new(&bytes))
+    let mut decoder = image::ImageReader::open(path)
+        .ok()?
         .with_guessed_format()
         .ok()?
         .into_decoder()
@@ -1014,13 +1012,172 @@ fn contact_sheet_thumbnail(path: &str) -> Option<String> {
     let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(orientation);
     let mut jpeg = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(picture.thumbnail(384, 384).to_rgb8())
+    let edge = CONTACT_SHEET_THUMBNAIL_PX;
+    image::DynamicImage::ImageRgb8(picture.thumbnail(edge, edge).to_rgb8())
         .write_to(&mut jpeg, image::ImageFormat::Jpeg)
         .ok()?;
-    Some(format!(
-        "data:image/jpeg;base64,{}",
-        STANDARD.encode(jpeg.into_inner())
-    ))
+    Some(jpeg.into_inner())
+}
+
+/// The asset whose own file `path` is: only its thumbnail may be kept or reused.
+async fn thumbnail_asset(store: &AtelierStore, content_hash: &str, path: &str) -> Option<Uuid> {
+    let asset = store.get_media_asset_by_hash(content_hash).await.ok()??;
+    (resolve_facial_ingest_local_path(&asset.artifact_ref).as_deref() == Some(path))
+        .then_some(asset.asset_id)
+}
+
+async fn kept_thumbnail(store: &AtelierStore, asset_id: Uuid) -> Option<Vec<u8>> {
+    let edge = CONTACT_SHEET_THUMBNAIL_PX as i32;
+    let kept = store
+        .list_media_derivatives(asset_id)
+        .await
+        .ok()?
+        .into_iter()
+        .find(|derivative| {
+            derivative.derivative_kind == MediaDerivativeKind::Thumbnail
+                && derivative.status == MediaDerivativeStatus::Generated
+                && derivative.target_width == edge
+                && derivative.target_height == edge
+                && derivative.format == "jpeg"
+        })?;
+    fs::read(resolve_facial_ingest_local_path(
+        kept.artifact_ref.as_deref()?,
+    )?)
+    .ok()
+}
+
+/// Stores a thumbnail as the asset's derivative, so the next sheet does not decode the picture.
+async fn keep_thumbnail(
+    store: &AtelierStore,
+    asset_id: Uuid,
+    jpeg: &[u8],
+    actor: &str,
+) -> Result<(), AtelierError> {
+    let edge = CONTACT_SHEET_THUMBNAIL_PX as i32;
+    let derivative = store
+        .request_media_derivative(&MediaDerivativeRequest {
+            asset_id,
+            derivative_kind: MediaDerivativeKind::Thumbnail,
+            target_width: edge,
+            target_height: edge,
+            format: "jpeg".to_owned(),
+            requested_by: actor.to_owned(),
+        })
+        .await?;
+    // A record that someone else is working on, or that failed, is left as it is.
+    if derivative.status != MediaDerivativeStatus::Pending {
+        return Ok(());
+    }
+    let workspace_root =
+        resolve_workspace_root().map_err(|error| AtelierError::Internal(error.to_string()))?;
+    let artifact_id = Uuid::now_v7();
+    let manifest = ArtifactManifest {
+        artifact_id,
+        layer: ArtifactLayer::L1,
+        kind: ArtifactPayloadKind::File,
+        mime: "image/jpeg".to_owned(),
+        filename_hint: Some("thumbnail.jpg".to_owned()),
+        created_at: Utc::now(),
+        created_by_job_id: None,
+        source_entity_refs: Vec::new(),
+        source_artifact_refs: Vec::new(),
+        content_hash: sha256_hex(jpeg),
+        size_bytes: jpeg.len() as u64,
+        classification: ArtifactClassification::Low,
+        exportable: true,
+        retention_ttl_days: None,
+        pinned: Some(true),
+        hash_basis: Some("atelier-contact-sheet-thumbnail".to_owned()),
+        hash_exclude_paths: Vec::new(),
+    };
+    write_file_artifact(&workspace_root, &manifest, jpeg)
+        .map_err(|error| AtelierError::Internal(error.to_string()))?;
+    store
+        .mark_media_derivative_generating(derivative.derivative_id, actor)
+        .await?;
+    let root = artifact_root_rel(ArtifactLayer::L1, artifact_id);
+    store
+        .record_media_derivative_generated_with_artifact(&MediaDerivativeGenerated {
+            derivative_id: derivative.derivative_id,
+            artifact_ref: format!("artifact://{root}/payload"),
+            artifact_manifest_ref: format!("artifact://{root}/artifact.json"),
+            mime: "image/jpeg".to_owned(),
+            byte_len: jpeg.len() as i64,
+            updated_by: actor.to_owned(),
+        })
+        .await?;
+    Ok(())
+}
+
+/// Per cell the picture as a `data:` URI, and whether the sheet's limit left it out. Thumbnails are
+/// taken from the store or made a few at a time and then kept there.
+async fn contact_sheet_pictures(
+    store: &AtelierStore,
+    items: &[IntakeItem],
+    paths: &[Option<String>],
+    actor: &str,
+) -> Result<Vec<(Option<String>, bool)>, ApiError> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+    let mut pictures = Vec::with_capacity(paths.len());
+    let mut used = 0;
+    for (items, paths) in items
+        .chunks(CONTACT_SHEET_WORKERS)
+        .zip(paths.chunks(CONTACT_SHEET_WORKERS))
+    {
+        if used >= CONTACT_SHEET_PICTURE_BUDGET {
+            pictures.extend(paths.iter().map(|path| (None, path.is_some())));
+            continue;
+        }
+        let mut cells = Vec::with_capacity(paths.len());
+        for (item, path) in items.iter().zip(paths) {
+            let asset_id = match (path, item.content_hash.as_deref()) {
+                (Some(path), Some(content_hash)) => {
+                    thumbnail_asset(store, content_hash, path).await
+                }
+                _ => None,
+            };
+            let kept = match asset_id {
+                Some(asset_id) => kept_thumbnail(store, asset_id).await,
+                None => None,
+            };
+            let making = match path {
+                Some(path) if kept.is_none() => {
+                    let path = path.clone();
+                    Some(tokio::task::spawn_blocking(move || {
+                        contact_sheet_thumbnail(&path)
+                    }))
+                }
+                _ => None,
+            };
+            cells.push((asset_id, kept, making));
+        }
+        for (asset_id, kept, making) in cells {
+            let jpeg = match making {
+                Some(task) => {
+                    let made = task.await.map_err(internal_error)?;
+                    if let (Some(asset_id), Some(jpeg)) = (asset_id, made.as_deref()) {
+                        if let Err(error) = keep_thumbnail(store, asset_id, jpeg, actor).await {
+                            tracing::warn!(target: "handshake_core::atelier", %error, "thumbnail not kept");
+                        }
+                    }
+                    made
+                }
+                None => kept,
+            };
+            let picture =
+                jpeg.map(|jpeg| format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg)));
+            let size = picture.as_ref().map_or(0, String::len);
+            if used + size > CONTACT_SHEET_PICTURE_BUDGET {
+                used = CONTACT_SHEET_PICTURE_BUDGET;
+                pictures.push((None, true));
+            } else {
+                used += size;
+                pictures.push((picture, false));
+            }
+        }
+    }
+    Ok(pictures)
 }
 
 #[allow(clippy::too_many_arguments)]

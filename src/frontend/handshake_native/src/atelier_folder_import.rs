@@ -284,20 +284,24 @@ mod tests {
         fs::write(chosen.path().join("own.png"), b"inside").expect("write inside file");
         fs::write(chosen.path().join("notes.txt"), b"text").expect("write other file");
         fs::create_dir(chosen.path().join("more")).expect("create subfolder");
-        match std::os::windows::fs::symlink_file(&secret, chosen.path().join("way-out.png")) {
-            Ok(()) => {}
-            // ERROR_PRIVILEGE_NOT_HELD: no developer mode and not an administrator.
+        // Creating a link needs developer mode or an administrator; only the link check needs it.
+        let linked = match std::os::windows::fs::symlink_file(
+            &secret,
+            chosen.path().join("way-out.png"),
+        ) {
+            Ok(()) => true,
+            // ERROR_PRIVILEGE_NOT_HELD
             Err(error) if error.raw_os_error() == Some(1314) => {
                 // Written to the stream itself, which the test runner does not capture.
                 use std::io::Write as _;
                 let _ = writeln!(
                     std::io::stderr(),
-                    "SKIPPED a_link_out_of_the_chosen_folder_is_not_read: this PC cannot create file links"
+                    "SKIPPED the link check of a_link_out_of_the_chosen_folder_is_not_read: this PC cannot create file links"
                 );
-                return;
+                false
             }
             Err(error) => panic!("create a file link: {error}"),
-        }
+        };
 
         let listing = list_folder(chosen.path()).expect("list the chosen folder");
 
@@ -308,12 +312,14 @@ mod tests {
             .collect();
         assert_eq!(names, ["own.png"]);
         assert_eq!((listing.other_files, listing.subfolders), (1, 1));
-        assert_eq!(
-            listing.refused,
-            [(
-                "way-out.png".to_owned(),
-                "link leads out of the folder".to_owned()
-            )]
-        );
+        if linked {
+            assert_eq!(
+                listing.refused,
+                [(
+                    "way-out.png".to_owned(),
+                    "link leads out of the folder".to_owned()
+                )]
+            );
+        }
     }
 }

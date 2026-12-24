@@ -2101,7 +2101,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         SurfaceGroup::Atelier,
         "POST",
         "/atelier/contact-sheets/export",
-        "Render a contact sheet and store it as artifacts. A cell shows the picture of this account's own item (rows 1-42, columns 1-24, so one sheet holds a whole batch); an item without a picture keeps a name tile.",
+        "Render a contact sheet and store it as artifacts. A cell shows a small thumbnail of this account's own picture (rows 1-42, columns 1-24, so one sheet holds a whole batch); an item without a picture keeps a name tile. Thumbnails are kept for the next sheet. Above 64 MiB of thumbnails the rest stay name tiles and the sheet says how many are shown.",
         "JSON: source_kind, source_ref, rows, columns, dpi, items; optional include_labels, thumbnail_fit, output_path. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the sheet source.",
         "JSON artifact refs of the sheet."
     ),

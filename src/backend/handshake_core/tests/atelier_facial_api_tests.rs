@@ -2715,6 +2715,21 @@ async fn atelier_folder_import_takes_a_folder_to_a_kept_picture() {
             )
             .expect("read the sheet");
             assert_eq!(svg.matches("data:image/jpeg;base64,").count(), 2);
+            // The made thumbnail is kept for the next sheet.
+            let kept_asset = Uuid::parse_str(&assets[0]).expect("asset uuid");
+            let kept = atelier_api::with_account_session(
+                &state,
+                &owner.headers(),
+                harness.atelier.list_media_derivatives(kept_asset),
+            )
+            .await
+            .expect("owner account scope")
+            .expect("list derivatives");
+            assert!(
+                kept.iter()
+                    .any(|derivative| derivative.artifact_ref.is_some()),
+                "{kept:?}"
+            );
 
             // The same picture from a second folder is a new item on the same asset.
             let second: Value = operator_actor(
