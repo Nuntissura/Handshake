@@ -69191,5 +69191,28 @@
     ],
     "navigation_0864": "red under the open whole-WP condition navigation_flight_recorder (operator_decision_20261222_mt172_pass_scope); no blocker for the MT-172 verdict, never listed as green",
     "production_build": "held (host_lead_20261224_hold_builds_for_unrun_tests)"
+  },
+  "host_lead_20261224_release_last_head_149c8663_amendment_1": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "replaces": "start_condition of host_lead_20261224_release_last_head_149c8663",
+    "why": "0920 and 0830 are red on 0903671c and need a repair that this head does not contain, so it is not the final head. Its first programs still answer other open reds and the library has the most tests that never ran.",
+    "released_now": [
+      "step_1",
+      "step_2 (library)"
+    ],
+    "not_released": "steps 3 to 5; they wait for the head with the repairs of 0920 and 0830",
+    "tests": "0962 once on 0903671c for its log; 0973 and 0984 are held for the next head",
+    "results_so_far_on_0903671c": {
+      "green": [
+        "0817",
+        "cloud policy 23 (first proof of lanes-12 and lanes-14)",
+        "cloud policy 21"
+      ],
+      "red": [
+        "0920",
+        "0830 (later point than before: the first naming of a validator fails while its login is made)"
+      ]
+    }
   }
 }
