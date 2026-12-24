@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-225",
   "created_at_utc": "2026-12-14T00:34:07Z",
-  "updated_at_utc": "2026-12-24T20:23:13.975739+00:00",
+  "updated_at_utc": "2026-12-24T20:23:51.645727+00:00",
   "identity": {
     "mt_id": "MT-225",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Move the Flight Recorder durable event store from DuckDB to Handshake-managed SurrealDB",
     "version": 1,
-    "contract_revision": 4
+    "contract_revision": 5
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -1583,7 +1583,7 @@
       "item": "Role mailbox DuckDB tables in role_mailbox.rs: move to the existing SurrealDB role_mailbox_* tables or retire the DuckDB export surface. Removing the crate forces this. MT-171 lists role_mailbox.rs.",
       "decision_20261224": {
         "recorded_at_utc": "2026-12-24T20:23:13.975739+00:00",
-        "decided_by": "host lead (coordinator session), 2026-12-24, as relayed by the implementer a2e4a9e42ba5dd143; not an Operator decision. The writer of this record did not get it from the host lead directly.",
+        "decided_by": "host lead (coordinator session), 2026-12-24, confirmed to the writer of this record directly; not an Operator decision",
         "authority": "packet.json#/operator_words_20261224_decide_with_the_team",
         "answer": "The threads and messages of the legacy role mailbox are kept in the existing tables role_mailbox_thread and role_mailbox_message. role_mailbox_body_artifacts is gone. The spec session log keeps its own table spec_session_log_entries.",
         "commits": [
@@ -1591,7 +1591,7 @@
           "8d15ccfb5"
         ],
         "checked": "Read in the source: b1b3c3759 writes to the two existing tables, and the schema in app-join-2 defines them and spec_session_log_entries, without the three plural tables. Nothing was run.",
-        "review": "GO by a reviewer, as stated by the implementer; not seen by the writer of this record."
+        "review": "GO by afe34c560918f0b95 on b1b3c3759 and 8d15ccfb5, by reading, reported to the host lead directly."
       }
     },
     {
@@ -1610,18 +1610,20 @@
       "status": "Budget and method recorded. OPEN: the fixture size and the measurements of both stores.",
       "decision_20261224": {
         "recorded_at_utc": "2026-12-24T20:23:13.975739+00:00",
-        "decided_by": "host lead (coordinator session), 2026-12-24, as relayed by the implementer a2e4a9e42ba5dd143; not an Operator decision. The writer of this record did not get it from the host lead directly.",
+        "decided_by": "host lead (coordinator session), 2026-12-24, confirmed to the writer of this record directly; not an Operator decision",
         "authority": "packet.json#/operator_words_20261224_decide_with_the_team",
         "budget": [
           "Each query named in AC225-10 and the GET /flight_recorder route: p95 at most the larger of 2 times the p95 of the old store and 100 ms.",
           "Ingest throughput: at least half of that of the old store on the same fixture.",
-          "One retention purge blocks no ingest and no read for longer than that read limit. Its own duration is only reported."
+          "One retention purge blocks no ingest and no read for longer than the same limit (the larger of 2 times the old p95 and 100 ms). Its own duration is only reported."
         ],
-        "difference_from_the_proposal": "The proposal in item was 2 times the old store without the floor of 100 ms.",
-        "fixture_method": "Events per hour of use, times 8 hours times 30 days, rounded up to a full 10000. An hour of use is a clock hour with at least one event. Source: copies of flight_recorder.db of seven trial folders.",
+        "difference_from_the_proposal": "The proposal in item was 2 times the old store without the floor of 100 ms. Reason of the host lead: a doubling below that is not noticeable to a person.",
+        "fixture_method": "The highest rate of events per hour of use among the seven databases, not the average, times 8 hours times 30 days, rounded up to a full 10000. An hour of use is a clock hour with at least one event. Source: copies of flight_recorder.db of the seven trial folders, without trial-bf58c9ae.",
         "fixture_size": null,
         "fixture_note": "Not measured yet. a668e1b86ce6575e9 counts events and hours in the old build and hands over events, hours, source and sum.",
-        "recorded_before": "Any measurement of the new store that the writer of this record knows of."
+        "recorded_before": "Any measurement of the new store that the writer of this record knows of.",
+        "updated_at_utc": "2026-12-24T20:23:51.645727+00:00",
+        "fixture_method_note": "Changed on 2026-12-24 before any figure was handed over: the first record (ba70a9053) did not say highest or average and did not name the folder that is left out. These details came through the implementer a2e4a9e42ba5dd143, who states that the host lead confirmed them."
       }
     },
     {
