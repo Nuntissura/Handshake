@@ -1261,6 +1261,16 @@ impl SurrealFlightRecorder {
             .collect())
     }
 
+    /// Records without the payload check, so a fixture can hold every event type.
+    #[cfg(test)]
+    pub(crate) async fn record_unchecked(
+        &self,
+        mut event: FlightRecorderEvent,
+    ) -> Result<(), RecorderError> {
+        event.normalize_payload();
+        self.record_normalized(&event).await
+    }
+
     /// Removes every event, as a lost recorder would have.
     #[cfg(test)]
     pub(crate) async fn lose_all_events(&self) -> Result<(), RecorderError> {

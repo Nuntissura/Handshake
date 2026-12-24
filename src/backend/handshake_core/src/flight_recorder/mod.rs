@@ -383,6 +383,8 @@ pub mod events_agent_activity;
 pub mod events_llm_infer;
 pub mod fr_emitter;
 pub mod fr_event_registry;
+#[cfg(test)]
+mod route_corpus_tests;
 pub mod span_repo;
 pub mod spans;
 pub mod surreal;

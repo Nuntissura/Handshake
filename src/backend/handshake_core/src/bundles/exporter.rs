@@ -2447,7 +2447,7 @@ impl DebugBundleExporter for DefaultDebugBundleExporter {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::capabilities::CapabilityRegistry;
     use crate::flight_recorder::surreal::SurrealFlightRecorder;
@@ -2465,7 +2465,7 @@ mod tests {
     use tempfile::tempdir;
     use tokio::sync::{Mutex as AsyncMutex, MutexGuard};
 
-    static TEST_ENV_LOCK: Lazy<AsyncMutex<()>> = Lazy::new(|| AsyncMutex::new(()));
+    pub(crate) static TEST_ENV_LOCK: Lazy<AsyncMutex<()>> = Lazy::new(|| AsyncMutex::new(()));
 
     struct WorkspaceRootGuard {
         _lock: MutexGuard<'static, ()>,
