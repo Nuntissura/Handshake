@@ -68271,5 +68271,28 @@
       "editor-14 and the later editor patches",
       "second cloud lane joining its run (a672583dc5aa3fd19)"
     ]
+  },
+  "host_lead_20261224_window_size_and_lab_page_decisions": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "window_size": {
+      "decision": "The app keeps the person's saved window size; with no saved size it starts maximised. A saved window that is smaller than 640x480 or lies off every screen must come back usable.",
+      "test": "native_entrypoint_disables_competing_eframe_window_persistence demands persist_window: false in main.rs",
+      "correction": "The earlier text in this file and in MT-175.json that main.rs sets persist_window false is wrong: at 40d100f1 the text stands only in the test, not in src. The test is red before and after the patches of the next head.",
+      "follow_up": "The test is rewritten to its stated aim (no undersized or off-screen window) under MT-175, where it is already recorded; it is not counted as green for MT-172."
+    },
+    "lab_page": {
+      "decision": "Swarm Lane Diagnostics stays in the lists of LAB and STUDIO as a recorded addition to WP-KERNEL-011 MT-012; definitions_match_react names it as the one addition to the React lists, and nothing else in the expected list changes",
+      "why": "WP-1 MT-008 asks for the page and the live Argus test reaches it through LAB"
+    },
+    "journal": "A Journal tab that is not shown must not create the note of the day; saving a note that is already open there must go on",
+    "patches_waiting_for_review": [
+      "shell-1 83271f7c",
+      "shell-2 eb04b468",
+      "editor-13 bc55366e (replaces 458c5806)"
+    ],
+    "newly_accepted_by_review_reading_only": [
+      "probe-3 7d037aed"
+    ]
   }
 }
