@@ -1978,7 +1978,22 @@ fn mt034_canonical_argus_create_open_and_reveal() {
     harness.run_steps(3);
 
     let chip_id = code_ref_chip_author_id(symbol_id);
-    assert!(author_ids(&harness).contains(&chip_id));
+    let chip_deadline = Instant::now() + Duration::from_secs(5);
+    while !author_ids(&harness).contains(&chip_id) {
+        assert!(Instant::now() < chip_deadline, "{}", {
+            let state = rich_state.lock().expect("inspect the missing code ref");
+            format!(
+                "no {chip_id}: search open={} error={:?} selection={:?} content={}; ids={:?}",
+                state.code_symbol_search.is_some(),
+                state.interop_error,
+                state.selection,
+                state.current_content_json(),
+                author_ids(&harness)
+            )
+        });
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let created_content = rich_state
         .lock()
         .expect("inspect agent-created code ref")

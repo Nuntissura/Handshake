@@ -1435,7 +1435,7 @@ impl InternalDiagnostics {
             backend_base_url.trim_end_matches('/'),
             PALMISTRY_START_PATH
         );
-        let mut response = reqwest::Client::new()
+        let mut response = crate::backend_client::shared_http_client()
             .post(url)
             .timeout(Duration::from_secs(8))
             .json(&request)
