@@ -3605,10 +3605,16 @@ fn run_swarm_edit_live_conflict_merge_search_and_receipts() {
                 Some("KNOWLEDGE_RICH_DOCUMENT_SAVED"),
                 "{label} EventLedger receipt event_type"
             );
+            // The ledger actor is the signed-in account; the name of the agent is kept beside it.
             assert_eq!(
-                field(event, "actor_id").as_deref(),
+                field(event, "declared_actor_id").as_deref(),
                 Some(attribution.actor_id.as_str()),
-                "{label} EventLedger receipt actor_id"
+                "{label} EventLedger receipt declared_actor_id"
+            );
+            assert_eq!(
+                field(event, "minted_by_principal").as_deref(),
+                Some(live.account_context.principal_id.as_str()),
+                "{label} EventLedger receipt minted_by_principal"
             );
             assert_eq!(
                 field(event, "kernel_task_run_id").as_deref(),
@@ -3766,11 +3772,11 @@ fn run_swarm_edit_live_conflict_merge_search_and_receipts() {
     let cleanup_actor = actor("cleanup");
     for cleanup_document_id in [&document_id, &target_document_id] {
         let status = runtime.block_on(async {
-            let mut request = http
-                .delete(format!(
+            let mut request = live
+                .authenticated(http.delete(format!(
                     "{}/knowledge/documents/{cleanup_document_id}",
                     live.base
-                ))
+                )))
                 .header(HSK_HEADER_ACTOR_ID, &cleanup_actor.actor_id)
                 .header(
                     HSK_HEADER_KERNEL_TASK_RUN_ID,
