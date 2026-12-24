@@ -18400,5 +18400,23 @@
     },
     "host_lead_decision_small_rows": "No limit is set for the small rows that each save of the window layout leaves behind; they stay small. This is a decision of the host lead, not of the Operator.",
     "effect": "No verdict, status or acceptance criterion is changed here."
+  },
+  "operator_decision_20261224_engine_presets": {
+    "decision_id": "WP012-MT196-ENGINE-PRESETS-20261224",
+    "recorded_on": "2026-12-24",
+    "recorded_by": "papers agent on the order of the host lead (kernel JSON only; no product code)",
+    "operator_verbatim": "Yes I wanted to use candle instead but I want to make a settings page for engine profiles to easy combine preset engines and models for chat.  So we should make a llama.cpp and candle profile as the genie profile that later can be used with npu chips",
+    "question_answered": "The host lead asked whether llama-cpp-2 and llama-cpp-sys-2 0.1.146 and small helper packages (find_cuda_helper 0.2.0) may be downloaded from crates.io and built into Handshake. The \"Yes\" answers this.",
+    "meaning_for_mt196_as_read_by_the_host_lead": [
+      "Settings > Engine Profiles gets three presets: Candle first, llama.cpp, GenieX.",
+      "The person combines a preset with a model from a list and uses the profile in chat.",
+      "GenieX on an NPU is for later, on a PC with such a chip; no proof of it on this PC.",
+      "The production build includes both Candle and llama.cpp."
+    ],
+    "applies_to": [
+      "MT-196"
+    ],
+    "effect": "No acceptance criterion is changed or added.",
+    "contract_ref": "MT-196.json#/operator_decision_20261224_engine_presets"
   }
 }

@@ -119,7 +119,8 @@
       "src/backend/handshake_core/src/kernel/mod.rs",
       "src/backend/handshake_core/src/api/mod.rs",
       "src/backend/handshake_core/Cargo.toml",
-      "src/backend/handshake_core/Cargo.lock"
+      "src/backend/handshake_core/Cargo.lock",
+      "src/backend/handshake_core/src/model_runtime/**"
     ],
     "forbidden_write_paths": [
       "Canonical Dexterity/worker asset internals",
@@ -418,16 +419,16 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "PENDING",
     "depends_on": [
       "MT-195"
     ],
     "blocks": [],
-    "active": false,
-    "claimed_by": null,
+    "active": true,
+    "claimed_by": "a1efb8a726a9fbda7",
     "completed_by": null,
     "validator_verdict": null,
-    "blocked_on": "Actual Primary source-window/current-freeze assignment for planner-backed profile CRUD/Settings work. Worker source contract/scope/custody/proof/pin/reread remains required for launch-adapter/worker work and whole-MT acceptance."
+    "blocked_on": null
   },
   "scope": {
     "summary": "Adopt independently proven planner and compatible worker sources through existing Settings, registry, chat and durable run/session adapters.",
@@ -462,7 +463,8 @@
       "src/backend/handshake_core/src/kernel/mod.rs",
       "src/backend/handshake_core/src/api/mod.rs",
       "src/backend/handshake_core/Cargo.toml",
-      "src/backend/handshake_core/Cargo.lock"
+      "src/backend/handshake_core/Cargo.lock",
+      "src/backend/handshake_core/src/model_runtime/**"
     ],
     "forbidden_paths": [
       "Canonical Dexterity/worker asset internals",
@@ -748,5 +750,45 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
-  }
+  },
+  "host_lead_20261224_assignment": {
+    "builder": "a1efb8a726a9fbda7",
+    "reviewer": "afe34c560918f0b95",
+    "write_paths": "The builder has the paths of execution.allowed_write_paths. Added today: src/backend/handshake_core/src/model_runtime/**. Cargo.toml and Cargo.lock of the backend were already in the list; for them the builder takes the place of the Primary named in execution.ownership.",
+    "status_change": {
+      "from": "BLOCKED",
+      "to": "PENDING, active, claimed by the builder",
+      "reason": "The assignment that blocked_on waited for is given. MT-195 has PASS_V1.",
+      "blocked_on_before": "Actual Primary source-window/current-freeze assignment for planner-backed profile CRUD/Settings work. Worker source contract/scope/custody/proof/pin/reread remains required for launch-adapter/worker work and whole-MT acceptance."
+    }
+  },
+  "operator_decision_20261224_engine_presets": {
+    "ref": "packet.json#/operator_decision_20261224_engine_presets",
+    "operator_verbatim": "Yes I wanted to use candle instead but I want to make a settings page for engine profiles to easy combine preset engines and models for chat.  So we should make a llama.cpp and candle profile as the genie profile that later can be used with npu chips",
+    "question_answered": "The host lead asked whether llama-cpp-2 and llama-cpp-sys-2 0.1.146 and small helper packages (find_cuda_helper 0.2.0) may be downloaded from crates.io and built into Handshake. The \"Yes\" answers this.",
+    "meaning_for_mt196_as_read_by_the_host_lead": [
+      "Settings > Engine Profiles gets three presets: Candle first, llama.cpp, GenieX.",
+      "The person combines a preset with a model from a list and uses the profile in chat.",
+      "GenieX on an NPU is for later, on a PC with such a chip; no proof of it on this PC.",
+      "The production build includes both Candle and llama.cpp."
+    ],
+    "effect": "No acceptance criterion is changed or added."
+  },
+  "open_items": [
+    {
+      "id": "OI196-1",
+      "status": "OPEN",
+      "for": "AC196-6",
+      "item": "The criterion asks for a genuine Qwen3-0.6B run with GenieX QAIRT on an NPU. By the decision of 2026-12-24 there is no such proof on this PC. The criterion is unchanged, so this part stays unproven until a PC with such a chip is there or the Operator changes the criterion. The CPU part of AC196-6 is not affected.",
+      "owner": "Host lead"
+    },
+    {
+      "id": "OI196-2",
+      "status": "OPEN",
+      "for": "Launch adapter, worker and the whole MT",
+      "item": "Worker source contract/scope/custody/proof/pin/reread remains required for launch-adapter/worker work and whole-MT acceptance.",
+      "note": "Second sentence of the former blocked_on, kept as it was. It is not about the assignment. Whether it is met by now was not checked here.",
+      "owner": "Host lead"
+    }
+  ]
 }
