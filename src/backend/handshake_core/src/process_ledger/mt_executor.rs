@@ -1065,17 +1065,17 @@ impl SurrealMtExecutorIo<'_> {
             ) => (MT_BLOCKED, format!("write refused: {err}")),
             Err(_) => return,
         };
-        let Ok(Some(job)) = self.queue.get_job(claim.job_id).await else {
-            return;
-        };
+        // A claim whose access ended may no longer read the job: the event then names the job and nothing else of it.
+        let job = self.queue.get_job(claim.job_id).await.ok().flatten();
+        let job = job.as_ref();
         let event = mt_event(
             kind,
             claim.session_id,
-            &job.job_id.to_string(),
+            &claim.job_id.to_string(),
             json!({
-                "wp_id": job.wp_id,
-                "mt_id": job.mt_id,
-                "iteration": job.iteration_n,
+                "wp_id": job.map_or("none", |job| job.wp_id.as_str()),
+                "mt_id": job.map_or("none", |job| job.mt_id.as_str()),
+                "iteration": job.map(|job| job.iteration_n),
                 "claim_generation": claim.generation,
                 "reason": reason,
             }),
@@ -1106,7 +1106,7 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
         self.queue
             .get_job(job_id)
             .await
-            .map_err(|err| MtExecutorRunError::Queue(err.to_string()))?
+            .map_err(queue_error)?
             .ok_or_else(|| MtExecutorRunError::Queue(format!("claimed job {job_id} not found")))
             .map(Some)
     }
