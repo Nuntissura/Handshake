@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-225",
   "created_at_utc": "2026-12-14T00:34:07Z",
-  "updated_at_utc": "2026-12-24T20:06:57.066588+00:00",
+  "updated_at_utc": "2026-12-24T20:23:13.975739+00:00",
   "identity": {
     "mt_id": "MT-225",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Move the Flight Recorder durable event store from DuckDB to Handshake-managed SurrealDB",
     "version": 1,
-    "contract_revision": 3
+    "contract_revision": 4
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -809,7 +809,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "a2e4a9e42ba5dd143",
     "completed_by": null,
-    "next_actor": "Host lead: decide OI225-3, measure the old store for OI225-5, build and run the proof. Operator: OI225-13. Then the independent validator."
+    "next_actor": "Host lead: measure the fixture size for OI225-5, build and run the proof. Operator: OI225-13. Then the independent validator."
   },
   "scope": {
     "summary": "Replace the DuckDB Flight Recorder store (duckdb.rs, DuckDbFlightRecorder, the duckdb crate and the duckdb-flight-recorder feature) with a SurrealDB-backed recorder in Handshake-managed SurrealDB, move every direct DuckDB consumer to typed store methods, and keep event families, trace correlation, retention, API/UI query results, the export bundle and the HBR-INT-009 Tier 1 role.",
@@ -1580,7 +1580,19 @@
     },
     {
       "id": "OI225-3",
-      "item": "Role mailbox DuckDB tables in role_mailbox.rs: move to the existing SurrealDB role_mailbox_* tables or retire the DuckDB export surface. Removing the crate forces this. MT-171 lists role_mailbox.rs."
+      "item": "Role mailbox DuckDB tables in role_mailbox.rs: move to the existing SurrealDB role_mailbox_* tables or retire the DuckDB export surface. Removing the crate forces this. MT-171 lists role_mailbox.rs.",
+      "decision_20261224": {
+        "recorded_at_utc": "2026-12-24T20:23:13.975739+00:00",
+        "decided_by": "host lead (coordinator session), 2026-12-24, as relayed by the implementer a2e4a9e42ba5dd143; not an Operator decision. The writer of this record did not get it from the host lead directly.",
+        "authority": "packet.json#/operator_words_20261224_decide_with_the_team",
+        "answer": "The threads and messages of the legacy role mailbox are kept in the existing tables role_mailbox_thread and role_mailbox_message. role_mailbox_body_artifacts is gone. The spec session log keeps its own table spec_session_log_entries.",
+        "commits": [
+          "b1b3c3759",
+          "8d15ccfb5"
+        ],
+        "checked": "Read in the source: b1b3c3759 writes to the two existing tables, and the schema in app-join-2 defines them and spec_session_log_entries, without the three plural tables. Nothing was run.",
+        "review": "GO by a reviewer, as stated by the implementer; not seen by the writer of this record."
+      }
     },
     {
       "id": "OI225-4",
@@ -1595,7 +1607,22 @@
     {
       "id": "OI225-5",
       "item": "30-day volume figure and performance budget: no measured event rate exists. Host lead measures row counts and rate from a real data directory with the pre-change build and records the fixture size and budget (proposal: each p95 no worse than 2x the DuckDB baseline on the same host) before claim. Budget figure is a proposal, not a verified requirement.",
-      "status": "OPEN until the old store has been measured (host lead, 2026-12-24)."
+      "status": "Budget and method recorded. OPEN: the fixture size and the measurements of both stores.",
+      "decision_20261224": {
+        "recorded_at_utc": "2026-12-24T20:23:13.975739+00:00",
+        "decided_by": "host lead (coordinator session), 2026-12-24, as relayed by the implementer a2e4a9e42ba5dd143; not an Operator decision. The writer of this record did not get it from the host lead directly.",
+        "authority": "packet.json#/operator_words_20261224_decide_with_the_team",
+        "budget": [
+          "Each query named in AC225-10 and the GET /flight_recorder route: p95 at most the larger of 2 times the p95 of the old store and 100 ms.",
+          "Ingest throughput: at least half of that of the old store on the same fixture.",
+          "One retention purge blocks no ingest and no read for longer than that read limit. Its own duration is only reported."
+        ],
+        "difference_from_the_proposal": "The proposal in item was 2 times the old store without the floor of 100 ms.",
+        "fixture_method": "Events per hour of use, times 8 hours times 30 days, rounded up to a full 10000. An hour of use is a clock hour with at least one event. Source: copies of flight_recorder.db of seven trial folders.",
+        "fixture_size": null,
+        "fixture_note": "Not measured yet. a668e1b86ce6575e9 counts events and hours in the old build and hands over events, hours, source and sum.",
+        "recorded_before": "Any measurement of the new store that the writer of this record knows of."
+      }
     },
     {
       "id": "OI225-6",
@@ -1678,12 +1705,12 @@
     "recorded_on": "Order of the host lead (coordinator session)",
     "implementer": "a2e4a9e42ba5dd143",
     "state": "Implemented and reviewed by reading, not built. No PASS.",
-    "source": "Lane copy app-recorder-1, commits 0569e2b99 to cd1491a20.",
+    "source": "Lane copy app-recorder-1, commits 0569e2b99 to cd1491a20 at first; later b1b3c3759, 8b4bbe606 and 80576195f, and 8d15ccfb5 for the schema.",
     "before_claim_conditions_not_met": [
-      "OI225-5: the fixture size and the budget are to be recorded before claim (also AC225-10); both are open until the old store has been measured.",
-      "OI225-3 has no recorded decision, although execution/stop_conditions/4 asks for one before its picotask starts.",
+      "OI225-5: the fixture size is not measured. The budget was recorded after the claim.",
       "execution/start_precondition is not recorded as met."
     ],
-    "unchanged": "Status, validator verdict and acceptance criteria."
+    "unchanged": "Status, validator verdict and acceptance criteria.",
+    "updated_at_utc": "2026-12-24T20:23:13.975739+00:00"
   }
 }
