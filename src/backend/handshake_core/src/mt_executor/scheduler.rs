@@ -48,7 +48,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use super::job::{MicroTaskJob, MicroTaskJobId};
-use super::queue::MicroTaskQueue;
+use super::queue::{owned, MicroTaskQueue, OwnerFields};
 use crate::storage::surreal::SurrealStorageError;
 
 #[derive(Debug, Error)]
@@ -84,14 +84,18 @@ struct WatermarkRow {
 
 #[derive(SurrealValue)]
 struct SinceBinding {
+    owner: OwnerFields,
     since: DateTime<Utc>,
 }
 
 #[derive(SurrealValue)]
-struct EmptyBindings {}
+struct OwnerBinding {
+    owner: OwnerFields,
+}
 
 #[derive(SurrealValue)]
 struct ClaimBindings {
+    owner: OwnerFields,
     job_id: Uuid,
     session_id: Uuid,
     now: DateTime<Utc>,
@@ -99,6 +103,7 @@ struct ClaimBindings {
 
 #[derive(SurrealValue)]
 struct WatermarkBindings {
+    owner: OwnerFields,
     job_id: Uuid,
     now: DateTime<Utc>,
     cutoff: DateTime<Utc>,
@@ -107,23 +112,32 @@ struct WatermarkBindings {
 // ── statements ──────────────────────────────────────────────────────────────
 
 /// Fairness window aggregate: the `wp_claims` CTE, verbatim in behaviour.
-const WP_CLAIMS_QUERY: &str = "SELECT wp_id, count() AS claims FROM kernel_micro_task_job \
-     WHERE claimed_at_utc != NONE AND claimed_at_utc > $since GROUP BY wp_id;";
+const WP_CLAIMS_QUERY: &str = concat!(
+    "SELECT wp_id, count() AS claims FROM kernel_micro_task_job WHERE",
+    owned!(),
+    "AND claimed_at_utc != NONE AND claimed_at_utc > $since GROUP BY wp_id;"
+);
 
 /// Queued candidates, oldest first — the `base` CTE minus the arithmetic, which
 /// [`FairScheduler::priority`] applies.
-const QUEUED_CANDIDATES_QUERY: &str = "SELECT job_id, wp_id, escalation_tier, created_at_utc \
-     FROM kernel_micro_task_job WHERE state = 'queued' \
-     ORDER BY created_at_utc ASC;";
+const QUEUED_CANDIDATES_QUERY: &str = concat!(
+    "SELECT job_id, wp_id, escalation_tier, created_at_utc \
+     FROM kernel_micro_task_job WHERE",
+    owned!(),
+    "AND state = 'queued' ORDER BY created_at_utc ASC;"
+);
 
 /// The claim itself. `AND state = 'queued'` inside the write is what makes two
 /// parallel claimers unable to take the same row; it is the direct replacement
 /// for `FOR UPDATE SKIP LOCKED` and it is why ranking outside the statement
 /// cannot cause a double claim.
-const PRIORITY_CLAIM_QUERY: &str = "UPDATE kernel_micro_task_job SET \
+const PRIORITY_CLAIM_QUERY: &str = concat!(
+    "UPDATE kernel_micro_task_job SET \
      state = 'claimed', claimed_by_session = $session_id, claimed_at_utc = $now, \
-     updated_at_utc = $now \
-     WHERE job_id = $job_id AND state = 'queued' RETURN AFTER;";
+     claim_generation = (claim_generation ?? 0) + 1, updated_at_utc = $now WHERE",
+    owned!(),
+    "AND job_id = $job_id AND state = 'queued' RETURN AFTER;"
+);
 
 /// Monotonic starvation watermark.
 ///
@@ -131,10 +145,13 @@ const PRIORITY_CLAIM_QUERY: &str = "UPDATE kernel_micro_task_job SET \
 /// processes cannot both decide they are the first to cross. This is stronger
 /// than the read-then-write it replaces needed to be, and it removes the
 /// transaction the PostgreSQL version required.
-const WATERMARK_CLAIM_QUERY: &str = "UPDATE kernel_micro_task_job SET \
-     starvation_watermark_at_utc = $now, updated_at_utc = $now \
-     WHERE job_id = $job_id AND starvation_watermark_at_utc = NONE \
-     AND created_at_utc <= $cutoff RETURN AFTER;";
+const WATERMARK_CLAIM_QUERY: &str = concat!(
+    "UPDATE kernel_micro_task_job SET \
+     starvation_watermark_at_utc = $now, updated_at_utc = $now WHERE",
+    owned!(),
+    "AND job_id = $job_id AND starvation_watermark_at_utc = NONE \
+     AND created_at_utc <= $cutoff RETURN AFTER;"
+);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StarvationConfig {
@@ -274,14 +291,27 @@ impl FairScheduler {
         let since = now
             - chrono::Duration::seconds(self.cfg.fairness_window_secs.min(i64::MAX as u64) as i64);
         let claim_rows: Vec<WpClaimRow> =
-            queue.query(WP_CLAIMS_QUERY, SinceBinding { since }).await?;
+            queue
+                .query(
+                    WP_CLAIMS_QUERY,
+                    SinceBinding {
+                        owner: queue.owner(),
+                        since,
+                    },
+                )
+                .await?;
         let recent_claims_per_wp: HashMap<String, u32> = claim_rows
             .into_iter()
             .map(|row| (row.wp_id, row.claims.max(0) as u32))
             .collect();
 
         let mut candidates: Vec<QueuedCandidateRow> = queue
-            .query(QUEUED_CANDIDATES_QUERY, EmptyBindings {})
+            .query(
+                QUEUED_CANDIDATES_QUERY,
+                OwnerBinding {
+                    owner: queue.owner(),
+                },
+            )
             .await?;
         if candidates.is_empty() {
             return Ok(None);
@@ -306,6 +336,7 @@ impl FairScheduler {
                 .claim_query(
                     PRIORITY_CLAIM_QUERY,
                     ClaimBindings {
+                        owner: queue.owner(),
                         job_id: row.job_id,
                         session_id,
                         now,
@@ -388,6 +419,7 @@ impl StarvationGuard {
             .query(
                 WATERMARK_CLAIM_QUERY,
                 WatermarkBindings {
+                    owner: queue.owner(),
                     job_id: job_id.as_uuid(),
                     now,
                     cutoff,
@@ -506,7 +538,14 @@ mod tests {
         bootstrap_schema(&storage)
             .await
             .expect("bootstrap priority scheduler schema");
-        let queue = MicroTaskQueue::new(storage.clone());
+        let scope = crate::process_ledger::ReclaimResourceScope {
+            account_uuid: Uuid::now_v7(),
+            actor_uuid: Uuid::now_v7(),
+            session_uuid: Uuid::now_v7(),
+            workspace_id: "workspace-mt137-priority".to_owned(),
+            access_space_uuid: Uuid::now_v7(),
+        };
+        let queue = MicroTaskQueue::new(storage.clone(), &scope);
 
         for index in 0..500 {
             let mut low = make_job(&format!("WP-MT137-LOW-{index:03}"), EscalationTier::T7B, 0);

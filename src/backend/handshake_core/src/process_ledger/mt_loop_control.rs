@@ -921,7 +921,7 @@ mod tests {
         let repo = MtLoopCheckpointRepo::open(storage.clone(), scope)
             .await
             .expect("open exact-scope checkpoint repo");
-        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone(), repo.resource_scope());
 
         for (lower_id, higher_id, higher_first) in [(1, 2, false), (3, 4, true)] {
             let wp = format!("WP-MT172-SAME-INSTANT-{lower_id}");
@@ -1002,7 +1002,7 @@ mod tests {
     async fn mt172_a_deleted_job_takes_its_checkpoints_along() {
         let directory = tempfile::tempdir().expect("temporary checkpoint root");
         let (storage, repo) = open_checkpoint_store(directory.path()).await;
-        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone(), repo.resource_scope());
 
         let mut deleted = sample_job(0);
         let kept = sample_job(0);
@@ -1050,7 +1050,7 @@ mod tests {
     async fn mt172_the_store_refuses_an_oversized_checkpoint_summary() {
         let directory = tempfile::tempdir().expect("temporary checkpoint root");
         let (storage, repo) = open_checkpoint_store(directory.path()).await;
-        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone(), repo.resource_scope());
         let job = sample_job(0);
         queue.enqueue(&job).await.expect("enqueue parent job");
         let checkpoint = checkpoint_of(&job, "ok".to_owned());

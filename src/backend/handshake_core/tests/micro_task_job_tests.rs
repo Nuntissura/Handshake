@@ -127,6 +127,7 @@ fn sample_job_with_all_fields_populated() -> MicroTaskJob {
         state: MicroTaskJobState::AwaitingVerification,
         claimed_by_session: Some(Uuid::now_v7()),
         claimed_at_utc: Some(now),
+        claim_generation: 2,
         created_at_utc: now,
         updated_at_utc: now,
         completion_signal: Some(CompletionSignal::NeedsVerification {
@@ -138,6 +139,17 @@ fn sample_job_with_all_fields_populated() -> MicroTaskJob {
             run_id: "run-001".to_string(),
             uri: Some("file://x".to_string()),
         }),
+    }
+}
+
+/// The one owner of every job in this file.
+fn queue_owner() -> handshake_core::process_ledger::ReclaimResourceScope {
+    handshake_core::process_ledger::ReclaimResourceScope {
+        account_uuid: Uuid::from_u128(0x0172_0001),
+        actor_uuid: Uuid::from_u128(0x0172_0002),
+        session_uuid: Uuid::from_u128(0x0172_0003),
+        workspace_id: "workspace-mt-queue-tests".to_string(),
+        access_space_uuid: Uuid::from_u128(0x0172_0004),
     }
 }
 
@@ -172,6 +184,7 @@ fn mt_184_serde_round_trip_microtaskjob_optional_none_form() {
         state: MicroTaskJobState::Queued,
         claimed_by_session: None,
         claimed_at_utc: None,
+        claim_generation: 0,
         created_at_utc: now,
         updated_at_utc: now,
         completion_signal: None,
@@ -383,7 +396,7 @@ async fn mt_184_enqueue_then_dequeue_basic() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("basic");
     let job = MicroTaskJob::queue(&wp, "MT-1", PathBuf::from("a.json"), 6, vec![]);
@@ -420,7 +433,7 @@ async fn mt_184_atomic_claim_race_8_workers_one_winner() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone()));
+    let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone(), &queue_owner()));
 
     let wp = unique_wp_id("race1");
     let job = MicroTaskJob::queue(&wp, "MT-RACE-1", PathBuf::from("a.json"), 6, vec![]);
@@ -454,7 +467,7 @@ async fn mt_184_atomic_claim_race_8_workers_one_winner() {
                             // have a release API, so we re-set Queued state.
                             let _ = q
                                 .update_state(
-                                    id,
+                                    &job.claim().expect("claimed"),
                                     MicroTaskJobState::Queued,
                                     Some("race-test rollback".to_string()),
                                 )
@@ -492,7 +505,7 @@ async fn mt_184_atomic_claim_race_8_jobs_8_workers_no_double_claim() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone()));
+    let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone(), &queue_owner()));
 
     let wp = unique_wp_id("race8");
     let mut enqueued: HashSet<MicroTaskJobId> = HashSet::new();
@@ -527,7 +540,7 @@ async fn mt_184_atomic_claim_race_8_jobs_8_workers_no_double_claim() {
                             // Sibling row — release back to queued.
                             let _ = q
                                 .update_state(
-                                    id,
+                                    &job.claim().expect("claimed"),
                                     MicroTaskJobState::Queued,
                                     Some("race8 rollback".to_string()),
                                 )
@@ -577,7 +590,7 @@ async fn mt_184_fifo_order_preserved_on_claim() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("fifo");
     let now = Utc::now();
@@ -614,7 +627,7 @@ async fn mt_184_fifo_order_preserved_on_claim() {
                         // Sibling row; release back.
                         let _ = queue
                             .update_state(
-                                id,
+                                &j.claim().expect("claimed"),
                                 MicroTaskJobState::Queued,
                                 Some("fifo test rollback".to_string()),
                             )
@@ -641,7 +654,7 @@ async fn mt_184_retry_semantics_iteration_increments_across_requeue() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("retry");
     let job = MicroTaskJob::queue(&wp, "MT-RETRY-1", PathBuf::from("a.json"), 6, vec![]);
@@ -652,9 +665,16 @@ async fn mt_184_retry_semantics_iteration_increments_across_requeue() {
     // exposed by the public queue API; its direct-mutation proof is retired
     // below with an explicit MT-141 disposition.
     let _ = queue.claim_next(Uuid::now_v7()).await.expect("claim");
+    let claim = queue
+        .get_job(job_id)
+        .await
+        .expect("get_job")
+        .expect("row")
+        .claim()
+        .expect("claimed");
     queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::Failed,
             Some("transient failure".to_string()),
         )
@@ -673,7 +693,7 @@ async fn mt_184_failed_after_max_attempts_is_terminal() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("terminal");
     let mut job = MicroTaskJob::queue(&wp, "MT-TERM-1", PathBuf::from("a.json"), 3, vec![]);
@@ -681,9 +701,17 @@ async fn mt_184_failed_after_max_attempts_is_terminal() {
     let job_id = job.job_id;
     queue.enqueue(&job).await.expect("enqueue");
 
+    let _ = queue.claim_next(Uuid::now_v7()).await.expect("claim");
+    let claim = queue
+        .get_job(job_id)
+        .await
+        .expect("get_job")
+        .expect("row")
+        .claim()
+        .expect("claimed");
     queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::Failed,
             Some("max iterations reached".to_string()),
         )
@@ -705,7 +733,7 @@ async fn mt_184_failed_after_max_attempts_is_terminal() {
                 } else {
                     let _ = queue
                         .update_state(
-                            id,
+                            &j.claim().expect("claimed"),
                             MicroTaskJobState::Queued,
                             Some("terminal test rollback".to_string()),
                         )
@@ -727,7 +755,7 @@ async fn mt_184_hardgated_rejects_state_changes_away_from_hardgate() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("hardgate");
     let mut job = MicroTaskJob::queue(&wp, "MT-HG-1", PathBuf::from("a.json"), 3, vec![]);
@@ -736,9 +764,15 @@ async fn mt_184_hardgated_rejects_state_changes_away_from_hardgate() {
     let job_id = job.job_id;
     queue.enqueue(&job).await.expect("enqueue");
 
+    let claim = handshake_core::mt_executor::MicroTaskClaim {
+        job_id,
+        session_id: Uuid::now_v7(),
+        generation: 0,
+        lease_id: None,
+    };
     let err = queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::Running,
             Some("attempted re-claim by operator".to_string()),
         )
@@ -759,16 +793,24 @@ async fn mt_184_escalation_chain_monotonic_refuses_to_skip_tier() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("monotonic");
     let job = MicroTaskJob::queue(&wp, "MT-MONO-1", PathBuf::from("a.json"), 6, vec![]);
     let job_id = job.job_id;
     queue.enqueue(&job).await.expect("enqueue");
+    let _ = queue.claim_next(Uuid::now_v7()).await.expect("claim");
+    let claim = queue
+        .get_job(job_id)
+        .await
+        .expect("get_job")
+        .expect("row")
+        .claim()
+        .expect("claimed");
 
     // Legitimate next step succeeds.
     let step = queue
-        .escalate(job_id, EscalationTier::T7BAlt, "verifier asked".to_string())
+        .escalate(&claim, EscalationTier::T7BAlt, "verifier asked".to_string())
         .await
         .expect("legitimate escalation");
     assert_eq!(step.from_tier, EscalationTier::T7B);
@@ -776,7 +818,7 @@ async fn mt_184_escalation_chain_monotonic_refuses_to_skip_tier() {
 
     // Now try to skip from T7BAlt straight to T32B — must be refused.
     let err = queue
-        .escalate(job_id, EscalationTier::T32B, "skip attempt".to_string())
+        .escalate(&claim, EscalationTier::T32B, "skip attempt".to_string())
         .await;
     assert!(
         matches!(err, Err(QueueError::InvalidEscalation)),
@@ -786,7 +828,7 @@ async fn mt_184_escalation_chain_monotonic_refuses_to_skip_tier() {
 
     // Likewise refuse a downgrade (T7BAlt -> T7B).
     let err_down = queue
-        .escalate(job_id, EscalationTier::T7B, "downgrade".to_string())
+        .escalate(&claim, EscalationTier::T7B, "downgrade".to_string())
         .await;
     assert!(
         matches!(err_down, Err(QueueError::InvalidEscalation)),

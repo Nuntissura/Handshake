@@ -152,6 +152,17 @@ impl MtCancellationCleanupHook for FlagSettingHook {
 // (a) Cancellation token observable across threads
 // ============================================================================
 
+/// The one owner of every job in this file.
+fn queue_owner() -> handshake_core::process_ledger::ReclaimResourceScope {
+    handshake_core::process_ledger::ReclaimResourceScope {
+        account_uuid: Uuid::from_u128(0x0172_0001),
+        actor_uuid: Uuid::from_u128(0x0172_0002),
+        session_uuid: Uuid::from_u128(0x0172_0003),
+        workspace_id: "workspace-mt-queue-tests".to_string(),
+        access_space_uuid: Uuid::from_u128(0x0172_0004),
+    }
+}
+
 #[test]
 fn mt_186_cancellation_token_observable_across_threads() {
     let c = Arc::new(MtCanceller::new());
@@ -1257,7 +1268,7 @@ async fn mt_186_cancelled_job_is_terminal_in_queue() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated cancellation backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("terminal");
     let job = MicroTaskJob::queue(&wp, "MT-CXL-1", PathBuf::from("a.json"), 6, vec![]);
@@ -1268,10 +1279,17 @@ async fn mt_186_cancelled_job_is_terminal_in_queue() {
     let session = Uuid::now_v7();
     let claimed = queue.claim_next(session).await.expect("claim");
     assert!(claimed.is_some(), "first claim returns the queued job");
+    let claim = queue
+        .get_job(job_id)
+        .await
+        .expect("get_job")
+        .expect("row")
+        .claim()
+        .expect("claimed");
 
     queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::Cancelled,
             Some("cooperative cancellation drained".to_string()),
         )
@@ -1303,7 +1321,7 @@ async fn mt_186_cooperative_to_cancelled_transition_with_hook_side_effect() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated cancellation backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("transition");
     let job = MicroTaskJob::queue(&wp, "MT-CXL-2", PathBuf::from("a.json"), 6, vec![]);
@@ -1312,6 +1330,13 @@ async fn mt_186_cooperative_to_cancelled_transition_with_hook_side_effect() {
 
     let session = Uuid::now_v7();
     queue.claim_next(session).await.expect("claim");
+    let claim = queue
+        .get_job(job_id)
+        .await
+        .expect("get_job")
+        .expect("row")
+        .claim()
+        .expect("claimed");
 
     // Drive cooperative request first (sets the in-process token + reason).
     let canceller = MtCanceller::new();
@@ -1328,7 +1353,7 @@ async fn mt_186_cooperative_to_cancelled_transition_with_hook_side_effect() {
     // Persist the intermediate CancellationRequested state.
     queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::CancellationRequested,
             Some("operator requested cooperative cancellation".to_string()),
         )
@@ -1346,7 +1371,7 @@ async fn mt_186_cooperative_to_cancelled_transition_with_hook_side_effect() {
 
     queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::Cancelled,
             Some("cleanup chain complete".to_string()),
         )
@@ -1363,7 +1388,7 @@ async fn mt_186_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated cancellation backend");
-    let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone()));
+    let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone(), &queue_owner()));
 
     let wp = unique_wp_id("interrupt");
     let job = MicroTaskJob::queue(&wp, "MT-CXL-3", PathBuf::from("a.json"), 6, vec![]);
@@ -1372,6 +1397,13 @@ async fn mt_186_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop() {
 
     let session = Uuid::now_v7();
     queue.claim_next(session).await.expect("claim");
+    let claim = queue
+        .get_job(job_id)
+        .await
+        .expect("get_job")
+        .expect("row")
+        .claim()
+        .expect("claimed");
 
     let canceller = Arc::new(MtCanceller::new());
     let _t = canceller.register(job_id);
@@ -1395,7 +1427,7 @@ async fn mt_186_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop() {
 
     queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::CancellationRequested,
             Some("interrupt mid-loop".to_string()),
         )
@@ -1411,7 +1443,7 @@ async fn mt_186_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop() {
 
     queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::Cancelled,
             Some("interrupt-driven terminal".to_string()),
         )
@@ -1437,7 +1469,7 @@ async fn mt172_a_requeued_job_can_be_claimed_again() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated requeue backend");
-    let queue = MicroTaskQueue::new(backend.storage.clone());
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("requeue");
     let job = MicroTaskJob::queue(&wp, "MT-RETRY-1", PathBuf::from("a.json"), 6, vec![]);
@@ -1446,9 +1478,16 @@ async fn mt172_a_requeued_job_can_be_claimed_again() {
 
     let first_session = Uuid::now_v7();
     assert_eq!(queue.claim_next(first_session).await.expect("first claim"), Some(job_id));
+    let claim = queue
+        .get_job(job_id)
+        .await
+        .expect("get_job")
+        .expect("row")
+        .claim()
+        .expect("claimed");
     queue
         .update_state(
-            job_id,
+            &claim,
             MicroTaskJobState::Failed,
             Some("transient failure".to_string()),
         )

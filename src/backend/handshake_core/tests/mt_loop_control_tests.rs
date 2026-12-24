@@ -478,7 +478,7 @@ fn unique_wp_id(test_label: &str) -> String {
 }
 
 async fn enqueue_parent_job(storage: &SurrealStorage, wp_id: &str) -> MicroTaskJobId {
-    let queue = handshake_core::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+    let queue = handshake_core::mt_executor::queue::MicroTaskQueue::new(storage.clone(), &checkpoint_scope());
     let job = MicroTaskJob::queue(wp_id, "MT-185", PathBuf::from("a.json"), 6, vec![]);
     let id = job.job_id;
     queue.enqueue(&job).await.expect("enqueue parent job");

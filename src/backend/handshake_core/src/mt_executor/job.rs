@@ -155,6 +155,9 @@ pub struct MicroTaskJob {
     pub state: MicroTaskJobState,
     pub claimed_by_session: Option<Uuid>,
     pub claimed_at_utc: Option<DateTime<Utc>>,
+    /// Number of claims of this job so far. It separates a claim from an earlier one of the same session.
+    #[serde(default)]
+    pub claim_generation: u32,
     pub created_at_utc: DateTime<Utc>,
     pub updated_at_utc: DateTime<Utc>,
     pub completion_signal: Option<CompletionSignal>,
@@ -190,6 +193,7 @@ impl MicroTaskJob {
             state: MicroTaskJobState::Queued,
             claimed_by_session: None,
             claimed_at_utc: None,
+            claim_generation: 0,
             created_at_utc: now,
             updated_at_utc: now,
             completion_signal: None,
@@ -197,6 +201,34 @@ impl MicroTaskJob {
             run_ledger_ref: None,
             starvation_watermark_at_utc: None,
         }
+    }
+}
+
+/// Which claim of a job a change of state belongs to. The queue changes the state only for the claim that the
+/// stored job has now. It restricts nothing else: every reader may read the job and its claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MicroTaskClaim {
+    pub job_id: MicroTaskJobId,
+    pub session_id: Uuid,
+    pub generation: u32,
+    /// The claimant's mailbox lease. On a job with a mailbox thread a transition that moves the work forward
+    /// requires a live lease of the claimant on that thread; this one, when named.
+    pub lease_id: Option<Uuid>,
+}
+
+impl MicroTaskJob {
+    /// The claim that this snapshot of the job shows, or `None` for a job that nobody holds: never claimed, or
+    /// queued again.
+    pub fn claim(&self) -> Option<MicroTaskClaim> {
+        let holder = self
+            .claimed_by_session
+            .filter(|_| self.state != MicroTaskJobState::Queued);
+        holder.map(|session_id| MicroTaskClaim {
+            job_id: self.job_id,
+            session_id,
+            generation: self.claim_generation,
+            lease_id: None,
+        })
     }
 }
 

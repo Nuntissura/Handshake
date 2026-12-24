@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use chrono::Utc;
 use handshake_core::mt_executor::{
-    EscalationStep, EscalationTier, FairScheduler, MicroTaskExecutor, MicroTaskJob, MicroTaskJobId,
-    MicroTaskJobState, MtCancellationReason, MtCanceller, MtCoderError, MtCoderHandle,
+    EscalationStep, EscalationTier, FairScheduler, MicroTaskClaim, MicroTaskExecutor,
+    MicroTaskJob, MicroTaskJobId, MicroTaskJobState, MtCancellationReason, MtCanceller, MtCoderError, MtCoderHandle,
     MtExecutionContext, MtIterationOutcome, MtIterationResult, MtLoopControlBudget, MtOutcome,
     MtOutcomeKind, MtOutcomeRecorder, StarvationConfig,
 };
@@ -106,12 +106,8 @@ impl MtExecutorIo for RecordingIo {
         Ok(Some(job.clone()))
     }
 
-    async fn mark_running(
-        &self,
-        job: &MicroTaskJob,
-        _executor_identity: &ExecutorIdentity,
-    ) -> Result<(), MtExecutorRunError> {
-        self.update_state(job.job_id, MicroTaskJobState::Running, None)
+    async fn mark_running(&self, claim: &MicroTaskClaim) -> Result<(), MtExecutorRunError> {
+        self.update_state(claim, MicroTaskJobState::Running, None)
             .await
     }
 
@@ -241,12 +237,12 @@ impl MtExecutorIo for RecordingIo {
 
     async fn update_state(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         new_state: MicroTaskJobState,
         reason: Option<String>,
     ) -> Result<(), MtExecutorRunError> {
         let mut jobs = self.jobs.lock().unwrap();
-        let job = jobs.get_mut(&job_id.as_uuid()).unwrap();
+        let job = jobs.get_mut(&claim.job_id.as_uuid()).unwrap();
         job.state = new_state;
         job.updated_at_utc = Utc::now();
         job.progress_artifact_ref = reason;
@@ -255,13 +251,13 @@ impl MtExecutorIo for RecordingIo {
 
     async fn escalate_job(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         new_tier: EscalationTier,
         reason: String,
         lora_id: Option<String>,
     ) -> Result<(), MtExecutorRunError> {
         let mut jobs = self.jobs.lock().unwrap();
-        let job = jobs.get_mut(&job_id.as_uuid()).unwrap();
+        let job = jobs.get_mut(&claim.job_id.as_uuid()).unwrap();
         let from_tier = job.escalation_tier;
         job.escalation_tier = new_tier;
         job.state = MicroTaskJobState::Escalated;
@@ -277,11 +273,11 @@ impl MtExecutorIo for RecordingIo {
 
     async fn hard_gate_job(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         reason: String,
         _decision_request_message_id: Uuid,
     ) -> Result<(), MtExecutorRunError> {
-        self.escalate_job(job_id, EscalationTier::HardGate, reason, None)
+        self.escalate_job(claim, EscalationTier::HardGate, reason, None)
             .await
     }
 
@@ -699,20 +695,19 @@ async fn mt_189_embedded_orchestrator_persists_completion_and_releases_claim() {
         .await
         .expect("open isolated executor backend");
 
-    let queue = handshake_core::mt_executor::MicroTaskQueue::new(backend.storage.clone());
+    let owner = handshake_core::process_ledger::ReclaimResourceScope {
+        account_uuid: Uuid::now_v7(),
+        actor_uuid: Uuid::now_v7(),
+        session_uuid: Uuid::now_v7(),
+        workspace_id: format!("workspace-mt189-{}", Uuid::now_v7().simple()),
+        access_space_uuid: Uuid::now_v7(),
+    };
+    let queue =
+        handshake_core::mt_executor::MicroTaskQueue::new(backend.storage.clone(), &owner);
     let scheduler = FairScheduler::new(StarvationConfig::default());
     let mailbox_repo = RoleMailboxRepository::new(backend.storage.clone());
     // MT-172 batch-11 item 4: checkpoint repos are bound to one exact five-field scope.
-    let checkpoint_repo = MtLoopCheckpointRepo::open(
-        backend.storage.clone(),
-        handshake_core::process_ledger::ReclaimResourceScope {
-            account_uuid: Uuid::now_v7(),
-            actor_uuid: Uuid::now_v7(),
-            session_uuid: Uuid::now_v7(),
-            workspace_id: format!("workspace-mt189-{}", Uuid::now_v7().simple()),
-            access_space_uuid: Uuid::now_v7(),
-        },
-    )
+    let checkpoint_repo = MtLoopCheckpointRepo::open(backend.storage.clone(), owner)
     .await
     .expect("open exact-scope checkpoint repo");
     let backpressure = BackpressureGuard::new(BackpressureConfig {

@@ -123,6 +123,17 @@ fn make_job_with_tier(tier: EscalationTier, iter: u32) -> MicroTaskJob {
     job
 }
 
+/// The one owner of every job in this file.
+fn queue_owner() -> handshake_core::process_ledger::ReclaimResourceScope {
+    handshake_core::process_ledger::ReclaimResourceScope {
+        account_uuid: Uuid::from_u128(0x0172_0001),
+        actor_uuid: Uuid::from_u128(0x0172_0002),
+        session_uuid: Uuid::from_u128(0x0172_0003),
+        workspace_id: "workspace-mt-queue-tests".to_string(),
+        access_space_uuid: Uuid::from_u128(0x0172_0004),
+    }
+}
+
 #[test]
 fn mt_188_contract_paths_reexport_canonical_surfaces() {
     let mut job = make_job_with_tier(EscalationTier::T7B, 0);
@@ -980,7 +991,7 @@ async fn enqueue_and_claim(
     mt: &str,
     session: Uuid,
 ) -> (MicroTaskQueue, MicroTaskJob) {
-    let queue = MicroTaskQueue::new(storage.clone());
+    let queue = MicroTaskQueue::new(storage.clone(), &queue_owner());
     let job = MicroTaskJob::queue(wp, mt, PathBuf::from("a.json"), 6, vec![]);
     queue.enqueue(&job).await.expect("enqueue");
     // claim_next is FIFO; race tolerantly until our row is the one returned.
@@ -995,7 +1006,7 @@ async fn enqueue_and_claim(
                     // Sibling row; release back.
                     let _ = queue
                         .update_state(
-                            id,
+                            &claimed_job.claim().expect("claimed"),
                             MicroTaskJobState::Queued,
                             Some("mt188 test rollback".to_string()),
                         )
@@ -1015,7 +1026,7 @@ async fn mt_188_outcome_persists_in_kernel_mt_outcome_table() {
 
     let wp = unique_wp_id("persist");
     let session = Uuid::now_v7();
-    let (_q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
+    let (q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
     let job_id = job.job_id;
 
     let outcome = MtOutcome {
@@ -1026,7 +1037,7 @@ async fn mt_188_outcome_persists_in_kernel_mt_outcome_table() {
         run_ledger_ref: None,
         evidence_pointers: vec!["evidence://x".to_string()],
     };
-    let (rec, cand) = MtOutcomeRecorder::persist(&pool, &job, outcome, session)
+    let (rec, cand) = MtOutcomeRecorder::persist(&q, &job, outcome, session)
         .await
         .expect("persist");
     assert_eq!(rec.outcome_kind, MtOutcomeKind::Success);
@@ -1052,7 +1063,7 @@ async fn mt_188_distillation_candidate_persists_with_phase1_status() {
 
     let wp = unique_wp_id("phase1");
     let session = Uuid::now_v7();
-    let (_q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
+    let (q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
     let job_id = job.job_id;
 
     let outcome = MtOutcome {
@@ -1061,7 +1072,7 @@ async fn mt_188_distillation_candidate_persists_with_phase1_status() {
         run_ledger_ref: None,
         evidence_pointers: vec![],
     };
-    let (_rec, cand) = MtOutcomeRecorder::persist(&pool, &job, outcome, session)
+    let (_rec, cand) = MtOutcomeRecorder::persist(&q, &job, outcome, session)
         .await
         .expect("persist");
     let cand = cand.expect("candidate emitted on Success");
@@ -1092,13 +1103,13 @@ async fn mt_188_persist_with_flight_recorder_emits_fr_evt_mt_015() {
 
     let wp = unique_wp_id("persist-fr");
     let session = Uuid::now_v7();
-    let (_q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
+    let (q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
     let recorder = RecordingFlightRecorder::default();
     let trace_id = Uuid::now_v7();
     let workflow_run_id = Uuid::now_v7();
 
     let (_rec, cand, event) = MtOutcomeRecorder::persist_with_flight_recorder(
-        &pool,
+        &q,
         &recorder,
         &job,
         MtOutcome {
@@ -1143,7 +1154,7 @@ async fn mt_188_forged_outcome_rejected() {
     let wp = unique_wp_id("forged");
     let real_session = Uuid::now_v7();
     let attacker_session = Uuid::now_v7();
-    let (_q, job) = enqueue_and_claim(&pool, &wp, "MT-1", real_session).await;
+    let (q, job) = enqueue_and_claim(&pool, &wp, "MT-1", real_session).await;
 
     let outcome = MtOutcome {
         outcome_kind: MtOutcomeKind::Success,
@@ -1151,7 +1162,7 @@ async fn mt_188_forged_outcome_rejected() {
         run_ledger_ref: None,
         evidence_pointers: vec![],
     };
-    let err = MtOutcomeRecorder::persist(&pool, &job, outcome, attacker_session).await;
+    let err = MtOutcomeRecorder::persist(&q, &job, outcome, attacker_session).await;
     match err {
         Err(MtOutcomeError::ForgedSession {
             supplied, actual, ..
@@ -1178,7 +1189,7 @@ async fn mt_188_duplicate_outcome_refused_at_store_layer() {
 
     let wp = unique_wp_id("dup");
     let session = Uuid::now_v7();
-    let (_q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
+    let (q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
 
     let outcome = MtOutcome {
         outcome_kind: MtOutcomeKind::Failure,
@@ -1187,11 +1198,11 @@ async fn mt_188_duplicate_outcome_refused_at_store_layer() {
         evidence_pointers: vec![],
     };
     // First write succeeds.
-    let (_rec, _cand) = MtOutcomeRecorder::persist(&pool, &job, outcome.clone(), session)
+    let (_rec, _cand) = MtOutcomeRecorder::persist(&q, &job, outcome.clone(), session)
         .await
         .expect("first persist");
     // Second write must fail with DuplicateOutcome.
-    let err = MtOutcomeRecorder::persist(&pool, &job, outcome, session).await;
+    let err = MtOutcomeRecorder::persist(&q, &job, outcome, session).await;
     match err {
         Err(MtOutcomeError::DuplicateOutcome {
             job_id,
@@ -1222,6 +1233,7 @@ async fn mt_188_six_tier_ladder_enforced_at_store_layer() {
     let session = Uuid::now_v7();
     let (q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
     let job_id = job.job_id;
+    let claim = job.claim().expect("claimed");
 
     // Walk every legitimate transition.
     let walk = [
@@ -1234,7 +1246,7 @@ async fn mt_188_six_tier_ladder_enforced_at_store_layer() {
     for (from, to) in walk {
         let step = if matches!(to, EscalationTier::HardGate) {
             let direct_err = q
-                .escalate(job_id, to, format!("unreceipted {:?} -> {:?}", from, to))
+                .escalate(&claim, to, format!("unreceipted {:?} -> {:?}", from, to))
                 .await;
             assert!(
                 matches!(direct_err, Err(QueueError::HardGateMailboxRequired)),
@@ -1242,14 +1254,14 @@ async fn mt_188_six_tier_ladder_enforced_at_store_layer() {
                 direct_err
             );
             q.hard_gate_after_mailbox_post(
-                job_id,
+                &claim,
                 format!("legit {:?} -> {:?}", from, to),
                 Uuid::now_v7(),
             )
             .await
             .expect("receipted hardgate escalation")
         } else {
-            q.escalate(job_id, to, format!("legit {:?} -> {:?}", from, to))
+            q.escalate(&claim, to, format!("legit {:?} -> {:?}", from, to))
                 .await
                 .expect("legit escalation")
         };
@@ -1268,7 +1280,7 @@ async fn mt_188_six_tier_ladder_enforced_at_store_layer() {
         EscalationTier::HardGate,
     ] {
         let err = q
-            .escalate(job_id, target, "after hardgate".to_string())
+            .escalate(&claim, target, "after hardgate".to_string())
             .await;
         assert!(
             matches!(err, Err(QueueError::InvalidEscalation)),
@@ -1290,7 +1302,7 @@ async fn mt_188_escalation_persists_selected_lora_id() {
     let job_id = job.job_id;
 
     q.escalate_with_lora(
-        job_id,
+        &job.claim().expect("claimed"),
         EscalationTier::T7BAlt,
         "router selected LoRA for next tier".to_string(),
         Some("lora-code-v1".to_string()),
@@ -1318,10 +1330,10 @@ async fn mt_188_concurrent_outcome_records_preserve_ordering() {
 
     let wp = unique_wp_id("concurrent");
     let session = Uuid::now_v7();
-    let (_q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
+    let (q, job) = enqueue_and_claim(&pool, &wp, "MT-1", session).await;
 
-    let pool_a = pool.clone();
-    let pool_b = pool.clone();
+    let pool_a = q.clone();
+    let pool_b = q.clone();
     let job_a = job.clone();
     let job_b = job.clone();
     let outcome_a = MtOutcome {
@@ -1397,7 +1409,7 @@ async fn mt_188_escalation_history_queryable_across_outcome_writes() {
             run_ledger_ref: None,
             evidence_pointers: vec![format!("evidence://iter-{}", iter)],
         };
-        MtOutcomeRecorder::persist(&pool, &job, outcome, session)
+        MtOutcomeRecorder::persist(&q, &job, outcome, session)
             .await
             .expect("persist");
     }
@@ -1405,7 +1417,7 @@ async fn mt_188_escalation_history_queryable_across_outcome_writes() {
     // Escalate once for good measure (the queue tracks the step in
     // escalation_history projection; not the same as the outcome rows).
     let _ = q
-        .escalate(job_id, EscalationTier::T7BAlt, "verifier asked".to_string())
+        .escalate(&job.claim().expect("claimed"), EscalationTier::T7BAlt, "verifier asked".to_string())
         .await
         .expect("legit escalation");
 
@@ -1423,6 +1435,7 @@ async fn mt_188_unknown_job_returns_jobnotfound() {
     let backend = embedded_test_backend().await.expect("open outcome backend");
     let pool = backend.storage.clone();
 
+    let q = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let phantom = MicroTaskJob::queue("WP-NOOP", "MT-NOOP", PathBuf::from("a.json"), 6, vec![]);
     let outcome = MtOutcome {
         outcome_kind: MtOutcomeKind::Success,
@@ -1430,7 +1443,7 @@ async fn mt_188_unknown_job_returns_jobnotfound() {
         run_ledger_ref: None,
         evidence_pointers: vec![],
     };
-    let err = MtOutcomeRecorder::persist(&pool, &phantom, outcome, Uuid::now_v7()).await;
+    let err = MtOutcomeRecorder::persist(&q, &phantom, outcome, Uuid::now_v7()).await;
     assert!(
         matches!(err, Err(MtOutcomeError::JobNotFound(_))),
         "persist on a non-existent job must return JobNotFound, got {:?}",
@@ -1446,16 +1459,16 @@ async fn mt_188_recorder_is_send_sync_friendly() {
     let pool = Arc::new(backend.storage.clone());
     let wp = unique_wp_id("sendsync");
     let session = Uuid::now_v7();
-    let (_q, job) = enqueue_and_claim(pool.as_ref(), &wp, "MT-1", session).await;
+    let (q, job) = enqueue_and_claim(pool.as_ref(), &wp, "MT-1", session).await;
     let outcome = MtOutcome {
         outcome_kind: MtOutcomeKind::Success,
         completion_signal: None,
         run_ledger_ref: None,
         evidence_pointers: vec![],
     };
-    let pool_c = pool.clone();
+    let pool_c = q.clone();
     let h = tokio::spawn(async move {
-        MtOutcomeRecorder::persist(pool_c.as_ref(), &job, outcome, session).await
+        MtOutcomeRecorder::persist(&pool_c, &job, outcome, session).await
     });
     let _ = h.await.expect("join").expect("persist");
 }

@@ -97,6 +97,17 @@ fn make_job(wp: &str, tier: EscalationTier, age_minutes: i64) -> MicroTaskJob {
     j
 }
 
+/// The one owner of every job in this file.
+fn queue_owner() -> handshake_core::process_ledger::ReclaimResourceScope {
+    handshake_core::process_ledger::ReclaimResourceScope {
+        account_uuid: Uuid::from_u128(0x0172_0001),
+        actor_uuid: Uuid::from_u128(0x0172_0002),
+        session_uuid: Uuid::from_u128(0x0172_0003),
+        workspace_id: "workspace-mt-queue-tests".to_string(),
+        access_space_uuid: Uuid::from_u128(0x0172_0004),
+    }
+}
+
 #[test]
 fn mt_187_old_t7b_beats_fresh_t7b() {
     let s = FairScheduler::new(StarvationConfig::default());
@@ -365,7 +376,7 @@ async fn mt_187_claim_next_priority_picks_old_t32b_over_fresh_fleet() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
-    let queue = MicroTaskQueue::new(pool.clone());
+    let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let sched = FairScheduler::new(StarvationConfig::default());
 
     let wp_old = unique_wp_id("old-t32b");
@@ -436,7 +447,7 @@ async fn mt_187_fair_scheduling_rotates_across_wps_under_imbalance() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
-    let queue = MicroTaskQueue::new(pool.clone());
+    let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let sched = FairScheduler::new(StarvationConfig::default());
 
     let wp_busy = unique_wp_id("busy");
@@ -498,9 +509,16 @@ async fn mt_187_fair_scheduling_rotates_across_wps_under_imbalance() {
                 // tests still see their expected state. The fairness CTE
                 // will then no longer count this claim, but that's OK —
                 // we are isolating to our wp_ids.
+                let claim = queue
+                    .get_job(other_id_from_sibling)
+                    .await
+                    .expect("get_job")
+                    .expect("row")
+                    .claim()
+                    .expect("claimed");
                 let _ = queue
                     .update_state(
-                        other_id_from_sibling,
+                        &claim,
                         MicroTaskJobState::Queued,
                         Some("mt187 fair-test rollback".to_string()),
                     )
@@ -528,7 +546,7 @@ async fn mt_187_starvation_watermark_is_monotonic_across_process_restart() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
-    let queue = MicroTaskQueue::new(pool.clone());
+    let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
 
     let wp = unique_wp_id("watermark");
     let mut j = MicroTaskJob::queue(&wp, "MT-WATER", PathBuf::from("a.json"), 6, vec![]);
@@ -583,7 +601,7 @@ async fn mt_187_claim_next_priority_returns_none_on_empty_queue() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
-    let queue = MicroTaskQueue::new(pool.clone());
+    let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let sched = FairScheduler::new(StarvationConfig::default());
     // We cannot guarantee the table is globally empty because parallel
     // tests may have queued rows. But we can quiesce our own slice: claim
@@ -619,7 +637,7 @@ async fn mt_187_claim_next_priority_no_double_claim_under_8_parallel_workers() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
-    let queue = MicroTaskQueue::new(pool.clone());
+    let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let sched = Arc::new(FairScheduler::new(StarvationConfig::default()));
 
     let wp = unique_wp_id("race8");
@@ -643,7 +661,7 @@ async fn mt_187_claim_next_priority_no_double_claim_under_8_parallel_workers() {
     for _ in 0..8 {
         let pool = pool.clone();
         let sched = sched.clone();
-        let queue = MicroTaskQueue::new(pool.clone());
+        let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
         let wp = wp.clone();
         handles.push(tokio::spawn(async move {
             let mut my_claims: Vec<MicroTaskJobId> = Vec::new();
@@ -658,7 +676,7 @@ async fn mt_187_claim_next_priority_no_double_claim_under_8_parallel_workers() {
                             } else {
                                 let _ = queue
                                     .update_state(
-                                        id,
+                                        &j.claim().expect("claimed"),
                                         MicroTaskJobState::Queued,
                                         Some("mt187 race8 rollback".to_string()),
                                     )

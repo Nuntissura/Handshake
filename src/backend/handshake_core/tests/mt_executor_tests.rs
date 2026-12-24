@@ -20,6 +20,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
+/// The one owner of every job in this file.
+fn queue_owner() -> handshake_core::process_ledger::ReclaimResourceScope {
+    handshake_core::process_ledger::ReclaimResourceScope {
+        account_uuid: Uuid::from_u128(0x0172_0001),
+        actor_uuid: Uuid::from_u128(0x0172_0002),
+        session_uuid: Uuid::from_u128(0x0172_0003),
+        workspace_id: "workspace-mt-queue-tests".to_string(),
+        access_space_uuid: Uuid::from_u128(0x0172_0004),
+    }
+}
+
 #[test]
 fn mt_184_escalation_chain_monotonic() {
     let mut t = EscalationTier::T7B;
@@ -298,11 +309,305 @@ async fn mt_184_queue_atomic_claim() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated queue backend");
-    let q = MicroTaskQueue::new(backend.storage.clone());
+    let q = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
     let job = MicroTaskJob::queue("W-A", "MT-1", PathBuf::from("a.json"), 6, vec![]);
     q.enqueue(&job).await.unwrap();
     let claimed = q.claim_next(Uuid::now_v7()).await.unwrap();
     assert!(claimed.is_some());
     let again = q.claim_next(Uuid::now_v7()).await.unwrap();
     assert!(again.is_none(), "second claim must find queue empty");
+}
+
+// MT-207: who may change the state of a microtask.
+
+async fn mt207_backend() -> handshake_core::storage::tests::EmbeddedTestBackend {
+    handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open isolated claim backend")
+}
+
+fn mt207_job() -> MicroTaskJob {
+    MicroTaskJob::queue("W-207", "MT-207", PathBuf::from("a.json"), 6, vec![])
+}
+
+fn mt207_success() -> MtOutcome {
+    MtOutcome {
+        outcome_kind: MtOutcomeKind::Success,
+        completion_signal: None,
+        run_ledger_ref: None,
+        evidence_pointers: vec![],
+    }
+}
+
+#[tokio::test]
+async fn mt207_only_the_present_claim_changes_a_job() {
+    use handshake_core::mt_executor::{MicroTaskQueue, QueueError, Transition};
+    use MicroTaskJobState as S;
+    let backend = mt207_backend().await;
+    // Two independent clients of one store.
+    let a = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
+    let b = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
+    let job = mt207_job();
+    let id = job.job_id;
+    a.enqueue(&job).await.unwrap();
+
+    let (session_a, session_b) = (Uuid::now_v7(), Uuid::now_v7());
+    assert_eq!(a.claim_next(session_a).await.unwrap(), Some(id));
+    let first = a.get_job(id).await.unwrap().unwrap();
+    let stale = first.claim().unwrap();
+
+    // The explicit takeover: whoever reads the present claim may put the job back.
+    b.update_state(&stale, S::Queued, Some("taken over".to_string()))
+        .await
+        .unwrap();
+    assert_eq!(b.claim_next(session_b).await.unwrap(), Some(id));
+    let held = b.get_job(id).await.unwrap().unwrap();
+    let current = held.claim().unwrap();
+
+    for target in [S::Running, S::Completed, S::Failed, S::Queued, S::Cancelled] {
+        let refused = a.update_state(&stale, target, None).await;
+        assert!(
+            matches!(refused, Err(QueueError::StaleClaim)),
+            "{target:?}: {refused:?}"
+        );
+    }
+    assert!(matches!(
+        a.escalate(&stale, EscalationTier::T7BAlt, "late".to_string()).await,
+        Err(QueueError::StaleClaim)
+    ));
+    assert!(matches!(
+        MtOutcomeRecorder::persist(&a, &first, mt207_success(), session_a).await,
+        Err(MtOutcomeError::ForgedSession { .. })
+    ));
+    // An earlier attempt of the present session is as stale as another session.
+    let mut earlier = current;
+    earlier.generation -= 1;
+    assert!(matches!(
+        b.update_state(&earlier, S::Running, None).await,
+        Err(QueueError::StaleClaim)
+    ));
+    assert_eq!(
+        b.get_job(id).await.unwrap().unwrap(),
+        held,
+        "a refused change writes nothing"
+    );
+
+    assert_eq!(
+        b.update_state(&current, S::Running, None).await.unwrap(),
+        Transition::Applied
+    );
+    let done = Some("done".to_string());
+    assert_eq!(
+        b.update_state(&current, S::Completed, done.clone()).await.unwrap(),
+        Transition::Applied
+    );
+    assert_eq!(
+        b.update_state(&current, S::Completed, done).await.unwrap(),
+        Transition::AlreadyApplied
+    );
+    assert!(matches!(
+        b.update_state(&current, S::Failed, Some("late".to_string())).await,
+        Err(QueueError::IllegalTransition { .. })
+    ));
+    assert_eq!(b.get_state(id).await.unwrap(), Some(S::Completed));
+}
+
+#[tokio::test]
+async fn mt207_a_dead_lease_moves_nothing_and_the_task_can_still_be_stopped() {
+    use handshake_core::mt_executor::{MicroTaskQueue, QueueError, Transition};
+    use handshake_core::role_mailbox::RoleId;
+    use handshake_core::role_mailbox_v1::{
+        ClaimMode, ExecutorKind, LeaseRequest, LinkedRecordKind, ResponseAuthorityScope,
+        RoleMailboxRepository, RoleMailboxThread, TakeoverPolicy,
+    };
+    use MicroTaskJobState as S;
+    let backend = mt207_backend().await;
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
+    let mailbox = RoleMailboxRepository::new(backend.storage.clone());
+    let thread = RoleMailboxThread::open(
+        "mt-207-lease".to_string(),
+        LinkedRecordKind::Mt,
+        Some("MT-207".to_string()),
+        vec![ExecutorKind::LocalSmallModel],
+        ClaimMode::Exclusive,
+        TakeoverPolicy::Never,
+        ResponseAuthorityScope::LeaseHolder,
+    );
+    let thread_id = thread.thread_id;
+    mailbox.create_thread(thread).await.expect("create thread");
+
+    let mut job = mt207_job();
+    job.mailbox_thread_id = Some(thread_id.as_uuid());
+    let id = job.job_id;
+    queue.enqueue(&job).await.unwrap();
+    let session = Uuid::now_v7();
+    assert_eq!(queue.claim_next(session).await.unwrap(), Some(id));
+    let mut claim = queue.get_job(id).await.unwrap().unwrap().claim().unwrap();
+
+    // No lease yet, named or not.
+    assert!(matches!(
+        queue.update_state(&claim, S::Running, None).await,
+        Err(QueueError::LeaseNotLive)
+    ));
+    let lease = mailbox
+        .acquire_lease(
+            thread_id,
+            LeaseRequest {
+                executor_kind: ExecutorKind::LocalSmallModel,
+                role_id: RoleId::Coder,
+                session_id: session,
+                lease_duration_secs: 60,
+            },
+        )
+        .await
+        .expect("acquire lease");
+    claim.lease_id = Some(lease.lease_id);
+    assert_eq!(
+        queue.update_state(&claim, S::Running, None).await.unwrap(),
+        Transition::Applied
+    );
+
+    mailbox
+        .release_lease(lease.lease_id)
+        .await
+        .expect("release lease");
+    for target in [S::Completed, S::Failed] {
+        let refused = queue.update_state(&claim, target, None).await;
+        assert!(
+            matches!(refused, Err(QueueError::LeaseNotLive)),
+            "{target:?}: {refused:?}"
+        );
+    }
+    let held = queue.get_job(id).await.unwrap().unwrap();
+    assert_eq!(held.state, S::Running, "a dead lease is not a failure");
+    assert!(matches!(
+        MtOutcomeRecorder::persist(&queue, &held, mt207_success(), session).await,
+        Err(MtOutcomeError::LeaseNotLive { .. })
+    ));
+
+    // A stop needs no lease, so it works although the worker no longer answers.
+    assert_eq!(
+        queue
+            .update_state(
+                &held.claim().unwrap(),
+                S::Cancelled,
+                Some("stopped".to_string())
+            )
+            .await
+            .unwrap(),
+        Transition::Applied
+    );
+    assert!(matches!(
+        queue.update_state(&claim, S::Completed, None).await,
+        Err(QueueError::IllegalTransition { .. })
+    ));
+}
+
+#[tokio::test]
+async fn mt207_another_owner_changes_nothing() {
+    use handshake_core::mt_executor::{MicroTaskQueue, QueueError};
+    let backend = mt207_backend().await;
+    let mine = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
+    let job = mt207_job();
+    let id = job.job_id;
+    mine.enqueue(&job).await.unwrap();
+    let session = Uuid::now_v7();
+    assert_eq!(mine.claim_next(session).await.unwrap(), Some(id));
+    let held = mine.get_job(id).await.unwrap().unwrap();
+    let claim = held.claim().unwrap();
+    let waiting = mt207_job();
+    mine.enqueue(&waiting).await.unwrap();
+
+    let mut others = [queue_owner(), queue_owner(), queue_owner(), queue_owner()];
+    others[0].account_uuid = Uuid::now_v7();
+    others[1].actor_uuid = Uuid::now_v7();
+    others[2].access_space_uuid = Uuid::now_v7();
+    others[3].workspace_id = "another-workspace".to_string();
+    for other in &others {
+        // The right claim and attempt, the wrong owner.
+        let theirs = MicroTaskQueue::new(backend.storage.clone(), other);
+        assert_eq!(theirs.get_job(id).await.unwrap(), None);
+        assert_eq!(theirs.claim_next(Uuid::now_v7()).await.unwrap(), None);
+        assert!(matches!(
+            theirs
+                .update_state(&claim, MicroTaskJobState::Running, None)
+                .await,
+            Err(QueueError::NotFound)
+        ));
+        assert!(matches!(
+            theirs
+                .escalate(&claim, EscalationTier::T7BAlt, "other".to_string())
+                .await,
+            Err(QueueError::NotFound)
+        ));
+        assert!(matches!(
+            theirs
+                .cancel_queued(waiting.job_id, 0, "other".to_string())
+                .await,
+            Err(QueueError::NotFound)
+        ));
+        assert!(matches!(
+            MtOutcomeRecorder::persist(&theirs, &held, mt207_success(), session).await,
+            Err(MtOutcomeError::JobNotFound(_))
+        ));
+    }
+    assert_eq!(mine.get_job(id).await.unwrap(), Some(held));
+    assert_eq!(
+        mine.get_state(waiting.job_id).await.unwrap(),
+        Some(MicroTaskJobState::Queued)
+    );
+
+    let mut nobody = queue_owner();
+    nobody.account_uuid = Uuid::nil();
+    assert!(matches!(
+        MicroTaskQueue::new(backend.storage.clone(), &nobody)
+            .enqueue(&mt207_job())
+            .await,
+        Err(QueueError::NoOwner)
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt207_cancel_against_a_simultaneous_claim_has_one_winner() {
+    use handshake_core::mt_executor::{MicroTaskQueue, QueueError, Transition};
+    let backend = mt207_backend().await;
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
+    for _ in 0..8 {
+        let job = mt207_job();
+        let id = job.job_id;
+        queue.enqueue(&job).await.unwrap();
+        let session = Uuid::now_v7();
+        let (claimer, canceller) = (queue.clone(), queue.clone());
+        let (claimed, cancelled) = tokio::join!(
+            tokio::spawn(async move { claimer.claim_next(session).await.unwrap() }),
+            tokio::spawn(async move {
+                canceller
+                    .cancel_queued(id, 0, "no longer wanted".to_string())
+                    .await
+            })
+        );
+        match (claimed.unwrap(), cancelled.unwrap()) {
+            (None, Ok(Transition::Applied)) => {}
+            (Some(won), Err(QueueError::AlreadyClaimed(claim))) => {
+                assert_eq!((won, claim.session_id), (id, session));
+                // The claim in the refusal is enough to stop the task.
+                assert_eq!(
+                    queue
+                        .update_state(
+                            &claim,
+                            MicroTaskJobState::Cancelled,
+                            Some("stopped".to_string())
+                        )
+                        .await
+                        .unwrap(),
+                    Transition::Applied
+                );
+            }
+            other => panic!("exactly one of claim and cancel must win: {other:?}"),
+        }
+        assert_eq!(
+            queue.get_state(id).await.unwrap(),
+            Some(MicroTaskJobState::Cancelled)
+        );
+    }
 }

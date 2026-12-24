@@ -2409,6 +2409,17 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  - Lost session state -> [[state-recovery-guide]]\n\
                  - Embedded store unavailable -> [[embedded-store-recovery]]",
             ),
+            section(
+                "recovery",
+                "Who may change a microtask job's state",
+                "The microtask job queue lets only the present claim of a job change its state. No product path calls this queue yet: the microtask execution workflow keeps its own progress files and is not covered by these rules.\n\n\
+                 A claim is the claiming session plus the claim number of the job, which rises with every claim. Reading a job and its claim is free for its owner; only changes of state are fenced. A refused change writes nothing and says why: the claim is not the present one, the state does not allow the change, or the claimant holds no live mailbox lease. Repeating the change that was already made answers \"already applied\".\n\n\
+                 - Takeover: read the present claim, put the job back to queued with it, and claim it again. The earlier worker is refused from then on.\n\
+                 - Stop a task that a worker holds: cancel it with the present claim. This needs no lease, so it works when the worker no longer answers.\n\
+                 - Drop a queued task: cancel it with the claim number that was read. If a worker claimed it first, the refusal carries that claim; stop the task with it.\n\
+                 - A job belongs to the account, principal, AccessSpace and workspace that queued it. Another owner neither sees nor changes it.\n\
+                 - An expired lease completes and fails nothing: the job keeps its state until someone takes it over or stops it.",
+            ),
         ],
         anchors: vec![
             page_link("repair-queues-and-staleness"),

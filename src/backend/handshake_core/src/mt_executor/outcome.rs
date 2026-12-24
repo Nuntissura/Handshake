@@ -82,7 +82,7 @@ use super::job::{
     CompletionSignal, EscalationTier, MicroTaskJob, MicroTaskJobId, RunLedgerPointer,
 };
 use super::loop_control::MtLoopControlBudget;
-use super::queue::job_record;
+use super::queue::{job_record, owned, MicroTaskQueue, OwnerFields};
 use crate::storage::surreal::retry::retry_transaction_conflicts;
 use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
 
@@ -299,6 +299,20 @@ pub enum MtOutcomeError {
         job_id: MicroTaskJobId,
         iteration_n: u32,
     },
+    /// The job was claimed again since this attempt: its outcome belongs to an
+    /// earlier claim.
+    #[error("job {job_id} is no longer at claim {generation}")]
+    StaleClaim {
+        job_id: MicroTaskJobId,
+        generation: u32,
+    },
+    /// Only a claimed or running job takes an outcome.
+    #[error("job {job_id} no longer takes an outcome")]
+    NotRunning { job_id: MicroTaskJobId },
+    /// Every outcome but a cancellation needs the claimant's live lease on the
+    /// job's mailbox thread.
+    #[error("the claimant holds no live mailbox lease for job {job_id}")]
+    LeaseNotLive { job_id: MicroTaskJobId },
     #[error("storage error: {0}")]
     Storage(#[from] SurrealStorageError),
     #[error("serde error: {0}")]
@@ -510,13 +524,13 @@ impl MtOutcomeRecorder {
     ///   `(job_id, iteration_n)`.
     /// * [`MtOutcomeError::Storage`] — any other store error.
     pub async fn persist(
-        storage: &SurrealStorage,
+        queue: &MicroTaskQueue,
         job: &MicroTaskJob,
         outcome: MtOutcome,
         session_id: Uuid,
     ) -> Result<(MtOutcomeRecord, Option<DistillationCandidate>), MtOutcomeError> {
         Self::persist_with_threshold(
-            storage,
+            queue,
             job,
             outcome,
             session_id,
@@ -534,9 +548,10 @@ impl MtOutcomeRecorder {
     /// concurrent reclaim or duplicate recorder still cannot race past the
     /// checks. The statement returns a discriminator string mapped to the
     /// same typed errors; the `ForgedSession.actual` detail is recovered by a
-    /// follow-up diagnostic read (correctness never depends on it).
+    /// follow-up diagnostic read (correctness never depends on it). A job of
+    /// another owner than the queue's is reported as not found.
     pub async fn persist_with_threshold(
-        storage: &SurrealStorage,
+        queue: &MicroTaskQueue,
         job: &MicroTaskJob,
         outcome: MtOutcome,
         session_id: Uuid,
@@ -544,10 +559,14 @@ impl MtOutcomeRecorder {
     ) -> Result<(MtOutcomeRecord, Option<DistillationCandidate>), MtOutcomeError> {
         // Compute the record + candidate first (pure), then write.
         let (record, candidate) = Self::record_with_threshold(job, outcome, session_id, threshold);
+        let storage = queue.storage();
 
         let bindings = PersistOutcomeBindings {
+            owner: queue.owner(),
             job: job_record(job.job_id.as_uuid()),
             session_id,
+            claim_generation: i64::from(job.claim_generation),
+            needs_lease: record.outcome_kind != MtOutcomeKind::Cancellation,
             iteration_n: i64::from(record.iteration_n),
             candidate_record: candidate.as_ref().map(|c| candidate_record(c.candidate_id)),
             candidate_row: match candidate.as_ref() {
@@ -580,15 +599,29 @@ impl MtOutcomeRecorder {
                             // (NONE and [] both count as 0), so each check is
                             // independent of whether the subquery yields a
                             // scalar or a one-element array.
-                            "BEGIN TRANSACTION; \
-                             IF count((SELECT VALUE id FROM $job)) = 0 { \
+                            concat!("BEGIN TRANSACTION; \
+                             IF count((SELECT VALUE id FROM $job WHERE", owned!(), ")) = 0 { \
                                  RETURN 'job_not_found'; \
                              } ELSE IF count((SELECT VALUE id FROM $job \
                                  WHERE claimed_by_session = $session_id)) = 0 { \
                                  RETURN 'forged_session'; \
+                             } ELSE IF count((SELECT VALUE id FROM $job \
+                                 WHERE claim_generation = $claim_generation)) = 0 { \
+                                 RETURN 'stale_claim'; \
                              } ELSE IF count((SELECT VALUE outcome_id FROM kernel_mt_outcome \
                                  WHERE job_id = $job AND iteration_n = $iteration_n LIMIT 1)) > 0 { \
                                  RETURN 'duplicate_outcome'; \
+                             } ELSE IF count((SELECT VALUE id FROM $job \
+                                 WHERE state INSIDE ['claimed', 'running'])) = 0 { \
+                                 RETURN 'not_running'; \
+                             } ELSE IF $needs_lease AND count((SELECT VALUE id FROM $job \
+                                 WHERE mailbox_thread_id = NONE \
+                                 OR count((SELECT VALUE lease_id FROM role_mailbox_claim_lease \
+                                     WHERE record::id(thread_id) = $parent.mailbox_thread_id \
+                                     AND holder_session_id = $session_id \
+                                     AND released_at_utc = NONE \
+                                     AND expires_at_utc > time::now())) > 0)) = 0 { \
+                                 RETURN 'lease_not_live'; \
                              } ELSE { \
                                  IF $candidate_record != NONE { \
                                      CREATE $candidate_record CONTENT $candidate_row; \
@@ -596,7 +629,7 @@ impl MtOutcomeRecorder {
                                  CREATE $outcome_record CONTENT $outcome_row; \
                                  RETURN 'ok'; \
                              }; \
-                             COMMIT TRANSACTION;",
+                             COMMIT TRANSACTION;"),
                                         bindings,
                                         1,
                                     )
@@ -639,6 +672,12 @@ impl MtOutcomeRecorder {
                     actual,
                 })
             }
+            Some("stale_claim") => Err(MtOutcomeError::StaleClaim {
+                job_id: job.job_id,
+                generation: job.claim_generation,
+            }),
+            Some("not_running") => Err(MtOutcomeError::NotRunning { job_id: job.job_id }),
+            Some("lease_not_live") => Err(MtOutcomeError::LeaseNotLive { job_id: job.job_id }),
             Some("duplicate_outcome") => Err(MtOutcomeError::DuplicateOutcome {
                 job_id: record.job_id,
                 iteration_n: record.iteration_n,
@@ -654,7 +693,7 @@ impl MtOutcomeRecorder {
     /// The store row remains the canonical durable artifact; the event is the
     /// searchable audit surface for Flight Recorder consumers.
     pub async fn persist_with_flight_recorder<R: FlightRecorder + ?Sized>(
-        storage: &SurrealStorage,
+        queue: &MicroTaskQueue,
         recorder: &R,
         job: &MicroTaskJob,
         outcome: MtOutcome,
@@ -670,7 +709,7 @@ impl MtOutcomeRecorder {
         MtOutcomeError,
     > {
         Self::persist_with_threshold_and_flight_recorder(
-            storage,
+            queue,
             recorder,
             job,
             outcome,
@@ -685,7 +724,7 @@ impl MtOutcomeRecorder {
     /// Threshold-aware durable variant of
     /// [`persist_with_flight_recorder`](Self::persist_with_flight_recorder).
     pub async fn persist_with_threshold_and_flight_recorder<R: FlightRecorder + ?Sized>(
-        storage: &SurrealStorage,
+        queue: &MicroTaskQueue,
         recorder: &R,
         job: &MicroTaskJob,
         outcome: MtOutcome,
@@ -702,7 +741,7 @@ impl MtOutcomeRecorder {
         MtOutcomeError,
     > {
         let (record, candidate) =
-            Self::persist_with_threshold(storage, job, outcome, session_id, threshold).await?;
+            Self::persist_with_threshold(queue, job, outcome, session_id, threshold).await?;
         let event = match candidate.as_ref() {
             Some(candidate) => Some(
                 Self::emit_distillation_candidate_event(
@@ -1245,8 +1284,11 @@ struct JobRecordBinding {
 
 #[derive(Clone, SurrealValue)]
 struct PersistOutcomeBindings {
+    owner: OwnerFields,
     job: RecordId,
     session_id: Uuid,
+    claim_generation: i64,
+    needs_lease: bool,
     iteration_n: i64,
     candidate_record: Option<RecordId>,
     candidate_row: surrealdb::types::Value,
