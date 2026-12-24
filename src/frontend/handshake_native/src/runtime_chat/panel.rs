@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use egui::accesskit;
 
 use super::route::{ChatRoute, End, Finished};
-use crate::operator_chat_pane::OperatorChatBackend;
+use crate::operator_chat_pane::{model_text, split_thinking, OperatorChatBackend};
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 use crate::theme::HsPalette;
 
@@ -483,8 +483,12 @@ impl RuntimeChatPanel {
                 });
                 "completed"
             }
-            End::Stopped(written) => {
+            End::Stopped(mut written) => {
                 if !written.is_empty() {
+                    // Stopped while it was still thinking: what is there are thoughts, not an answer.
+                    if split_thinking(&written, false).thinking {
+                        written.push_str("\n</think>");
+                    }
                     self.turns.push(ChatTurn {
                         role: ChatRole::Assistant,
                         body: written,
@@ -702,11 +706,17 @@ impl RuntimeChatPanel {
                     node.set_author_id(runtime_chat_turn_role_author_id(index));
                     node.set_label(format!("{label}:"));
                 });
-                let body = ui.label(egui::RichText::new(&turn.body).color(palette.text));
-                ui.ctx().accesskit_node_builder(body.id, |node| {
-                    node.set_author_id(runtime_chat_turn_body_author_id(index));
-                    node.set_label(turn.body.clone());
-                });
+                let author_id = runtime_chat_turn_body_author_id(index);
+                if turn.role == ChatRole::Assistant {
+                    let finished = index < self.turns.len();
+                    model_text(ui, &author_id, "", &turn.body, finished, Some(palette.text));
+                } else {
+                    let body = ui.label(egui::RichText::new(&turn.body).color(palette.text));
+                    ui.ctx().accesskit_node_builder(body.id, |node| {
+                        node.set_author_id(author_id);
+                        node.set_label(turn.body.clone());
+                    });
+                }
             });
         }
     }
@@ -983,6 +993,8 @@ mod tests {
     struct WaitingModel {
         launched: Mutex<Option<(Uuid, LaunchCell)>>,
         stopped: Mutex<Vec<Uuid>>,
+        /// What it has written so far; "The first words" when nothing is set.
+        written: &'static str,
     }
 
     impl OperatorChatBackend for WaitingModel {
@@ -998,12 +1010,41 @@ mod tests {
             self.stopped.lock().unwrap().push(launch_id);
         }
         fn read_written_answer(&self, _: Uuid, cell: WrittenCell) {
-            *cell.lock().unwrap() = Some(Ok(WrittenAnswer { text: "The first words".to_owned(), end: None }));
+            let text = if self.written.is_empty() { "The first words" } else { self.written };
+            *cell.lock().unwrap() = Some(Ok(WrittenAnswer { text: text.to_owned(), end: None }));
         }
         fn fetch_transcript(&self, _: &str, _: TranscriptCell) {
             panic!("a stopped answer has no complete text");
         }
         fn routing_action(&self, _: OperatorChatRoutingAction, _: String, _: RoutingCell) {}
+    }
+
+    #[test]
+    fn a_thinking_model_says_so_and_its_thoughts_are_no_answer() {
+        let model = Arc::new(WaitingModel { written: "<think>\nLet me see.", ..WaitingModel::default() });
+        let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+        let mut panel = RuntimeChatPanel::new(
+            RuntimeChatClient::new("http://127.0.0.1:0", runtime.handle().clone()).with_operator_chat(model.clone()),
+            HsPalette::dark(),
+        );
+        panel.route = Some(ChatRoute::ready_for_test(model.clone()));
+        panel.set_draft_for_test("Tell me something");
+        panel.send_current_message_for_test().expect("the message is sent");
+
+        let mut harness = Harness::new_ui_state(|ui, panel: &mut RuntimeChatPanel| panel.show(ui), panel);
+        let has = |harness: &Harness<'_, RuntimeChatPanel>, author: &str| {
+            harness.root().children_recursive().any(|node| node.accesskit_node().author_id() == Some(author))
+        };
+        let answer = runtime_chat_turn_body_author_id(1);
+        let thinking = format!("{answer}.thinking");
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !has(&harness, &thinking) {
+            assert!(std::time::Instant::now() < end, "the thinking was never shown");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            harness.step();
+        }
+        assert!(!has(&harness, &answer), "the thoughts are not an answer");
+        assert!(has(&harness, &format!("{answer}.thoughts")), "and can be opened");
     }
 
     #[test]

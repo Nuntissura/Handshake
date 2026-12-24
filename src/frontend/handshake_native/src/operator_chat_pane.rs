@@ -1903,8 +1903,9 @@ impl OperatorChatLaunchPaneFactory {
                                     }
                                 }
                                 Err(error) if error.contains(CHAT_STOPPED) => {
+                                    let written = split_thinking(pending.live.text(), false).answer;
                                     state.launch_status =
-                                        Some(format!("{STOPPED_ANSWER}\n\n{}", pending.live.text()).trim_end().to_owned());
+                                        Some(format!("{STOPPED_ANSWER}\n\n{written}").trim_end().to_owned());
                                     state.error = None;
                                 }
                                 Err(error) => {
@@ -2247,6 +2248,83 @@ fn labelled_line(ui: &mut egui::Ui, author_id: &str, text: &str) {
     });
 }
 
+const THINK_OPEN: &str = "<think>";
+const THINK_CLOSE: &str = "</think>";
+
+/// A model's text with what it thought set apart from what it answers.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelText<'a> {
+    pub thoughts: &'a str,
+    pub answer: &'a str,
+    /// The model has not closed its thoughts yet.
+    pub thinking: bool,
+}
+
+/// `finished`: nothing more is written. A finished text that never closed its thoughts is the answer, so that a
+/// model that leaves the closing tag out stays readable.
+pub fn split_thinking(text: &str, finished: bool) -> ModelText<'_> {
+    let plain = |answer| ModelText { thoughts: "", answer, thinking: false };
+    let start = text.trim_start();
+    if let Some(rest) = start.strip_prefix(THINK_OPEN) {
+        return match rest.split_once(THINK_CLOSE) {
+            Some((thoughts, answer)) => ModelText {
+                thoughts: thoughts.trim(),
+                answer: answer.trim_start(),
+                thinking: false,
+            },
+            None if !finished => ModelText { thoughts: rest.trim(), answer: "", thinking: true },
+            None => plain(rest.trim_start()),
+        };
+    }
+    // The opening tag itself is still being written.
+    if !finished && !start.is_empty() && THINK_OPEN.starts_with(start) {
+        return ModelText { thoughts: "", answer: "", thinking: true };
+    }
+    // A chat template can write the opening tag into the question; the answer then only closes it, on its own line.
+    match text.split_once(THINK_CLOSE) {
+        Some((thoughts, answer)) if thoughts.ends_with('\n') && !thoughts.contains(THINK_OPEN) => {
+            ModelText { thoughts: thoughts.trim(), answer: answer.trim_start(), thinking: false }
+        }
+        _ => plain(text),
+    }
+}
+
+/// A model's text: the answer, and the thoughts before it folded away. `prefix` stands before the answer.
+pub(crate) fn model_text(
+    ui: &mut egui::Ui,
+    author_id: &str,
+    prefix: &str,
+    text: &str,
+    finished: bool,
+    color: Option<egui::Color32>,
+) {
+    let parts = split_thinking(text, finished);
+    let shown = |text: String| match color {
+        Some(color) => egui::RichText::new(text).color(color),
+        None => egui::RichText::new(text),
+    };
+    let line = |ui: &mut egui::Ui, author_id: String, text: String| {
+        let response = ui.add(egui::Label::new(shown(text.clone())).wrap());
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_author_id(author_id);
+            node.set_label(text);
+        });
+    };
+    ui.vertical(|ui| {
+        if parts.thinking {
+            line(ui, format!("{author_id}.thinking"), "The model is thinking...".to_owned());
+        }
+        if !parts.thoughts.is_empty() {
+            fold(ui, &format!("{author_id}.thoughts"), "Thoughts", |ui| {
+                line(ui, format!("{author_id}.thoughts.text"), parts.thoughts.to_owned());
+            });
+        }
+        if !parts.answer.is_empty() {
+            line(ui, author_id.to_owned(), format!("{prefix}{}", parts.answer));
+        }
+    });
+}
+
 /// A closed fold with a stable author id on its header.
 fn fold(ui: &mut egui::Ui, author_id: &str, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     let header = egui::CollapsingHeader::new(title).id_salt(author_id).show(ui, body).header_response;
@@ -2257,6 +2335,15 @@ fn fold(ui: &mut egui::Ui, author_id: &str, title: &str, body: impl FnOnce(&mut 
 }
 
 fn transcript_row(ui: &mut egui::Ui, author_id: String, row: &TranscriptRow) {
+    if matches!(row.role.as_str(), "text" | "assistant") {
+        // The role stands before the answer, as for every other row.
+        let parts = split_thinking(&row.text, true);
+        if !parts.thoughts.is_empty() {
+            let prefix = format!("[{}] ", row.role);
+            model_text(ui, &author_id, &prefix, &row.text, true, None);
+            return;
+        }
+    }
     let resp = ui.label(format!("[{}] {}", row.role, row.text));
     ui.ctx().accesskit_node_builder(resp.id, |node| {
         node.set_author_id(author_id);
@@ -2979,7 +3066,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 ui.label("Launching and recording the selection audit...");
             }
             if let Some(pending) = state.pending_launch_request.as_ref().filter(|pending| !pending.live.text().is_empty()) {
-                labelled_line(ui, WRITTEN_AUTHOR_ID, pending.live.text());
+                model_text(ui, WRITTEN_AUTHOR_ID, "", pending.live.text(), false, None);
             }
             if state.pending_selection.is_some() {
                 ui.label("Accepting the selection...");
@@ -3664,5 +3751,24 @@ mod client_safety_tests {
             assert!(!available);
             assert!(!reason.contains(canary));
         }
+    }
+}
+
+#[cfg(test)]
+mod thinking_tests {
+    use super::{split_thinking, ModelText};
+
+    #[test]
+    fn thoughts_are_set_apart_and_a_missing_tag_hides_nothing() {
+        let said = |thoughts, answer, thinking| ModelText { thoughts, answer, thinking };
+        let closed = "<think>\nLet me see.\n</think>\n\nParis.";
+        assert_eq!(split_thinking(closed, true), said("Let me see.", "Paris.", false));
+        assert_eq!(split_thinking("<think>\nLet me", false), said("Let me", "", true));
+        assert_eq!(split_thinking("<thi", false), said("", "", true));
+        assert_eq!(split_thinking("<think>\nParis.", true), said("", "Paris.", false));
+        assert_eq!(split_thinking("Let me see.\n</think>\n\nParis.", true), said("Let me see.", "Paris.", false));
+        // An answer that talks about the tag is left as it is.
+        let about = "Close it with `</think>` at the end.";
+        assert_eq!(split_thinking(about, true), said("", about, false));
     }
 }

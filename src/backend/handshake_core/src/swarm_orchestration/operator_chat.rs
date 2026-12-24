@@ -6546,6 +6546,21 @@ async fn read_chat_turn(
     chat_turn(&replay.messages).ok_or(OperatorChatError::PreviousChatUnavailable)
 }
 
+/// An answer without the thoughts that a thinking model wrote before it: they are not sent along with the next
+/// message, which is also what the chat templates of such models do with earlier turns. A text that never closes
+/// its thoughts is kept whole.
+fn without_thinking(answer: &str) -> &str {
+    let start = answer.trim_start();
+    match answer.split_once("</think>") {
+        Some((before, after))
+            if start.starts_with("<think>") || (before.ends_with('\n') && !before.contains("<think>")) =>
+        {
+            after.trim_start()
+        }
+        _ => start.strip_prefix("<think>").map_or(answer, str::trim_start),
+    }
+}
+
 /// `None` when the messages are no chat: then there is no prompt of a person.
 fn chat_turn(
     messages: &[crate::swarm_orchestration::model_lane::ModelLaneMessageRecord],
@@ -6559,6 +6574,7 @@ fn chat_turn(
         .filter(|(kind, said)| **kind == ModelLaneMessageKind::Status && said["activity_kind"] == AgentActivityKind::Text.label())
         .filter_map(|(_, said)| said["capture"]["text"].as_str())
         .collect::<Vec<_>>().join("\n");
+    let answer = without_thinking(&answer).to_owned();
     let turn = (!answer.trim().is_empty()).then(|| crate::model_runtime::types::PromptTurn {
         prompt: prompt["text"].as_str().unwrap_or_default().to_owned(), answer,
     });
@@ -6782,6 +6798,15 @@ fn cli_provider_for_model(model_id: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn earlier_thoughts_are_not_sent_along_and_an_unclosed_answer_is_kept() {
+        let strip = super::without_thinking;
+        assert_eq!(strip("<think>\nLet me see.\n</think>\n\nParis."), "Paris.");
+        assert_eq!(strip("Let me see.\n</think>\n\nParis."), "Paris.");
+        assert_eq!(strip("<think>\nParis."), "Paris.");
+        assert_eq!(strip("Close it with `</think>` at the end."), "Close it with `</think>` at the end.");
+    }
+
     use super::*;
 
     #[test]
