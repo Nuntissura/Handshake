@@ -39802,6 +39802,31 @@ impl HandshakeApp {
         }
     }
 
+    /// MT-227: a backend that was started again has no workspace open and does not know the earlier request.
+    /// The login is stored and still holds; ask for the same workspace again.
+    fn reopen_after_backend_restart(&mut self) {
+        let restarted = !self.backend_down
+            && crate::own_backend::current().is_some_and(|backend| backend.take_restarted());
+        if !restarted || !self.workspace_activation.required() {
+            return;
+        }
+        let asked = self
+            .workspace_activation
+            .requests()
+            .last()
+            .map(|request| request.workspace_id.clone());
+        while !self.workspace_activation.requests().is_empty() {
+            self.workspace_activation.take_request(0);
+        }
+        let open = self
+            .workspace_activation
+            .has_committed_workspace()
+            .then(|| self.active_project_id.clone());
+        if let Some(workspace) = asked.or(open) {
+            self.request_workspace_activation(&workspace);
+        }
+    }
+
     /// MT-227: what the app knows about the backend it started or found, and the action to start it again.
     fn show_own_backend_line(&self, ctx: &egui::Context) {
         let Some(backend) = crate::own_backend::current() else {
@@ -39921,6 +39946,7 @@ impl HandshakeApp {
         if !self.capturing_snapshot {
             self.frame_ctx.get_or_insert_with(|| ctx.clone());
             self.poll_health();
+            self.reopen_after_backend_restart();
             self.poll_workspace_activation();
             self.poll_workspaces();
         }

@@ -640,10 +640,14 @@ fn main() -> eframe::Result<()> {
         std::process::exit(code);
     }
 
+    // HBR-QUIET: a governed model or CI run marks its launch. It gets no dialog and no activation.
+    let controlled_quiet_launch =
+        std::env::var("HANDSHAKE_NATIVE_TEST").ok().as_deref() == Some("1");
+
     // MT-227: start the backend that lies beside the app. It sets the computer's name in the environment, so
     // it comes before everything that reads it; a second start with one app open ends here.
-    if !handshake_native::own_backend::start_beside_app() {
-        return Ok(());
+    if let Some(code) = handshake_native::own_backend::start_beside_app(controlled_quiet_launch) {
+        std::process::exit(code);
     }
 
     // WP-KERNEL-012 MT-083 (D2 — internal_diagnostics, Tier 2): install the durable-local-crash-record
@@ -755,8 +759,6 @@ fn main() -> eframe::Result<()> {
 
     let mcp_startup = handshake_native::mcp::startup::NativeMcpStartup::start();
 
-    let controlled_quiet_launch =
-        std::env::var("HANDSHAKE_NATIVE_TEST").ok().as_deref() == Some("1");
     let mut root_viewport = egui::ViewportBuilder::default()
         .with_title("Handshake")
         .with_inner_size([1280.0, 800.0])

@@ -9,12 +9,15 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 /// A backend of an earlier run drains its store before it ends (30, 75 and 35 seconds at most).
 const CLOSING_LIMIT: Duration = Duration::from_secs(150);
 const STEP: Duration = Duration::from_millis(200);
+/// How an automated start ends when another Handshake window is open.
+pub const ALREADY_OPEN_EXIT_CODE: i32 = 3;
 
 static APP_BACKEND: OnceLock<OwnBackend> = OnceLock::new();
 
@@ -47,6 +50,10 @@ pub struct BackendLaunch {
 pub struct OwnBackend {
     launch: Arc<BackendLaunch>,
     state: Arc<Mutex<BackendState>>,
+    /// A backend has answered in this run.
+    used: Arc<AtomicBool>,
+    /// Another one has answered since, and the app has not heard of it.
+    restarted: Arc<AtomicBool>,
 }
 
 impl OwnBackend {
@@ -54,6 +61,8 @@ impl OwnBackend {
         let backend = Self {
             launch: Arc::new(launch),
             state: Arc::new(Mutex::new(BackendState::Stopped(String::new()))),
+            used: Arc::default(),
+            restarted: Arc::default(),
         };
         backend.start_again();
         backend
@@ -83,6 +92,11 @@ impl OwnBackend {
         std::thread::spawn(move || backend.run());
     }
 
+    /// `true` once after a backend has come up in place of one that answered before. It has no workspace open.
+    pub fn take_restarted(&self) -> bool {
+        self.restarted.swap(false, Ordering::AcqRel)
+    }
+
     /// What the status line says, and whether it offers to start the backend. `unreachable` is the app's own
     /// finding that the backend does not answer.
     pub fn notice(&self, unreachable: bool) -> Option<(String, bool)> {
@@ -108,6 +122,13 @@ impl OwnBackend {
 
     fn set(&self, state: BackendState) {
         tracing::info!(?state, "own backend");
+        if matches!(
+            state,
+            BackendState::Running { .. } | BackendState::FoundRunning
+        ) && self.used.swap(true, Ordering::AcqRel)
+        {
+            self.restarted.store(true, Ordering::Release);
+        }
         *self.lock() = state;
     }
 
@@ -179,6 +200,19 @@ impl OwnBackend {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(errors);
+        // Without a value the backend takes these from its working folder, which a double click chooses.
+        for (name, folder) in [
+            ("HANDSHAKE_WORKSPACE_ROOT", "workspace"),
+            ("HANDSHAKE_ARTIFACTS_ROOT", "artifacts"),
+        ] {
+            if std::env::var_os(name)
+                .map_or(true, |value| value.to_string_lossy().trim().is_empty())
+            {
+                let folder = launch.data_dir.join(folder);
+                std::fs::create_dir_all(&folder)?;
+                command.env(name, folder);
+            }
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -193,32 +227,37 @@ pub fn current() -> Option<&'static OwnBackend> {
     APP_BACKEND.get()
 }
 
-/// Called by `main` before anything reads the environment. `false`: another Handshake window is open and
-/// this start ends here. Without a backend program beside the app, nothing happens.
-pub fn start_beside_app() -> bool {
+/// Called by `main` before anything reads the environment. `Some`: another Handshake window is open and this
+/// start ends here with that exit code; a `quiet_launch` (an automated run) gets no dialog. Without a backend
+/// program beside the app, nothing happens.
+pub fn start_beside_app(quiet_launch: bool) -> Option<i32> {
     if !cfg!(windows) {
-        return true;
+        return None;
     }
     let Some(program) = std::env::current_exe()
         .ok()
         .and_then(|app| Some(app.parent()?.join(crate::installer::CORE_BINARY_NAME)))
         .filter(|program| program.is_file())
     else {
-        return true;
+        return None;
     };
     let Ok(address) = crate::backend_client::BACKEND_BASE_URL
         .trim_start_matches("http://")
         .parse::<SocketAddr>()
     else {
-        return true;
+        return None;
     };
     // Closing one of two windows would end the backend under the other.
     if !first_app(address) {
+        if quiet_launch {
+            eprintln!("handshake-native: Handshake is already open.");
+            return Some(ALREADY_OPEN_EXIT_CODE);
+        }
         rfd::MessageDialog::new()
             .set_title("Handshake")
             .set_description("Handshake is already open.")
             .show();
-        return false;
+        return Some(0);
     }
     match folders() {
         Ok((data_dir, host_scope)) => {
@@ -239,7 +278,7 @@ pub fn start_beside_app() -> bool {
         }
         Err(error) => eprintln!("handshake-native: the backend was not started: {error}"),
     }
-    true
+    None
 }
 
 /// The data folder and this computer's name for itself. A value in the environment wins. Else the folder is
