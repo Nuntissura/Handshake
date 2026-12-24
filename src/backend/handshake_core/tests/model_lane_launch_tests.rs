@@ -1127,6 +1127,11 @@ fn crdt_queries_bound_through_a_proven_record(provider: &str) -> Vec<String> {
     proven
 }
 
+/// The one CRDT query without the four identity fields of the reader, as its whole source line: the last update of a
+/// document counts whoever wrote it. `only_a_reader_of_the_document_gets_its_last_update_whoever_wrote_it` proves in the
+/// database that the table permission guards its row.
+const CRDT_DOCUMENT_HEAD_QUERY_LINE: &str = r#"    "SELECT update_id, state_vector_after, update_seq FROM kernel_crdt_updates WHERE workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id ORDER BY update_seq DESC LIMIT 1;";"#;
+
 #[test]
 fn model_lane_crdt_surreal_queries_scope_the_selected_row_on_all_five_fields() {
     let provider = include_str!("../src/storage/surreal/model_lane.rs").replace("\r\n", "\n");
@@ -1146,8 +1151,13 @@ fn model_lane_crdt_surreal_queries_scope_the_selected_row_on_all_five_fields() {
     });
     let mut query_count = 0;
     let mut proven_record_count = 0;
+    let mut document_head_count = 0;
     for query in crdt_query_lines {
         query_count += 1;
+        if query == CRDT_DOCUMENT_HEAD_QUERY_LINE {
+            document_head_count += 1;
+            continue;
+        }
         if proven_record_queries.iter().any(|proven| proven == query) {
             proven_record_count += 1;
             continue;
@@ -1167,6 +1177,10 @@ fn model_lane_crdt_surreal_queries_scope_the_selected_row_on_all_five_fields() {
         proven_record_count,
         proven_record_queries.len(),
         "each query that binds through a record must be one of the proven ones"
+    );
+    assert_eq!(
+        document_head_count, 1,
+        "only the query for the last update of a document has no identity fields"
     );
     assert!(
         !provider.contains("array::len((SELECT VALUE id FROM model_lane_authority"),

@@ -506,17 +506,24 @@ impl JournalPanelState {
 pub struct JournalPanelWidget {
     state: Arc<Mutex<JournalPanelState>>,
     now: Instant,
+    date_bar: bool,
 }
 
 impl JournalPanelWidget {
     /// Build a widget over shared panel state.
     pub fn new(state: Arc<Mutex<JournalPanelState>>) -> Self {
-        Self { state, now: Instant::now() }
+        Self { state, now: Instant::now(), date_bar: true }
     }
 
     /// Use this time for the auto-save instead of the clock of the machine.
     pub fn at(mut self, now: Instant) -> Self {
         self.now = now;
+        self
+    }
+
+    /// Leave the date bar out: the page around the panel already shows one for the same date.
+    pub fn without_date_bar(mut self) -> Self {
+        self.date_bar = false;
         self
     }
 
@@ -576,9 +583,11 @@ impl JournalPanelWidget {
                     }
 
                     // 1) Header: the date-nav widget (prev/next/today/calendar + date display).
-                    let nav_outcome = {
+                    let nav_outcome = if self.date_bar {
                         let palette = palette.clone();
                         DateNavWidget::new(&mut state.nav, &palette).show(ui)
+                    } else {
+                        DateNavOutcome::None
                     };
                     if let DateNavOutcome::Navigated(_) = nav_outcome {
                         // A date change re-opens the journal (MC-002: the store bumps the generation, so

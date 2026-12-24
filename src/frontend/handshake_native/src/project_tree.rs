@@ -249,7 +249,26 @@ pub struct ProjectTree {
     /// runtime handle, so it records the click here; the caller (which DOES hold the handle) reads +
     /// clears it via [`take_retry_request`](Self::take_retry_request) and calls [`retry`](Self::retry).
     retry_requested: bool,
+    /// The load that runs now, if any. A quiet one only looks for changes: no "Loading..." and no error in the list.
+    running: Option<Load>,
+    loaded_at: Option<std::time::Instant>,
+    load_time: std::time::Duration,
+    /// The count of saved notes this window knew when the last load began.
+    seen_saves: Option<u64>,
+    /// The list was hidden or a group was unfolded since the last look.
+    opened: bool,
 }
+
+#[derive(Clone, Copy)]
+struct Load {
+    quiet: bool,
+    started: std::time::Instant,
+}
+
+/// How soon the list is read again after a note was saved in this window or the list was opened, and without either: a
+/// model or another window can make a document too. A read brings whole documents, so the second one is long.
+const REFRESH_AFTER_SAVE: std::time::Duration = std::time::Duration::from_secs(5);
+const REFRESH_ALWAYS: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Default for ProjectTree {
     fn default() -> Self {
@@ -277,6 +296,11 @@ impl ProjectTree {
             rx: None,
             width_cache: std::collections::HashMap::new(),
             retry_requested: false,
+            running: None,
+            loaded_at: None,
+            load_time: std::time::Duration::ZERO,
+            seen_saves: None,
+            opened: false,
         }
     }
 
@@ -464,6 +488,7 @@ impl ProjectTree {
         self.cabinet_active_resource = None;
         self.cabinet_rename_identity = None;
         self.rx = None;
+        self.running = None;
         self.load_id = self.load_id.wrapping_add(1);
         self.documents.clear();
         self.canvases.clear();
@@ -488,13 +513,53 @@ impl ProjectTree {
     /// fresh `load_id`. Results arrive on `self.rx`; [`poll`](Self::poll) applies them only if the
     /// `load_id` still matches (staleness rejection).
     fn spawn_load(&mut self, runtime: &tokio::runtime::Handle) {
+        self.loading = true;
+        self.error = None;
+        self.start_load(runtime, false);
+    }
+
+    /// Read the list again when it is due, without a sign in the list. `saves` changes with every note saved in this
+    /// window. Returns when to call again; `None` when there is nothing to wait for. A slow read is repeated less often.
+    pub fn refresh_when_due(
+        &mut self,
+        saves: u64,
+        runtime: &tokio::runtime::Handle,
+    ) -> Option<std::time::Duration> {
+        let signed_out = self.authenticated_context.as_ref().is_some_and(|account| !account.is_active());
+        if self.workspace_id.is_none() || signed_out || self.cabinet.host_operation().is_some() {
+            return None;
+        }
+        let answer_check = std::time::Duration::from_millis(250);
+        if self.running.is_some() {
+            self.seen_saves.get_or_insert(saves);
+            return Some(answer_check);
+        }
+        let saved = *self.seen_saves.get_or_insert(saves) != saves;
+        let loaded_at = *self.loaded_at.get_or_insert_with(std::time::Instant::now);
+        let opened = std::mem::take(&mut self.opened) && loaded_at.elapsed() >= REFRESH_AFTER_SAVE;
+        let pause = if saved || opened { REFRESH_AFTER_SAVE } else { REFRESH_ALWAYS }.max(self.load_time * 10);
+        match pause.checked_sub(loaded_at.elapsed()).filter(|left| !left.is_zero()) {
+            Some(left) => Some(left),
+            None => {
+                self.seen_saves = Some(saves);
+                self.start_load(runtime, true);
+                Some(answer_check)
+            }
+        }
+    }
+
+    /// The list is not on the screen: look for changes once when it is shown again.
+    pub fn hidden(&mut self) {
+        self.opened = true;
+    }
+
+    fn start_load(&mut self, runtime: &tokio::runtime::Handle, quiet: bool) {
         let Some(workspace_id) = self.workspace_id.clone() else {
             return;
         };
         self.load_id += 1;
         let load_id = self.load_id;
-        self.loading = true;
-        self.error = None;
+        self.running = Some(Load { quiet, started: std::time::Instant::now() });
         let backend_base_url = self.backend_base_url.clone();
         let account = self.authenticated_context.clone();
 
@@ -567,9 +632,18 @@ impl ProjectTree {
         };
         // Drain every queued message; keep only the one matching the current load_id.
         let mut latest: Option<LoadResult> = None;
-        while let Ok(msg) = rx.try_recv() {
-            latest = Some(msg);
+        let ended = loop {
+            match rx.try_recv() {
+                Ok(msg) => latest = Some(msg),
+                Err(error) => break error == std::sync::mpsc::TryRecvError::Disconnected,
+            }
+        };
+        let load = if ended || latest.is_some() { self.running.take() } else { None };
+        if let Some(load) = load {
+            self.loaded_at = Some(std::time::Instant::now());
+            self.load_time = load.started.elapsed();
         }
+        let quiet = load.is_some_and(|load| load.quiet);
         if let Some(result) = latest {
             if result.load_id != self.load_id {
                 return; // stale result from a superseded workspace load
@@ -579,6 +653,16 @@ impl ProjectTree {
                 return;
             }
             match result.payload {
+                // A rename that began meanwhile reads the list itself when it is done.
+                _ if quiet && self.cabinet.host_operation().is_some() => {}
+                Err(error) if quiet => tracing::warn!(%error, "project tree refresh failed"),
+                Ok((documents, canvases, bookmarks)) if quiet && self.shows(&documents, &canvases, &bookmarks) => {
+                    // The same rows: only the change times for a rename are new.
+                    self.documents = documents;
+                    self.canvases = canvases;
+                    self.bookmarks = bookmarks;
+                    self.error = None;
+                }
                 Ok((documents, canvases, bookmarks)) => {
                     self.cabinet.canonical_refetch();
                     self.cabinet_source_revision = self.cabinet_source_revision.wrapping_add(1);
@@ -593,6 +677,13 @@ impl ProjectTree {
                 }
             }
         }
+    }
+
+    fn shows(&self, documents: &[DocumentSummary], canvases: &[CanvasSummary], bookmarks: &[BookmarkSummary]) -> bool {
+        self.documents.iter().map(|row| (&row.id, &row.title)).eq(documents.iter().map(|row| (&row.id, &row.title)))
+            && self.canvases.iter().map(|row| (&row.id, &row.title)).eq(canvases.iter().map(|row| (&row.id, &row.title)))
+            && self.bookmarks.iter().map(|row| (&row.block_id, &row.title, &row.kind, &row.document_id))
+                .eq(bookmarks.iter().map(|row| (&row.block_id, &row.title, &row.kind, &row.document_id)))
     }
 
     /// Render the tree into `ui` and return `Some(event)` when a leaf row was clicked this frame.
@@ -690,6 +781,7 @@ impl ProjectTree {
             colors,
             &mut self.cabinet,
         );
+        self.opened |= changed && expanded;
         if changed {
             if let Some(model) = self.cabinet.model() { visible = model.projected_rows().iter().map(|row| row.id.clone()).collect(); }
         }
@@ -732,6 +824,7 @@ impl ProjectTree {
             colors,
             &mut self.cabinet,
         );
+        self.opened |= changed && expanded;
         if changed {
             if let Some(model) = self.cabinet.model() { visible = model.projected_rows().iter().map(|row| row.id.clone()).collect(); }
         }
@@ -779,6 +872,7 @@ impl ProjectTree {
             colors,
             &mut self.cabinet,
         );
+        self.opened |= changed && expanded;
         if changed {
             if let Some(model) = self.cabinet.model() { visible = model.projected_rows().iter().map(|row| row.id.clone()).collect(); }
         }
@@ -1938,6 +2032,69 @@ mod tests {
         tree.poll();
         assert!(tree.error.is_none());
         assert!(tree.cabinet_accepts_rename_delivery(41, "rich-document:D-1"));
+    }
+
+    #[test]
+    fn a_document_made_after_the_first_load_comes_into_the_list_by_itself() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut tree = ProjectTree::new();
+        tree.set_workspace("workspace-one", runtime.handle());
+        let answer = |tree: &mut ProjectTree, payload| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            tree.rx = Some(rx);
+            tx.send(LoadResult { load_id: tree.load_id, payload }).unwrap();
+            tree.poll();
+        };
+        let note = |id: &str| DocumentSummary::new(id, id);
+        answer(&mut tree, Ok((vec![], vec![], vec![])));
+        assert!(tree.refresh_when_due(0, runtime.handle()).unwrap() > REFRESH_AFTER_SAVE);
+        let wait = |tree: &mut ProjectTree, time: std::time::Duration| {
+            tree.load_time = std::time::Duration::ZERO;
+            tree.loaded_at = std::time::Instant::now().checked_sub(time);
+        };
+
+        // A note saved in this window.
+        wait(&mut tree, REFRESH_AFTER_SAVE);
+        let load_id = tree.load_id;
+        tree.refresh_when_due(0, runtime.handle());
+        assert_eq!(tree.load_id, load_id, "nothing was saved");
+        tree.refresh_when_due(1, runtime.handle());
+        assert_eq!(tree.load_id, load_id + 1);
+        assert!(!tree.is_loading());
+        tree.refresh_when_due(1, runtime.handle());
+        assert_eq!(tree.load_id, load_id + 1, "one read at a time");
+        answer(&mut tree, Ok((vec![note("today")], vec![], vec![])));
+        assert_eq!(tree.documents(), &[note("today")]);
+
+        // A document of a model: no save in this window.
+        wait(&mut tree, REFRESH_ALWAYS);
+        tree.refresh_when_due(1, runtime.handle());
+        answer(&mut tree, Ok((vec![note("model"), note("today")], vec![], vec![])));
+        assert_eq!(tree.documents().len(), 2);
+
+        // The list is opened: one read, unless the last one is fresh.
+        for (age, reads) in [(REFRESH_AFTER_SAVE / 2, 0), (REFRESH_AFTER_SAVE, 1)] {
+            let load_id = tree.load_id;
+            tree.hidden();
+            wait(&mut tree, age);
+            tree.refresh_when_due(1, runtime.handle());
+            assert_eq!(tree.load_id, load_id + reads);
+        }
+        answer(&mut tree, Ok((vec![note("model"), note("today")], vec![], vec![])));
+        wait(&mut tree, REFRESH_AFTER_SAVE);
+        let load_id = tree.load_id;
+        tree.refresh_when_due(1, runtime.handle());
+        assert_eq!(tree.load_id, load_id, "only once");
+
+        // The same rows leave the list as it is, a failed read too.
+        let revision = tree.cabinet_source_revision;
+        for payload in [Ok((vec![note("model"), note("today")], vec![], vec![])), Err("offline".to_owned())] {
+            wait(&mut tree, REFRESH_ALWAYS);
+            tree.refresh_when_due(1, runtime.handle());
+            answer(&mut tree, payload);
+            assert_eq!(tree.cabinet_source_revision, revision);
+            assert!(tree.error().is_none());
+        }
     }
 
     #[test]

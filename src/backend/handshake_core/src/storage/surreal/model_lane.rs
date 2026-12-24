@@ -4092,6 +4092,12 @@ struct CrdtDocumentBindings {
     crdt_document_id: String,
 }
 
+/// The only query on the CRDT tables without the four identity fields of the reader: the last update counts whoever
+/// wrote it. It runs only in a signed-in transaction, where the table permission checks the right on the document.
+/// `update_seq` is projected only so that ORDER BY parses; [`CrdtDocumentHead`] does not decode it.
+const CRDT_DOCUMENT_HEAD_QUERY: &str =
+    "SELECT update_id, state_vector_after, update_seq FROM kernel_crdt_updates WHERE workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id ORDER BY update_seq DESC LIMIT 1;";
+
 /// The last update of a CRDT document.
 #[derive(Debug, SurrealValue)]
 pub(crate) struct CrdtDocumentHead {
@@ -11246,37 +11252,17 @@ COMMIT TRANSACTION;
     }
 
     /// The last update of the document, whoever wrote it. `update_seq` is unique in a document, and the
-    /// table permission decides whether the reader may see it.
+    /// table permission decides whether the signed-in reader may see it.
     pub(crate) async fn crdt_document_head(
-        &self,
-        document_id: &str,
-        crdt_document_id: &str,
-        scope: &ModelLaneScope,
-    ) -> Result<Option<CrdtDocumentHead>, SurrealStorageError> {
-        self.crdt_document_head_with_query(&ModelLaneQuery::Storage(&self.storage), document_id, crdt_document_id, scope).await
-    }
-
-    pub(crate) async fn crdt_document_head_in_transaction(
         &self,
         transaction: &super::SurrealTransactionContext<'_>,
         document_id: &str,
         crdt_document_id: &str,
         scope: &ModelLaneScope,
     ) -> Result<Option<CrdtDocumentHead>, SurrealStorageError> {
-        self.crdt_document_head_with_query(&ModelLaneQuery::Transaction(transaction), document_id, crdt_document_id, scope).await
-    }
-
-    async fn crdt_document_head_with_query(
-        &self,
-        query: &ModelLaneQuery<'_, '_>,
-        document_id: &str,
-        crdt_document_id: &str,
-        scope: &ModelLaneScope,
-    ) -> Result<Option<CrdtDocumentHead>, SurrealStorageError> {
         validate_scope(scope)?;
-        // update_seq is projected only so ORDER BY parses; CrdtDocumentHead does not decode it.
-        query.query_first::<CrdtDocumentHead, _>(
-            "SELECT update_id, state_vector_after, update_seq FROM kernel_crdt_updates WHERE workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id ORDER BY update_seq DESC LIMIT 1;",
+        transaction.query_first::<CrdtDocumentHead, _>(
+            CRDT_DOCUMENT_HEAD_QUERY,
             CrdtDocumentBindings {
                 workspace_id: scope.workspace_id.clone(),
                 document_id: document_id.to_owned(),

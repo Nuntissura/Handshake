@@ -50,6 +50,9 @@ use crate::pane_registry::{PaneId, PaneType};
 
 /// Tab bar height in logical pixels. Matches the React CSS tab bar (`app/src/App.css`).
 pub const TAB_BAR_HEIGHT: f32 = 32.0;
+/// Height of one tab inside the bar.
+const TAB_HEIGHT: f32 = TAB_BAR_HEIGHT - 6.0;
+const OVERFLOW_BUTTON_WIDTH: f32 = 24.0;
 
 /// Radius of the unsaved-state dirty-dot painted to the left of a dirty tab's label.
 const DIRTY_DOT_RADIUS: f32 = 2.5;
@@ -131,6 +134,11 @@ pub fn is_tab_author_id(author_id: &str) -> bool {
         return false;
     };
     !pane_id.is_empty() && index.parse::<usize>().is_ok()
+}
+
+/// Stable author_id of the button that lists every tab of a bar; its entries add `-{index}`.
+pub fn tab_overflow_author_id(pane_id: &str) -> String {
+    format!("tabbar-overflow-{pane_id}")
 }
 
 /// Stable out-of-process author_id for a tab's close button (`tab-close-{pane_id}-{index}`).
@@ -689,25 +697,56 @@ impl TabBar {
         let (_, dropped) = ui.dnd_drop_zone::<TabDragPayload, _>(frame, |ui| {
             ui.set_min_width((bar_width - 8.0).max(0.0)); // minus inner margin so it fits the strip
             ui.set_min_height((bar_height - 4.0).max(0.0));
+            // A row starts as high as one control and grows with its content. Rows lower than a tab
+            // would put every next tab below the middle of the one before.
+            ui.spacing_mut().interact_size.y = TAB_HEIGHT;
             ui.horizontal(|ui| {
-                ui.scope(|ui| {
-                    // A non-floating horizontal scrollbar consumes most of this fixed 32px strip,
-                    // clipping tab/close hit targets to a few pixels whenever the tabs overflow.
-                    // Overlay the scrollbar so the full-height controls remain visible and usable.
-                    ui.style_mut().spacing.scroll.floating = true;
-                    egui::ScrollArea::horizontal()
-                        .id_salt(("tab-bar-scroll", &pane_id))
-                        .show(ui, |ui| {
-                            Self::render_tabs(
-                                ui,
-                                state,
-                                &pane_id,
-                                colors,
-                                active_module,
-                                &mut response,
-                            );
-                        });
-                });
+                let overflow_id = bar_egui_id.with("overflow");
+                let overflows = ui.data(|data| data.get_temp(overflow_id)).unwrap_or(false);
+                let free_width = ui.available_width();
+                let list_width = OVERFLOW_BUTTON_WIDTH + ui.spacing().item_spacing.x;
+                let scroll_width = if overflows {
+                    free_width - list_width
+                } else {
+                    free_width
+                };
+                let content_width = ui
+                    .scope(|ui| {
+                        // A non-floating horizontal scrollbar consumes most of this fixed 32px strip,
+                        // clipping tab/close hit targets to a few pixels whenever the tabs overflow.
+                        // Overlay the scrollbar so the full-height controls remain visible and usable.
+                        ui.style_mut().spacing.scroll.floating = true;
+                        // A plain mouse wheel moves the tabs too.
+                        ui.style_mut().always_scroll_the_only_direction = true;
+                        egui::ScrollArea::horizontal()
+                            .id_salt(("tab-bar-scroll", &pane_id))
+                            .max_width(scroll_width.max(0.0))
+                            .show(ui, |ui| {
+                                Self::render_tabs(
+                                    ui,
+                                    state,
+                                    &pane_id,
+                                    colors,
+                                    active_module,
+                                    &mut response,
+                                );
+                            })
+                            .content_size
+                            .x
+                    })
+                    .inner;
+                if overflows {
+                    Self::render_overflow_list(ui, state, &pane_id, &mut response);
+                }
+                let overflows_now = content_width > free_width;
+                if overflows_now != overflows {
+                    ui.data_mut(|data| {
+                        data.insert_temp(overflow_id, overflows_now);
+                        // The width of the row changes: bring the active tab into view again.
+                        data.remove::<usize>(bar_egui_id.with("shown-tab"));
+                    });
+                    ui.ctx().request_repaint();
+                }
             });
         });
 
@@ -788,6 +827,38 @@ impl TabBar {
         egui::Id::new(tab_close_author_id(pane_id, index))
     }
 
+    /// The button at the end of a bar whose tabs do not all fit: it lists every tab by name.
+    fn render_overflow_list(
+        ui: &mut egui::Ui,
+        state: &TabBarState,
+        pane_id: &str,
+        response: &mut TabBarResponse,
+    ) {
+        let size = egui::vec2(OVERFLOW_BUTTON_WIDTH, TAB_HEIGHT);
+        let button = ui
+            .add(egui::Button::new("\u{00BB}").min_size(size))
+            .on_hover_text("All tabs of this pane");
+        crate::accessibility::emit_interactive_node(
+            ui.ctx(),
+            button.id,
+            &tab_overflow_author_id(pane_id),
+        );
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_label("All tabs of this pane"));
+        egui::Popup::menu(&button).show(|ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for (index, tab) in state.tabs.iter().enumerate() {
+                    let entry = ui.selectable_label(index == state.active_index, tab.label());
+                    let author_id = format!("{}-{index}", tab_overflow_author_id(pane_id));
+                    crate::accessibility::emit_interactive_node(ui.ctx(), entry.id, &author_id);
+                    if entry.clicked() {
+                        response.activated_index = Some(index);
+                    }
+                }
+            });
+        });
+    }
+
     /// Render every tab button into the (already horizontal) `ui`, recording interactions into
     /// `response`.
     fn render_tabs(
@@ -798,6 +869,10 @@ impl TabBar {
         active_module: ModuleId,
         response: &mut TabBarResponse,
     ) {
+        // A tab that becomes the active one is brought into view.
+        let shown_id = tabbar_egui_id(pane_id).with("shown-tab");
+        let shown = ui.data(|data| data.get_temp::<usize>(shown_id));
+        ui.data_mut(|data| data.insert_temp(shown_id, state.active_index));
         for (index, tab) in state.tabs.iter().enumerate() {
             let is_active = index == state.active_index;
             // The MT-013 module/type badge for this tab: derived from the tab's PaneType + the pane's
@@ -807,7 +882,7 @@ impl TabBar {
             // Each tab is a horizontal group: [drag-source body] [close button]. The close button is
             // rendered as a SIBLING widget OUTSIDE the drag source so a click on it is never swallowed
             // by the body's drag/click sense (the two rects do not overlap).
-            ui.horizontal(|ui| {
+            let row = ui.horizontal(|ui| {
                 Self::render_tab_body(
                     ui,
                     state,
@@ -823,6 +898,9 @@ impl TabBar {
                     Self::render_close_button(ui, &tab.label(), index, pane_id, colors, response);
                 }
             });
+            if is_active && shown != Some(index) {
+                row.response.scroll_to_me(None);
+            }
         }
     }
 
@@ -838,7 +916,7 @@ impl TabBar {
         response: &mut TabBarResponse,
     ) {
         let close_w = 16.0;
-        let height = TAB_BAR_HEIGHT - 6.0;
+        let height = TAB_HEIGHT;
         let close_id = Self::close_egui_id(pane_id, index);
         // Reserve the space, then interact at the FIXED close_id so the Response, its widget_info
         // (Role::Button + label + Action::Click), the AccessKit bounding box, and the author_id all
@@ -933,7 +1011,7 @@ impl TabBar {
             0.0
         };
         let content_w = pad + glyph_w + dot_w + label_galley.size().x + badge_w + pad;
-        let height = TAB_BAR_HEIGHT - 6.0;
+        let height = TAB_HEIGHT;
 
         // The body is the drag SOURCE: dragging it produces a TabDragPayload the drop zone consumes.
         let payload = TabDragPayload::from_tab(state.pane_id.clone(), index, tab);
@@ -1144,6 +1222,102 @@ mod tests {
         });
 
         assert_eq!(response.activated_index, Some(0));
+    }
+
+    #[test]
+    fn nine_tabs_stand_on_one_line_and_each_can_be_reached_in_a_narrow_window() {
+        let tabs = (0..9).map(|i| {
+            let mut tab = TabState::new(PaneType::LoomWikiPage);
+            tab.content_id = Some(format!("page-{i}"));
+            tab.label_override = Some(format!("A page with a name {i}"));
+            tab
+        });
+        let mut bar = TabBarState::new(pid(), tabs.collect());
+        bar.activate(0);
+        let palette = crate::theme::HsPalette::dark();
+        let colors = TabBarColors {
+            active_bg: palette.accent_soft,
+            inactive_bg: palette.surface,
+            text: palette.text,
+            accent: palette.accent,
+            drop_highlight: palette.accent_soft,
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let window = egui::vec2(800.0, 600.0);
+        let render = |bar: &TabBarState, events: Vec<egui::Event>| {
+            let mut response = TabBarResponse::default();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, window)),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        ui.set_max_height(TAB_BAR_HEIGHT);
+                        response = TabBar::show(ui, bar, colors, ModuleId::Main);
+                    });
+            });
+            let nodes = output
+                .platform_output
+                .accesskit_update
+                .expect("accessibility tree")
+                .nodes;
+            let click = |author_id: &str| {
+                let node = nodes
+                    .iter()
+                    .find(|(_, node)| node.author_id() == Some(author_id));
+                egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Click,
+                    target: node.unwrap_or_else(|| panic!("{author_id} is missing")).0,
+                    data: None,
+                })
+            };
+            let list = tab_overflow_author_id("pane-a");
+            let last = format!("{list}-8");
+            let shown = |author_id: &str| {
+                nodes
+                    .iter()
+                    .any(|(_, node)| node.author_id() == Some(author_id))
+            };
+            (
+                response,
+                shown(&list).then(|| click(&list)),
+                shown(&last).then(|| click(&last)),
+            )
+        };
+        let rect = |index: usize| {
+            let id = TabBar::tab_egui_id("pane-a", index, &PaneType::LoomWikiPage);
+            ctx.read_response(id).expect("tab is drawn").rect
+        };
+
+        render(&bar, vec![]);
+        let (_, open, _) = render(&bar, vec![]);
+        for index in 0..9 {
+            assert_eq!(rect(index).y_range(), rect(0).y_range(), "tab {index}");
+        }
+        assert!(rect(0).top() >= 0.0 && rect(0).bottom() <= TAB_BAR_HEIGHT);
+        assert!(rect(8).left() > window.x, "the last tab does not fit");
+
+        // The list at the end of the bar names every tab.
+        render(&bar, vec![open.expect("the list button is shown")]);
+        render(&bar, vec![]);
+        let (_, _, entry) = render(&bar, vec![]);
+        let (response, _, _) = render(&bar, vec![entry.expect("the list names the last tab")]);
+        assert_eq!(response.activated_index, Some(8));
+
+        // The tab that becomes active is brought into view.
+        bar.activate(8);
+        for _ in 0..60 {
+            render(&bar, vec![]);
+        }
+        assert!(
+            rect(8).left() >= 0.0 && rect(8).right() <= window.x,
+            "{:?}",
+            rect(8)
+        );
     }
 
     #[test]

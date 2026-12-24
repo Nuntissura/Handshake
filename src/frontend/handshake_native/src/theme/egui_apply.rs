@@ -46,10 +46,8 @@ fn set_widget_colors(visuals: &mut Visuals, palette: &HsPalette) {
     w.inactive.fg_stroke = Stroke::new(1.0_f32, palette.text);
 
     w.active.bg_fill = palette.accent;
-    w.active.fg_stroke = Stroke::new(
-        1.0_f32,
-        if palette.is_dark() { palette.surface } else { palette.text },
-    );
+    // egui also takes this one as the colour of every strong text (`Visuals::strong_text_color`).
+    w.active.fg_stroke = Stroke::new(1.0_f32, palette.text);
 
     w.hovered.bg_fill = palette.accent_soft;
     w.hovered.fg_stroke = Stroke::new(1.5_f32, palette.accent);

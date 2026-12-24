@@ -46,7 +46,7 @@ use live_socket::{
     assert_bytes_exclude, assert_success, assert_visual_png, collect_author_ids,
     contains_author_id, decode_verified_capture, discover_binding, list_has_window, node_by_author_id,
     node_text, node_value, pane_id_hosting, proof_dir, request_child_close, require_node,
-    require_palmistry_ready_backend, wait_for_author_id, wait_for_author_id_between,
+    require_palmistry_ready_backend, sign_in_and_open_workspace, wait_for_author_id, wait_for_author_id_between,
     wait_for_window, ArgusClient, ChildGuard, LiveApp, SURFACE_TIMEOUT,
 };
 
@@ -489,6 +489,7 @@ fn mt008_production_socket_diagnostics_scope_and_detached_capture() {
     let diagnostics_dir = require_palmistry_ready_backend();
     let capture_window_started_at_unix_ms = unix_ms();
     let mut app = LiveApp::start("mt008_diagnostics");
+    app.sign_in_and_open_workspace();
     app.client
         .mutation_on_live_surface("argus.click", "main", "menu-window", None);
     app.client
@@ -1461,6 +1462,8 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
     let child = Command::new(env!("CARGO_BIN_EXE_handshake-native"))
         .env("LOCALAPPDATA", &tmp)
         .env("HANDSHAKE_DIAGNOSTICS_DIR", &diagnostics_dir)
+        .env_remove("HANDSHAKE_PROOF_ACCOUNT_NAME")
+        .env_remove("HANDSHAKE_PROOF_ACCOUNT_PASSWORD")
         .spawn()
         .expect("spawn production handshake-native binary");
     let child_pid = child.id();
@@ -1480,6 +1483,7 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
     let windows = client.call("argus.list_windows", serde_json::json!({}));
     assert_success(&windows, "argus.list_windows");
     assert!(list_has_window(&windows, "main"), "main window not listed");
+    sign_in_and_open_workspace(&mut client, child_pid);
 
     let initial = client.inspect("main");
     assert!(contains_author_id(
@@ -1491,8 +1495,8 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
         "bottom-rail.input"
     ));
 
-    client.mutation("argus.click", "main", "shell.chrome.theme-toggle", None);
-    client.mutation(
+    client.mutation_on_live_surface("argus.click", "main", "shell.chrome.theme-toggle", None);
+    client.mutation_on_live_surface(
         "argus.set_value",
         "main",
         "bottom-rail.input",
@@ -1545,13 +1549,13 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
         "settings.cloud.cli.claude_code.status",
         "settings.cloud.cli.codex.status",
     ];
-    client.mutation("argus.click", "main", "menu-help", None);
+    client.mutation_on_live_surface("argus.click", "main", "menu-help", None);
     let help_menu = client.inspect("main");
     assert!(
         contains_author_id(&help_menu["snapshot"]["root"], "menu.help.settings"),
         "HELP menu did not expose Open Settings"
     );
-    client.mutation("argus.click", "main", "menu.help.settings", None);
+    client.mutation_on_live_surface("argus.click", "main", "menu.help.settings", None);
     let settings = client.inspect("main");
     for author_id in settings_landmarks {
         assert!(
@@ -1653,10 +1657,10 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
             .contains(secret_canary),
         "post-capture Settings snapshot disclosed the BYOK canary"
     );
-    client.mutation("argus.click", "main", "settings.close", None);
+    client.mutation_on_live_surface("argus.click", "main", "settings.close", None);
 
     // Canonical non-pointer context-menu opening, causal menu-item acknowledgement, and real pop-out.
-    client.mutation(
+    client.mutation_on_live_surface(
         "argus.show_context_menu",
         "main",
         "pane-pane-a-header",
@@ -1667,7 +1671,7 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
         contains_author_id(&menu_snapshot["snapshot"]["root"], "ctx-menu.pane.pop_out"),
         "pane context menu did not expose its stable pop-out item"
     );
-    client.mutation("argus.click", "main", "ctx-menu.pane.pop_out", None);
+    client.mutation_on_live_surface("argus.click", "main", "ctx-menu.pane.pop_out", None);
     wait_for_window(&mut client, "popout-pane-a", true);
     let popout = client.inspect("popout-pane-a");
     assert!(contains_author_id(
@@ -1705,7 +1709,7 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
     assert_visual_png(&popout_png, "detached-window capture");
 
     // A detached window must be steerable, not merely enumerable/capturable.
-    client.mutation(
+    client.mutation_on_live_surface(
         "argus.show_context_menu",
         "popout-pane-a",
         "pane-pane-a-header",
@@ -1723,7 +1727,7 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
         "detached-window mutation did not produce an observable newer snapshot"
     );
 
-    client.mutation("argus.click", "main", "merge-back-pane-a", None);
+    client.mutation_on_live_surface("argus.click", "main", "merge-back-pane-a", None);
     wait_for_window(&mut client, "popout-pane-a", false);
 
     // Protocol fences: each negative case must fail and therefore cannot be mistaken for an action.

@@ -507,6 +507,34 @@ pub enum MenuBarAction {
     EditorCommand(&'static str),
 }
 
+impl MenuBarAction {
+    /// Whether the shell has applied the whole effect when it has handled this action. The others only
+    /// start a command or carry their own confirmation, so a click on them is not confirmed here.
+    pub(crate) fn completes_when_handled(&self) -> bool {
+        !matches!(
+            self,
+            Self::EditorCommand(_)
+                | Self::AppCommand(_)
+                | Self::OpenTerminal
+                | Self::FocusWindow(_)
+                | Self::QuitApp
+        )
+    }
+}
+
+fn clicked_leaf_id() -> egui::Id {
+    egui::Id::new("handshake.menu-bar.clicked-leaf")
+}
+
+fn record_clicked_leaf(ctx: &egui::Context, author_id: &str) {
+    ctx.data_mut(|data| data.insert_temp(clicked_leaf_id(), author_id.to_owned()));
+}
+
+/// The leaf whose click produced the action of this frame, so the shell can confirm that click.
+pub(crate) fn take_clicked_leaf(ctx: &egui::Context) -> Option<String> {
+    ctx.data_mut(|data| data.remove_temp::<String>(clicked_leaf_id()))
+}
+
 /// Action author-keys a swarm agent may dispatch out-of-process (HBR-SWARM). These are the overlay-
 /// opening + navigation actions relevant to autonomous agents; destructive/document actions are
 /// deliberately excluded. This MT only declares the list — wiring it into the broader swarm action
@@ -545,6 +573,7 @@ pub const SWARM_ACCESSIBLE_ACTIONS: &[&str] = &[
     "menu.operator.model-session-launch",
     "menu.operator.user-manual",
     "menu.operator.settings",
+    "menu.models.wp1-orchestration-console",
     // WP-KERNEL-012 MT-052 GO-menu editor navigation (discoverable by swarm agents; they dispatch once
     // the editor is host-mounted in E11).
     GO_NEXT_DIAGNOSTIC_AUTHOR_ID,
@@ -1748,6 +1777,15 @@ impl MenuBar {
                     MenuBarAction::OpenModelSessionLaunch,
                     action,
                 );
+                self.item(
+                    ui,
+                    "menu.models.wp1-orchestration-console",
+                    "Open Console",
+                    None,
+                    true,
+                    MenuBarAction::NavigateToTab("wp1-orchestration-console".to_owned()),
+                    action,
+                );
                 ui.separator();
                 self.item(
                     ui,
@@ -1889,6 +1927,7 @@ impl MenuBar {
         let response = ui.add(button.min_size(egui::vec2(ui.available_width(), 0.0)));
         Self::name_node(ui, response.id, author_id, label, true);
         if response.clicked() {
+            record_clicked_leaf(ui.ctx(), author_id);
             *action = Some(emit);
             ui.close();
         }
@@ -1924,6 +1963,9 @@ impl MenuBar {
         let response = ui.selectable_label(checked, label);
         Self::name_node(ui, response.id, author_id, label, true);
         Self::mark_selected(ui, response.id, checked);
+        if response.clicked() {
+            record_clicked_leaf(ui.ctx(), author_id);
+        }
         response.clicked()
     }
 
@@ -2664,10 +2706,10 @@ mod tests {
         assert!(SWARM_ACCESSIBLE_ACTIONS.contains(&MENU_RUN_MODEL_SESSION_LAUNCH_AUTHOR_ID));
         assert!(SWARM_ACCESSIBLE_ACTIONS.contains(&"menu.models.operator-chat"));
         // 10 base overlay/navigation actions + 15 VIEW open-surface leaves (incl. MT-098 open-runtime-chat)
-        // + 4 GO editor-navigation leaves + 6 operator-control leaves + 7 WINDOW and 2 AGENDA leaves.
+        // + 4 GO editor-navigation leaves + 7 operator-control leaves + 7 WINDOW and 2 AGENDA leaves.
         assert_eq!(
             SWARM_ACCESSIBLE_ACTIONS.len(),
-            44,
+            45,
             "all overlay/navigation actions listed"
         );
         // MT-098 operator menu-bar gap closeout: the Runtime Chat open route is swarm-discoverable.

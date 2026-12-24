@@ -480,6 +480,20 @@ mod tests {
     }
 
     #[test]
+    fn strong_text_reads_on_panels_and_on_the_selected_row_in_both_themes() {
+        for palette in [HsPalette::dark(), HsPalette::light()] {
+            let ctx = egui::Context::default();
+            crate::theme::apply_to_ctx(&palette, &ctx);
+            let visuals = ctx.style().visuals.clone();
+            let selected_row = visuals.window_fill.blend(visuals.selection.bg_fill);
+            for ground in [visuals.panel_fill, visuals.window_fill, selected_row] {
+                let strong = visuals.strong_text_color();
+                assert!(contrast(strong, ground) >= 4.5, "{strong:?} on {ground:?}");
+            }
+        }
+    }
+
+    #[test]
     fn runtime_status_tokens_keep_the_dark_look_and_read_in_both_themes() {
         let (dark, light) = (HsPalette::dark(), HsPalette::light());
         assert_eq!(dark.runtime_ready, Color32::from_rgb(68, 184, 112));

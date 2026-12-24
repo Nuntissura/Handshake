@@ -1,6 +1,6 @@
 //! WP-1 live orchestration debug console pane — headless egui_kittest proof.
 //!
-//! Opens the pane through the real app menu (MODELS -> Open Console), asserts the
+//! Opens the pane through the real app menu (OPERATOR -> Open Console), asserts the
 //! streamed console entries render with STABLE `console_row_{index}` AccessKit
 //! author_ids (the reused DebugConsole widget contract), and that the display
 //! filter narrows the visible rows. Headless: egui_kittest embeds viewports, so
@@ -71,7 +71,7 @@ fn node_by_author<'a>(
 
 fn open_console(harness: &mut Harness<'_, HandshakeApp>) {
     harness.run();
-    harness.get_by_label("MODELS").click();
+    harness.get_by_label("OPERATOR").click();
     harness.run();
     harness.get_by_label("Open Console").click();
     harness.run();
@@ -98,7 +98,7 @@ fn wp1_console_pane_renders_streamed_entries_with_stable_author_ids_and_filters(
     );
     open_console(&mut harness);
 
-    // The MODELS -> Open Console menu opened a native WP-1 console tab.
+    // The OPERATOR -> Open Console menu opened a native WP-1 console tab.
     assert!(
         harness.state().tab_bar_states().values().any(|bar| bar
             .tabs

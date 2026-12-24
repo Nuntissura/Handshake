@@ -1751,17 +1751,16 @@ fn open_or_create_daily_note_is_idempotent_against_real_backend_live() {
         .expect("initial date-A activity event id")
         .to_owned();
 
-    // Both mounted DateNavWidgets have distinct, registry-backed identities. Each exact address occurs
-    // once, so the proof never depends on AccessKit tree order.
-    for author_id in [DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.next_day, NEXT_DAY_ID] {
+    // The page has one date bar.
+    for (author_id, shown) in [(DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.next_day, 1), (NEXT_DAY_ID, 0)] {
         assert_eq!(
             harness
                 .query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
                     node.author_id() == Some(author_id)
                 })
                 .count(),
-            1,
-            "mounted date-nav author id {author_id} must be collision-free"
+            shown,
+            "mounted date-nav author id {author_id}"
         );
     }
     // Project binding legitimately refreshes FEMS review state. This Calendar proof has no FEMS
@@ -2741,18 +2740,18 @@ fn mounted_navigation_while_old_get_is_in_flight_cancels_without_fr_residue() {
     assert_eq!(
         harness
             .query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
-                node.author_id() == Some(NEXT_DAY_ID)
+                node.author_id() == Some(DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.next_day)
             })
             .count(),
         1,
-        "the mounted journal-editor next-day control must be collision-free"
+        "the mounted next-day control must be collision-free"
     );
     // Render one stable frame after the off-thread request has reached the held 503 server. This keeps
     // the AccessKit target current while the first response is still blocked, then the ordinary click
     // and next-frame host drain must atomically supersede that request.
     harness.run_steps(1);
     harness
-        .get_by(|node| node.author_id() == Some(NEXT_DAY_ID))
+        .get_by(|node| node.author_id() == Some(DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.next_day))
         .click();
     harness.run_steps(2);
     let second_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);

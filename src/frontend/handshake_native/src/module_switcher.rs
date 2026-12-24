@@ -5,8 +5,8 @@
 //! The six modules `MAIN`, `CKC`, `INGEST`, `STAGE`, `LAB`, `STUDIO`. The WINDOW menu
 //! ([`crate::top_menu_bar`]) lists them, `CKC` as CastKit inside ATELIER ([`ATELIER_SUB_MODULES`]).
 //! Choosing one switches the active MODULE on the currently active pane: it rewrites that pane's tab
-//! list to the module's canonical tab set (with the module's default tab first, then the module's tabs, then
-//! the pane's already-open tabs, deduped preserving order) and activates the module's default tab.
+//! list to the module's tabs that are not open yet, then the pane's open tabs as they are, and activates the
+//! module's start tab ([`ModuleId::start_tab`]).
 //!
 //! This is the C3 navigation MODULE layer. It is DISTINCT from:
 //! - the project (workspace) tabs ([`crate::project_tabs`], MT-011), which switch whole projects, and
@@ -29,6 +29,7 @@
 //! `data_id` is also its command id in the command palette, so a model needs no open menu.
 
 use crate::pane_registry::PaneType;
+use crate::tab_bar::TabState;
 
 /// The work-surface MODULE a pane is showing. Ported from the React `ModuleId` union
 /// (`app/src/App.tsx` line 77). Serializes to the uppercase string the workbench layout persistence
@@ -90,6 +91,18 @@ impl ModuleId {
             .iter()
             .find(|(module, _)| *module == self)
             .map_or(self.definition().label, |(_, label)| *label)
+    }
+
+    /// The tab a switch to this module opens. The default tabs of MAIN, STAGE and LAB have no content yet, so these open
+    /// on their first tab that has; take the arm out when the page is built. MAIN passes over the Journal, which
+    /// creates the note of the day when it opens.
+    pub fn start_tab(self) -> PaneType {
+        match self {
+            ModuleId::Main => PaneType::LoomWikiPage,
+            ModuleId::Stage => PaneType::FlightRecorder,
+            ModuleId::Lab => PaneType::ModelRuntime,
+            _ => self.definition().default_tab.clone(),
+        }
     }
 
     /// This module's definition (label, data_id, tab list, default tab) from [`MODULE_DEFINITIONS`].
@@ -243,30 +256,24 @@ pub const MODULE_DEFINITIONS: [ModuleDefinition; 6] = [
 /// The sub-modules of ATELIER with the name a person reads, in menu order. One entry adds one.
 pub const ATELIER_SUB_MODULES: &[(ModuleId, &str)] = &[(ModuleId::Ckc, "CastKit")];
 
-/// Compute the tab list a pane should have after switching to `module`, mirroring the React
-/// `setModule` body (`app/src/App.tsx` lines 1463-1483): `uniqueTabs([defaultTab, ...module.tabs,
-/// ...existing_pane_tabs])` — the default tab first, then the module's tabs, then the pane's currently
-/// open tabs, with duplicates removed while preserving first-seen order (React `uniqueTabs` =
-/// `[...new Set(tabs)]`). The returned list always starts with the module's default tab, so the active
-/// tab (the default tab) is at index 0.
-pub fn module_tab_list(module: ModuleId, existing_pane_tabs: &[PaneType]) -> Vec<PaneType> {
-    let def = module.definition();
-    let mut ordered: Vec<PaneType> =
-        Vec::with_capacity(1 + def.tabs.len() + existing_pane_tabs.len());
-    ordered.push(def.default_tab.clone());
-    ordered.extend(def.tabs.iter().cloned());
-    ordered.extend(existing_pane_tabs.iter().cloned());
+/// Whether `tab` is the page `page` of a module. Any open note or file counts as its page; a canvas does not, because
+/// the same surface without content is CastKit.
+pub fn is_module_page(tab: &TabState, page: &PaneType) -> bool {
+    tab.pane_type == *page && (*page != PaneType::AtelierEditor || tab.content_id.is_none())
+}
 
-    // Dedup preserving first-seen order (PaneType is not Hash-stable-cheap to rely on a HashSet across
-    // the Placeholder(String) variant, and the list is tiny, so a linear `seen` check is both correct
-    // and clear — same effect as React's `[...new Set(tabs)]`).
-    let mut seen: Vec<PaneType> = Vec::with_capacity(ordered.len());
-    for tab in ordered {
-        if !seen.contains(&tab) {
-            seen.push(tab);
-        }
-    }
-    seen
+/// The tabs of a pane after switching to `module`: the pages of the module that are not open yet, then the open tabs
+/// as they are, with their content, name, pin and unsaved mark, in their order.
+pub fn module_tab_list(module: ModuleId, open_tabs: &[TabState]) -> Vec<TabState> {
+    module
+        .definition()
+        .tabs
+        .iter()
+        .filter(|page| !open_tabs.iter().any(|tab| is_module_page(tab, page)))
+        .cloned()
+        .map(TabState::new)
+        .chain(open_tabs.iter().cloned())
+        .collect()
 }
 
 /// Which module the work surface shows. Switching goes through
@@ -382,7 +389,8 @@ mod tests {
     /// MODULE_DEFINITIONS serializes to the SAME JSON object as the React `MODULE_DEFINITIONS` const
     /// (`app/src/App.tsx` lines 197-267): each module's id, label, data_id, tab list (kebab-case ids),
     /// and default tab. This is the contract's drift gate — if a tab list or default tab diverges from
-    /// React, this test fails. Tab ids are serialized to the React kebab-case `PaneTabId` strings via
+    /// React, this test fails. The one addition to that list is `swarm-lane-diagnostics` under LAB and STUDIO
+    /// (WP-1 MT-008, recorded as an addition to MT-012). Tab ids are serialized to the React kebab-case `PaneTabId` strings via
     /// `pane_type_tab_id`.
     #[test]
     fn definitions_match_react() {
@@ -422,12 +430,12 @@ mod tests {
             },
             {
                 "id": "LAB", "label": "LAB", "dataId": "module-lab",
-                "tabs": ["inference-lab", "model-runtime", "swarm", "fonts", "kernel-dcc", "user-manual"],
+                "tabs": ["inference-lab", "model-runtime", "swarm", "swarm-lane-diagnostics", "fonts", "kernel-dcc", "user-manual"],
                 "defaultTab": "inference-lab"
             },
             {
                 "id": "STUDIO", "label": "STUDIO", "dataId": "module-studio",
-                "tabs": ["model-runtime", "swarm", "inference-lab", "fonts", "kernel-dcc", "user-manual"],
+                "tabs": ["model-runtime", "swarm", "swarm-lane-diagnostics", "inference-lab", "fonts", "kernel-dcc", "user-manual"],
                 "defaultTab": "model-runtime"
             }
         ]);
@@ -435,37 +443,17 @@ mod tests {
         assert_eq!(
             serde_json::Value::Array(actual),
             expected,
-            "MODULE_DEFINITIONS must match the React MODULE_DEFINITIONS (App.tsx 197-267) exactly"
+            "MODULE_DEFINITIONS must match the React MODULE_DEFINITIONS (App.tsx 197-267) with the one addition"
         );
     }
 
     #[test]
-    fn module_tab_list_puts_default_first_and_dedups() {
-        // LAB default = inference-lab; existing pane already has workspace + inference-lab open.
-        let existing = vec![PaneType::Workspace, PaneType::InferenceLab];
-        let list = module_tab_list(ModuleId::Lab, &existing);
-        assert_eq!(
-            list.first(),
-            Some(&PaneType::InferenceLab),
-            "default tab is first"
-        );
-        // inference-lab appears exactly once (dedup), and the existing-only Workspace is preserved at end.
-        assert_eq!(
-            list.iter()
-                .filter(|t| **t == PaneType::InferenceLab)
-                .count(),
-            1,
-            "module default tab is not duplicated"
-        );
-        assert!(
-            list.contains(&PaneType::Workspace),
-            "existing open tab preserved"
-        );
-        // Full expected order: [inference-lab] + LAB tabs + existing (deduped).
+    fn module_tab_list_adds_the_missing_pages_before_the_open_tabs() {
+        let open = [PaneType::Workspace, PaneType::InferenceLab].map(TabState::new);
+        let list = module_tab_list(ModuleId::Lab, &open);
         assert_eq!(
             list,
-            vec![
-                PaneType::InferenceLab,
+            [
                 PaneType::ModelRuntime,
                 PaneType::Swarm,
                 PaneType::SwarmLaneDiagnostics,
@@ -473,7 +461,9 @@ mod tests {
                 PaneType::KernelDcc,
                 PaneType::UserManual,
                 PaneType::Workspace,
+                PaneType::InferenceLab,
             ]
+            .map(TabState::new)
         );
     }
 }

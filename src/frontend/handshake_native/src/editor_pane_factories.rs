@@ -182,13 +182,27 @@ pub struct CodeEditorDocumentStore {
     retired_lsp_shutdown_workers: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
-/// The mounted rich editor's document-to-state map. The original untitled/demo Notes surface keeps
-/// `base_state`; every non-empty tab view owns a separate [`RichEditorState`] for selection, scroll,
+/// Tab content ids of new notes. Such a note has no document on the server yet, so its id is never sent there.
+const NEW_NOTE_PREFIX: &str = "new-note:";
+
+/// The tab content id for one more new note.
+pub fn new_note_id() -> String {
+    format!("{NEW_NOTE_PREFIX}{}", uuid::Uuid::now_v7())
+}
+
+pub fn is_new_note_id(content_id: &str) -> bool {
+    content_id.starts_with(NEW_NOTE_PREFIX)
+}
+
+/// The mounted rich editor's document-to-state map. The start note (a Notes tab without content id) is
+/// the `base_state`; every non-empty tab view owns a separate [`RichEditorState`] for selection, scroll,
 /// popups, and accessibility state. Split views of one document synchronize through one deterministic
 /// document authority state that alone owns the document tree, undo, save, and draft coordinators.
 pub struct RichEditorDocumentStore {
-    base_state: Arc<Mutex<RichEditorState>>,
-    base_view_incarnation: uuid::Uuid,
+    /// The start note and its view incarnation. The first save gives it a document, and an empty note takes its place.
+    base: Mutex<(Arc<Mutex<RichEditorState>>, uuid::Uuid)>,
+    /// Makes the start note of a workspace.
+    start_note: Mutex<fn() -> RichEditorState>,
     /// `(document_id, pane_id)` keeps two split views of the same document from sharing selection,
     /// scroll, popup, or accessibility-registration state.
     #[allow(clippy::type_complexity)]
@@ -211,8 +225,8 @@ pub struct RichEditorDocumentStore {
 impl RichEditorDocumentStore {
     pub fn new(base_state: Arc<Mutex<RichEditorState>>) -> Self {
         Self {
-            base_state,
-            base_view_incarnation: uuid::Uuid::now_v7(),
+            base: Mutex::new((base_state, uuid::Uuid::now_v7())),
+            start_note: Mutex::new(RichEditorState::blank),
             states: Mutex::new(BTreeMap::new()),
             view_incarnations: Mutex::new(BTreeMap::new()),
             document_authority_views: Mutex::new(BTreeMap::new()),
@@ -225,7 +239,100 @@ impl RichEditorDocumentStore {
     }
 
     pub fn base_state(&self) -> Arc<Mutex<RichEditorState>> {
-        Arc::clone(&self.base_state)
+        Arc::clone(&self.base.lock().unwrap_or_else(|e| e.into_inner()).0)
+    }
+
+    fn base_view_incarnation(&self) -> uuid::Uuid {
+        self.base.lock().unwrap_or_else(|e| e.into_inner()).1
+    }
+
+    /// Let every workspace start with the note `start_note` makes. The headless test shell writes in the
+    /// sample note; the product starts with an empty one.
+    pub(crate) fn set_start_note(&self, start_note: fn() -> RichEditorState) {
+        *self.start_note.lock().unwrap_or_else(|e| e.into_inner()) = start_note;
+        *self.base_state().lock().unwrap_or_else(|e| e.into_inner()) = start_note();
+    }
+
+    /// The start note that follows `previous`, with its operator settings and its place in the action registry.
+    fn next_start_note(&self, previous: &mut RichEditorState) -> RichEditorState {
+        let start_note = *self.start_note.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = start_note();
+        next.theme = previous.theme;
+        next.editor_font_size = previous.editor_font_size;
+        next.rich_keymap = previous.rich_keymap.clone();
+        next.reading_mode_default = previous.reading_mode_default;
+        next.actor_id = previous.actor_id.clone();
+        next.tag_list = previous.tag_list.clone();
+        if let Some((registry, handle)) = previous.editor_actions.take() {
+            registry.lock().unwrap_or_else(|e| e.into_inner()).remove_registration(&handle);
+        }
+        let registry = self.editor_action_registry.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(registry) = registry {
+            next.install_editor_action_registry(registry, 0);
+        }
+        next
+    }
+
+    /// Every note without a document on the server: the start note (id `""`) and the new notes.
+    pub fn new_notes(&self) -> Vec<(String, Arc<Mutex<RichEditorState>>)> {
+        let mut notes = vec![(String::new(), self.base_state())];
+        notes.extend(
+            self.states
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .filter(|((note_id, _), _)| is_new_note_id(note_id))
+                .map(|((note_id, _), state)| (note_id.clone(), Arc::clone(state))),
+        );
+        notes
+    }
+
+    /// The new note `note_id` got its document: its views, with their text, undo and caret, are the views of
+    /// `document_id` from now on. `panes` are the panes that show the note. Returns `false`, and changes
+    /// nothing, when that document is open already.
+    pub fn rename_new_note(&self, note_id: &str, document_id: &str, panes: &[String]) -> bool {
+        let mut states = self.states.lock().unwrap_or_else(|e| e.into_inner());
+        if states.keys().any(|(open, _)| open == document_id) {
+            return false;
+        }
+        let mut incarnations = self.view_incarnations.lock().unwrap_or_else(|e| e.into_inner());
+        let mut authorities = self.document_authority_views.lock().unwrap_or_else(|e| e.into_inner());
+        let mut moved = Vec::new();
+        if note_id.is_empty() {
+            let mut base = self.base.lock().unwrap_or_else(|e| e.into_inner());
+            let next = self.next_start_note(&mut base.0.lock().unwrap_or_else(|e| e.into_inner()));
+            let (state, incarnation) =
+                std::mem::replace(&mut *base, (Arc::new(Mutex::new(next)), uuid::Uuid::now_v7()));
+            if let Some(pane) = panes.first() {
+                authorities.insert(document_id.to_owned(), pane.clone());
+                moved.push((pane.clone(), state, incarnation));
+            }
+        } else {
+            if let Some(pane) = authorities.remove(note_id) {
+                authorities.insert(document_id.to_owned(), pane);
+            }
+            let views: Vec<_> = states.keys().filter(|(note, _)| note == note_id).cloned().collect();
+            for view in views {
+                let incarnation = incarnations.remove(&view).unwrap_or_else(uuid::Uuid::now_v7);
+                if let Some(state) = states.remove(&view) {
+                    moved.push((view.1, state, incarnation));
+                }
+            }
+        }
+        for (pane, state, incarnation) in moved {
+            let view = (document_id.to_owned(), pane);
+            incarnations.insert(view.clone(), incarnation);
+            states.insert(view, state);
+        }
+        drop((states, incarnations, authorities));
+        if let Some(active) = self.active_view.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            if active.0 == note_id {
+                active.0 = document_id.to_owned();
+            }
+        }
+        // The next frame gives every view its action registration anew.
+        *self.canonical_accessibility_view.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        true
     }
 
     /// Return the state for a tab content id, creating a document-isolated state on first use. A new
@@ -261,12 +368,10 @@ impl RichEditorDocumentStore {
 
         // A file-backed document must never expose the demo fixture while its authoritative GET is in
         // flight. The host renders this blank state through a non-editable loading gate until install.
-        let mut state =
-            RichEditorState::new(crate::rich_editor::document_model::node::BlockNode::doc(
-                vec![crate::rich_editor::document_model::node::BlockNode::paragraph("")],
-            ));
+        let mut state = RichEditorState::blank();
         {
-            let base = self.base_state.lock().unwrap_or_else(|e| e.into_inner());
+            let base = self.base_state();
+            let base = base.lock().unwrap_or_else(|e| e.into_inner());
             state.theme = base.theme;
             state.editor_font_size = base.editor_font_size;
             state.rich_keymap = base.rich_keymap.clone();
@@ -365,7 +470,8 @@ impl RichEditorDocumentStore {
         // Once a file-backed Notes view exists, the untitled state moves to a stable named action
         // namespace so the canonical unsuffixed registration belongs to the deterministic visible view.
         {
-            let mut base = self.base_state.lock().unwrap_or_else(|e| e.into_inner());
+            let base = self.base_state();
+            let mut base = base.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((base_registry, handle)) = base.editor_actions.take() {
                 base_registry
                     .lock()
@@ -802,12 +908,19 @@ impl RichEditorDocumentStore {
             .collect()
     }
 
-    /// How far a loaded note is saved.
+    /// How far a loaded note is saved. `""` is the start note.
     pub fn note_save_state(&self, document_id: &str) -> Option<crate::pane_header::NoteSaveState> {
-        use crate::{pane_header::NoteSaveState, rich_editor::save::save_manager::SaveState};
+        use crate::{pane_header::NoteSaveState, rich_editor::save::{first_save::FirstSave, save_manager::SaveState}};
 
-        let state = self.canonical_state_for_document(document_id)?;
+        let state = if document_id.is_empty() { self.base_state() } else { self.canonical_state_for_document(document_id)? };
         let state = state.lock().unwrap_or_else(|e| e.into_inner());
+        if document_id.is_empty() || is_new_note_id(document_id) {
+            return match state.first_save {
+                FirstSave::Requested | FirstSave::Sending => Some(NoteSaveState::Saving),
+                FirstSave::Failed(_) => Some(NoteSaveState::Failed),
+                FirstSave::Idle => state.document_owner().is_dirty().then_some(NoteSaveState::NotSaved),
+            };
+        }
         let save = state.save.as_ref()?;
         Some(match save.state {
             SaveState::Saving { .. } => NoteSaveState::Saving,
@@ -849,7 +962,8 @@ impl RichEditorDocumentStore {
     }
 
     pub fn is_view_ready(&self, content_id: &str, pane_id: &str) -> bool {
-        self.ready_views
+        // Nothing has to be loaded for a new note.
+        is_new_note_id(content_id) || self.ready_views
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .contains(&(content_id.to_owned(), pane_id.to_owned()))
@@ -993,7 +1107,7 @@ impl RichEditorDocumentStore {
     }
 
     /// Bind the document cache to one workspace. A workspace switch retires every file-backed state
-    /// and resets the base/untitled state while preserving operator-global presentation/input prefs and
+    /// and resets the start note while preserving operator-global presentation/input prefs and
     /// the shared action registry. This prevents identical document ids in two workspaces from sharing
     /// editor, save/draft, resolver, or async state.
     pub fn bind_workspace(&self, workspace_id: &str) -> bool {
@@ -1041,31 +1155,11 @@ impl RichEditorDocumentStore {
             .clear();
         *self.active_view.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
-        let mut base = self.base_state.lock().unwrap_or_else(|e| e.into_inner());
+        let base = self.base_state();
+        let mut base = base.lock().unwrap_or_else(|e| e.into_inner());
         base.document_owner().invalidate();
-        let theme = base.theme;
-        let editor_font_size = base.editor_font_size;
-        let rich_keymap = base.rich_keymap.clone();
-        let reading_mode_default = base.reading_mode_default;
-        let actor_id = base.actor_id.clone();
-        let tag_list = base.tag_list.clone();
-        if let Some((base_registry, handle)) = base.editor_actions.take() {
-            base_registry
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove_registration(&handle);
-        }
-        let mut reset = RichEditorState::demo();
-        reset.theme = theme;
-        reset.editor_font_size = editor_font_size;
-        reset.rich_keymap = rich_keymap;
-        reset.reading_mode_default = reading_mode_default;
-        reset.actor_id = actor_id;
-        reset.tag_list = tag_list;
-        if let Some(registry) = registry {
-            reset.install_editor_action_registry(registry, 0);
-        }
-        *base = reset;
+        let next = self.next_start_note(&mut base);
+        *base = next;
         true
     }
 
@@ -1086,7 +1180,8 @@ impl RichEditorDocumentStore {
         registry: Arc<Mutex<crate::accessibility::editor_action_registry::EditorActionRegistry>>,
     ) {
         {
-            let mut base = self.base_state.lock().unwrap_or_else(|e| e.into_inner());
+            let base = self.base_state();
+            let mut base = base.lock().unwrap_or_else(|e| e.into_inner());
             base.install_editor_action_registry(Arc::clone(&registry), 0);
         }
         *self
@@ -1750,7 +1845,7 @@ impl RichEditorPaneMount {
         self.wire_state_if_needed(
             &self.documents.base_state(),
             &self.base_document_id,
-            self.documents.base_view_incarnation,
+            self.documents.base_view_incarnation(),
         );
     }
 
@@ -1835,23 +1930,25 @@ impl RichEditorPaneMount {
                 state.accessibility_namespace.clone(),
             )
         };
-        let document_id = content_id.unwrap_or(&self.base_document_id);
-        let view_incarnation = if let Some(document_id) = content_id {
+        // The id a server knows; a new note has none.
+        let document_id = content_id.filter(|id| !is_new_note_id(id));
+        let view_incarnation = if let Some(content_id) = content_id {
             let Some(incarnation) = self.documents.view_incarnations.lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .get(&(document_id.to_owned(), pane_id.to_owned())).copied()
+                .get(&(content_id.to_owned(), pane_id.to_owned())).copied()
             else { return None };
             incarnation
         } else {
-            self.documents.base_view_incarnation
+            self.documents.base_view_incarnation()
         };
         state.lock().unwrap_or_else(|error| error.into_inner())
             .set_render_view_incarnation(view_incarnation);
-        self.wire_state_if_needed(&state, document_id, view_incarnation);
+        let wired_id = if content_id.is_some() { document_id.unwrap_or_default() } else { &self.base_document_id };
+        self.wire_state_if_needed(&state, wired_id, view_incarnation);
         // MT-042: the shell has already opened the exact rich-document identity as soon as the tab is
         // inserted. Publish that authoritative target immediately instead of waiting for the async body
         // load to construct SaveManager. The widget reuses this same node id once loading completes.
-        if let Some(document_id) = content_id {
+        if let Some(document_id) = document_id {
             let document_id = document_id.to_owned();
             let author_id =
                 crate::rich_editor::scoped_author_id(format!("rich-editor.document.{document_id}"));
@@ -1865,7 +1962,7 @@ impl RichEditorPaneMount {
                 },
             );
         }
-        if let Some(document_id) = content_id {
+        if let Some(document_id) = document_id {
             if !self.documents.is_view_ready(document_id, pane_id) {
                 let loading = ui.horizontal(|ui| {
                     ui.spinner();
@@ -1902,7 +1999,8 @@ impl RichEditorPaneMount {
         // shared rich state via `RichEditorState::set_reading_mode_default`). A document the operator has
         // already toggled keeps its remembered choice — the default never overrides a per-document toggle.
         if !store.contains(&doc_key) {
-            let default_reading = {
+            // A new note is there to be written in.
+            let default_reading = !doc_key.starts_with(NEW_NOTE_PREFIX) && {
                 let s = state.lock().unwrap_or_else(|e| e.into_inner());
                 s.reading_mode_default()
             };
@@ -1931,7 +2029,7 @@ impl RichEditorPaneMount {
         // TagActivated this frame; move them to the shell's outbound queue so the shell routes them to
         // the nav bus after the pane host. No event is left unrouted (reading mode keeps link chips
         // interactive, so the drain runs in both branches).
-        self.drain_events(&state, pane_id, content_id);
+        self.drain_events(&state, pane_id, document_id);
         if let Some(document_id) = content_id {
             self.documents
                 .publish_view_to_canonical(document_id, pane_id);
@@ -2330,6 +2428,7 @@ impl PaneFactory for DailyJournalPaneMount {
                 crate::rich_editor::daily_notes::journal_panel::JournalPanelWidget::new(
                     journal_state,
                 )
+                .without_date_bar()
                 .show(ui);
             }
             None => {

@@ -2102,11 +2102,7 @@ impl SurrealStorage {
             kind: request.resource_kind.as_str().to_owned(),
             action: request.action.as_str().to_owned(), capability: request.capability_id.clone(),
         };
-        let rows = self.with_record_user_scope(
-            scope, self.with_data_operation(move |database| {
-                Box::pin(async move { database.query_values(REGISTRY_PUBLICATION_AUTHORITY, bindings).await })
-            }),
-        ).await;
+        let rows = self.read_registry_publication_authority(scope, bindings).await;
         #[cfg(feature = "test-utils")]
         if rows.is_err() { probe("query"); }
         let rows: Vec<RegistryPublicationAuthority> = rows?;
@@ -2146,6 +2142,38 @@ impl SurrealStorage {
             return Err(ResourceAuthorityError::Denied { decision_id: source.decision.decision_id });
         }
         Ok(source)
+    }
+
+    /// The rows of `REGISTRY_PUBLICATION_AUTHORITY` for the right in `scope`. Inside an open protected transaction they
+    /// are read in that transaction, so a second right of the same login is seen at the same point in time as the write.
+    /// `scope` may differ from the authority of the transaction only in grant, action and capability; another login,
+    /// workspace, resource or store is refused. Only this fixed read runs there for the second right.
+    async fn read_registry_publication_authority(
+        &self,
+        scope: RecordUserScope,
+        bindings: RegistryPublicationBindings,
+    ) -> Result<Vec<RegistryPublicationAuthority>, SurrealStorageError> {
+        let Ok(open) = super::PROTECTED_TRANSACTION.try_with(Clone::clone) else {
+            return self.with_record_user_scope(
+                scope, self.with_data_operation(move |database| {
+                    Box::pin(async move { database.query_values(REGISTRY_PUBLICATION_AUTHORITY, bindings).await })
+                }),
+            ).await;
+        };
+        // The session fixes the account, the person and the access space; the caller compares them with the rows too.
+        if !std::sync::Arc::ptr_eq(&self.inner, &open.storage.inner)
+            || scope.session_id != open.authority.session_id
+            || scope.session_token != open.authority.session_token
+            || scope.channel_binding_hash != open.authority.channel_binding_hash
+            || scope.workspace_id != open.authority.workspace_id
+            || scope.resource_id != open.authority.resource_id
+        {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
+        self.with_record_user_scope(scope, async move {
+            super::SurrealDataContext { client: &open.client, transaction: Some(&open.transaction) }
+                .query_values(REGISTRY_PUBLICATION_AUTHORITY, bindings).await
+        }).await
     }
 
     async fn producer_source_run_authority(

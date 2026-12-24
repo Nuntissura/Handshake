@@ -2199,10 +2199,9 @@ fn mt067_calendar_temporal_manual_documents_lossless_local_date_workflow() {
     }
 }
 
-/// MT-143 AC-143-3: the cross-surface date-navigation answer is operator- and model-visible. The
-/// Daily Journal topic must state which date-nav row owns which ids, that both rows drive ONE
-/// selected date (the editor nav is mirrored into the mounted Calendar state and supersedes the
-/// in-flight read), that the buttons are reserved against the pane's right edge, and how to check a
+/// MT-143 AC-143-3: the date-navigation answer is operator- and model-visible. The Daily Journal topic
+/// must state the ids of the one date-nav row, that the editor follows its date and a move supersedes the
+/// in-flight read, that the buttons are reserved against the pane's right edge, and how to check a
 /// date-nav click that appears to do nothing.
 #[test]
 fn mt143_daily_journal_manual_answers_date_nav_ownership_and_pane_bounds() {
@@ -2210,11 +2209,8 @@ fn mt143_daily_journal_manual_answers_date_nav_ownership_and_pane_bounds() {
     let body = topic_body(&section, "Daily Journal");
     for needle in [
         "The outer Calendar nav uses daily-journal-prev-day, daily-journal-next-day, daily-journal-today",
-        "embedded editor keeps the distinct journal-* ids, so agents never select a control by tree order",
-        "Either date-nav row is a valid input to the SAME selected date",
-        "app mirrors that date into the mounted Calendar state and supersedes the in-flight calendar read",
-        "both surfaces converge on one date",
-        "Both rows reserve their buttons against the pane's right edge and let the date display truncate into the remaining width",
+        "the only date-nav row of the page: the embedded editor follows its date, and a move supersedes the in-flight calendar read",
+        "The row reserves its buttons against the pane's right edge and let the date display truncate into the remaining width",
         "If a date-nav click appears to do nothing, verify the control's bounds lie inside its own pane",
     ] {
         assert!(

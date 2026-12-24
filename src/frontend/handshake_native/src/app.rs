@@ -3,6 +3,7 @@
 //! a central work-surface placeholder. Render logic lives in `ui()` (no eframe::Frame) so it is
 //! driveable headlessly by egui_kittest.
 
+mod new_note;
 mod note_reference_navigation;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -4668,6 +4669,52 @@ const BACKGROUND_WORKER_SHUTDOWN_POLL: std::time::Duration = std::time::Duration
 /// How long leaving a workspace or the app waits for the last text to be stored.
 const UNSAVED_TEXT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// What to do with the unsaved text of a tab that is to be closed.
+enum UnsavedCloseChoice {
+    Save,
+    Discard,
+    Cancel,
+}
+
+/// Ask what to do with unsaved text. The author ids are `{author}.dialog`, `.save`, `.discard`, `.cancel`.
+fn unsaved_close_dialog(
+    ctx: &egui::Context,
+    title: &str,
+    message: &str,
+    id: &str,
+    author: &str,
+) -> Option<UnsavedCloseChoice> {
+    let mut choice = None;
+    egui::Window::new(title)
+        .id(egui::Id::new(id))
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.ctx().accesskit_node_builder(egui::Id::new(id), |node| {
+                node.set_role(egui::accesskit::Role::Dialog);
+                node.set_author_id(format!("{author}.dialog"));
+            });
+            ui.label(message);
+            ui.horizontal(|ui| {
+                for (label, name, answer) in [
+                    ("Save", "save", UnsavedCloseChoice::Save),
+                    ("Discard", "discard", UnsavedCloseChoice::Discard),
+                    ("Cancel", "cancel", UnsavedCloseChoice::Cancel),
+                ] {
+                    let button = ui.button(label);
+                    ui.ctx().accesskit_node_builder(button.id, |node| {
+                        node.set_role(egui::accesskit::Role::Button);
+                        node.set_author_id(format!("{author}.{name}"));
+                    });
+                    if button.clicked() {
+                        choice = Some(answer);
+                    }
+                }
+            });
+        });
+    choice
+}
+
 /// Process-wide count used only to prove that app teardown does not leave detached layout workers.
 static ACTIVE_LAYOUT_WORKERS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
@@ -6147,6 +6194,8 @@ pub struct HandshakeApp {
     code_document_source_ids: HashMap<(String, String), String>,
     /// Dirty code-tab close awaiting explicit operator confirmation.
     pending_dirty_code_tab_close: Option<String>,
+    /// Notes without a document on the server: their first saves and their closing.
+    new_notes: new_note::NewNotes,
     /// Stable remainder of a Close All/Close Others operation paused by a dirty prompt.
     pending_tab_close_batch: VecDeque<PendingTabCloseTarget>,
     /// Save-and-close confirmations waiting for their exact save snapshots to complete. Keyed per
@@ -7588,9 +7637,9 @@ fn install_editor_mounts(map: &mut HashMap<PaneType, Box<dyn PaneFactory>>) -> E
     let code_mount = CodeEditorPaneMount::from_document_store(Arc::clone(&code_documents));
     map.insert(PaneType::CodeSymbol, Box::new(code_mount));
 
-    // RICH/Notes pane: a demo document so the mounted Notes pane shows a real rich editor. The outbound
+    // RICH/Notes pane: starts with an empty note. The outbound
     // event queue carries the editor's drained pending_events to the shell's nav-bus routing (AC-079-5).
-    let rich_state = Arc::new(Mutex::new(RichEditorState::demo()));
+    let rich_state = Arc::new(Mutex::new(RichEditorState::blank()));
     let rich_documents = Arc::new(RichEditorDocumentStore::new(Arc::clone(&rich_state)));
     let rich_events = RichPaneEvents::new();
     let rich_mount = RichEditorPaneMount::from_document_store(
@@ -8569,6 +8618,7 @@ impl HandshakeApp {
             pending_rich_code_block_saves: HashMap::new(),
             code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
+            new_notes: Default::default(),
             pending_tab_close_batch: VecDeque::new(),
             code_document_close_after_save: HashMap::new(),
             last_editor_command: None,
@@ -9212,19 +9262,14 @@ impl HandshakeApp {
     }
 
     fn project_mt033_argus_completion(&self, snapshot: &mut crate::accessibility::UiTreeSnapshot) {
-        // `menu-go` joins the existing per-author_id menu-open completion map (MT-064 V5): the GO menu
-        // is a canonical navigation step in the mounted FEMS proposal flow, and without its own
-        // same-target token its receipt could only ever terminate `indeterminate`.
-        for author_id in [
-            "menu-view",
-            "menu-editors",
-            "menu-operator",
-            "menu-go",
-            "menu-window",
-            "menu-agenda",
-            "menu-mail",
-            crate::top_menu_bar::ATELIER_MENU_AUTHOR_ID,
-        ] {
+        // Every top-level menu confirms its own opening; without its token a click could only ever
+        // terminate `indeterminate`. EDIT carries the MT-035 token instead.
+        for author_id in crate::top_menu_bar::MENU_DEFINITIONS
+            .into_iter()
+            .filter(|menu| *menu != crate::top_menu_bar::MenuId::Edit)
+            .map(crate::top_menu_bar::MenuId::author_id)
+            .chain([crate::top_menu_bar::ATELIER_MENU_AUTHOR_ID])
+        {
             if let Some(value) = self.mt033_argus_action_completion.menu_token(author_id) {
                 mt033_set_snapshot_node_value(&mut snapshot.root, author_id, &value);
             }
@@ -13586,6 +13631,8 @@ impl HandshakeApp {
             runtime_chat_panel,
             editor_mounts,
         ) = build_factories_with_loom_search_v2(rt.handle().clone(), HsTheme::Dark.palette());
+        // Headless proofs write in a note with sample text; the product starts with an empty one.
+        editor_mounts.rich_documents.set_start_note(RichEditorState::demo);
         // MT-066 REMEDIATION: the bottom Stage panel and the dockable Stage pane share ONE StagePane.
         let stage_pane_shared = Arc::clone(&editor_mounts.secondary.stage);
         let atelier_side_panel_shared = Arc::clone(&editor_mounts.secondary.atelier_side_panel);
@@ -13659,6 +13706,7 @@ impl HandshakeApp {
             pending_rich_code_block_saves: HashMap::new(),
             code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
+            new_notes: Default::default(),
             pending_tab_close_batch: VecDeque::new(),
             code_document_close_after_save: HashMap::new(),
             last_editor_command: None,
@@ -15992,8 +16040,7 @@ impl HandshakeApp {
                     tracing::info!("editor New Document requires an active editor target; no-op");
                     return false;
                 }
-                // New Document: open a fresh Notes/rich editor pane (the document model the menu item names).
-                self.open_content_on_active_pane(PaneType::LoomWikiPage, None)
+                self.open_new_note()
             }
             // ── Command Palette / Quick Switcher -> the ONE WP-011 palette / switcher (no second one) ──
             cr::CMD_WORKBENCH_SHOW_COMMANDS => {
@@ -16023,48 +16070,44 @@ impl HandshakeApp {
     /// current-thread shell with no runtime — the honest "save not yet wireable" path; the leaf is still
     /// enabled because an editor pane is present, and the code-pane channel still carries the intent).
     fn invoke_editor_save(&mut self) -> bool {
-        let active_binding = self.active_rich_document_binding();
-        let active_doc_id = active_binding.as_ref().map(|(_, id)| id.clone());
-        let active_doc_version_hint = active_doc_id.as_ref().and_then(|document_id| {
-            self.rich_doc_loads
-                .iter()
-                .find_map(|((_, loaded_document_id), load)| {
-                    (loaded_document_id == document_id)
-                        .then_some(load.loaded_version)
-                        .flatten()
-                })
-                .or_else(|| {
-                    self.editor_mounts
-                        .rich_documents
-                        .states_for_content_id(document_id)
-                        .into_iter()
-                        .find_map(|rich| {
-                            let state = rich.lock().unwrap_or_else(|p| p.into_inner());
-                            state
-                                .save
-                                .as_ref()
-                                .map(|save| save.doc_version)
-                                .or_else(|| {
-                                    state
-                                        .properties
-                                        .as_ref()
-                                        .map(|properties| properties.doc_metadata.doc_version)
-                                })
-                        })
-                })
-        });
-        if let Some((pane_id, document_id)) = active_binding.as_ref() {
-            self.editor_mounts
-                .rich_documents
-                .publish_view_to_canonical(document_id, pane_id);
-        }
-        let rich = active_doc_id
-            .as_deref()
-            .and_then(|document_id| {
+        // A note without a document on the server gets one first.
+        let Some((active_pane_id, active_doc_id)) = self.active_rich_document_binding() else {
+            return self.request_first_save();
+        };
+        let active_doc_version_hint = self
+            .rich_doc_loads
+            .iter()
+            .find_map(|((_, loaded_document_id), load)| {
+                (*loaded_document_id == active_doc_id)
+                    .then_some(load.loaded_version)
+                    .flatten()
+            })
+            .or_else(|| {
                 self.editor_mounts
                     .rich_documents
-                    .canonical_state_for_document(document_id)
-            })
+                    .states_for_content_id(&active_doc_id)
+                    .into_iter()
+                    .find_map(|rich| {
+                        let state = rich.lock().unwrap_or_else(|p| p.into_inner());
+                        state
+                            .save
+                            .as_ref()
+                            .map(|save| save.doc_version)
+                            .or_else(|| {
+                                state
+                                    .properties
+                                    .as_ref()
+                                    .map(|properties| properties.doc_metadata.doc_version)
+                            })
+                    })
+            });
+        self.editor_mounts
+            .rich_documents
+            .publish_view_to_canonical(&active_doc_id, &active_pane_id);
+        let rich = self
+            .editor_mounts
+            .rich_documents
+            .canonical_state_for_document(&active_doc_id)
             .unwrap_or_else(|| self.active_rich_state());
         let mut state = match rich.lock() {
             Ok(s) => s,
@@ -16075,106 +16118,105 @@ impl HandshakeApp {
             .as_ref()
             .map(|save| save.doc_version)
             .or(active_doc_version_hint);
-        if let Some(active_doc_id) = active_doc_id.as_deref() {
-            let save_mismatch = state
-                .save
-                .as_ref()
-                .map(|save| save.document_id() != active_doc_id)
-                .unwrap_or(false);
-            let draft_mismatch = state
-                .draft
-                .as_ref()
-                .map(|draft| draft.document_id() != active_doc_id)
-                .unwrap_or(false);
-            if save_mismatch || draft_mismatch {
-                state.save = None;
-                state.draft = None;
-            }
-            if active_doc_version.is_none() {
-                tracing::debug!(
-                    document_id = ?active_doc_id,
-                    "editor Save skipped: active Notes document is not loaded yet"
-                );
-                return false;
-            }
+        let save_mismatch = state
+            .save
+            .as_ref()
+            .is_some_and(|save| save.document_id() != active_doc_id);
+        let draft_mismatch = state
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.document_id() != active_doc_id);
+        if save_mismatch || draft_mismatch {
+            state.save = None;
+            state.draft = None;
+        }
+        if active_doc_version.is_none() {
+            tracing::debug!(
+                document_id = ?active_doc_id,
+                "editor Save skipped: active Notes document is not loaded yet"
+            );
+            return false;
         }
         // Install the MT-020 save context on first save if the mount has not (the mount threads embed +
-        // wikilink context but not save context). Use the live bound runtime + active workspace so the
-        // SaveManager spawns the real backend call off the frame thread (HBR-QUIET).
+        // wikilink context but not save context).
         if !state.has_save_context() {
-            if let Some(rt) = self.runtime_handle.clone() {
-                // MT-099: when a knowledge document tab is active, Save MUST target that document id and
-                // its loaded version. The old workspace-id fallback remains only for the fresh unsaved/demo
-                // Notes pane where no document id exists yet.
-                let doc_id = active_doc_id.clone().unwrap_or_else(|| {
-                    if self.active_project_id.is_empty() {
-                        DEFAULT_PROJECT_ID.to_owned()
-                    } else {
-                        self.active_project_id.clone()
-                    }
-                });
-                let doc_version = active_doc_version.unwrap_or(0);
-                let Ok(base_content) = state.with_document(
-                    crate::rich_editor::document_model::doc_json::to_content_json_value,
-                ) else {
-                    return false;
-                };
-                let owner = state.document_owner();
-                if owner.bind_context(
-                    &self.active_project_id,
-                    &doc_id,
-                    &self.rich_doc_base_url,
-                    Some(&rt),
-                    self.local_account.context.clone(),
-                ).is_err() {
-                    return false;
-                }
-                let mut save = crate::rich_editor::save::save_manager::SaveManager::new(
-                    Arc::new(
-                        crate::backend_client::RichDocSaveBackend::new_with_actor(
-                            self.rich_doc_base_url.clone(),
-                            self.native_editor_participant_actor_id.clone(),
-                        )
-                        .with_authenticated_context(self.local_account.context.clone()),
-                    ),
-                    Some(rt.clone()),
-                    doc_id.clone(),
-                    doc_version,
-                );
-                save.set_workspace_id(self.active_project_id.clone());
-                let mut draft = crate::rich_editor::save::draft_manager::DraftManager::new(
-                    Arc::new(
-                        crate::backend_client::RichDocDraftBackend::new(
-                            self.rich_doc_base_url.clone(),
-                        )
-                        .with_authenticated_context(self.local_account.context.clone()),
-                    ),
-                    Some(rt),
-                    doc_id,
-                    doc_version,
-                    &base_content,
-                );
-                let admitted = owner.with_save_gate(|gate| {
-                    if !save.bind_owner(gate) || !draft.bind_owner(gate) {
-                        return None;
-                    }
-                    let mount_load = draft.prepare_check_on_mount(gate);
-                    state.save = Some(save);
-                    state.draft = Some(draft);
-                    Some(mount_load)
-                });
-                let Some(mount_load) = admitted else { return false };
-                if let Some(attempt) = mount_load {
-                    crate::rich_editor::save::draft_manager::DraftManager::launch_mount_load(attempt);
-                }
-            } else {
-                // No runtime bound (headless current-thread shell): the save path is not wireable this run.
-                tracing::debug!("editor Save: no runtime bound; MT-020 save context not installed");
+            let Ok(base_content) = state.with_document(
+                crate::rich_editor::document_model::doc_json::to_content_json_value,
+            ) else {
+                return false;
+            };
+            if !self.install_note_save_managers(
+                &mut state, &active_doc_id, active_doc_version.unwrap_or(0), &base_content,
+            ) {
                 return false;
             }
         }
         // Reach the REAL SaveManager save entry (request_save -> SaveState::Saving + backend PUT).
         state.request_save_for_host()
+    }
+
+    /// Give a note its save and draft managers for the document `document_id`, whose stored text is
+    /// `base_content`. Uses the live bound runtime + active workspace so the SaveManager spawns the real
+    /// backend call off the frame thread (HBR-QUIET). `false` when the note cannot be saved now.
+    fn install_note_save_managers(
+        &self,
+        state: &mut RichEditorState,
+        document_id: &str,
+        doc_version: u64,
+        base_content: &serde_json::Value,
+    ) -> bool {
+        let Some(rt) = self.runtime_handle.clone() else {
+            // No runtime bound (headless current-thread shell): the save path is not wireable this run.
+            tracing::debug!("editor Save: no runtime bound; MT-020 save context not installed");
+            return false;
+        };
+        let owner = state.document_owner();
+        if owner.bind_context(
+            &self.active_project_id,
+            document_id,
+            &self.rich_doc_base_url,
+            Some(&rt),
+            self.local_account.context.clone(),
+        ).is_err() {
+            return false;
+        }
+        let mut save = crate::rich_editor::save::save_manager::SaveManager::new(
+            Arc::new(
+                crate::backend_client::RichDocSaveBackend::new_with_actor(
+                    self.rich_doc_base_url.clone(),
+                    self.native_editor_participant_actor_id.clone(),
+                )
+                .with_authenticated_context(self.local_account.context.clone()),
+            ),
+            Some(rt.clone()),
+            document_id.to_owned(),
+            doc_version,
+        );
+        save.set_workspace_id(self.active_project_id.clone());
+        let mut draft = crate::rich_editor::save::draft_manager::DraftManager::new(
+            Arc::new(
+                crate::backend_client::RichDocDraftBackend::new(self.rich_doc_base_url.clone())
+                    .with_authenticated_context(self.local_account.context.clone()),
+            ),
+            Some(rt),
+            document_id.to_owned(),
+            doc_version,
+            base_content,
+        );
+        let admitted = owner.with_save_gate(|gate| {
+            if !save.bind_owner(gate) || !draft.bind_owner(gate) {
+                return None;
+            }
+            let mount_load = draft.prepare_check_on_mount(gate);
+            state.save = Some(save);
+            state.draft = Some(draft);
+            Some(mount_load)
+        });
+        let Some(mount_load) = admitted else { return false };
+        if let Some(attempt) = mount_load {
+            crate::rich_editor::save::draft_manager::DraftManager::launch_mount_load(attempt);
+        }
+        true
     }
 
     /// MT-099: the active Notes tab's authoritative document id, if the current active pane is a
@@ -16197,6 +16239,11 @@ impl HandshakeApp {
     }
 
     fn active_rich_document_binding(&self) -> Option<RichDocumentViewKey> {
+        self.active_note_view().filter(|(_, id)| !crate::editor_pane_factories::is_new_note_id(id))
+    }
+
+    /// The active Notes view, a new note included.
+    fn active_note_view(&self) -> Option<RichDocumentViewKey> {
         if let Some(binding) = self.focused_handpick_note_binding() {
             return Some(binding);
         }
@@ -16241,6 +16288,7 @@ impl HandshakeApp {
         self.editor_mounts
             .rich_documents
             .prepare_visible_views(&bindings);
+        bindings.retain(|(_, id)| !crate::editor_pane_factories::is_new_note_id(id));
         if let Some(active) = self.active_rich_document_binding() {
             if let Some(index) = bindings.iter().position(|binding| binding == &active) {
                 let active = bindings.remove(index);
@@ -16283,7 +16331,7 @@ impl HandshakeApp {
     }
 
     fn active_rich_state(&self) -> Arc<Mutex<RichEditorState>> {
-        match self.active_rich_document_binding() {
+        match self.active_note_view() {
             Some((pane_id, document_id)) => self
                 .editor_mounts
                 .rich_documents
@@ -16302,6 +16350,7 @@ impl HandshakeApp {
         self.pending_note_references.clear();
         self.rich_code_block_bindings.clear();
         self.pending_rich_code_block_saves.clear();
+        self.new_notes.clear();
         self.rich_doc_load_cell
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -16342,7 +16391,7 @@ impl HandshakeApp {
             .content_id
             .as_deref()
             .map(str::trim)
-            .filter(|id| !id.is_empty())?;
+            .filter(|id| !id.is_empty() && !crate::editor_pane_factories::is_new_note_id(id))?;
         match tab.pane_type {
             PaneType::LoomWikiPage => Some(AuthoritativeProposalSource {
                 document_id: tab_document_id.to_owned(),
@@ -16458,7 +16507,7 @@ impl HandshakeApp {
                     return None;
                 }
                 let document_id = tab.content_id.as_deref()?.trim();
-                (!document_id.is_empty()).then(|| {
+                (!document_id.is_empty() && !crate::editor_pane_factories::is_new_note_id(document_id)).then(|| {
                     (
                         pane_id.clone(),
                         tab.pane_type.clone(),
@@ -16669,7 +16718,7 @@ impl HandshakeApp {
             .content_id
             .as_ref()
             .map(|id| id.trim())
-            .filter(|id| !id.is_empty())
+            .filter(|id| !id.is_empty() && !crate::editor_pane_factories::is_new_note_id(id))
             .map(ToOwned::to_owned);
         let selection_text = match shared_selection {
             crate::interop::SharedSelection::TextRange {
@@ -24671,6 +24720,9 @@ impl HandshakeApp {
             ));
             return false;
         }
+        if self.keep_new_note_open(&pane_id, &tab) {
+            return false;
+        }
         self.close_tab_now(pane_id, index)
     }
 
@@ -24704,7 +24756,7 @@ impl HandshakeApp {
                 continue;
             };
             let _ = self.request_tab_close(pane_id, index);
-            if self.pending_dirty_code_tab_close.is_some() {
+            if self.pending_dirty_code_tab_close.is_some() || self.new_notes.holds_a_close() {
                 break;
             }
         }
@@ -24834,55 +24886,26 @@ impl HandshakeApp {
             return;
         }
 
-        let mut save = false;
-        let mut discard = false;
-        let mut cancel = false;
-        egui::Window::new("Unsaved code document")
-            .id(egui::Id::new("code-editor-dirty-close-dialog"))
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.ctx().accesskit_node_builder(
-                    egui::Id::new("code-editor-dirty-close-dialog"),
-                    |node| {
-                        node.set_role(egui::accesskit::Role::Dialog);
-                        node.set_author_id("code-editor.dirty-close.dialog".to_owned());
-                    },
-                );
-                ui.label("This code document has unsaved changes.");
-                ui.horizontal(|ui| {
-                    let save_response = ui.button("Save");
-                    ui.ctx().accesskit_node_builder(save_response.id, |node| {
-                        node.set_role(egui::accesskit::Role::Button);
-                        node.set_author_id("code-editor.dirty-close.save".to_owned());
-                    });
-                    save = save_response.clicked();
-                    let discard_response = ui.button("Discard");
-                    ui.ctx()
-                        .accesskit_node_builder(discard_response.id, |node| {
-                            node.set_role(egui::accesskit::Role::Button);
-                            node.set_author_id("code-editor.dirty-close.discard".to_owned());
-                        });
-                    discard = discard_response.clicked();
-                    let cancel_response = ui.button("Cancel");
-                    ui.ctx().accesskit_node_builder(cancel_response.id, |node| {
-                        node.set_role(egui::accesskit::Role::Button);
-                        node.set_author_id("code-editor.dirty-close.cancel".to_owned());
-                    });
-                    cancel = cancel_response.clicked();
-                });
-            });
-        if save {
-            let _ = self.confirm_pending_dirty_code_close_save();
-        } else if discard {
-            self.pending_dirty_code_tab_close = None;
-            let _ = self.close_tab_now(pane_id, index);
-            self.resume_pending_tab_close_batch();
-            self.quick_switcher_nav_status = None;
-        } else if cancel {
-            self.pending_dirty_code_tab_close = None;
-            self.pending_tab_close_batch.clear();
-            self.quick_switcher_nav_status = None;
+        let choice = unsaved_close_dialog(
+            ctx, "Unsaved code document", "This code document has unsaved changes.",
+            "code-editor-dirty-close-dialog", "code-editor.dirty-close",
+        );
+        match choice {
+            Some(UnsavedCloseChoice::Save) => {
+                let _ = self.confirm_pending_dirty_code_close_save();
+            }
+            Some(UnsavedCloseChoice::Discard) => {
+                self.pending_dirty_code_tab_close = None;
+                let _ = self.close_tab_now(pane_id, index);
+                self.resume_pending_tab_close_batch();
+                self.quick_switcher_nav_status = None;
+            }
+            Some(UnsavedCloseChoice::Cancel) => {
+                self.pending_dirty_code_tab_close = None;
+                self.pending_tab_close_batch.clear();
+                self.quick_switcher_nav_status = None;
+            }
+            None => {}
         }
     }
 
@@ -24934,6 +24957,7 @@ impl HandshakeApp {
             "user-manual" => PaneType::UserManual,
             "swarm" => PaneType::Swarm,
             "operator-chat" => PaneType::OperatorChatLaunch,
+            "wp1-orchestration-console" => PaneType::Wp1OrchestrationConsole,
             _ => return false,
         };
         self.open_content_on_active_pane(pane_type, None)
@@ -26135,21 +26159,26 @@ impl HandshakeApp {
             return true;
         };
         if let Some(bar) = self.tab_bar_states.get_mut(&target) {
-            let existing: Vec<PaneType> = bar.tabs.iter().map(|t| t.pane_type.clone()).collect();
-            let next_tabs = crate::module_switcher::module_tab_list(module_id, &existing);
-            let def = module_id.definition();
-            // Rebuild the bar from the new tab list (dedup + pin-stabilize via TabBarState::new), then
-            // activate the module's default tab (the first effective tab after the new() dedup).
+            let start_tab = module_id.start_tab();
+            let is_start = |tab: &&TabState| crate::module_switcher::is_module_page(tab, &start_tab);
+            // The active tab stays when it is a start tab already, for example one of two open notes.
+            let start_content = bar
+                .active()
+                .filter(is_start)
+                .or_else(|| bar.tabs.iter().find(is_start))
+                .and_then(|tab| tab.content_id.clone());
+            // Rebuild the bar from the new tab list (pin-stabilize via TabBarState::new), then activate
+            // the module's start tab.
             let mut rebuilt = TabBarState::new(
                 target.clone(),
-                next_tabs.into_iter().map(TabState::new).collect(),
+                crate::module_switcher::module_tab_list(module_id, &bar.tabs),
             );
-            let default_index = rebuilt
+            let start_index = rebuilt
                 .tabs
                 .iter()
-                .position(|t| t.pane_type == def.default_tab)
+                .position(|tab| tab.pane_type == start_tab && tab.content_id == start_content)
                 .unwrap_or(0);
-            rebuilt.activate(default_index);
+            rebuilt.activate(start_index);
             *bar = rebuilt;
         }
         true
@@ -36598,7 +36627,8 @@ impl HandshakeApp {
             None
         };
         let doc_to_reload = if matches!(pane_type, PaneType::LoomWikiPage) {
-            content_id.as_ref().filter(|id| !id.is_empty()).cloned()
+            content_id.as_ref()
+                .filter(|id| !id.is_empty() && !crate::editor_pane_factories::is_new_note_id(id)).cloned()
         } else {
             None
         };
@@ -36713,7 +36743,8 @@ impl HandshakeApp {
         })
     }
 
-    /// Send the text that is not stored yet: the journal saves it, a note keeps it as its draft. The tasks
+    /// Send the text that is not stored yet: the journal saves it, a note keeps it as its draft, and
+    /// a new note is created with it. The tasks
     /// end with the answers.
     fn send_unsaved_text(&self) -> Vec<tokio::task::JoinHandle<()>> {
         let mounted = self.editor_mounts.secondary.journal_slot.lock().ok().and_then(|slot| slot.clone());
@@ -36731,6 +36762,7 @@ impl HandshakeApp {
                 sent.extend(state.draft.as_mut().and_then(|draft| draft.send_upsert(content)));
             }
         }
+        sent.extend(self.send_unsaved_new_notes());
         sent
     }
 
@@ -36776,6 +36808,13 @@ impl HandshakeApp {
             self.workspace_activation.set_error(Some("Workspace activation runtime is unavailable.".to_owned()));
             return false;
         };
+        if workspace_id != self.active_project_id
+            && self.hold_leaving(new_note::Leaving::Workspace(workspace_id.to_owned()))
+        {
+            let open = if self.workspace_activation_is_admitted() { self.active_project_id.clone() } else { String::new() };
+            self.project_tabs.set_active_id(open);
+            return true;
+        }
         // The backend takes a text only while its workspace is open: store it before the next one opens.
         let unsaved_text = self.send_unsaved_text();
         let generation = self.workspace_activation.start_request(workspace_id);
@@ -38241,10 +38280,8 @@ impl HandshakeApp {
             match &self.health_status {
                 HealthDisplayState::Loading => "Backend: Loading...".to_owned(),
                 HealthDisplayState::Ok(h) => {
-                    format!(
-                        "Backend: OK (db {}, migration {:?})",
-                        h.db_status, h.migration_version
-                    )
+                    let migration = h.migration_version.map(|version| format!(", migration {version}"));
+                    format!("Backend: OK (db {}{})", h.db_status, migration.unwrap_or_default())
                 }
                 HealthDisplayState::Error(e) => format!("Backend: error: {e}"),
             }
@@ -39210,6 +39247,7 @@ impl HandshakeApp {
         if self.local_account.take_workspace_created() {
             self.refetch_workspaces();
         }
+        self.drive_leaving(ctx);
 
         if self.account_has_private_state
             && !self
@@ -39667,18 +39705,9 @@ impl HandshakeApp {
             self.mcp_open_top_menu = crate::top_menu_bar::open_menu(ctx);
             self.mcp_open_top_menu_state = self.mcp_open_top_menu.map(|_| menu_state);
             if self.mcp_open_top_menu != previous_open_menu {
-                let target = match self.mcp_open_top_menu {
-                    Some(crate::top_menu_bar::MenuId::Edit) => Some("menu-edit"),
-                    Some(crate::top_menu_bar::MenuId::View) => Some("menu-view"),
-                    Some(crate::top_menu_bar::MenuId::Editors) => Some("menu-editors"),
-                    Some(crate::top_menu_bar::MenuId::Operator) => Some("menu-operator"),
-                    // MT-064 V5: the GO menu is a canonical step in the mounted FEMS proposal flow.
-                    Some(crate::top_menu_bar::MenuId::Go) => Some("menu-go"),
-                    Some(crate::top_menu_bar::MenuId::Window) => Some("menu-window"),
-                    Some(crate::top_menu_bar::MenuId::Agenda) => Some("menu-agenda"),
-                    Some(crate::top_menu_bar::MenuId::Mail) => Some("menu-mail"),
-                    _ => None,
-                };
+                let target = self
+                    .mcp_open_top_menu
+                    .map(crate::top_menu_bar::MenuId::author_id);
                 if let Some(target) = target {
                     if self.mt033_dispatched_target().as_deref() == Some(target) {
                         self.mt033_argus_action_completion
@@ -39703,7 +39732,18 @@ impl HandshakeApp {
             }
         }
         if let Some(action) = menu_action {
+            let clicked_leaf = crate::top_menu_bar::take_clicked_leaf(ctx);
+            let completes_when_handled = action.completes_when_handled();
+            let opens_launch_dialog =
+                action == crate::top_menu_bar::MenuBarAction::OpenModelSessionLaunch;
             let changed = self.dispatch_menu_action(ctx, action);
+            // Without a workspace folder the launch entry opens the folder dialog instead.
+            let completed = changed
+                && completes_when_handled
+                && (!opens_launch_dialog || self.model_session_launch_dialog.is_some());
+            if let Some(leaf) = clicked_leaf.filter(|_| completed) {
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, &leaf);
+            }
             // A leaf activation completes the owning dropdown interaction. Close the actual egui popup
             // and its persisted MCP bridge state in this same frame so the resulting surface is visible
             // and the next inspection cannot resurrect an obscuring stale menu.
@@ -39882,6 +39922,14 @@ impl HandshakeApp {
             self.left_rail
                 .project_tree
                 .set_workspace(&active_project, &handle);
+            if !(self.left_rail_open && self.left_rail.state.files_open) {
+                self.left_rail.project_tree.hidden();
+            } else if !self.capturing_snapshot {
+                let saves = crate::rich_editor::wikilinks::runtime::backlinks_revision(ctx, &active_project);
+                if let Some(wait) = self.left_rail.project_tree.refresh_when_due(saves, &handle) {
+                    ctx.request_repaint_after(wait);
+                }
+            }
         }
         // Drain the shell event bus (MT-014 FIX-B) BEFORE rendering so a document/canvas/bookmark
         // deleted from another surface disappears from the tree this frame with no stale row.
@@ -39941,6 +39989,7 @@ impl HandshakeApp {
         // MT-020 explorer-row rename: drain any delivered PATCH result, then render the rename dialog.
         self.drive_rename(ctx);
         self.drive_dirty_code_tab_close_dialog(ctx);
+        self.drive_new_note_close_dialog(ctx);
         // MT-125 canonical workspace-root recovery: FILE > Open Workspace and launch-time no-root
         // blockers open this in-app, AccessKit-addressable binding dialog.
         self.drive_workspace_root_dialog(ctx);
@@ -39961,6 +40010,7 @@ impl HandshakeApp {
         // product (not only in standalone test harnesses): the drag source can be dragged FROM, and a
         // dispatched Route-to-Stage command (palette or context menu) is DRAINED into the visible pane.
         self.drive_ckc_interop(ctx);
+        self.drive_new_note_saves(ctx);
         self.drive_rich_document_load(ctx);
         self.show_rich_document_load_failure(ctx);
         self.sync_active_tab_records();
@@ -40030,7 +40080,8 @@ impl HandshakeApp {
             .unwrap_or_default()
         };
         for (pane_id, bar) in tab_bar_states.iter() {
-            if let Some(TabState { pane_type: PaneType::LoomWikiPage, content_id: Some(id), .. }) = bar.active() {
+            if let Some(TabState { pane_type: PaneType::LoomWikiPage, content_id, .. }) = bar.active() {
+                let id = content_id.as_deref().unwrap_or_default();
                 pane_status.entry(pane_id.clone()).or_default().note_save =
                     self.editor_mounts.rich_documents.note_save_state(id);
             }

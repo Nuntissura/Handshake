@@ -1815,6 +1815,49 @@ async fn signed_in_second_launch_attaches_its_lane_to_the_existing_run() {
     harness.cleanup().await;
 }
 
+/// Create and Update of the login come from two grants. The second lane joins the run under both. Then the Update is
+/// withdrawn: the third lane is refused, and nothing of it is stored.
+#[tokio::test]
+async fn a_lane_joins_a_run_only_while_its_login_may_update_the_workspace() {
+    use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+    let label = "join-needs-update";
+    let harness = Harness::create(label).await;
+    let identity = &harness.fixture.identity;
+    let update = || harness.storage.authorize_protected_resource(AuthorizationRequest {
+        session_token: identity.session_token.clone(),
+        channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+        capability_id: "fs.write".into(), resource_kind: ResourceKind::Workspace,
+        external_resource_id: identity.workspace_id.clone(), action: ResourceAction::Update,
+    });
+    // One grant for each action takes the place of the grant of the owner.
+    let owner_grant = update().await.expect("the owner may update").grant_id;
+    harness.fixture.grant_workspace(ResourceAction::Create, "fs.write").await.expect("grant Create alone");
+    harness.fixture.grant_workspace(ResourceAction::Read, "fs.read").await.expect("grant Read alone");
+    harness.storage.revoke_grant(&owner_grant).await.expect("withdraw the grant of the owner");
+    assert!(update().await.is_err(), "no other grant holds the Update");
+    harness.fixture.grant_workspace(ResourceAction::Update, "fs.write").await.expect("grant Update alone");
+    let update_grant = update().await.expect("the login may update").grant_id;
+    let create = harness.fixture.workspace_create().await.expect("authorize Create");
+    let read = harness.fixture.workspace_read().await.expect("authorize Read");
+
+    let launch = |records| create.run_with_configured_registry(
+        harness.fixture.capabilities.clone(), harness.store.record_prepared_launch(records));
+    let joining = |lane_id: &str| (
+        sample_run_with_lanes(label, vec![lane_id.into()], false),
+        scoped_lane(label, lane_id, ModelLaneKind::LocalModel, RuntimeBinding::Local, LaunchAuthority::ModelRuntime),
+    );
+    let (_, first) = launch((sample_run(label), sample_lane(label))).await.expect("the first launch creates the run");
+    let (run, second) = launch(joining("lane-second")).await.expect("the second lane joins under both rights");
+
+    harness.storage.revoke_grant(&update_grant).await.expect("withdraw the Update");
+    launch(joining("lane-third")).await.expect_err("without the Update no lane joins");
+    let replay = read.run(harness.store.replay_run(&run.run_id)).await.expect("replay the run");
+    assert_eq!((replay.run, replay.lanes), (run.clone(), vec![first, second]), "the run is as before");
+    assert_eq!(harness.ledger_rows_where("aggregate_id", "lane-third").await, 0);
+    drop((create, read));
+    harness.cleanup().await;
+}
+
 /// A run is navigated by run, lane and message before and after each of two extensions, while another run of the same
 /// scope answers as well. Its row then names the receipt of the last extension. A foreign login finds no target. A changed
 /// receipt of the last or of the previous extension hides the run, and the other run still answers.

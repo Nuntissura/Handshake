@@ -1060,7 +1060,7 @@ pub(crate) fn render_concept_page(
 /// Extract readable text from a ProseMirror/Tiptap document JSON (bounded in
 /// BOTH output size and recursion depth — a hostile deeply-nested document
 /// must not overflow the stack).
-fn prosemirror_excerpt(content_json: &Value, cap_chars: usize) -> String {
+pub(crate) fn prosemirror_excerpt(content_json: &Value, cap_chars: usize) -> String {
     const MAX_DEPTH: usize = 64;
     fn walk(node: &Value, out: &mut String, cap: usize, depth: usize) {
         if depth >= MAX_DEPTH || out.chars().count() >= cap {

@@ -117,16 +117,16 @@ pub enum ConflictOutcome {
     KeepServer,
 }
 
-/// Render the conflict window when [`SaveManager`] is in a conflict (or its keep-yours
+/// Render the conflict message, in the pane of its note, when [`SaveManager`] is in a conflict (or its keep-yours
 /// confirmation). Returns the [`ConflictOutcome`] the host applies. When the manager is not in a
 /// conflict state this renders nothing and returns `None`.
 ///
-/// The window shows: the server version (read-only block list) vs the operator's version, and the
+/// The message shows: the server version (read-only block list) vs the operator's version, and the
 /// three choices [Keep yours] [Keep server] [Open merge]. "Open merge" raises a one-shot egui-memory
 /// request that the shell drains into the mounted Diff/Merge pane. Choosing "Keep yours" surfaces a
-/// secondary confirmation (MC-003) inside the SAME window before the destructive overwrite.
-pub fn show_conflict_window(
-    ctx: &egui::Context,
+/// secondary confirmation (MC-003) inside the SAME message before the destructive overwrite.
+pub fn show_conflict(
+    ui: &mut egui::Ui,
     save: &SaveManager,
     palette: &HsPalette,
 ) -> ConflictOutcome {
@@ -148,13 +148,8 @@ pub fn show_conflict_window(
         _ => return ConflictOutcome::None,
     };
 
-    let window = egui::Window::new("Save conflict")
-        .id(egui::Id::new("rich-editor-conflict-window"))
-        .collapsible(false)
-        .resizable(true)
-        .order(egui::Order::Foreground)
-        .default_width(560.0);
-    let resp = window.show(ctx, |ui| {
+    let resp = egui::Frame::group(ui.style()).fill(palette.surface).show(ui, |ui| {
+        ui.label(egui::RichText::new("Save conflict").strong());
         ui.colored_label(
             palette.text_subtle,
             "Someone else saved a newer version of this document while you were editing.",
@@ -207,8 +202,8 @@ pub fn show_conflict_window(
                     // WP-KERNEL-012 wave-6 (S6 item 2 / MT-009 wire-up): raise the shell open-merge
                     // request in egui memory. The shell drains it next frame and builds the REAL
                     // server-vs-local DiffEditorPanel into `diff_slot`, opening the Diff/Merge pane — a
-                    // real open, no longer a no-op. `ctx` is the SAME context the shell polls.
-                    request_open_merge(ctx);
+                    // real open, no longer a no-op. This is the SAME context the shell polls.
+                    request_open_merge(ui.ctx());
                 }
             });
             ui.colored_label(
@@ -218,18 +213,14 @@ pub fn show_conflict_window(
         }
     });
 
-    // Tag the window root with the conflict-dialog author_id (the AC id). egui's Window response
-    // carries the window's container id.
-    if let Some(inner) = resp {
-        let node_id = inner.response.id;
-        ctx.accesskit_node_builder(node_id, |node| {
-            node.set_role(Role::Dialog);
-            node.set_author_id(crate::rich_editor::scoped_author_id(
-                CONFLICT_DIALOG_AUTHOR_ID,
-            ));
-            node.set_label("Save conflict".to_owned());
-        });
-    }
+    // Tag the message root with the conflict-dialog author_id (the AC id).
+    ui.ctx().accesskit_node_builder(resp.response.id, |node| {
+        node.set_role(Role::Dialog);
+        node.set_author_id(crate::rich_editor::scoped_author_id(
+            CONFLICT_DIALOG_AUTHOR_ID,
+        ));
+        node.set_label("Save conflict".to_owned());
+    });
     outcome
 }
 

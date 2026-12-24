@@ -11900,6 +11900,28 @@ pub struct RichDocBody {
     pub updated_at: String,
 }
 
+impl RichDocBody {
+    /// Read the fields of a `document` the server answered with.
+    pub fn from_document(doc: &serde_json::Value) -> Result<Self, AppError> {
+        Ok(Self {
+            document_id: required_doc_string(doc, "rich_document_id")?,
+            block_id: optional_doc_string(doc, "block_id")?,
+            workspace_id: required_doc_string(doc, "workspace_id")?,
+            doc_version: required_doc_u64(doc, "doc_version")?,
+            title: required_doc_string(doc, "title")?,
+            content_json: required_doc_value(doc, "content_json")?,
+            crdt_document_id: optional_doc_string(doc, "crdt_document_id")?,
+            authority_label: required_doc_string(doc, "authority_label")?,
+            owner_actor_kind: optional_doc_string(doc, "owner_actor_kind")?,
+            owner_actor_id: optional_doc_string(doc, "owner_actor_id")?,
+            project_ref: optional_doc_string(doc, "project_ref")?,
+            folder_ref: optional_doc_string(doc, "folder_ref")?,
+            created_at: required_doc_string(doc, "created_at")?,
+            updated_at: required_doc_string(doc, "updated_at")?,
+        })
+    }
+}
+
 fn required_doc_string(doc: &serde_json::Value, field: &str) -> Result<String, AppError> {
     doc.get(field)
         .and_then(|x| x.as_str())
@@ -12306,23 +12328,7 @@ impl RichDocClient {
             .load_document(&headers, document_id)
             .await
             .map_err(|e| AppError::Http(e.to_string()))?;
-        let doc = &resp.document;
-        Ok(RichDocBody {
-            document_id: required_doc_string(doc, "rich_document_id")?,
-            block_id: optional_doc_string(doc, "block_id")?,
-            workspace_id: required_doc_string(doc, "workspace_id")?,
-            doc_version: required_doc_u64(doc, "doc_version")?,
-            title: required_doc_string(doc, "title")?,
-            content_json: required_doc_value(doc, "content_json")?,
-            crdt_document_id: optional_doc_string(doc, "crdt_document_id")?,
-            authority_label: required_doc_string(doc, "authority_label")?,
-            owner_actor_kind: optional_doc_string(doc, "owner_actor_kind")?,
-            owner_actor_id: optional_doc_string(doc, "owner_actor_id")?,
-            project_ref: optional_doc_string(doc, "project_ref")?,
-            folder_ref: optional_doc_string(doc, "folder_ref")?,
-            created_at: required_doc_string(doc, "created_at")?,
-            updated_at: required_doc_string(doc, "updated_at")?,
-        })
+        RichDocBody::from_document(&resp.document)
     }
 
     /// `PUT /knowledge/documents/{id}/save` with `{expected_version, content_json}` -> the
@@ -13616,6 +13622,7 @@ mod tests {
     /// line. Proves the client genuinely CONSTRUCTED and SENT the request (not just built a spec).
     struct Captured {
         request_line: String,
+        head: String,
         body: String,
     }
 
@@ -13657,7 +13664,84 @@ mod tests {
         let body = text.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
         let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
         let _ = stream.flush();
-        Captured { request_line, body }
+        let head = text.split("\r\n\r\n").next().unwrap_or("").to_owned();
+        Captured { request_line, head, body }
+    }
+
+    #[test]
+    fn atelier_write_names_the_signed_in_person_and_leaves_a_model_its_own_name() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("build multi-thread runtime");
+        let send = |method: HttpMethod, path: &str, actor: &str, lease: bool, principal: &str| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let mut account = (*crate::local_account::mock_account_context(&base)).clone();
+            account.principal_id = principal.to_owned();
+            let spec = ActorRequestSpec {
+                method,
+                url: format!("{base}{path}"),
+                body: Some(serde_json::json!({})),
+                headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor.to_owned())],
+            }
+            .with_model_operation_context(
+                lease
+                    .then(|| ModelOperationContext::new("model-session", "lease"))
+                    .as_ref(),
+            );
+            let request = rt.spawn(async move {
+                let client = reqwest::Client::new();
+                let account = Some(Arc::new(account));
+                match spec.method {
+                    HttpMethod::Post => post_json_with_actor(&client, account, &spec).await,
+                    HttpMethod::Delete => delete_json_with_actor(&client, account, &spec).await,
+                    _ => send_json_with_actor(&client, account, &spec).await,
+                }
+            });
+            let head = capture_one_request(listener).head;
+            rt.block_on(request).expect("request task").expect("accepted request");
+            head.lines()
+                .find_map(|line| line.strip_prefix("x-hsk-actor-id: "))
+                .expect("actor header")
+                .to_owned()
+        };
+        for method in [HttpMethod::Post, HttpMethod::Put, HttpMethod::Delete] {
+            for principal in ["first-person", "second-person"] {
+                assert_eq!(send(method, "/atelier/characters", "operator", false, principal), principal);
+            }
+            assert_eq!(send(method, "/atelier/characters", "model-a", false, "person"), "model-a");
+            assert_eq!(send(method, "/atelier/characters", "operator", true, "person"), "operator");
+        }
+        let lease_claim = send(HttpMethod::Post, "/atelier/model-ops/leases", "operator", false, "person");
+        assert_eq!(lease_claim, "operator");
+    }
+
+    #[test]
+    fn atelier_write_without_a_session_says_so_and_sends_nothing() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        listener.set_nonblocking(true).expect("nonblocking listener");
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let ended = crate::local_account::mock_account_context(&base);
+        ended.invalidate();
+        let spec = ActorRequestSpec {
+            method: HttpMethod::Post,
+            url: format!("{base}/atelier/characters"),
+            body: Some(serde_json::json!({})),
+            headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), "operator".to_owned())],
+        };
+        for (account, message) in [
+            (None, "Account login required"),
+            (Some(ended), "Account session is no longer active"),
+        ] {
+            let error = rt()
+                .block_on(post_json_with_actor(&reqwest::Client::new(), account, &spec))
+                .expect_err("no session")
+                .to_string();
+            assert!(error.contains(message), "{error}");
+        }
+        assert!(listener.accept().is_err(), "nothing was sent");
     }
 
     #[test]
@@ -17094,6 +17178,44 @@ fn actor_request_needs_operator_kind(spec: &ActorRequestSpec) -> bool {
         && actor_request_actor_id(spec) == Some(ATELIER_OPERATOR_ACTOR_ID)
 }
 
+/// Whether the signed-in person makes this request. A model's request is about its lease or carries it,
+/// and keeps the actor it names.
+fn actor_request_is_from_the_person(spec: &ActorRequestSpec) -> bool {
+    actor_request_actor_id(spec) == Some(ATELIER_OPERATOR_ACTOR_ID)
+        && !actor_request_has_header(spec, HSK_HEADER_MODEL_LEASE_ID)
+        && !actor_request_has_header(spec, HSK_HEADER_SESSION_ID)
+        && !spec.url.contains("/atelier/model-ops/")
+}
+
+/// Adds the headers of `spec` and returns the account the request goes out for. The panel calls the
+/// person at the screen "operator"; the backend knows only the principal of the session.
+fn with_actor_headers(
+    mut request: reqwest::RequestBuilder,
+    account: AccountContext,
+    spec: &ActorRequestSpec,
+) -> Result<
+    (
+        Arc<crate::local_account::AuthenticatedContext>,
+        reqwest::RequestBuilder,
+    ),
+    AppError,
+> {
+    let context = account.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
+    let from_the_person = actor_request_is_from_the_person(spec);
+    for (name, value) in &spec.headers {
+        let value = if from_the_person && name == HSK_HEADER_ACTOR_ID {
+            &context.principal_id
+        } else {
+            value
+        };
+        request = request.header(name.as_str(), value.as_str());
+    }
+    if actor_request_needs_operator_kind(spec) {
+        request = request.header(HSK_HEADER_ACTOR_KIND, "operator");
+    }
+    Ok((context, request))
+}
+
 /// The `x-hsk-actor-id` this request declares, if any.
 fn actor_request_actor_id(spec: &ActorRequestSpec) -> Option<&str> {
     spec.headers
@@ -18359,17 +18481,11 @@ async fn post_json_with_actor(
         .body
         .as_ref()
         .ok_or_else(|| AppError::Parse("actor POST request missing JSON body".to_owned()))?;
-    let mut request = client
+    let request = client
         .post(&spec.url)
         .timeout(Duration::from_secs(5))
         .json(body);
-    for (name, value) in &spec.headers {
-        request = request.header(name.as_str(), value.as_str());
-    }
-    if actor_request_needs_operator_kind(spec) {
-        request = request.header(HSK_HEADER_ACTOR_KIND, "operator");
-    }
-    let context = account.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
+    let (context, request) = with_actor_headers(request, account, spec)?;
     let resp = send_canvas_request(client, Some(context.clone()), request).await?;
     if !resp.status().is_success() {
         let status = resp.status();
@@ -18408,14 +18524,8 @@ async fn send_json_with_actor(
             ));
         }
     };
-    let mut request = builder.timeout(Duration::from_secs(5)).json(body);
-    for (name, value) in &spec.headers {
-        request = request.header(name.as_str(), value.as_str());
-    }
-    if actor_request_needs_operator_kind(spec) {
-        request = request.header(HSK_HEADER_ACTOR_KIND, "operator");
-    }
-    let context = account.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
+    let request = builder.timeout(Duration::from_secs(5)).json(body);
+    let (context, request) = with_actor_headers(request, account, spec)?;
     let resp = send_canvas_request(client, Some(context.clone()), request).await?;
     if !resp.status().is_success() {
         let status = resp.status();
@@ -18441,14 +18551,8 @@ async fn delete_json_with_actor(
     account: AccountContext,
     spec: &ActorRequestSpec,
 ) -> Result<serde_json::Value, AppError> {
-    let mut request = client.delete(&spec.url).timeout(Duration::from_secs(5));
-    for (name, value) in &spec.headers {
-        request = request.header(name.as_str(), value.as_str());
-    }
-    if actor_request_needs_operator_kind(spec) {
-        request = request.header(HSK_HEADER_ACTOR_KIND, "operator");
-    }
-    let context = account.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
+    let request = client.delete(&spec.url).timeout(Duration::from_secs(5));
+    let (context, request) = with_actor_headers(request, account, spec)?;
     let resp = send_canvas_request(client, Some(context.clone()), request).await?;
     if !resp.status().is_success() {
         let status = resp.status();

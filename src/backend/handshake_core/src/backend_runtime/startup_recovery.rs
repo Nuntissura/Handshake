@@ -3,12 +3,12 @@ use super::*;
 pub(super) async fn perform_startup_recovery(
     surreal: &crate::storage::surreal::SurrealStorage,
     reclaim_resource_scope: ReclaimResourceScope,
+    sandbox_registry: crate::sandbox::SandboxAdapterRegistry,
 ) -> Result<crate::session_checkpoint::ResumeReport, Box<dyn std::error::Error>> {
-    let sandbox_registry = Arc::new(build_startup_recovery_registry_async().await);
     let process_store = Arc::new(SurrealProcessLedgerStore::new(
         surreal.clone(),
     ));
-    let startup_cleanup = Arc::new(RegistryStartupProcessCleanup::new(sandbox_registry));
+    let startup_cleanup = Arc::new(RegistryStartupProcessCleanup::new(Arc::new(sandbox_registry)));
     let orphan_reclaimer = Arc::new(SurrealRestartOrphanReclaimer::new(
         process_store,
         startup_cleanup,

@@ -5975,9 +5975,10 @@ impl ModelLaneStore {
         scope: &SurrealModelLaneScope,
         exact_scope: &ExactResourceScopeAttribution,
         mut input: NewModelLanePromotionDecision,
-        transaction: Option<&crate::storage::surreal::SurrealTransactionContext<'_>>,
+        authorized_transaction: &crate::storage::surreal::SurrealTransactionContext<'_>,
         subject: &handshake_role_authority::domain::ArtifactSubject,
     ) -> ModelLaneResult<ModelLanePromotionDecisionRecord> {
+        let transaction = Some(authorized_transaction);
         promotion_query!(transaction, provider, get, get_in_transaction, SurrealRecordKind::Run, &input.run_id, scope)
             .await?
             .ok_or_else(|| ModelLaneError::NotFound("PromotionGate run authority".into()))
@@ -6081,8 +6082,8 @@ impl ModelLaneStore {
             let Some(binding) = record.crdt_authority_binding.as_ref() else {
                 continue;
             };
-            let head = promotion_query!(transaction, provider, crdt_document_head, crdt_document_head_in_transaction,
-                    &binding.document_id, &binding.crdt_document_id, scope)
+            let head = provider
+                .crdt_document_head(authorized_transaction, &binding.document_id, &binding.crdt_document_id, scope)
                 .await?
                 .ok_or_else(|| ModelLaneError::IntegrityViolation(
                     "the document of a promotion input has no update".into()))?;
@@ -6423,13 +6424,13 @@ impl ModelLaneStore {
     async fn record_promotion_decision_in_authorized_transaction(
         &self,
         input: NewModelLanePromotionDecision,
-        transaction: &crate::storage::surreal::SurrealTransactionContext<'_>,
+        authorized_transaction: &crate::storage::surreal::SurrealTransactionContext<'_>,
         selectors: &FinalPromotionAuthoritySelectors,
         seal: &crate::storage::surreal::resource_authority::CurrentConsumerSeal<'_>,
         operator: &crate::storage::surreal::TxCheckedRoleEvidence<'_>,
         validator: &crate::storage::surreal::TxCheckedRoleEvidence<'_>,
     ) -> ModelLaneResult<ModelLanePromotionDecisionRecord> {
-        let transaction = Some(transaction);
+        let transaction = Some(authorized_transaction);
         let scope = self.surreal_read_scope("PromotionGate protected decision preparation")?;
         let exact_scope = self.access.exact_read_scope().ok_or_else(|| {
             ModelLaneError::AuthorityDenied(
@@ -6452,7 +6453,7 @@ impl ModelLaneStore {
         validate_promotion_decision(&input)?;
         let provider = self.promotion_provider(transaction).await?;
         let prepared = self
-            .prepare_promotion_decision_surreal(provider, &scope, exact_scope, input, transaction,
+            .prepare_promotion_decision_surreal(provider, &scope, exact_scope, input, authorized_transaction,
                 &selectors.operator.expectation.subject)
             .await?;
         let positive_bindings_match = |outcome: ModelLanePromotionOutcome| {
@@ -24685,6 +24686,153 @@ mod ended_lane_write_tests {
                 .await.take(3).expect("the answer of the comparison");
             assert_eq!(same, Some(true), "{record}");
         }
+        case.close().await;
+    }
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod crdt_document_head_tests {
+    //! The query for the last update of a document has no identity fields of its reader. The table permission alone
+    //! decides who gets the row.
+    use super::ended_lane_write_tests::Case;
+    use super::revocation_purpose_tests::table_rows;
+    use super::*;
+    use crate::kernel::crdt::yjs_bridge::{
+        envelope_to_update_record, validate_yjs_update_envelope, YjsUpdateEnvelopeV1, YJS_UPDATE_ENCODING_V1,
+        YJS_UPDATE_ENVELOPE_SCHEMA_ID,
+    };
+    use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+    use crate::storage::surreal::SurrealDatabase;
+    use crate::storage::Database;
+    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+
+    const LATER_UPDATE: &str = "update-of-another-editor";
+
+    /// An editor outside the reader's session stores the next update of the document. Returns its state vector.
+    async fn append_update_of_another_editor(case: &Case) -> String {
+        let (posture, workspace) = (&case.posture, &case.fixture.identity.workspace_id);
+        let actor_id = "operator:another-editor";
+        let actor = KnowledgeActorIdV1::parse(actor_id).expect("canonical CRDT actor");
+        let site = derive_knowledge_site_id(workspace, &posture.crdt_document_id, &actor);
+        let mut vector = KnowledgeStateVectorV1::parse(&posture.update.state_vector_after).expect("state vector");
+        vector.increment(&site.site_id);
+        let state_vector_after = vector.encode();
+        let edit = Doc::with_client_id(u64::from(site.yjs_client_id));
+        let text = edit.get_or_insert_text("mt018-shared-document");
+        text.insert(&mut edit.transact_mut(), 0, "[another editor]");
+        let update_bytes = edit.transact().encode_state_as_update_v1(&StateVector::default());
+        let envelope = YjsUpdateEnvelopeV1 {
+            schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.into(),
+            workspace_id: workspace.clone(),
+            document_id: posture.document_id.clone(),
+            crdt_document_id: posture.crdt_document_id.clone(),
+            update_id: LATER_UPDATE.into(),
+            actor_id: actor_id.into(),
+            site_id: site.site_id,
+            session_id: "session-another-editor".into(),
+            trace_id: "trace-another-editor".into(),
+            document_schema_id: "hsk.test_document@1".into(),
+            update_b64: base64::engine::general_purpose::STANDARD.encode(&update_bytes),
+            update_sha256: dexterity_sha256_hex(&update_bytes),
+            state_vector_before: posture.update.state_vector_after.clone(),
+            state_vector_after: state_vector_after.clone(),
+            encoding: YJS_UPDATE_ENCODING_V1.into(),
+        };
+        let validated = validate_yjs_update_envelope(&envelope).expect("a valid editor update");
+        let update_seq = u64::try_from(posture.update.update_seq + 1).expect("the next sequence");
+        let event = NewKernelEvent::builder(
+            "task-another-editor",
+            envelope.session_id.clone(),
+            KernelEventType::KnowledgeCrdtUpdateRecorded,
+            KernelActor::Operator("another-editor".into()),
+        )
+        .aggregate("knowledge_crdt_document", envelope.crdt_document_id.clone())
+        .idempotency_key(LATER_UPDATE)
+        .source_component("knowledge_crdt_yjs_bridge")
+        .payload(json!({"workspace_id": envelope.workspace_id, "update_id": envelope.update_id}))
+        .build()
+        .expect("the receipt of the update");
+        SurrealDatabase::new(case.fixture.storage.clone())
+            .append_kernel_crdt_update_with_event(
+                envelope_to_update_record(&envelope, &validated, update_seq, ""),
+                validated.update_bytes.clone(),
+                event,
+            )
+            .await
+            .expect("store the update of the other editor");
+        state_vector_after
+    }
+
+    /// The product's query for the document of `case`, in a transaction signed in as `reader`. The reader's own
+    /// workspace right must hold.
+    async fn head_read_by(reader: &AuthenticatedModelLaneFixture, case: &Case) -> Option<(String, String)> {
+        let provider = case.store.provider().await.expect("the initialized provider").clone();
+        let scope = case.store.surreal_read_scope("document head test").expect("the scope of the document");
+        let (document, crdt_document) = (case.posture.document_id.clone(), case.posture.crdt_document_id.clone());
+        let storage = reader.storage.clone();
+        reader
+            .workspace_read()
+            .await
+            .expect("the workspace right of the reader")
+            .run(storage.with_authenticated_transaction(Uuid::now_v7(), move |transaction| {
+                Box::pin(async move {
+                    let head = provider.crdt_document_head(&transaction, &document, &crdt_document, &scope).await?;
+                    Ok::<_, ModelLaneError>(head.map(|head| (head.update_id, head.state_vector_after)))
+                })
+            }))
+            .await
+            .expect("the query answers")
+    }
+
+    /// The updates of the document as the system reads them, in their order.
+    async fn stored_updates(case: &Case) -> Vec<String> {
+        let mut updates = table_rows(&case.fixture.storage, "kernel_crdt_updates")
+            .await
+            .into_iter()
+            .filter(|row| row.values["document_id"] == json!(case.posture.document_id))
+            .map(|row| {
+                let id = row.values["update_id"].as_str().expect("update id").to_owned();
+                (row.values["update_seq"].as_i64().expect("update sequence"), id)
+            })
+            .collect::<Vec<_>>();
+        updates.sort();
+        updates.into_iter().map(|(_, id)| id).collect()
+    }
+
+    #[tokio::test]
+    async fn only_a_reader_of_the_document_gets_its_last_update_whoever_wrote_it() {
+        let case = Case::open("crdt-document-head").await;
+        let state_vector = append_update_of_another_editor(&case).await;
+        let stored = stored_updates(&case).await;
+        assert_eq!(stored.last().map(String::as_str), Some(LATER_UPDATE), "the system sees the row");
+
+        let expected = Some((LATER_UPDATE.to_owned(), state_vector));
+        assert_eq!(head_read_by(&case.fixture, &case).await, expected, "with the right on the document");
+
+        let foreign = AuthenticatedModelLaneFixture::create(&case.fixture.storage, "crdt-document-head-foreign", &[])
+            .await
+            .expect("a user of another account and access space");
+        assert_ne!(foreign.identity.account_id, case.fixture.identity.account_id);
+        assert_ne!(foreign.identity.access_space_id, case.fixture.identity.access_space_id);
+        assert_eq!(head_read_by(&foreign, &case).await, None, "from another account and access space");
+        drop(foreign);
+
+        let identity = &case.fixture.identity;
+        let read_document = AuthorizationRequest {
+            session_token: identity.session_token.clone(),
+            channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+            capability_id: "fs.read".to_owned(),
+            resource_kind: ResourceKind::RichDocument,
+            external_resource_id: case.posture.document_id.clone(),
+            action: ResourceAction::Read,
+        };
+        let storage = &case.fixture.storage;
+        let grant = storage.authorize_protected_resource(read_document.clone()).await.expect("the document right");
+        storage.revoke_grant(&grant.grant_id).await.expect("withdraw the document right");
+        assert!(storage.authorize_protected_resource(read_document).await.is_err(), "no other right on the document");
+        assert_eq!(head_read_by(&case.fixture, &case).await, None, "with the workspace right alone");
+
+        assert_eq!(stored_updates(&case).await, stored, "the system still sees the same rows");
         case.close().await;
     }
 }

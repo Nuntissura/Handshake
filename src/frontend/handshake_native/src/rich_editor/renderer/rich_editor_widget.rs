@@ -343,6 +343,8 @@ pub struct RichEditorState {
     /// SaveManager. The host mount consumes this after rendering and forwards it to the document's
     /// single shared save authority instead of silently dropping the action.
     deferred_shared_save_request: bool,
+    /// The first save of a note that has no document on the server yet. The shell sends it.
+    pub first_save: crate::rich_editor::save::first_save::FirstSave,
     /// MT-020 in-flight native save-dialog handle (`Some` while the operator has an export's OS save
     /// dialog open). The dialog runs on a dedicated thread (HBR-QUIET / MC-004); this handle is POLLED
     /// non-blockingly each frame in [`RichEditorWidget::drive_save_and_draft`] so the egui frame thread
@@ -608,6 +610,7 @@ impl RichEditorState {
         self.pending_stage_route_retry = None;
         self.pending_tag_edge_intent = None;
         self.deferred_shared_save_request = false;
+        self.first_save = Default::default();
     }
 
     /// Update every mounted code-link atom for one canonical symbol identity. This is used by the
@@ -722,6 +725,7 @@ impl RichEditorState {
             draft_reopen_context: None,
             export_picker_open: false,
             deferred_shared_save_request: false,
+            first_save: Default::default(),
             pending_file_save: None,
             undo_pane_id: None,
             undo_batcher: crate::rich_editor::interop_adapter::RichUndoBatcher::new(),
@@ -1004,7 +1008,7 @@ impl RichEditorState {
     /// is the SaveManager's OWN state machine (set inside `request_save`), not a host-set marker — the
     /// menu Save proof asserts THIS to show the dispatch reached the real MT-020 save entry.
     pub fn save_is_in_flight(&self) -> bool {
-        self.save.as_ref().map(|s| s.is_saving()).unwrap_or(false)
+        self.first_save.is_running() || self.save.as_ref().map(|s| s.is_saving()).unwrap_or(false)
     }
 
     /// Open or refocus the rich editor find/replace panel from a host menu/palette command. Mirrors the
@@ -1049,8 +1053,17 @@ impl RichEditorState {
     /// is installed), `false` when no save context exists (the honest "save not yet wireable" path the
     /// host keeps the leaf disabled for). No shell-local / SQLite write — the SaveManager owns the
     /// handshake_core SurrealDB/EventLedger write (MC-004 / RISK-004).
+    ///
+    /// A new note has nothing on the server that could be saved: the shell creates its document first.
     pub fn request_save_for_host(&mut self) -> bool {
+        use crate::rich_editor::save::first_save::FirstSave;
         let owner = self.document_owner();
+        if owner.is_new_document() {
+            if !self.first_save.is_running() {
+                self.first_save = FirstSave::Requested;
+            }
+            return true;
+        }
         let snapshot = match owner.save_snapshot() {
             Ok(snapshot) => snapshot,
             Err(error) => { self.interop_error = Some(error.to_string()); return false; }
@@ -1143,7 +1156,8 @@ impl RichEditorState {
         self.authenticated_context = context.clone();
         self.owner_backend_url = base_url.to_owned();
         self.wikilinks.invalidate_context();
-        if !self.wikilinks.workspace_id.is_empty() && !self.wikilinks.document_id.is_empty() {
+        let named = !self.wikilinks.document_id.is_empty();
+        if !self.wikilinks.workspace_id.is_empty() && (named || self.document_owner.is_new_document()) {
             if let Err(error) = self.document_owner.bind_context(
                 &self.wikilinks.workspace_id, &self.wikilinks.document_id, base_url,
                 self.wikilinks.runtime.as_ref(), context.clone(),
@@ -1369,6 +1383,11 @@ impl RichEditorState {
     pub fn with_embed_runtime(mut self, embeds: EmbedRuntime) -> Self {
         self.embeds = embeds;
         self
+    }
+
+    /// An empty note: one empty paragraph with the caret in it.
+    pub fn blank() -> Self {
+        Self::new(BlockNode::doc(vec![BlockNode::paragraph("")]))
     }
 
     /// A demo document for the AC-1 vertical-slice proof: an h1 heading, then a paragraph
@@ -2469,6 +2488,11 @@ impl RichEditorWidget {
                 // affordances, and the toolbar emits editable controls that must not appear. The
                 // BLOCKS still render (the reading presentation), centered into the reading column.
                 let palette = state.palette(); // re-resolve (theme unchanged, cheap)
+                if !read_only {
+                    // MT-020: drive the save/draft coordinators (drain completed off-thread results +
+                    // fire the debounced draft upsert) before their messages are drawn below.
+                    Self::drive_save_and_draft(ui.ctx(), &mut state);
+                }
                 ui.vertical(|ui| {
                     if let Some(message) = &state.interop_error {
                         let value = message.clone();
@@ -2523,7 +2547,10 @@ impl RichEditorWidget {
                             }
                         }
                     }
+                    Self::render_first_save(ui, &mut state, &palette);
                     if !read_only {
+                        // Save messages stand in the pane of their note, above its text.
+                        Self::render_conflict(ui, &mut state, &palette);
                         // MT-017: the document properties panel ABOVE the content (default collapsed).
                         Self::render_properties(ui, &mut state, &palette);
                         // MT-020: the draft-recovery banner (only when a recoverable draft is available)
@@ -2545,13 +2572,6 @@ impl RichEditorWidget {
                     // window does not steal editor keyboard focus (HBR-QUIET).
                     Self::render_find_panel(ui.ctx(), &mut state, &palette);
 
-                    // MT-020: drive the save/draft coordinators (drain completed off-thread results +
-                    // fire the debounced draft upsert), then render the conflict window, the draft
-                    // recovery banner, and the export format picker. All reuse the theme palette + the
-                    // shell accessibility hook. Rendered after the content so the conflict window floats
-                    // above the blocks.
-                    Self::drive_save_and_draft(ui.ctx(), &mut state);
-                    Self::render_conflict_window(ui.ctx(), &mut state, &palette);
                     Self::render_export_picker(ui, &mut state, &palette);
                 }
 
@@ -4096,11 +4116,41 @@ impl RichEditorWidget {
         }
     }
 
-    /// MT-020: render the conflict window when a save conflict is open, and apply the operator's
+    /// What became of the first save of a new note, and the way to ask for it again.
+    fn render_first_save(ui: &mut egui::Ui, state: &mut RichEditorState, palette: &HsPalette) {
+        use crate::rich_editor::save::first_save::FirstSave;
+        let (message, failed) = match &state.first_save {
+            FirstSave::Idle => return,
+            FirstSave::Requested | FirstSave::Sending => ("Saving this new note…".to_owned(), false),
+            FirstSave::Failed(message) => (message.clone(), true),
+        };
+        let mut again = false;
+        egui::Frame::group(ui.style()).fill(palette.surface).show(ui, |ui| {
+            let color = if failed { palette.error_text } else { palette.text_subtle };
+            let status = ui.add(egui::Label::new(egui::RichText::new(&message).color(color)).wrap());
+            ui.ctx().accesskit_node_builder(status.id, |node| {
+                node.set_role(egui::accesskit::Role::Status);
+                node.set_author_id(crate::rich_editor::scoped_author_id("rich-editor-first-save-status"));
+                node.set_value(message.clone());
+            });
+            if failed {
+                let button = ui.button("Save again");
+                ui.ctx().accesskit_node_builder(button.id, |node| {
+                    node.set_author_id(crate::rich_editor::scoped_author_id("rich-editor-first-save-retry"));
+                });
+                again = button.clicked();
+            }
+        });
+        if again {
+            state.request_save_for_host();
+        }
+    }
+
+    /// MT-020: render the conflict message when a save conflict is open, and apply the operator's
     /// choice against the save manager + doc. "Keep server" rebuilds the live doc from the server
     /// content; "Keep yours" routes through the MC-003 confirmation before the overwrite.
-    fn render_conflict_window(ctx: &egui::Context, state: &mut RichEditorState, palette: &HsPalette) {
-        use crate::rich_editor::save::conflict_ui::{show_conflict_window, ConflictOutcome};
+    fn render_conflict(ui: &mut egui::Ui, state: &mut RichEditorState, palette: &HsPalette) {
+        use crate::rich_editor::save::conflict_ui::{show_conflict, ConflictOutcome};
         let Some(save) = state.save.as_ref() else { return };
         let owner = state.document_owner();
         let (requires_recovery, requires_refresh) = owner.with_save_gate(|gate| (
@@ -4109,12 +4159,13 @@ impl RichEditorWidget {
         ));
         if requires_recovery || requires_refresh {
             let mut reload = false;
-            egui::Window::new("Save recovery").collapsible(false).show(ctx, |ui| {
-                ui.label(if requires_recovery {
+            egui::Frame::group(ui.style()).fill(palette.surface).show(ui, |ui| {
+                let message = if requires_recovery {
                     "The save outcome is unknown. Read the current server document before choosing how to continue."
                 } else {
                     "Local edits changed after the conflict. Read the current server document before choosing a version."
-                });
+                };
+                ui.add(egui::Label::new(message).wrap());
                 let response = ui.button("Read current server document");
                 ui.ctx().accesskit_node_builder(response.id, |node| {
                     node.set_author_id(crate::rich_editor::scoped_author_id("rich-editor-save-recovery-load"));
@@ -4135,7 +4186,7 @@ impl RichEditorWidget {
             return;
         }
         if !save.has_conflict() { return }
-        let outcome = show_conflict_window(ctx, save, palette);
+        let outcome = show_conflict(ui, save, palette);
         let snapshot = if matches!(outcome, ConflictOutcome::ConfirmKeepYours) {
             owner.save_snapshot().ok()
         } else { None };

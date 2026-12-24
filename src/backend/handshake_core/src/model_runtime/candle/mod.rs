@@ -25,6 +25,8 @@ pub mod ssm_lora;
 #[cfg(feature = "candle-runtime-engine")]
 pub mod ssm_state;
 pub mod state_vector;
+#[cfg(all(test, feature = "candle-runtime-engine"))]
+pub(crate) mod test_model;
 pub mod tokenizer;
 #[cfg(feature = "candle-runtime-engine")]
 pub mod transformer;

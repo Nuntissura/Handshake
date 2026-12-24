@@ -486,15 +486,15 @@ fn show_with_composition(ui: &mut egui::Ui, view: RailView, owner_composing: boo
         // these fixed-size buttons (egui right_to_left reserves them first â€” so the input is ALWAYS
         // visible regardless of how many pills render to the left â€” RISK-022-B).
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if fixed_id_button(
-                ui,
-                egui::Id::new("handpick.search"),
-                "handpick.search",
-                "Search",
-                "Search selected writing or the field in its selected or typed scope",
-                view.colors.accent,
-                view.colors.inactive_pill_bg,
-            ) {
+            if rail_button(ui, RailButton {
+                id: egui::Id::new("handpick.search"),
+                author_id: "handpick.search",
+                text: "Search",
+                label: "Search selected writing or the field in its selected or typed scope",
+                hover: "Search now, in the scope chosen at the left of the field. With text selected in the attached note: search for that text.",
+                on: None,
+                color: view.colors.accent,
+            }) {
                 submission = Some(RailSubmission::Search);
             }
 
@@ -502,15 +502,15 @@ fn show_with_composition(ui: &mut egui::Ui, view: RailView, owner_composing: boo
             // any surface). Uses the codebase's fixed-id button pattern (allocate + interact at the fixed
             // id + manual paint + widget_info + node) so its AccessKit NodeId is stable across frames /
             // restarts (RISK-022-F), matching its DECLARED_IDENTITIES entry.
-            if fixed_id_button(
-                ui,
-                loom_egui_id,
-                RAIL_LOOM_AUTHOR_ID,
-                "Loom",
-                "Search the whole project (Loom)",
-                view.colors.accent,
-                view.colors.inactive_pill_bg,
-            ) {
+            if rail_button(ui, RailButton {
+                id: loom_egui_id,
+                author_id: RAIL_LOOM_AUTHOR_ID,
+                text: "Loom",
+                label: "Search the whole project (Loom)",
+                hover: "Search the whole project, whatever scope is chosen or typed. Stays on until you change the text or the scope, or press Search.",
+                on: Some(state.project_shortcut),
+                color: view.colors.accent,
+            }) {
                 submission = Some(RailSubmission::Loom);
             }
 
@@ -650,6 +650,54 @@ fn scope_pill(
         }
     });
     resp
+}
+
+/// One of the two actions at the end of the field. `on` is the state of a button that stays on.
+struct RailButton<'a> {
+    id: egui::Id,
+    author_id: &'a str,
+    text: &'a str,
+    label: &'a str,
+    hover: &'a str,
+    on: Option<bool>,
+    color: egui::Color32,
+}
+
+/// Render a [`RailButton`] with the frame of an ordinary button, at its fixed id. Returns `true` if clicked.
+fn rail_button(ui: &mut egui::Ui, button: RailButton<'_>) -> bool {
+    let text = ui.painter().layout_no_wrap(
+        button.text.to_owned(),
+        egui::FontId::proportional(13.0),
+        button.color,
+    );
+    let size = egui::vec2(text.size().x + 12.0, (RAIL_HEIGHT - 8.0).max(16.0));
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let resp = ui
+        .interact(rect, button.id, egui::Sense::click())
+        .on_hover_text(button.hover);
+    if ui.is_rect_visible(rect) {
+        let look = ui.style().interact_selectable(&resp, button.on == Some(true));
+        ui.painter().rect(
+            rect.shrink2(egui::vec2(0.0, 5.0)),
+            look.corner_radius,
+            look.weak_bg_fill,
+            look.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().galley(rect.center() - text.size() * 0.5, text, button.color);
+    }
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), button.label)
+    });
+    ui.ctx().accesskit_node_builder(button.id, |node| {
+        node.set_role(accesskit::Role::Button);
+        node.set_author_id(button.author_id.to_owned());
+        node.set_label(button.label.to_owned());
+        if let Some(on) = button.on {
+            node.set_toggled(accesskit::Toggled::from(on));
+        }
+    });
+    resp.clicked()
 }
 
 /// Render a small text button at a FIXED `egui::Id` so its AccessKit `NodeId` is stable across frames
@@ -1342,11 +1390,15 @@ impl HandpickHost {
         let coverage = handpick::ResultCategory::ALL.into_iter().filter_map(|category| {
             let loaded = items.iter().filter(|row| row.category == category).count() as u32;
             (loaded > 0).then_some(handpick::PickerCoverage { category, status, loaded,
-                total: None })
+                total: exhausted.then_some(loaded) })
         }).collect();
         if let Err(error) = self.picker.set_results(items, coverage) {
             if self.observations { record_gui_observation(GuiOp::HandpickRetrieval, GuiPhase::Rejected); }
             self.error = Some(error.to_string()); return;
+        }
+        // The list scrolls, so every loaded row of an open group is shown.
+        for group in self.picker.view().groups.iter().filter(|group| !group.collapsed) {
+            for _ in 0..(group.loaded - group.shown).div_ceil(3) { self.picker.show_more(group.category); }
         }
         self.rows = rows;
         self.exhausted = exhausted;
@@ -1409,9 +1461,13 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
         || host.notes.composing()
         || ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Ime(_))));
     host.notes.completion_before_input(ctx, workspace, host.account.as_ref(), base, runtime, composing);
+    let mut selection_moved = false;
     if host.open && !native_popup_open && !composing && ctx.memory(|memory| memory.has_focus(input_id)) {
         for (key, delta) in [(egui::Key::ArrowDown, 1), (egui::Key::ArrowUp, -1)] {
-            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key)) { host.picker.move_selection(delta); }
+            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key)) {
+                host.picker.move_selection(delta);
+                selection_moved = true;
+            }
         }
     }
     let selected_query = host.notes.take_selected_query(ctx, composing);
@@ -1575,6 +1631,7 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
         if picked.is_none() && host.command_action.is_none() && !source_activate {
             host.restart(ctx, runtime, &frame.literal);
             host.open = true;
+            if frame.literal.trim().is_empty() { ctx.memory_mut(|memory| memory.request_focus(input_id)); }
         }
     }
     if !frame.composing && host.due.is_some_and(|due| std::time::Instant::now() >= due) {
@@ -1594,7 +1651,10 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
         let popup = egui::Area::new(egui::Id::new("handpick.results"))
             .order(egui::Order::Foreground).fixed_pos(popup_anchor).constrain(false)
             .show(ctx, |ui| popup_frame.show(ui, |ui| {
-                ui.set_width(frame.anchor.width().min(720.0));
+                let free_width = ctx.content_rect().right() - popup_anchor.x - popup_frame.total_margin().sum().x;
+                ui.set_width(frame.anchor.width().clamp(480.0, 720.0).min(free_width).max(0.0));
+                // An Area keeps the height of its last frame, here the one line "Searching…".
+                ui.set_max_height(popup_height);
                 ctx.accesskit_node_builder(ui.id(), |node| {
                     node.set_role(accesskit::Role::ListBox);
                     node.set_author_id("handpick.results");
@@ -1614,7 +1674,9 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                             ui.label(unavailable);
                         }
                         if host.task.is_some() || host.due.is_some() { ui.label("Searching…"); }
-                        if let Some(error) = &host.error {
+                        if frame.literal.trim().is_empty() {
+                            ui.label("Type what you want to find in the field above.");
+                        } else if let Some(error) = &host.error {
                             ui.colored_label(ui.visuals().error_fg_color, error);
                             if host.task.is_none() {
                                 let retry = ui.button("Retry");
@@ -1626,8 +1688,11 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                         if host.exhausted && host.rows.is_empty() && host.commands.is_empty() { ui.label("No matches"); }
                         for group in view.groups {
                             let label = category_label(group.category);
-                            let count = group.total.map_or_else(|| format!("{} loaded · total unknown", group.loaded), |total| total.to_string());
-                            let heading = ui.button(format!("{label} · {count}"));
+                            let name = if group.category == handpick::ResultCategory::Actions && host.commands.is_empty() {
+                                "Manual and more"
+                            } else { label };
+                            let heading = ui.button(group.total.map_or_else(
+                                || format!("{name} ({} or more)", group.loaded), |total| format!("{name} ({total})")));
                             ctx.accesskit_node_builder(heading.id, |node| {
                                 node.set_author_id(format!("handpick.group.{label}"));
                                 node.set_expanded(!group.collapsed);
@@ -1662,6 +1727,7 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                                         node.set_selected(selected);
                                     });
                                     if response.clicked() { picked = Some(hit.clone()); }
+                                    if selected && selection_moved { response.scroll_to_me(None); }
                                     response.context_menu(|ui| {
                                         if ui.add_enabled(supported && !frame.composing, egui::Button::new("Open")).clicked() {
                                             picked = Some(hit.clone());
@@ -1670,8 +1736,7 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                                         if let Some(location) = &row.location { ui.small(location); }
                                         if !hit.excerpt.is_empty() { ui.label(&hit.excerpt); }
                                     });
-                                    if let Some(location) = &row.location { ui.small(location); }
-                                    if let Some(detail) = row.item.detail { ui.small(detail); }
+                                    ui.add(egui::Label::new(egui::RichText::new(result_line(hit)).small()).truncate());
                                 }
                             }
                             if group.has_more {
@@ -1681,10 +1746,10 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                             }
                         }
                         if !host.rows.is_empty() && !host.exhausted && host.task.is_none() {
-                            let next = ui.button("Load next graph page");
+                            let next = ui.button("Load more results");
                             ctx.accesskit_node_builder(next.id, |node| node.set_author_id("handpick.next-page"));
                             if next.clicked() { host.request(ctx, runtime, &frame.literal); }
-                            ui.small("Offset pages have no snapshot revision. Concurrent changes can require a new search.");
+                            next.on_hover_text("If the project changed in the meantime, search again.");
                         }
                     });
                 results_presented = ui.is_rect_visible(ui.min_rect());
@@ -1716,7 +1781,10 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                 });
             }
         }
-        if ctx.input(|input| input.pointer.any_pressed()) && !popup.contains_pointer()
+        // Search and Loom keep the list open: they fill it again.
+        let on_action = [egui::Id::new("handpick.search"), unsafe { egui::Id::from_high_entropy_bits(RAIL_LOOM_NODE_ID) }]
+            .into_iter().any(|id| ctx.read_response(id).is_some_and(|response| response.contains_pointer()));
+        if ctx.input(|input| input.pointer.any_pressed()) && !popup.contains_pointer() && !on_action
             && !frame.anchor.contains(ctx.input(|input| input.pointer.interact_pos().unwrap_or(egui::Pos2::ZERO)))
             && !notes_close_rect.is_some_and(|rect|
                 rect.contains(ctx.input(|input| input.pointer.interact_pos().unwrap_or(egui::Pos2::ZERO)))) {
@@ -1754,7 +1822,19 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
 
 fn results_height(ctx: &egui::Context, anchor_y: f32, margin: f32) -> Option<f32> {
     let remaining = ctx.content_rect().bottom() - anchor_y - margin;
-    (remaining >= ctx.style().spacing.interact_size.y).then(|| remaining.min(480.0))
+    (remaining >= ctx.style().spacing.interact_size.y).then_some(remaining)
+}
+
+/// What stands under the title of a result: its kind and a short piece of its text.
+fn result_line(hit: &Hit) -> String {
+    let kind = match hit.source_kind.as_str() {
+        "loom_block" => "Note",
+        "tag_hub" => "Tag",
+        "user_manual_page" => "Manual page",
+        kind => crate::quick_switcher::source_label(kind),
+    };
+    let text = hit.excerpt.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() { kind.to_owned() } else { format!("{kind} · {text}") }
 }
 
 fn header_key(hit: &Hit) -> Result<handpick::ResultKey, String> {
@@ -1989,6 +2069,99 @@ mod handpick_boundary_tests {
             assert!(input.right() <= clear.left() && clear.right() <= loom.left());
             assert!(loom.right() <= search.left() && search.right() <= width);
         }
+    }
+
+    /// The header in a window of its own, drawn frame by frame; a frame returns its accessibility nodes.
+    struct Mounted {
+        ctx: egui::Context,
+        size: egui::Vec2,
+        host: HandpickHost,
+        mount: crate::editor_pane_factories::RichEditorPaneMount,
+        account: Arc<crate::local_account::AuthenticatedContext>,
+    }
+    impl Mounted {
+        const BASE: &'static str = "http://127.0.0.1:9911";
+
+        fn new(size: egui::Vec2, literal: &str) -> Self {
+            use crate::editor_pane_factories::{EditorSessionContext, RichEditorPaneMount, RichPaneEvents};
+            use crate::rich_editor::{document_model::node::BlockNode, renderer::rich_editor_widget::RichEditorState};
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let state = Arc::new(Mutex::new(RichEditorState::new(BlockNode::doc(Vec::new()))));
+            let mount = RichEditorPaneMount::new(state, Arc::new(Mutex::new(EditorSessionContext::default())),
+                RichPaneEvents::default(), "unbound-component-note");
+            let account = crate::local_account::mock_account_context(Self::BASE);
+            let mut host = HandpickHost::default();
+            host.bind(&ctx, "workspace", Some(account.clone()), Self::BASE);
+            ctx.data_mut(|data| data.insert_temp(state_id(), RailUiState { query: literal.into(), ..Default::default() }));
+            Self { ctx, size, host, mount, account }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> Vec<(accesskit::NodeId, accesskit::Node)> {
+            let store = self.mount.document_store();
+            let input = egui::RawInput { focused: true, events,
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)), ..Default::default() };
+            let output = self.ctx.clone().run(input, |ctx| {
+                show_header(ctx, RailView { has_workspace: true, colors: RailVisuals {
+                    active_pill_bg: egui::Color32::BLUE, inactive_pill_bg: egui::Color32::GRAY,
+                    text: crate::theme::HsPalette::dark().text, accent: egui::Color32::LIGHT_BLUE,
+                } }, &mut self.host, "workspace", Some(self.account.clone()), None, Self::BASE, false,
+                    None, &store, &self.mount);
+            });
+            output.platform_output.accesskit_update.expect("accessibility tree").nodes
+        }
+
+        fn says(nodes: &[(accesskit::NodeId, accesskit::Node)], text: &str) -> bool {
+            nodes.iter().any(|(_, node)| node.label() == Some(text) || node.value() == Some(text))
+        }
+    }
+
+    #[test]
+    fn results_use_the_free_height_and_say_title_kind_and_text() {
+        for width in [800.0, 1282.0] {
+            let mut mounted = Mounted::new(egui::vec2(width, 832.0), "milk");
+            mounted.frame(Vec::new());
+            mounted.host.due = None;
+            let one_line = mounted.frame(Vec::new());
+            assert!(!Mounted::says(&one_line, "Notes (30)"));
+
+            let mut rows: Vec<Hit> = (0..30).map(|index| Hit {
+                title: format!("Shopping list {index}"), excerpt: "Buy milk\nand bread".into(), ..hit(&format!("block-{index}"))
+            }).collect();
+            rows.insert(0, Hit { source_kind: "user_manual_page".into(), title: "Storage".into(), ..hit("storage") });
+            let fence = mounted.host.session.as_ref().unwrap().fence();
+            *mounted.host.delivery.lock().unwrap() = Some((mounted.host.binding.clone(), fence, Ok(rows)));
+            let mut nodes = Vec::new();
+            for _ in 0..3 { nodes = mounted.frame(Vec::new()); }
+
+            let popup = mounted.ctx.memory(|memory| memory.area_rect(egui::Id::new("handpick.results"))).unwrap();
+            assert!(popup.bottom() > 780.0 && popup.bottom() <= 833.0 && popup.right() <= width, "{popup:?}");
+            for text in ["Notes (30)", "Shopping list 0", "Shopping list 29", "Note · Buy milk and bread", "Manual and more (1)"] {
+                assert!(Mounted::says(&nodes, text), "{text}");
+            }
+        }
+        assert_eq!(result_line(&Hit { source_kind: "user_manual_page".into(), ..hit("storage") }), "Manual page");
+    }
+
+    #[test]
+    fn loom_with_an_empty_field_shows_that_it_is_on_and_what_to_do() {
+        let mut mounted = Mounted::new(egui::vec2(1282.0, 832.0), "");
+        let loom_id = unsafe { egui::Id::from_high_entropy_bits(RAIL_LOOM_NODE_ID) };
+        let toggled = |nodes: &[(accesskit::NodeId, accesskit::Node)]| nodes.iter()
+            .find(|(_, node)| node.author_id() == Some(RAIL_LOOM_AUTHOR_ID)).and_then(|(_, node)| node.toggled());
+        mounted.frame(Vec::new());
+        assert_eq!(toggled(&mounted.frame(Vec::new())), Some(accesskit::Toggled::False));
+        let pos = mounted.ctx.read_response(loom_id).unwrap().rect.center();
+        mounted.frame(vec![egui::Event::PointerMoved(pos)]);
+        // A quick click: both halves reach the app in one frame.
+        mounted.frame([true, false].map(|pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        }).to_vec());
+        let nodes = mounted.frame(Vec::new());
+        assert_eq!(toggled(&nodes), Some(accesskit::Toggled::True));
+        assert!(Mounted::says(&nodes, "Type what you want to find in the field above."));
+        let input_id = unsafe { egui::Id::from_high_entropy_bits(RAIL_INPUT_NODE_ID) };
+        assert!(mounted.ctx.memory(|memory| memory.has_focus(input_id)));
     }
 
     #[test]

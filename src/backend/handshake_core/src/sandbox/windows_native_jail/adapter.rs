@@ -2499,6 +2499,74 @@ mod tests {
             }
         }
 
+        /// Starts one command as `spawn` does and tells how it ended, what it wrote and how many
+        /// processes its job has held. The words come through the pipes and need no folder.
+        fn observe(&self, cmd: &[&str]) -> String {
+            use windows_sys::Win32::System::JobObjects::{
+                JobObjectBasicAccountingInformation, QueryInformationJobObject,
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+            };
+            let spec = self.spec(cmd);
+            let targets = acl_grant_targets(&spec.binds, None).expect("name the grants");
+            let name = format!("handshake.mt046.{}", uuid::Uuid::now_v7().simple());
+            let mut transaction = self.begin()(name, targets).expect("begin");
+            let mut created = None;
+            let lpac = rappct::supports_lpac().is_ok();
+            let launched = launch_detached_child(&mut transaction, &spec, lpac, &mut created);
+            let mut report = format!("launch {launched:?}");
+            let mut outputs = Vec::new();
+            if let Some(child) = created.as_mut() {
+                drop(child.stdin.take());
+                for (name, pipe) in [("stdout", child.stdout.take()), ("stderr", child.stderr.take())] {
+                    let (send, receive) = std::sync::mpsc::channel();
+                    thread::spawn(move || {
+                        let mut bytes = Vec::new();
+                        let read = pipe.map(|mut pipe| pipe.read_to_end(&mut bytes));
+                        let _ = send.send((format!("{read:?}"), bytes));
+                    });
+                    outputs.push((name, receive));
+                }
+                let root = child.wait_root_within(Some(Duration::from_secs(5)));
+                report += &format!("; exit code of the first process {root:?}");
+                if let Some(job) = child.job_guard.as_ref() {
+                    let mut seen = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+                    let answered = unsafe {
+                        QueryInformationJobObject(
+                            job.raw(),
+                            JobObjectBasicAccountingInformation,
+                            (&mut seen as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                            std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                            std::ptr::null_mut(),
+                        )
+                    };
+                    report += &format!(
+                        "; processes ever {}, still running {} (query {answered})",
+                        seen.TotalProcesses, seen.ActiveProcesses
+                    );
+                }
+            }
+            let remains = JailRemains {
+                child: created,
+                admission: None,
+                acl_transaction: Some(transaction),
+                ephemeral_cleanup: AttachedEphemeralPathGuard::default(),
+            };
+            let cleanup = remains.settle_in_background("observed detached start");
+            if let Err(error) = cleanup.wait(Some(ATTACHED_TERMINATION_REAP_TIMEOUT)) {
+                report += &format!("; clean-up {error}");
+            }
+            for (name, output) in outputs {
+                match output.recv_timeout(Duration::from_secs(5)) {
+                    Ok((read, bytes)) => {
+                        let words = String::from_utf8_lossy(&bytes);
+                        report += &format!("; {name} {words:?} (read {read})");
+                    }
+                    Err(error) => report += &format!("; {name} still open: {error}"),
+                }
+            }
+            report
+        }
+
         async fn wait_for_exit(&self, handle: &ProcessHandle) -> i32 {
             for _ in 0..600 {
                 if let Some(code) = self.adapter.exit_code(handle).await.expect("query exit code") {
@@ -3209,7 +3277,20 @@ mod tests {
             let process = fixture.adapter.process_for_handle(&handle).expect("known process");
             if process.tree_ended().expect("observe the running tree") {
                 let code = fixture.wait_for_end(&handle).await;
-                panic!("the tree ended before the stop, exit code {code}");
+                // One run tells which start of the tree fails, and with which words.
+                let cmd = system_cmd();
+                let mut report = fixture.observe(&[&cmd, "/D", "/C", &nested]);
+                for command in [
+                    "echo first".to_string(),
+                    format!("{cmd} /D /C echo second"),
+                    format!("{cmd} /D /C {cmd} /D /C echo third"),
+                    format!("{} /?", cmd.replace("cmd.exe", "timeout.exe")),
+                ] {
+                    let with_code = format!("{command} & echo errorlevel=!errorlevel!");
+                    let seen = fixture.observe(&[&cmd, "/V:ON", "/D", "/C", &with_code]);
+                    report += &format!("\n{command}: {seen}");
+                }
+                panic!("the tree ended before the stop, exit code {code}\n{nested}: {report}");
             }
             fixture.adapter.kill(&handle, Signal::Kill).await.expect("stop the tree");
             assert!(process.tree_ended().expect("observe the stopped tree"));

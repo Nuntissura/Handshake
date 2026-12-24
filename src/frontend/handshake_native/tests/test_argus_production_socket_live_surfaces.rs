@@ -4,14 +4,14 @@
 //! Settings). This target covers the surfaces V4 failed for driving an in-process `egui_kittest`
 //! Harness instead of the production transport:
 //!
-//! - **MT-014 ModelRuntime panel** — navigate through the real MODELS menu, inspect every Master-Spec
+//! - **MT-014 ModelRuntime panel** — navigate through the real WINDOW menu, inspect every Master-Spec
 //!   row control/telemetry target, drive the refresh action with an applied/durable before-after
 //!   receipt, assert honest empty/unavailable/dormant negative states, screenshot the main window, and
 //!   then detach the pane into a real second OS window and inspect + capture + steer it there.
 //! - **MT-012 Operator Chat** — inspect the picker/prompt/launch controls, set the prompt through
 //!   `argus.set_value`, select live governed-session and no-OS subagent inventory rows, launch through
 //!   the real backend, render its captured transcript, and prove docked/detached state continuity.
-//! - **MT-015 Settings cloud access (MAIN window)** — reach Settings through the MODELS menu, assert
+//! - **MT-015 Settings cloud access (MAIN window)** — reach Settings through the HELP menu, assert
 //!   the BYOK secret boundary structurally (no value, no `SetValue` action, refused writes) and prove
 //!   the canary never appears in `list_widgets` / `argus.inspect` / `argus.screenshot` responses, plus
 //!   login-state rows and unavailable-provider states.
@@ -84,18 +84,19 @@ fn production_socket_user_manual_search_navigation_resync_and_detached_window() 
     let foreground_before = foreground_process_id();
     let proxy = live_socket::LoopbackHttpFaultProxy::start();
     let mut app = LiveApp::start_with_http_proxy("mt017_user_manual_resync", &proxy.url());
+    app.sign_in_and_open_workspace();
     proxy.hold();
     app.client
-        .mutation_on_live_surface("argus.click", "main", "menu-run", None);
+        .mutation_on_live_surface("argus.click", "main", "menu-help", None);
     wait_for_author_id(
         &mut app.client,
         "main",
-        "menu.run.user-manual",
+        "menu.help.user-manual",
         SURFACE_TIMEOUT,
     );
     let open_receipt =
         app.client
-            .mutation_on_live_surface("argus.click", "main", "menu.run.user-manual", None);
+            .mutation_on_live_surface("argus.click", "main", "menu.help.user-manual", None);
     let participant = app.client.observed_participant_id().to_owned();
     let surface = wait_for_author_id_between(
         &mut app.client,
@@ -864,9 +865,10 @@ fn assert_registry_rows_are_honest(
 #[test]
 fn production_socket_model_runtime_rows_refresh_receipt_negative_states_and_detached_window() {
     let mut app = LiveApp::start("model_runtime");
+    app.sign_in_and_open_workspace();
 
-    // ── Operator navigation: the WP leaves live under the top-level MODELS menu ─────────────────
-    app.open_models_menu_leaf("menu.models.model-runtime");
+    // Operator navigation: Model Runtime is the default tab of STUDIO in the WINDOW menu.
+    app.open_menu_leaf("menu-window", "module-studio");
     let discovered_surface = wait_for_author_id_between(
         &mut app.client,
         "main",
@@ -1001,7 +1003,7 @@ fn production_socket_model_runtime_rows_refresh_receipt_negative_states_and_deta
         "mt_id": "MT-014",
         "child_pid": app.child_pid,
         "authenticated_agent_id": app.client.observed_participant_id(),
-        "navigation": ["menu-models", "menu.models.model-runtime"],
+        "navigation": ["menu-window", "module-studio"],
         "pane_id": pane_id,
         "docked_row_artifacts": docked_artifacts,
         "detached_row_artifacts": detached_artifacts,
@@ -1051,117 +1053,6 @@ fn production_socket_model_runtime_rows_refresh_receipt_negative_states_and_deta
     app.shutdown();
 }
 
-fn apply_operator_chat_bootstrap(
-    app: &mut LiveApp,
-    method: &str,
-    author_id: &str,
-    value: Option<&str>,
-) {
-    let (before, response) = app.client.attempt_mutation(
-        method,
-        "main",
-        author_id,
-        value.map(|value| ("value", serde_json::Value::String(value.to_owned()))),
-    );
-    let receipt = &response["result"];
-    assert!(
-        response["error"].is_null()
-            && receipt["status"] == "applied"
-            && receipt["target"] == author_id
-            && receipt["before_revision"] == before,
-        "the fresh Native account bootstrap did not apply {author_id}"
-    );
-}
-
-fn prepare_operator_chat_account(app: &mut LiveApp) -> serde_json::Value {
-    use handshake_native::mcp::binding::process_birth_identity;
-    use handshake_native::project_tabs::project_tab_author_id;
-
-    let owner = std::env::var("HANDSHAKE_PROOF_ACCOUNT_NAME").expect("bind the private fixture owner");
-    let password = zeroize::Zeroizing::new(
-        std::env::var("HANDSHAKE_PROOF_ACCOUNT_PASSWORD").expect("bind the private fixture password"),
-    );
-    let workspace = std::env::var("HANDSHAKE_TEST_WORKSPACE_ID").expect("bind the admitted workspace");
-    assert!(!owner.is_empty() && !password.is_empty() && !workspace.is_empty());
-
-    wait_for_author_id(&mut app.client, "main", "account.name", SURFACE_TIMEOUT);
-    apply_operator_chat_bootstrap(app, "argus.set_value", "account.name", Some(owner.as_str()));
-    apply_operator_chat_bootstrap(app, "argus.set_value", "account.password", Some(password.as_str()));
-    apply_operator_chat_bootstrap(app, "argus.click", "account.submit", None);
-    wait_for_author_id(&mut app.client, "main", "account.menu", SURFACE_TIMEOUT);
-    app.client.finish_private_account_bootstrap(password.as_str());
-
-    let tab_id = project_tab_author_id(&workspace);
-    let tabs = wait_for_author_id(&mut app.client, "main", &tab_id, SURFACE_TIMEOUT);
-    let project_tabs = collect_author_ids(&tabs["snapshot"]["root"])
-        .into_iter()
-        .filter(|id| id.starts_with("project-tab-"))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        project_tabs.as_slice(),
-        &[tab_id],
-        "the proof owner must have exactly one workspace"
-    );
-    // A fresh login selects the sole workspace through the shell's normal activation path.
-    wait_for_author_id(&mut app.client, "main", "menu-run", SURFACE_TIMEOUT);
-    let deadline = std::time::Instant::now() + SURFACE_TIMEOUT;
-    let inspected = loop {
-        let snapshot = app.client.poll_inspect("main");
-        let response = app.client.call("argus.inspect", serde_json::json!({
-            "window_id": "main",
-            "window_epoch": snapshot["window_epoch"],
-            "expected_revision": snapshot["revision"],
-            "include_workspace_activation_readback": true,
-        }));
-        if response["error"]["message"] == "Argus window revision is stale"
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            continue;
-        }
-        assert!(response["error"].is_null(), "workspace activation readback failed");
-        break response["result"].clone();
-    };
-    let activation = &inspected["workspace_activation_readback"];
-    let observation = &activation["observation"];
-    assert!(
-        activation["status"] == "observed"
-            && activation["source"] == "fresh_canonical_get"
-            && activation["cached"] == false
-            && activation["expected"]["workspace_id"] == workspace
-            && observation["workspace_id"] == workspace
-            && observation["outcome"]["status"] == "applied"
-            && observation["readiness"]["status"] == "current",
-        "the Native shell did not publish canonical readiness for the admitted workspace"
-    );
-    let association = &inspected["internal_diagnostics"]["owner_association"];
-    assert_eq!(association["parent_pid"], app.child_pid);
-    assert_eq!(
-        association["parent_process_birth"],
-        serde_json::to_value(process_birth_identity(app.child_pid).expect("Native process birth"))
-            .expect("encode Native process birth"),
-    );
-    let watcher_pid = association["watcher_launch_pid"].as_u64()
-        .and_then(|pid| u32::try_from(pid).ok())
-        .filter(|pid| *pid != 0 && *pid != app.child_pid)
-        .expect("signed startup must identify the separate Palmistry process");
-    let watcher_birth = process_birth_identity(watcher_pid).expect("Palmistry process birth");
-
-    // The server can persist this receipt only after the real adopted child supplies the key.
-    let receipt = app.client.mutation_on_live_surface("argus.click", "main", "account.menu", None);
-    app.client.mutation_on_live_surface("argus.click", "main", "account.menu", None);
-    serde_json::json!({
-        "workspace_id": workspace,
-        "activation_operation_id": observation["operation_id"],
-        "diagnostics_session_id": association["session_id"],
-        "native_process_birth": association["parent_process_birth"],
-        "watcher_launch_pid": watcher_pid,
-        "watcher_process_birth": watcher_birth,
-        "watcher_launch_process_instance_id": association["watcher_launch_process_instance_id"],
-        "durable_adoption_gate_receipt": receipt["result"]["evidence_ref"],
-    })
-}
-
 #[ignore = "LIVE production socket E2E: opens native main/pop-out windows and requires injected \
             embedded SurrealDB, Palmistry-ready handshake_core on 127.0.0.1:37501, \
             HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, and a shared HANDSHAKE_DIAGNOSTICS_DIR"]
@@ -1171,7 +1062,7 @@ fn operator_chat_live_argus_docked_and_detached_launch_transcript() {
         "the owned production socket proof must use quiet Native startup");
     let foreground_before = foreground_process_id();
     let mut app = LiveApp::start("operator_chat");
-    let fixture = prepare_operator_chat_account(&mut app);
+    let fixture = app.sign_in_and_open_workspace();
 
     let (menu_id, leaf_id) = ("menu-run", "menu.models.operator-chat");
     app.client
@@ -1572,10 +1463,10 @@ fn operator_chat_live_argus_docked_and_detached_launch_transcript() {
 #[test]
 fn production_socket_settings_cloud_access_login_states_and_no_secret_disclosure() {
     let mut app = LiveApp::start("settings_cloud");
+    app.sign_in_and_open_workspace();
     let canary = "production-socket-settings-secret-canary";
 
-    // Reach Settings through the MODELS menu (the WP navigation path), not only HELP.
-    app.open_models_menu_leaf("menu.models.settings");
+    app.open_menu_leaf("menu-help", "menu.help.settings");
     wait_for_author_id(
         &mut app.client,
         "main",
@@ -1773,7 +1664,7 @@ fn production_socket_settings_cloud_access_login_states_and_no_secret_disclosure
         "mt_id": "MT-015",
         "child_pid": app.child_pid,
         "authenticated_agent_id": app.client.observed_participant_id(),
-        "navigation": ["menu-models", "menu.models.settings"],
+        "navigation": ["menu-help", "menu.help.settings"],
         "settings_revision_before_refused_write": settings_revision,
         "no_secret_disclosure": {
             "byok_key_value_projected": false,
@@ -1815,9 +1706,11 @@ fn production_socket_settings_cloud_access_login_states_and_no_secret_disclosure
 #[test]
 fn mt021_production_settings_consent_concurrency_and_console_main_detached() {
     let mut app = LiveApp::start("mt021_settings_console");
+    // The menu bar is drawn only after sign-in with an open workspace.
+    app.sign_in_and_open_workspace();
 
     let cold_navigation_started = std::time::Instant::now();
-    app.open_models_menu_leaf("menu.models.settings");
+    app.open_menu_leaf("menu-help", "menu.help.settings");
     let cold_navigation_receipt_round_trip_ms =
         cold_navigation_started.elapsed().as_millis() as u64;
     wait_for_author_id(
@@ -2098,9 +1991,9 @@ fn mt021_production_settings_consent_concurrency_and_console_main_detached() {
     app.client
         .mutation_on_live_surface("argus.click", "main", CLOSE_AUTHOR_ID, None);
 
-    // Finally use the operator-facing MODELS leaf this MT added, then inspect/capture the console in
+    // Finally use the operator-facing OPERATOR leaf this MT added, then inspect/capture the console in
     // main and detached windows. Clicking its filter proves the console is steerable, not decorative.
-    app.open_models_menu_leaf("menu.models.wp1-orchestration-console");
+    app.open_menu_leaf("menu-operator", "menu.models.wp1-orchestration-console");
     let console = wait_for_author_id(
         &mut app.client,
         "main",
@@ -2186,14 +2079,15 @@ fn mt021_production_settings_consent_concurrency_and_console_main_detached() {
         "child_pid": app.child_pid,
         "authenticated_agent_id": app.client.observed_participant_id(),
         "cold_optional_flight_recorder": {
-            "measurement": "first operator navigation with two applied durable Argus receipts",
+            "measurement": "first menu navigation after sign-in with two applied durable Argus receipts",
             "round_trip_ms": cold_navigation_receipt_round_trip_ms,
         },
         "navigation": [
-            "menu-models",
-            "menu.models.settings",
+            "menu-help",
+            "menu.help.settings",
             "settings.popout",
             "settings.redock",
+            "menu-operator",
             "menu.models.wp1-orchestration-console",
             "ctx-menu.pane.pop_out",
         ],

@@ -1918,7 +1918,7 @@ async fn microvm_worktree_model_lane_user_manual_entry_is_current_proof(
             "WorktreeVmRegistry",
             "CloudHypervisorAdapter",
             "build_production_swarm_coordinator_with_sandbox_registry",
-            "production_process_sandbox_registry_async",
+            "ProbedSandboxes::into_process_registry",
             "ProcessReclaimRuntime",
             "routes_with_process_reclaim_runtime",
             "process_runtime.sandbox_registry()",

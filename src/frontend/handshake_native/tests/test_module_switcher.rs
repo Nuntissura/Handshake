@@ -35,6 +35,7 @@ use handshake_native::layout_persistence::{
 use handshake_native::module_switcher::ModuleId;
 use handshake_native::pane_registry::PaneType;
 use handshake_native::project_tabs::ProjectItem;
+use handshake_native::tab_bar::{TabBarState, TabState};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -96,8 +97,8 @@ fn live_author_nodes(
 
 // ── proof_target #2 / acceptance #2: set_module updates the active pane ─────────────────────────────
 
-/// `set_module(Lab)` on a shell whose active pane shows Workspace activates the LAB default tab
-/// (inference-lab) and rewrites the pane's tab list to the LAB canonical set (with existing tabs kept).
+/// `set_module(Lab)` on a shell whose active pane shows Workspace activates the LAB start tab
+/// (model-runtime) and rewrites the pane's tab list to the LAB canonical set (with existing tabs kept).
 #[test]
 fn set_module_updates_active_pane_tabs() {
     let mut app = ok_app();
@@ -123,11 +124,11 @@ fn set_module_updates_active_pane_tabs() {
         .tab_bar_states()
         .get(&pane_a)
         .expect("active pane has a tab bar");
-    // LAB default tab is inference-lab, and it is active.
+    // The LAB default tab (inference-lab) has no content yet: the first tab with content is active.
     assert_eq!(
         bar.active().map(|t| &t.pane_type),
-        Some(&PaneType::InferenceLab),
-        "LAB default tab (inference-lab) is active"
+        Some(&PaneType::ModelRuntime),
+        "LAB opens on model-runtime"
     );
     // The pane now contains the LAB canonical tabs.
     for expected in [
@@ -151,6 +152,43 @@ fn set_module_updates_active_pane_tabs() {
             .count(),
         1,
         "the module default tab is not duplicated"
+    );
+}
+
+/// Open notes stay open as they are over a window change and back: two new ones with text that is stored nowhere yet,
+/// and a saved one. MAIN comes back to a note, not to a page without content.
+#[test]
+fn choosing_a_module_keeps_the_open_notes() {
+    let mut app = ok_app();
+    let pane_a = app.tab_bar_states().keys().min().cloned().expect("a seeded pane");
+    let note = |id: &str, title: Option<&str>, dirty: bool, pinned: bool| TabState {
+        content_id: Some(id.to_owned()),
+        label_override: title.map(str::to_owned),
+        dirty,
+        pinned,
+        ..TabState::new(PaneType::LoomWikiPage)
+    };
+    let notes = [
+        note("document-one", Some("Milk"), false, true),
+        note("new-note:one", None, true, false),
+        note("new-note:two", None, true, false),
+    ];
+    let mut bar = TabBarState::new(pane_a.clone(), notes.to_vec());
+    bar.activate(1);
+    app.tab_bar_states_mut().insert(pane_a.clone(), bar);
+
+    for module in [ModuleId::Lab, ModuleId::Main] {
+        assert!(app.set_module(module));
+        let open: Vec<_> = app.tab_bar_states()[&pane_a]
+            .tabs
+            .iter()
+            .filter(|tab| tab.pane_type == PaneType::LoomWikiPage)
+            .collect();
+        assert_eq!(open, notes.iter().collect::<Vec<_>>(), "{module:?}");
+    }
+    assert_eq!(
+        app.tab_bar_states()[&pane_a].active().map(|tab| &tab.pane_type),
+        Some(&PaneType::LoomWikiPage)
     );
 }
 
@@ -245,7 +283,7 @@ fn clicking_lab_switches_module_in_live_shell() {
         ModuleId::Lab,
         "click switched to LAB"
     );
-    // The active pane's active tab is now the LAB default (inference-lab).
+    // The active pane's active tab is now the LAB start tab.
     let pane = harness
         .state()
         .tab_bar_states()
@@ -256,8 +294,8 @@ fn clicking_lab_switches_module_in_live_shell() {
     let bar = harness.state().tab_bar_states().get(&pane).unwrap();
     assert_eq!(
         bar.active().map(|t| &t.pane_type),
-        Some(&PaneType::InferenceLab),
-        "LAB default tab active after the click"
+        Some(&PaneType::ModelRuntime),
+        "LAB start tab active after the click"
     );
 
     // LAB is now marked, MAIN is not.

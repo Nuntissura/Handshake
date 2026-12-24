@@ -267,6 +267,7 @@ fn page_manual_toc() -> NewUserManualPage {
         "quickstart-retrieval",
         "quickstart-validation",
         "quickstart-state-recovery",
+        "quickstart-posekit",
         "atelier-storage-authority",
         "embedded-store-recovery",
         "surreal-swarm-concurrency-and-load",
@@ -292,7 +293,7 @@ fn page_manual_toc() -> NewUserManualPage {
                  2. `GET /usermanual/pages/handshake-product-purpose` — what Handshake is.\n\
                  3. `GET /usermanual/pages/startup-and-run-commands` — how to start and probe the product.\n\
                  4. `GET /usermanual/quickstarts/:area` — task-sized bundles \
-                 (`index`, `editor`, `loom`, `retrieval`, `validation`, `state-recovery`).\n\
+                 (`index`, `editor`, `loom`, `retrieval`, `validation`, `state-recovery`, `posekit`).\n\
                  5. `GET /usermanual/search?q=<term>` — search pages, sections, and the tool catalog.\n\n\
                  Every page listed below is reachable from this TOC (the visual-navigation \
                  fixture asserts this; an orphan page is a defect).",
@@ -4167,8 +4168,9 @@ fn page_wp1_orchestration_console() -> NewUserManualPage {
             section(
                 "navigation",
                 "Headless usage",
-                "Read the stream headlessly as below. The native console pane shows the same stream, but at \
-                 present no menu entry, module tab or Settings control opens it.\n\n\
+                "Read the stream headlessly as below. The native console pane shows the same stream: \
+                 OPERATOR > Open Console (`menu.models.wp1-orchestration-console`) opens it; no module tab or \
+                 Settings control does.\n\n\
                  No-context probe (curl):\n\n\
                  `curl -N -H \"x-hsk-session-token: <session token>\" -H \"x-hsk-channel-binding-token: \
                  <channel token>\" http://127.0.0.1:37501/wp1/diagnostics/console/stream`\n\n\
@@ -8396,8 +8398,9 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  3. Build and validate the static guest package with `hsk-warm-agent-package`. \
                  `HANDSHAKE_CH_WARM_AGENT_HOST_PATH` must point at its manifest-matched agent and \
                  `HANDSHAKE_SANDBOX_LLAMA_CLI_HOST_PATH` at its sibling static `llama-server`.\n\
-                 4. Application startup calls `production_process_sandbox_registry_async`, \
-                 gives that registry to `ProcessReclaimRuntime`, and \
+                 4. Opening a workspace probes every sandbox once; a probe that ran into its time \
+                 limit is repeated once. `ProbedSandboxes::into_process_registry` builds the registry \
+                 from that result, `ProcessReclaimRuntime` receives it, and \
                  `routes_with_process_reclaim_runtime` passes \
                  `process_runtime.sandbox_registry()` to the production launch factory. For a \
                  programmatic VM lane, create a scoped `ModelLaneStore`, use \
@@ -8547,8 +8550,9 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  GGUF inside KVM, verifies the intended `/worktree` inside the guest, generates \
                  real tokens, persists scoped VM authority in embedded SurrealDB, denies cross-account \
                  control, and cancels without a live VM or persistent scratch root.\n\n\
-                 SHIPPED REGISTRATION: `production_process_sandbox_registry_async` performs the \
-                 real adapter probes and includes `CloudHypervisorAdapter` when available; the \
+                 SHIPPED REGISTRATION: opening a workspace performs the real adapter probes, and \
+                 `ProbedSandboxes::into_process_registry` includes `CloudHypervisorAdapter` when \
+                 available; the \
                  application-owned `ProcessReclaimRuntime` shares that exact registry with \
                  operator-chat launch and reclaim. This composition is runtime-proven.\n\n\
                  BOUNDARY: registry availability is not a request selector. The public \
@@ -8636,6 +8640,7 @@ pub const QUICKSTART_AREAS: &[&str] = &[
     "retrieval",
     "validation",
     "state-recovery",
+    "posekit",
 ];
 
 fn quickstart(
@@ -8757,6 +8762,45 @@ fn quickstart_pages() -> Vec<NewUserManualPage> {
             vec![
                 page_link("state-recovery-guide"),
                 page_link("repair-queues-and-staleness"),
+            ],
+        ),
+        quickstart(
+            "posekit",
+            "Quickstart — PoseKit",
+            "In the native app, signed in and with a workspace open:\n\n\
+             1. Open WINDOW > ATELIER > CastKit (`menu-window`, `module-atelier`, `module-ckc`) and choose \
+             the PoseKit tab (`atelier-tab-posekit`).\n\
+             2. Type a source ref into Source image (`atelier-pose-source-ref`). It must not be empty, \
+             contain spaces or be a file path. Only `atelier://media/<uuid>` of a stored image loads the image into \
+             the left view (`atelier-pose-3d-viewport`); with any other ref that view stays empty and the \
+             export still works.\n\
+             3. Leave Rig id (`atelier-pose-rig-id`) empty unless you have the id of a stored rig. No \
+             screen and no route creates a rig at present.\n\
+             4. Turn the pose with `atelier-pose-yaw-minus` and `atelier-pose-yaw-plus`; \
+             `atelier-pose-reset` resets the view and also clears the marker edits, the framing and the last export. Keep at least one of `atelier-pose-face-toggle`, \
+             `atelier-pose-body-toggle` and `atelier-pose-hands-toggle` on.\n\
+             5. Press Export OpenPose (`atelier-pose-export-openpose`). `atelier-pose-export-status` says \
+             whether it worked; `atelier-pose-export-ref` then shows the refs of the 768x768 PNG, the \
+             OpenPose JSON and the receipt, and the right view (`atelier-pose-openpose-viewport`) shows the \
+             exported keypoints.\n\n\
+             Without a rig the PNG is stored, but it cannot be loaded back: its byte route answers 404 and \
+             the right view keeps the keypoints.\n\n\
+             The same over the API, with the headers of a signed-in session:\n\n\
+             1. `POST /atelier/posekit/openpose-export` with `source_ref`, `yaw_deg` (-180 to 180), \
+             `pitch_deg` (-45 to 45), `zoom` (0.4 to 2.2), `include_face`, `include_body` and \
+             `include_hands`; `rig_id`, `marker_edits` and `framing` are optional. Leave out \
+             `x-hsk-actor-id` or send the principal id of the session; any other value answers 400. The \
+             export is stored under that principal, also when a model clicks the button on the screen: \
+             only the Argus receipt names the agent.\n\
+             2. Read `openpose_json`, `openpose_png_artifact`, `openpose_json_artifact` and `receipt_ref` \
+             from the answer.\n\
+             3. `GET /atelier/posekit/openpose-png/bytes?artifact_ref=<ref>` returns the PNG of an export \
+             that named a stored rig.",
+            vec![
+                page_link("startup-and-run-commands"),
+                page_link("atelier-storage-authority"),
+                route_anchor("POST", "/atelier/posekit/openpose-export"),
+                route_anchor("GET", "/atelier/posekit/openpose-png/bytes"),
             ],
         ),
     ]
@@ -8890,6 +8934,8 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "connection closed (backend restarted; the console is a display buffer, so reconnect and rely on EventLedger/Flight Recorder for durable history)".into(),
         ],
         SurfaceGroup::Atelier => vec![
+            "400 (PoseKit export: value out of range, unusable source_ref, no marker layer, or an x-hsk-actor-id that is not the principal of the session)".into(),
+            "404 (PoseKit: unknown rig, or a PNG that was exported without a rig)".into(),
             "500 internal_error (embedded SurrealDB unavailable or Atelier readiness gate refused)".into(),
         ],
         SurfaceGroup::KernelEvents => vec![

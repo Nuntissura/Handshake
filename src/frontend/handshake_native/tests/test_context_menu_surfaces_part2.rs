@@ -513,7 +513,7 @@ fn status_bar_segment_right_click_opens_menu() {
     // The status bar segment carries the stable shell.chrome.status-bar author_id + the live health
     // text label. Right-click it via its label.
     harness
-        .get_by_label("Backend: OK (db ok, migration Some(1))")
+        .get_by_label("Backend: OK (db ok, migration 1)")
         .click_secondary();
     harness.run();
     harness.run();
@@ -549,7 +549,7 @@ fn status_bar_open_panel_opens_the_related_pane() {
     assert!(!problems_open_before, "Problems pane not open before");
 
     harness
-        .get_by_label("Backend: OK (db ok, migration Some(1))")
+        .get_by_label("Backend: OK (db ok, migration 1)")
         .click_secondary();
     harness.run();
     harness.run();
@@ -577,7 +577,7 @@ fn status_bar_toggle_visibility_hides_the_segment() {
     );
 
     harness
-        .get_by_label("Backend: OK (db ok, migration Some(1))")
+        .get_by_label("Backend: OK (db ok, migration 1)")
         .click_secondary();
     harness.run();
     harness.run();

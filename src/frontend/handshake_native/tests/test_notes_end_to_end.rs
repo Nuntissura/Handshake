@@ -139,7 +139,7 @@ impl NotesMockServer {
                 draft_text: None,
             },
         );
-        let state = Arc::new(Mutex::new(ServerState { docs }));
+        let state = Arc::new(Mutex::new(ServerState { docs, creates: 0 }));
         let stop_for_thread = Arc::clone(&stop);
         let started_requests_for_thread = Arc::clone(&started_requests);
         let requests_for_thread = Arc::clone(&requests);
@@ -272,6 +272,8 @@ struct ServerDocState {
 
 struct ServerState {
     docs: HashMap<String, ServerDocState>,
+    /// How many documents were asked for: the first is refused, the answer to the second gets lost.
+    creates: usize,
 }
 
 fn route_request(
@@ -279,6 +281,29 @@ fn route_request(
     state: &Arc<Mutex<ServerState>>,
 ) -> (&'static str, serde_json::Value) {
     match (request.method.as_str(), request.path.as_str()) {
+        ("POST", "/knowledge/documents") => {
+            let body: serde_json::Value = serde_json::from_str(&request.body).expect("create body is JSON");
+            let mut state = state.lock().unwrap();
+            state.creates += 1;
+            if state.creates == 1 {
+                return ("HTTP/1.1 403 Forbidden", serde_json::json!({ "detail": "documents.rights" }));
+            }
+            let document_id = format!("KRD-created-{}", state.creates);
+            state.docs.insert(document_id, ServerDocState {
+                content_json: body["content_json"].clone(),
+                doc_version: 1,
+                title: body["title"].as_str().expect("title").to_owned(),
+                draft_text: None,
+            });
+            ("HTTP/1.1 500 Internal Server Error", serde_json::json!({ "detail": "answer lost" }))
+        }
+        ("GET", path) if path.starts_with("/knowledge/documents?workspace_id=") => {
+            let state = state.lock().unwrap();
+            let listed: Vec<_> = state.docs.iter().map(|(id, doc)| serde_json::json!({
+                "rich_document_id": id, "title": doc.title, "updated_at": "2026-06-29T10:00:00Z"
+            })).collect();
+            ("HTTP/1.1 200 OK", serde_json::json!(listed))
+        }
         ("GET", path) if document_id_from_plain_path(path).is_some() => {
             let document_id = document_id_from_plain_path(path).unwrap();
             let state = state.lock().unwrap();
@@ -1666,6 +1691,195 @@ fn closing_file_backed_note_restores_unsuffixed_untitled_action_authority() {
         .root()
         .children_recursive()
         .any(|node| node.accesskit_node().author_id() == Some("editor.rich.root")));
+}
+
+/// New Document gives an empty note each time. Its first save makes one document, also when the server first
+/// refuses it and then its answer gets lost, and the text stays. Without an id nothing is read or saved by id.
+#[test]
+fn new_document_is_empty_and_its_first_save_makes_one_document() {
+    let server = NotesMockServer::spawn();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let mut app = ok_app();
+    app.bind_initial_account(mock_account_context(&server.base_url))
+        .expect("bind the isolated origin's mock account");
+    app.set_backend_base_url_for_test(&server.base_url, runtime.handle().clone());
+    app.set_active_pane_for_test(Some(PaneId::from("pane-b")));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1180.0, 760.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.step();
+    let text = |harness: &Harness<'_, HandshakeApp>, block| {
+        harness.state().mounted_rich_state().lock().unwrap().block_plain_text(block)
+    };
+    for name in ["first", "second"] {
+        assert!(harness.state_mut().dispatch_palette_action_for_test(CMD_EDITOR_FILE_NEW));
+        harness.run_steps(3);
+        assert_eq!(text(&harness, 0).as_deref(), Some(""), "a new note is empty");
+        harness.event(egui::Event::Text(name.to_owned()));
+        harness.run_steps(2);
+        assert_eq!(text(&harness, 0).as_deref(), Some(name), "the caret is in the new note");
+    }
+
+    let save_until = |harness: &mut Harness<'_, HandshakeApp>, done: &dyn Fn(&HandshakeApp) -> bool| {
+        assert!(harness.state_mut().dispatch_palette_action_for_test(CMD_EDITOR_FILE_SAVE));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done(harness.state()) {
+            assert!(Instant::now() < deadline, "the save did not end; requests: {:?}", server.requests());
+            std::thread::sleep(Duration::from_millis(10));
+            harness.step();
+        }
+        assert_eq!(text(harness, 0).as_deref(), Some("second"), "the text stays");
+    };
+    let failed = |app: &HandshakeApp| !app.mounted_rich_state().lock().unwrap().save_is_in_flight();
+    let shown = |harness: &Harness<'_, HandshakeApp>| {
+        harness.get_by(|node| node.author_id() == Some("rich-editor-first-save-status"))
+            .accesskit_node().value().unwrap_or_default()
+    };
+    save_until(&mut harness, &failed);
+    harness.step();
+    assert!(shown(&harness).contains("the server did not allow it"), "{}", shown(&harness));
+    save_until(&mut harness, &failed);
+    harness.step();
+    assert!(shown(&harness).contains("not known whether"), "{}", shown(&harness));
+
+    let tab = |app: &HandshakeApp| {
+        let tab = app.tab_bar_states()[&PaneId::from("pane-b")].active().expect("the note's tab").clone();
+        (tab.content_id.clone().unwrap_or_default(), tab.label())
+    };
+    save_until(&mut harness, &|app| tab(app).0 == "KRD-created-2");
+    harness.run_steps(3);
+    assert_eq!(tab(harness.state()).1, "second", "the title is the first line");
+
+    drop(harness);
+    let requests = server.shutdown();
+    let creates = requests.iter().filter(|request| request.method == "POST" && request.path == "/knowledge/documents");
+    assert_eq!(creates.count(), 2, "the lost document was found again: {requests:?}");
+    for path in requests.iter().filter_map(|request| request.path.strip_prefix("/knowledge/documents/")) {
+        assert!(path.starts_with("KRD-created-2"), "a note without a document was asked for: {path}");
+    }
+}
+
+/// The start note keeps its text when its tab is closed. What the server lacks when its document is found
+/// comes back in a tab and is saved.
+#[test]
+fn newer_text_of_a_closed_start_note_is_kept_when_its_document_arrives() {
+    let server = NotesMockServer::spawn();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let mut app = ok_app();
+    app.bind_initial_account(mock_account_context(&server.base_url))
+        .expect("bind the isolated origin's mock account");
+    app.set_backend_base_url_for_test(&server.base_url, runtime.handle().clone());
+    app.set_active_pane_for_test(Some(PaneId::from("pane-b")));
+    app.tab_bar_states_mut().get_mut(&PaneId::from("pane-b")).expect("pane-b")
+        .insert_tab(TabState::new(PaneType::LoomWikiPage));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1180.0, 760.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.step();
+    let start_note = harness.state().mounted_rich_state();
+    assert!(start_note.lock().unwrap().insert_plain_text_for_host("first"));
+    // The server refuses the first save and loses its answer to the second.
+    for _ in 0..2 {
+        assert!(harness.state_mut().dispatch_palette_action_for_test(CMD_EDITOR_FILE_SAVE));
+        harness.step();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while start_note.lock().unwrap().save_is_in_flight() {
+            assert!(Instant::now() < deadline, "the save did not end; requests: {:?}", server.requests());
+            std::thread::sleep(Duration::from_millis(10));
+            harness.step();
+        }
+    }
+    assert!(start_note.lock().unwrap().insert_plain_text_for_host(" and more"));
+    let start_tabs = |app: &HandshakeApp| -> Vec<(PaneId, usize)> {
+        app.tab_bar_states().iter().flat_map(|(pane, bar)| {
+            bar.tabs.iter().enumerate()
+                .filter(|(_, tab)| tab.pane_type == PaneType::LoomWikiPage && tab.content_id.is_none())
+                .map(|(index, _)| (pane.clone(), index))
+                .collect::<Vec<_>>()
+        }).collect()
+    };
+    for (pane, index) in start_tabs(harness.state()) {
+        harness.state_mut().close_tab_indices_for_test(pane, vec![index]);
+    }
+    assert!(start_tabs(harness.state()).is_empty(), "the start note has no tab left");
+
+    // Closing the app sends the save that finds the document.
+    harness.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default()
+        .events.push(egui::ViewportEvent::Close);
+    harness.step();
+    let saved = || server.requests().iter().any(|request| {
+        request.method == "PUT"
+            && request.path == "/knowledge/documents/KRD-created-2/save"
+            && request.body.contains("first and more")
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !saved() {
+        assert!(Instant::now() < deadline, "the newer text is lost; requests: {:?}", server.requests());
+        std::thread::sleep(Duration::from_millis(10));
+        harness.step();
+    }
+    let open_again = harness.state().tab_bar_states().values()
+        .any(|bar| bar.tabs.iter().any(|tab| tab.content_id.as_deref() == Some("KRD-created-2")));
+    assert!(open_again, "the note has a tab again");
+    drop(harness);
+    server.shutdown();
+}
+
+/// An empty note is never stored and never holds the app back. A note with text that cannot be stored does: the
+/// person is asked before the text is lost.
+#[test]
+fn closing_the_app_asks_before_the_text_of_an_unstored_note_is_lost() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let mut app = ok_app();
+    app.bind_initial_account(mock_account_context("http://127.0.0.1:9"))
+        .expect("bind the isolated origin's mock account");
+    app.set_backend_base_url_for_test("http://127.0.0.1:9", runtime.handle().clone());
+    app.set_active_pane_for_test(Some(PaneId::from("pane-b")));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1180.0, 760.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.step();
+    assert!(harness.state_mut().dispatch_palette_action_for_test(CMD_EDITOR_FILE_NEW));
+    harness.run_steps(3);
+    let close_is_held = |harness: &mut Harness<'_, HandshakeApp>| {
+        let root = harness.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default();
+        root.events.push(egui::ViewportEvent::Close);
+        harness.step();
+        harness.output().viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::CancelClose)
+    };
+    assert!(harness.state_mut().dispatch_palette_action_for_test(CMD_EDITOR_FILE_SAVE));
+    harness.run_steps(2);
+    assert!(!harness.state().mounted_rich_state().lock().unwrap().save_is_in_flight(), "nothing to save");
+    assert!(!close_is_held(&mut harness), "an empty note holds nothing back");
+
+    harness.event(egui::Event::Text("keep me".to_owned()));
+    harness.run_steps(2);
+    assert!(close_is_held(&mut harness));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        harness.step();
+        let said = harness.query_by(|node| node.author_id() == Some("new-note.leaving.dialog"))
+            .and_then(|node| node.accesskit_node().value());
+        if said.is_some_and(|text| text.contains("Not saved yet: 1 new note(s)")) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the person is not asked");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let text = harness.state().mounted_rich_state().lock().unwrap().block_plain_text(0);
+    assert_eq!(text.as_deref(), Some("keep me"));
 }
 
 #[test]

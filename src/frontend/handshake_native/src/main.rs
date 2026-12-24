@@ -754,6 +754,8 @@ fn main() -> eframe::Result<()> {
     let mut root_viewport = egui::ViewportBuilder::default()
         .with_title("Handshake")
         .with_inner_size([1280.0, 800.0])
+        // Without a saved window the app fills the screen: the three columns of the start layout need the width.
+        .with_maximized(true)
         .with_min_inner_size([640.0, 480.0]);
     if controlled_quiet_launch {
         // HBR-QUIET: governed model/CI desktop audits launch a real visible shell but must not take the
@@ -776,6 +778,16 @@ fn main() -> eframe::Result<()> {
     }
     let native_options = eframe::NativeOptions {
         viewport: root_viewport,
+        // Runs after a saved window is applied, which is on a connected screen by then. One closed at full size is saved
+        // with the size of the screen, a minimized one with hardly any: both get the normal size, the first for when it
+        // leaves full size. A controlled launch is never at full size, because Windows then gives the window the
+        // foreground.
+        window_builder: Some(Box::new(move |window| {
+            let full_size = window.maximized == Some(true);
+            let too_small = window.inner_size.is_some_and(|size| size.x.round() < 640.0 || size.y.round() < 480.0);
+            let window = if full_size || too_small { window.with_inner_size([1280.0, 800.0]) } else { window };
+            window.with_maximized(full_size && !controlled_quiet_launch)
+        })),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options,
         persistence_path: std::env::var_os("HANDSHAKE_NATIVE_PERSISTENCE_PATH")

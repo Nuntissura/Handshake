@@ -457,8 +457,8 @@ fn live_module_switch_rebadges_active_pane_tabs() {
     let bar = app.tab_bar_states().get(&pane_a).unwrap();
     assert_eq!(
         bar.active().map(|t| t.pane_type.clone()),
-        Some(PaneType::InferenceLab),
-        "LAB module activated its default tab (Inference Lab) on the active pane"
+        Some(PaneType::ModelRuntime),
+        "LAB opens on its first tab with content on the active pane"
     );
     let _ = app; // release the &-borrow of harness.state() before the next harness query
 

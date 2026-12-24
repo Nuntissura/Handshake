@@ -2195,14 +2195,25 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
         ),
         // Fail-closed launches (absent ModelLaneStore / bypass) surface here as a
         // SwarmError::LedgerFailed — a hard 500, never a partial success.
-        OperatorChatError::Swarm(_)
+        error @ (OperatorChatError::Swarm(_)
         | OperatorChatError::MissingCanonicalLaunchPlan(_)
         | OperatorChatError::ValidatorAssociationReadback(_)
         | OperatorChatError::ValidatorAssociationReservation(_)
-        | OperatorChatError::ValidatorAssociationRetained(_) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "launch_failed_closed"})),
-        ),
+        | OperatorChatError::ValidatorAssociationRetained(_)) => {
+            // Only the kind: the text of the error can hold words of a provider.
+            let kind = match &error {
+                OperatorChatError::Swarm(error) => error.class().as_str(),
+                OperatorChatError::MissingCanonicalLaunchPlan(_) => "missing_canonical_launch_plan",
+                OperatorChatError::ValidatorAssociationReadback(_) => "validator_association_readback",
+                OperatorChatError::ValidatorAssociationReservation(_) => "validator_association_reservation",
+                _ => "validator_association_retained",
+            };
+            tracing::error!(target: "handshake_core::operator_chat", kind, "a launch failed closed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": "launch_failed_closed"})),
+            )
+        }
         OperatorChatError::ModelLane(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": "model_lane_error"})),

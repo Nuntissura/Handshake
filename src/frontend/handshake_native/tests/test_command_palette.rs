@@ -123,6 +123,31 @@ fn mt108_command_palette_canonical_argus_action() {
     argus.finish();
 }
 
+/// A model's click on Launch Model Session is confirmed only when the launch dialog opened. Without a
+/// workspace folder the folder dialog opens instead.
+#[test]
+fn launch_model_session_click_is_applied_only_when_its_dialog_opens() {
+    use canonical_argus_driver::CanonicalArgusDriver;
+
+    for folder_bound in [true, false] {
+        let mut harness = shell_harness();
+        if folder_bound {
+            harness
+                .state_mut()
+                .bind_active_workspace_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+                .expect("bind a workspace folder");
+        }
+        harness.run_steps(2);
+        let mut argus = CanonicalArgusDriver::bind(harness.state(), "launch-model-session-click");
+        argus.click_expect_applied_and_reinspect(&mut harness, "menu-operator");
+        let click = argus.click_and_reinspect(&mut harness, "menu.operator.model-session-launch");
+
+        assert_eq!(click.receipt_status == "applied", folder_bound, "{}", click.receipt_status);
+        assert_eq!(harness.state().model_session_launch_dialog_open_for_test(), folder_bound);
+        assert_eq!(harness.state().workspace_root_dialog_open_for_test(), !folder_bound);
+    }
+}
+
 // ── AC1 / AC10 / AC11: opening via the flag renders the Dialog/SearchBox/ListBox in the live tree ─────
 
 #[test]

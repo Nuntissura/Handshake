@@ -17,7 +17,7 @@ use crate::{
         },
         LedgerBatcher, ProcessReclaimRuntime, ReclaimResourceScope, SurrealProcessLedgerStore,
     },
-    sandbox::build_startup_recovery_registry_async,
+    sandbox::ProbedSandboxes,
     storage::{
         self,
         retention::{Janitor, JanitorConfig},
@@ -286,14 +286,15 @@ async fn run(
         };
     }
     if let Some((reclaim_resource_scope, runtime_host_scope_id)) = recovery_only_scope {
+        let sandboxes = ProbedSandboxes::probe().await;
         let restart_report = retain_on_error!(perform_startup_recovery(
-            &control_plane.surreal, reclaim_resource_scope.clone(),
+            &control_plane.surreal, reclaim_resource_scope.clone(), sandboxes.startup_recovery_registry(),
         ).await);
         let process_runtime = retain_on_error!(ProcessReclaimRuntime::production(
             control_plane.surreal.clone(),
             reclaim_resource_scope,
             None,
-            retain_on_error!(crate::process_ledger::production_process_sandbox_registry_async().await),
+            Arc::new(retain_on_error!(sandboxes.into_process_registry())),
             runtime_host_scope_id.clone(),
             Duration::from_secs(30),
         ).await);
@@ -460,8 +461,9 @@ async fn run(
         }
         let product_local_scope = activation.scope().clone();
         let reclaim_resource_scope = retain_on_error!(ReclaimResourceScope::from_exact(product_local_scope.exact()));
+        let sandboxes = ProbedSandboxes::probe().await;
         let restart_report = retain_on_error!(perform_startup_recovery(
-            &control_plane.surreal, reclaim_resource_scope.clone(),
+            &control_plane.surreal, reclaim_resource_scope.clone(), sandboxes.startup_recovery_registry(),
         ).await);
         retain_on_error!(record_startup_recovery_report(&restart_report));
         let storage = control_plane.database.clone();
@@ -537,7 +539,7 @@ async fn run(
             control_plane.surreal.clone(),
             reclaim_resource_scope,
             None,
-            retain_on_error!(crate::process_ledger::production_process_sandbox_registry_async().await),
+            Arc::new(retain_on_error!(sandboxes.into_process_registry())),
             runtime_host_scope_id,
             Duration::from_secs(30),
         )

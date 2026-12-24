@@ -328,18 +328,19 @@ fn production_socket_user_manual_navigation_search_and_pixels() {
     let foreground_before = foreground_process_id();
     let fault_proxy = LoopbackHttpFaultProxy::start();
     let mut app = LiveApp::start_with_http_proxy("mt022_user_manual", &fault_proxy.url());
+    app.sign_in_and_open_workspace();
     fault_proxy.hold();
 
     app.client
-        .mutation_on_live_surface("argus.click", "main", "menu-run", None);
+        .mutation_on_live_surface("argus.click", "main", "menu-help", None);
     wait_for_author_id(
         &mut app.client,
         "main",
-        "menu.run.user-manual",
+        "menu.help.user-manual",
         Duration::from_secs(10),
     );
     app.client
-        .mutation_on_live_surface("argus.click", "main", "menu.run.user-manual", None);
+        .mutation_on_live_surface("argus.click", "main", "menu.help.user-manual", None);
 
     let discovered_surface =
         wait_for_author_id_between(&mut app.client, "main", "", SURFACE_AUTHOR_ID, LIVE_TIMEOUT);
@@ -457,7 +458,7 @@ fn production_socket_user_manual_navigation_search_and_pixels() {
         "authenticated_agent_id": app.client.observed_participant_id(),
         "foreground_pid_before": foreground_before,
         "foreground_pid_after": foreground_after,
-        "navigation": ["menu-run", "menu.run.user-manual"],
+        "navigation": ["menu-help", "menu.help.user-manual"],
         "socket_state_sequence": ["held_loading", "http_503_error", "forwarded_retry_recovery"],
         "held_socket_requests": fault_proxy.held_request_count(),
         "failed_socket_requests": fault_proxy.failed_request_count(),

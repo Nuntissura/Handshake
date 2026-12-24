@@ -2385,12 +2385,10 @@ async fn assert_ended_once(harness: &Harness, rig: &BatchRig, lane: &StartedLane
         "{lane:?} is still registered"
     );
     assert_eq!(stop_count(harness, lane.process).await, 1, "STOPs of {lane:?}");
-    let receipts = owner_read(harness)
-        .await
-        .run_with_configured_registry(
-            harness.capabilities.clone(),
-            harness.store.test_cleanup_receipts_bounded(64),
-        )
+    // Read as the store itself: no login may read a cleanup receipt as an ordinary source.
+    let receipts = harness
+        .store
+        .test_cleanup_receipts_bounded(64)
         .await
         .expect("read the cleanup receipts");
     assert_eq!(

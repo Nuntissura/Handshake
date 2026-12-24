@@ -1836,7 +1836,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         SurfaceGroup::UserManual,
         "GET",
         "/usermanual/quickstarts/:area",
-        "No-context quickstart bundle for an area (index|editor|loom|retrieval|validation|state-recovery).",
+        "No-context quickstart bundle for an area (index|editor|loom|retrieval|validation|state-recovery|posekit).",
         "area path param.",
         "JSON bundled quickstart pages + startup commands + bootstrap receipt id. While no workspace is mounted: the built-in pages with receipt null and receipt_reason."
     ),
@@ -1924,6 +1924,24 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "Durable builtin-command projection descriptors ordered by action_id, capped.",
         "None.",
         "JSON array of command corpus descriptors."
+    ),
+    surface!(
+        "atelier.posekit.openpose_export",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/posekit/openpose-export",
+        "Render an OpenPose PNG and JSON for one view and store both with a receipt.",
+        "JSON: source_ref, yaw_deg, pitch_deg, zoom, include_face, include_body, include_hands; optional rig_id, marker_edits, framing.",
+        "JSON export: openpose_json, PNG and JSON artifact refs, receipt_ref; sidecars only with a rig."
+    ),
+    surface!(
+        "atelier.posekit.openpose_png_bytes",
+        SurfaceGroup::Atelier,
+        "GET",
+        "/atelier/posekit/openpose-png/bytes",
+        "PNG bytes of an OpenPose export that named a stored rig.",
+        "artifact_ref query param.",
+        "image/png bytes; 404 for an export without a rig."
     ),
     // -- kernel EventLedger reads (api/kernel.rs; MT-072 preference receipts) --
     surface!(

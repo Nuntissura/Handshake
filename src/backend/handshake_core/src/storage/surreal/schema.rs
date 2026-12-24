@@ -15586,7 +15586,9 @@ mod tests {
         // MT-172: +1 shared declaration (fn::wp012_palmistry_watcher_receipt).
         // MT-172 round 52: +3 production declarations (the sender lane, context candidates and context message of the navigation).
         // MT-172: +1 shared declaration (fn::mt109_session_row_live).
-        assert_eq!(changed.len(), if production { 472 } else { 199 });
+        // MT-172: +1 production declaration that revision 171 had with another text
+        // (fn::wp012_profile_admission_current_head: the workspace is compared as a record).
+        assert_eq!(changed.len(), if production { 473 } else { 199 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

@@ -272,6 +272,45 @@ impl DocumentEditOwner {
         self.with_save_gate(|gate| gate.document_identity())
     }
 
+    /// Whether this is a new document: bound to its workspace, but not stored on the server yet.
+    pub fn is_new_document(&self) -> bool {
+        let state = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        !state.retired && state.binding.as_ref().is_some_and(|binding| binding.document_id.is_empty())
+    }
+
+    /// Whether the document was changed since it was loaded, saved or, for a new one, opened.
+    pub fn is_dirty(&self) -> bool {
+        self.with_save_gate(|gate| gate.is_dirty())
+    }
+
+    /// The server created the document of this new note from the text at `saved`: the note gets its id and its
+    /// version for good. Edits made since then stay, as unsaved edits. Returns whether there are none.
+    pub fn accept_created_document(
+        &self,
+        saved: EditorSaveContext,
+        document_id: &str,
+        server_version: u64,
+    ) -> Result<bool, DocumentOwnerError> {
+        let mut state = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        let current = state.current_context().ok_or(DocumentOwnerError::Unavailable)?;
+        if current.document_incarnation != saved.document_incarnation {
+            return Err(DocumentOwnerError::StaleContext);
+        }
+        let generation = state.generation.checked_add(1).ok_or(DocumentOwnerError::CounterExhausted)?;
+        match state.binding.as_mut() {
+            Some(binding) if binding.document_id.is_empty() && !document_id.is_empty() => {
+                binding.document_id = document_id.to_owned();
+            }
+            _ => return Err(DocumentOwnerError::WrongDocument),
+        }
+        // The account binding may have been renewed in between; the text it saved is the same.
+        let saved = EditorSaveContext { context_generation: current.context_generation, ..saved };
+        let clean = state.versions.record_save_commit(saved, current, server_version);
+        state.generation = generation;
+        state.loaded = true;
+        Ok(clean)
+    }
+
     pub fn prepare_edit(&self) -> Result<DocumentEditCandidate, DocumentOwnerError> {
         let state = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         let context = state.current_context().ok_or(DocumentOwnerError::Unavailable)?;
@@ -532,5 +571,32 @@ mod tests {
             assert_eq!(bind(&owner, "workspace", document), Err(DocumentOwnerError::WrongDocument));
         }
         assert_eq!(owner.document_identity(), Some(identity));
+    }
+
+    #[test]
+    fn created_document_keeps_the_text_typed_while_it_was_being_created() {
+        let owner = owner();
+        bind(&owner, "workspace", "").unwrap();
+        let type_text = |text: &str| {
+            owner.edit(owner.current_context().unwrap(), |document, _| {
+                *document = BlockNode::doc(vec![BlockNode::paragraph(text)]);
+                Ok::<_, Infallible>(())
+            }).unwrap();
+        };
+        type_text("one");
+        let sent = owner.current_context().unwrap();
+        type_text("one two");
+
+        assert_eq!(owner.accept_created_document(sent, "DOC-1", 1), Ok(false));
+        assert!(owner.is_dirty() && !owner.is_new_document());
+        assert_eq!(owner.document_snapshot().unwrap(), BlockNode::doc(vec![BlockNode::paragraph("one two")]));
+        assert_eq!(owner.accept_created_document(sent, "DOC-2", 1), Err(DocumentOwnerError::WrongDocument));
+        // The answer of a load finds the note loaded and leaves the text alone.
+        let token = owner.begin_load("pane", Uuid::now_v7(), 1).unwrap();
+        let stored = BlockNode::doc(vec![BlockNode::paragraph("one")]);
+        assert_eq!(
+            owner.apply_loaded_document(token, stored, 1, |_, disposition| Ok(disposition)),
+            Ok(DocumentLoadDisposition::AlreadyLoaded)
+        );
     }
 }

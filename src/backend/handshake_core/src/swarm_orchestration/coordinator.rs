@@ -4695,6 +4695,13 @@ impl SwarmCoordinator {
                             let (_, lane) = match persisted {
                                 Ok(records) => records,
                                 Err(err) => {
+                                    // An error of our own store. The caller only gets a general code.
+                                    tracing::error!(
+                                        target: "handshake_core::swarm_orchestration",
+                                        %instance_id,
+                                        error = %err,
+                                        "the lane of a started session could not be stored"
+                                    );
                                     self.note_routing_launch_error(
                                         request.routing_attempt.as_ref(),
                                         instance_id,

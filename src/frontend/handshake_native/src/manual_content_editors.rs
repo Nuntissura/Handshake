@@ -710,7 +710,10 @@ withhold Append/Import retry. After confirmation for the current refresh, inspec
 when present, review the retained draft, then explicitly retry Append/Import against the observed parent. \
 Refresh is unavailable in local preview. \
 Backend Export txt/json reads the selected saved version for comparison. Local-preview export uses current \
-draft text, including unsaved edits, and is non-persistent.\n\n\
+draft text, including unsaved edits, and is non-persistent. \
+A CastKit write that a model starts by clicking is saved under the signed-in person; only the Argus receipt \
+names the agent. The Model Ops lease and receipt controls, and any CastKit write under a lease, are refused \
+with 400 at present.\n\n\
 CastKit contact sheets: open WINDOW > ATELIER > CastKit (module-ckc) > Ingest (atelier-tab-ingest) > Dataset intake and expand an intake batch. \
 Set rows, columns and DPI under Contact sheet. If Contact sheet will use ... appears beside Export contact sheet, \
 it shows the layout export will use. The fields keep your typed values. Edit them to use a different layout. \
@@ -2125,7 +2128,7 @@ Agenda drawer card; the real app route mounts PaneType::LoomDailyJournal and exp
 journal-panel-root. The MT-067 calendar strip remains addressable as daily-journal-panel. Settings > Appearance > Calendar timezone stores a \
 validated IANA tzid per workspace (defaulting to the system IANA timezone); changing it invalidates the old \
 request generation so a late response from the previous timezone cannot replace the visible day. Today is \
-derived in that persisted view timezone on both the outer and embedded date navigators, not from the process \
+derived in that persisted view timezone, not from the process \
 timezone. The strip: \
 daily-journal-date-header selects a day, daily-journal-calendar-event-chip opens the exact CalendarEvent through \
 the named loom.daily-note.focus-calendar-event InteractionBus command, and daily-journal-activity-strip shows a \
@@ -2151,11 +2154,9 @@ or Ctrl+S. Knowledge-document load/create/save calls carry the x-hsk-* document 
 proof starts with the navigated date absent, drives the mounted next-day control, and verifies that the UI creates \
 one durable journal identity that reopens idempotently. For a multi-day event, each selected date owns its \
 session's exact journal binding; navigating to day two never retains the start day's document id. The outer Calendar nav uses daily-journal-prev-day, \
-daily-journal-next-day, daily-journal-today, daily-journal-calendar-toggle, and daily-journal-date-display; the \
-embedded editor keeps the distinct journal-* ids, so agents never select a control by tree order. Either date-nav \
-row is a valid input to the SAME selected date: when the embedded editor's journal-* nav moves independently, the \
-app mirrors that date into the mounted Calendar state and supersedes the in-flight calendar read, so an agent may \
-drive whichever row it can address and both surfaces converge on one date. Both rows reserve their buttons against \
+daily-journal-next-day, daily-journal-today, daily-journal-calendar-toggle, and daily-journal-date-display. It is \
+the only date-nav row of the page: the embedded editor follows its date, and a move supersedes the in-flight \
+calendar read. The row reserves its buttons against \
 the pane's right edge and let the date display truncate into the remaining width (the full date stays on hover when \
 it is elided). That layout is load-bearing, not cosmetic: before MT-143 the unbounded date display consumed the row \
 and pushed journal-next-day, journal-calendar-toggle, and journal-today past the pane's right edge, where the \
@@ -2271,7 +2272,8 @@ User Manual, Settings, and About. Every enabled item dispatches its REAL command
 dispatcher and every disabled item is honestly greyed with a reason (no lying-enabled entries). OPERATOR is \
 the consolidated operational route: menu.operator.command-palette opens command-palette.dialog; \
 menu.operator.swarm-board selects the Swarm pane; menu.operator.flight-recorder opens flight-recorder-pane; \
-menu.operator.model-session-launch opens model-session-launch.dialog; menu.operator.user-manual opens \
+menu.operator.model-session-launch opens model-session-launch.dialog; \
+menu.models.wp1-orchestration-console opens the orchestration console; menu.operator.user-manual opens \
 manual-pane; and menu.operator.settings opens settings.dialog."
         .to_owned()
 }
@@ -2736,6 +2738,13 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             action_label: "Open Settings from OPERATOR",
             mcp_tool: "click_widget",
             description: "click_widget{target:'menu.operator.settings'} opens settings.dialog.",
+        },
+        AgentToolRow {
+            author_id: "menu.models.wp1-orchestration-console",
+            surface: ManualSurface::Diagnostics,
+            action_label: "Open Console from OPERATOR",
+            mcp_tool: "click_widget",
+            description: "click_widget{target:'menu.models.wp1-orchestration-console'} opens the orchestration console.",
         },
         AgentToolRow {
             author_id: crate::flight_recorder_pane::FLIGHT_RECORDER_REFRESH_AUTHOR_ID,

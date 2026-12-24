@@ -2749,18 +2749,24 @@ fn loom_fuzzy_score<'a>(query: &str, fields: impl IntoIterator<Item = &'a str>) 
 /// retrieval bias on it, so a text that only has the letters in order never stands before it.
 const LOOM_WORD_MATCH_SCORE: f64 = 100.0;
 
-fn loom_graph_match_score<'a>(
+/// `names` are short (a title, a file name, a key) and also match by initials, letters in order or a typing error.
+/// `texts` (ids and contents) match by the searched word only: nearly every long text has the letters of a short
+/// word in order.
+fn loom_graph_match_score(
     matcher: &(dyn Fn(&str) -> bool + Send + Sync),
     fuzzy_query: Option<&str>,
-    fields: impl IntoIterator<Item = &'a str>,
+    names: &[&str],
+    texts: &[&str],
 ) -> Option<f64> {
-    let fields: Vec<&str> = fields.into_iter().collect();
-    let has_word = matcher(&fields.join("\n"));
-    if let Some(query) = fuzzy_query {
-        loom_fuzzy_score(query, fields)
-            .map(|score| if has_word { score + LOOM_WORD_MATCH_SCORE } else { score })
+    let has_word = matcher(&[names, texts].concat().join("\n"));
+    let Some(query) = fuzzy_query else {
+        return has_word.then_some(0.0);
+    };
+    let name_score = loom_fuzzy_score(query, names.iter().copied());
+    if has_word {
+        Some(name_score.unwrap_or_default() + LOOM_WORD_MATCH_SCORE)
     } else {
-        has_word.then_some(0.0)
+        name_score
     }
 }
 
@@ -2932,12 +2938,11 @@ pub(crate) async fn search_loom_blocks(
             loom_graph_match_score(
                 matcher.as_ref(),
                 Some(needle),
-                [
-                    block.block_id.as_str(),
+                &[
                     block.title.as_deref().unwrap_or_default(),
                     block.original_filename.as_deref().unwrap_or_default(),
-                    searchable.as_str(),
                 ],
+                &[block.block_id.as_str(), searchable.as_str()],
             )
         });
         if fuzzy_query.is_some() && fuzzy_score.is_none() {
@@ -3195,12 +3200,8 @@ pub(crate) async fn search_loom_graph(
             let Some(score) = loom_graph_match_score(
                 matcher.as_ref(),
                 fuzzy_query.as_deref(),
-                [
-                    row.entity_id.as_str(),
-                    row.entity_key.as_str(),
-                    row.display_name.as_str(),
-                    provenance.as_str(),
-                ],
+                &[row.entity_key.as_str(), row.display_name.as_str()],
+                &[row.entity_id.as_str(), provenance.as_str()],
             ) else {
                 continue;
             };
@@ -3246,10 +3247,10 @@ pub(crate) async fn search_loom_graph(
                 let Some(score) = loom_graph_match_score(
                     matcher.as_ref(),
                     fuzzy_query.as_deref(),
-                    [
+                    &[row.title.as_str()],
+                    &[
                         row.rich_document_id.as_str(),
                         document_id.as_deref().unwrap_or_default(),
-                        row.title.as_str(),
                         content.as_str(),
                     ],
                 ) else {
@@ -3260,7 +3261,7 @@ pub(crate) async fn search_loom_graph(
                     source_kind: LoomSearchSourceKind::Document,
                     ref_id: row.rich_document_id.clone(),
                     title: row.title,
-                    excerpt: loom_search_excerpt(&content),
+                    excerpt: loom_search_excerpt(&crate::knowledge_wiki::compiler::prosemirror_excerpt(&row.content_json, 240)),
                     block: None,
                     score,
                     metadata: json!({
@@ -3291,7 +3292,8 @@ pub(crate) async fn search_loom_graph(
                         loom_graph_match_score(
                             matcher.as_ref(),
                             fuzzy_query.as_deref(),
-                            [row.slug.as_str(), row.title.as_str(), body.as_str()],
+                            &[row.slug.as_str(), row.title.as_str()],
+                            &[body.as_str()],
                         )
                     })
                     .flatten();
@@ -3304,12 +3306,8 @@ pub(crate) async fn search_loom_graph(
                     let Some(score) = loom_graph_match_score(
                         matcher.as_ref(),
                         fuzzy_query.as_deref(),
-                        [
-                            row.slug.as_str(),
-                            row.title.as_str(),
-                            section_title.as_str(),
-                            section_body.as_str(),
-                        ],
+                        &[row.slug.as_str(), row.title.as_str(), section_title.as_str()],
+                        &[section_body.as_str()],
                     ) else {
                         continue;
                     };
@@ -3358,11 +3356,8 @@ pub(crate) async fn search_loom_graph(
                 let Some(score) = loom_graph_match_score(
                     matcher.as_ref(),
                     fuzzy_query.as_deref(),
-                    [
-                        row.projection_id.as_str(),
-                        row.title.as_str(),
-                        row.rendered_content.as_str(),
-                    ],
+                    &[row.title.as_str()],
+                    &[row.projection_id.as_str(), row.rendered_content.as_str()],
                 ) else {
                     continue;
                 };
@@ -5754,6 +5749,16 @@ mod tests {
         assert_eq!(search.len(), 3);
         assert_eq!(search[0].block.block_id, "block-b");
         store.shutdown().await.expect("close embedded store");
+    }
+
+    #[test]
+    fn a_long_text_matches_by_the_word_and_a_name_also_by_its_letters() {
+        let manual = "The main schema file is storage/surreal/schema.surql; look there before a link is made.";
+        let matcher = text_matcher("milk", &LoomSearchFilters::default()).expect("matcher");
+        let score = |names: &[&str], texts: &[&str]| loom_graph_match_score(matcher.as_ref(), Some("milk"), names, texts);
+        assert_eq!(score(&["Database schema"], &[manual]), None);
+        assert!(score(&["Shopping"], &["Buy milk"]).is_some_and(|score| score >= LOOM_WORD_MATCH_SCORE));
+        assert!(score(&["Mielke"], &[]).is_some_and(|score| score < LOOM_WORD_MATCH_SCORE));
     }
 
     #[tokio::test]

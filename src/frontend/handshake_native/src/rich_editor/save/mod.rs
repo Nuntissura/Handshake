@@ -17,6 +17,7 @@
 //!   `is_saving` guard (MC-002).
 //! - [`draft_manager`] — draft load on mount, the 5s debounced draft upsert (blocked during a
 //!   canonical save), draft clear on save/discard, and the recovery state machine.
+//! - [`first_save`] — the first save of a new note, which creates its document.
 //! - [`conflict_ui`] — the egui conflict window, the draft-recovery banner, the export format
 //!   picker, and the mockable [`conflict_ui::FileSaveSink`] (the real `rfd` dialog runs on a
 //!   dedicated thread — HBR-QUIET).
@@ -31,4 +32,5 @@ pub mod canonical_hash;
 pub mod conflict_ui;
 pub mod draft_manager;
 pub mod export;
+pub mod first_save;
 pub mod save_manager;

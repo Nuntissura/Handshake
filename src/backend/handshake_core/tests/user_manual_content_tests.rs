@@ -1133,3 +1133,45 @@ fn mt172_the_manual_names_the_loom_workspace_and_the_models_of_routing_stages() 
         }
     }
 }
+
+/// MT-172 checks 1 and 2: the PoseKit quickstart starts on the screen, continues with the calls, and
+/// is reachable from the table of contents.
+#[test]
+fn ckc_posekit_quickstart_is_native_first_and_reachable() {
+    let corpus = seed_corpus();
+    let page = |slug: &str| {
+        corpus
+            .pages
+            .iter()
+            .find(|page| page.slug == slug)
+            .unwrap_or_else(|| panic!("no manual page {slug}"))
+    };
+    assert!(
+        page("manual-toc")
+            .anchors
+            .iter()
+            .any(|anchor| anchor.anchor_kind == "page_link" && anchor.anchor_value == "quickstart-posekit"),
+        "the table of contents does not link the PoseKit quickstart"
+    );
+    let steps = &page("quickstart-posekit")
+        .sections
+        .iter()
+        .find(|section| section.title == "Steps")
+        .expect("steps section")
+        .body_md;
+    let mut from = 0;
+    for step in [
+        "WINDOW > ATELIER > CastKit",
+        "`atelier-tab-posekit`",
+        "`atelier-pose-source-ref`",
+        "`atelier-pose-export-openpose`",
+        "`atelier-pose-export-status`",
+        "`POST /atelier/posekit/openpose-export`",
+        "`GET /atelier/posekit/openpose-png/bytes?artifact_ref=<ref>`",
+    ] {
+        let at = steps[from..]
+            .find(step)
+            .unwrap_or_else(|| panic!("the steps do not name {step} in this place"));
+        from += at + step.len();
+    }
+}

@@ -33,12 +33,7 @@ use handshake_native_composition_tests::fixtures::*;
 #[test]
 fn swarm_lane_diagnostics_argus_lists_filters_and_drills_down() {
     let mut harness = shell_harness();
-    harness.run();
-
-    harness.get_by_label("MODELS").click();
-    harness.run();
-    harness.get_by_label("Open Lane Diagnostics").click();
-    harness.run();
+    open_refresh_diagnostics(&mut harness);
 
     let authors = live_author_ids(&harness);
     assert!(authors.iter().any(|author_id| {
@@ -207,11 +202,7 @@ fn swarm_lane_diagnostics_argus_lists_filters_and_drills_down() {
 #[test]
 fn swarm_lane_diagnostics_argus_exposes_message_filter_empty_state() {
     let mut harness = shell_harness();
-    harness.run();
-    harness.get_by_label("MODELS").click();
-    harness.run();
-    harness.get_by_label("Open Lane Diagnostics").click();
-    harness.run();
+    open_refresh_diagnostics(&mut harness);
 
     node_by_author(&harness, MESSAGE_FILTER_AUTHOR_ID).focus();
     harness.run();
@@ -240,19 +231,49 @@ fn swarm_lane_diagnostics_argus_exposes_message_filter_empty_state() {
 #[test]
 fn two_swarm_lane_panes_have_unique_pane_scoped_author_ids() {
     let mut harness = shell_harness();
-    harness.run();
-    for pane_index in 0..2 {
-        if pane_index == 1 {
-            harness.get_by_label("GO").click();
-            harness.run();
-            harness.get_by_label("Go to Next Pane").click();
-            harness.run();
+    open_refresh_diagnostics(&mut harness);
+    let first_pane = harness
+        .state()
+        .tab_bar_states()
+        .iter()
+        .find(|(_, bar)| {
+            bar.active().map(|tab| &tab.pane_type) == Some(&PaneType::SwarmLaneDiagnostics)
+        })
+        .map(|(pane_id, _)| pane_id.clone())
+        .expect("LAB opened diagnostics in the first pane");
+    // Without an active pane the first step selects the first pane; the next one leaves it.
+    for _ in 0..2 {
+        if harness.state().active_pane().is_some_and(|pane| *pane != first_pane) {
+            break;
         }
-        harness.get_by_label("MODELS").click();
+        harness.get_by_label("GO").click();
         harness.run();
-        harness.get_by_label("Open Lane Diagnostics").click();
+        harness.get_by_label("Go to Next Pane").click();
         harness.run();
     }
+    let second_pane = harness
+        .state()
+        .active_pane()
+        .cloned()
+        .expect("GO selects a pane");
+    assert_ne!(second_pane, first_pane, "GO reaches the second pane");
+    // LAB is active already and choosing it again changes nothing. STUDIO has the same tab.
+    harness.get_by_label("WINDOW").click();
+    harness.run();
+    harness.get_by_label("STUDIO").click();
+    harness.run();
+    let tab_index = harness.state().tab_bar_states()[&second_pane]
+        .tabs
+        .iter()
+        .position(|tab| tab.pane_type == PaneType::SwarmLaneDiagnostics)
+        .expect("STUDIO offers diagnostics in the second pane");
+    let tab_author_id = handshake_native::tab_bar::tab_author_id_for(
+        &second_pane,
+        tab_index,
+        &PaneType::SwarmLaneDiagnostics,
+    );
+    node_by_author(&harness, &tab_author_id).click_accesskit();
+    harness.run();
     let surface_ids = raw_live_author_ids(&harness)
         .into_iter()
         .filter(|id| id.starts_with(&format!("{SURFACE_AUTHOR_ID}.pane.")))
@@ -284,11 +305,7 @@ fn known_and_stale_model_identity_labels_are_visible() {
     projection.lanes.push(stale);
 
     let mut harness = shell_harness_with_projection(projection);
-    harness.run();
-    harness.get_by_label("MODELS").click();
-    harness.run();
-    harness.get_by_label("Open Lane Diagnostics").click();
-    harness.run();
+    open_refresh_diagnostics(&mut harness);
 
     let known = accesskit_label(
         &harness,
@@ -329,11 +346,7 @@ fn argus_keeps_last_success_visible_when_refresh_fails() {
     }));
     app.set_swarm_lane_diagnostics_transport_for_test(transport);
     let mut harness = Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), app);
-    harness.run();
-    harness.get_by_label("MODELS").click();
-    harness.run();
-    harness.get_by_label("Open Lane Diagnostics").click();
-    harness.run();
+    open_refresh_diagnostics(&mut harness);
     harness.run();
 
     let current = accesskit_label(&harness, FRESHNESS_AUTHOR_ID);
@@ -710,11 +723,7 @@ fn native_consumes_backend_generated_schema_v3_projection_artifact() {
     assert!(authority_stage.authority_request_message_ref.is_some());
 
     let mut harness = shell_harness_with_projection(projection);
-    harness.run();
-    harness.get_by_label("MODELS").click();
-    harness.run();
-    harness.get_by_label("Open Lane Diagnostics").click();
-    harness.run();
+    open_refresh_diagnostics(&mut harness);
     harness.run();
 
     let known_author =
@@ -1210,11 +1219,7 @@ fn mixed_model_lane_run_is_inspectable_through_argus() {
     );
 
     let mut harness = shell_harness_with_projection(projection.clone());
-    harness.run();
-    harness.get_by_label("MODELS").click();
-    harness.run();
-    harness.get_by_label("Open Lane Diagnostics").click();
-    harness.run();
+    open_refresh_diagnostics(&mut harness);
     harness.run();
 
     let expected_authors = vec![
@@ -1276,11 +1281,7 @@ fn mixed_model_lane_run_is_inspectable_through_argus() {
     );
 
     let mut harness = shell_harness_with_projection(projection.clone());
-    harness.run();
-    harness.get_by_label("MODELS").click();
-    harness.run();
-    harness.get_by_label("Open Lane Diagnostics").click();
-    harness.run();
+    open_refresh_diagnostics(&mut harness);
     harness.run();
     node_by_author(&harness, &message_payload_author_id("msg-mt009-local")).click_accesskit();
     harness.run();
@@ -1304,11 +1305,7 @@ fn mixed_model_lane_run_is_inspectable_through_argus() {
     );
 
     let mut harness = shell_harness_with_projection(projection);
-    harness.run();
-    harness.get_by_label("MODELS").click();
-    harness.run();
-    harness.get_by_label("Open Lane Diagnostics").click();
-    harness.run();
+    open_refresh_diagnostics(&mut harness);
     harness.run();
     node_by_author(&harness, MESSAGE_FILTER_AUTHOR_ID).focus();
     harness.run();
@@ -1585,11 +1582,7 @@ async fn assert_native_joint_fixture(
 
     {
         let mut harness = shell_harness_with_projection(actual_latest);
-        harness.run();
-        harness.get_by_label("MODELS").click();
-        harness.run();
-        harness.get_by_label("Open Lane Diagnostics").click();
-        harness.run();
+        open_refresh_diagnostics(&mut harness);
         for (author, value) in [
             (PRIVACY_OWNER_AUTHOR_ID, &expected_scope.owner_account_fingerprint),
             (PRIVACY_PRINCIPAL_AUTHOR_ID, &expected_scope.actor_principal_fingerprint),

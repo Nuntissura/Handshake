@@ -2,6 +2,10 @@ use std::{fs, io, path::PathBuf};
 
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
+/// SurrealDB repeats one warning about field permissions with subqueries on every read (25720 lines in 13 minutes);
+/// it only says that such a read computes all fields. Everything else is logged from INFO on.
+const DEFAULT_LOG_FILTER: &str = "info,surrealdb::core::perms=error";
+
 pub fn init_logging() {
     let data_dir = match std::env::var_os("HANDSHAKE_DATA_DIR") {
         Some(path) => PathBuf::from(path),
@@ -24,11 +28,11 @@ pub fn init_logging() {
 
     let level = match std::env::var("HS_LOG_LEVEL") {
         Ok(val) => val,
-        Err(_) => "info".to_string(),
+        Err(_) => DEFAULT_LOG_FILTER.to_string(),
     };
     let filter_layer = match EnvFilter::try_new(level) {
         Ok(layer) => layer,
-        Err(_) => EnvFilter::new("info"),
+        Err(_) => EnvFilter::new(DEFAULT_LOG_FILTER),
     };
 
     let fmt_layer = fmt::layer()
@@ -67,4 +71,20 @@ fn repo_root() -> Result<PathBuf, io::Error> {
         .and_then(|p| p.parent())
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "failed to resolve repo root"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_filter_drops_only_the_repeated_permission_warning() {
+        let subscriber = tracing_subscriber::registry().with(EnvFilter::new(DEFAULT_LOG_FILTER));
+        tracing::subscriber::with_default(subscriber, || {
+            assert!(!tracing::enabled!(target: "surrealdb::core::perms", tracing::Level::WARN));
+            assert!(tracing::enabled!(target: "surrealdb::core::perms", tracing::Level::ERROR));
+            assert!(tracing::enabled!(target: "surrealdb::core::kvs", tracing::Level::WARN));
+            assert!(tracing::enabled!(target: "handshake_core", tracing::Level::INFO));
+        });
+    }
 }
