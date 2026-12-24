@@ -273,14 +273,17 @@ impl ModelSessionFactory for ProofFactory {
                 Ok(())
             })
         });
-        Ok(LiveSession::new(
+        let mut live = LiveSession::new(
             runtime,
             model_id,
             CancellationToken::new(),
             teardown,
             process_id,
             os_pid,
-        ))
+        );
+        // As the production factory does: the end of a session compares this kind with its START.
+        live.ledger_engine_kind_override = Some(engine);
+        Ok(live)
     }
 }
 
