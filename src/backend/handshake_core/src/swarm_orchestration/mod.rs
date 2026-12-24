@@ -61,6 +61,13 @@ pub mod state;
 pub mod state_recovery;
 pub mod worktree_vm_registry;
 
+#[cfg(all(
+    test,
+    feature = "test-utils",
+    feature = "surreal-test-support",
+    any(feature = "candle-runtime-engine", feature = "llama-cpp-runtime-engine")
+))]
+mod engine_profile_answer_tests;
 #[cfg(test)]
 mod tests;
 
