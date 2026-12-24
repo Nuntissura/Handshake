@@ -32568,7 +32568,6 @@ mod tests {
     }
 
     /// A client whose loaded local models have these names, and the ids of those models.
-    #[cfg(feature = "duckdb-flight-recorder")]
     fn client_with_local_models(names: &[&str]) -> (Arc<SelectingLlmClient>, Vec<String>) {
         use crate::model_runtime::{
             BaseModelTag, ModelCatalog, ModelId, ModelRegistration, ModelRegistry, OperatorId, ProviderKind,
@@ -32605,7 +32604,6 @@ mod tests {
     }
 
     /// Runs the job with everything that follows it, and gives the stored job and the state of its session.
-    #[cfg(feature = "duckdb-flight-recorder")]
     async fn run_whole_job(
         state: &AppState,
         inputs: Value,
@@ -32633,7 +32631,6 @@ mod tests {
 
     /// Red when the name of a loaded model is not understood, when the model is asked without a question, when a name
     /// that two models have picks one of them, or when the session of such a run does not end.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn a_local_launch_finds_its_model_by_the_name_that_only_it_has() -> Result<(), Box<dyn std::error::Error>> {
         let (mut state, _store) = setup_state().await?;
@@ -32655,7 +32652,6 @@ mod tests {
     }
 
     /// Red when a cloud launch reaches a local model by its name or its id.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn a_cloud_launch_never_reaches_a_local_model() -> Result<(), Box<dyn std::error::Error>> {
         let (mut state, _store) = setup_state().await?;

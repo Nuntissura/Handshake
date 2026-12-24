@@ -930,7 +930,7 @@ async fn stop_mcp_server(
 #[cfg(all(test, windows))]
 pub(crate) mod tests {
     use super::*;
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::flight_recorder::surreal::SurrealFlightRecorder;
     use crate::mcp::config::McpConfigError;
     use crate::mcp::transport::server_process::tests::{
         is_running, RecordingStore, PROBE_ENV, PROBE_TEST,
@@ -948,7 +948,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn probe_host(approved: bool) -> (Arc<McpHost>, Arc<RecordingStore>) {
+    async fn probe_host(approved: bool) -> (Arc<McpHost>, Arc<RecordingStore>) {
         probe_host_for(
             ReclaimResourceScope {
                 account_uuid: Uuid::now_v7(),
@@ -958,15 +958,15 @@ pub(crate) mod tests {
                 access_space_uuid: Uuid::now_v7(),
             },
             approved,
-        )
+        ).await
     }
 
     /// The host of one owner with the native sandbox and a server that is this test program.
-    pub(crate) fn probe_host_for(
+    pub(crate) async fn probe_host_for(
         scope: ReclaimResourceScope,
         approved: bool,
     ) -> (Arc<McpHost>, Arc<RecordingStore>) {
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("recorder"));
         let rows = Arc::new(RecordingStore::default());
         let (ledger, _writer) = LedgerBatcher::spawn(
             rows.clone(),
@@ -1074,7 +1074,7 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn mcp_call_of_another_account_or_workspace_starts_no_server() {
-        let (host, rows) = probe_host(true);
+        let (host, rows) = probe_host(true).await;
         let mut others = [owner(&host, true), owner(&host, true), owner(&host, true)];
         others[0].account_id = Uuid::now_v7().to_string();
         others[1].access_space_id = Uuid::now_v7().to_string();
@@ -1092,7 +1092,7 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn mcp_tool_without_approval_is_refused() {
-        let (host, _rows) = probe_host(false);
+        let (host, _rows) = probe_host(false).await;
         let outcome = host
             .run_tool_call(&job("answer"), Uuid::now_v7(), owner(&host, true))
             .await;
@@ -1102,7 +1102,7 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn mcp_call_is_refused_when_the_dispatch_check_fails() {
-        let (host, _rows) = probe_host(true);
+        let (host, _rows) = probe_host(true).await;
         let outcome = host
             .run_tool_call(&job("answer"), Uuid::now_v7(), owner(&host, false))
             .await;
@@ -1116,7 +1116,7 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn mcp_ignored_cancel_and_stop_leave_no_process() {
-        let (host, rows) = probe_host(true);
+        let (host, rows) = probe_host(true).await;
         let running = {
             let (host, caller) = (Arc::clone(&host), owner(&host, true));
             tokio::spawn(async move {
@@ -1141,7 +1141,7 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn mcp_stop_ends_the_server_and_its_descendants() {
-        let (host, _rows) = probe_host(true);
+        let (host, _rows) = probe_host(true).await;
         let outcome = host
             .run_tool_call(&job("child"), Uuid::now_v7(), owner(&host, true))
             .await;
@@ -1161,7 +1161,7 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn mcp_caller_that_goes_away_leaves_a_cancel_request() {
-        let (host, _rows) = probe_host(true);
+        let (host, _rows) = probe_host(true).await;
         let running = {
             let (host, caller) = (Arc::clone(&host), owner(&host, true));
             tokio::spawn(async move {
@@ -1194,7 +1194,7 @@ pub(crate) mod tests {
             WorkspaceBindingFixture,
         };
         let backend = crate::storage::tests::embedded_test_backend().await?;
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 7)?);
         let state = AppState {
             storage: backend.database.clone(),
             surreal: backend.storage.clone(),
@@ -1222,7 +1222,7 @@ pub(crate) mod tests {
                 access_space_uuid: Uuid::parse_str(&session.identity.access_space_id)?,
             },
             true,
-        );
+        ).await;
         state.session_registry.mcp_host.mount(Arc::clone(&host));
 
         let body = json!({

@@ -9190,7 +9190,7 @@ mod observation_route_tests {
     use super::*;
     use crate::api::stage::HSK_HEADER_CHANNEL_BINDING_TOKEN;
     use crate::api::workspaces::tests::WorkspaceBindingFixture;
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::flight_recorder::surreal::SurrealFlightRecorder;
     use crate::process_ledger::{
         KillError, LedgerBatcherConfig, NoopOverflowSink, ReclaimKillOperationStatus,
         ReclaimResourceScope, ScopedSandboxKill,
@@ -9271,7 +9271,7 @@ mod observation_route_tests {
         let (ledger, writer) =
             LedgerBatcher::spawn(processes.clone(), Arc::new(NoopOverflowSink), LedgerBatcherConfig::default());
         let reclaim = Arc::new(ScopedReclaim::new(processes, Arc::new(NoKill), Arc::new(ledger.clone())));
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new(storage.clone(), 7).expect("recorder"));
         let state = PalmistryLaunchState::new(
             ledger, recorder, storage.clone(), fixture.identity.exact.clone(), reclaim,
         ).with_capability_registry(fixture.capabilities.clone());

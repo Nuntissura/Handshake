@@ -4280,7 +4280,7 @@ async fn crash_proof_process(phase: &str, dir: &Path) -> Result<(), Box<dyn std:
         SurrealStorage::open(SurrealStorageConfig::for_data_dir(dir.join("data"))?).await?;
     let database = Arc::new(SurrealDatabase::new(storage.clone()));
     database.run_migrations().await?;
-    let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
+    let flight_recorder = Arc::new(SurrealFlightRecorder::new(storage.clone(), 32)?);
     let llm = Arc::new(QueuedLlmClient::new(Vec::new()));
     let state = AppState {
         storage: database,
