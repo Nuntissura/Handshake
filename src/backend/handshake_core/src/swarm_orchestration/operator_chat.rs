@@ -6573,7 +6573,8 @@ async fn read_chat_turn(
     {
         return Err(OperatorChatError::PreviousChatUnavailable);
     }
-    let stopped = replay.lanes.iter().any(|lane| lane.status == ModelLaneStatus::Cancelled);
+    let stopped = replay.lanes.iter()
+        .any(|lane| lane.kind != ModelLaneKind::HumanOperator && lane.status == ModelLaneStatus::Cancelled);
     chat_turn(&replay.messages, stopped).ok_or(OperatorChatError::PreviousChatUnavailable)
 }
 
