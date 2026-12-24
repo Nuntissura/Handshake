@@ -68904,5 +68904,12 @@
       "c5028af3": "native-build and watcher-build: no handshake_core library in their records, no changed input"
     },
     "replaces": "composition rebuild, production build and desktop tests build on c5028af3 (amendment 4)"
+  },
+  "host_lead_20261224_release_last_head_89ebb72d_amendment_1": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "amends": "host_lead_20261224_release_last_head_89ebb72d",
+    "slot_c_clone": "MT-172/r52/c8-core, checked out at the named head after the library build has ended, commit and tree checked against the record before the build",
+    "why": "cargo compares file times: the files of r52/last-head are older than the end of the library build, so old parts could be kept; in c8-core only the changed files are written, after that build"
   }
 }
