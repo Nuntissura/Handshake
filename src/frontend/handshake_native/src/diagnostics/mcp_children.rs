@@ -1,0 +1,98 @@
+//! Palmistry watch of the MCP server processes the backend runs for the signed-in login.
+//!
+//! The process ids come from `GET /mcp/status` and go to the app-owned watcher through the existing
+//! child-watch queue. A third-party MCP server publishes no progress counter, so none is written
+//! here either: the watcher holds each server process and never a baseline for it, and therefore
+//! never reports a stall. A server that no longer runs is deregistered.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
+
+use super::{enqueue_palmistry_child_deregister, enqueue_palmistry_child_liveness_file};
+use crate::local_account::AuthenticatedContext;
+
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+/// Time after which the watcher notes, once, that a server has no progress counter.
+const NO_COUNTER_NOTE_AFTER: Duration = Duration::from_secs(5);
+
+static FOLLOWED_LOGIN: Mutex<Weak<AuthenticatedContext>> = Mutex::new(Weak::new());
+
+/// A server process: its OS process id and the watch id taken from the backend's process record.
+type ServerProcess = (u32, u64);
+
+fn is_followed(account: &Arc<AuthenticatedContext>) -> bool {
+    FOLLOWED_LOGIN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .upgrade()
+        .is_some_and(|followed| Arc::ptr_eq(&followed, account))
+}
+
+/// Follows the MCP server processes of `account`. The first call of a login starts the follower, later
+/// calls do nothing, and the follower ends with that login.
+pub fn follow_mcp_server_processes(
+    runtime: &tokio::runtime::Handle,
+    account: &Arc<AuthenticatedContext>,
+    base_url: &str,
+) {
+    if !account.is_active() || is_followed(account) {
+        return;
+    }
+    *FOLLOWED_LOGIN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(account);
+    let account = Arc::clone(account);
+    let url = format!("{base_url}/mcp/status");
+    runtime.spawn(async move {
+        let mut watched = HashSet::new();
+        while account.is_active() && is_followed(&account) {
+            // An unanswered or refused read changes nothing: it is no evidence that a server ended.
+            if let Some(running) = running_servers(&account, &url).await {
+                apply(&mut watched, running);
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+    });
+}
+
+async fn running_servers(
+    account: &AuthenticatedContext,
+    url: &str,
+) -> Option<HashSet<ServerProcess>> {
+    let client = crate::backend_client::shared_http_client();
+    let request = account
+        .authorize(client.get(url).timeout(REQUEST_TIMEOUT))
+        .ok()?;
+    let response = client.execute(request).await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let status: serde_json::Value = response.json().await.ok()?;
+    let servers = status.get("servers")?.as_array()?;
+    Some(
+        servers
+            .iter()
+            .map(|server| &server["process"])
+            .filter(|process| process["state"] == "running")
+            .filter_map(|process| {
+                let pid = u32::try_from(process["pid"].as_u64()?).ok()?;
+                let record = uuid::Uuid::parse_str(process["process_uuid"].as_str()?).ok()?;
+                Some((pid, record.as_u128() as u64))
+            })
+            .collect(),
+    )
+}
+
+fn apply(watched: &mut HashSet<ServerProcess>, running: HashSet<ServerProcess>) {
+    for &(pid, watch_id) in running.difference(watched) {
+        let never_written =
+            std::env::temp_dir().join(format!("handshake-mcp-no-counter-{watch_id:x}"));
+        enqueue_palmistry_child_liveness_file(pid, watch_id, never_written, NO_COUNTER_NOTE_AFTER);
+    }
+    for &(pid, watch_id) in watched.difference(&running) {
+        enqueue_palmistry_child_deregister(pid, watch_id);
+    }
+    *watched = running;
+}
