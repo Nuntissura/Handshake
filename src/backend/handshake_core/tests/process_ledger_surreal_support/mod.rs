@@ -42,6 +42,23 @@ impl ProcessLedgerSurrealHarness {
     pub async fn open_with_scope(scope: ReclaimResourceScope) -> Self {
         let allocator = IsolatedSurrealTestStore::create()
             .await.expect("allocate isolated ProcessLedger Surreal store");
+        Self::open_on(allocator, scope).await
+    }
+
+    /// With the scope of a real login, for what the app does only signed in.
+    #[allow(dead_code)]
+    pub async fn open_signed_in(
+        label: &str,
+    ) -> (Self, handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture) {
+        let allocator = IsolatedSurrealTestStore::create()
+            .await.expect("allocate isolated ProcessLedger Surreal store");
+        let login = Box::pin(handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::create(
+            allocator.storage(), label, &[])).await.expect("a signed-in person with a workspace");
+        let scope = ReclaimResourceScope::from_exact(&login.identity.exact).expect("the scope of the login");
+        (Self::open_on(allocator, scope).await, login)
+    }
+
+    async fn open_on(allocator: IsolatedSurrealTestStore, scope: ReclaimResourceScope) -> Self {
         let storage = allocator.storage().clone();
         let store = Arc::new(SurrealProcessLedgerStore::open(storage.clone()).await
             .expect("open canonical scoped ProcessLedger facade"));

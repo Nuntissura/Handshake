@@ -270,7 +270,7 @@ pub async fn search(
     Ok(response)
 }
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
 mod tests {
     use std::{
         path::PathBuf,
@@ -287,9 +287,10 @@ mod tests {
         BaseModelTag, ModelCapabilities, ModelCatalog, ModelId, ModelRegistration, ModelRegistry,
         ModelRuntimeRole, OperatorId, ProviderKind, RoleBoundModelRegistration, RuntimeBinding,
     };
-    use crate::storage::{LoomBlockContentType, LoomBlockDerived, PreviewStatus};
-    use crate::swarm_orchestration::resource_scope::{
-        AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, WorkspaceScopeRef,
+    use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use crate::storage::{surreal::SurrealDatabase, Database};
+    use crate::test_harness::crdt_workspace::{
+        AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
     };
 
     const ACTUAL_DIM: usize = 896;
@@ -370,25 +371,29 @@ mod tests {
             .expect("read the index projection")
     }
 
-    #[tokio::test]
+    async fn workspace_right(
+        login: &AuthenticatedModelLaneFixture,
+        action: ResourceAction,
+        capability: &str,
+    ) -> AuthenticatedModelLaneTestOperation {
+        login
+            .operation(ResourceKind::Workspace, &login.identity.workspace_id, action, capability)
+            .await
+            .expect("the login holds this right")
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mt014_dim_mismatch_degrades_not_errors_on_reindex_and_search() {
         let backend = crate::storage::tests::embedded_test_backend()
             .await
             .expect("isolated embedded database");
-        let store = SurrealLoomSearchStore::open(backend.storage.clone())
+        let login = Box::pin(AuthenticatedModelLaneFixture::create(&backend.storage, "loom-dimension", &[]))
             .await
-            .expect("open the search store");
-        let scope = ExactResourceScopeAttribution {
-            owner_account_id: OwnerAccountId::mint(),
-            actor_principal_id: ActorPrincipalId::mint(),
-            authenticated_session_id: AuthenticatedSessionRef::mint(),
-            access_space_id: AccessSpaceRef::mint(),
-            workspace_id: WorkspaceScopeRef::new("WS-MT014-DIM").expect("valid workspace"),
-        };
-        store
-            .ensure_workspace_fixture(scope.workspace_id.as_str())
-            .await
-            .expect("store the workspace");
+            .expect("a signed-in person with a workspace");
+        let scope = login.identity.exact.clone();
+        let store = SurrealLoomSearchStore::new(backend.storage.clone());
+        let write = workspace_right(&login, ResourceAction::Create, "fs.write").await;
+        let read = workspace_right(&login, ResourceAction::Read, "fs.read").await;
 
         let model_id = ModelId::new_v7();
         let registration = ModelRegistration {
@@ -409,15 +414,16 @@ mod tests {
         let mut registry = ModelRegistry::default();
         registry.register(registration.clone()).expect("register the model");
         registry.mark_loaded(model_id).expect("mark the model loaded");
-        let selection = store
-            .register_embedding_model(
+        let selection = write
+            .run_with_session_receipt(store.register_embedding_model(
                 &scope,
                 &RoleBoundModelRegistration {
                     registration,
                     runtime_role: ModelRuntimeRole::Embedding,
                 },
-            )
+            ))
             .await
+            .expect("the registration runs signed in")
             .expect("select the embedding model");
         let client = WrongDimensionClient {
             profile: ModelProfile::new(model_id.to_string(), 4_096),
@@ -429,38 +435,29 @@ mod tests {
         };
         let recorder = CapturingRecorder::default();
 
-        let text = "degraded needle";
-        let block = LoomBlock {
-            block_id: "BLOCK-MT014-DIM".to_owned(),
-            workspace_id: scope.workspace_id.as_str().to_owned(),
-            content_type: LoomBlockContentType::Note,
-            document_id: None,
-            asset_id: None,
-            title: Some(text.to_owned()),
-            original_filename: None,
-            content_hash: Some("hash-mt014-dim".to_owned()),
-            pinned: false,
-            favorite: false,
-            pin_order: None,
-            journal_date: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-            imported_at: None,
-            derived: LoomBlockDerived {
-                full_text_index: Some(text.to_owned()),
-                preview_status: PreviewStatus::None,
-                ..LoomBlockDerived::default()
-            },
-        };
-        store.upsert_block_fixture(&scope, &block).await.expect("store the block");
-        store
-            .reindex_block(&scope, &block, Some(&selection), Some(vec![0.25; LOOM_SEARCH_EMBEDDING_DIM]))
+        let block_id = write.create_loom_note("degraded needle").await.expect("store the block");
+        let database = SurrealDatabase::new(backend.storage.clone());
+        let block = read
+            .run_with_session_receipt(database.get_loom_block(scope.workspace_id.as_str(), &block_id))
             .await
+            .expect("the read runs signed in")
+            .expect("read the block");
+        write
+            .run_with_session_receipt(store.reindex_block(
+                &scope,
+                &block,
+                Some(&selection),
+                Some(vec![0.25; LOOM_SEARCH_EMBEDDING_DIM]),
+            ))
+            .await
+            .expect("the re-index runs signed in")
             .expect("index the block with a valid vector first");
         assert_eq!(index_has_no_vector(&store, &block.block_id).await, [false]);
 
-        let embedded = reindex_block(&store, &client, &recorder, &scope, &block)
+        let embedded = write
+            .run_with_session_receipt(reindex_block(&store, &client, &recorder, &scope, &block))
             .await
+            .expect("the re-index runs signed in")
             .expect("a wrong dimension must not fail the reindex");
         assert!(!embedded, "no vector was written");
         assert_eq!(
@@ -469,19 +466,16 @@ mod tests {
             "neither the wrong vector nor the old one stays in the index"
         );
 
-        let response = search(
-            &store,
-            &client,
-            &recorder,
-            &scope,
-            LoomSearchV2Request {
-                query: "needle".to_owned(),
-                limit: 20,
-                ..LoomSearchV2Request::default()
-            },
-        )
-        .await
-        .expect("a wrong dimension must not fail the search");
+        let request = LoomSearchV2Request {
+            query: "needle".to_owned(),
+            limit: 20,
+            ..LoomSearchV2Request::default()
+        };
+        let response = read
+            .run_with_session_receipt(search(&store, &client, &recorder, &scope, request))
+            .await
+            .expect("the search runs signed in")
+            .expect("a wrong dimension must not fail the search");
         assert!(!response.semantic_available);
         assert_eq!(
             response.semantic_unavailable_reason,
@@ -508,7 +502,7 @@ mod tests {
             assert_eq!(event.payload["expected_dim"], LOOM_SEARCH_EMBEDDING_DIM);
             assert_eq!(event.payload["actual_dim"], ACTUAL_DIM);
         }
-        drop(store);
+        drop((store, database, read, write, login));
         backend.close_and_remove().await.expect("close and remove the database");
     }
 }

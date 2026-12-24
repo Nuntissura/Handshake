@@ -543,7 +543,10 @@ async fn scoped_production_factory_retains_actual_scope_and_paired_durable_drain
             &fixture.isolated.scope_path().join("operator-chat-flight-recorder.duckdb"), 7)
             .expect("owned durable Flight Recorder")));
         let process = runtime.as_ref().expect("retained process runtime");
-        *llm = Some(handshake_core::llm::boot::resolve_default_llm_client(
+        // The app starts its model signed in, with the right to create in the workspace.
+        let start = fixture.authorized_operation(&workspace,
+            handshake_core::storage::surreal::resource_authority::ResourceAction::Create, "fs.write").await;
+        *llm = Some(start.run_with_session_receipt(handshake_core::llm::boot::resolve_default_llm_client(
             recorder.as_ref().expect("owned recorder").clone(),
             Some(process.ledger().ledger()),
             Some(handshake_core::model_runtime::ScopedModelRegistryAuthority::new(
@@ -551,7 +554,7 @@ async fn scoped_production_factory_retains_actual_scope_and_paired_durable_drain
                 workspace.exact.clone(),
             )),
             Some(process.runtime_instance().clone()),
-        ).await);
+        )).await.expect("the start runs signed in"));
         let catalog = llm.as_ref().expect("actual production provider resolution").model_catalog();
         let (actual_service, actual_drain) = build_scoped_operator_chat_launch_service_with_sandbox_registry_and_lifecycle(
             storage.clone(), recorder.as_ref().expect("owned recorder").clone(), catalog.clone(),

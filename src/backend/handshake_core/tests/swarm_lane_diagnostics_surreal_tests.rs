@@ -2699,8 +2699,10 @@ mod backend_projection {
             registered_by: OperatorId::new("mt014-diagnostics-proof"),
             provider: ProviderKind::Local,
         };
-        ModelRegistryStore::new(fixture.isolated.storage().clone())
-            .persist_and_read_back(&exact_scope(fixture), &registration).await
+        let store = ModelRegistryStore::new(fixture.isolated.storage().clone());
+        fixture.authorized_operation(ResourceAction::Create, "fs.write").await
+            .run_with_session_receipt(store.persist_and_read_back(&exact_scope(fixture), &registration)).await
+            .expect("the model list is stored signed in")
             .expect("persist the stable anchor of the diagnostics model");
         let mut registry = ModelRegistry::default();
         registry.register(registration).expect("register the diagnostics model");

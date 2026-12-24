@@ -154,6 +154,18 @@ impl AuthenticatedModelLaneTestOperation {
             crate::storage::surreal::with_model_lane_subject(subject, Box::pin(operation))).await
     }
 
+    /// Runs `operation` as an account route of the app does: as the signed-in user of this operation and under the
+    /// session receipt that Loom and the model list require.
+    pub async fn run_with_session_receipt<T>(&self, operation: impl std::future::Future<Output = T>)
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<T> {
+        let session = self.storage.authenticate_local_session(
+            &self.request.session_token, self.request.channel_binding_hash.as_deref().unwrap_or_default()).await?;
+        self.run(crate::storage::surreal::event_ledger::with_loom_session_receipt(
+            crate::kernel::KernelActor::Operator(session.actor_id), self.exact.workspace_id.as_str().to_owned(),
+            async { Ok(operation.await) },
+        )).await
+    }
+
     /// A Loom note without a document, made by the product's `create_loom_block` as the signed-in user of this
     /// Workspace Create operation, under the session receipt that the Loom route binds. Returns the block id.
     pub async fn create_loom_note(&self, title: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<String> {

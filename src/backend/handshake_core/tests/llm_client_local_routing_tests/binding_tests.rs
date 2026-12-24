@@ -169,30 +169,35 @@ fn registered(models: &[ModelId]) -> (Arc<ModelRegistry>, Vec<ModelRegistration>
 async fn bound_selection_uses_current_profile_and_retains_swap_custody() {
     let mut store_scope = IsolatedSurrealTestStore::create().await.unwrap();
     let storage = store_scope.storage().clone();
-    bootstrap_model_registry_schema(&storage).await.unwrap();
-    let scope = exact_local_routing_scope();
+    let login = local_routing_login(&storage).await;
+    let scope = login.identity.exact.clone();
     let store = ModelRegistryStore::new(storage);
-    store.ensure_workspace_for_tests(&scope).await.unwrap();
     let first = ModelId::new_v7();
     let second = ModelId::new_v7();
     let (registry, entries) = registered(&[first, second]);
-    store
-        .persist_boot_set_and_read_back(&scope, &entries)
-        .await
-        .unwrap();
-    let selection = store
-        .ensure_active_defaults(
+    signed_in(
+        &login,
+        ResourceAction::Create,
+        store.persist_boot_set_and_read_back(&scope, &entries),
+    )
+    .await
+    .unwrap();
+    let selection = signed_in(
+        &login,
+        ResourceAction::Create,
+        store.ensure_active_defaults(
             &scope,
             &[(
                 ModelRuntimeSelectionPurpose::ApplicationDefault,
                 entries[0].sha256,
             )],
-        )
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|row| row.purpose == ModelRuntimeSelectionPurpose::ApplicationDefault)
-        .unwrap();
+        ),
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .find(|row| row.purpose == ModelRuntimeSelectionPurpose::ApplicationDefault)
+    .unwrap();
     let runtime = ObservedRuntime::new(&[(first, 4096), (second, 16384)]);
     let client = Arc::new(
         make_client(registry, runtime.clone(), first).with_durable_application_selection(
@@ -200,14 +205,17 @@ async fn bound_selection_uses_current_profile_and_retains_swap_custody() {
             selection.selection_revision,
         ),
     );
-    client
-        .swap_model(ready_model_swap_request(
+    signed_in(
+        &login,
+        ResourceAction::Update,
+        client.swap_model(ready_model_swap_request(
             first,
             second,
             selection.selection_revision,
-        ))
-        .await
-        .unwrap();
+        )),
+    )
+    .await
+    .unwrap();
     let binding = client
         .bind_selected_model(tokio::time::Instant::now() + Duration::from_secs(5))
         .await
@@ -250,16 +258,26 @@ async fn bound_selection_uses_current_profile_and_retains_swap_custody() {
     ));
     assert_eq!(runtime.recording.last_request().id, second);
     {
-        let swap = client.swap_model(ready_model_swap_request(
-            second,
-            first,
-            selection.selection_revision + 1,
-        ));
+        // The wait begins when the login is checked and the swap itself runs.
+        let (swap_runs, running) = tokio::sync::oneshot::channel();
+        let swap = signed_in(&login, ResourceAction::Update, async {
+            swap_runs.send(()).unwrap();
+            client
+                .swap_model(ready_model_swap_request(
+                    second,
+                    first,
+                    selection.selection_revision + 1,
+                ))
+                .await
+        });
         tokio::pin!(swap);
         tokio::select! {
             biased;
             result = &mut swap => panic!("swap escaped retained invocation custody: {result:?}"),
-            _ = tokio::time::sleep(Duration::from_millis(30)) => {}
+            _ = async {
+                running.await.unwrap();
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            } => {}
         }
         assert_eq!(client.selected_model_id(), second.to_string());
         drop(control);
@@ -278,6 +296,7 @@ async fn bound_selection_uses_current_profile_and_retains_swap_custody() {
     assert_eq!(current.artifact_sha256, entries[0].sha256);
     drop(client);
     drop(store);
+    drop(login);
     store_scope.cleanup().await.unwrap();
 }
 
@@ -295,24 +314,29 @@ fn micro_task_swap_request(current: &str, target: &str) -> ModelSwapRequestV0_4 
 async fn micro_task_swap_leaves_the_default_the_selection_and_other_requests_alone() {
     let mut store_scope = IsolatedSurrealTestStore::create().await.unwrap();
     let storage = store_scope.storage().clone();
-    bootstrap_model_registry_schema(&storage).await.unwrap();
-    let scope = exact_local_routing_scope();
+    let login = local_routing_login(&storage).await;
+    let scope = login.identity.exact.clone();
     let store = ModelRegistryStore::new(storage);
-    store.ensure_workspace_for_tests(&scope).await.unwrap();
     let first = ModelId::new_v7();
     let second = ModelId::new_v7();
     let embedding = ModelId::new_v7();
     let not_loaded = ModelId::new_v7();
     let (_, entries) = registered(&[first, second]);
-    store
-        .persist_boot_set_and_read_back(&scope, &entries)
-        .await
-        .unwrap();
+    signed_in(
+        &login,
+        ResourceAction::Create,
+        store.persist_boot_set_and_read_back(&scope, &entries),
+    )
+    .await
+    .unwrap();
     let default = ModelRuntimeSelectionPurpose::ApplicationDefault;
-    store
-        .ensure_active_defaults(&scope, &[(default, entries[0].sha256)])
-        .await
-        .unwrap();
+    signed_in(
+        &login,
+        ResourceAction::Create,
+        store.ensure_active_defaults(&scope, &[(default, entries[0].sha256)]),
+    )
+    .await
+    .unwrap();
     let stored = || async {
         let row = store
             .list_active_selections(&scope)
@@ -421,6 +445,7 @@ async fn micro_task_swap_leaves_the_default_the_selection_and_other_requests_alo
     assert_eq!(client.selected_model_id(), first);
     drop(client);
     drop(store);
+    drop(login);
     store_scope.cleanup().await.unwrap();
 }
 

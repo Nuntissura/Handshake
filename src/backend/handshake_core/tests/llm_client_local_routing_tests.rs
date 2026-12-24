@@ -26,11 +26,11 @@ use handshake_core::{
         ModelRuntimeSelectionPurpose, OperatorId, ProviderKind, RuntimeBinding,
         ScopedModelRegistryAuthority, Score, SteeringHookHandle, TokenStream,
     },
-    storage::surreal::{bootstrap_model_registry_schema},
-    swarm_orchestration::resource_scope::{
-        AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
-        OwnerAccountId, WorkspaceScopeRef,
+    storage::surreal::{
+        resource_authority::{ResourceAction, ResourceKind},
+        SurrealStorage,
     },
+    test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
     workflows::{
         ModelSwapPriority, ModelSwapRequestV0_4, ModelSwapRequesterSubsystem,
         ModelSwapRequesterV0_4, ModelSwapRole, ModelSwapStrategy,
@@ -314,15 +314,26 @@ async fn wait_for_runtime_request(runtime: &RecordingRuntime) -> GenerateRequest
     panic!("timed out waiting for runtime request");
 }
 
-fn exact_local_routing_scope() -> ExactResourceScopeAttribution {
-    ExactResourceScopeAttribution {
-        owner_account_id: OwnerAccountId::mint(),
-        actor_principal_id: ActorPrincipalId::mint(),
-        authenticated_session_id: AuthenticatedSessionRef::mint(),
-        access_space_id: AccessSpaceRef::mint(),
-        workspace_id: WorkspaceScopeRef::new("WS-LLM-LOCAL-ROUTING")
-            .expect("valid local-routing workspace id"),
-    }
+async fn local_routing_login(storage: &SurrealStorage) -> AuthenticatedModelLaneFixture {
+    Box::pin(AuthenticatedModelLaneFixture::create(storage, "local-routing", &[]))
+        .await
+        .expect("a signed-in person with a workspace")
+}
+
+/// Runs `operation` signed in. The app stores its model list with the right to create, as at its start, and a
+/// chosen model with the right to update.
+async fn signed_in<T>(
+    login: &AuthenticatedModelLaneFixture,
+    action: ResourceAction,
+    operation: impl std::future::Future<Output = T>,
+) -> T {
+    login
+        .operation(ResourceKind::Workspace, &login.identity.workspace_id, action, "fs.write")
+        .await
+        .expect("the login holds this right")
+        .run_with_session_receipt(operation)
+        .await
+        .expect("the operation runs signed in")
 }
 
 fn ready_model_swap_request(
@@ -389,15 +400,9 @@ async fn ready_model_swap_is_serialized_audited_and_changes_default_routing() {
         .await
         .expect("allocate isolated embedded-Surreal local-routing scope");
     let storage = surreal_scope.storage().clone();
-    bootstrap_model_registry_schema(&storage)
-        .await
-        .expect("bootstrap embedded-Surreal model-registry schema");
-    let exact_scope = exact_local_routing_scope();
+    let login = local_routing_login(&storage).await;
+    let exact_scope = login.identity.exact.clone();
     let registry_store = ModelRegistryStore::new(storage.clone());
-    registry_store
-        .ensure_workspace_for_tests(&exact_scope)
-        .await
-        .expect("seed exact local-routing workspace");
 
     let current = ModelId::new_v7();
     let target = ModelId::new_v7();
@@ -422,26 +427,32 @@ async fn ready_model_swap_is_serialized_audited_and_changes_default_routing() {
         .register(dormant_registration.clone())
         .expect("register non-READY model");
 
-    registry_store
-        .persist_boot_set_and_read_back(
+    signed_in(
+        &login,
+        ResourceAction::Create,
+        registry_store.persist_boot_set_and_read_back(
             &exact_scope,
             &[
                 current_registration.clone(),
                 target_registration.clone(),
                 dormant_registration,
             ],
-        )
-        .await
-        .expect("persist local-routing registry in embedded Surreal");
-    let initial_application_default = registry_store
-        .ensure_active_defaults(
+        ),
+    )
+    .await
+    .expect("persist local-routing registry in embedded Surreal");
+    let initial_application_default = signed_in(
+        &login,
+        ResourceAction::Create,
+        registry_store.ensure_active_defaults(
             &exact_scope,
             &[(
                 ModelRuntimeSelectionPurpose::ApplicationDefault,
                 current_registration.sha256,
             )],
-        )
-        .await
+        ),
+    )
+    .await
         .expect("seed durable application default")
         .into_iter()
         .find(|selection| selection.purpose == ModelRuntimeSelectionPurpose::ApplicationDefault)
@@ -473,15 +484,18 @@ async fn ready_model_swap_is_serialized_audited_and_changes_default_routing() {
     );
 
     let selection_request_id = uuid::Uuid::now_v7();
-    client
-        .swap_model(ready_model_swap_request_with_id(
+    signed_in(
+        &login,
+        ResourceAction::Update,
+        client.swap_model(ready_model_swap_request_with_id(
             current,
             target,
             initial_selection_revision,
             selection_request_id,
-        ))
-        .await
-        .expect("switch between current READY models");
+        )),
+    )
+    .await
+    .expect("switch between current READY models");
     assert_eq!(client.selected_model_id(), target.to_string());
     let durable_application_default = registry_store
         .list_active_selections(&exact_scope)
@@ -497,15 +511,18 @@ async fn ready_model_swap_is_serialized_audited_and_changes_default_routing() {
     );
 
     let cancellation_count_before_retry = runtime.cancel_count();
-    client
-        .swap_model(ready_model_swap_request_with_id(
+    signed_in(
+        &login,
+        ResourceAction::Update,
+        client.swap_model(ready_model_swap_request_with_id(
             target,
             target,
             initial_selection_revision,
             selection_request_id,
-        ))
-        .await
-        .expect("identical durable selection retry returns stable success");
+        )),
+    )
+    .await
+    .expect("identical durable selection retry returns stable success");
     assert_eq!(
         runtime.cancel_count(),
         cancellation_count_before_retry,
@@ -525,14 +542,17 @@ async fn ready_model_swap_is_serialized_audited_and_changes_default_routing() {
         "identical retry must preserve the committed revision"
     );
 
-    let conflicting_retry = client
-        .swap_model(ready_model_swap_request(
+    let conflicting_retry = signed_in(
+        &login,
+        ResourceAction::Update,
+        client.swap_model(ready_model_swap_request(
             target,
             target,
             initial_selection_revision,
-        ))
-        .await
-        .expect_err("same stale CAS with a different request id must fail closed");
+        )),
+    )
+    .await
+    .expect_err("same stale CAS with a different request id must fail closed");
     assert!(
         conflicting_retry
             .to_string()
@@ -599,6 +619,7 @@ async fn ready_model_swap_is_serialized_audited_and_changes_default_routing() {
 
     drop(client);
     drop(registry_store);
+    drop(login);
     drop(storage);
     surreal_scope
         .cleanup()

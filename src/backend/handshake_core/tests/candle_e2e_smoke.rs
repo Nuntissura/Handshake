@@ -206,7 +206,11 @@ mod mt013_real_candle_ledger {
             resolve_embedded_runtime_host_scope_with_override, LedgerBatcher, LedgerBatcherConfig,
             NoopOverflowSink,
         },
-        storage::artifacts::{bundle_index_content_hash, bundle_index_json, BundleIndexEntry},
+        storage::{
+            artifacts::{bundle_index_content_hash, bundle_index_json, BundleIndexEntry},
+            surreal::resource_authority::{ResourceAction, ResourceKind},
+        },
+        test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
     };
     use sha2::{Digest, Sha256};
 
@@ -235,15 +239,19 @@ mod mt013_real_candle_ledger {
         }
     }
 
-    async fn candle_registry_authority(process_ledger: &ProcessLedgerSurrealHarness) -> ScopedModelRegistryAuthority {
-        let storage = process_ledger.storage();
-        handshake_core::storage::surreal::bootstrap_model_registry_schema(&storage)
-            .await.expect("bootstrap canonical model registry schema");
-        let exact = handshake_core::swarm_orchestration::resource_scope::ExactResourceScopeAttribution::try_from_resource_scope(
-            &process_ledger.model_resource_scope()).expect("complete ProcessLedger model registry scope");
-        let store = ModelRegistryStore::new(storage);
-        store.ensure_workspace_for_tests(&exact).await.expect("create exact workspace predecessor");
-        ScopedModelRegistryAuthority::new(store, exact)
+    fn candle_registry_authority(login: &AuthenticatedModelLaneFixture) -> ScopedModelRegistryAuthority {
+        ScopedModelRegistryAuthority::new(
+            ModelRegistryStore::new(login.storage.clone()), login.identity.exact.clone())
+    }
+
+    /// Starts the model as the app does at its start: signed in, with the right to create in the workspace.
+    async fn signed_in_start(
+        login: &AuthenticatedModelLaneFixture,
+        start: impl std::future::Future<Output = Arc<dyn LlmClient>>,
+    ) -> Arc<dyn LlmClient> {
+        login.operation(ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Create, "fs.write")
+            .await.expect("the login may create in its workspace")
+            .run_with_session_receipt(start).await.expect("the start runs signed in")
     }
 
     async fn disabled_boot_reason(client: &dyn LlmClient, context: &str) -> String {
@@ -334,8 +342,8 @@ mod mt013_real_candle_ledger {
         };
 
         let recorder: Arc<dyn FlightRecorder> = Arc::new(NoopRecorder);
-        let process_ledger = ProcessLedgerSurrealHarness::open().await;
-        let registry_authority = candle_registry_authority(&process_ledger).await;
+        let (process_ledger, login) = ProcessLedgerSurrealHarness::open_signed_in("real-candle").await;
+        let registry_authority = candle_registry_authority(&login);
         let registry_store = registry_authority.store().clone();
         let explicit_scope = format!("mt013-real-candle-{}", uuid::Uuid::now_v7());
         let runtime_host_scope = resolve_embedded_runtime_host_scope_with_override(
@@ -353,13 +361,13 @@ mod mt013_real_candle_ledger {
         );
         let ledger_close = ledger.clone();
 
-        let client = build_default_local_client(
+        let client = signed_in_start(&login, build_default_local_client(
             &resolved,
             recorder,
             Some(ledger),
             Some(registry_authority.clone()),
             Some(runtime_instance.clone()),
-        )
+        ))
         .await;
         let profile_model_id = client.profile().model_id.clone();
 
@@ -669,8 +677,8 @@ mod mt013_real_candle_ledger {
             }),
         };
 
-        let process_ledger = ProcessLedgerSurrealHarness::open().await;
-        let registry_authority = candle_registry_authority(&process_ledger).await;
+        let (process_ledger, login) = ProcessLedgerSurrealHarness::open_signed_in("real-candle").await;
+        let registry_authority = candle_registry_authority(&login);
         let explicit_scope = format!("mt013-partial-boot-{}", uuid::Uuid::now_v7());
         let runtime_host_scope = resolve_embedded_runtime_host_scope_with_override(
             Some(&explicit_scope),
@@ -687,13 +695,13 @@ mod mt013_real_candle_ledger {
         );
         let ledger_close = ledger.clone();
 
-        let client = build_default_local_client(
+        let client = signed_in_start(&login, build_default_local_client(
             &resolved,
             Arc::new(NoopRecorder),
             Some(ledger),
             Some(registry_authority.clone()),
             Some(runtime_instance),
-        )
+        ))
         .await;
         assert_eq!(client.profile().max_context_tokens, 0);
         assert!(client.model_catalog().is_none());
@@ -803,8 +811,8 @@ mod mt013_real_candle_ledger {
             local_embedding_model: None,
         };
 
-        let process_ledger = ProcessLedgerSurrealHarness::open().await;
-        let authority = candle_registry_authority(&process_ledger).await;
+        let (process_ledger, login) = ProcessLedgerSurrealHarness::open_signed_in("real-candle").await;
+        let authority = candle_registry_authority(&login);
         let registry_authority = ScopedModelRegistryAuthority::new(
             authority.store().clone().with_precommit_failure_for_tests(), authority.scope().clone());
         let explicit_scope = format!("mt014-rollback-proof-{}", uuid::Uuid::now_v7());
@@ -824,13 +832,13 @@ mod mt013_real_candle_ledger {
         let ledger_close = ledger.clone();
         let recorder: Arc<dyn FlightRecorder> = Arc::new(NoopRecorder);
 
-        let client = build_default_local_client(
+        let client = signed_in_start(&login, build_default_local_client(
             &resolved,
             recorder,
             Some(ledger),
             Some(registry_authority.clone()),
             Some(runtime_instance),
-        )
+        ))
         .await;
         assert_eq!(
             client.profile().max_context_tokens,
