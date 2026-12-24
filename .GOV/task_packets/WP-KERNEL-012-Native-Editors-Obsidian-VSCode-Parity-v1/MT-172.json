@@ -72128,5 +72128,34 @@
       "production build of the same commit, then a test by hand on the desktop",
       "front-end repairs found by hand go on top in a new commit"
     ]
+  },
+  "host_lead_20261224_release_front_build_777d80c5": {
+    "recorded_at_utc": "2026-12-24T12:13:44.848806+00:00",
+    "build": {
+      "head": "777d80c5b256d904a18d1f06083cad78761f2908",
+      "tree": "78c7905005b2257589c2483396496a39ab486f3e",
+      "input_sha256": "4e67bd6ce60b31b4bcd89dbd4f7a100918b5bb479500519838051dc375b80741",
+      "scripts": {
+        "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "build.py": "dff594e28fcddfba073a0528967c78b0f0fd058e3bc41f6bd6d2fe768d04fcdd",
+        "run.sh": "3a382ca0700ffa0dff33732282c241b9d915bbe47828df340ccd666235012ab2",
+        "fresh.py": "4971ae09a7f6768d1bec25ec1965cb615707a5d575f075157d67589d9ff2795c",
+        "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca",
+        "own.py": "db88fd7c1a77b953166c322997b2370c87796332d37bb00008d90af964dabf9f"
+      }
+    },
+    "what": "handshake-native.exe alone; handshake_core.exe and palmistry.exe come unchanged from the build of bcd095f4",
+    "clone": "r52/app-front-1-release, to be made from r52/app-front-1 after the first build has ended, same head and tree, detached",
+    "slot": "disk D:, directly after the build of bcd095f4 when that says BUILT",
+    "by": "a672583dc5aa3fd19",
+    "build_script_read_by": "host lead",
+    "why": "Faults the host lead met by hand on the desktop on 24 December: search hits and Ctrl+P open an empty page, New and Ctrl+N dead, huge minimap, double hits, login gives up after 10 s, theme choice lost.",
+    "review": "afe34c560918f0b95: GO by reading for both patches; compiled or run by nobody yet",
+    "patches": {
+      "app-front-1-1-what-the-user-sees.patch": "8863310758ddd4d286243316d833b7e531adde3f77118ce11e9a650b3574c649",
+      "app-front-1-2-review-changes.patch": "1f070892b76f75cb114dd03e487886eb150fec70b71de6f16b72a25ad351a367"
+    },
+    "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work on top and no part of its verdict.",
+    "use": "trial copy MT-172/trial-777d80c5 and a test by hand; publication only after that"
   }
 }
