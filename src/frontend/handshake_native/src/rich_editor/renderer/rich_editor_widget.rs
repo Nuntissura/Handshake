@@ -7314,12 +7314,6 @@ impl RichEditorPaneFactory {
 
 impl RichEditorPaneFactory {
     pub fn render_for_view(&self, ui: &mut egui::Ui, pane_id: crate::pane_registry::PaneId) -> egui::Response {
-        use std::sync::atomic::Ordering;
-        // MT-031 (E5 melt-together) LIVE WIRING: a MOUNTED rich-text pane retrieves the ONE shared bus
-        // and publishes its selection + registers its command set every frame — the real per-frame bus
-        // consumer the contract requires (not test-only dead code). The bus is in egui app data keyed by
-        // INTERACTION_BUS_KEY, so every mounted pane sees the same instance.
-        let bus = crate::interop::interaction_bus::InteractionBus::get_or_init(ui.ctx());
         // MT-035 (E5 — unified undo): install the live pane id on the editor state so its undo entries are
         // recorded + routed under THIS pane's ring on the shared bus (POLICY-1). Idempotent.
         {
@@ -7329,32 +7323,46 @@ impl RichEditorPaneFactory {
             }
         }
 
-        let response = RichEditorWidget::new(Arc::clone(&self.state)).show(ui);
-        let has_focus = response.has_focus();
-        let selected = {
-            let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            s.selected_text()
-        };
-        let mut registered = self.bus_registered.load(Ordering::Relaxed);
-        crate::rich_editor::interop_adapter::drive_bus_in_render(
-            &bus,
-            pane_id.clone(),
-            has_focus,
-            selected,
-            &mut registered,
-        );
-        self.bus_registered.store(registered, Ordering::Relaxed);
-        if crate::rich_editor::interop_adapter::drive_clipboard_shortcuts_in_render(
-            ui,
-            &bus,
-            &self.state,
-            pane_id,
-            has_focus,
-        ) {
-            ui.ctx().request_repaint();
-        }
-        response
+        show_in_pane(&self.state, ui, pane_id, &self.bus_registered)
     }
+}
+
+/// Show the editor in a pane and give it what a mounted editor needs besides its widget: the pane's
+/// place on the shared bus, and cut, copy and paste.
+pub(crate) fn show_in_pane(
+    state: &Arc<Mutex<RichEditorState>>,
+    ui: &mut egui::Ui,
+    pane_id: crate::pane_registry::PaneId,
+    bus_registered: &std::sync::atomic::AtomicBool,
+) -> egui::Response {
+    use std::sync::atomic::Ordering;
+    // MT-031 (E5 melt-together) LIVE WIRING: a MOUNTED rich-text pane retrieves the ONE shared bus
+    // and publishes its selection + registers its command set every frame — the real per-frame bus
+    // consumer the contract requires (not test-only dead code). The bus is in egui app data keyed by
+    // INTERACTION_BUS_KEY, so every mounted pane sees the same instance.
+    let bus = crate::interop::interaction_bus::InteractionBus::get_or_init(ui.ctx());
+    let response = RichEditorWidget::new(Arc::clone(state)).show(ui);
+    let has_focus = response.has_focus();
+    let selected = state.lock().unwrap_or_else(|e| e.into_inner()).selected_text();
+    let mut registered = bus_registered.load(Ordering::Relaxed);
+    crate::rich_editor::interop_adapter::drive_bus_in_render(
+        &bus,
+        pane_id.clone(),
+        has_focus,
+        selected,
+        &mut registered,
+    );
+    bus_registered.store(registered, Ordering::Relaxed);
+    if crate::rich_editor::interop_adapter::drive_clipboard_shortcuts_in_render(
+        ui,
+        &bus,
+        state,
+        pane_id,
+        has_focus,
+    ) {
+        ui.ctx().request_repaint();
+    }
+    response
 }
 
 impl PaneFactory for RichEditorPaneFactory {

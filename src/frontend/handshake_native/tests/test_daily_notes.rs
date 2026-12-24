@@ -31,7 +31,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 #[path = "native_gui_support/screenshot_harness.rs"]
 mod screenshot_harness;
 use screenshot_harness::ScreenshotHarness as Harness;
@@ -369,7 +369,6 @@ fn headless_panel(current: NaiveDate, link_document: bool, fail_open: bool) -> J
 
 /// Collect all AccessKit author_ids present in the rendered tree.
 fn collect_author_ids<State>(harness: &Harness<'_, State>) -> std::collections::HashSet<String> {
-    use egui_kittest::kittest::NodeT;
     let mut found = std::collections::HashSet::new();
     for node in harness.root().children_recursive() {
         if let Some(a) = node.accesskit_node().author_id() {
@@ -517,7 +516,6 @@ fn drain_until(p: &mut JournalPanelState, expected: &str) {
 
 /// Click the control with this author id with the mouse, in the middle, as a person does.
 fn click_author_id<State>(harness: &Harness<'_, State>, author_id: &str) {
-    use egui_kittest::kittest::NodeT;
     let root = harness.root();
     let node = root
         .children_recursive()
@@ -864,6 +862,9 @@ fn mt019_day_changed_elsewhere_loses_no_text_when_opened_again() {
 struct DayNotes {
     notes: Arc<Mutex<std::collections::HashMap<String, (u64, serde_json::Value)>>>,
     refuse_saves: Arc<std::sync::atomic::AtomicBool>,
+    /// The person may not write: every save is refused for good.
+    deny_saves: Arc<std::sync::atomic::AtomicBool>,
+    save_attempts: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl DayNotes {
@@ -896,6 +897,10 @@ impl JournalBackend for DayNotes {
 impl JournalSaveSeam for DayNotes {
     fn save<'a>(&'a self, id: &'a str, v: u64, c: serde_json::Value) -> JournalFuture<'a, u64> {
         Box::pin(async move {
+            self.save_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.deny_saves.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(JournalError::SaveRefused("documents.rights".into()));
+            }
             if self.refuse_saves.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(JournalError::SaveFailed("HTTP 500".into()));
             }
@@ -957,6 +962,91 @@ fn mt019_text_typed_just_before_leaving_the_day_is_not_lost() {
         harness.step();
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+}
+
+fn day_notes_store(notes: &DayNotes, rt: &tokio::runtime::Runtime) -> JournalStore {
+    let mut store =
+        JournalStore::new(Arc::new(notes.clone()), Arc::new(notes.clone()), Some(rt.handle().clone()));
+    store.workspace_id = "ws-1".into();
+    store
+}
+
+/// The system's paste goes into the note after one click in the empty space below the text, also when the
+/// note has no text yet.
+#[test]
+fn mt019_paste_after_the_first_click_stands_in_an_empty_and_in_a_filled_note() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for (content, expected) in [
+        (serde_json::json!({"type": "doc", "content": []}), "pasted"),
+        (doc_body_with_text("KRD-2026-06-19", "start").content_json.unwrap(), "startpasted"),
+    ] {
+        let notes = DayNotes::default();
+        notes.notes.lock().unwrap().insert("KRD-2026-06-19".to_owned(), (3, content));
+        let (state, mut harness) = journal_window_over(day_notes_store(&notes, &rt), mock_today());
+        let empty_space = harness
+            .get_by(|node| node.author_id() == Some(RICH_EDITOR_TEXT_AUTHOR_ID))
+            .rect()
+            .center();
+        harness.event(egui::Event::PointerMoved(empty_space));
+        harness.step();
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos: empty_space,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.event(egui::Event::Paste("pasted".to_owned()));
+        harness.step();
+        assert_eq!(shown_text(&state.lock().unwrap()).trim(), expected);
+    }
+}
+
+/// A save that the backend refused is not repeated by a timer; Ctrl+S sends it again.
+#[test]
+fn mt019_refused_save_is_not_repeated_by_itself() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let notes = DayNotes::default();
+    notes.deny_saves.store(true, SeqCst);
+    let mut panel =
+        JournalPanelState::new(day_notes_store(&notes, &rt), DateNav::new(mock_today(), mock_today()));
+    panel.open_current();
+    let state = Arc::new(Mutex::new(panel));
+    let state_for_ui = Arc::clone(&state);
+    let clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let clock_for_ui = std::rc::Rc::clone(&clock);
+    let mut harness = Harness::builder().with_size(egui::vec2(640.0, 440.0)).build_ui(move |ui| {
+        handshake_native::app::HandshakeApp::install_fonts(ui.ctx());
+        JournalPanelWidget::new(Arc::clone(&state_for_ui)).at(clock_for_ui.get()).show(ui);
+    });
+    step_until(&mut harness, &state, "the day is open", |panel| panel.store.state.ready().is_some());
+    harness.step();
+    type_into_note(&mut harness, "q");
+    harness.step();
+    clock.set(clock.get() + AUTO_SAVE_IDLE);
+    harness.step();
+    step_until(&mut harness, &state, "the save is refused", |panel| {
+        panel.store.state.ready().is_some_and(|ready| {
+            matches!(ready.save, SaveStatus::Failed(JournalError::SaveRefused(_)))
+        })
+    });
+    for _ in 0..5 {
+        clock.set(clock.get() + std::time::Duration::from_secs(60));
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(notes.save_attempts.load(SeqCst), 1, "the refused save was sent once");
+    assert!(harness.query_by_label_contains("the server refused it").is_some());
+
+    notes.deny_saves.store(false, SeqCst);
+    assert!(state.lock().unwrap().save_now());
+    step_until(&mut harness, &state, "the text is stored", |panel| {
+        panel.store.state.ready().is_some_and(|ready| ready.save == SaveStatus::Saved)
+    });
+    assert!(notes.text("2026-06-19").contains('q'));
 }
 
 // ── PT-2: panel screenshot (header, date, content area, footer) ───────────────────────────────────

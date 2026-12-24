@@ -2403,7 +2403,7 @@ impl PaneFactory for DailyJournalPaneMount {
         PaneType::LoomDailyJournal
     }
 
-    fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
+    fn render(&self, ui: &mut egui::Ui, ctx: &PaneRenderContext) {
         use crate::graph::daily_journal_panel::{DailyJournalEvent, DailyJournalPanel};
         let palette = palette_of(&self.palette);
         if let Ok(mut state) = self.state.lock() {
@@ -2428,6 +2428,7 @@ impl PaneFactory for DailyJournalPaneMount {
                 crate::rich_editor::daily_notes::journal_panel::JournalPanelWidget::new(
                     journal_state,
                 )
+                .in_pane(ctx.record.pane_id.clone())
                 .without_date_bar()
                 .show(ui);
             }

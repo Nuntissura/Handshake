@@ -304,6 +304,24 @@ fn route_request(
             })).collect();
             ("HTTP/1.1 200 OK", serde_json::json!(listed))
         }
+        ("PUT", path) if path.contains("/loom/journals/") => (
+            "HTTP/1.1 200 OK",
+            serde_json::json!({
+                "block_id": "BLK-day",
+                "workspace_id": "WS-mt099",
+                "content_type": "journal",
+                "document_id": DOC_ID,
+                "title": "Daily Note",
+                "journal_date": path.rsplit('/').next(),
+            }),
+        ),
+        ("POST", path) if path.ends_with("/loom/search-v2") => (
+            "HTTP/1.1 200 OK",
+            serde_json::json!({ "hits": [{
+                "block": { "block_id": "BLK-shop", "content_type": "note", "title": "Shop page" },
+                "highlight": ""
+            }] }),
+        ),
         ("GET", path) if document_id_from_plain_path(path).is_some() => {
             let document_id = document_id_from_plain_path(path).unwrap();
             let state = state.lock().unwrap();
@@ -1829,6 +1847,96 @@ fn newer_text_of_a_closed_start_note_is_kept_when_its_document_arrives() {
     let open_again = harness.state().tab_bar_states().values()
         .any(|bar| bar.tabs.iter().any(|tab| tab.content_id.as_deref() == Some("KRD-created-2")));
     assert!(open_again, "the note has a tab again");
+    drop(harness);
+    server.shutdown();
+}
+
+/// Press and release the primary button at `at`.
+fn click_at(harness: &mut Harness<'_, HandshakeApp>, at: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(at));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+}
+
+/// The middle of every note editor on the screen, from left to right.
+fn note_surfaces(harness: &Harness<'_, HandshakeApp>) -> Vec<egui::Pos2> {
+    let mut surfaces: Vec<_> = harness.root().children_recursive()
+        .filter(|node| node.accesskit_node().author_id() == Some("editor.rich.text"))
+        .map(|node| node.rect().center())
+        .collect();
+    surfaces.sort_by(|left, right| left.x.total_cmp(&right.x).then(left.y.total_cmp(&right.y)));
+    surfaces
+}
+
+/// A Journal behind another tab opens no day. In a shown one the link search answers, and text typed just
+/// before another tab is chosen is saved.
+#[test]
+fn journal_opens_its_day_when_shown_searches_links_and_saves_when_hidden() {
+    let server = NotesMockServer::spawn();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let mut app = ok_app();
+    app.bind_initial_account(mock_account_context(&server.base_url))
+        .expect("bind the isolated origin's mock account");
+    app.set_backend_base_url_for_test(&server.base_url, runtime.handle().clone());
+    app.bind_active_project_for_integration_test("WS-mt099".to_owned());
+    let pane = PaneId::from("pane-b");
+    let bar = app.tab_bar_states_mut().get_mut(&pane).expect("pane-b");
+    bar.tabs = vec![TabState::new(PaneType::LoomDailyJournal), TabState::new(PaneType::LoomWikiPage)];
+    bar.active_index = 1;
+    app.set_active_pane_for_test(Some(pane.clone()));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 800.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    let choose_tab = |harness: &mut Harness<'_, HandshakeApp>, index| {
+        harness.state_mut().tab_bar_states_mut().get_mut(&PaneId::from("pane-b")).expect("pane-b")
+            .active_index = index;
+        harness.step();
+    };
+    let wait = |harness: &mut Harness<'_, HandshakeApp>, what: &str, done: &dyn Fn(&Harness<'_, HandshakeApp>) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !done(harness) {
+            assert!(Instant::now() < deadline, "{what}; requests: {:?}", server.requests());
+            std::thread::sleep(Duration::from_millis(10));
+            harness.step();
+        }
+    };
+    let asked = |method: &str, path: &str, body: &str| {
+        server.requests().iter().any(|request| {
+            request.method == method && request.path.contains(path) && request.body.contains(body)
+        })
+    };
+
+    for _ in 0..20 {
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!asked("PUT", "/loom/journals/", ""), "a hidden Journal made the note of the day");
+
+    choose_tab(&mut harness, 0);
+    wait(&mut harness, "the day opens", &|_| asked("GET", &format!("/knowledge/documents/{DOC_ID}"), ""));
+    wait(&mut harness, "the note is shown", &|harness| note_surfaces(harness).len() == 1);
+    harness.run_steps(3);
+    let surface = note_surfaces(&harness)[0];
+    click_at(&mut harness, surface);
+    harness.event(egui::Event::Text(" [[Shop".to_owned()));
+    wait(&mut harness, "the link search answers", &|harness| harness.query_by_label_contains("Shop page").is_some());
+
+    harness.event(egui::Event::Text("x".to_owned()));
+    harness.step();
+    choose_tab(&mut harness, 1);
+    wait(&mut harness, "the text of the hidden Journal is saved", &|_| asked("PUT", "/save", "[[Shopx"));
     drop(harness);
     server.shutdown();
 }

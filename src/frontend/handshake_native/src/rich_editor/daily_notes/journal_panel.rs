@@ -39,11 +39,14 @@ use std::time::{Duration, Instant};
 use egui::accesskit;
 
 use crate::accessibility;
-use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
+use crate::local_account::AuthenticatedContext;
+use crate::pane_registry::{PaneFactory, PaneId, PaneRenderContext, PaneType};
+use crate::rich_editor::document_model::doc_json::to_content_json_value;
 use crate::rich_editor::document_model::node::BlockNode;
 use crate::rich_editor::document_model::position::DocPosition;
 use crate::rich_editor::document_model::selection::Selection;
-use crate::rich_editor::renderer::rich_editor_widget::{RichEditorState, RichEditorWidget};
+use crate::rich_editor::document_owner::DocumentEditOwner;
+use crate::rich_editor::renderer::rich_editor_widget::{show_in_pane, RichEditorState};
 use crate::theme::{HsPalette, HsTheme};
 
 use super::date_nav::{DateNav, DateNavOutcome, DateNavWidget};
@@ -163,6 +166,9 @@ pub fn save_status_text(save: &SaveStatus) -> String {
         SaveStatus::Idle => String::new(),
         SaveStatus::InFlight => "Saving…".to_owned(),
         SaveStatus::Saved => "Saved".to_owned(),
+        SaveStatus::Failed(JournalError::SaveRefused(_)) => {
+            "Not saved: the server refused it. Your text is still here; Ctrl+S tries again.".to_owned()
+        }
         SaveStatus::Failed(e) => format!("Save failed ({})", e.kind_str()),
     }
 }
@@ -199,6 +205,11 @@ pub struct JournalPanelState {
     /// The panel was drawn since the owner looked last, and before that.
     drawn: bool,
     was_drawn: bool,
+    /// The note and the account the editor's searches, links and embeds are set up for.
+    wired: Option<(DocumentEditOwner, Option<Arc<AuthenticatedContext>>)>,
+    /// The pane the panel was drawn in last.
+    pane_id: PaneId,
+    bus_registered: std::sync::atomic::AtomicBool,
 }
 
 impl JournalPanelState {
@@ -220,7 +231,51 @@ impl JournalPanelState {
             retry_at: None,
             drawn: false,
             was_drawn: false,
+            wired: None,
+            pane_id: PaneId::from("journal"),
+            bus_registered: false.into(),
         }
+    }
+
+    /// Set the editor up for the note it shows: its links, tags, embeds, code references and backlinks ask
+    /// this workspace as this account. The owner calls this once per frame; `true` when something changed.
+    pub fn wire_editor(
+        &mut self,
+        runtime: &tokio::runtime::Handle,
+        base_url: &str,
+        account: Option<&Arc<AuthenticatedContext>>,
+    ) -> bool {
+        let Some(document_id) = self.loaded_doc_id.clone() else { return false };
+        if account.is_some_and(|account| !account.is_active()) {
+            return false;
+        }
+        let editor = Arc::clone(&self.editor);
+        let mut editor = editor.lock().unwrap_or_else(|e| e.into_inner());
+        let owner = editor.document_owner();
+        let wired = self.wired.as_ref().is_some_and(|(wired, wired_account)| {
+            wired.same_owner(&owner)
+                && match (wired_account, account) {
+                    (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+                    (None, None) => true,
+                    _ => false,
+                }
+        });
+        if wired {
+            return false;
+        }
+        let workspace_id = self.store.workspace_id.clone();
+        // The account is bound to the note that is named here, so the new one comes first.
+        editor.wikilinks.set_context(workspace_id.clone(), document_id.clone());
+        editor.bind_authenticated_context(account.cloned(), base_url);
+        editor.set_embed_context(workspace_id.clone(), runtime.clone());
+        editor.set_wikilink_context_with_base_url(workspace_id, document_id, runtime.clone(), base_url);
+        self.wired = Some((owner, account.cloned()));
+        true
+    }
+
+    /// The pane the panel was drawn in last.
+    pub fn pane_id(&self) -> &PaneId {
+        &self.pane_id
     }
 
     /// Open the journal for the nav's current date (the mount, date-change and Retry entry). The text of
@@ -302,13 +357,16 @@ impl JournalPanelState {
     }
 
     /// Repeat failed saves, of the open note and of the days that were left, once [`SAVE_RETRY`] is over.
-    /// Returns how long that still takes.
+    /// A save that the backend refused is not repeated by itself: a new edit, Ctrl+S, leaving or opening the
+    /// day sends it again. Returns how long that still takes.
     fn retry_failed_saves(&mut self, now: Instant) -> Option<Duration> {
         let failed = self.store.state.ready().is_some_and(|ready| match &ready.save {
-            SaveStatus::Failed(kind) => !matches!(kind, JournalError::SaveConflict(_)),
+            SaveStatus::Failed(kind) => {
+                !matches!(kind, JournalError::SaveConflict(_) | JournalError::SaveRefused(_))
+            }
             _ => false,
         });
-        if self.store.is_saving() || !(failed || !self.store.unsaved_days().is_empty()) {
+        if self.store.is_saving() || !(failed || self.store.has_texts_to_repeat()) {
             self.retry_at = None;
             return None;
         }
@@ -317,8 +375,10 @@ impl JournalPanelState {
             return Some(at - now);
         }
         self.retry_at = None;
-        self.save_waiting_text();
-        self.store.save_kept_texts();
+        if failed {
+            self.save_waiting_text();
+        }
+        self.store.repeat_kept_texts();
         None
     }
 
@@ -389,11 +449,12 @@ impl JournalPanelState {
         true
     }
 
-    /// The current editor content as a backend `content_json` value (for the save seam).
+    /// The current editor content as a backend `content_json` value (for the save seam), also after the
+    /// account session of the note has ended.
     pub fn current_content_json(&self) -> serde_json::Value {
         self.editor
             .lock()
-            .map(|e| e.current_content_json())
+            .map(|e| e.document_owner().with_save_gate(|gate| to_content_json_value(gate.document())))
             .unwrap_or(serde_json::Value::Null)
     }
 
@@ -507,17 +568,24 @@ pub struct JournalPanelWidget {
     state: Arc<Mutex<JournalPanelState>>,
     now: Instant,
     date_bar: bool,
+    pane_id: Option<PaneId>,
 }
 
 impl JournalPanelWidget {
     /// Build a widget over shared panel state.
     pub fn new(state: Arc<Mutex<JournalPanelState>>) -> Self {
-        Self { state, now: Instant::now(), date_bar: true }
+        Self { state, now: Instant::now(), date_bar: true, pane_id: None }
     }
 
     /// Use this time for the auto-save instead of the clock of the machine.
     pub fn at(mut self, now: Instant) -> Self {
         self.now = now;
+        self
+    }
+
+    /// The pane this panel stands in.
+    pub fn in_pane(mut self, pane_id: PaneId) -> Self {
+        self.pane_id = Some(pane_id);
         self
     }
 
@@ -531,6 +599,9 @@ impl JournalPanelWidget {
     pub fn show(self, ui: &mut egui::Ui) -> egui::Response {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.drawn = true;
+        if let Some(pane_id) = &self.pane_id {
+            state.pane_id = pane_id.clone();
+        }
 
         // Drain any completed off-thread load/create/save BEFORE rendering, so a just-resolved fetch
         // shows this frame. A delivery schedules a repaint.
@@ -738,7 +809,15 @@ impl JournalPanelWidget {
                 // sets `dirty` via `AutoSaveTimer::on_edit` — no dependence on the editor exposing a
                 // dirty/edit signal (its `show` returns only an `egui::Response`).
                 let editor = Arc::clone(&state.editor);
-                RichEditorWidget::new(editor).show(ui);
+                let owner = editor.lock().unwrap_or_else(|e| e.into_inner()).document_owner();
+                if owner.current_context().is_err() {
+                    ui.colored_label(
+                        palette.text,
+                        "The account session of this note has ended. Your text is kept; log in again to go on.",
+                    );
+                    return;
+                }
+                show_in_pane(&editor, ui, state.pane_id.clone(), &state.bus_registered);
             }
         }
     }
@@ -822,8 +901,8 @@ impl PaneFactory for JournalPaneFactory {
         PaneType::LoomDailyJournal
     }
 
-    fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
-        JournalPanelWidget::new(Arc::clone(&self.state)).show(ui);
+    fn render(&self, ui: &mut egui::Ui, ctx: &PaneRenderContext) {
+        JournalPanelWidget::new(Arc::clone(&self.state)).in_pane(ctx.record.pane_id.clone()).show(ui);
     }
 
     fn accesskit_role(&self) -> accesskit::Role {

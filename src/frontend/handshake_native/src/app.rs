@@ -3,6 +3,7 @@
 //! a central work-surface placeholder. Render logic lives in `ui()` (no eframe::Frame) so it is
 //! driveable headlessly by egui_kittest.
 
+mod journal_editor;
 mod new_note;
 mod note_reference_navigation;
 
@@ -15829,10 +15830,7 @@ impl HandshakeApp {
                         true
                     }
                     Some(ActiveEditorTarget::Rich) => self.invoke_editor_save(),
-                    None => {
-                        tracing::info!("editor Save requires an active editor target; no-op");
-                        false
-                    }
+                    None => self.save_active_journal(),
                 };
                 ctx.request_repaint();
                 saved
@@ -28465,7 +28463,8 @@ impl HandshakeApp {
         self.sync_code_tab_dirty_state();
 
         // ── 2. Rich pane event queue (Wikilink / Backlink / Tag activated) ──────────────────────────
-        let events = self.editor_mounts.rich_events.take();
+        let mut events = self.editor_mounts.rich_events.take();
+        events.extend(self.take_journal_editor_events());
         for routed_event in events {
             let origin_rich_view = (routed_event.pane_id, routed_event.document_id);
             use crate::rich_editor::wikilinks::inline_view::EditorEvent;
@@ -28777,7 +28776,7 @@ impl HandshakeApp {
         // the one-shot success/failure projection. Rendering is never async completion authority.
         let mut created_document = None;
         let mut create_failure = None;
-        for rich_state in self.editor_mounts.rich_documents.states() {
+        for rich_state in self.editor_mounts.rich_documents.states().into_iter().chain(self.journal_editor()) {
             if let Ok(mut state) = rich_state.lock() {
                 state.drain_create_note_outcome_for_host();
                 if created_document.is_none() {
@@ -33015,12 +33014,11 @@ impl HandshakeApp {
     /// data for the exact selected date. The request cache is `(workspace, date)` and every asynchronous
     /// delivery is generation/date checked before it can update the mounted state.
     fn drive_journal_and_calendar(&mut self, ctx: &egui::Context, workspace: &str) {
-        let mounted = self.editor_mounts.secondary.journal_slot.lock().ok().and_then(|slot| slot.clone());
-        if let Some(journal) = mounted {
+        if let Some(journal) = self.mounted_journal() {
             journal.lock().unwrap_or_else(|e| e.into_inner()).save_when_hidden();
         }
-        let journal_visible = self.any_tab_of_type(&PaneType::LoomDailyJournal);
-        if !journal_visible {
+        // Opening the day creates its Loom block, so a tab behind another one opens nothing.
+        if !self.is_shown(&PaneType::LoomDailyJournal) {
             return;
         }
         let Some(rt) = self.runtime_handle.clone() else {
@@ -33099,6 +33097,8 @@ impl HandshakeApp {
                 let mut state = journal.lock().unwrap_or_else(|e| e.into_inner());
                 state.nav.navigate_to(selected_date);
                 state.open_current();
+                // Texts of a workspace that was closed meanwhile were refused; now they can be stored.
+                state.store.save_kept_texts();
             }
             let left = journal_slot.lock().ok().and_then(|mut slot| slot.replace(journal));
             if let (Some(left), Some(left_workspace)) = (left, self.journal_bound_ws.take()) {
@@ -33110,6 +33110,8 @@ impl HandshakeApp {
             ctx.request_repaint();
             return;
         }
+
+        self.wire_journal_editor(ctx, &rt);
 
         let selected_date_label = selected_date.format("%Y-%m-%d").to_string();
         let journal_status = journal_slot.lock().ok().and_then(|slot| {

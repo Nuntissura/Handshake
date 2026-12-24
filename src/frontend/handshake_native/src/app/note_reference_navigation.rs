@@ -98,15 +98,25 @@ impl HandshakeApp {
     fn open_note_target(&mut self, origin: (String, Option<String>), reference: HsLinkNode,
         embed: Option<(BlockNode, EditorSaveContext)>) -> Result<(), String> {
         let target = Target::from_link(&reference)?;
-        let source_id = origin.1.ok_or("The reference source note is unavailable")?;
-        if !self.editor_mounts.rich_documents.view_keys_for_content_id(&source_id)
+        // Without an id the source is the note of the Journal page.
+        let journal = self.journal_editor().filter(|_| origin.1.is_none()).map(|state| {
+            let owner = state.lock().unwrap_or_else(|error| error.into_inner()).document_owner();
+            owner
+        });
+        let source_id = origin.1
+            .or_else(|| Some(journal.as_ref()?.document_identity()?.document_id().to_owned()))
+            .ok_or("The reference source note is unavailable")?;
+        if journal.is_none() && !self.editor_mounts.rich_documents.view_keys_for_content_id(&source_id)
             .contains(&(origin.0.clone(), source_id.clone())) {
             return Err("The reference source view is unavailable".into());
         }
         let account = self.local_account.context.clone().filter(|account| account.is_active())
             .ok_or("The reference account is unavailable")?;
         let source_state = self.editor_mounts.rich_documents.state_for_view(Some(&source_id), &origin.0);
-        let source = source_state.lock().map_err(|_| "The source note is unavailable")?.document_owner();
+        let source = match journal {
+            Some(journal) => journal,
+            None => source_state.lock().map_err(|_| "The source note is unavailable")?.document_owner(),
+        };
         if !source.document_identity().is_some_and(|identity| identity.document_id() == source_id
             && identity.workspace_id() == self.active_project_id) {
             return Err("The reference source owner differs from its view".into());

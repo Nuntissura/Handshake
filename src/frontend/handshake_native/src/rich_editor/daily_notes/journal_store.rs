@@ -129,6 +129,9 @@ pub enum JournalError {
     /// the auto-save / MT-020 save dispatch failed.
     #[error("save failed: {0}")]
     SaveFailed(String),
+    /// the backend answered that it does not take this save; the same text gets the same answer again.
+    #[error("save refused: {0}")]
+    SaveRefused(String),
     /// the document was changed by someone else since the version this save is based on.
     #[error("save refused, the note was changed elsewhere: {0}")]
     SaveConflict(String),
@@ -145,6 +148,7 @@ impl JournalError {
             JournalError::OpenFailed(_) => "open_failed",
             JournalError::DocLoadFailed(_) => "doc_load_failed",
             JournalError::SaveFailed(_) => "save_failed",
+            JournalError::SaveRefused(_) => "save_refused",
             JournalError::SaveConflict(_) => "save_conflict",
             JournalError::CreateFailed(_) => "create_failed",
         }
@@ -346,14 +350,19 @@ fn document_client_error_to_journal_error(
     error: crate::backend::knowledge_documents::KnowledgeDocumentsError,
     operation: &str,
 ) -> JournalError {
+    use crate::backend::knowledge_documents::KnowledgeDocumentsError as Error;
     let msg = error.to_string();
-    if matches!(
-        error,
-        crate::backend::knowledge_documents::KnowledgeDocumentsError::SaveConflict { .. }
-    ) {
-        return JournalError::SaveConflict(msg);
-    }
+    let refused = match &error {
+        Error::SaveConflict { .. } => return JournalError::SaveConflict(msg),
+        Error::BadRequest(_) | Error::Forbidden(_) | Error::NotFound(_) => true,
+        // Login, timeout, too early and too many requests can be answered otherwise a moment later.
+        Error::UnexpectedStatus { status, .. } => {
+            (400..500).contains(status) && !matches!(*status, 401 | 408 | 425 | 429)
+        }
+        _ => false,
+    };
     match operation {
+        "save" if refused => JournalError::SaveRefused(msg),
         "load" => JournalError::DocLoadFailed(msg),
         "create" => JournalError::CreateFailed(msg),
         "save" => JournalError::SaveFailed(msg),
@@ -755,6 +764,8 @@ pub struct JournalStore {
     /// The saves on their way.
     saves: Vec<tokio::task::JoinHandle<()>>,
     save_turn: u64,
+    /// The fingerprints of the texts the backend refused, by document id.
+    refused: Arc<Mutex<HashMap<String, u64>>>,
     /// Workspace and document of the notes saved since the panel looked last.
     saved_notes: Arc<Mutex<Vec<(String, String)>>>,
 }
@@ -781,6 +792,7 @@ impl JournalStore {
             kept: HashMap::new(),
             saves: Vec::new(),
             save_turn: 0,
+            refused: Arc::default(),
             saved_notes: Arc::default(),
         }
     }
@@ -972,6 +984,7 @@ impl JournalStore {
         let current_generation = Arc::clone(&self.generation_guard);
         let workspace_id = self.workspace_id.clone();
         let saved_notes = Arc::clone(&self.saved_notes);
+        let refused = Arc::clone(&self.refused);
         self.saves.retain(|save| !save.is_finished());
         self.saves.push(runtime.spawn(async move {
             let mut note = note.lock().await;
@@ -979,6 +992,14 @@ impl JournalStore {
                 Ok(note.version)
             } else {
                 let saved = seam.save(&document_id, note.version, content_json).await;
+                {
+                    let mut refused = refused.lock().unwrap_or_else(|e| e.into_inner());
+                    if matches!(saved, Err(JournalError::SaveRefused(_))) {
+                        refused.insert(document_id.clone(), fingerprint);
+                    } else {
+                        refused.remove(&document_id);
+                    }
+                }
                 if saved.is_ok() {
                     saved_notes.lock().unwrap_or_else(|e| e.into_inner()).push((workspace_id, document_id));
                 }
@@ -1092,13 +1113,39 @@ impl JournalStore {
 
     /// Send the kept texts that the backend does not have once more.
     pub fn save_kept_texts(&mut self) {
-        let waiting: Vec<(String, serde_json::Value)> = self
-            .kept
+        self.send_kept_texts(self.waiting_texts());
+    }
+
+    /// Like [`Self::save_kept_texts`], without the texts that the backend refused.
+    pub fn repeat_kept_texts(&mut self) {
+        let mut waiting = self.waiting_texts();
+        waiting.retain(|document_id| !self.is_refused(document_id));
+        self.send_kept_texts(waiting);
+    }
+
+    /// Whether [`Self::repeat_kept_texts`] has something to send.
+    pub fn has_texts_to_repeat(&self) -> bool {
+        self.waiting_texts().iter().any(|document_id| !self.is_refused(document_id))
+    }
+
+    fn waiting_texts(&self) -> Vec<String> {
+        self.kept
             .iter()
             .filter(|(document_id, kept)| !self.is_stored(document_id, kept.fingerprint))
-            .map(|(document_id, kept)| (document_id.clone(), kept.content.clone()))
-            .collect();
-        for (document_id, content) in waiting {
+            .map(|(document_id, _)| document_id.clone())
+            .collect()
+    }
+
+    fn is_refused(&self, document_id: &str) -> bool {
+        let refused = self.refused.lock().unwrap_or_else(|e| e.into_inner());
+        self.kept.get(document_id).is_some_and(|kept| refused.get(document_id) == Some(&kept.fingerprint))
+    }
+
+    fn send_kept_texts(&mut self, documents: Vec<String>) {
+        for document_id in documents {
+            let Some(content) = self.kept.get(&document_id).map(|kept| kept.content.clone()) else {
+                continue;
+            };
             self.queue_save(&document_id, content);
         }
     }
@@ -1602,6 +1649,10 @@ mod tests {
         assert_eq!(
             JournalError::SaveFailed("x".into()).kind_str(),
             "save_failed"
+        );
+        assert_eq!(
+            JournalError::SaveRefused("x".into()).kind_str(),
+            "save_refused"
         );
         assert_eq!(
             JournalError::CreateFailed("x".into()).kind_str(),
