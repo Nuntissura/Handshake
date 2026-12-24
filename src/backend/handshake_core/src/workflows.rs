@@ -11206,20 +11206,14 @@ pub enum JobStopOutcome {
     AlreadyEnded,
 }
 
-pub const JOB_STOPS_ELSEWHERE: &str = "HSK-409-WORKFLOW-JOB-OWN-STOP";
 pub const JOB_NOT_STOPPABLE: &str = "HSK-409-WORKFLOW-JOB-NOT-STOPPABLE";
 pub const JOB_ALREADY_ENDED: &str = "HSK-409-WORKFLOW-JOB-ENDED";
 const STOPPED_BY_USER: &str = "stopped_by_user";
 
-/// An MCP tool call has its own stop, which also tells its server.
-fn job_stops_elsewhere(job: &AiJob) -> bool {
-    job.protocol_id == "mcp_tool_call_v1"
-}
-
 /// Whether dropping the run stops the job. A media download ends what it started outside the run by itself,
 /// when it is told to.
 fn job_stops_by_drop(job: &AiJob) -> bool {
-    !job_stops_elsewhere(job) && !job.protocol_id.starts_with("hsk.media_downloader.")
+    !job.protocol_id.starts_with("hsk.media_downloader.")
 }
 
 fn job_has_ended(state: &JobState) -> bool {
@@ -11239,9 +11233,6 @@ pub async fn stop_job(state: &AppState, job: &AiJob) -> Result<JobStopOutcome, W
     if job_has_ended(&job.state) {
         return Ok(JobStopOutcome::AlreadyEnded);
     }
-    if job_stops_elsewhere(job) {
-        return Err(WorkflowError::Terminal(JOB_STOPS_ELSEWHERE.to_string()));
-    }
     let outcome = if matches!(job.job_kind, JobKind::ModelRun) {
         cancel_model_run_job(state, job.job_id, "user".to_string(), STOPPED_BY_USER.to_string()).await?;
         JobStopOutcome::Ended
@@ -11252,7 +11243,10 @@ pub async fn stop_job(state: &AppState, job: &AiJob) -> Result<JobStopOutcome, W
                 let running = RUNNING_JOBS
                     .lock()
                     .map_err(|_| WorkflowError::Terminal("job run set poisoned".to_string()))?;
-                match running.get(&job.job_id) {
+                // The MCP host also tells the server. A call that it does not have yet ends with the run.
+                let told_the_host = job.protocol_id == crate::mcp::host::MCP_TOOL_CALL_PROTOCOL_ID
+                    && state.session_registry.mcp_host.get().is_some_and(|host| host.cancel_job(job.job_id));
+                match running.get(&job.job_id).filter(|_| !told_the_host) {
                     Some(Some(stop)) => {
                         stop.send_replace(true);
                     }
@@ -11260,7 +11254,7 @@ pub async fn stop_job(state: &AppState, job: &AiJob) -> Result<JobStopOutcome, W
                         md_request_cancel(&md_job_cancel_key(job.job_id));
                     }
                     Some(None) => return Err(WorkflowError::Terminal(JOB_NOT_STOPPABLE.to_string())),
-                    // It ended between the two looks; the job's state says how.
+                    // The host was told, or the run ended between the two looks: the job's state says how.
                     None => {}
                 }
                 JobStopOutcome::StopRequested

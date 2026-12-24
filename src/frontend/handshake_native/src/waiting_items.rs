@@ -88,8 +88,6 @@ fn read_as<T: serde::de::DeserializeOwned>(answer: Answer) -> Result<T, String> 
 pub struct Job {
     pub(crate) job_id: String,
     pub(crate) job_kind: String,
-    #[serde(default)]
-    protocol_id: String,
     pub(crate) state: String,
     pub(crate) status_reason: String,
     error_message: Option<String>,
@@ -181,10 +179,9 @@ impl Job {
         self.state == "stalled" && self.what_runs(str::to_owned).is_some()
     }
 
-    /// Whether the cancel route can take it. An MCP tool call is stopped where its server is.
+    /// Whether the job has not ended, so that the cancel route can take it.
     pub(crate) fn can_stop(&self) -> bool {
         !matches!(self.state.as_str(), "completed" | "completed_with_issues" | "cancelled" | "failed" | "poisoned")
-            && self.protocol_id != "mcp_tool_call_v1"
     }
 
     pub(crate) fn why_it_stands(&self) -> &'static str {

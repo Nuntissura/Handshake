@@ -2186,7 +2186,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/jobs/:id/cancel",
         "Stop a running job or end a job that waits, as the requesting account after re-checking its workspace write grant.",
         "Account session with the workspace's fs.write grant; job id path param; no body.",
-        "202 with outcome stop_requested (read the job until it is cancelled), 200 with outcome ended or already_ended; 409 HSK-409-WORKFLOW-JOB-OWN-STOP for an MCP tool call, 409 HSK-409-WORKFLOW-JOB-NOT-STOPPABLE while a job publishes an artifact."
+        "202 with outcome stop_requested (read the job until it is cancelled), 200 with outcome ended or already_ended; 409 HSK-409-WORKFLOW-JOB-NOT-STOPPABLE while a job publishes an artifact."
     ),
     surface!(
         "jobs.cloud_escalation.consent",

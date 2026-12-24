@@ -122,10 +122,8 @@ fn workflow_error(err: WorkflowError) -> ApiError {
         if code == crate::workflows::JOB_ALREADY_RUNNING || code == crate::workflows::JOB_ALREADY_ENDED {
             return job_not_resumable();
         }
-        for refusal in [crate::workflows::JOB_STOPS_ELSEWHERE, crate::workflows::JOB_NOT_STOPPABLE] {
-            if code == refusal {
-                return (StatusCode::CONFLICT, Json(ErrorResponse { error: refusal }));
-            }
+        if code == crate::workflows::JOB_NOT_STOPPABLE {
+            return (StatusCode::CONFLICT, Json(ErrorResponse { error: crate::workflows::JOB_NOT_STOPPABLE }));
         }
         if code == crate::workflows::ATTEMPT_NOT_UNCONFIRMED {
             return (
