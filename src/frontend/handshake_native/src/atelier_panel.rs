@@ -707,6 +707,7 @@ pub const ATELIER_INGEST_FACIAL_RECEIPT_AUTHOR_ID: &str = "atelier-ingest-facial
 pub const ATELIER_INGEST_QUEUE_READOUT_AUTHOR_ID: &str = "atelier-ingest-queue-readout";
 pub const ATELIER_INGEST_BATCH_SUMMARY_AUTHOR_ID: &str = "atelier-ingest-batch-summary";
 pub const ATELIER_INGEST_STATUS_AUTHOR_ID: &str = "atelier-ingest-status";
+pub const ATELIER_INGEST_WORKING_AUTHOR_ID: &str = "atelier-ingest-working";
 pub const ATELIER_INGEST_FOLDER_CHOOSE_AUTHOR_ID: &str = "atelier-ingest-folder-choose";
 pub const ATELIER_INGEST_FOLDER_STOP_AUTHOR_ID: &str = "atelier-ingest-folder-stop";
 pub const ATELIER_INGEST_FOLDER_STATUS_AUTHOR_ID: &str = "atelier-ingest-folder-status";
@@ -6860,7 +6861,7 @@ fn ingest_bounded_number(value: &str, fallback: usize, min: usize, max: usize) -
 }
 
 fn ingest_contact_sheet_shape(state: &AtelierPanelState) -> (usize, usize, usize, usize) {
-    let rows = ingest_bounded_number(&state.ingest_contact_rows, 3, 1, 24);
+    let rows = ingest_bounded_number(&state.ingest_contact_rows, 3, 1, 42);
     let columns = ingest_bounded_number(&state.ingest_contact_columns, 4, 1, 24);
     let dpi = ingest_bounded_number(&state.ingest_contact_dpi, 300, 72, 1200);
     (rows, columns, dpi, rows.saturating_mul(columns))
@@ -17991,6 +17992,29 @@ impl AtelierPanelRuntime {
             "Ingest status",
             &ingest_status,
         );
+        let working = if state.ingest_facial_analysis_pending {
+            Some("Working: analysing the pictures. A large batch can take two minutes.")
+        } else if state.ingest_active_contact_export_request.is_some() {
+            Some("Working: making the contact sheet. A large batch can take two minutes.")
+        } else if state.ingest_apply_pending {
+            Some("Working: applying the decisions. A large batch can take two minutes.")
+        } else {
+            None
+        };
+        if let Some(working) = working {
+            let response = ui.label(egui::RichText::new(working).color(palette.text));
+            emit_value_node(
+                ui.ctx(),
+                response.id,
+                accesskit::Role::Label,
+                ATELIER_INGEST_WORKING_AUTHOR_ID,
+                "Ingest work in progress",
+                working,
+            );
+            // The reply is drained at the start of a frame, so frames must keep coming.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(250));
+        }
         let expanded_batch = expanded_items.as_ref().map(|(batch_id, _)| batch_id.as_str());
         let contact_snapshot = state.ingest_last_contact_sheet.as_ref().filter(|snapshot| {
             snapshot.source_kind == "ingest_batch"

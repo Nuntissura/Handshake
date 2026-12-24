@@ -121,7 +121,7 @@ pub mod intake_event_family {
     ];
 }
 
-const MAX_INBOX_FOLDER_SCAN_FILES: usize = 1000;
+pub(crate) const MAX_INBOX_FOLDER_SCAN_FILES: usize = 1000;
 
 /// Largest picture the folder import takes.
 pub const MAX_FOLDER_PICTURE_BYTES: usize = 64 * 1024 * 1024;
@@ -134,7 +134,9 @@ pub struct FolderPicture {
     pub folder_label: String,
     pub file_name: String,
     pub bytes: Vec<u8>,
-    pub account_ref: String,
+    /// The owner. Part of both idempotency keys, so two accounts never meet on one.
+    pub account_id: String,
+    pub requested_by: String,
 }
 
 /// The item one picture became.
@@ -2814,7 +2816,8 @@ impl AtelierStore {
             folder_label,
             file_name,
             bytes,
-            account_ref,
+            account_id,
+            requested_by,
         } = picture;
         if folder_ref.len() != 64 || !folder_ref.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(FolderPictureError::Refused("folder_ref"));
@@ -2849,7 +2852,7 @@ impl AtelierStore {
             .open_intake_batch(&NewIntakeBatch {
                 idempotency_key: format!(
                     "folder-import:{}",
-                    sha256_hex(format!("{account_ref}|{folder_ref}").as_bytes())
+                    sha256_hex(format!("{account_id}|{folder_ref}").as_bytes())
                 ),
                 source_label: label.to_owned(),
                 source_ref: Some(format!("source://folder-import/{folder_ref}")),
@@ -2919,7 +2922,7 @@ impl AtelierStore {
             "artifact://{}/payload",
             artifact_root_rel(ArtifactLayer::L1, artifact_id)
         );
-        if let Err(error) = self
+        let materialized = self
             .materialize_media_asset(&NewMediaAsset {
                 content_hash: content_hash.clone(),
                 mime: mime.to_owned(),
@@ -2927,20 +2930,31 @@ impl AtelierStore {
                 source_provenance: Some("folder-import".to_owned()),
                 artifact_ref: artifact_ref.clone(),
             })
-            .await
-        {
-            if let Err(cleanup) =
-                remove_file_artifact(&workspace_root, ArtifactLayer::L1, artifact_id)
-            {
-                tracing::warn!(target: "handshake_core::atelier", %cleanup, "unused picture payload kept");
+            .await;
+        let asset = match materialized {
+            Ok(asset) => asset,
+            Err(error) => {
+                if let Err(cleanup) =
+                    remove_file_artifact(&workspace_root, ArtifactLayer::L1, artifact_id)
+                {
+                    tracing::warn!(target: "handshake_core::atelier", %cleanup, "unused picture payload kept");
+                }
+                return Err(error.into());
             }
-            // The content hash is unique across accounts, and another account's asset is invisible.
-            return Err(if error.to_string().contains("uq_atelier_media_asset_1") {
-                FolderPictureError::Refused("picture_in_another_library")
-            } else {
-                error.into()
-            });
-        }
+        };
+        // Before the item, so a repeat after a failure still writes the row.
+        self.record_folder_image_import(
+            format!(
+                "folder-import:{}",
+                sha256_hex(
+                    format!("{account_id}|{folder_ref}|{content_hash}|{file_name}").as_bytes()
+                )
+            ),
+            &requested_by,
+            asset.asset_id,
+            &artifact_ref,
+        )
+        .await?;
         let item = self
             .add_intake_item(
                 batch.batch_id,

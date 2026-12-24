@@ -28,6 +28,7 @@ use crate::api::authority::{authorize_account_session, AccountSessionAuthority};
 use crate::atelier::intake::{
     FolderPicture, FolderPictureError, IntakeBatchMode, IntakeItemLoomProjection, IntakeLaneCounts,
     IntakeProfileMode, NewIntakeBatch, NewIntakeItem, MAX_FOLDER_PICTURE_BYTES,
+    MAX_INBOX_FOLDER_SCAN_FILES,
 };
 use crate::atelier::media::{
     canonical_sha256_content_hash, MediaAssetBytes, MediaAssetBytesError,
@@ -912,13 +913,17 @@ async fn import_folder_picture(
     body: Bytes,
 ) -> Result<(StatusCode, Json<FolderPictureResponse>), ApiError> {
     let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
+    let session = super::authority::authenticated_session(&state, &headers)
+        .await
+        .map_err(|_| protected_denial())?;
     let store = atelier_store(&state);
     let picture = FolderPicture {
         folder_ref: query.folder_ref,
         folder_label: query.folder_label,
         file_name: query.file_name,
         bytes: body.to_vec(),
-        account_ref: account.actor_id.clone(),
+        account_id: session.identity.account_id,
+        requested_by: account.actor_id.clone(),
     };
     let imported = as_account(&state, &account, store.import_folder_picture(picture))
         .await
@@ -1169,7 +1174,7 @@ async fn list_intake_batch_items_as_account(
                             "atelier_intake_batch",
                             SurrealUuid::from(batch_id),
                         ),
-                        limit: LIST_CAP,
+                        limit: MAX_INBOX_FOLDER_SCAN_FILES as i64,
                     },
                 )
                 .await
@@ -1182,7 +1187,7 @@ async fn list_intake_batch_items_as_account(
         .map(|row| (Uuid::from(row.item_id), row.loom_block_id))
         .collect::<std::collections::HashMap<_, _>>();
     let items = store
-        .list_intake_items_limited(batch_id, None, LIST_CAP)
+        .list_intake_items_limited(batch_id, None, MAX_INBOX_FOLDER_SCAN_FILES as i64)
         .await
         .map_err(atelier_error)?
         .into_iter()

@@ -19144,6 +19144,18 @@ async fn post_json_with_actor(
         .post(&spec.url)
         .timeout(Duration::from_secs(5))
         .json(body);
+    // These work through every picture of a batch.
+    let whole_batch = [
+        "/facial/analyze",
+        "/facial/review/session",
+        "/contact-sheets/export",
+        "/classifications",
+    ];
+    let request = if whole_batch.iter().any(|path| spec.url.ends_with(path)) {
+        request.timeout(Duration::from_secs(120))
+    } else {
+        request
+    };
     let (context, request) = with_actor_headers(request, account, spec)?;
     let resp = send_canvas_request(client, Some(context.clone()), request).await?;
     if !resp.status().is_success() {

@@ -441,6 +441,30 @@ struct CreateUrlImportBindings {
     preflight: serde_json::Value,
 }
 
+const CREATE_FOLDER_IMPORT_STATEMENT: &str = concat!(
+    "RETURN { \
+       LET $rid = $domain.record_id; ",
+    atelier_event_sql!(),
+    " CREATE $rid CONTENT { \
+         import_id: $domain.import_id, \
+         idempotency_key: $domain.idempotency_key, \
+         source_kind: 'folder', \
+         status: 'materialized', \
+         requested_by: $domain.requested_by, \
+         required_capabilities: [], \
+         asset_id: $domain.asset_ref, \
+         artifact_ref: $domain.artifact_ref, \
+         source_provenance: $domain.source_provenance, \
+         preflight: $domain.preflight \
+       }; \
+       RETURN (SELECT ",
+    "import_id, idempotency_key, source_kind, status, requested_by, normalized_url, \
+     source_url_hash, source_host, source_label, expected_mime, capability_profile_id, \
+     capability_grant_ref, required_capabilities, asset_id, artifact_ref, \
+     source_provenance, preflight, created_at_utc, updated_at_utc",
+    " FROM $rid)[0]; };"
+);
+
 const CREATE_URL_IMPORT_STATEMENT: &str = concat!(
     "RETURN { \
        LET $rid = $domain.record_id; ",
@@ -642,6 +666,56 @@ impl AtelierStore {
                 .await?;
                 Ok(existing)
             }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The import request row of one picture taken from a folder. `idempotency_key` is unique
+    /// across all accounts, so the caller's key must contain the account; a repeat writes nothing.
+    pub(crate) async fn record_folder_image_import(
+        &self,
+        idempotency_key: String,
+        requested_by: &str,
+        asset_id: Uuid,
+        artifact_ref: &str,
+    ) -> AtelierResult<()> {
+        if self.image_import_by_key(&idempotency_key).await?.is_some() {
+            return Ok(());
+        }
+        let import_id = Uuid::now_v7();
+        let bindings = CreateClipboardImportBindings {
+            record_id: RecordId::new("atelier_image_import_request", SurrealUuid::from(import_id)),
+            import_id: SurrealUuid::from(import_id),
+            idempotency_key,
+            requested_by: requested_by.to_owned(),
+            asset_ref: RecordId::new("atelier_media_asset", SurrealUuid::from(asset_id)),
+            artifact_ref: artifact_ref.to_owned(),
+            source_provenance: "folder-import".to_owned(),
+            preflight: serde_json::json!({ "artifact_store_binding_verified": true }),
+        };
+        let written: AtelierResult<Option<ImageImportRow>> = self
+            .write_with_event(
+                CREATE_FOLDER_IMPORT_STATEMENT,
+                bindings,
+                event_family::IMAGE_IMPORT_RECORDED,
+                "atelier_image_import_request",
+                &import_id.to_string(),
+                serde_json::json!({
+                    "import_id": import_id,
+                    "source_kind": "folder",
+                    "status": "materialized",
+                    "requested_by": requested_by,
+                    "asset_id": asset_id,
+                    "artifact_ref": artifact_ref,
+                    "source_provenance": "folder-import",
+                }),
+            )
+            .await;
+        match written {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(AtelierError::Internal(
+                "recording a folder image import returned no row".to_owned(),
+            )),
             Err(error) => Err(error),
         }
     }

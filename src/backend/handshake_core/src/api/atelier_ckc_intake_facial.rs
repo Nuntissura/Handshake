@@ -704,7 +704,7 @@ async fn validate_contact_sheet_source_items(
         .map_err(atelier_error)?;
     let canonical = canonical_items
         .into_iter()
-        .map(|item| (item.item_id.to_string(), item.source_path))
+        .map(|item| (item.item_id.to_string(), item))
         .collect::<std::collections::HashMap<_, _>>();
     if canonical.is_empty() {
         return Err(atelier_error(AtelierError::Validation(format!(
@@ -713,11 +713,11 @@ async fn validate_contact_sheet_source_items(
     }
     for item in &payload.items {
         match canonical.get(&item.item_id) {
-            Some(source_path) if source_path == &item.source_ref => {}
-            Some(source_path) => {
+            Some(known) if known.source_path == item.source_ref => {}
+            Some(known) => {
                 return Err(atelier_error(AtelierError::Validation(format!(
                     "contact sheet item source_ref mismatch for item_id={}: expected {}, got {}",
-                    item.item_id, source_path, item.source_ref
+                    item.item_id, known.source_path, item.source_ref
                 ))));
             }
             None => {
@@ -728,14 +728,36 @@ async fn validate_contact_sheet_source_items(
             }
         }
     }
+    // Only the cells of the sheet are drawn; 42 x 24 is the largest one.
+    let drawn = payload
+        .rows
+        .saturating_mul(payload.columns)
+        .min(42 * 24)
+        .min(payload.items.len());
+    let drawn_items = payload.items[..drawn]
+        .iter()
+        .map(|item| canonical[&item.item_id].clone())
+        .collect::<Vec<_>>();
+    let mut thumbnails = Vec::with_capacity(drawn);
+    for path in openable_picture_paths(&store, &drawn_items).await? {
+        thumbnails.push(match path {
+            Some(path) => tokio::task::spawn_blocking(move || contact_sheet_thumbnail(&path))
+                .await
+                .map_err(internal_error)?,
+            None => None,
+        });
+    }
+    thumbnails.resize(payload.items.len(), None);
     Ok(payload
         .items
         .iter()
-        .map(|item| ContactSheetExportItem {
+        .zip(thumbnails)
+        .map(|(item, thumbnail)| ContactSheetExportItem {
             item_id: item.item_id.clone(),
             label: item.label.clone(),
             source_ref: item.source_ref.clone(),
             media_ref: None,
+            thumbnail,
         })
         .collect())
 }
@@ -916,47 +938,89 @@ fn resolve_facial_ingest_local_path(source_ref: &str) -> Option<String> {
         .then(|| path.to_string_lossy().into_owned())
 }
 
-/// Analysis opens a stored `source_path` only when it is the payload of a media asset of the calling
-/// account. Every other ref, local paths included, stays undecoded.
-async fn facial_analysis_items(
+/// The file analysis and the contact sheet may open for each item: a stored `source_path` only when
+/// it is the payload of a media asset of the calling account. Every other ref, local paths included,
+/// stays closed.
+async fn openable_picture_paths(
     store: &AtelierStore,
-    items: Vec<IntakeItem>,
-) -> Result<Vec<FacialIngestAnalysisItem>, ApiError> {
+    items: &[IntakeItem],
+) -> Result<Vec<Option<String>>, ApiError> {
     let refs = items.iter().map(|item| item.source_path.clone()).collect();
     let owned = store
         .owned_media_artifact_refs(refs)
         .await
         .map_err(atelier_error)?;
-    let mut analysis_items = Vec::with_capacity(items.len());
+    let mut paths = Vec::with_capacity(items.len());
     for item in items {
-        let source_path = item.source_path;
-        let mut local_path_hint = owned
-            .contains(&source_path)
-            .then(|| resolve_facial_ingest_local_path(&source_path))
+        let mut path = owned
+            .contains(&item.source_path)
+            .then(|| resolve_facial_ingest_local_path(&item.source_path))
             .flatten();
         // A second file with the same content keeps its own payload ref; its asset is the account's
         // one asset of that content.
-        if local_path_hint.is_none() && parse_native_artifact_payload_ref(&source_path).is_ok() {
+        if path.is_none() && parse_native_artifact_payload_ref(&item.source_path).is_ok() {
             if let Some(content_hash) = item.content_hash.as_deref() {
                 let asset = store
                     .get_media_asset_by_hash(content_hash)
                     .await
                     .map_err(atelier_error)?;
-                local_path_hint =
+                path =
                     asset.and_then(|asset| resolve_facial_ingest_local_path(&asset.artifact_ref));
             }
         }
-        analysis_items.push(FacialIngestAnalysisItem {
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
+async fn facial_analysis_items(
+    store: &AtelierStore,
+    items: Vec<IntakeItem>,
+) -> Result<Vec<FacialIngestAnalysisItem>, ApiError> {
+    let paths = openable_picture_paths(store, &items).await?;
+    Ok(items
+        .into_iter()
+        .zip(paths)
+        .map(|(item, local_path_hint)| FacialIngestAnalysisItem {
             item_id: item.item_id.to_string(),
-            source_ref: source_path,
+            source_ref: item.source_path,
             local_path_hint,
             file_name: item.file_name,
             byte_len: item.byte_len,
             content_hash: item.content_hash,
             lane: item.lane.as_str().to_owned(),
-        });
+        })
+        .collect())
+}
+
+/// The picture of one contact-sheet cell, small enough to embed. A file that cannot be opened keeps
+/// its name tile.
+fn contact_sheet_thumbnail(path: &str) -> Option<String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use image::ImageDecoder as _;
+
+    let bytes = fs::read(path).ok()?;
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        // No WebP decoder in this build: a small original is embedded as it is.
+        return (bytes.len() <= 2 * 1024 * 1024)
+            .then(|| format!("data:image/webp;base64,{}", STANDARD.encode(&bytes)));
     }
-    Ok(analysis_items)
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_decoder()
+        .ok()?;
+    let orientation = decoder.orientation().ok()?;
+    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(orientation);
+    let mut jpeg = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(picture.thumbnail(384, 384).to_rgb8())
+        .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+        .ok()?;
+    Some(format!(
+        "data:image/jpeg;base64,{}",
+        STANDARD.encode(jpeg.into_inner())
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]

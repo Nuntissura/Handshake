@@ -2670,6 +2670,195 @@ async fn atelier_folder_import_takes_a_folder_to_a_kept_picture() {
                 response.bytes().await.expect("picture bytes").as_ref(),
                 &png[..]
             );
+
+            // The contact sheet draws the pictures themselves.
+            let listed: Value = operator_actor(
+                client.get(format!("{base}/atelier/intake/batches/{batch_id}/items")),
+            )
+            .send()
+            .await
+            .expect("list the batch")
+            .json()
+            .await
+            .expect("batch items");
+            let cells: Vec<Value> = listed["items"]
+                .as_array()
+                .expect("items")
+                .iter()
+                .map(|item| {
+                    json!({
+                        "item_id": item["item_id"],
+                        "label": item["file_name"],
+                        "source_ref": item["source_path"],
+                    })
+                })
+                .collect();
+            let response =
+                operator_actor(client.post(format!("{base}/atelier/contact-sheets/export")))
+                    .json(&json!({
+                        "source_kind": "ingest_batch",
+                        "source_ref": batch_id,
+                        "rows": 1,
+                        "columns": 2,
+                        "dpi": 72,
+                        "items": cells,
+                    }))
+                    .send()
+                    .await
+                    .expect("export the contact sheet");
+            let sheet: Value = response.json().await.expect("contact sheet response");
+            let svg_ref = sheet["svg_artifact"]["artifact_ref"]
+                .as_str()
+                .expect("sheet artifact");
+            let svg = std::fs::read_to_string(
+                shared_workspace_root().join(svg_ref.trim_start_matches("artifact://")),
+            )
+            .expect("read the sheet");
+            assert_eq!(svg.matches("data:image/jpeg;base64,").count(), 2);
+
+            // The same picture from a second folder is a new item on the same asset.
+            let second: Value = operator_actor(
+                client
+                    .post(format!("{base}/atelier/intake/folder-import"))
+                    .query(&[
+                        ("folder_ref", sha256_hex(b"second folder").as_str()),
+                        ("folder_label", "again"),
+                        ("file_name", "a.png"),
+                    ])
+                    .body(png.clone()),
+            )
+            .send()
+            .await
+            .expect("send from the second folder")
+            .json()
+            .await
+            .expect("second import response");
+            assert_ne!(second["batch_id"], sent[0].1["batch_id"], "{second}");
+            let response = operator_actor(client.post(format!(
+                "{base}/atelier/intake/items/{}/classification",
+                second["item_id"].as_str().expect("second item")
+            )))
+            .json(&json!({ "lane": "accepted" }))
+            .send()
+            .await
+            .expect("keep the second picture");
+            let kept: Value = response.json().await.expect("kept response");
+            assert_eq!(kept["asset_id"], json!(assets[0]), "{kept}");
+
+            // Another account cannot open it, neither by naming its ref nor by its asset.
+            let foreign =
+                OwnerSession::provision(&harness.storage, &owner.channel_binding_token).await;
+            let stolen_ref = listed["items"][0]["source_path"]
+                .as_str()
+                .expect("source path")
+                .to_owned();
+            let foreign_batch =
+                atelier_api::with_account_session(&state, &foreign.headers(), async {
+                    let batch_id = seed_intake_batch(&harness.atelier).await;
+                    harness
+                        .atelier
+                        .add_intake_item(
+                            batch_id,
+                            &NewIntakeItem {
+                                source_path: stolen_ref,
+                                file_name: "a.png".to_owned(),
+                                byte_len: png.len() as i64,
+                                content_hash: Some(sha256_hex(&png)),
+                            },
+                        )
+                        .await
+                        .expect("name another account's picture");
+                    batch_id
+                })
+                .await
+                .expect("foreign account scope");
+            let analysis: Value = foreign
+                .client()
+                .post(format!(
+                    "{base}/atelier/intake/batches/{foreign_batch}/facial/analyze"
+                ))
+                .json(&json!({ "profile": "quality" }))
+                .send()
+                .await
+                .expect("foreign analyze")
+                .json()
+                .await
+                .expect("foreign analyze response");
+            assert_eq!(analysis["summary"]["item_count"], json!(4), "{analysis}");
+            assert_eq!(analysis["summary"]["decoded_count"], json!(0), "{analysis}");
+            let denied = foreign
+                .client()
+                .get(format!("{base}/atelier/media-assets/{}/bytes", assets[0]))
+                .send()
+                .await
+                .expect("foreign read");
+            assert!(denied.status().is_client_error(), "{}", denied.status());
+
+            // The other account can import the same picture from the same folder as its own.
+            let own = foreign
+                .client()
+                .post(format!("{base}/atelier/intake/folder-import"))
+                .query(&[
+                    ("folder_ref", folder_ref.as_str()),
+                    ("folder_label", "shoot"),
+                    ("file_name", "a.png"),
+                ])
+                .body(png.clone())
+                .send()
+                .await
+                .expect("send the same picture as another account");
+            assert_eq!(own.status().as_u16(), 201);
+            let own: Value = own.json().await.expect("other account import response");
+            assert_ne!(own["batch_id"], sent[0].1["batch_id"], "{own}");
+            assert_eq!(own["already_imported"], json!(false), "{own}");
+            server.abort();
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn atelier_batch_lists_every_picture_past_200() {
+    shared_workspace_root();
+    let harness = AtelierSurrealHarness::create().await;
+    let owner = AccountFixture::install(&harness.storage).await;
+    let state = app_state(&harness);
+    let actors = facial_actor_sessions(&harness, &owner, &["operator"]).await;
+
+    AUTHENTICATED_FACIAL_ACTORS
+        .scope(actors, async {
+            let batch_id = atelier_api::with_account_session(&state, &owner.headers(), async {
+                // The seeded batch holds 3 items.
+                let batch_id = seed_intake_batch(&harness.atelier).await;
+                for index in 3..201 {
+                    harness
+                        .atelier
+                        .add_intake_item(
+                            batch_id,
+                            &NewIntakeItem {
+                                source_path: format!("artifact://atelier/intake/many/{index}"),
+                                file_name: format!("many-{index}.png"),
+                                byte_len: 1,
+                                content_hash: None,
+                            },
+                        )
+                        .await
+                        .expect("add item");
+                }
+                batch_id
+            })
+            .await
+            .expect("owner account scope");
+            let (base, client, server) = serve(state.clone()).await;
+            let listed: Value = operator_actor(
+                client.get(format!("{base}/atelier/intake/batches/{batch_id}/items")),
+            )
+            .send()
+            .await
+            .expect("list the batch")
+            .json()
+            .await
+            .expect("batch items");
+            assert_eq!(listed["items"].as_array().expect("items").len(), 201);
             server.abort();
         })
         .await;

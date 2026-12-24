@@ -26,6 +26,8 @@ pub struct FolderListing {
     pub pictures: Vec<(String, PathBuf)>,
     /// Name and reason of every picture that is not taken.
     pub refused: Vec<(String, String)>,
+    pub other_files: usize,
+    pub subfolders: usize,
 }
 
 /// Lists the pictures directly in `folder`. Subfolders are not entered. A link is taken only when the
@@ -34,13 +36,20 @@ pub fn list_folder(folder: &Path) -> std::io::Result<FolderListing> {
     let root = fs::canonicalize(folder)?;
     let mut pictures = Vec::new();
     let mut refused = Vec::new();
+    let (mut other_files, mut subfolders) = (0, 0);
     for entry in fs::read_dir(&root)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
+        // Follows a link, so a linked folder counts as a folder.
+        if entry.path().is_dir() {
+            subfolders += 1;
+            continue;
+        }
         let extension = Path::new(&name)
             .extension()
             .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
         if !matches!(extension.as_deref(), Some("png" | "jpg" | "jpeg" | "webp")) {
+            other_files += 1;
             continue;
         }
         let file = if entry.file_type()?.is_symlink() {
@@ -74,6 +83,8 @@ pub fn list_folder(folder: &Path) -> std::io::Result<FolderListing> {
             .unwrap_or_else(|| "folder import".to_owned()),
         pictures,
         refused,
+        other_files,
+        subfolders,
     })
 }
 
@@ -250,6 +261,12 @@ fn import_folder(
             Some(ended) => format!("{ended}. {summary}"),
             None => summary,
         };
+        if listing.other_files > 0 || listing.subfolders > 0 {
+            view.message.push_str(&format!(
+                ". {} files were not pictures, {} subfolders were not opened",
+                listing.other_files, listing.subfolders
+            ));
+        }
         view.batch_to_open = batch_id;
     });
 }
@@ -265,8 +282,22 @@ mod tests {
         let secret = outside.path().join("secret.png");
         fs::write(&secret, b"outside").expect("write outside file");
         fs::write(chosen.path().join("own.png"), b"inside").expect("write inside file");
-        std::os::windows::fs::symlink_file(&secret, chosen.path().join("way-out.png"))
-            .expect("create a file link (needs Windows developer mode)");
+        fs::write(chosen.path().join("notes.txt"), b"text").expect("write other file");
+        fs::create_dir(chosen.path().join("more")).expect("create subfolder");
+        match std::os::windows::fs::symlink_file(&secret, chosen.path().join("way-out.png")) {
+            Ok(()) => {}
+            // ERROR_PRIVILEGE_NOT_HELD: no developer mode and not an administrator.
+            Err(error) if error.raw_os_error() == Some(1314) => {
+                // Written to the stream itself, which the test runner does not capture.
+                use std::io::Write as _;
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "SKIPPED a_link_out_of_the_chosen_folder_is_not_read: this PC cannot create file links"
+                );
+                return;
+            }
+            Err(error) => panic!("create a file link: {error}"),
+        }
 
         let listing = list_folder(chosen.path()).expect("list the chosen folder");
 
@@ -276,6 +307,7 @@ mod tests {
             .map(|(name, _)| name.as_str())
             .collect();
         assert_eq!(names, ["own.png"]);
+        assert_eq!((listing.other_files, listing.subfolders), (1, 1));
         assert_eq!(
             listing.refused,
             [(

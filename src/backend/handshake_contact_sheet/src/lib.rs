@@ -23,6 +23,10 @@ pub struct ContactSheetExportItem {
     pub source_ref: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_ref: Option<String>,
+    /// The picture shown in the cell, as a `data:` URI. Set by the server only: it is neither read
+    /// from a request nor written into the receipt.
+    #[serde(skip)]
+    pub thumbnail: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -97,7 +101,7 @@ pub fn generate_contact_sheet_export(
         }
     }
 
-    let rows = require_range("rows", request.rows, 1, 24)?;
+    let rows = require_range("rows", request.rows, 1, 42)?;
     let columns = require_range("columns", request.columns, 1, 24)?;
     let dpi = require_range("dpi", request.dpi, 72, 1200)?;
     let cell_count = rows.saturating_mul(columns);
@@ -227,34 +231,42 @@ fn render_contact_sheet_svg(
             image_height,
             hue
         ));
-        svg.push_str(&format!(
-            r##"<text x="{}" y="{}" fill="#d8dee4" font-size="{}" font-family="Inter, Segoe UI, sans-serif" text-anchor="middle">{} </text>"##,
-            x + layout.cell_width_px / 2,
-            y + image_height / 2,
-            (layout.dpi / 11).clamp(14, 54),
-            xml_escape(&short_label(&item.label, &item.item_id))
-        ));
-        svg.push_str(&format!(
-            r##"<text x="{}" y="{}" fill="#8f9aa7" font-size="{}" font-family="Inter, Segoe UI, sans-serif" text-anchor="middle">{}</text>"##,
-            x + layout.cell_width_px / 2,
-            y + image_height / 2 + (layout.dpi / 10).max(16),
-            (layout.dpi / 26).clamp(10, 24),
-            xml_escape(&short_label(&item.source_ref, &item.item_id))
-        ));
-        if source_ref_is_svg_usable(&item.source_ref) {
+        if item.thumbnail.is_none() {
+            svg.push_str(&format!(
+                r##"<text x="{}" y="{}" fill="#d8dee4" font-size="{}" font-family="Inter, Segoe UI, sans-serif" text-anchor="middle">{} </text>"##,
+                x + layout.cell_width_px / 2,
+                y + image_height / 2,
+                (layout.dpi / 11).clamp(14, 54),
+                xml_escape(&short_label(&item.label, &item.item_id))
+            ));
+            svg.push_str(&format!(
+                r##"<text x="{}" y="{}" fill="#8f9aa7" font-size="{}" font-family="Inter, Segoe UI, sans-serif" text-anchor="middle">{}</text>"##,
+                x + layout.cell_width_px / 2,
+                y + image_height / 2 + (layout.dpi / 10).max(16),
+                (layout.dpi / 26).clamp(10, 24),
+                xml_escape(&short_label(&item.source_ref, &item.item_id))
+            ));
+        }
+        let picture = match item.thumbnail.as_deref() {
+            Some(thumbnail) => Some((thumbnail, "1")),
+            None => source_ref_is_svg_usable(&item.source_ref)
+                .then_some((escaped_source_ref.as_str(), "0.72")),
+        };
+        if let Some((href, opacity)) = picture {
             let preserve_aspect_ratio = match thumbnail_fit {
                 "cover" => "xMidYMid slice",
                 "stretch" => "none",
                 _ => "xMidYMid meet",
             };
             svg.push_str(&format!(
-                r##"<image href="{}" x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="{}" opacity="0.72"/>"##,
-                escaped_source_ref,
+                r##"<image href="{}" x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="{}" opacity="{}"/>"##,
+                href,
                 x + 4,
                 y + 4,
                 layout.cell_width_px.saturating_sub(8),
                 image_height.saturating_sub(8),
-                preserve_aspect_ratio
+                preserve_aspect_ratio,
+                opacity
             ));
         }
         if include_labels {
@@ -349,6 +361,7 @@ mod tests {
             label: format!("{id}.png"),
             source_ref: format!("dataset://source/{id}.png"),
             media_ref: None,
+            thumbnail: None,
         }
     }
 
@@ -427,7 +440,7 @@ mod tests {
             items: vec![item("i1")],
         })
         .expect_err("rows below range must fail");
-        assert!(err.contains("rows must be between 1 and 24"));
+        assert!(err.contains("rows must be between 1 and 42"));
 
         let err = generate_contact_sheet_export(GenerateContactSheetRequest {
             source_kind: "ingest_batch".to_owned(),
