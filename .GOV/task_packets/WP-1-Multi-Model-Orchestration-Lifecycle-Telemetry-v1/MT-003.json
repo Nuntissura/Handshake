@@ -5,7 +5,7 @@
   "wp_id": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
   "mt_id": "MT-003",
   "created_at_utc": "2026-06-28T17:11:31.143Z",
-  "updated_at_utc": "2026-09-06T14:59:30.8933736Z",
+  "updated_at_utc": "2026-12-24T20:56:02Z",
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-003.json",
     "packet_contract": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/packet.json"
@@ -996,5 +996,18 @@
     ],
     "refactor_exposure": "none: backend launch adapters for local, cloud, CLI, human, subagent and validator lanes; nothing moves to the Vulkan shell from this MT. Read by the Orchestration Console (MT-012) and the model/provider Settings (MT-014, MT-015, MT-021). The legacy app/src-tauri files it names are not ported to Vulkan. Its text selects the CPU engine backend and calls GPU a separate opt-in; an opted-in GPU lane becomes a central_broker_client under WP-KERNEL-012 MT-203. Its native diagnostic_observation_probe.rs was not found in the WP-KERNEL-012 tree (not inspected further). Its gui_obligation asks for an operator surface; that is the reader named here, this MT's own write scope has none.",
     "recorded_at": "2026-11-25T19:05:12Z"
+  },
+  "host_lead_note_20261224_model_tool_loop": {
+    "recorded_at_utc": "2026-12-24T20:56:02Z",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "authority": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
+    "work_of_this_mt": "At least one provider path supports multi-turn streaming tool loops without bypassing ToolGate or Tool Registry.",
+    "work_source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/bundled-stubs.json#/folded_complete/1/preserved_acceptance/1 (stub WP-1-Provider-Feature-Coverage-Agentic-Ready-v1, folded into MT-002, 003, 004 and 009). It is preserved acceptance, not a new requirement.",
+    "state": "NOT BUILT as of 2026-12-24. Read at R/app-desktop-join-1 1074f2baf, not run. The evidence and the difference with the vendor CLI lanes stand in the MT-224 note.",
+    "spec": "Master Spec v02.232, 4.3.9.16.3 and 4.3.9.16.4.",
+    "mt_224_note": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-224.json#/note_20261224_model_tool_loop",
+    "entrance": "A child launch or a steer that a model makes in the loop goes through the delegated launch and the steer endpoint of MT-224 (AC224-1 and AC224-8), with the same rights checks. Both are not built yet, and MT-224 fixes no route name for the steer endpoint.",
+    "before_closing": "MT-003 and this work package must not close before the sentence in work_of_this_mt is answered.",
+    "unchanged": "Status, verdicts, acceptance criteria, paths and proof commands."
   }
 }
