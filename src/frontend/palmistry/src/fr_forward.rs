@@ -257,6 +257,8 @@ pub fn build_survivor_forward_body(record: &SurvivorRecord) -> JsonValue {
         "last_progress_counter": record.last_progress_counter,
         "last_progress_ts_nanos": record.last_progress_ts_nanos,
         "child_stall_reason_code": record.child_stall_reason_code,
+        "child_creation_time_100ns": record.child_creation_time_100ns,
+        "children": record.children,
         // The minidump path is a LOCAL path string reference only (never the bytes) — §6.13.8 local-only.
         "minidump_path": record.minidump_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
         "captured_at_unix_ms": record.captured_at_unix_ms,

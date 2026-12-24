@@ -209,6 +209,7 @@ enum PalmistryChildWatchCommand {
         child_session_id: u64,
         liveness_path: PathBuf,
         threshold: Duration,
+        creation_time_100ns: Option<u64>,
     },
     Deregister {
         pid: u32,
@@ -293,6 +294,25 @@ pub fn enqueue_palmistry_child_liveness_file(
         child_session_id,
         liveness_path: liveness_path.into(),
         threshold,
+        creation_time_100ns: None,
+    });
+}
+
+/// [`enqueue_palmistry_child_liveness_file`] for a child whose creation time is known, so that Palmistry never
+/// takes a process that reused the pid for it.
+pub fn enqueue_palmistry_identified_child_liveness_file(
+    pid: u32,
+    child_session_id: u64,
+    creation_time_100ns: Option<u64>,
+    liveness_path: impl Into<PathBuf>,
+    threshold: Duration,
+) {
+    enqueue_child_watch_command(PalmistryChildWatchCommand::RegisterFile {
+        pid,
+        child_session_id,
+        liveness_path: liveness_path.into(),
+        threshold,
+        creation_time_100ns,
     });
 }
 
@@ -323,9 +343,11 @@ pub fn drain_palmistry_child_watch_commands(handle: &mut PalmistryHandle) -> usi
                 child_session_id,
                 liveness_path,
                 threshold,
-            } => handle.register_child_liveness_file(
+                creation_time_100ns,
+            } => handle.register_child(
                 pid,
                 child_session_id,
+                creation_time_100ns,
                 &liveness_path,
                 threshold,
             ),
@@ -749,6 +771,8 @@ enum LauncherControlMessage {
         liveness_kind: LauncherChildLivenessKind,
         liveness_ref: PathBuf,
         threshold_ms: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        creation_time_100ns: Option<u64>,
     },
     /// Remove a child process from Palmistry's passive child-stall watch.
     DeregisterChild { pid: u32, child_session_id: u64 },
@@ -1417,6 +1441,17 @@ impl PalmistryHandle {
         liveness_path: &Path,
         threshold: Duration,
     ) -> io::Result<()> {
+        self.register_child(pid, child_session_id, None, liveness_path, threshold)
+    }
+
+    fn register_child(
+        &mut self,
+        pid: u32,
+        child_session_id: u64,
+        creation_time_100ns: Option<u64>,
+        liveness_path: &Path,
+        threshold: Duration,
+    ) -> io::Result<()> {
         self.send_control_expect_ack(
             &LauncherControlMessage::RegisterChild {
                 pid,
@@ -1424,6 +1459,7 @@ impl PalmistryHandle {
                 liveness_kind: LauncherChildLivenessKind::FileCounter,
                 liveness_ref: liveness_path.to_path_buf(),
                 threshold_ms: threshold.as_millis() as u64,
+                creation_time_100ns,
             },
             "palmistry register child",
         )
@@ -2361,6 +2397,7 @@ mod tests {
             liveness_kind: LauncherChildLivenessKind::FileCounter,
             liveness_ref: PathBuf::from("child.progress"),
             threshold_ms: 5000,
+            creation_time_100ns: None,
         };
         assert_eq!(
             serde_json::to_string(&register).unwrap(),

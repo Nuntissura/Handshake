@@ -40,9 +40,9 @@
 //! contract-sanctioned AC-013-4 typed blocker (`FrForwardBlocker::SchemaIncompatible` — the existing FR
 //! `runtime_chat_event` route cannot carry the survivor shape) until WP-KERNEL-016 lands a survivor
 //! ingestion shape, so every captured record currently accumulates as `forwarded:false`. Growth is
-//! BOUNDED BY EVENT RATE, not by time: one small JSON file per confirmed freeze / crash / child-stall
-//! EDGE (edge-triggered detectors, never per poll tick), so a healthy install writes nothing and even a
-//! crash-looping install writes one record per death. Pruning/compaction policy (age- or count-based) is
+//! BOUNDED BY EVENT RATE, not by time: one small JSON file per confirmed freeze / crash / child-stall /
+//! child-exit EDGE (edge-triggered detectors, never per poll tick), so an install without registered
+//! children and without failures writes nothing and even a crash-looping install writes one record per death. Pruning/compaction policy (age- or count-based) is
 //! deliberately NOT invented here — it is a WP-KERNEL-016 decision alongside the ingestion shape, when
 //! "forwarded" becomes reachable and forwarded records become safe to expire.
 //!
@@ -66,6 +66,7 @@ use serde::{Deserialize, Serialize};
 use handshake_diag_ring::{DiagEvent, DiagEventCode};
 use palmistry_control_protocol::{is_survivor_report_name, SurvivorReport, SURVIVOR_INDEX_FILE_NAME};
 
+use crate::child_registry::ChildEnd;
 use crate::child_stall::ChildStallReport;
 use crate::crash_capture::{CrashDetection, CrashRecord};
 
@@ -86,6 +87,8 @@ pub enum SurvivorRecordKind {
     Crash,
     /// A child process is alive but its passive progress source stopped advancing (MT-106).
     ChildStall,
+    /// The process of a registered child ended.
+    ChildExit,
 }
 
 impl SurvivorRecordKind {
@@ -96,7 +99,7 @@ impl SurvivorRecordKind {
         match self {
             SurvivorRecordKind::Freeze => DiagEventCode::FreezeSuspected,
             SurvivorRecordKind::Crash => DiagEventCode::CrashDetected,
-            SurvivorRecordKind::ChildStall => DiagEventCode::Other,
+            SurvivorRecordKind::ChildStall | SurvivorRecordKind::ChildExit => DiagEventCode::Other,
         }
     }
 
@@ -107,6 +110,7 @@ impl SurvivorRecordKind {
             SurvivorRecordKind::Freeze => "freeze",
             SurvivorRecordKind::Crash => "crash",
             SurvivorRecordKind::ChildStall => "child-stall",
+            SurvivorRecordKind::ChildExit => "child-exit",
         }
     }
 }
@@ -126,6 +130,29 @@ pub enum SurvivorProbeResult {
     /// Not applicable (a crash record has no live hung-window probe).
     NotApplicable,
 }
+
+/// Whether a registered child still ran when its host failed. Sorted as written: running ones first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum SurvivorChildState {
+    Alive,
+    /// The watcher could not open the process.
+    Unknown,
+    Exited,
+}
+
+/// One registered child in the record of a host failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurvivorChild {
+    pub child_process_id: u32,
+    pub child_session_id: u64,
+    /// With the pid it names one process.
+    pub creation_time_100ns: Option<u64>,
+    pub state: SurvivorChildState,
+    pub exit_code: Option<u32>,
+}
+
+/// The most children that the record of a host failure lists.
+pub const MAX_SURVIVOR_CHILDREN: usize = 64;
 
 /// The TYPED-ALLOWLIST durable survivor record (§6.13.8). EVERY field is a fixed-width integer, a typed
 /// enum, a numeric timestamp, an opaque session token, or a LOCAL file-path reference — there is NO
@@ -168,17 +195,17 @@ pub struct SurvivorRecord {
     pub crash_detection: Option<CrashDetection>,
     /// CRASH only: the faulting thread id, if a CrashContext carried one (0/None otherwise).
     pub faulting_thread_id: Option<u64>,
-    /// CRASH only: the parent OS exit code, if the handle resolved one (`None` for a freeze or a
-    /// CrashContext-driven dump).
+    /// CRASH: the parent OS exit code, if the handle resolved one (`None` for a CrashContext-driven dump).
+    /// CHILD-EXIT: the exit code of the child, if it could be read.
     pub exit_code: Option<u32>,
     /// CRASH only: the LOCAL path of the out-of-process minidump file, if one was written. A LOCAL path
     /// string reference — NEVER a URL, NEVER the dump bytes (§6.13.8 local-only, RISK-013-6). `None` for
     /// a freeze or a post-mortem record.
     pub minidump_path: Option<PathBuf>,
-    /// CHILD-STALL only: OS pid of the stalled child process.
+    /// CHILD records only: OS pid of the stalled or ended child process.
     #[serde(default)]
     pub child_process_id: Option<u32>,
-    /// CHILD-STALL only: opaque child-session token assigned by the launcher.
+    /// CHILD records only: opaque child-session token assigned by the launcher.
     #[serde(default)]
     pub child_session_id: Option<u64>,
     /// CHILD-STALL only: last progress counter observed before the child stopped advancing.
@@ -190,6 +217,12 @@ pub struct SurvivorRecord {
     /// CHILD-STALL only: stable numeric reason code.
     #[serde(default)]
     pub child_stall_reason_code: Option<u16>,
+    /// CHILD-EXIT only: the creation time of the ended process.
+    #[serde(default)]
+    pub child_creation_time_100ns: Option<u64>,
+    /// CRASH only: the children that were registered when the host failed.
+    #[serde(default)]
+    pub children: Vec<SurvivorChild>,
     /// Wall-clock millis since the UNIX epoch when the record was captured (a numeric timestamp).
     pub captured_at_unix_ms: u128,
     /// IDEMPOTENT FORWARD FLAG (RISK-013-5): `false` until [`crate::fr_forward`] has successfully posted
@@ -234,6 +267,8 @@ impl SurvivorRecord {
             last_progress_counter: None,
             last_progress_ts_nanos: None,
             child_stall_reason_code: None,
+            child_creation_time_100ns: None,
+            children: Vec::new(),
             captured_at_unix_ms: now_unix_ms(),
             forwarded: false,
         }
@@ -264,6 +299,8 @@ impl SurvivorRecord {
             last_progress_counter: None,
             last_progress_ts_nanos: None,
             child_stall_reason_code: None,
+            child_creation_time_100ns: None,
+            children: Vec::new(),
             captured_at_unix_ms: now_unix_ms(),
             forwarded: false,
         }
@@ -298,9 +335,54 @@ impl SurvivorRecord {
             last_progress_counter: Some(report.last_progress_counter),
             last_progress_ts_nanos: Some(report.last_progress_ts_nanos),
             child_stall_reason_code: Some(report.reason_code.as_u16()),
+            child_creation_time_100ns: None,
+            children: Vec::new(),
             captured_at_unix_ms: now_unix_ms(),
             forwarded: false,
         }
+    }
+
+    /// Build a CHILD-EXIT record. `process_id` remains the watched Handshake parent pid.
+    pub fn from_child_exit(
+        session_id: &str,
+        process_id: u32,
+        child_process_id: u32,
+        child_session_id: u64,
+        end: ChildEnd,
+        last_event_count: u32,
+    ) -> Self {
+        Self {
+            schema_version: SURVIVOR_SCHEMA_VERSION.to_owned(),
+            kind: SurvivorRecordKind::ChildExit,
+            session_id: session_id.to_string(),
+            process_id,
+            event_code: SurvivorRecordKind::ChildExit.diag_event_code().as_u16(),
+            stale_ms: 0,
+            last_heartbeat_counter: 0,
+            last_heartbeat_ts_nanos: 0,
+            last_event_count,
+            last_events: Vec::new(),
+            probe_result: SurvivorProbeResult::NotApplicable,
+            crash_detection: None,
+            faulting_thread_id: None,
+            exit_code: end.exit_code,
+            minidump_path: None,
+            child_process_id: Some(child_process_id),
+            child_session_id: Some(child_session_id),
+            last_progress_counter: None,
+            last_progress_ts_nanos: None,
+            child_stall_reason_code: None,
+            child_creation_time_100ns: end.creation_time_100ns,
+            children: Vec::new(),
+            captured_at_unix_ms: now_unix_ms(),
+            forwarded: false,
+        }
+    }
+
+    pub fn with_children(mut self, mut children: Vec<SurvivorChild>) -> Self {
+        children.truncate(MAX_SURVIVOR_CHILDREN);
+        self.children = children;
+        self
     }
 
     pub fn with_last_events(mut self, events: &[DiagEvent]) -> Self {
@@ -339,6 +421,11 @@ impl SurvivorRecord {
             "last_progress_counter",
             "last_progress_ts_nanos",
             "child_stall_reason_code",
+            "child_creation_time_100ns",
+            "children",
+            // the fields of one entry of `children`:
+            "creation_time_100ns",
+            "state",
             "captured_at_unix_ms",
             "forwarded",
             // tag keys emitted by the `#[serde(tag = ...)]` enums (NOT content; a fixed vocabulary):
@@ -363,6 +450,9 @@ pub fn assert_typed_allowlist(record: &SurvivorRecord) -> Result<(), String> {
         || record.last_events.iter().any(|event| !event.is_survivable_ordinary())
     {
         return Err("survivor ordinary-event snapshot violates its bounded numeric allowlist".to_owned());
+    }
+    if record.children.len() > MAX_SURVIVOR_CHILDREN {
+        return Err("survivor child list is longer than its bound".to_owned());
     }
     let value = serde_json::to_value(record).map_err(|e| format!("serialize: {e}"))?;
     let obj = value
@@ -508,19 +598,22 @@ impl SurvivorStore {
         &self.dir
     }
 
-    /// The durable file path for a record. Freeze/crash remain one file per (kind, session); child stalls
-    /// include child_session_id so multiple watched children in one app session do not overwrite each
-    /// other.
+    /// The durable file path for a record. Freeze/crash remain one file per (kind, session); child records
+    /// include the child so multiple watched children in one app session do not overwrite each other.
     fn record_path(&self, record: &SurvivorRecord) -> PathBuf {
         let base = format!(
             "survivor-{}-{}",
             record.kind.wire_tag(),
             safe_session_token(&record.session_id)
         );
-        let name = if record.kind == SurvivorRecordKind::ChildStall {
-            format!("{base}-child-{}.json", record.child_session_id.unwrap_or(0))
-        } else {
-            format!("{base}.json")
+        let child = record.child_session_id.unwrap_or(0);
+        let name = match record.kind {
+            SurvivorRecordKind::ChildStall => format!("{base}-child-{child}.json"),
+            SurvivorRecordKind::ChildExit => format!(
+                "{base}-child-{child}-{}.json",
+                record.child_process_id.unwrap_or(0)
+            ),
+            SurvivorRecordKind::Freeze | SurvivorRecordKind::Crash => format!("{base}.json"),
         };
         self.dir.join(name)
     }

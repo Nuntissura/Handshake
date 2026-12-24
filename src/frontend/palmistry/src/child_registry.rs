@@ -2,9 +2,11 @@
 //!
 //! The registry owns no child work and never waits for a child to answer. It reads a bounded passive
 //! progress source, checks process liveness with a nonblocking probe, and emits `ChildStallReport`s from
-//! [`crate::child_stall::ChildStallDetector`].
+//! [`crate::child_stall::ChildStallDetector`]. A child that ended is reported once with its exit code, and the
+//! registry can say which registered children still run. It holds a child only with the rights to wait for it
+//! and to query it, and names it by pid and creation time.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -15,6 +17,10 @@ use crate::child_stall::{
     ChildProcessState, ChildProgress, ChildStallDetector, ChildStallReport, ChildStallState,
     CHILD_STALL_THRESHOLD,
 };
+use crate::survivor_store::{SurvivorChild, SurvivorChildState, MAX_SURVIVOR_CHILDREN};
+
+/// Ended children kept for the record of a host failure; the oldest goes first.
+const MAX_ENDED_CHILDREN: usize = MAX_SURVIVOR_CHILDREN;
 
 /// Passive child-progress source kind. Only file-counter is implemented for MT-106 because it is simple,
 /// portable, inspectable, and does not require a responsive child process.
@@ -38,6 +44,16 @@ enum ChildLivenessSource {
 /// Nonblocking process-state probe.
 pub trait ChildProcessProbe: Send + Sync {
     fn state(&self) -> ChildProcessState;
+
+    /// The exit code of an ended process; `None` when it cannot be read.
+    fn exit_code(&self) -> Option<u32> {
+        None
+    }
+
+    /// When the held process was created, in 100 ns units; with the pid it names one process.
+    fn creation_time_100ns(&self) -> Option<u64> {
+        None
+    }
 }
 
 pub type ChildProbeFactory =
@@ -46,7 +62,24 @@ pub type ChildProbeFactory =
 /// A thread-safe collection of watched children.
 pub struct ChildRegistry {
     probe_factory: ChildProbeFactory,
-    children: Mutex<HashMap<ChildKey, WatchedChild>>,
+    children: Mutex<Children>,
+}
+
+#[derive(Default)]
+struct Children {
+    watched: HashMap<ChildKey, WatchedChild>,
+    /// Children that ended and that the launcher has not deregistered, oldest first.
+    ended: VecDeque<(ChildKey, ChildEnd)>,
+    /// Ends that a deregistration saw before a poll did; the next poll reports them.
+    unreported: Vec<ChildObservation>,
+}
+
+/// What is known of a child that ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChildEnd {
+    pub creation_time_100ns: Option<u64>,
+    /// `None` when the exit code cannot be read.
+    pub exit_code: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,10 +92,20 @@ struct WatchedChild {
     detector: ChildStallDetector,
     liveness: ChildLivenessSource,
     probe: Box<dyn ChildProcessProbe + Send + Sync>,
+    creation_time_100ns: Option<u64>,
     /// MT-108 (MT-106 residual): the last non-healthy observation discriminant emitted for this child,
     /// so `poll_observations` fires a Suspected/NoBaseline diagnostic ONCE on entry (edge-triggered)
     /// rather than every poll while the condition persists.
     last_observation: Option<ObservationDiscriminant>,
+}
+
+impl WatchedChild {
+    fn end(&self) -> ChildEnd {
+        ChildEnd {
+            creation_time_100ns: self.creation_time_100ns,
+            exit_code: self.probe.exit_code(),
+        }
+    }
 }
 
 /// The variant of a non-healthy child observation, used only to edge-debounce repeated Suspected /
@@ -74,7 +117,7 @@ enum ObservationDiscriminant {
     Stalled,
 }
 
-/// A non-healthy observation for one watched child on a poll. MT-108 (MT-106 residual): the diagnostics
+/// An observation for one watched child on a poll: non-healthy, or its end. MT-108 (MT-106 residual): the diagnostics
 /// surface emits an event per observation so Suspected + NoBaseline child stalls are visible, not only
 /// confirmed `Stalled` edges.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,13 +137,15 @@ pub enum ChildObservationKind {
     Suspected { stale_ms: u64 },
     /// A confirmed durable child stall (process alive + progress stale). Carries the durable report.
     Stalled(ChildStallReport),
+    /// The process of the child ended. Reported once.
+    Exited(ChildEnd),
 }
 
 impl ChildRegistry {
     pub fn new(probe_factory: ChildProbeFactory) -> Self {
         Self {
             probe_factory,
-            children: Mutex::new(HashMap::new()),
+            children: Mutex::new(Children::default()),
         }
     }
 
@@ -115,6 +160,35 @@ impl ChildRegistry {
         threshold: Duration,
         now: Instant,
     ) -> io::Result<()> {
+        self.register_identified_file_child(
+            pid,
+            child_session_id,
+            None,
+            liveness_path,
+            threshold,
+            now,
+        )
+    }
+
+    /// [`register_file_child`](Self::register_file_child) for a launcher that knows when its child was created.
+    /// A process that holds the pid with another creation time is not the child and is refused.
+    pub fn register_identified_file_child(
+        &self,
+        pid: u32,
+        child_session_id: u64,
+        creation_time_100ns: Option<u64>,
+        liveness_path: impl Into<PathBuf>,
+        threshold: Duration,
+        now: Instant,
+    ) -> io::Result<()> {
+        let probe = (self.probe_factory)(pid);
+        let held = probe.creation_time_100ns();
+        if creation_time_100ns.is_some() && held.is_some() && creation_time_100ns != held {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the process with this pid is not the registered child",
+            ));
+        }
         let liveness_path = liveness_path.into();
         let threshold = if threshold.is_zero() {
             CHILD_STALL_THRESHOLD
@@ -128,20 +202,20 @@ impl ChildRegistry {
         let watched = WatchedChild {
             detector,
             liveness: ChildLivenessSource::FileCounter(liveness_path),
-            probe: (self.probe_factory)(pid),
+            probe,
+            creation_time_100ns: creation_time_100ns.or(held),
             last_observation: None,
         };
         let mut guard = self
             .children
             .lock()
             .map_err(|_| io::Error::other("child registry mutex poisoned"))?;
-        guard.insert(
-            ChildKey {
-                pid,
-                child_session_id,
-            },
-            watched,
-        );
+        let key = ChildKey {
+            pid,
+            child_session_id,
+        };
+        guard.ended.retain(|(ended, _)| *ended != key);
+        guard.watched.insert(key, watched);
         Ok(())
     }
 
@@ -149,12 +223,59 @@ impl ChildRegistry {
         let Ok(mut guard) = self.children.lock() else {
             return false;
         };
-        guard
-            .remove(&ChildKey {
-                pid,
-                child_session_id,
-            })
-            .is_some()
+        let key = ChildKey {
+            pid,
+            child_session_id,
+        };
+        if let Some(watched) = guard.watched.remove(&key) {
+            // An end that no poll has seen yet is still reported once.
+            if watched.probe.state() == ChildProcessState::Exited {
+                guard.unreported.push(ChildObservation {
+                    child_pid: pid,
+                    child_session_id,
+                    kind: ChildObservationKind::Exited(watched.end()),
+                });
+            }
+            return true;
+        }
+        let ended = guard.ended.len();
+        guard.ended.retain(|(ended, _)| *ended != key);
+        guard.ended.len() != ended
+    }
+
+    /// The registered children and whether each one still runs, running ones first, at most
+    /// [`MAX_SURVIVOR_CHILDREN`].
+    pub fn snapshot(&self) -> Vec<SurvivorChild> {
+        let Ok(guard) = self.children.lock() else {
+            return Vec::new();
+        };
+        let watched = guard.watched.iter().map(|(key, watched)| {
+            let (state, exit_code) = match watched.probe.state() {
+                ChildProcessState::Alive => (SurvivorChildState::Alive, None),
+                ChildProcessState::Exited => {
+                    (SurvivorChildState::Exited, watched.probe.exit_code())
+                }
+                ChildProcessState::Unknown => (SurvivorChildState::Unknown, None),
+            };
+            SurvivorChild {
+                child_process_id: key.pid,
+                child_session_id: key.child_session_id,
+                creation_time_100ns: watched.creation_time_100ns,
+                state,
+                exit_code,
+            }
+        });
+        let ended = guard.ended.iter().map(|(key, end)| SurvivorChild {
+            child_process_id: key.pid,
+            child_session_id: key.child_session_id,
+            creation_time_100ns: end.creation_time_100ns,
+            state: SurvivorChildState::Exited,
+            exit_code: end.exit_code,
+        });
+        let mut children: Vec<_> = watched.chain(ended).collect();
+        children.sort_by_key(|child| (child.state, child.child_process_id));
+        children.truncate(MAX_SURVIVOR_CHILDREN);
+        children
     }
 
     /// Poll every watched child and return only the CONFIRMED durable stall reports (the healthy ->
@@ -174,14 +295,15 @@ impl ChildRegistry {
     /// plus (MT-108 / MT-106 residual) `Suspected` and `NoBaseline` observations that were previously
     /// computed by the detector and then dropped. Suspected/NoBaseline are edge-triggered (emitted once
     /// on entry) so the diagnostics stream is not spammed every poll; confirmed `Stalled` uses the
-    /// detector's own report edge. Exited children are removed. This is the diagnostics-facing surface:
-    /// the run loop emits one diagnostics event per observation.
+    /// detector's own report edge. An exited child is reported once and no longer watched. This is the
+    /// diagnostics-facing surface: the run loop emits one diagnostics event per observation.
     pub fn poll_observations(&self, now: Instant) -> Vec<ChildObservation> {
         let sources = {
             let Ok(guard) = self.children.lock() else {
                 return Vec::new();
             };
             guard
+                .watched
                 .iter()
                 .map(|(key, watched)| (*key, watched.liveness.clone()))
                 .collect::<Vec<_>>()
@@ -199,10 +321,10 @@ impl ChildRegistry {
         let Ok(mut guard) = self.children.lock() else {
             return Vec::new();
         };
-        let mut observations = Vec::new();
+        let mut observations = std::mem::take(&mut guard.unreported);
         let mut exited = Vec::new();
         for (key, progress) in readings {
-            let Some(watched) = guard.get_mut(&key) else {
+            let Some(watched) = guard.watched.get_mut(&key) else {
                 continue;
             };
             let poll = watched.detector.poll(now, watched.probe.state(), progress);
@@ -255,14 +377,26 @@ impl ChildRegistry {
             }
         }
         for key in exited {
-            guard.remove(&key);
+            let Some(watched) = guard.watched.remove(&key) else {
+                continue;
+            };
+            let end = watched.end();
+            observations.push(ChildObservation {
+                child_pid: key.pid,
+                child_session_id: key.child_session_id,
+                kind: ChildObservationKind::Exited(end),
+            });
+            guard.ended.push_back((key, end));
+            if guard.ended.len() > MAX_ENDED_CHILDREN {
+                guard.ended.pop_front();
+            }
         }
         observations
     }
 
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.children.lock().map(|g| g.len()).unwrap_or(0)
+        self.children.lock().map(|g| g.watched.len()).unwrap_or(0)
     }
 
     #[cfg(test)]
@@ -309,9 +443,12 @@ impl ChildProcessProbe for UnknownProcessProbe {
 #[cfg(windows)]
 mod platform {
     use super::{ChildProcessProbe, ChildProcessState, UnknownProcessProbe};
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     const PROCESS_SYNCHRONIZE: u32 = 0x0010_0000;
@@ -347,6 +484,38 @@ mod platform {
                 WAIT_OBJECT_0 => ChildProcessState::Exited,
                 _ => ChildProcessState::Unknown,
             }
+        }
+
+        fn exit_code(&self) -> Option<u32> {
+            if self.state() != ChildProcessState::Exited {
+                return None;
+            }
+            let mut code = 0u32;
+            // SAFETY: the handle is held by this probe and was opened with the right to query.
+            #[allow(unsafe_code)]
+            let read = unsafe { GetExitCodeProcess(self.handle, &mut code) };
+            (read != 0).then_some(code)
+        }
+
+        fn creation_time_100ns(&self) -> Option<u64> {
+            let [mut created, mut exited, mut kernel, mut user] = [FILETIME {
+                dwLowDateTime: 0,
+                dwHighDateTime: 0,
+            }; 4];
+            // SAFETY: the handle is held by this probe and the four out-pointers are valid.
+            #[allow(unsafe_code)]
+            let read = unsafe {
+                GetProcessTimes(
+                    self.handle,
+                    &mut created,
+                    &mut exited,
+                    &mut kernel,
+                    &mut user,
+                )
+            };
+            (read != 0).then(|| {
+                (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)
+            })
         }
     }
 

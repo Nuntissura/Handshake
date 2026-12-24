@@ -59,6 +59,8 @@ pub enum McpServerProcessState {
 pub struct McpServerProcessStatus {
     pub state: McpServerProcessState,
     pub pid: Option<u32>,
+    /// With the pid it names one process; a reader that opens the pid checks it.
+    pub creation_time_100ns: Option<u64>,
     pub process_uuid: Option<Uuid>,
     pub starts: u64,
     /// Output on standard error is counted and discarded, as it may hold secrets.
@@ -210,6 +212,7 @@ impl ServerProcessTransport {
         }
         self.observer.change(|status| {
             status.pid = Some(pid);
+            status.creation_time_100ns = Some(creation);
             status.process_uuid = Some(process_uuid);
             status.starts += 1;
         });

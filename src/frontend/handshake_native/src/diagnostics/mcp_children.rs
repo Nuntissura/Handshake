@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use super::{enqueue_palmistry_child_deregister, enqueue_palmistry_child_liveness_file};
+use super::{enqueue_palmistry_child_deregister, enqueue_palmistry_identified_child_liveness_file};
 use crate::local_account::AuthenticatedContext;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -19,8 +19,9 @@ const NO_COUNTER_NOTE_AFTER: Duration = Duration::from_secs(5);
 
 static FOLLOWED_LOGIN: Mutex<Weak<AuthenticatedContext>> = Mutex::new(Weak::new());
 
-/// A server process: its OS process id and the watch id taken from the backend's process record.
-type ServerProcess = (u32, u64);
+/// A server process: its OS process id, the watch id taken from the backend's process record, and the
+/// creation time that with the pid names the process.
+type ServerProcess = (u32, u64, Option<u64>);
 
 fn is_followed(account: &Arc<AuthenticatedContext>) -> bool {
     FOLLOWED_LOGIN
@@ -79,19 +80,29 @@ async fn running_servers(
             .filter_map(|process| {
                 let pid = u32::try_from(process["pid"].as_u64()?).ok()?;
                 let record = uuid::Uuid::parse_str(process["process_uuid"].as_str()?).ok()?;
-                Some((pid, record.as_u128() as u64))
+                Some((
+                    pid,
+                    record.as_u128() as u64,
+                    process["creation_time_100ns"].as_u64(),
+                ))
             })
             .collect(),
     )
 }
 
 fn apply(watched: &mut HashSet<ServerProcess>, running: HashSet<ServerProcess>) {
-    for &(pid, watch_id) in running.difference(watched) {
+    for &(pid, watch_id, created) in running.difference(watched) {
         let never_written =
             std::env::temp_dir().join(format!("handshake-mcp-no-counter-{watch_id:x}"));
-        enqueue_palmistry_child_liveness_file(pid, watch_id, never_written, NO_COUNTER_NOTE_AFTER);
+        enqueue_palmistry_identified_child_liveness_file(
+            pid,
+            watch_id,
+            created,
+            never_written,
+            NO_COUNTER_NOTE_AFTER,
+        );
     }
-    for &(pid, watch_id) in watched.difference(&running) {
+    for &(pid, watch_id, _) in watched.difference(&running) {
         enqueue_palmistry_child_deregister(pid, watch_id);
     }
     *watched = running;
