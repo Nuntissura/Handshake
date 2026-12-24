@@ -3727,6 +3727,19 @@ struct LoomImportRequest {
     mime: Option<String>,
 }
 
+/// The route takes the file itself, or names an Atelier intake item whose file Atelier holds.
+#[derive(Debug, Deserialize)]
+struct LoomImportBody {
+    #[serde(default)]
+    intake_item_id: Option<Uuid>,
+    #[serde(default)]
+    bytes_b64: Option<String>,
+    #[serde(default)]
+    original_filename: Option<String>,
+    #[serde(default)]
+    mime: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 struct LoomImportResult {
     dedup_hit: bool,
@@ -3751,7 +3764,7 @@ async fn import_loom_asset_authenticated(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     headers: HeaderMap,
-    payload: Result<Json<LoomImportRequest>, JsonRejection>,
+    payload: Result<Json<LoomImportBody>, JsonRejection>,
 ) -> ApiResult<Json<LoomImportResult>> {
     let account = loom_workspace_account(
         &state,
@@ -3760,7 +3773,7 @@ async fn import_loom_asset_authenticated(
         crate::storage::surreal::resource_authority::ResourceAction::Create,
     )
     .await?;
-    let Json(payload) = payload.map_err(|rejection| match rejection.status() {
+    let Json(body) = payload.map_err(|rejection| match rejection.status() {
         StatusCode::PAYLOAD_TOO_LARGE => import_too_large(),
         status => (
             status,
@@ -3769,6 +3782,37 @@ async fn import_loom_asset_authenticated(
             }),
         ),
     })?;
+    let payload = match (body.intake_item_id, body.bytes_b64) {
+        (None, Some(bytes_b64)) => LoomImportRequest {
+            bytes_b64,
+            original_filename: body.original_filename,
+            mime: body.mime,
+        },
+        (Some(item_id), None) => {
+            let (file_name, original) =
+                crate::api::atelier::intake_item_original(&state, &headers, item_id)
+                    .await
+                    .map_err(|(status, Json(denied))| {
+                        (
+                            status,
+                            Json(ErrorResponse {
+                                error: denied.error,
+                            }),
+                        )
+                    })?
+                    .ok_or_else(|| {
+                        not_found(
+                            "HSK-404-LOOM-IMPORT: Atelier holds no copy of this file, only its checksum",
+                        )
+                    })?;
+            LoomImportRequest {
+                bytes_b64: STANDARD.encode(&original.bytes),
+                original_filename: Some(file_name),
+                mime: Some(original.asset.mime),
+            }
+        }
+        _ => return Err(bad_request("HSK-400-LOOM-IMPORT-BODY")),
+    };
     let ctx = account.ctx.clone();
     let loom_workspace = workspace_id.clone();
     let (result, preview_job) = account

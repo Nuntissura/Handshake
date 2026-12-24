@@ -19,6 +19,7 @@ use account_session_support::OwnerSession;
 use async_trait::async_trait;
 use atelier_surreal_support::AtelierSurrealHarness;
 use handshake_core::atelier::intake::intake_event_family;
+use handshake_core::atelier::NewMediaAsset;
 use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::diagnostics::{DiagFilter, Diagnostic, DiagnosticsStore, ProblemGroup};
 use handshake_core::flight_recorder::{
@@ -489,6 +490,122 @@ async fn a_large_picture_arrives_through_the_loom_import() {
     let imported: Value = response.json().await.expect("import response JSON");
     assert_eq!(status, reqwest::StatusCode::OK, "large picture: {imported}");
     assert!(imported["asset_id"].is_string(), "{imported}");
+
+    server.abort();
+    let _ = server.await;
+    harness.shutdown().await;
+    if let Some(previous) = previous_workspace_root {
+        std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", previous);
+    } else {
+        std::env::remove_var("HANDSHAKE_WORKSPACE_ROOT");
+    }
+    drop(workspace_root);
+}
+
+/// MT-033: an intake item whose file Atelier holds arrives by its id, with no path read; an item of
+/// another account is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_picture_arrives_by_its_intake_item_and_another_account_is_refused() {
+    let _binding_guard = NATIVE_BINDING_ENV_LOCK.lock().await;
+    let binding = NativeSessionBinding::install();
+    let harness = AtelierSurrealHarness::create_with_production_schemas().await;
+    let state = app_state(&harness).await;
+    let store = harness.atelier.clone();
+    let workspace_root = tempfile::tempdir().expect("Loom import workspace root");
+    let previous_workspace_root = std::env::var_os("HANDSHAKE_WORKSPACE_ROOT");
+    std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", workspace_root.path());
+    let owner = OwnerSession::provision(&harness.storage, &binding.token)
+        .await
+        .named_as_in_the_app(&harness.storage)
+        .await;
+    let workspace_id = owner.create_workspace(&state).await;
+    let other = OwnerSession::provision(&harness.storage, &binding.token)
+        .await
+        .named_as_in_the_app(&harness.storage)
+        .await;
+    let other_workspace_id = other.create_workspace(&state).await;
+    // The shape orphan recovery leaves behind: the file is a media asset, the item names it by
+    // an artifact reference and its checksum.
+    let artifact = atelier_surreal_support::write_native_media_artifact(
+        format!("held picture {}", Uuid::new_v4()).as_bytes(),
+    );
+    handshake_core::api::atelier::with_account_session(&state, &owner.headers(), async {
+        store
+            .materialize_media_asset(&NewMediaAsset {
+                content_hash: artifact.content_hash.clone(),
+                mime: "image/png".to_owned(),
+                byte_len: artifact.byte_len,
+                source_provenance: Some("MT-033 held intake original".to_owned()),
+                artifact_ref: artifact.artifact_ref.clone(),
+            })
+            .await
+    })
+    .await
+    .expect("owner account session")
+    .expect("materialize the held picture");
+    let (base, server) = serve(state).await;
+    let http = owner.client();
+
+    let batch: Value = http
+        .post(format!("{base}/atelier/intake/batches"))
+        .json(&json!({
+            "idempotency_key": format!("mt033-held-{}", Uuid::new_v4()),
+            "source_label": "MT-033 held originals",
+            "mode": "manual",
+            "profile_mode": "loose_profile"
+        }))
+        .send()
+        .await
+        .expect("create intake batch")
+        .json()
+        .await
+        .expect("batch JSON");
+    let batch_id = batch["batch_id"].as_str().expect("batch_id");
+    let item: Value = http
+        .post(format!("{base}/atelier/intake/batches/{batch_id}/items"))
+        .json(&json!({
+            "source_path": artifact.artifact_ref,
+            "file_name": "held.png",
+            "byte_len": artifact.byte_len,
+            "content_hash": format!("sha256:{}", artifact.content_hash)
+        }))
+        .send()
+        .await
+        .expect("create intake item")
+        .json()
+        .await
+        .expect("item JSON");
+    let item_id = item["item_id"].as_str().expect("item_id");
+    let by_item = json!({ "intake_item_id": item_id });
+
+    let response = http
+        .post(format!("{base}/workspaces/{workspace_id}/loom/import"))
+        .json(&by_item)
+        .send()
+        .await
+        .expect("import by intake item");
+    let status = response.status();
+    let imported: Value = response.json().await.expect("import response JSON");
+    assert_eq!(status, reqwest::StatusCode::OK, "held picture: {imported}");
+    assert_eq!(imported["content_hash"], artifact.content_hash, "{imported}");
+
+    // Another account cannot read the item, even into its own workspace.
+    let refused = other
+        .client()
+        .post(format!("{base}/workspaces/{other_workspace_id}/loom/import"))
+        .json(&by_item)
+        .send()
+        .await
+        .expect("foreign import by item");
+    assert_eq!(refused.status(), reqwest::StatusCode::NOT_FOUND);
+    let refused = other
+        .client()
+        .post(format!("{base}/workspaces/{workspace_id}/loom/import"))
+        .json(&by_item)
+        .send()
+        .await
+        .expect("foreign import into the owner's workspace");
+    assert_eq!(refused.status(), reqwest::StatusCode::FORBIDDEN);
 
     server.abort();
     let _ = server.await;

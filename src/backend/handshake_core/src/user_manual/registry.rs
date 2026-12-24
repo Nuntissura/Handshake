@@ -1182,7 +1182,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/import",
         "Import a file asset (media) into the workspace asset store.",
-        "JSON/base64 asset import payload; a file of at most 64 MiB, above that 413.",
+        "JSON {bytes_b64, original_filename, mime}, or {intake_item_id} for an Atelier intake item whose file Atelier holds (404 when it holds only the checksum); a file of at most 64 MiB, above that 413.",
         "JSON asset row (asset_id)."
     ),
     surface!(

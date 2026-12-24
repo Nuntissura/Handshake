@@ -28,7 +28,9 @@ use crate::atelier::intake::{
     IntakeBatchMode, IntakeItemLoomProjection, IntakeLaneCounts, IntakeProfileMode, NewIntakeBatch,
     NewIntakeItem,
 };
-use crate::atelier::media::MediaAssetBytesError;
+use crate::atelier::media::{
+    canonical_sha256_content_hash, MediaAssetBytes, MediaAssetBytesError,
+};
 use crate::atelier::search::{
     AiTagSuggestion, AiTagSuggestionDecision, AiTagSuggestionStatus, NewAiTagSuggestion,
 };
@@ -214,6 +216,42 @@ pub(crate) fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a s
 }
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
+
+/// The file Atelier holds for an intake item: the media asset with the item's checksum, read as the
+/// caller's own account like the item and `GET /atelier/media-assets/:asset_id/bytes`. No path of the
+/// item is opened. `Ok(None)`: the item is readable, but Atelier holds no copy of its file.
+pub(crate) async fn intake_item_original(
+    state: &AppState,
+    headers: &HeaderMap,
+    item_id: Uuid,
+) -> Result<Option<(String, MediaAssetBytes)>, ApiError> {
+    use crate::atelier::AtelierError;
+
+    let account = atelier_account(state, headers, ResourceAction::Read).await?;
+    let store = atelier_store(state);
+    let item = as_account(state, &account, store.get_intake_item_by_id(item_id))
+        .await
+        .map_err(atelier_error)?
+        .ok_or_else(|| {
+            atelier_error(AtelierError::NotFound(format!("intake item {item_id}")))
+        })?;
+    let Some(content_hash) = item.content_hash.as_deref() else {
+        return Ok(None);
+    };
+    let content_hash = canonical_sha256_content_hash(content_hash).map_err(atelier_error)?;
+    let Some(asset) = as_account(state, &account, store.get_media_asset_by_hash(&content_hash))
+        .await
+        .map_err(atelier_error)?
+    else {
+        return Ok(None);
+    };
+    match as_account(state, &account, store.read_media_asset_bytes(asset.asset_id)).await {
+        Ok(original) => Ok(original.map(|original| (item.file_name, original))),
+        Err(MediaAssetBytesError::PayloadMissing) => Ok(None),
+        Err(MediaAssetBytesError::Store(error)) => Err(atelier_error(error)),
+        Err(_) => Err(internal_error("media asset integrity check failed")),
+    }
+}
 
 /// The constant protected-resource denial (same body as `api::authority::constant_denial`).
 fn protected_denial() -> ApiError {
