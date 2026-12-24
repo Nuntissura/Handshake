@@ -476,12 +476,13 @@ fn account_text_edit(
     value: &mut String,
     completion: &mut AccountTextCompletion,
     allow_actions: bool,
+    editable: bool,
 ) {
     completion.reconcile(value);
     let id = egui::Id::new(author_id);
-    let replacement = allow_actions.then(|| crate::mcp::accesskit_string_set_value(ui, id)).flatten();
+    let replacement = (allow_actions && editable).then(|| crate::mcp::accesskit_string_set_value(ui, id)).flatten();
     let label = ui.label(label);
-    let response = ui.add(egui::TextEdit::singleline(value)
+    let response = ui.add_enabled(editable, egui::TextEdit::singleline(value)
         .id(id).desired_width(150.0)).labelled_by(label.id);
     if let Some(replacement) = replacement {
         *value = replacement;
@@ -506,9 +507,9 @@ fn account_text_edit(
     });
 }
 
-fn account_password_edit(ui: &mut egui::Ui, password: &mut String, allow_actions: bool) {
+fn account_password_edit(ui: &mut egui::Ui, password: &mut String, allow_actions: bool, editable: bool) {
     let id = egui::Id::new("account.password");
-    if allow_actions {
+    if allow_actions && editable {
         if let Some(replacement) = crate::mcp::accesskit_string_set_value(ui, id) {
             zeroize::Zeroize::zeroize(password);
             *password = replacement;
@@ -517,7 +518,7 @@ fn account_password_edit(ui: &mut egui::Ui, password: &mut String, allow_actions
         }
     }
     let label = ui.label("Password");
-    let response = ui.add(egui::TextEdit::singleline(password)
+    let response = ui.add_enabled(editable, egui::TextEdit::singleline(password)
         .id(id).desired_width(150.0).password(true)).labelled_by(label.id);
     crate::accessibility::emit_interactive_node(ui.ctx(), response.id, "account.password");
     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -618,7 +619,7 @@ impl AccountUi {
     pub fn show_first_workspace(&mut self, ui: &mut egui::Ui, allow_actions: bool) {
         ui.horizontal_wrapped(|ui| {
             account_text_edit(ui, "Workspace name", "account.first-workspace-name",
-                &mut self.workspace_name, &mut self.workspace_name_completion, allow_actions);
+                &mut self.workspace_name, &mut self.workspace_name_completion, allow_actions, true);
             let create = ui.add_enabled(
                 self.pending.is_none() && !self.first_workspace_requested && !self.workspace_name.trim().is_empty(),
                 egui::Button::new("Create workspace"),
@@ -711,7 +712,9 @@ impl AccountUi {
         let authenticated = self.context.is_some();
         let account_error = self.error.clone();
         let pending = self.pending.is_some();
-        let can_press = !pending && self.waiting_sign_in.is_none();
+        // What a held press will send must not change under it, so the fields are closed until it is sent or cancelled.
+        let waiting = self.waiting_sign_in.is_some();
+        let can_press = !pending && !waiting;
         egui::TopBottomPanel::top("local-account").show(ctx, |ui| {
             let mut controls = |ui: &mut egui::Ui| { ui.horizontal_wrapped(|ui| {
                 if let Some(context) = &self.context {
@@ -739,7 +742,7 @@ impl AccountUi {
                         crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "account.logout");
                     }
                     account_text_edit(ui, "New workspace name", "account.workspace-name",
-                        &mut self.workspace_name, &mut self.workspace_name_completion, allow_actions);
+                        &mut self.workspace_name, &mut self.workspace_name_completion, allow_actions, true);
                     let create = ui.add_enabled(
                         self.pending.is_none() && !self.workspace_name.trim().is_empty(),
                         egui::Button::new("Create workspace"),
@@ -766,8 +769,8 @@ impl AccountUi {
                         line.on_hover_text("Password: 12–1024 UTF-8 bytes");
                     }
                     account_text_edit(ui, "Account name", "account.name", &mut self.account_name,
-                        &mut self.account_name_completion, allow_actions);
-                    account_password_edit(ui, &mut self.password, allow_actions);
+                        &mut self.account_name_completion, allow_actions, !waiting);
+                    account_password_edit(ui, &mut self.password, allow_actions, !waiting);
                     let button = ui.add_enabled(
                         can_press,
                         egui::Button::new(if self.setup_required == Some(true) {
@@ -835,6 +838,12 @@ impl AccountUi {
                     ui.spinner();
                     let line = ui.label("The backend does not answer yet. This is sent as soon as it does.");
                     crate::accessibility::emit_interactive_node(ctx, line.id, "account.waiting");
+                    let cancel = ui.button("Cancel");
+                    crate::accessibility::emit_interactive_node(ctx, cancel.id, "account.cancel-waiting");
+                    if allow_actions && cancel.clicked() {
+                        self.waiting_sign_in = None;
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "account.cancel-waiting");
+                    }
                 }
                 if let Some(error) = &self.error {
                     let label = ui.label(error);
@@ -991,7 +1000,7 @@ mod tests {
     ) -> crate::accessibility::UiTreeSnapshot {
         let output = ctx.run(egui::RawInput { events, focused: true, ..Default::default() }, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                account_text_edit(ui, "New workspace name", "account.workspace-name", value, completion, true);
+                account_text_edit(ui, "New workspace name", "account.workspace-name", value, completion, true, true);
             });
         });
         crate::accessibility::collect_ui_tree_snapshot(&output.platform_output.accesskit_update.unwrap())
@@ -1209,7 +1218,7 @@ mod tests {
             let output = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     account_text_edit(ui, "New workspace name", "account.workspace-name", &mut value,
-                        &mut completion, true);
+                        &mut completion, true, true);
                 });
             });
             crate::accessibility::collect_ui_tree_snapshot(&output.platform_output.accesskit_update.unwrap())

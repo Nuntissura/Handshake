@@ -39752,7 +39752,8 @@ impl HandshakeApp {
             let operator_chat = self.operator_chat_inventory_refresh.as_ref().filter(|chat| {
                 open_workspace.is_some_and(|workspace| chat.wants_folder(workspace))
             });
-            if chat_wants_folder || operator_chat.is_some() {
+            // Not while the dialog is open: the folder chosen there is the one to offer.
+            if (chat_wants_folder || operator_chat.is_some()) && self.workspace_root_dialog.is_none() {
                 if let Ok(folder) = self.active_workspace_root_text() {
                     if let (Some(chat), Some(workspace)) = (operator_chat, open_workspace) {
                         chat.offer_folder(workspace, folder.clone());
