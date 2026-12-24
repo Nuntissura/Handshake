@@ -31,6 +31,12 @@ pub struct ScreenshotResult {
     /// RFC3339-ish UTC capture timestamp (`<unix_seconds>.<nanos>Z`), matching the snapshot's clock
     /// format (no chrono dependency).
     pub captured_at_utc: String,
+    /// SHA-256 of the decoded PNG bytes, to match the reply with stored evidence.
+    pub sha256: String,
+    /// The egui viewport, the window title and the owning process of a live capture.
+    pub viewport_id: Option<String>,
+    pub title: Option<String>,
+    pub pid: Option<u32>,
 }
 
 impl ScreenshotResult {
@@ -42,6 +48,10 @@ impl ScreenshotResult {
             "width": self.width,
             "height": self.height,
             "captured_at_utc": self.captured_at_utc,
+            "sha256": self.sha256,
+            "viewport_id": self.viewport_id,
+            "title": self.title,
+            "pid": self.pid,
         })
     }
 }
@@ -65,7 +75,12 @@ impl std::error::Error for ScreenshotError {}
 /// `Harness::render()` + the `image` PNG encoder, both already available); this builds the
 /// transport-ready result so the tool layer and a future socket transport share one shape.
 pub fn screenshot_from_png(png_bytes: &[u8], width: u32, height: u32) -> ScreenshotResult {
+    use sha2::{Digest, Sha256};
     ScreenshotResult {
+        sha256: format!("{:x}", Sha256::digest(png_bytes)),
+        viewport_id: None,
+        title: None,
+        pid: None,
         png_base64: encode_base64(png_bytes),
         width,
         height,
@@ -810,7 +825,10 @@ fn capture_live_frame(
     tracing::debug!(capture_id = token, phase = "png_encoding_completed", success = encoded.is_ok(),
         elapsed_ms = started.elapsed().as_secs_f64() * 1000.0, "live frame capture phase");
     encoded.map_err(|error| ScreenshotError(format!("PNG encode failed: {error}")))?;
-    let screenshot = screenshot_from_png(&png, width, height);
+    let mut screenshot = screenshot_from_png(&png, width, height);
+    screenshot.viewport_id = Some(format!("{:?}", entry.window.descriptor.viewport_id));
+    screenshot.title = Some(entry.window.descriptor.title.clone());
+    screenshot.pid = Some(std::process::id());
     tracing::debug!(capture_id = token, phase = "response_encoding_completed",
         elapsed_ms = started.elapsed().as_secs_f64() * 1000.0, "live frame capture phase");
     Ok(screenshot)
@@ -1219,5 +1237,6 @@ mod tests {
         assert_eq!(v["width"], 320);
         assert_eq!(v["height"], 240);
         assert!(v["captured_at_utc"].as_str().unwrap().ends_with('Z'));
+        assert_eq!(v["sha256"], "c3ab8ff13720e8ad9047dd39466b3c8974e592c2fa383d4a3960714caef0c4f2");
     }
 }
