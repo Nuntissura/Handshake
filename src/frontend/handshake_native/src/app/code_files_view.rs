@@ -93,6 +93,26 @@ impl HandshakeApp {
         self.keep_unsaved_code(Some(ctx), false);
     }
 
+    /// Ctrl+Shift+S in a popped-out window: Save As for its code tab, the export choice for its note.
+    pub(super) fn save_as_in_popout(&mut self, ctx: &egui::Context, pane_id: &PaneId, model: bool) {
+        match self.editor_target_for_pane(pane_id) {
+            Some(ActiveEditorTarget::Code) => {
+                let main_window = super::code_explorer_view::by_model(ctx);
+                super::code_explorer_view::note_model_acting(ctx, main_window || model);
+                self.save_code_as(ctx, Some(pane_id.clone()));
+                super::code_explorer_view::note_model_acting(ctx, main_window);
+            }
+            Some(ActiveEditorTarget::Rich) => {
+                let note = self.rich_state_of(self.note_view_in(pane_id));
+                if let Ok(mut state) = note.lock() {
+                    state.export_picker_open = true;
+                }
+            }
+            None => return,
+        }
+        ctx.request_repaint();
+    }
+
     /// Save As for the code tab `pane_id` shows. The Windows window asks for the file, and asks again before
     /// an existing one is replaced. True when the window was opened.
     pub(super) fn save_code_as(&mut self, ctx: &egui::Context, pane_id: Option<PaneId>) -> bool {

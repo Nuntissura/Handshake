@@ -41224,6 +41224,9 @@ impl HandshakeApp {
         // a window of its own has its own snapshot.
         let drawn_inside = self.frame_ctx.as_ref().is_some_and(|ctx| ctx.embed_viewports());
         let mut descriptors: HashMap<PaneId, crate::mcp::ArgusWindowDescriptor> = HashMap::new();
+        // Ctrl+Shift+S pressed in a popped-out window: the pane, and whether a model pressed it.
+        let mut save_as_asked: Option<(PaneId, bool)> = None;
+        let settings_open = self.settings_open;
         let _merged_back = self
             .popout_manager
             .show_all(ctx, title_for, |ctx, _class, pane_id| {
@@ -41259,6 +41262,8 @@ impl HandshakeApp {
                     PopOutLifecycle::BeforeRender { pane_id, ctx, class, open, close_requested } => {
                         let window_id = crate::popout_window::argus_window_id(pane_id);
                         if class == egui::ViewportClass::Embedded { return true; }
+                        // The main window's input hook does not see this window's input.
+                        code_explorer_view::note_person_input(ctx, &ctx.input(|input| input.events.clone()));
                         if open {
                             let Some(descriptor) = descriptors.get(pane_id).filter(|descriptor| descriptor.viewport_id == ctx.viewport_id()) else { return true; };
                             if let Ok(epoch) = windows.register(descriptor.clone()) { epochs.insert(pane_id.clone(), epoch); }
@@ -41267,8 +41272,16 @@ impl HandshakeApp {
                             windows.begin_close(&window_id);
                             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                         }
+                        let own_events = ctx.input(|input| input.events.len());
                         if windows.pump_viewport_input(ctx, &window_id, open && !close_requested).unwrap_or(false) {
                             ctx.request_repaint();
+                        }
+                        let model = ctx.input(|input| input.events.len()) > own_events;
+                        // Taken before the editor reads it as Save: it means here what it means in the main window.
+                        if open && !close_requested && !settings_open
+                            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S))
+                        {
+                            save_as_asked = Some((pane_id.clone(), model));
                         }
                         true
                     }
@@ -41353,6 +41366,9 @@ impl HandshakeApp {
         // Detached panes render after the docked drain. Consume only commands/navigation from the
         // document-tagged pop-out sources; unrelated feeds and retries remain once-per-frame.
         self.drive_popout_code_editor_mounts(ctx, &popout_documents, &popout_panes);
+        if let Some((pane_id, model)) = save_as_asked {
+            self.save_as_in_popout(ctx, &pane_id, model);
+        }
 
         // ── Command palette overlay (MT-016) ────────────────────────────────────────────────────────
         // Rendered LAST (after the menu bar, the title/project strips, the left rail, the central pane

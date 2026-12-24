@@ -1714,7 +1714,8 @@ too large for it) is not deleted and the status line says so; nothing is deleted
 Save As (Ctrl+Shift+S, FILE > Save As…) on a code tab shows the Windows save window, for a file, for text without \
 a file and for recovered text; the window asks before an existing file is replaced. The byte order mark and line \
 endings stay, and the tab moves to the new file. A file that is open with unsaved text is not written over. Code \
-that belongs to a note is saved with Save.\n\n\
+that belongs to a note is saved with Save. In a popped-out window Ctrl+Shift+S does the same as in the main \
+window, for code and for notes.\n\n\
 Index this folder. code-explorer.index indexes the opened folder for symbols, references and code search; \
 code-explorer.index-status shows how far it is, code-explorer.index-stop stops it. With a server that reports \
 progress, a stopped run keeps the files indexed so far. With an older server only the waiting can be given up: \
