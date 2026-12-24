@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-226",
   "created_at_utc": "2026-12-24T14:26:03Z",
-  "updated_at_utc": "2026-12-24T14:26:03Z",
+  "updated_at_utc": "2026-12-24T14:26:54Z",
   "identity": {
     "mt_id": "MT-226",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Local and cloud chat: earlier turns, loaded model, Stop, answer while it is written",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -62,7 +62,7 @@
     "materialized_acceptance": [
       {
         "id": "AC226-1",
-        "text": "The model knows the earlier turns of the same chat: a message is sent with the full or windowed history of its chat. When the history does not fit the context window, it is shortened deterministically, configurable per model family. After a restart of Handshake the chat continues from its last message (OI226-1 says for which sign-in). For a cloud model the disclosure and the consent cover the earlier turns that are sent. Turns of another session's thread are not sent."
+        "text": "The model knows the earlier turns of the same chat: a message is sent with the full or windowed history of its chat. When the history does not fit the context window, it is shortened deterministically, configurable per model family. This holds within the same live sign-in session; continuing an own chat after a new login is left out (OI226-1). For a cloud model the disclosure and the consent cover the earlier turns that are sent. Turns of another session's thread are not sent."
       },
       {
         "id": "AC226-2",
@@ -111,7 +111,7 @@
       "Any path not allocated by the host lead at claim time"
     ],
     "stop_conditions": [
-      "OI226-1 is open and the work reaches the continuation of a chat under a new sign-in"
+      "The work would continue a chat after a new login while OI226-1 is open"
     ]
   },
   "proof": {
@@ -124,7 +124,7 @@
         "claim_refs": [
           "AC226-1"
         ],
-        "command_or_method": "One test over the chat route with a recording model: two messages in one chat, then a reopened store and a third message; the sent prompt holds the earlier turns. The same test checks that another person's turn is not in the prompt, and that the disclosed cloud payload is the sent payload, earlier turns included.",
+        "command_or_method": "One test over the chat route with a recording model: three messages in one chat within one live sign-in session; the sent prompt holds the earlier turns. The same test checks that another person's turn is not in the prompt, and that the disclosed cloud payload is the sent payload, earlier turns included.",
         "expected": "The prompt of message three holds turns one and two; no foreign turn; disclosed and sent payload are the same.",
         "timeout_seconds": null,
         "on_timeout": "record_timeout",
@@ -187,7 +187,7 @@
           "AC226-3",
           "AC226-4"
         ],
-        "command_or_method": "One try by hand in the running app with a local model: two messages that build on each other, stop an answer, close and open the app, ask again.",
+        "command_or_method": "One try by hand in the running app with a local model: two messages that build on each other, stop an answer, ask again in the same chat.",
         "expected": "Written down as seen, with the model and the head commit.",
         "timeout_seconds": null,
         "on_timeout": "record_timeout",
@@ -223,7 +223,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Host lead: decide OI226-1 and allocate the write paths."
+    "next_actor": "Host lead: allocate the write paths."
   },
   "scope": {
     "summary": "Four existing duties of the Master Spec for the local and the cloud chat. MT-098 and MT-172 stay as they are; this MT blocks no other MT.",
@@ -248,7 +248,7 @@
       "Any path not allocated by the host lead at claim time"
     ],
     "acceptance_criteria": [
-      "AC226-1: The model knows the earlier turns of the same chat: a message is sent with the full or windowed history of its chat. When the history does not fit the context window, it is shortened deterministically, configurable per model family. After a restart of Handshake the chat continues from its last message (OI226-1 says for which sign-in). For a cloud model the disclosure and the consent cover the earlier turns that are sent. Turns of another session's thread are not sent.",
+      "AC226-1: The model knows the earlier turns of the same chat: a message is sent with the full or windowed history of its chat. When the history does not fit the context window, it is shortened deterministically, configurable per model family. This holds within the same live sign-in session; continuing an own chat after a new login is left out (OI226-1). For a cloud model the disclosure and the consent cover the earlier turns that are sent. Turns of another session's thread are not sent.",
       "AC226-2: A local chat model that the loading policy marks as hot stays loaded after an answer, so the next message to it does not load it again. The policy also says which models load on demand and when a model is evicted. Loading and unloading are logged with VRAM/CPU and throughput metrics.",
       "AC226-3: A Stop button in the chat ends the running answer: the model call checks the cancellation flag at tool-call boundaries and between streaming chunks, and the run ends as CANCELLED, not as FAILED.",
       "AC226-4: The answer appears in the chat while it is written: the chunks of the model are shown as they are generated, up to an explicit end-of-stream marker."
@@ -290,7 +290,7 @@
         "section": "4.3.9.19.4",
         "lines": "2492-2500",
         "quote": "continues from the last message",
-        "note": "With INV-RECOVER-001 (line 2504) the ground for 'also after a restart'."
+        "note": "With INV-RECOVER-001 (line 2504) the ground for 'also after a restart'. That part is left out for now and stays open under OI226-1."
       },
       {
         "for": "AC226-1",
@@ -542,9 +542,13 @@
   "open_items": [
     {
       "id": "OI226-1",
-      "item": "After a restart under the same, still live sign-in session a chat can continue (2.3.13.12.9, WP012-P2-AUTH-R2-010, and 4.3.9.19.4). After a new login it cannot: WP012-P2-AUTH-R2-014 (module 02, line 2883) allows a new session only to read an own earlier chat and says it MUST NOT continue it. A new login can continue an own chat only after a change of that text. Whether the app keeps a sign-in over a restart was not read; if it asks for a new login each time, the restart part of AC226-1 waits for this decision. Not decided here.",
-      "owner": "Host lead; the Operator can decide otherwise",
-      "blocks": "Only the continuation under a new login"
+      "status": "OPEN",
+      "item": "Continuing an own chat after a new login is left out of AC226-1.",
+      "reason": "The app asks for a new login at every start (seen by the host lead in the hand test of 4f02a6b8). WP012-P2-AUTH-R2-014 (module 02, line 2883) lets a new session only read an own earlier chat; it MUST NOT continue it. So after a restart no own chat can be continued, although 4.3.9.19.4 (module 07, line 2500) lets a session continue from the last message.",
+      "host_lead_decision_20261224": "WP012-P2-AUTH-R2-014 stays as it is. AC226-1 covers the earlier turns within the same live session.",
+      "waits_for": "A word of the Operator; the host lead tells them in plain words.",
+      "effect": "Until then this item is no ground to fail MT-226. It covers nothing else.",
+      "owner": "Host lead"
     }
   ],
   "handoff": {
