@@ -315,6 +315,30 @@ fn source_control_keeps_the_staged_part_and_reads_the_stored_versions() {
     write(repo_dir.path(), "a.txt", "one\ntwo\n");
     repo.stage(&["a.txt"]).expect("stage");
     write(repo_dir.path(), "a.txt", "one\ntwo\nthree\n");
+    // The same for a file in a folder, next to one that is only staged and one that is new.
+    write(repo_dir.path(), "src/both.txt", "staged\n");
+    write(repo_dir.path(), "src/staged.txt", "staged\n");
+    repo.stage(&["src/both.txt", "src/staged.txt"])
+        .expect("stage");
+    write(repo_dir.path(), "src/both.txt", "edited further\n");
+    write(repo_dir.path(), "src/new.txt", "new\n");
+    repo.discard(&["src"], true).expect("discard the folder");
+    let on_disk = |path: &str| {
+        let text = fs::read_to_string(repo_dir.path().join(path)).expect("file is there");
+        text.replace('\r', "")
+    };
+    assert_eq!(on_disk("src/both.txt"), "staged\n");
+    assert_eq!(on_disk("src/staged.txt"), "staged\n");
+    assert_eq!(on_disk("src/new.txt"), "new\n");
+    let status = repo.status().expect("status");
+    for path in ["src/both.txt", "src/staged.txt"] {
+        let entry = status.entries.iter().find(|entry| entry.path == path);
+        let entry = entry.expect("still staged");
+        assert_eq!(
+            (entry.index, entry.worktree),
+            (Some(StatusCode::Added), None)
+        );
+    }
 
     let text = |version| {
         let stored = repo.file_version("a.txt", version).expect("stored version");

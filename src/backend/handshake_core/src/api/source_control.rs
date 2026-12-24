@@ -325,6 +325,11 @@ async fn discard(
 ) -> ApiResult<SourceControlReceipt> {
     let repo = repo(payload.repo_path).await?;
     let paths = path_refs(&payload.paths);
+    let operation = if payload.unstaged_only {
+        "discard_unstaged"
+    } else {
+        "discard"
+    };
     if !payload.confirmed {
         return repo
             .discard(&paths, payload.confirmed)
@@ -333,7 +338,7 @@ async fn discard(
     }
     let normalized_paths = normalize_paths(&paths).map_err(map_error)?;
     let event_ledger_event_id =
-        record_write_receipt(&state, &headers, &repo, "discard", normalized_paths, None).await?;
+        record_write_receipt(&state, &headers, &repo, operation, normalized_paths, None).await?;
     let mut receipt = git_work(move || {
         let paths = path_refs(&payload.paths);
         if payload.unstaged_only {

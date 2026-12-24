@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
-    io,
+    io::{self, Read},
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -188,7 +188,12 @@ impl SourceControlRepository {
     }
 
     fn open_with(path: &Path, stop: Option<Arc<AtomicBool>>) -> Result<Self, SourceControlError> {
-        let output = run_git_bytes(path, stop.as_deref(), ["rev-parse", "--show-toplevel"])?;
+        let output = run_git_bytes(
+            path,
+            stop.as_deref(),
+            None,
+            ["rev-parse", "--show-toplevel"],
+        )?;
         let root = String::from_utf8_lossy(&output).trim().to_string();
         if root.is_empty() {
             return Err(SourceControlError::InvalidRepository {
@@ -279,7 +284,19 @@ impl SourceControlRepository {
         if size > MAX_VERSION_BYTES {
             return Ok(answer(VersionState::TooLarge, String::new()));
         }
-        let bytes = self.git_bytes(["cat-file", "--filters", object.as_str()])?;
+        // A note of Git LFS is short; the file it stands for may be very large.
+        if size < 1024 {
+            let stored = self.git_bytes(["cat-file", "blob", object.as_str()])?;
+            if lfs_size(&stored).is_some_and(|size| size > MAX_VERSION_BYTES) {
+                return Ok(answer(VersionState::TooLarge, String::new()));
+            }
+        }
+        let bytes = run_git_bytes(
+            &self.root,
+            self.stop.as_deref(),
+            Some(MAX_VERSION_BYTES),
+            ["cat-file", "--filters", object.as_str()],
+        )?;
         if bytes.len() as u64 > MAX_VERSION_BYTES {
             return Ok(answer(VersionState::TooLarge, String::new()));
         }
@@ -383,6 +400,26 @@ impl SourceControlRepository {
                 untracked_paths.push(path.clone());
             } else if mixed.contains(path.as_str()) {
                 mixed_paths.push(path.as_str());
+            } else if status
+                .entries
+                .iter()
+                .any(|entry| is_below(path, &entry.path))
+            {
+                // A folder: each changed file in it goes back to its staged or committed version.
+                // What is staged stays, and so do new files, because git could not bring them back.
+                mixed_paths.extend(
+                    status
+                        .entries
+                        .iter()
+                        .filter(|entry| is_below(path, &entry.path))
+                        .filter(|entry| {
+                            !matches!(
+                                entry.worktree,
+                                None | Some(StatusCode::Untracked | StatusCode::Added)
+                            )
+                        })
+                        .map(|entry| entry.path.as_str()),
+                );
             } else {
                 tracked_paths.push(path.clone());
             }
@@ -547,13 +584,14 @@ impl SourceControlRepository {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        run_git_bytes(&self.root, self.stop.as_deref(), args)
+        run_git_bytes(&self.root, self.stop.as_deref(), None, args)
     }
 }
 
 fn run_git_bytes<I, S>(
     repo: &Path,
     stop: Option<&AtomicBool>,
+    most: Option<u64>,
     args: I,
 ) -> Result<Vec<u8>, SourceControlError>
 where
@@ -583,12 +621,14 @@ where
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let output = match stop {
-        None => command.output()?,
-        Some(stop) => output_unless_stopped(command, stop)?,
+    let output = match (stop, most) {
+        (None, None) => command.output()?,
+        (stop, most) => watched_output(command, stop, most.unwrap_or(u64::MAX - 1))?,
     };
 
-    if output.status.success() {
+    // Git ends with an error when its reader stops early; the caller sees that it got too much.
+    let cut_off = most.is_some_and(|most| output.stdout.len() as u64 > most);
+    if output.status.success() || cut_off {
         return Ok(output.stdout);
     }
 
@@ -606,31 +646,34 @@ where
     })
 }
 
-fn read_all(mut pipe: impl io::Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+/// Reads at most one byte more than `most` and then closes the pipe.
+fn read_all(pipe: impl io::Read + Send + 'static, most: u64) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = pipe.read_to_end(&mut bytes);
+        let _ = pipe.take(most + 1).read_to_end(&mut bytes);
         bytes
     })
 }
 
 /// Run a reading git command to its end, or end it when `stop` is set.
-fn output_unless_stopped(
+fn watched_output(
     mut command: Command,
-    stop: &AtomicBool,
+    stop: Option<&AtomicBool>,
+    most: u64,
 ) -> Result<std::process::Output, SourceControlError> {
-    if stop.load(Ordering::Acquire) {
+    let stopped = || stop.is_some_and(|stop| stop.load(Ordering::Acquire));
+    if stopped() {
         return Err(SourceControlError::Stopped);
     }
     let mut child = command.spawn()?;
-    let stdout = child.stdout.take().map(|pipe| read_all(pipe));
-    let stderr = child.stderr.take().map(|pipe| read_all(pipe));
+    let stdout = child.stdout.take().map(|pipe| read_all(pipe, most));
+    let stderr = child.stderr.take().map(|pipe| read_all(pipe, u64::MAX - 1));
     let mut wait = Duration::from_millis(1);
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if stop.load(Ordering::Acquire) {
+        if stopped() {
             let _ = child.kill();
             let _ = child.wait();
             return Err(SourceControlError::Stopped);
@@ -809,6 +852,22 @@ fn normalize_repo_path(path: &str) -> Result<String, SourceControlError> {
     }
 
     Ok(parts.join("/"))
+}
+
+fn is_below(folder: &str, path: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.len() > 1 && rest.starts_with('/'))
+}
+
+/// The real size of a file that Git LFS keeps elsewhere; git itself stores only a short note of it.
+fn lfs_size(stored: &[u8]) -> Option<u64> {
+    let note = std::str::from_utf8(stored).ok()?;
+    if !note.starts_with("version https://git-lfs.github.com/spec/") {
+        return None;
+    }
+    note.lines()
+        .find_map(|line| line.strip_prefix("size "))
+        .and_then(|size| size.trim().parse().ok())
 }
 
 fn literal_pathspec(path: &str) -> String {
