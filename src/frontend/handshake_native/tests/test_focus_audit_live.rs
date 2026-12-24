@@ -703,6 +703,7 @@ fn live_focus_and_keyboard_audit_is_quiet_under_swarm() {
     let exe = env!("CARGO_BIN_EXE_handshake-native");
     let spawn = std::process::Command::new(exe)
         .env("LOCALAPPDATA", &tmp)
+        .env("HANDSHAKE_DATA_DIR", tmp.join("data"))
         .env("HANDSHAKE_NATIVE_TEST", "1")
         .spawn();
 

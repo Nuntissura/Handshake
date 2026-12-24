@@ -1457,6 +1457,8 @@ impl LiveApp {
         let mut command = Command::new(native_exe);
         command
             .env("LOCALAPPDATA", &tmp)
+            .env("HANDSHAKE_DATA_DIR", tmp.join("data"))
+            .env("HANDSHAKE_NATIVE_TEST", "1")
             .env("HANDSHAKE_DIAGNOSTICS_DIR", &diagnostics_dir)
             .env_remove("HANDSHAKE_PROOF_ACCOUNT_NAME")
             .env_remove("HANDSHAKE_PROOF_ACCOUNT_PASSWORD");

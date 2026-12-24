@@ -1617,6 +1617,8 @@ mod live_native {
             ("TMP", child_tmp.clone().into_os_string()),
             ("TEMP", child_tmp.clone().into_os_string()),
             ("HANDSHAKE_NATIVE_TEST", "1".into()),
+            // A backend beside the app keeps its store here, not in the user's data folder.
+            ("HANDSHAKE_DATA_DIR", child_tmp.join("data").into_os_string()),
             (
                 "HANDSHAKE_PALMISTRY_EXE",
                 palmistry_exe.as_os_str().to_owned(),
