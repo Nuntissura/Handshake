@@ -1736,12 +1736,12 @@ pub async fn fetch_health(url: &str) -> Result<HealthInfo, AppError> {
 
 /// REST client for the backend's SurrealDB-authoritative workbench-layout surface
 /// (`GET`/`PUT /workspaces/:workspace_id/workbench/layout`, schema id
-/// `hsk.workbench_layout_state@1`).
+/// `hsk.native_worksurface_layout@1`, kept per person).
 ///
 /// This is the REAL [`LayoutTransport`] the app wires into its [`LayoutPersistenceManager`]: the
 /// native layout persists THROUGH this REST endpoint into the embedded SurrealDB store +
 /// EventLedger `handshake_core` owns in-process — there is no local
-/// file authority (CX-503S / Data Posture). The endpoint stores the snapshot as an opaque
+/// file authority (CX-503S / Data Posture). The endpoint takes and returns the snapshot as the
 /// `layout_state` JSON value, so this client speaks `serde_json::Value` directly and never depends on
 /// the `handshake_core` crate's types.
 ///
@@ -3336,7 +3336,10 @@ impl LayoutTransport for WorkbenchLayoutClient {
             let resp = crate::local_account::AuthenticatedRequest::new(
                 client.clone(),
                 account.clone(),
-                client.get(&url).timeout(LAYOUT_REQUEST_TIMEOUT),
+                client
+                    .get(&url)
+                    .header("x-hsk-layout-schema", crate::layout_persistence::LAYOUT_SCHEMA_ID)
+                    .timeout(LAYOUT_REQUEST_TIMEOUT),
             )
             .send()
             .await
@@ -3364,8 +3367,9 @@ impl LayoutTransport for WorkbenchLayoutClient {
     }
 
     /// `PUT /workspaces/:id/workbench/layout` with `SaveWorkbenchLayoutRequest { layout_state }`.
-    /// A non-success status or a transport error is a TRANSIENT [`LayoutError::Transport`] the
-    /// manager retries; the in-memory layout is unaffected by a save failure.
+    /// A refusal of this layout or of this person is [`LayoutError::Refused`]. Any other non-success status
+    /// or a transport error is a TRANSIENT [`LayoutError::Transport`] the manager retries; the in-memory
+    /// layout is unaffected by a save failure.
     fn save(&self, workspace_id: &str, layout_state: Value) -> Result<(), LayoutError> {
         let url = self.layout_url(workspace_id);
         let client = self.client.clone();
@@ -3384,10 +3388,11 @@ impl LayoutTransport for WorkbenchLayoutClient {
             .await
             .map_err(|e| LayoutError::Transport(e.to_string()))?;
             if !resp.status().is_success() {
-                return Err(LayoutError::Transport(format!(
-                    "PUT layout non-success status {}",
-                    resp.status()
-                )));
+                let message = format!("PUT layout non-success status {}", resp.status());
+                return Err(match resp.status().as_u16() {
+                    400 | 401 | 403 | 404 | 413 | 422 => LayoutError::Refused(message),
+                    _ => LayoutError::Transport(message),
+                });
             }
             Ok(())
         })
@@ -12329,6 +12334,17 @@ impl RichDocClient {
             .await
             .map_err(|e| AppError::Http(e.to_string()))?;
         RichDocBody::from_document(&resp.document)
+    }
+
+    /// Whether the backend says that this document does not exist or may not be read. Any other failure
+    /// says nothing about the document.
+    pub async fn document_is_gone(&self, document_id: &str) -> bool {
+        use crate::backend::knowledge_documents::{HskDocumentHeaders, KnowledgeDocumentsError};
+        let headers = HskDocumentHeaders::for_operator(self.session_run_id.clone(), document_id);
+        matches!(
+            self.consolidated().load_document(&headers, document_id).await,
+            Err(KnowledgeDocumentsError::NotFound(_) | KnowledgeDocumentsError::Forbidden(_))
+        )
     }
 
     /// `PUT /knowledge/documents/{id}/save` with `{expected_version, content_json}` -> the

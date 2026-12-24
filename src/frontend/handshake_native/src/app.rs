@@ -4,6 +4,7 @@
 //! driveable headlessly by egui_kittest.
 
 mod journal_editor;
+mod layout_restore;
 mod new_note;
 mod note_reference_navigation;
 
@@ -6202,6 +6203,9 @@ pub struct HandshakeApp {
     pending_dirty_code_tab_close: Option<String>,
     /// Notes without a document on the server: their first saves and their closing.
     new_notes: new_note::NewNotes,
+    /// What the tabs of a restored layout show, while it is fetched.
+    layout_restore: layout_restore::LayoutRestore,
+    layout_save_failed: bool,
     /// Stable remainder of a Close All/Close Others operation paused by a dirty prompt.
     pending_tab_close_batch: VecDeque<PendingTabCloseTarget>,
     /// Save-and-close confirmations waiting for their exact save snapshots to complete. Keyed per
@@ -8635,6 +8639,8 @@ impl HandshakeApp {
             code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
+            layout_restore: Default::default(),
+            layout_save_failed: false,
             pending_tab_close_batch: VecDeque::new(),
             code_document_close_after_save: HashMap::new(),
             last_editor_command: None,
@@ -13723,6 +13729,8 @@ impl HandshakeApp {
             code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
+            layout_restore: Default::default(),
+            layout_save_failed: false,
             pending_tab_close_batch: VecDeque::new(),
             code_document_close_after_save: HashMap::new(),
             last_editor_command: None,
@@ -17176,7 +17184,7 @@ impl HandshakeApp {
         // an inactive-but-visible pane cannot remain on Loading forever.
         let Some((pane_id, document_id)) =
             visible_bindings.into_iter().find(|(pane_id, document_id)| {
-                if self
+                if self.layout_restore.asks_for_note(document_id) || self
                     .editor_mounts
                     .rich_documents
                     .is_view_ready(document_id, pane_id)
@@ -38215,6 +38223,8 @@ impl HandshakeApp {
         if let Ok(Some(snapshot)) = result {
             if let Err(error)=self.apply_layout_snapshot(snapshot,monitor_extent) {
                 self.layout_manager.lock().unwrap_or_else(|error|error.into_inner()).reject_restore(error);
+            } else {
+                self.restore_tab_contents();
             }
         }
         // Re-baseline change detection to the just-settled layout so the restore is not re-saved.
@@ -38384,6 +38394,7 @@ impl HandshakeApp {
         // (a) Drain a delivered off-thread load result (non-blocking — only reads an already-set cell).
         let extent = self.monitor_extent;
         self.poll_layout_load(extent);
+        self.poll_restored_tab_contents();
         // (b) Kick off a load when the active project has no (or a stale) loaded layout and none is in
         //     flight. `spawn_layout_load` marks `loaded_project_id` immediately so this does not re-spawn
         //     every frame; the worker delivers into the cell for (a) next frame.
@@ -39927,6 +39938,7 @@ impl HandshakeApp {
                         // renders here when present so the seam outcome is PERCEIVABLE (rendered label +
                         // live AccessKit node) after the overlay closes; a no-op when no nav status is set.
                         self.quick_switcher_nav_status_segment(ui);
+                        self.layout_save_status_segment(ui);
                         let undo_ctx = self.frame_ctx.as_ref().unwrap_or(ctx);
                         self.mt035_undo_status_segment(ui, undo_ctx);
                         self.lsp_status_segment(ui);
@@ -43672,6 +43684,7 @@ impl eframe::App for HandshakeApp {
     /// teardown paths.
     fn on_exit(&mut self) {
         self.store_unsaved_text_before_exit();
+        self.store_layout_before_exit();
         self.shutdown_kumihimo();
         self.shutdown_mcp_server();
         self.shutdown_runtime_once();

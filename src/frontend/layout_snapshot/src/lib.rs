@@ -412,6 +412,8 @@ pub enum LayoutError {
     /// Transport (HTTP) failure talking to the backend layout endpoint. Treated as TRANSIENT by the
     /// persistence manager's retry logic — the layout in memory is unaffected.
     Transport(String),
+    /// The backend refused this layout, or this person may not store it. The same save would be refused again.
+    Refused(String),
 }
 
 impl LayoutError {
@@ -455,6 +457,7 @@ impl std::fmt::Display for LayoutError {
             }
             LayoutError::Serde(e) => write!(f, "layout serde error: {e}"),
             LayoutError::Transport(e) => write!(f, "layout transport error: {e}"),
+            LayoutError::Refused(e) => write!(f, "layout refused: {e}"),
         }
     }
 }

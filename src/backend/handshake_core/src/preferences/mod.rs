@@ -210,6 +210,8 @@ pub enum PreferenceConstraint {
     ChordMap,
     WorkProfileRegistry,
     WorkProfileSelection,
+    /// Accepts the window layout of the native app, see [`validate_native_worksurface_layout`].
+    NativeWorksurfaceLayout,
 }
 
 impl PreferenceConstraint {
@@ -221,7 +223,8 @@ impl PreferenceConstraint {
             PreferenceConstraint::FloatRange { .. } => PreferenceValueType::Float,
             PreferenceConstraint::Enum(_) => PreferenceValueType::Enum,
             PreferenceConstraint::SyntaxColorMap(_) | PreferenceConstraint::ChordMap
-            | PreferenceConstraint::WorkProfileRegistry | PreferenceConstraint::WorkProfileSelection => {
+            | PreferenceConstraint::WorkProfileRegistry | PreferenceConstraint::WorkProfileSelection
+            | PreferenceConstraint::NativeWorksurfaceLayout => {
                 PreferenceValueType::JsonObject
             }
         }
@@ -285,6 +288,8 @@ impl PreferenceSchemaEntry {
             message,
         };
         match &self.constraint {
+            PreferenceConstraint::NativeWorksurfaceLayout => validate_native_worksurface_layout(value)
+                .map_err(|message| err("invalid_native_worksurface_layout", message.into()))?,
             PreferenceConstraint::WorkProfileRegistry => validate_work_profile_registry_value(value)
                 .map_err(|message| err("invalid_work_profile_registry", message))?,
             PreferenceConstraint::WorkProfileSelection => {
@@ -848,6 +853,75 @@ mod tests {
     }
 }
 
+
+/// The window layout of the native app: its panes, tabs and splits. It belongs to one person in one
+/// workspace, so it is a surface preference of that person's account and not the workspace record of the
+/// web workbench (`hsk.workbench_layout_state@1`), which every reader of the workspace shares.
+pub const PREF_NATIVE_WORKSURFACE_LAYOUT: &str = "view-defaults.native-worksurface.layout";
+pub const NATIVE_WORKSURFACE_LAYOUT_SCHEMA_ID: &str = "hsk.native_worksurface_layout@1";
+const NATIVE_WORKSURFACE_LAYOUT_MAX_BYTES: usize = 256 * 1024;
+const NATIVE_WORKSURFACE_LAYOUT_MAX_PANES: usize = 64;
+const NATIVE_WORKSURFACE_LAYOUT_MAX_TABS: usize = 512;
+
+pub fn native_worksurface_layout_entry() -> PreferenceSchemaEntry {
+    PreferenceSchemaEntry {
+        preference_id: PREF_NATIVE_WORKSURFACE_LAYOUT,
+        namespace: VIEW_DEFAULTS_NAMESPACE,
+        scope_kind: PreferenceScopeKind::Surface,
+        label: "Window layout",
+        constraint: PreferenceConstraint::NativeWorksurfaceLayout,
+        redaction_class: RedactionClass::NonPublic,
+        default_value: json!({}),
+    }
+}
+
+pub fn native_worksurface_layout_scope(workspace_id: &str, principal_id: &str) -> PreferenceScope {
+    PreferenceScope {
+        kind: PreferenceScopeKind::Surface,
+        scope_ref: format!("native-worksurface/{workspace_id}/{principal_id}"),
+    }
+}
+
+/// Size and shape of a native layout. The app checks the finer rules of its panes itself on restore.
+pub fn validate_native_worksurface_layout(value: &Value) -> Result<(), &'static str> {
+    let object = |name: &str| value.get(name).and_then(Value::as_object);
+    if value["schema_id"] != NATIVE_WORKSURFACE_LAYOUT_SCHEMA_ID || value["version"] != 1 {
+        return Err("unknown layout schema or version");
+    }
+    if value["project_id"].as_str().is_none_or(str::is_empty) {
+        return Err("the layout names no workspace");
+    }
+    let (Some(panes), Some(bars), Some(_), Some(_)) =
+        (object("panes"), object("tab_bars"), object("pop_outs"), object("split_weights"))
+    else {
+        return Err("the layout lacks its panes, tab bars, pop-outs or split weights");
+    };
+    if panes.is_empty() || panes.len() > NATIVE_WORKSURFACE_LAYOUT_MAX_PANES
+        || bars.len() > NATIVE_WORKSURFACE_LAYOUT_MAX_PANES
+        || !panes.keys().all(|pane| bars.contains_key(pane))
+        || !panes.values().all(Value::is_object)
+    {
+        return Err("the layout has no panes, too many, or a pane without tabs");
+    }
+    let active = &value["active_pane"];
+    if !active.is_null() && !active.as_str().is_some_and(|pane| panes.contains_key(pane)) {
+        return Err("the active pane is not one of the panes");
+    }
+    for bar in bars.values() {
+        let (Some(tabs), Some(active)) = (bar["tabs"].as_array(), bar["active_index"].as_u64()) else {
+            return Err("a tab bar lacks its tabs or its active tab");
+        };
+        if tabs.len() > NATIVE_WORKSURFACE_LAYOUT_MAX_TABS || !tabs.iter().all(Value::is_object)
+            || (!tabs.is_empty() && active >= tabs.len() as u64)
+        {
+            return Err("a tab bar has invalid tabs or an invalid active tab");
+        }
+    }
+    if serde_json::to_vec(value).map_or(true, |bytes| bytes.len() > NATIVE_WORKSURFACE_LAYOUT_MAX_BYTES) {
+        return Err("the layout is too large");
+    }
+    Ok(())
+}
 
 pub const PREF_WORK_PROFILE_REGISTRY: &str = "work-profiles.registry";
 pub const PREF_WORK_PROFILE_SELECTION: &str = "work-profiles.selection";

@@ -17,10 +17,9 @@
 //! engine, namespace `handshake` / database `primary`, opened in-process at startup), exposed over
 //! its REST API as `GET`/`PUT /workspaces/:workspace_id/workbench/layout`. The native
 //! shell persists the layout by sending the snapshot through that endpoint — there is NO local JSON
-//! file, NO SQLite, and NO alternate on-disk authority. The backend stores the snapshot as an opaque
-//! `layout_state` JSON value (and stamps an EventLedger event id), so the native shell's richer field
-//! set (full `PaneRecord` registry + per-pane `TabBarState`) round-trips through the same endpoint the
-//! React workbench uses, distinguished by this snapshot's own `schema_id`.
+//! file, NO SQLite, and NO alternate on-disk authority. The endpoint tells the layouts apart by their
+//! `schema_id`: the web workbench keeps one shared layout per workspace, and the native layout is kept
+//! per person and workspace, after a check of its size and shape.
 //!
 //! The HTTP transport is abstracted behind [`LayoutTransport`] so the persistence state machine
 //! ([`LayoutPersistenceManager`]) can be unit-tested by stubbing the send at a seam — no live server
@@ -136,7 +135,7 @@ pub fn validate_snapshot(snapshot:&LayoutSnapshot)->Result<(),LayoutError> {
 ///   no layout stored for the workspace yet (first run), `Ok(Some(value))` with the stored blob, or
 ///   `Err(Transport(..))` on an HTTP failure.
 /// - `save` maps to `PUT /workspaces/:id/workbench/layout`, returning `Ok(())` on success or
-///   `Err(Transport(..))` on an HTTP failure.
+///   `Err(Transport(..))` on an HTTP failure, or `Err(Refused(..))` when the backend refuses the layout.
 ///
 /// Bound `Send + Sync` so the [`LayoutPersistenceManager`] is itself `Send` and the app can run a
 /// debounced flush off the egui UI thread (on a short-lived worker that bridges to the tokio runtime),
@@ -169,6 +168,9 @@ pub enum LayoutPersistenceStatus {
 /// surfaces an error status. Permanent (data) errors are NOT retried.
 pub const SAVE_MAX_RETRIES: u32 = 3;
 
+/// How long a layout that could not be sent waits for the next try, besides the debounce.
+const SAVE_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The persistence state machine: debounce-on-change, retry-on-transient-failure, an in-memory
 /// last-known-good held after each successful load/save, and a status the UI can read.
 ///
@@ -192,6 +194,7 @@ pub struct LayoutPersistenceManager {
     /// fails (rubric: failure paths are explicit; never apply a corrupt layout).
     last_known_good: Option<LayoutSnapshot>,
     status: LayoutPersistenceStatus,
+    save_failed: bool,
 }
 
 impl LayoutPersistenceManager {
@@ -206,6 +209,7 @@ impl LayoutPersistenceManager {
             dirty_since: None,
             last_known_good: None,
             status: LayoutPersistenceStatus::Idle,
+            save_failed: false,
         }
     }
 
@@ -217,6 +221,11 @@ impl LayoutPersistenceManager {
     /// The held last-known-good snapshot, if any.
     pub fn last_known_good(&self) -> Option<&LayoutSnapshot> {
         self.last_known_good.as_ref()
+    }
+
+    /// Whether the last save failed for good or after its retries. A successful save ends it.
+    pub fn last_save_failed(&self) -> bool {
+        self.save_failed
     }
 
     /// Whether a save is currently debounced and pending.
@@ -252,13 +261,28 @@ impl LayoutPersistenceManager {
             return false;
         }
         self.save_now(snapshot);
+        // Still dirty means it was not stored: the next try is not due in the very next frame.
+        if self.is_dirty() {
+            self.dirty_since = Some(now.max(std::time::Instant::now()) + SAVE_RETRY_DELAY);
+        }
         true
     }
 
     /// Save `snapshot` immediately (bypassing the debounce window), retrying transient failures. Used
     /// for the flush-on-due path and for an explicit save-on-exit. Clears the dirty flag on success.
     pub fn save_now(&mut self, snapshot: &LayoutSnapshot) {
-        if let Err(error)=validate_snapshot(snapshot) {self.reject_restore(error);return;}
+        self.save_with_retries(snapshot, SAVE_MAX_RETRIES);
+    }
+
+    /// Save `snapshot` with a single try, for the moment the app closes.
+    pub fn save_once(&mut self, snapshot: &LayoutSnapshot) {
+        self.save_with_retries(snapshot, 0);
+    }
+
+    fn save_with_retries(&mut self, snapshot: &LayoutSnapshot, max_retries: u32) {
+        if let Err(error)=validate_snapshot(snapshot) {
+            self.dirty_since=None;self.save_failed=true;self.reject_restore(error);return;
+        }
         let layout_state = snapshot.to_layout_state();
         let mut attempt = 0u32;
         loop {
@@ -270,9 +294,10 @@ impl LayoutPersistenceManager {
                     self.dirty_since = None;
                     self.last_known_good = Some(snapshot.clone());
                     self.status = LayoutPersistenceStatus::Saved;
+                    self.save_failed = false;
                     return;
                 }
-                Err(e) if e.is_transient() && attempt < SAVE_MAX_RETRIES => {
+                Err(e) if e.is_transient() && attempt < max_retries => {
                     attempt += 1;
                     // Loop and retry. Real backoff/sleep is the caller's concern (the app schedules
                     // the next frame's flush); the manager retries within the call up to the budget so
@@ -280,11 +305,18 @@ impl LayoutPersistenceManager {
                     continue;
                 }
                 Err(e) => {
-                    // Permanent error, or transient budget exhausted: surface it but KEEP the dirty
-                    // flag set so a later flush tries again (data is not lost on a save failure).
+                    // Transient budget exhausted: surface it but KEEP the dirty flag set so a later
+                    // flush tries again. A refused layout is not sent again until it changes.
+                    if !e.is_transient() {
+                        self.dirty_since = None;
+                    }
+                    if !self.save_failed {
+                        tracing::warn!(error = %e, "the window layout could not be saved");
+                    }
+                    self.save_failed = true;
                     self.status = LayoutPersistenceStatus::Error {
                         message: e.to_string(),
-                        retries_left: SAVE_MAX_RETRIES.saturating_sub(attempt),
+                        retries_left: max_retries.saturating_sub(attempt),
                     };
                     return;
                 }

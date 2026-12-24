@@ -1046,11 +1046,77 @@ struct SaveWorkbenchLayoutRequest {
     layout_state: Value,
 }
 
+/// Which layout a GET asks for. Without this header it is the shared layout of the web workbench.
+const LAYOUT_SCHEMA_HEADER: &str = "x-hsk-layout-schema";
+
+/// Reads (`layout` is `None`) or stores the native window layout of the calling person. The middleware has
+/// checked the right to the workspace; the record belongs to the account, so it is touched as the account.
+async fn native_worksurface_layout(
+    state: &AppState,
+    caller: &crate::api::authority::AuthorizedResourceContext,
+    headers: &HeaderMap,
+    workspace_id: String,
+    layout: Option<Value>,
+) -> Result<Json<WorkbenchLayoutResponse>, (StatusCode, Json<ErrorResponse>)> {
+    use crate::preferences::{
+        native_worksurface_layout_entry, native_worksurface_layout_scope, PreferenceSource,
+    };
+    use crate::storage::surreal::resource_authority::ResourceAction;
+    if layout.as_ref().is_some_and(|layout| layout["project_id"] != workspace_id.as_str()) {
+        return Err(bad_request_error());
+    }
+    let (capability, action) = match layout {
+        Some(_) => ("fs.write", ResourceAction::Update),
+        None => ("fs.read", ResourceAction::Read),
+    };
+    let account = crate::api::authority::authorize_account_session(state, headers, capability, action)
+        .await
+        .map_err(|(status, _)| {
+            if status == StatusCode::FORBIDDEN {
+                protected_workspace_denial()
+            } else {
+                (status, Json(ErrorResponse { error: "store_unavailable" }))
+            }
+        })?;
+    let entry = native_worksurface_layout_entry();
+    let scope = native_worksurface_layout_scope(&workspace_id, &caller.principal_id);
+    let record = account
+        .run(state, async {
+            match layout {
+                Some(layout) => state
+                    .surreal
+                    .preference_set(&scope, &entry, layout, PreferenceSource::Operator, &account.actor_id)
+                    .await
+                    .map(|(record, _)| record),
+                None => state.surreal.preference_get(&scope, &entry).await,
+            }
+        })
+        .await
+        .map_err(|error| match error {
+            StorageError::Guard("HSK-403-PROTECTED-RESOURCE") => protected_workspace_denial(),
+            error => map_storage_error(error),
+        })?;
+    let stored = record.revision > 0;
+    Ok(Json(WorkbenchLayoutResponse {
+        workspace_id,
+        layout_state: stored.then_some(record.value),
+        updated_at: None,
+        event_ledger_event_id: stored.then_some(record.event_ledger_event_id),
+    }))
+}
+
 async fn get_workbench_layout(
     State(state): State<AppState>,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
+    headers: HeaderMap,
     Path(workspace_id): Path<String>,
 ) -> Result<Json<WorkbenchLayoutResponse>, (StatusCode, Json<ErrorResponse>)> {
     ensure_workspace_exists(&state, &workspace_id).await?;
+    if headers.get(LAYOUT_SCHEMA_HEADER).is_some_and(|schema| {
+        schema.as_bytes() == crate::preferences::NATIVE_WORKSURFACE_LAYOUT_SCHEMA_ID.as_bytes()
+    }) {
+        return native_worksurface_layout(&state, &caller, &headers, workspace_id, None).await;
+    }
     let record = state
         .storage
         .get_workbench_layout_state(&workspace_id)
@@ -1075,10 +1141,16 @@ async fn get_workbench_layout(
 
 async fn save_workbench_layout(
     State(state): State<AppState>,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
+    headers: HeaderMap,
     Path(workspace_id): Path<String>,
     Json(payload): Json<SaveWorkbenchLayoutRequest>,
 ) -> Result<Json<WorkbenchLayoutResponse>, (StatusCode, Json<ErrorResponse>)> {
     ensure_workspace_exists(&state, &workspace_id).await?;
+    if payload.layout_state["schema_id"] == crate::preferences::NATIVE_WORKSURFACE_LAYOUT_SCHEMA_ID {
+        let layout = Some(payload.layout_state);
+        return native_worksurface_layout(&state, &caller, &headers, workspace_id, layout).await;
+    }
     let record = state
         .storage
         .save_workbench_layout_state(
@@ -3095,6 +3167,60 @@ pub(crate) mod tests {
         )).await?;
         let (status, Json(body)) = create(&own, "broken").await.err().ok_or("a broken job was accepted")?;
         assert_eq!((status, body.error), (StatusCode::BAD_REQUEST, "bad_request"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn native_layout_comes_back_for_its_person_only() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::preferences::{
+            native_worksurface_layout_entry, native_worksurface_layout_scope, NATIVE_WORKSURFACE_LAYOUT_SCHEMA_ID,
+        };
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (owner, headers) = workspace_test_principal(&state, &binding, "native-layout-owner").await?;
+        let (_, other) = workspace_test_principal(&state, &binding, "native-layout-other").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?.id;
+        let layout = json!({
+            "schema_id": NATIVE_WORKSURFACE_LAYOUT_SCHEMA_ID, "version": 1, "project_id": workspace,
+            "split_weights": {"vertical": 0.42, "horizontal": 0.5}, "active_pane": "pane-a", "pop_outs": {},
+            "panes": {"pane-a": {"pane_id": "pane-a"}},
+            "tab_bars": {"pane-a": {"tabs": [{"content_id": "KRD-1"}, {"content_id": null}], "active_index": 1}},
+        });
+        let uri = format!("/workspaces/{workspace}/workbench/layout");
+        let send = |method: &'static str, headers: &HeaderMap, native: bool, body: Option<Value>| {
+            let mut headers = headers.clone();
+            if native {
+                headers.insert(super::LAYOUT_SCHEMA_HEADER, NATIVE_WORKSURFACE_LAYOUT_SCHEMA_ID.parse().unwrap());
+            }
+            let (router, uri) = (routes(state.clone()), uri.clone());
+            async move { owned_route_json(router, method, &uri, &headers, body).await }
+        };
+        let put = Some(json!({"layout_state": layout}));
+        let (status, body) = send("PUT", &headers, true, put.clone()).await?;
+        assert_eq!((status, &body["layout_state"]), (StatusCode::OK, &layout), "{body}");
+        let (status, body) = send("GET", &headers, true, None).await?;
+        assert_eq!((status, &body["layout_state"]), (StatusCode::OK, &layout), "{body}");
+        let (_, body) = send("GET", &headers, false, None).await?;
+        assert_eq!(body["layout_state"], Value::Null, "the shared web layout stays its own record");
+
+        let mut broken = layout.clone();
+        broken["tab_bars"]["pane-a"]["active_index"] = json!(2);
+        let (status, _) = send("PUT", &headers, true, Some(json!({"layout_state": broken}))).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        for (method, body) in [("GET", None), ("PUT", put)] {
+            assert_eq!(send(method, &other, true, body).await?.0, StatusCode::FORBIDDEN);
+        }
+        let stranger = crate::api::authority::authorize_account_session(
+            &state, &other, "fs.read", crate::storage::surreal::resource_authority::ResourceAction::Read,
+        )
+        .await
+        .map_err(|(status, _)| format!("the other account is logged in: {status}"))?;
+        let scope = native_worksurface_layout_scope(&workspace, &owner.identity.principal_id);
+        let seen = stranger
+            .run(&state, state.surreal.preference_get(&scope, &native_worksurface_layout_entry()))
+            .await?;
+        assert_eq!(seen.revision, 0, "the row itself is hidden from another account");
         Ok(())
     }
 
