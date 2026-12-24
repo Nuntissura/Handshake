@@ -18451,5 +18451,34 @@
     "product_line_from_now": "main is the canonical product branch of WP-KERNEL-012. Work is done in detached clones under Handshake_Artifacts/WP-KERNEL-012/MT-172/r52 and goes into main by the host lead, without force, after build, test and review. No new branch.",
     "fault": "The host lead's command deleted the local ref while wtc-native-editors-v1 still used it, after a refused switch to main. Repaired at once: the worktree stands detached on 4f02a6b8, no file changed.",
     "warning": "wtc-native-editors-v1/.GOV is a junction to the live .GOV of the kernel. Never check out main there: main tracks old copies of .GOV files and would write them over the live ones."
+  },
+  "host_lead_20261224_release_production_build_bf58c9ae": {
+    "decided_by": "host lead, 2026-12-24",
+    "head": "bf58c9ae74fd453e840ab566e7b9959be405413b",
+    "tree": "415d7e790a0aad3e3746885f8dc9605170591317",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-engine-profiles-1",
+    "contains": "4f02a6b8 (the app code in main), app-line-2 up to 051a3a4d, MT-196, MT-226, MT-227 with the first start",
+    "basis": "Compile check of both parts with all test targets: 0 errors, reported by the implementer. Independent reviewer GO by reading for the merged commits. handshake_dexterity 0.2.0 published from 480a838c.",
+    "production_build": {
+      "builder": "a672583dc5aa3fd19",
+      "slot": "D:, one build on that disk",
+      "backend": "cargo build --release -p handshake_core --features app-runtime --bin handshake_core --offline --locked",
+      "backend_target": "WP-KERNEL-012/r",
+      "native_target": "WP-KERNEL-012/MT-172/r07/t",
+      "environment": {
+        "CMAKE_DISABLE_FIND_PACKAGE_OpenSSL": "ON"
+      },
+      "jobs": "-j 8 at 60 GB free commit or more, -j 4 at 30 to 60, else -j 2",
+      "after": "DLL check before the trial copy: stop at any new DLL that is not part of Windows. Then a new trial copy; earlier trial copies stay."
+    },
+    "test_build_and_round": {
+      "runner": "a668e1b86ce6575e9",
+      "slot": "C:, beside the production build",
+      "part_1": "85 tests: red before, new or changed (el10/part.json)",
+      "part_2": "54 tests on changed note and search code (el10/part-2.json)",
+      "left_out": "0778, 0779, 0788 (cause known, repaired in the version after), the draft model test (no matching model), and all tests that write a password-storage entry without approval"
+    },
+    "crash_rule": "CX-VERIFY-007: a build step that crashes without a compile error at most three times, recorded; a red test once more alone.",
+    "next": "Hand try by the host lead, verdicts by independent validators, then merge into main without force."
   }
 }
