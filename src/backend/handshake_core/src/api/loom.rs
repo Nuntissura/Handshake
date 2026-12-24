@@ -25,7 +25,10 @@ use crate::swarm_orchestration::resource_scope::{
 };
 use crate::AppState;
 use axum::{
-    extract::{Extension, FromRequestParts, Path, Query, Request, State},
+    extract::{
+        rejection::JsonRejection, DefaultBodyLimit, Extension, FromRequestParts, Path, Query,
+        Request, State,
+    },
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -44,6 +47,21 @@ use uuid::Uuid;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
 type ApiResult<T> = Result<T, ApiError>;
+
+/// The largest file `POST /workspaces/:workspace_id/loom/import` takes.
+pub const LOOM_IMPORT_MAX_BYTES: usize = 64 * 1024 * 1024;
+/// The base64 of the largest file plus the JSON around it.
+const LOOM_IMPORT_MAX_JSON_BYTES: usize = LOOM_IMPORT_MAX_BYTES.div_ceil(3) * 4 + 64 * 1024;
+const LOOM_IMPORT_TOO_LARGE: &str = "HSK-413-LOOM-IMPORT: a file can be at most 64 MiB";
+
+fn import_too_large() -> ApiError {
+    (
+        StatusCode::PAYLOAD_TOO_LARGE,
+        Json(ErrorResponse {
+            error: LOOM_IMPORT_TOO_LARGE,
+        }),
+    )
+}
 
 const DEFAULT_LOOM_GRAPH_DEPTH: u32 = 3;
 const MAX_LOOM_GRAPH_DEPTH: u32 = 8;
@@ -320,7 +338,8 @@ pub fn routes(state: AppState) -> Router {
         // Import + assets
         .route(
             "/workspaces/:workspace_id/loom/import",
-            post(import_loom_asset_authenticated),
+            post(import_loom_asset_authenticated)
+                .layer(DefaultBodyLimit::max(LOOM_IMPORT_MAX_JSON_BYTES)),
         )
         .route(
             "/workspaces/:workspace_id/assets/:asset_id",
@@ -3732,7 +3751,7 @@ async fn import_loom_asset_authenticated(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     headers: HeaderMap,
-    Json(payload): Json<LoomImportRequest>,
+    payload: Result<Json<LoomImportRequest>, JsonRejection>,
 ) -> ApiResult<Json<LoomImportResult>> {
     let account = loom_workspace_account(
         &state,
@@ -3741,6 +3760,15 @@ async fn import_loom_asset_authenticated(
         crate::storage::surreal::resource_authority::ResourceAction::Create,
     )
     .await?;
+    let Json(payload) = payload.map_err(|rejection| match rejection.status() {
+        StatusCode::PAYLOAD_TOO_LARGE => import_too_large(),
+        status => (
+            status,
+            Json(ErrorResponse {
+                error: "HSK-400-LOOM-IMPORT-BODY",
+            }),
+        ),
+    })?;
     let ctx = account.ctx.clone();
     let loom_workspace = workspace_id.clone();
     let (result, preview_job) = account
@@ -3823,6 +3851,9 @@ async fn import_loom_asset_inner(
     let bytes = STANDARD
         .decode(payload.bytes_b64.as_bytes())
         .map_err(|_| bad_request("HSK-400-LOOM-INVALID-BASE64"))?;
+    if bytes.len() > LOOM_IMPORT_MAX_BYTES {
+        return Err(import_too_large());
+    }
     let content_hash = sha256_hex(&bytes);
     let handshake_root = resolve_handshake_root().map_err(internal_error)?;
 

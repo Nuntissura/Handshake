@@ -454,3 +454,49 @@ async fn real_atelier_endpoint_returns_durable_canonical_loom_identity() {
     }
     drop(workspace_root);
 }
+
+/// MT-033: a picture larger than the 2 MiB JSON default of the router arrives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_large_picture_arrives_through_the_loom_import() {
+    use base64::Engine as _;
+    let _binding_guard = NATIVE_BINDING_ENV_LOCK.lock().await;
+    let binding = NativeSessionBinding::install();
+    let harness = AtelierSurrealHarness::create_with_production_schemas().await;
+    let state = app_state(&harness).await;
+    let workspace_root = tempfile::tempdir().expect("Loom import workspace root");
+    let previous_workspace_root = std::env::var_os("HANDSHAKE_WORKSPACE_ROOT");
+    std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", workspace_root.path());
+    let owner = OwnerSession::provision(&harness.storage, &binding.token)
+        .await
+        .named_as_in_the_app(&harness.storage)
+        .await;
+    let workspace_id = owner.create_workspace(&state).await;
+    let (base, server) = serve(state).await;
+
+    let picture: Vec<u8> = (0..5 * 1024 * 1024_u32).map(|i| (i % 251) as u8).collect();
+    let response = owner
+        .client()
+        .post(format!("{base}/workspaces/{workspace_id}/loom/import"))
+        .json(&json!({
+            "bytes_b64": base64::engine::general_purpose::STANDARD.encode(&picture),
+            "original_filename": "large.png",
+            "mime": "image/png",
+        }))
+        .send()
+        .await
+        .expect("import a large picture");
+    let status = response.status();
+    let imported: Value = response.json().await.expect("import response JSON");
+    assert_eq!(status, reqwest::StatusCode::OK, "large picture: {imported}");
+    assert!(imported["asset_id"].is_string(), "{imported}");
+
+    server.abort();
+    let _ = server.await;
+    harness.shutdown().await;
+    if let Some(previous) = previous_workspace_root {
+        std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", previous);
+    } else {
+        std::env::remove_var("HANDSHAKE_WORKSPACE_ROOT");
+    }
+    drop(workspace_root);
+}
