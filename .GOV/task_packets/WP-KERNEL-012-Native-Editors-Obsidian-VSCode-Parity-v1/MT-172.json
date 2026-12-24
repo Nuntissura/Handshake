@@ -68887,5 +68887,22 @@
       "desktop tests build"
     ],
     "rule": "nothing linked with the damaged library counts as proof; before a program is used, the libraries it was linked with are searched for names that the source does not hold where that is cheap; the validator's second production build stays"
+  },
+  "host_lead_20261224_release_last_head_89ebb72d": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "head": "89ebb72d4c568a5eb4b08ea48a1c8aaa5ec6a112",
+    "tree": "93a342342a73cb28ff0f03fce84476ef76210edd",
+    "clone": "MT-172/r52/last-head",
+    "contains": "c5028af3 + jail-3 (test only) + lanes-5 (a6256c92…, two faults of the recovery checkpoint, GO by reading of afe34c560918f0b95)",
+    "state": "candidate: two more reds on e8e7f84b are being judged (model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch; api_scope::the_list_of_earlier_runs_shows_no_running_and_no_ended_run); their repairs, if needed, go on top and this release then holds for that successor head, named in a further record",
+    "released_slot_c": "after the library build of c5c85ef2 has ended: the 5 core programs cloud_model_lane_policy, model_lane_recovery, model_lane_navigation_api, model_lane_navigation, model_lane_launch (surreal/api tests), -j 8; the two reds first, then the list A, B, C of the tester",
+    "released_slot_d": "after the 45 repeats are through, the two reds are green on this head and no repair is open: production build, then composition with PT013, then desktop tests build (-j at most 4 while slot c is taken); new run folders and clone may be prepared now",
+    "counts_from_before": {
+      "e8e7f84b": "core tests that do not reach the queries changed by lanes-5",
+      "c5c85ef2": "library tests, also the two profile checkpoint tests: one save_lane, run stays at version 1",
+      "c5028af3": "native-build and watcher-build: no handshake_core library in their records, no changed input"
+    },
+    "replaces": "composition rebuild, production build and desktop tests build on c5028af3 (amendment 4)"
   }
 }
