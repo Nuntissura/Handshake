@@ -15105,6 +15105,7 @@ impl HandshakeApp {
             .project_tabs
             .workspace_root_text(&self.active_project_id)
             .unwrap_or_default();
+        let path = code_documents::plain(std::path::Path::new(&path));
         let workspace = self.active_project_id.as_str();
         let gone = self.project_tabs.chosen_root(workspace)
             .filter(|_| self.project_tabs.workspace_root_text(workspace).is_err())
@@ -25599,7 +25600,7 @@ impl HandshakeApp {
     fn open_model_session_launch_dialog(&mut self) -> bool {
         if self.model_session_launch_dialog.is_none() {
             let workspace_folder = match self.active_workspace_model_folder() {
-                Ok(workspace_folder) => workspace_folder,
+                Ok(workspace_folder) => code_documents::plain(std::path::Path::new(&workspace_folder)),
                 Err(error) => {
                     self.model_session_launch_status = Some(format!(
                         "Model session: {error}; recovery=FILE > Open Workspace… then retry"
@@ -25905,10 +25906,10 @@ impl HandshakeApp {
             match self.bind_workspace_root(&target_workspace_id, dialog.path.trim()) {
                 Ok(()) => match self.project_tabs.workspace_root_text(&target_workspace_id) {
                     Ok(root) => {
+                        let root = code_documents::plain(std::path::Path::new(&root));
                         // The person who opens a folder also sees its files.
                         if !code_explorer_view::by_model(ctx) {
-                            let folder = code_documents::plain(std::path::Path::new(&root));
-                            self.open_chosen_folder(ctx, &target_workspace_id, folder.into());
+                            self.open_chosen_folder(ctx, &target_workspace_id, root.clone().into());
                         }
                         self.terminal_launch_status = Some(format!(
                                 "Terminal: WorkspaceRootBound workspace_id={target_workspace_id} root={root}; retry terminal launch"
@@ -38761,6 +38762,7 @@ impl HandshakeApp {
     }
 
     fn folder_gone_text(folder: &str) -> String {
+        let folder = code_documents::plain(std::path::Path::new(folder));
         format!("The folder of this workspace is gone: {folder}. Choose it again with FILE > Open Workspace.")
     }
 
@@ -40535,6 +40537,7 @@ impl HandshakeApp {
             // Not while the dialog is open: the folder chosen there is the one to offer.
             if (chat_wants_folder || operator_chat.is_some()) && self.workspace_root_dialog.is_none() {
                 if let Ok(folder) = self.active_workspace_root_text() {
+                    let folder = code_documents::plain(std::path::Path::new(&folder));
                     if let (Some(chat), Some(workspace)) = (operator_chat, open_workspace) {
                         chat.offer_folder(workspace, folder.clone());
                     }
