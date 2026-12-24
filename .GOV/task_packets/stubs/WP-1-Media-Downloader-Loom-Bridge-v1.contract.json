@@ -102,7 +102,7 @@
       "C26"
     ],
     "status": "pointer; changes no criterion and no status",
-    "text": "Decided by the host lead on 2026-12-24: the native start of a media download is made under WP-KERNEL-012 MT-228. The scope of this stub stays as it is.",
-    "updated_at_utc": "2026-12-24T21:20:41Z"
+    "text": "Decided by the host lead on 2026-12-24: WP-KERNEL-012 MT-228 makes the native start of a media download, with pause, resume, retry and cancel. Cookie import and sign-in sessions of the old screen (MediaDownloaderView.tsx 458-540) are not made there and stay with the media package.",
+    "updated_at_utc": "2026-12-24T21:22:49Z"
   }
 }

@@ -16570,7 +16570,7 @@
     "basis_ref": "MT-228.json#/governance_basis",
     "allocated_mt": "MT-228",
     "contract_ref": "MT-228.json",
-    "purpose": "Six functions of the old web app get a native page, so that MT-221 can close their rows.",
+    "purpose": "Five functions of the old web app get a native page, so that MT-221 can close their rows.",
     "depends_on": [],
     "dependency": "AC221-1 of MT-221 needs its result.",
     "closure_refs": [
@@ -16578,7 +16578,6 @@
       "AC228-2",
       "AC228-3",
       "AC228-4",
-      "AC228-5",
       "AC228-6"
     ],
     "status": "PENDING",

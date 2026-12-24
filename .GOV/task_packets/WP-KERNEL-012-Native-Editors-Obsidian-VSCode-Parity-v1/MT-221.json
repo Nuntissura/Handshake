@@ -47,7 +47,7 @@
     "title": "Legacy app census and Vulkan switch-over evidence",
     "group": "GUI-VULKAN",
     "version": 1,
-    "contract_revision": 6
+    "contract_revision": 7
   },
   "parent": {
     "wp_contract_revision": 1,
@@ -674,7 +674,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-24T21:20:41Z",
+  "updated_at_utc": "2026-12-24T21:22:49Z",
   "legacy_app_census_and_retirement_sequence_20261129": {
     "recorded_on": "2026-11-29",
     "recorded_by": "Orchestrator with the census author, independent dependency specialist and independent adversarial reviewer",
@@ -967,7 +967,7 @@
         "note": "MT-163 presupposes a native replay surface that does not exist at this commit; building it has to be added there. The native Operator chat shows the transcript of one run only."
       }
     ],
-    "operator_list": "WP-KERNEL-012/after-172/old-web-app-functions-for-operator.md in the artifact folder: C10, C13, C14 and the fixed panels of C16; not asked yet",
+    "operator_list": "WP-KERNEL-012/after-172/old-web-app-functions-for-operator.md in the artifact folder: C10, C13, C14, C29 and the fixed panels of C16; not asked yet",
     "decisions": {
       "recorded_at_utc": "2026-12-24T21:18:20Z",
       "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
@@ -988,7 +988,6 @@
             "C16: session spawn tree",
             "C27",
             "C26",
-            "C29",
             "C30"
           ],
           "owner": "MT-228",
@@ -1003,10 +1002,17 @@
             "C16: fixed panels"
           ],
           "owner": "stay on the list for the Operator; nobody removes anything"
+        },
+        {
+          "census_rows": [
+            "C29"
+          ],
+          "owner": "open until the Operator answers; on the Operator's list, not built",
+          "why": "No old screen could load a model for it, and most of its functions have no backend route: there is no working function to bring over."
         }
       ],
       "pointer_studio_font_manager": "Studio MT-34511 counts FontManager as an existing shell pane to be reused. Natively it is an empty page until MT-228 has made C27. Studio files were not changed.",
-      "updated_at_utc": "2026-12-24T21:20:41Z",
+      "updated_at_utc": "2026-12-24T21:22:49Z",
       "write_paths": "The prohibition on product paths in execution stays as it is."
     }
   }

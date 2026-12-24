@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-228",
   "created_at_utc": "2026-12-24T21:20:41Z",
-  "updated_at_utc": "2026-12-24T21:20:41Z",
+  "updated_at_utc": "2026-12-24T21:22:49Z",
   "identity": {
     "mt_id": "MT-228",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Native owners for functions of the old web app",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -26,7 +26,7 @@
     "build_rules_version_at_authoring": "1.20.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
     "opened_by": "host lead",
     "decision_ref": "packet.json#/host_lead_20261224_old_web_app_functions_mt",
-    "reason": "AC221-1 needs a native owner with observed proof for each old function. Six functions had none, and MT-221 may not change product code.",
+    "reason": "AC221-1 needs a native owner with observed proof for each old function. Six functions had none; five are built here, and MT-221 may not change product code.",
     "operator_basis": "Not an Operator order for this MT. The host lead acts under MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof (\"resolve blockers, operator choices and unknowns by deliberating with your team. just make sure not to drop features described in the wp/mt/master spec\").",
     "operator_can_decide_otherwise": true,
     "signature": "No signature is asked: the work packet holds its activation signature, and no rule that asks for another signature per MT was found. KB-PREP-003 asks to record the Operator's approval: there is none for this MT, only the delegation in operator_basis."
@@ -50,7 +50,7 @@
     ]
   },
   "closure_unit": {
-    "outcome": "Six functions of the old web app work in the native app.",
+    "outcome": "Five functions of the old web app work in the native app.",
     "requirement_refs": [
       "MT-221.json#/closure_unit/materialized_acceptance/0",
       "MT-228.json#/spec_basis"
@@ -60,7 +60,6 @@
       "AC228-2",
       "AC228-3",
       "AC228-4",
-      "AC228-5",
       "AC228-6"
     ],
     "materialized_acceptance": [
@@ -78,21 +77,23 @@
       },
       {
         "id": "AC228-4",
-        "text": "Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and starts the download; the job then appears in the Jobs list. Observed once in the running app."
-      },
-      {
-        "id": "AC228-5",
-        "text": "Inference Lab (census row C29): A signed-in person chooses a loaded model of an engine profile and uses the panels of the old lab that this model supports. Observed once in the running app."
+        "text": "Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and starts the download; the job then appears in the Jobs list and can be paused, resumed, retried and cancelled. Observed once in the running app."
       },
       {
         "id": "AC228-6",
-        "text": "Session list, search and replay (census row C30): A signed-in person sees the recorded sessions, searches across them and reads one session back in order. Observed once in the running app."
+        "text": "Session list, search, replay and export (census row C30): A signed-in person sees the recorded sessions, searches across them, reads one session back in order and exports it. Observed once in the running app."
+      }
+    ],
+    "retired_ids": [
+      {
+        "id": "AC228-5",
+        "reason": "C29 (Inference Lab) left this MT on 2026-12-24 by decision of the host lead. No old screen could load a model for it, and most of its functions have no backend route, so there is no working function to bring over. It is on the Operator's list; its row in MT-221 stays open until the Operator answers."
       }
     ]
   },
   "model_routing": {
     "model_tier": "strong",
-    "tier_reason": "Six native pages over existing backend code.",
+    "tier_reason": "Five native pages over existing backend code, and one new route.",
     "sized_for_declared_tier": true,
     "escalate_to_tier_on_blocker": "strong"
   },
@@ -115,37 +116,43 @@
     "foreground_or_interactive_tools_forbidden": true,
     "foreground_note": "The one try by hand (MT228-HAND) is the exception.",
     "depends_on": [],
-    "start_precondition": "AC228-1, 2 and 4 can start. AC228-3, 5 and 6 wait for the decision of the host lead in open_items. One writer per file at a time.",
+    "start_precondition": "C21, C16 and C26 start when afe34c560918f0b95 finds the contract right; C30 and C27 when the paths are final. One writer per file at a time.",
     "allowed_write_paths": [
       "src/frontend/handshake_native/src/app.rs (only opening these pages)",
       "src/frontend/handshake_native/src/lib.rs (module lines)",
-      "src/frontend/handshake_native/src/backend_client.rs (only calls to the routes in source_evidence)",
+      "src/frontend/handshake_native/src/backend_client.rs (only the calls these pages need)",
       "src/frontend/handshake_native/src/ (one new module per page)",
-      "src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)"
+      "src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)",
+      "C27: src/frontend/handshake_native/Cargo.toml and Cargo.lock (only what reading font files needs)",
+      "C27: src/frontend/handshake_native/assets/fonts/ (a copy of the bundled Design Pack 40 with its notices)",
+      "C30: src/backend/handshake_core/src/api/ (one new file for the session routes)",
+      "C30: src/backend/handshake_core/src/api/mod.rs (mounting them)",
+      "C30: src/backend/handshake_core/src/session_transcript/mod.rs and export.rs (only if code has to move there from the old app)",
+      "C30: src/backend/handshake_core/src/user_manual/registry.rs, seed.rs and mod.rs (only the entries of the new routes and the version line)"
     ],
-    "allowed_write_paths_note": "Found by the papers agent by reading. The builder was asked for the exact files and had not answered when this was written; the list is made exact with that answer.",
+    "allowed_write_paths_note": "Decided by the host lead on 2026-12-24 for the files that C27 and C30 need. Found by the papers agent by reading; final when the builder has confirmed the files. The font code is copied, not moved: app/** stays as it is.",
     "forbidden_write_paths": [
       ".GOV/** from the product implementation lane",
       "app/**",
       "Files of WP-KERNEL-STUDIO",
-      "src/backend/** until the host lead has decided on the missing backend of a row",
+      "src/backend/** other than the files named for C30",
+      "Schema files",
       "Any path not allocated by the host lead"
     ],
     "stop_conditions": [
-      "The backend turns out to be missing for a row: report it to the host lead before anything is built there."
+      "The backend turns out to be missing for a row, or a schema change is needed: report it to the host lead before anything is built there."
     ],
     "build_owner": "ae55a7cb5e70fb3d8",
-    "build_clone": null,
-    "build_clone_note": "To be named by the host lead.",
+    "build_clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-mt228-1",
+    "build_clone_note": "Named by the host lead: detached on app-desktop-join-1 (1074f2baf). The folder did not exist when this was written.",
     "build_order": [
       "C21",
       "C16",
-      "C27",
       "C26",
-      "C29",
-      "C30"
+      "C30",
+      "C27"
     ],
-    "build_order_note": "The host lead ordered C16, C27, C26, C29. The places of C21 and C30 are not ordered."
+    "build_order_note": "Ordered by the host lead on 2026-12-24."
   },
   "proof": {
     "parent_proof_refs": [],
@@ -159,10 +166,9 @@
           "AC228-2",
           "AC228-3",
           "AC228-4",
-          "AC228-5",
           "AC228-6"
         ],
-        "command_or_method": "Sign in to the running app and use each of the six functions once.",
+        "command_or_method": "Sign in to the running app and use each of the five functions once.",
         "expected": "Written down per row as seen, with the head commit.",
         "timeout_seconds": null,
         "on_timeout": "record_timeout",
@@ -198,41 +204,49 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Host lead: missing backend of C27, C29 and C30; then builder ae55a7cb5e70fb3d8"
+    "next_actor": "Reader afe34c560918f0b95, then builder ae55a7cb5e70fb3d8"
   },
   "scope": {
-    "summary": "Six functions of the old web app get a native page: Loom AI review, session spawn tree, font manager, start of a media download, Inference Lab, and list, search and replay of sessions. Nothing else.",
+    "summary": "Five functions of the old web app get a native page: Loom AI review, session spawn tree, start of a media download, sessions (list, search, replay, export), and the font manager. Nothing else.",
     "allowed_paths": [
       "src/frontend/handshake_native/src/app.rs (only opening these pages)",
       "src/frontend/handshake_native/src/lib.rs (module lines)",
-      "src/frontend/handshake_native/src/backend_client.rs (only calls to the routes in source_evidence)",
+      "src/frontend/handshake_native/src/backend_client.rs (only the calls these pages need)",
       "src/frontend/handshake_native/src/ (one new module per page)",
-      "src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)"
+      "src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)",
+      "C27: src/frontend/handshake_native/Cargo.toml and Cargo.lock (only what reading font files needs)",
+      "C27: src/frontend/handshake_native/assets/fonts/ (a copy of the bundled Design Pack 40 with its notices)",
+      "C30: src/backend/handshake_core/src/api/ (one new file for the session routes)",
+      "C30: src/backend/handshake_core/src/api/mod.rs (mounting them)",
+      "C30: src/backend/handshake_core/src/session_transcript/mod.rs and export.rs (only if code has to move there from the old app)",
+      "C30: src/backend/handshake_core/src/user_manual/registry.rs, seed.rs and mod.rs (only the entries of the new routes and the version line)"
     ],
     "allowed_paths_status": "See execution.allowed_write_paths_note",
     "forbidden_paths": [
       ".GOV/** from the product implementation lane",
       "app/**",
       "Files of WP-KERNEL-STUDIO",
-      "src/backend/** until the host lead has decided on the missing backend of a row",
+      "src/backend/** other than the files named for C30",
+      "Schema files",
       "Any path not allocated by the host lead"
     ],
     "acceptance_criteria": [
       "AC228-1: Loom AI review (census row C21): A signed-in person starts an AI job for Loom blocks, sees its suggestions, and accepts or rejects one, or accepts all of a job. Observed once in the running app.",
       "AC228-2: Session spawn tree (census row C16): A signed-in person sees the sessions as a tree: parent, role, depth, children, spawn mode, whether cascade cancel is available, and announce-back. Observed once in the running app.",
       "AC228-3: Font manager (census row C27): A signed-in person sees the bundled and own fonts, imports a font, previews it and removes an own font. Observed once in the running app.",
-      "AC228-4: Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and starts the download; the job then appears in the Jobs list. Observed once in the running app.",
-      "AC228-5: Inference Lab (census row C29): A signed-in person chooses a loaded model of an engine profile and uses the panels of the old lab that this model supports. Observed once in the running app.",
-      "AC228-6: Session list, search and replay (census row C30): A signed-in person sees the recorded sessions, searches across them and reads one session back in order. Observed once in the running app."
+      "AC228-4: Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and starts the download; the job then appears in the Jobs list and can be paused, resumed, retried and cancelled. Observed once in the running app.",
+      "AC228-6: Session list, search, replay and export (census row C30): A signed-in person sees the recorded sessions, searches across them, reads one session back in order and exports it. Observed once in the running app."
     ],
     "proof_targets": [
       "MT228-HAND"
     ],
     "non_goals": [
-      "The rest of the media package",
       "The timeline and the evidence drawer: MT-209",
       "The screens on the Operator's list: C10, C13, C14 and the fixed panels of C16",
-      "Removing anything from the old web app"
+      "Removing anything from the old web app",
+      "Inference Lab (C29): see closure_unit.retired_ids",
+      "Cookie import and sign-in sessions for downloads: WP-1-Media-Downloader-Loom-Bridge-v1",
+      "A schema change"
     ]
   },
   "spec_basis": {
@@ -262,12 +276,6 @@
         "path": ".GOV/spec/master-spec-v02.232/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
         "line": 2638,
         "quote": "## 10.14 Media Downloader (Unified Web Media Archiving Surface)"
-      },
-      {
-        "for": "AC228-5",
-        "path": ".GOV/spec/master-spec-v02.232/spec-modules/10-product-surfaces.md",
-        "line": 8074,
-        "quote": "The Inference Lab UI is a toggle interface for the eight production inference techniques"
       }
     ],
     "ac221_1": "\"Each row names its native owner and exact observed proof\"",
@@ -312,38 +320,35 @@
         "old_screen": "app/src/components/FontManagerView.tsx",
         "lines": "80-215",
         "backend": [],
-        "backend_missing": "No backend route. The code stands in the old app only: app/src-tauri/src/fonts.rs 437-536."
+        "backend_missing": "No backend route. The code stands in the old app only: app/src-tauri/src/fonts.rs 437-536.",
+        "decision": "In the native app, without a backend route if that works; only what the old screen did."
       },
       {
         "for": "AC228-4",
         "census_row": "C26",
         "old_screen": "app/src/components/MediaDownloaderView.tsx",
-        "lines": "307, 392-451",
+        "lines": "307, 329-341, 392-451, 564-636",
         "backend": [
           "src/backend/handshake_core/src/api/jobs.rs 443: POST /jobs",
-          "src/backend/handshake_core/src/workflows.rs 26447: runs the batch job"
+          "src/backend/handshake_core/src/workflows.rs 26447: runs the batch job",
+          "src/backend/handshake_core/src/workflows.rs 25880: runs the control job (pause, resume, cancel_one, cancel_all, retry_failed), also started with POST /jobs"
         ],
         "backend_missing": null
-      },
-      {
-        "for": "AC228-5",
-        "census_row": "C29",
-        "old_screen": "app/src/components/inference_lab/InferenceLab.tsx",
-        "lines": "14-32, 100-330",
-        "backend": [],
-        "backend_missing": "No route found for LoRA, steering, KV cache, speculative decoding or distillation. The old app called Tauri commands. api/model_runtime_registry.rs gives the models only."
       },
       {
         "for": "AC228-6",
         "census_row": "C30",
         "old_screen": "app/src/components/session/SessionReplayPanel.tsx",
-        "lines": "682, 1446, 1768-1862, 2276",
+        "lines": "492, 682, 1446, 1768-1862, 2276",
         "backend": [
           "src/backend/handshake_core/src/session_transcript/mod.rs 339-557: merges, filters and searches",
           "src/backend/handshake_core/src/flight_recorder/mod.rs 6682, 6700: reads the events",
-          "src/backend/handshake_core/src/api/operator_chat.rs 284: transcript of one run"
+          "src/backend/handshake_core/src/api/operator_chat.rs 284: transcript of one run",
+          "src/backend/handshake_core/src/session_transcript/export.rs 126: writes the export"
         ],
-        "backend_missing": "No route that lists, searches or replays recorded sessions. The merging code is in the backend, but only the old app called it."
+        "backend_missing": "No route that lists, searches or replays recorded sessions. The merging code is in the backend, but only the old app called it.",
+        "old_app_code": "app/src-tauri/src/commands/session_transcript.rs 645-1289: list, transcript, search and export",
+        "decision": "A route over this backend code, with the login and Space checks of the neighbouring routes. Export is included."
       }
     ]
   },
@@ -357,7 +362,6 @@
       "Session spawn tree",
       "Font manager",
       "Start of a media download",
-      "Inference Lab",
       "Session list, search and replay"
     ],
     "argus_targets": [],
@@ -371,7 +375,8 @@
     "same_change_update_required": true,
     "manual_version_bump_required": "ONLY_IF_THE_CORPUS_CHANGES",
     "target_entries": [
-      "src/frontend/handshake_native/src/manual_content_editors.rs (these pages)"
+      "src/frontend/handshake_native/src/manual_content_editors.rs (these pages)",
+      "src/backend/handshake_core/src/user_manual (the new session routes of C30)"
     ],
     "expected_evidence": [
       "user_manual_diff"
@@ -447,11 +452,10 @@
       "id": "OI228-1",
       "for": [
         "AC228-3",
-        "AC228-5",
         "AC228-6"
       ],
-      "status": "open, for the host lead",
-      "text": "Backend missing, see source_evidence.facts.backend_missing. Nothing is built for these rows before the host lead decides."
+      "status": "closed: host lead, 2026-12-24",
+      "text": "The backend may be built for C30 (route, export included) and the font code brought over for C27. No schema change. C29 (Inference Lab) left this MT on 2026-12-24 by decision of the host lead. No old screen could load a model for it, and most of its functions have no backend route, so there is no working function to bring over. It is on the Operator's list; its row in MT-221 stays open until the Operator answers."
     },
     {
       "id": "OI228-2",
@@ -459,8 +463,22 @@
         "AC228-4",
         "AC228-6"
       ],
-      "status": "open, for the host lead",
-      "text": "Parts of the old screens outside the ordered scope: C26 pause, resume, retry, cookie import and sign-in sessions (MediaDownloaderView.tsx 458-573); C30 export, resume and live view (SessionReplayPanel.tsx 492, 741, 2309). Census row C30 names export. They have no owner here and are not dropped."
+      "status": "decided: host lead, 2026-12-24",
+      "text": "C26: pause, resume, retry and cancel are included, because the present job routes do them. Cookie import and sign-in sessions stay with WP-1-Media-Downloader-Loom-Bridge-v1. C30: resume and live view only if the session routes already offer them; otherwise OI228-3."
+    },
+    {
+      "id": "OI228-3",
+      "for": [
+        "C30: resume and live view"
+      ],
+      "status": "open; does not stop this MT",
+      "text": "By reading: POST /jobs/:id/resume (api/jobs.rs 444) resumes a job; whether it fits a recorded session is for the builder to see. No route for a live view of a session was found.",
+      "spec": {
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-6-development-roadmap.md",
+        "line": 735,
+        "quote": "and controls (pause/resume/cancel)"
+      },
+      "spec_note": "This line is about resume. No spec line for the live view was found."
     }
   ],
   "handoff": {
