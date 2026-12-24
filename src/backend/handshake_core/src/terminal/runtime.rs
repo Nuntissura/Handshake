@@ -542,6 +542,14 @@ impl TerminalRuntime {
     }
 
     /// Scrollback snapshot for backfilling a freshly-attached xterm.js terminal.
+    /// The live shell of an interactive session.
+    pub(crate) fn pty(&self, session_id: &str) -> Result<Arc<PtySession>, RuntimeError> {
+        self.lock_sessions()
+            .get(session_id)
+            .and_then(|entry| entry.pty.clone())
+            .ok_or_else(|| RuntimeError::UnknownSession(session_id.to_string()))
+    }
+
     pub fn scrollback(&self, session_id: &str) -> Result<Vec<u8>, RuntimeError> {
         let sessions = self.lock_sessions();
         let entry = sessions

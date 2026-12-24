@@ -1,0 +1,487 @@
+//! The terminal of a signed-in person (Master Spec 10.1, a `HUMAN_DEV` session).
+//!
+//! Only the account session of a person opens, reads, types into or closes one, and only for the
+//! account session and workspace that opened it. Model sessions, jobs and tools have no way here.
+//! The shell runs outside the model jail, with the rights of the person's Windows user. What the
+//! person types and reads is not stored; opening and closing go to the Flight Recorder.
+//! A terminal ends when the person closes it, when its login ends, or when its window has stopped
+//! asking for output; on Windows every program started in it ends with it.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::{
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    routing::{delete, get, post},
+    Json, Router,
+};
+use base64::Engine as _;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::storage::surreal::local_accounts::LocalSessionContext;
+use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+use crate::terminal::{
+    pty::{PtySession, PtySpawnConfig},
+    runtime::{SessionBinding, TerminalRuntime},
+    session::TerminalSessionType,
+};
+use crate::AppState;
+
+type Refusal = (StatusCode, Json<Value>);
+
+/// Open terminals of one login.
+const MAX_PER_SESSION: usize = 16;
+/// Output bytes in one answer.
+const MAX_CHUNK: usize = 256 * 1024;
+const MAX_INPUT: usize = 1024 * 1024;
+/// Longest wait of one output request for new bytes.
+const MAX_WAIT: Duration = Duration::from_secs(15);
+const CHECK_EVERY: Duration = Duration::from_secs(5);
+/// A terminal whose window has not asked for output this long has no window any more.
+const IDLE_LIMIT: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+struct Terminals {
+    state: AppState,
+    runtime: TerminalRuntime,
+    open: Arc<Mutex<HashMap<String, Arc<Open>>>>,
+}
+
+struct Open {
+    account_id: String,
+    session_id: String,
+    workspace_id: String,
+    pty: Arc<PtySession>,
+    tree: Mutex<Option<tree::ProcessTree>>,
+    last_seen: Mutex<Instant>,
+}
+
+pub fn routes(state: AppState) -> Router {
+    let terminals = Terminals {
+        runtime: TerminalRuntime::new(
+            state.capability_registry.clone(),
+            state.flight_recorder.clone(),
+        ),
+        state,
+        open: Arc::default(),
+    };
+    Router::new()
+        .route("/workspaces/:workspace_id/terminals", post(open))
+        .route(
+            "/workspaces/:workspace_id/terminals/:terminal_id",
+            delete(close),
+        )
+        .route(
+            "/workspaces/:workspace_id/terminals/:terminal_id/output",
+            get(output),
+        )
+        .route(
+            "/workspaces/:workspace_id/terminals/:terminal_id/input",
+            post(input),
+        )
+        .route(
+            "/workspaces/:workspace_id/terminals/:terminal_id/size",
+            post(size),
+        )
+        .with_state(terminals)
+}
+
+/// The login of a person. Every other principal gets the constant denial.
+async fn person(state: &AppState, headers: &HeaderMap) -> Result<LocalSessionContext, Refusal> {
+    let context = crate::api::authority::authenticated_session(state, headers).await?;
+    if context.principal_kind != "human_account" || context.actor_kind != "operator" {
+        return Err(crate::api::authority::constant_denial());
+    }
+    Ok(context)
+}
+
+fn unknown() -> Refusal {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({"error": "unknown_terminal"})),
+    )
+}
+
+fn failed(error: impl std::fmt::Display) -> Refusal {
+    tracing::warn!(target: "handshake_core::terminal", %error, "terminal request failed");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({"error": "terminal_failed", "detail": error.to_string()})),
+    )
+}
+
+impl Terminals {
+    /// The terminal, if this login and workspace opened it.
+    async fn find(
+        &self,
+        headers: &HeaderMap,
+        workspace_id: &str,
+        terminal_id: &str,
+    ) -> Result<Arc<Open>, Refusal> {
+        let context = person(&self.state, headers).await?;
+        let found = self.lock().get(terminal_id).cloned();
+        found
+            .filter(|open| {
+                open.account_id == context.identity.account_id
+                    && open.session_id == context.session_id
+                    && open.workspace_id == workspace_id
+            })
+            .ok_or_else(unknown)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Open>>> {
+        self.open.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    async fn end(&self, terminal_id: &str) {
+        let Some(open) = self.lock().remove(terminal_id) else {
+            return;
+        };
+        // The programs first, so none outlives its shell.
+        drop(open.tree.lock().unwrap_or_else(|p| p.into_inner()).take());
+        if let Err(error) = self.runtime.close_session(terminal_id).await {
+            tracing::warn!(target: "handshake_core::terminal", %error, "terminal close");
+        }
+    }
+
+    /// Ends the terminal when its login is over or nobody reads it any more.
+    fn watch(&self, terminal_id: String, open: Arc<Open>, headers: HeaderMap) {
+        let terminals = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(CHECK_EVERY).await;
+                if !terminals.lock().contains_key(&terminal_id) {
+                    return;
+                }
+                let idle = open
+                    .last_seen
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .elapsed()
+                    > IDLE_LIMIT;
+                let account = crate::AccountBootstrapState::from(&terminals.state);
+                // A fault of the store is not the end of a login.
+                let over =
+                    match crate::api::authority::check_local_session(&account, &headers).await {
+                        Ok(session) => session.context.session_id != open.session_id,
+                        Err(None) => true,
+                        Err(Some(error)) => crate::api::authority::login_refused(&error),
+                    };
+                if idle || over {
+                    terminals.end(&terminal_id).await;
+                    return;
+                }
+            }
+        });
+    }
+}
+
+#[derive(Deserialize)]
+struct OpenRequest {
+    cwd: String,
+    rows: u16,
+    cols: u16,
+}
+
+fn bounded(rows: u16, cols: u16) -> (u16, u16) {
+    (rows.clamp(2, 500), cols.clamp(10, 1000))
+}
+
+async fn open(
+    State(terminals): State<Terminals>,
+    Path(workspace_id): Path<String>,
+    headers: HeaderMap,
+    Json(request): Json<OpenRequest>,
+) -> Result<(StatusCode, Json<Value>), Refusal> {
+    let context = person(&terminals.state, &headers).await?;
+    crate::api::authority::authorize_request(
+        &terminals.state,
+        &headers,
+        "fs.write",
+        ResourceKind::Workspace,
+        &workspace_id,
+        ResourceAction::Create,
+    )
+    .await?;
+    // Never another folder than the one asked for.
+    let cwd = std::path::PathBuf::from(&request.cwd);
+    if !cwd.is_absolute() || !cwd.is_dir() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "start_folder_missing"})),
+        ));
+    }
+    let held = terminals
+        .lock()
+        .values()
+        .filter(|open| open.session_id == context.session_id)
+        .count();
+    if held >= MAX_PER_SESSION {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(json!({"error": "too_many_terminals"})),
+        ));
+    }
+    let (rows, cols) = bounded(request.rows, request.cols);
+    let info = terminals
+        .runtime
+        .create_session(
+            TerminalSessionType::HumanDev,
+            SessionBinding {
+                worktree_id: Some(workspace_id.clone()),
+                ..SessionBinding::default()
+            },
+            Vec::new(),
+            PtySpawnConfig {
+                cwd: Some(cwd),
+                rows,
+                cols,
+                ..PtySpawnConfig::default()
+            },
+            None,
+        )
+        .await
+        .map_err(failed)?;
+    let pty = terminals.runtime.pty(&info.session_id).map_err(failed)?;
+    let tree = match pty.child_pid().map(tree::ProcessTree::hold) {
+        Some(Ok(tree)) => tree,
+        other => {
+            let _ = terminals.runtime.close_session(&info.session_id).await;
+            return Err(failed(match other {
+                Some(Err(error)) => error.to_string(),
+                _ => "the shell reported no process id".to_owned(),
+            }));
+        }
+    };
+    let entry = Arc::new(Open {
+        account_id: context.identity.account_id,
+        session_id: context.session_id,
+        workspace_id,
+        pty,
+        tree: Mutex::new(Some(tree)),
+        last_seen: Mutex::new(Instant::now()),
+    });
+    terminals
+        .lock()
+        .insert(info.session_id.clone(), entry.clone());
+    terminals.watch(info.session_id.clone(), entry, headers);
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({"terminal_id": info.session_id, "session_type": info.session_type.as_str()})),
+    ))
+}
+
+#[derive(Deserialize)]
+struct OutputQuery {
+    #[serde(default)]
+    since: u64,
+    #[serde(default)]
+    wait_ms: u64,
+}
+
+async fn output(
+    State(terminals): State<Terminals>,
+    Path((workspace_id, terminal_id)): Path<(String, String)>,
+    Query(query): Query<OutputQuery>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, Refusal> {
+    let open = terminals
+        .find(&headers, &workspace_id, &terminal_id)
+        .await?;
+    let seen = || *open.last_seen.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
+    seen();
+    let mut live = open.pty.subscribe();
+    let (mut bytes, mut next, mut skipped) = open.pty.output_since(query.since, MAX_CHUNK);
+    let wait = Duration::from_millis(query.wait_ms).min(MAX_WAIT);
+    if bytes.is_empty() && open.pty.exit_code().is_none() && !wait.is_zero() {
+        let _ = tokio::time::timeout(wait, live.recv()).await;
+        // One answer for a burst of small writes.
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        (bytes, next, skipped) = open.pty.output_since(query.since, MAX_CHUNK);
+    }
+    seen();
+    // The exit is told with the answer that holds the last byte.
+    let exit_code = open
+        .pty
+        .exit_code()
+        .filter(|_| open.pty.output_since(next, 1).0.is_empty());
+    let busy = exit_code.is_none()
+        && open
+            .tree
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .is_some_and(|tree| tree.processes() > 1);
+    Ok(Json(json!({
+        "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+        "next": next,
+        "skipped": skipped,
+        "exit_code": exit_code,
+        "busy": busy,
+    })))
+}
+
+#[derive(Deserialize)]
+struct InputRequest {
+    text: String,
+}
+
+async fn input(
+    State(terminals): State<Terminals>,
+    Path((workspace_id, terminal_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(request): Json<InputRequest>,
+) -> Result<StatusCode, Refusal> {
+    let open = terminals
+        .find(&headers, &workspace_id, &terminal_id)
+        .await?;
+    if request.text.len() > MAX_INPUT {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({"error": "input_too_large"})),
+        ));
+    }
+    let pty = open.pty.clone();
+    // The write blocks while the program does not read.
+    tokio::task::spawn_blocking(move || pty.write_stdin(request.text.as_bytes()))
+        .await
+        .map_err(failed)?
+        .map_err(failed)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct SizeRequest {
+    rows: u16,
+    cols: u16,
+}
+
+async fn size(
+    State(terminals): State<Terminals>,
+    Path((workspace_id, terminal_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(request): Json<SizeRequest>,
+) -> Result<StatusCode, Refusal> {
+    let open = terminals
+        .find(&headers, &workspace_id, &terminal_id)
+        .await?;
+    let (rows, cols) = bounded(request.rows, request.cols);
+    open.pty.resize(rows, cols).map_err(failed)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn close(
+    State(terminals): State<Terminals>,
+    Path((workspace_id, terminal_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refusal> {
+    terminals
+        .find(&headers, &workspace_id, &terminal_id)
+        .await?;
+    terminals.end(&terminal_id).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Every program a shell starts, held so that they end with the terminal.
+#[cfg(windows)]
+mod tree {
+    use std::io;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
+        JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    };
+
+    /// A job that kills its processes when the handle closes, also when this process dies.
+    pub struct ProcessTree(HANDLE);
+
+    // SAFETY: a job handle may be used and closed from any thread.
+    unsafe impl Send for ProcessTree {}
+
+    impl ProcessTree {
+        pub fn hold(pid: u32) -> io::Result<Self> {
+            // SAFETY: plain Win32 calls on handles owned here; every structure is zeroed
+            // plain data and passed with its own size.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                let tree = Self(job);
+                let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    size_of_val(&limits) as u32,
+                ) == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+                if process.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                let assigned = AssignProcessToJobObject(job, process);
+                let error = io::Error::last_os_error();
+                CloseHandle(process);
+                if assigned == 0 {
+                    return Err(error);
+                }
+                Ok(tree)
+            }
+        }
+
+        /// Processes now running in the terminal, the shell included.
+        pub fn processes(&self) -> u32 {
+            // SAFETY: as above.
+            unsafe {
+                let mut counted: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
+                let ok = QueryInformationJobObject(
+                    self.0,
+                    JobObjectBasicAccountingInformation,
+                    (&raw mut counted).cast(),
+                    size_of_val(&counted) as u32,
+                    std::ptr::null_mut(),
+                );
+                if ok == 0 {
+                    0
+                } else {
+                    counted.ActiveProcesses
+                }
+            }
+        }
+    }
+
+    impl Drop for ProcessTree {
+        fn drop(&mut self) {
+            // SAFETY: the handle is owned by this value and closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+/// Elsewhere closing the terminal hangs up its process group.
+#[cfg(not(windows))]
+mod tree {
+    pub struct ProcessTree;
+
+    impl ProcessTree {
+        pub fn hold(_pid: u32) -> std::io::Result<Self> {
+            Ok(Self)
+        }
+
+        pub fn processes(&self) -> u32 {
+            0
+        }
+    }
+}
