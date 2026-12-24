@@ -678,6 +678,7 @@ fn menubar_widget_returns_command_palette_action() {
         editor_can_cross_pane_undo: true,
         editor_can_redo: true,
         editor_can_paste: true,
+        editor_can_save: true,
         editor_can_nav_back: true,
         editor_can_nav_forward: true,
     };
@@ -720,6 +721,7 @@ fn editors_menu_route_selection_uses_shared_stage_command() {
         editor_can_cross_pane_undo: false,
         editor_can_redo: false,
         editor_can_paste: false,
+        editor_can_save: false,
         editor_can_nav_back: false,
         editor_can_nav_forward: false,
     };

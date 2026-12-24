@@ -106,8 +106,8 @@ impl ChatRoute {
         self.open && self.folder_offer.wanted(&self.folder)
     }
 
-    pub(super) fn offer_folder(&mut self, folder: String) {
-        self.folder_offer.give(&mut self.folder, folder);
+    pub(super) fn offer_folder(&mut self, folder: String, stands_in: bool) {
+        self.folder_offer.give(&mut self.folder, folder, stands_in);
     }
 
     pub(super) fn active_generation(&self) -> Option<u64> {

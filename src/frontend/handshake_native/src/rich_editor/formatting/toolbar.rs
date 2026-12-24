@@ -202,7 +202,8 @@ impl<'a> EditorToolbar<'a> {
             total_buttons
         };
 
-        ui.horizontal(|ui| {
+        // Wrapped: the width estimate above is rough, and a cut-off button cannot be pressed.
+        ui.horizontal_wrapped(|ui| {
             let mut rendered = 0usize;
             for (gi, group) in groups.iter().enumerate() {
                 if gi > 0 && rendered < fit_count {

@@ -371,9 +371,9 @@ impl RuntimeChatPanel {
         route.wants_folder()
     }
 
-    pub(crate) fn offer_folder(&mut self, folder: String) {
+    pub(crate) fn offer_folder(&mut self, folder: String, stands_in: bool) {
         if let Some(route) = &mut self.route {
-            route.offer_folder(folder);
+            route.offer_folder(folder, stands_in);
         }
     }
 

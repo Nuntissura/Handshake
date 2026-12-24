@@ -418,6 +418,14 @@ impl NativeHost {
         Ok(())
     }
 
+    /// Whether another pane of its window is maximized, so this one is not painted.
+    pub fn is_hidden(&self, pane: &PaneId) -> bool {
+        let Some(snapshot) = self.controller.as_ref().map(|controller| controller.snapshot()) else { return false; };
+        self.windows.values().any(|window| window.frames.get(pane).is_some_and(|frame| {
+            snapshot.maximized.get(&window.root).is_some_and(|visible| visible != frame)
+        }))
+    }
+
     /// Makes a pane visible in its window: ends the maximized state of another pane and puts a
     /// floating pane on top.
     pub fn bring_to_front(&mut self, pane: &PaneId) -> Result<()> {

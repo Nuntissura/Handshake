@@ -138,13 +138,13 @@ impl HandshakeApp {
     }
 
     /// Ask for the first save of the active note. `false` without a runtime to save on.
-    pub(super) fn request_first_save(&mut self) -> bool {
+    pub(super) fn request_first_save(&mut self, view: Option<RichDocumentViewKey>) -> bool {
         let Some(runtime) = self.runtime_handle.as_ref() else {
             tracing::debug!("editor Save: no runtime bound; the new note cannot be created");
             return false;
         };
         let workspace: &str = if self.active_project_id.is_empty() { DEFAULT_PROJECT_ID } else { &self.active_project_id };
-        let state = self.active_rich_state();
+        let state = self.rich_state_of(view);
         let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
         if state.has_save_context() {
             return state.request_save_for_host();

@@ -15865,12 +15865,13 @@ impl HandshakeApp {
                 // dispatch; the code document WRITE remains the documented typed carry, never a silent
                 // rich save in its place). A focused rich/Notes pane reaches the REAL MT-020 SaveManager
                 // save entry; no active editor target is a logged no-op rather than a wrong-pane save.
-                let saved = match self.active_editor_target(ctx) {
-                    Some(ActiveEditorTarget::Code) => {
+                let pane = self.save_pane(ctx);
+                let saved = match pane.and_then(|pane| Some((self.editor_target_for_pane(&pane)?, pane))) {
+                    Some((ActiveEditorTarget::Code, _)) => {
                         self.active_mounted_code_panel().request_save_for_host();
                         true
                     }
-                    Some(ActiveEditorTarget::Rich) => self.invoke_editor_save(),
+                    Some((ActiveEditorTarget::Rich, pane)) => self.save_note_view(self.note_view_in(&pane)),
                     None => self.save_active_journal(),
                 };
                 ctx.request_repaint();
@@ -16103,9 +16104,14 @@ impl HandshakeApp {
     /// current-thread shell with no runtime — the honest "save not yet wireable" path; the leaf is still
     /// enabled because an editor pane is present, and the code-pane channel still carries the intent).
     fn invoke_editor_save(&mut self) -> bool {
+        self.save_note_view(self.active_note_view())
+    }
+
+    fn save_note_view(&mut self, view: Option<RichDocumentViewKey>) -> bool {
         // A note without a document on the server gets one first.
-        let Some((active_pane_id, active_doc_id)) = self.active_rich_document_binding() else {
-            return self.request_first_save();
+        let stored = view.clone().filter(|(_, id)| !crate::editor_pane_factories::is_new_note_id(id));
+        let Some((active_pane_id, active_doc_id)) = stored else {
+            return self.request_first_save(view);
         };
         let active_doc_version_hint = self
             .rich_doc_loads
@@ -16141,7 +16147,7 @@ impl HandshakeApp {
             .editor_mounts
             .rich_documents
             .canonical_state_for_document(&active_doc_id)
-            .unwrap_or_else(|| self.active_rich_state());
+            .unwrap_or_else(|| self.rich_state_of(view));
         let mut state = match rich.lock() {
             Ok(s) => s,
             Err(p) => p.into_inner(),
@@ -20023,14 +20029,58 @@ impl HandshakeApp {
     /// The one place that chooses the target of menu, palette and keyboard commands: the pane whose editor
     /// they read and write, which is the pane in front. Without an editor there they reach only the default
     /// editor (the start note, or the code pane without a file), so they go to the pane that last had the
-    /// caret only while it shows that one. Otherwise there is no target and they are disabled.
+    /// caret only while it shows that one. Otherwise there is no target and they are disabled. The Journal
+    /// page has a note of its own, so from there nothing goes into an editor in another pane.
     fn command_pane(&self, ctx: &egui::Context) -> Option<PaneId> {
         if let Some((view, _)) = self.focused_handpick_note_binding() {
             return Some(Arc::from(view));
         }
-        self.front_pane()
+        let front = self.front_pane();
+        if front.as_ref().is_some_and(|pane_id| self.shows_journal(pane_id)) {
+            return None;
+        }
+        front
             .filter(|pane_id| self.editor_target_for_pane(pane_id).is_some())
             .or_else(|| self.default_editor_with_caret(ctx))
+    }
+
+    /// The pane Save writes: the target of the other commands, and without one the pane that shows the only
+    /// note with unsaved text. A note behind another tab or a maximized pane is never chosen.
+    fn save_pane(&self, ctx: &egui::Context) -> Option<PaneId> {
+        use crate::pane_header::NoteSaveState::{Failed, NotSaved};
+        if let Some(pane_id) = self.command_pane(ctx) {
+            return Some(pane_id);
+        }
+        if self.front_pane().is_some_and(|pane_id| self.shows_journal(&pane_id)) {
+            return None;
+        }
+        let note = |tab: &TabState| {
+            matches!(tab.pane_type, PaneType::LoomWikiPage).then(|| tab.content_id.clone().unwrap_or_default())
+        };
+        let unsaved: std::collections::BTreeSet<String> = self
+            .tab_bar_states
+            .values()
+            .flat_map(|bar| bar.tabs.iter().filter_map(note))
+            .filter(|document| {
+                let state = self.editor_mounts.rich_documents.note_save_state(document);
+                matches!(state, Some(NotSaved | Failed))
+            })
+            .collect();
+        let only = unsaved.first().filter(|_| unsaved.len() == 1)?;
+        self.tab_bar_states
+            .iter()
+            .filter(|(pane_id, bar)| {
+                bar.active().and_then(note).as_ref() == Some(only) && !self.pane_is_hidden(pane_id)
+            })
+            .map(|(pane_id, _)| pane_id.clone())
+            .min()
+    }
+
+    fn pane_is_hidden(&self, pane_id: &PaneId) -> bool {
+        // A busy layout counts as hidden.
+        self.kumihimo_host
+            .as_ref()
+            .is_some_and(|owner| owner.try_lock().map_or(true, |owner| owner.is_hidden(pane_id)))
     }
 
     /// The kind of editor in [`Self::command_pane`].
@@ -26159,6 +26209,7 @@ impl HandshakeApp {
             editor_can_cross_pane_undo: editor_enable.editor_can_cross_pane_undo,
             editor_can_redo: editor_enable.editor_can_redo,
             editor_can_paste: editor_enable.editor_can_paste,
+            editor_can_save: editor_enable.editor_can_save,
             // MT-069 REMEDIATION: GO > Back/Forward reflect the LIVE jump-history state of the mounted
             // code panel (VS Code semantics — no fake-enable).
             editor_can_nav_back: editor_enable.editor_can_nav_back,
@@ -26262,6 +26313,7 @@ impl HandshakeApp {
             // The system clipboard can hold text of another program at any moment and is only read by a
             // paste itself, so Paste is available whenever an editor can take it.
             editor_can_paste: active_editor,
+            editor_can_save: !active_editor && self.save_pane(ctx).is_some(),
             editor_can_nav_back: active_code_editor
                 && self.active_mounted_code_panel().can_navigate_back(),
             editor_can_nav_forward: active_code_editor
@@ -39440,6 +39492,8 @@ impl HandshakeApp {
         // Before the first login a shell that needs a workspace shows only the choice of it, so no edit exists.
         self.local_account.nothing_to_discard =
             self.workspace_activation.required() && !self.account_has_private_state;
+        self.local_account.backend_unanswered =
+            self.runtime_handle.is_some() && !matches!(self.health_status, HealthDisplayState::Ok(_));
         self.local_account.show(
             ctx,
             &self.rich_doc_base_url,
@@ -39684,17 +39738,25 @@ impl HandshakeApp {
                 panel.set_palette(palette.clone());
                 panel.set_workspace(open_workspace)
             });
-            // Both chats begin in the folder of the workspace, when it has one.
+            // Both chats begin in the folder of the workspace. Without one they show the person's Documents
+            // folder, which is there already and can be changed.
             let operator_chat = self.operator_chat_inventory_refresh.as_ref().filter(|chat| {
                 open_workspace.is_some_and(|workspace| chat.wants_folder(workspace))
             });
             if chat_wants_folder || operator_chat.is_some() {
-                if let Ok(folder) = self.active_workspace_root_text() {
+                let folder = match self.active_workspace_root_text() {
+                    Ok(folder) => Some((folder, false)),
+                    Err(WorkspaceRootError::Missing { .. }) => dirs::document_dir()
+                        .filter(|folder| folder.is_dir())
+                        .and_then(|folder| Some((folder.to_str()?.to_owned(), true))),
+                    Err(_) => None,
+                };
+                if let Some((folder, stands_in)) = folder {
                     if let (Some(chat), Some(workspace)) = (operator_chat, open_workspace) {
-                        chat.offer_folder(workspace, folder.clone());
+                        chat.offer_folder(workspace, folder.clone(), stands_in);
                     }
                     if let Ok(mut panel) = self.runtime_chat_panel.lock() {
-                        panel.offer_folder(folder);
+                        panel.offer_folder(folder, stands_in);
                     }
                 }
             }

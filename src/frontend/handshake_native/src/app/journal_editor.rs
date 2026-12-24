@@ -36,11 +36,16 @@ impl HandshakeApp {
             .collect()
     }
 
+    pub(super) fn shows_journal(&self, pane_id: &PaneId) -> bool {
+        self.tab_bar_states
+            .get(pane_id)
+            .and_then(TabBarState::active)
+            .is_some_and(|tab| tab.pane_type == PaneType::LoomDailyJournal)
+    }
+
     /// Save for the Journal page. `false` when another page is active or there is nothing to send.
     pub(super) fn save_active_journal(&self) -> bool {
-        let active = self.active_pane.as_ref()
-            .and_then(|pane| self.tab_bar_states.get(pane)?.active())
-            .is_some_and(|tab| tab.pane_type == PaneType::LoomDailyJournal);
+        let active = self.active_pane.as_ref().is_some_and(|pane| self.shows_journal(pane));
         let Some(journal) = self.mounted_journal().filter(|_| active) else {
             tracing::info!("editor Save requires an active editor target; no-op");
             return false;

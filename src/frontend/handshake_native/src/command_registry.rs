@@ -84,6 +84,8 @@ pub struct EditorMenuEnableContext {
     pub editor_can_cross_pane_undo: bool,
     pub editor_can_redo: bool,
     pub editor_can_paste: bool,
+    /// Save has a note to write although no editor pane is selected.
+    pub editor_can_save: bool,
     pub editor_can_nav_back: bool,
     pub editor_can_nav_forward: bool,
 }
@@ -98,6 +100,7 @@ impl EditorMenuEnableContext {
             editor_can_cross_pane_undo: false,
             editor_can_redo: false,
             editor_can_paste: false,
+            editor_can_save: false,
             editor_can_nav_back: false,
             editor_can_nav_forward: false,
         }
@@ -1103,7 +1106,8 @@ pub fn editor_menu_command_enabled(command_id: &str, ctx: EditorMenuEnableContex
     match command_id {
         // A new document needs no open one.
         CMD_WORKBENCH_SHOW_COMMANDS | CMD_WORKBENCH_QUICK_OPEN | CMD_EDITOR_FILE_NEW => true,
-        CMD_EDITOR_FILE_SAVE | CMD_EDITOR_FILE_SAVE_ALL => ctx.active_editor(),
+        CMD_EDITOR_FILE_SAVE => ctx.active_editor() || ctx.editor_can_save,
+        CMD_EDITOR_FILE_SAVE_ALL => ctx.active_editor(),
         CMD_EDITOR_FILE_SAVE_AS
         | CMD_EDITOR_FILE_EXPORT_HTML
         | CMD_EDITOR_FILE_EXPORT_MD

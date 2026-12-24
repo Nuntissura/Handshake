@@ -351,17 +351,19 @@ impl FolderCheck {
     }
 }
 
-/// The folder of the workspace, offered once to a chat whose folder field is still empty.
+/// The folder of the workspace, offered once to a chat whose folder field is still empty. While the
+/// workspace has none, another folder stands in; the workspace's own replaces it unless it was changed.
 #[derive(Default)]
 pub(crate) struct FolderOffer {
     given: bool,
     asked: Option<Instant>,
+    stand_in: Option<String>,
 }
 
 impl FolderOffer {
     /// Whether the shell should look for the folder now; at most once in two seconds.
     pub(crate) fn wanted(&mut self, folder: &str) -> bool {
-        if self.given || !folder.is_empty()
+        if self.given || !self.untouched(folder)
             || self.asked.is_some_and(|asked| asked.elapsed() < Duration::from_secs(2))
         {
             return false;
@@ -370,11 +372,17 @@ impl FolderOffer {
         true
     }
 
-    pub(crate) fn give(&mut self, field: &mut String, folder: String) {
-        if !self.given && field.is_empty() {
+    pub(crate) fn give(&mut self, field: &mut String, folder: String, stands_in: bool) {
+        if !self.given && self.untouched(field) {
+            self.stand_in = stands_in.then(|| folder.clone());
+            self.given = !stands_in;
             *field = folder;
-            self.given = true;
         }
+    }
+
+    /// Nobody has written into the field.
+    fn untouched(&self, folder: &str) -> bool {
+        self.stand_in.as_deref().map_or(folder.is_empty(), |stand_in| folder == stand_in)
     }
 }
 
@@ -1464,11 +1472,11 @@ impl EngineProfileInventoryRefresh {
         })
     }
 
-    pub(crate) fn offer_folder(&self, workspace_id: &str, folder: String) {
+    pub(crate) fn offer_folder(&self, workspace_id: &str, folder: String, stands_in: bool) {
         if let Ok(mut state) = self.state.lock() {
             let state = &mut *state;
             if state.workspace_id == workspace_id && !state.pending_launch {
-                state.folder_offer.give(&mut state.folder, folder);
+                state.folder_offer.give(&mut state.folder, folder, stands_in);
             }
         }
     }
@@ -2081,7 +2089,7 @@ fn shown_text(ui: &mut egui::Ui, author_id: &str, text: &str, part: &mut usize) 
     let parts = parts_of(text);
     *part = (*part).min(parts - 1);
     if parts > 1 {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(format!("Part {} of {parts}", *part + 1));
             if *part > 0 && card_button(ui, &format!("{author_id}.back"), "Part before") {
                 *part -= 1;
@@ -2149,7 +2157,7 @@ fn waiting_work(ui: &mut egui::Ui, waiting: &mut WaitingCards) -> Option<Waiting
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 // Above the texts, so that a second click never meets a button of the next card.
                 if works.iter().any(|listed| !listed.is(&work.execution_id, &work.stage_id)) {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if let Some(place) = place {
                             ui.label(if work.lease_has_ended {
                                 format!("Stopped: {} of {}", (place + 1).saturating_sub(open), works.len() - open)
@@ -2182,7 +2190,7 @@ fn waiting_work(ui: &mut egui::Ui, waiting: &mut WaitingCards) -> Option<Waiting
             .and_then(|changed| works.iter().find(|work| work.is(&changed.0, &changed.1)));
         let label = if changed.is_some() { "Show the changed work" } else { "Show the next work" };
         let next = changed.or(works.first()).map(|work| (*work).clone());
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if card_button(ui, WAITING_SHOW_NEXT_AUTHOR_ID, label) {
                 if let Some(next) = next {
                     waiting.show(next);
@@ -2272,7 +2280,7 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
         } else {
             ui.label("The whole work cannot be shown, so it cannot be approved here. You can end the run.");
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if let Some(approval) = approval {
                 if main_button(ui, WAITING_APPROVE_AUTHOR_ID, "Approve") {
                     step = Some((WaitingAct::Approve, approval, WAITING_APPROVE_AUTHOR_ID));
@@ -2301,7 +2309,7 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
 /// Before the end of a run, because its text cannot be read here afterwards.
 fn copy_line(ui: &mut egui::Ui, work: &WaitingWork) {
     let Some(text) = &work.work.text else { return; };
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("Copy the text first if you need it.");
         let label = if work.work.shortened { "Copy the shown beginning" } else { "Copy the text" };
         if card_button(ui, WAITING_COPY_AUTHOR_ID, label) {
@@ -2501,7 +2509,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 ));
             }
             // Model picker: a local row is a candidate until ordinary launch succeeds.
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Model");
                 labelled_text_edit(
                     ui,
@@ -2662,7 +2670,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             // Launch.
             let missing = state.missing_for_launch();
             let recording = state.pending_selection.is_some() || state.pending_launch;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(missing.is_empty() && !recording, |ui| {
                     if labelled_button(ui, LAUNCH_AUTHOR_ID, "Launch session") {
                         do_launch = true;
@@ -2728,7 +2736,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     true,
                     480.0,
                 );
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for (action, author) in [
                         (OperatorChatRoutingAction::Lifecycle, ROUTING_LIFECYCLE_AUTHOR_ID),
                         (OperatorChatRoutingAction::Recover, ROUTING_RECOVER_AUTHOR_ID),
@@ -2786,7 +2794,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 node.set_author_id(TRANSCRIPT_AUTHOR_ID.to_owned());
                 node.set_label("Transcript".to_owned());
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Transcript");
                 let ready = scope_active && state.transcript.current.is_some() && state.transcript.pending.is_none();
                 ui.add_enabled_ui(ready, |ui| {

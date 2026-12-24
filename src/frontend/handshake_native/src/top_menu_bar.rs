@@ -632,6 +632,8 @@ pub struct MenuBarState {
     /// WP-KERNEL-012 MT-069: true when the MT-031 shared clipboard holds a consumable payload — the live
     /// ENABLE PREDICATE for EDIT > Paste (VS Code enables Paste only when the clipboard has content).
     pub editor_can_paste: bool,
+    /// Save has a note to write although no editor pane is selected.
+    pub editor_can_save: bool,
     /// MT-069 REMEDIATION: true when the mounted code panel's jump history can navigate BACK — the live
     /// ENABLE PREDICATE for GO > Back (`can_navigate_back` on the mounted panel, VS Code semantics).
     pub editor_can_nav_back: bool,
@@ -816,7 +818,7 @@ impl MenuBar {
                     "menu.file.save",
                     "Save",
                     Some("Ctrl+S"),
-                    active,
+                    active || self.state.editor_can_save,
                     MenuBarAction::EditorCommand(crate::command_registry::CMD_EDITOR_FILE_SAVE),
                     action,
                 );
@@ -2551,6 +2553,7 @@ mod tests {
             editor_can_cross_pane_undo: true,
             editor_can_redo: true,
             editor_can_paste: true,
+            editor_can_save: true,
             editor_can_nav_back: true,
             editor_can_nav_forward: true,
         }

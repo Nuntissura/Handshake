@@ -189,6 +189,10 @@ pub const CODE_EDITOR_FIND_PREV_AUTHOR_ID: &str = "code_editor_find_prev";
 const FIND_BAR_HEIGHT_SINGLE_PX: f32 = 34.0;
 const FIND_BAR_HEIGHT_REPLACE_PX: f32 = 64.0;
 const FIND_BAR_TOP_MARGIN_PX: f32 = 4.0;
+const OUTLINE_PANEL_WIDTH: f32 = 180.0;
+const NOTE_REFS_PANEL_WIDTH: f32 = 220.0;
+/// Below this width for the code, the outline and then the minimap are not shown.
+const MIN_CODE_WIDTH: f32 = 200.0;
 const FIND_BAR_MATCH_REVEAL_GAP_PX: f32 = 6.0;
 
 /// The MT-005 author_id PREFIX for each foldable-region node (AC-005: `code_editor_fold_{start_line}`).
@@ -7708,6 +7712,11 @@ impl CodeEditorPanel {
         // space afterward, unchanged.
         let show_outline = self.is_outline_shown();
         let show_minimap = self.is_minimap_shown();
+        // The code comes first: in a narrow pane the side panels give way. The person's setting stays.
+        let room = ui.available_width() - if self.is_note_refs_shown() { NOTE_REFS_PANEL_WIDTH } else { 0.0 };
+        let minimap_fits = room - self.minimap.width() >= MIN_CODE_WIDTH;
+        let minimap_width = if show_minimap && minimap_fits { self.minimap.width() } else { 0.0 };
+        let outline_fits = room - minimap_width - OUTLINE_PANEL_WIDTH >= MIN_CODE_WIDTH;
 
         // A slim toggle row pinned to the top of the editor pane (MC-001: the outline + minimap each
         // have a toggle button so AC-003's three-panel layout is operator-controllable). Rendered first
@@ -7718,7 +7727,11 @@ impl CodeEditorPanel {
             ui.spacing_mut().item_spacing.x = 4.0;
             let outline_resp = ui
                 .selectable_label(show_outline, "\u{2261} Outline")
-                .on_hover_text("Toggle the outline panel");
+                .on_hover_text(if outline_fits {
+                    "Toggle the outline panel"
+                } else {
+                    "Toggle the outline panel. It has no room while the pane is this narrow."
+                });
             crate::accessibility::emit_interactive_node(
                 ui.ctx(),
                 outline_resp.id,
@@ -7729,7 +7742,11 @@ impl CodeEditorPanel {
             }
             let minimap_resp = ui
                 .selectable_label(show_minimap, "\u{25A4} Minimap")
-                .on_hover_text("Toggle the minimap");
+                .on_hover_text(if minimap_fits {
+                    "Toggle the minimap"
+                } else {
+                    "Toggle the minimap. It has no room while the pane is this narrow."
+                });
             crate::accessibility::emit_interactive_node(
                 ui.ctx(),
                 minimap_resp.id,
@@ -7795,7 +7812,7 @@ impl CodeEditorPanel {
 
         // OUTLINE side panel (left). `show_inside` renders within this `ui`'s rect (the pane), so the
         // panel docks to the left edge of the editor pane rather than the whole app window.
-        if show_outline {
+        if show_outline && outline_fits {
             let outline_panel_id = if self.instance.is_empty() {
                 egui::Id::new("code_editor_outline_panel")
             } else {
@@ -7803,7 +7820,7 @@ impl CodeEditorPanel {
             };
             let resp = egui::SidePanel::left(outline_panel_id)
                 .resizable(true)
-                .default_width(180.0)
+                .default_width(OUTLINE_PANEL_WIDTH)
                 .show_inside(ui, |ui| {
                     self.render_outline_panel(ui, &syntax);
                 });
@@ -7830,14 +7847,14 @@ impl CodeEditorPanel {
             };
             egui::SidePanel::right(note_refs_panel_id)
                 .resizable(true)
-                .default_width(220.0)
+                .default_width(NOTE_REFS_PANEL_WIDTH)
                 .show_inside(ui, |ui| {
                     self.render_note_refs_panel_into(ui);
                 });
         }
 
         // MINIMAP side panel (right). Non-resizable, exact 80px (Monaco's minimap width).
-        if show_minimap {
+        if show_minimap && minimap_fits {
             let minimap_panel_id = if self.instance.is_empty() {
                 egui::Id::new("code_editor_minimap_panel")
             } else {

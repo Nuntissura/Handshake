@@ -7,6 +7,7 @@
 //!   Visuals: window_fill, panel_fill, faint_bg_color, extreme_bg_color, hyperlink_color,
 //!            selection.bg_fill, override_text_color
 //!   Widgets (noninteractive/inactive/active/hovered): bg_fill, fg_stroke
+//!   Widgets (inactive): bg_stroke
 
 use crate::theme::palette::HsPalette;
 use egui::{Color32, Context, Stroke, Visuals};
@@ -44,6 +45,8 @@ fn set_widget_colors(visuals: &mut Visuals, palette: &HsPalette) {
 
     w.inactive.bg_fill = palette.surface;
     w.inactive.fg_stroke = Stroke::new(1.0_f32, palette.text);
+    // The fill of a text field is the panel's own, so without an outline nobody sees where to type.
+    w.inactive.bg_stroke = Stroke::new(1.0_f32, palette.border);
 
     w.active.bg_fill = palette.accent;
     // egui also takes this one as the colour of every strong text (`Visuals::strong_text_color`).

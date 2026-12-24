@@ -548,6 +548,10 @@ pub struct AccountUi {
     first_workspace_requested: bool,
     /// The shell says that it has shown nothing yet that a login could discard. Without that word the login asks.
     pub nothing_to_discard: bool,
+    /// The shell says that the backend does not answer yet.
+    pub backend_unanswered: bool,
+    /// A sign-in button was pressed before the backend answered; its action is sent once it does.
+    waiting_sign_in: Option<u8>,
     /// A session was there since the window started.
     session_seen: bool,
     error: Option<String>,
@@ -707,6 +711,7 @@ impl AccountUi {
         let authenticated = self.context.is_some();
         let account_error = self.error.clone();
         let pending = self.pending.is_some();
+        let can_press = !pending && self.waiting_sign_in.is_none();
         egui::TopBottomPanel::top("local-account").show(ctx, |ui| {
             let mut controls = |ui: &mut egui::Ui| { ui.horizontal_wrapped(|ui| {
                 if let Some(context) = &self.context {
@@ -764,7 +769,7 @@ impl AccountUi {
                         &mut self.account_name_completion, allow_actions);
                     account_password_edit(ui, &mut self.password, allow_actions);
                     let button = ui.add_enabled(
-                        self.pending.is_none(),
+                        can_press,
                         egui::Button::new(if self.setup_required == Some(true) {
                             "Create the first account"
                         } else {
@@ -784,8 +789,7 @@ impl AccountUi {
                             crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "account.submit");
                         }
                     }
-                    let check =
-                        ui.add_enabled(self.pending.is_none(), egui::Button::new("Check setup"));
+                    let check = ui.add_enabled(can_press, egui::Button::new("Check setup"));
                     crate::accessibility::emit_interactive_node(
                         ctx,
                         check.id,
@@ -827,6 +831,11 @@ impl AccountUi {
                 if self.pending.is_some() {
                     ui.spinner();
                 }
+                if self.waiting_sign_in.is_some() {
+                    ui.spinner();
+                    let line = ui.label("The backend does not answer yet. This is sent as soon as it does.");
+                    crate::accessibility::emit_interactive_node(ctx, line.id, "account.waiting");
+                }
                 if let Some(error) = &self.error {
                     let label = ui.label(error);
                     crate::accessibility::emit_interactive_node(ctx, label.id, "account.error");
@@ -860,6 +869,16 @@ impl AccountUi {
         });
         if !allow_actions {
             return;
+        }
+        // A press is kept while the backend does not answer; what was typed stays in its fields until then.
+        if let (Some(held @ 0..=2), Some(author_id), true) = (action, action_author, self.backend_unanswered) {
+            self.waiting_sign_in = Some(held);
+            action = None;
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, author_id);
+            ctx.request_repaint();
+        }
+        if action.is_none() && !self.backend_unanswered && self.pending.is_none() {
+            action = self.waiting_sign_in.take();
         }
         if let Some(action) = action {
             let Some(runtime) = runtime else {

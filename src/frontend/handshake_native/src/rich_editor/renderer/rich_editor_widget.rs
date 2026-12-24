@@ -5880,7 +5880,7 @@ impl RichEditorWidget {
     /// picker + the export-to-bytes path are unreachable (the must-fix #2 dead-code gap).
     fn render_toolbar(ui: &mut egui::Ui, state: &mut RichEditorState) {
         use crate::rich_editor::formatting::commands::{self, CommandContext};
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let owner = state.document_owner();
             match owner.prepare_edit() {
                 Ok(mut read_snapshot) => {

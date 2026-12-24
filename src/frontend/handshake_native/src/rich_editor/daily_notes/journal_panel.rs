@@ -781,6 +781,8 @@ impl JournalPanelWidget {
                         let date = state.nav.current_storage();
                         let title = super::journal_store::daily_note_title(&date);
                         state.store.start_writing(title);
+                        // The caret is in the note as soon as it exists, so that a paste right after arrives.
+                        state.editor.lock().unwrap_or_else(|e| e.into_inner()).request_editor_focus();
                     }
                 }
             }

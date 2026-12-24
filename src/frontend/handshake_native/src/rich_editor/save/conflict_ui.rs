@@ -173,7 +173,7 @@ pub fn show_conflict(
                 palette.error_text,
                 "This will overwrite the server version permanently. Continue?",
             );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let confirm = ui.button("Yes, overwrite the server version");
                 emit_button_id(ui, &confirm, CONFLICT_KEEP_YOURS_CONFIRM_AUTHOR_ID);
                 if confirm.clicked() {
@@ -185,7 +185,7 @@ pub fn show_conflict(
                 }
             });
         } else {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let keep_yours = ui.button("Keep yours");
                 emit_button_id(ui, &keep_yours, CONFLICT_KEEP_YOURS_AUTHOR_ID);
                 if keep_yours.clicked() {
@@ -305,7 +305,7 @@ pub fn show_draft_banner(
     let mut outcome = DraftBannerOutcome::None;
     let frame = egui::Frame::group(ui.style()).fill(palette.surface);
     let resp = frame.show(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.colored_label(
                 palette.text,
                 "Unsaved draft recovered from a previous session.",
