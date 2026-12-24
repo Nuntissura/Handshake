@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-226",
   "created_at_utc": "2026-12-24T14:26:03Z",
-  "updated_at_utc": "2026-12-24T15:05:16Z",
+  "updated_at_utc": "2026-12-24T15:12:38Z",
   "identity": {
     "mt_id": "MT-226",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Local and cloud chat: earlier turns, loaded model, Stop, answer while it is written",
     "version": 1,
-    "contract_revision": 5
+    "contract_revision": 6
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -120,7 +120,7 @@
       "src/frontend/handshake_native/src/manual_content_editors.rs",
       "The tests of this MT in src/backend/handshake_core and src/frontend/handshake_native"
     ],
-    "allowed_write_paths_note": "Granted by the host lead on 2026-12-24 to a90349c6e7a4bf315. manual_content_editors.rs, user_manual/seed.rs and user_manual/mod.rs are granted in MT-226 and in MT-227. Each builder works in its own clone. Merge order: MT-227 first, then MT-226 with the next USER_MANUAL_VERSION.",
+    "allowed_write_paths_note": "Granted by the host lead on 2026-12-24 to a90349c6e7a4bf315. manual_content_editors.rs, user_manual/seed.rs and user_manual/mod.rs are granted in MT-226 and in MT-227. Each builder works in its own clone. Merge order for all files that MT-227, MT-226 and MT-196 share: MT-227, then MT-226, then MT-196; each that raises USER_MANUAL_VERSION takes the next number.",
     "forbidden_write_paths": [
       ".GOV/** from the product implementation lane",
       "Any path not allocated by the host lead at claim time"

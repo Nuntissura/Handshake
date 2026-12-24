@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-196",
   "created_at_utc": "2026-10-23T00:12:14.972572Z",
-  "updated_at_utc": "2026-10-23T00:12:14.972572Z",
+  "updated_at_utc": "2026-12-24T15:12:38Z",
   "identity": {
     "mt_id": "MT-196",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Pinned Dexterity Engine Profiles Settings and chat host adoption",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "closure_unit": {
     "outcome": "Settings Engine Profiles CRUD and durable active choice feed the chat chooser; complete immutable profile survives legitimate audit, backend engine/device dispatch and run/lane/session recovery.",
@@ -760,7 +760,8 @@
       "to": "PENDING, active, claimed by the builder",
       "reason": "The assignment that blocked_on waited for is given. MT-195 has PASS_V1.",
       "blocked_on_before": "Actual Primary source-window/current-freeze assignment for planner-backed profile CRUD/Settings work. Worker source contract/scope/custody/proof/pin/reread remains required for launch-adapter/worker work and whole-MT acceptance."
-    }
+    },
+    "merge_order": "Merge order for all files that MT-227, MT-226 and MT-196 share: MT-227, then MT-226, then MT-196; each that raises USER_MANUAL_VERSION takes the next number."
   },
   "operator_decision_20261224_engine_presets": {
     "ref": "packet.json#/operator_decision_20261224_engine_presets",
