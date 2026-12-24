@@ -716,7 +716,7 @@ fn spawn_argus_code_symbol_server(
             let is_document_list = request_text.contains("GET /knowledge/documents?");
             let is_canvas_list = request_text.contains("GET /workspaces/default-project/canvases ");
             let is_pins_list = request_text
-                .contains("GET /workspaces/default-project/loom/views/pins?limit=100&offset=0 ");
+                .contains("GET /workspaces/default-project/loom/views/pins?limit=500&offset=0 ");
             let is_memory_proposals = request_text
                 .contains("GET /workspaces/default-project/memory/proposals?limit=200 ");
             let is_loom_search =
@@ -2314,7 +2314,7 @@ fn mt034_canonical_argus_create_open_and_reveal() {
     );
     assert!(
         requests.iter().any(|request| {
-            request.contains("GET /workspaces/default-project/loom/views/pins?limit=100&offset=0 ")
+            request.contains("GET /workspaces/default-project/loom/views/pins?limit=500&offset=0 ")
         }),
         "ProjectTree must use the explicitly seeded pins route: {requests:?}"
     );
@@ -2327,7 +2327,7 @@ fn mt034_canonical_argus_create_open_and_reveal() {
                 || request.contains("GET /knowledge/documents?")
                 || request.contains("GET /workspaces/default-project/canvases ")
                 || request.contains(
-                    "GET /workspaces/default-project/loom/views/pins?limit=100&offset=0 ",
+                    "GET /workspaces/default-project/loom/views/pins?limit=500&offset=0 ",
                 )
                 || request.contains("GET /workspaces/default-project/memory/proposals?limit=200 ")
                 || request.contains("POST /workspaces/default-project/loom/search-v2 ")

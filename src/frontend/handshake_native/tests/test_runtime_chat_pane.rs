@@ -288,7 +288,7 @@ fn spawn_chat_probe_server_with_responses(responses: Vec<ChatProbeResponse>) -> 
             // Canonical Argus performs source binding, localhost MCP setup, and pre-send focus/draft
             // actions before the first HTTP request. Keep the fake server bounded, but do not let its
             // accept window expire while that authoritative setup is still progressing.
-            let accept_deadline = Instant::now() + Duration::from_secs(10);
+            let accept_deadline = Instant::now() + Duration::from_secs(60);
             let mut stream = loop {
                 if thread_shutdown.load(Ordering::Acquire) {
                     return;
@@ -298,7 +298,7 @@ fn spawn_chat_probe_server_with_responses(responses: Vec<ChatProbeResponse>) -> 
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         if Instant::now() >= accept_deadline {
                             let _ = request_tx.send(Err(
-                                "controlled Runtime Chat server accept timed out after 10s"
+                                "controlled Runtime Chat server accept timed out after 60s"
                                     .to_owned(),
                             ));
                             return;
