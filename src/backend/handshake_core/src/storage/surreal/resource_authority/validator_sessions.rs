@@ -351,6 +351,23 @@ pub(crate) fn log_designation_failure(operation_id: Uuid, step: &'static str, re
     tracing::error!(%operation_id, step, %reason, "a validator could not be named");
 }
 
+/// The text of an error that a worker keeps. `None` for "unresolved settlement": a worker gives its caller that answer
+/// after every end, also after a success, and the real error has its own entry.
+fn worker_error_text(error: &(dyn std::any::Any + Send)) -> Option<String> {
+    let fault = error.downcast_ref::<ValidatorAssociationFault>();
+    let authority = match fault {
+        Some(ValidatorAssociationFault::Authority(error)) => Some(error),
+        _ => error.downcast_ref::<ResourceAuthorityError>(),
+    };
+    let storage = match (fault, authority) {
+        (Some(ValidatorAssociationFault::Storage(error)), _) | (_, Some(ResourceAuthorityError::Storage(error))) => Some(error),
+        _ => None,
+    };
+    if matches!(storage, Some(SurrealStorageError::TransactionSettlementPending { .. })) { return None; }
+    Some(fault.map(ValidatorAssociationFault::log_text).or_else(|| authority.map(ToString::to_string))
+        .unwrap_or_else(|| "an error of an unknown kind".to_owned()))
+}
+
 impl ValidatorAssociationFault {
     pub(crate) fn log_text(&self) -> String {
         match self {
@@ -511,7 +528,7 @@ impl OwnedValidatorAssociation {
                 }),
             )
         ).await;
-        if let Err(error) = &write_wait { owner.log_failure("association_write", &error.log_text()); }
+        if let Err(error) = &write_wait { retention.log_worker_error(ValidatorAssociationWorkerPhase::InitialWrite, error); }
         owner.state.lock().unwrap_or_else(|p| p.into_inner()).initial_write.engine_wait = Some(Box::new(write_wait));
         let write_readback = {
             let state = owner.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -544,7 +561,7 @@ impl OwnedValidatorAssociation {
                 }),
             )
         ).await;
-        if let Err(error) = &read_wait { owner.log_failure("association_read", &error.log_text()); }
+        if let Err(error) = &read_wait { retention.log_worker_error(ValidatorAssociationWorkerPhase::InitialRead, error); }
         owner.state.lock().unwrap_or_else(|p| p.into_inner()).initial_read.engine_wait = Some(Box::new(read_wait));
         owner.require_current_sources().await?;
         seal.auth.revalidate_for_publication(&owner.storage, &owner.registry).await?;
@@ -2872,7 +2889,7 @@ impl OwnedValidatorAssociation {
                 }),
             )
         ).await;
-        if let Err(error) = &worker_result { owner.log_failure("designation_write", &error.to_string()); }
+        if let Err(error) = &worker_result { retention.log_worker_error(ValidatorAssociationWorkerPhase::Designation, error); }
         // Cache this caller-side typed engine wait result too, independently of
         // the callback/result cache maintained by the engine worker.
         stage.retain_engine_wait(worker_result);
@@ -2935,6 +2952,7 @@ impl ValidatorAssociationDesignation {
         if state.engine_wait.is_none() { state.engine_wait = Some(result); }
     }
     fn retain_publication_read(&self, result: Result<crate::swarm_orchestration::model_lane::WorkspaceOwnerActionResult, SurrealStorageError>) {
+        if let Err(error) = &result { log_designation_failure(self.request.operation_id, "publication_read", &error.to_string()); }
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if state.publication_read.is_none() { state.publication_read = Some(result); }
     }
@@ -3195,6 +3213,16 @@ struct OriginalAssociationWorkerState {
     checked: Option<std::sync::Arc<handshake_producer_association::CheckedProducerAssociation>>,
 }
 
+impl ValidatorAssociationWorkerPhase {
+    fn log_step(self) -> &'static str {
+        match self {
+            Self::InitialWrite => "association_write",
+            Self::InitialRead => "association_read",
+            Self::Designation => "designation_write",
+        }
+    }
+}
+
 impl ValidatorAssociationState {
     fn initial_worker(&self, phase: ValidatorAssociationWorkerPhase) -> Option<&OriginalAssociationWorkerState> {
         match phase { ValidatorAssociationWorkerPhase::InitialWrite => Some(&self.initial_write),
@@ -3259,6 +3287,7 @@ impl ValidatorAssociationTransactionRetention {
     }
     pub(crate) fn retain_worker_callback_error<E: Send + 'static>(&self,
         phase: ValidatorAssociationWorkerPhase, error: &mut Option<E>) {
+        if let Some(error) = error.as_ref() { self.log_worker_error(phase, error); }
         if phase == ValidatorAssociationWorkerPhase::Designation { self.retain_designation_callback_error(error); return; }
         let mut state = self.frame.state.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(target) = state.initial_worker_mut(phase) {
@@ -3266,17 +3295,25 @@ impl ValidatorAssociationTransactionRetention {
         }
     }
     pub(crate) fn retain_worker_callback_panic(&self, phase: ValidatorAssociationWorkerPhase, payload: Box<dyn std::any::Any + Send>) {
+        log_designation_failure(self.operation_id(), phase.log_step(), "panicked");
         if phase == ValidatorAssociationWorkerPhase::Designation { self.retain_designation_callback_panic(payload); return; }
         let mut state = self.frame.state.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(target) = state.initial_worker_mut(phase) { if target.callback_panic.is_none() { target.callback_panic = Some(payload); } }
     }
     pub(crate) fn retain_worker_final<T: Send + 'static, E: Send + 'static>(&self,
         phase: ValidatorAssociationWorkerPhase, result: Result<T, E>) {
+        if let Err(error) = &result { self.log_worker_error(phase, error); }
         if phase == ValidatorAssociationWorkerPhase::Designation { self.retain_designation_worker_result(result); return; }
         let mut state = self.frame.state.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(target) = state.initial_worker_mut(phase) { if target.final_result.is_none() { target.final_result = Some(Box::new(result)); } }
     }
+    fn log_worker_error(&self, phase: ValidatorAssociationWorkerPhase, error: &(dyn std::any::Any + Send)) {
+        if let Some(reason) = worker_error_text(error) {
+            log_designation_failure(self.operation_id(), phase.log_step(), &reason);
+        }
+    }
     pub(crate) fn retain_worker_join(&self, phase: ValidatorAssociationWorkerPhase, error: tokio::task::JoinError) {
+        log_designation_failure(self.operation_id(), phase.log_step(), &error.to_string());
         if phase == ValidatorAssociationWorkerPhase::Designation { self.retain_designation_worker_join(error); return; }
         let mut state = self.frame.state.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(target) = state.initial_worker_mut(phase) { if target.join.is_none() { target.join = Some(error); } }
