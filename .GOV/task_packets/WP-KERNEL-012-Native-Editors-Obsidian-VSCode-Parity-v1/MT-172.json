@@ -68374,5 +68374,80 @@
     },
     "review": "shell-1 83271f7c and shell-2 a448cafc: GO by ad1ca30f2ac10807d by reading only, as reported by a90349c6e7a4bf315",
     "open_question_to_operator": "whether the Vulkan lane may write its new V3 test script; not part of MT-172"
+  },
+  "host_lead_20261224_release_early_compile_next_head": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "release_to": "a90349c6e7a4bf315",
+    "purpose": "find compile errors in the reviewed patches before the last patches arrive, and warm the target; no acceptance proof, no test runs, no publication",
+    "source": "40d100f1876fd9d4c15c45d6a7cc0ff254e411e2 plus the patches in this order, in a clone of its own under MT-172/r52, detached commit, no branch, no push",
+    "patches": [
+      {
+        "name": "castkit-1",
+        "sha256": "6f7cdab3b2d3a687db5f6e7c04463703001bc6f33de1afb2fe116e2c8bf3f34f"
+      },
+      {
+        "name": "menu-6",
+        "sha256": "74083b4cd9ac473ee029082a1ec5cc503446303d9e65809de0943040fed9fdd7"
+      },
+      {
+        "name": "live-3",
+        "sha256": "c04c847aae9e66cd44064113d36695914d956753bfcd29adb2e80cdf971d5fb9"
+      },
+      {
+        "name": "manual-8",
+        "sha256": "9f28a6108c1ada632dd72cec0c93153b9b069bfbc393ff8eb44dc3410512e5b3"
+      },
+      {
+        "name": "crdt-1",
+        "sha256": "777e324f25586739df99195d3a60f2ec0288cd2276fe93bc26c681283264c135"
+      },
+      {
+        "name": "count-1",
+        "sha256": "fef2fc1f50fb8ede346e763c90db14619d80a245cf55c4fe375dcf0d07ed9a28"
+      },
+      {
+        "name": "probe-3",
+        "sha256": "7d037aed69448bf540c2d63b7bb798e361b18ad3c1f2752cbcac9c77e120b477"
+      },
+      {
+        "name": "search-1",
+        "sha256": "0016dd60b09e6bae5a0199c5a096f72712675249d815829417caef338fc1f35f"
+      },
+      {
+        "name": "list-1",
+        "sha256": "21762aeaf1203d82f20b7dc449fb58f2a08e910becfdebf71cfb790679d33350"
+      },
+      {
+        "name": "trial-1",
+        "sha256": "4d220cb3b28a13ba8143cc7bd741fbc46d966529202c3c075ae63db5a4b6430a"
+      },
+      {
+        "name": "shell-1",
+        "sha256": "83271f7c6b7a6019ab82c57edcc70c40c5986c9014d15f53d684fcdf89d14258"
+      },
+      {
+        "name": "editor-13",
+        "sha256": "cca936430746e03e60abb94fffa22d2c9b6d5187ed1c183ef840ea7e4384dcd1"
+      },
+      {
+        "name": "shell-2",
+        "sha256": "a448cafc8964df21ade5c86d3af5d70e604fe966bba12fc9e9ec2d157ea5052a"
+      }
+    ],
+    "expected_tree": "48dcb83e1ff3e6b3e84e8d83b68832f321259d47",
+    "review": "all 13: GO by ad1ca30f2ac10807d by reading only; final table of 2026-12-24",
+    "build": {
+      "slot": "slot-disk-d",
+      "target": "MT-172/r07/t",
+      "action": "one compile check (cargo check, library, programs and tests) of handshake_core with app-runtime,surreal-test-support,test-utils and one of handshake_native with the features of its usual test build, one after the other",
+      "jobs": "-j 4, because a build runs on the other disk at the same time; -j 2 under 30 GB of free commit memory"
+    },
+    "on_error": "the author repairs his own patch, ad1ca30f2ac10807d rereads the difference, then the same check once more",
+    "not_included": [
+      "lanes-1 and jail-2 (small proof build)",
+      "editor-14 and later",
+      "the candle import repair"
+    ]
   }
 }
