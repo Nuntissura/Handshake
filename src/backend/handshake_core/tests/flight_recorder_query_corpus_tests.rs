@@ -272,6 +272,10 @@ async fn flight_recorder_timing() -> TestResult {
         let started = Instant::now();
         recorder.record_event(event).await?;
         record.push(started.elapsed());
+        // A read waits for what was recorded before it: the queue of a store has a bound.
+        if n % 5_000 == 4_999 {
+            recorder.list_events(EventFilter::default()).await?;
+        }
     }
     // A read returns when what was recorded before it is readable.
     recorder.list_events(EventFilter::default()).await?;
@@ -294,8 +298,38 @@ async fn flight_recorder_timing() -> TestResult {
         println!("list_events {label}: {}", percentiles(samples));
     }
 
-    let started = Instant::now();
-    let purged = recorder.enforce_retention().await?;
-    println!("retention purge of {purged} rows: {:?}", started.elapsed());
+    // The purge runs while events are recorded and read: the longest wait of each is what it costs
+    // them. Its own duration is only reported.
+    let finished = std::sync::atomic::AtomicBool::new(false);
+    let purge = async {
+        let started = Instant::now();
+        let purged = recorder.enforce_retention().await;
+        finished.store(true, std::sync::atomic::Ordering::SeqCst);
+        (purged, started.elapsed())
+    };
+    let probe = async {
+        let (mut records, mut reads) = (Vec::new(), Vec::new());
+        loop {
+            let mut event = corpus_event(0);
+            event.event_id = Uuid::now_v7();
+            event.timestamp = Utc::now();
+            let started = Instant::now();
+            recorder.record_event(event).await?;
+            records.push(started.elapsed());
+            let started = Instant::now();
+            recorder.list_events(EventFilter::default()).await?;
+            reads.push(started.elapsed());
+            if finished.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        Ok::<_, Box<dyn std::error::Error>>((records, reads))
+    };
+    let ((purged, took), waited) = tokio::join!(purge, probe);
+    let (records, reads) = waited?;
+    println!("retention purge of {} rows: {took:?}", purged?);
+    println!("record_event during the purge: {}", percentiles(records));
+    println!("list_events during the purge: {}", percentiles(reads));
     Ok(())
 }
