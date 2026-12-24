@@ -1535,7 +1535,16 @@ impl LoomGraphView {
         // ([`graph_node_menu_availability`]) — a `note` node ENABLES Open Note, every node enables Reveal
         // Node; a resolved graph node carries no unresolved link (Create-note disabled) — never a dead
         // handler (a disabled entry maps to `None`).
-        let secondary_click_pos = canvas_resp
+        // The same menu for a node a model names: that node, also when another one lies over it or it is hidden.
+        let asked = self
+            .nodes
+            .iter()
+            .find(|node| {
+                let id = egui::Id::new(node_author_id(&node.block_id));
+                crate::context_menu::model_asked(ui.ctx(), id)
+            })
+            .map(|node| (node.block_id.clone(), self.to_screen(node.pos(), center)));
+        let clicked_pos = canvas_resp
             .secondary_clicked()
             .then(|| canvas_resp.interact_pointer_pos())
             .flatten()
@@ -1548,22 +1557,16 @@ impl LoomGraphView {
                         .flatten()
                 })
                 .filter(|pos| rect.contains(*pos))
-            })
-            .or_else(|| {
-                // The same menu for a node a model names.
-                self.nodes
-                    .iter()
-                    .find(|node| {
-                        let id = egui::Id::new(node_author_id(&node.block_id));
-                        crate::context_menu::model_asked(ui.ctx(), id)
-                    })
-                    .map(|node| self.to_screen(node.pos(), center))
             });
+        let secondary_click_pos = clicked_pos.or_else(|| asked.as_ref().map(|(_, pos)| *pos));
         if let Some(pos) = secondary_click_pos {
             crate::context_menu::request_open(ui.ctx(), canvas_resp.id, pos);
-            self.ctx_menu_node = Some(pos)
-                .and_then(|p| self.node_at_screen(p, center))
-                .map(|idx| self.nodes[idx].block_id.clone());
+            self.ctx_menu_node = match (clicked_pos, &asked) {
+                (None, Some((block_id, _))) => Some(block_id.clone()),
+                _ => Some(pos)
+                    .and_then(|p| self.node_at_screen(p, center))
+                    .map(|idx| self.nodes[idx].block_id.clone()),
+            };
             self.ctx_menu_owner_pane_id = self
                 .ctx_menu_node
                 .as_ref()

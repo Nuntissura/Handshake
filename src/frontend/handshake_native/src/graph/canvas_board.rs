@@ -2937,7 +2937,16 @@ impl LoomCanvasBoard {
         // clicked placement's OWN payload ([`placement_menu_availability`]) — a text/note card ENABLES Open
         // Note, a resolvable placement enables Reveal Node, and a stale reference ENABLES Create-note —
         // never a dead handler (a disabled entry maps to `None`).
-        let secondary_click_pos = canvas_resp
+        // The same menu for a card a model names: that card, also when another one lies over it.
+        let asked = self
+            .placements
+            .iter()
+            .find(|card| {
+                let id = egui::Id::new(placement_author_id(&card.placement_id));
+                crate::context_menu::model_asked(ui.ctx(), id)
+            })
+            .map(|card| (card.placement_id.clone(), self.canvas_to_screen(card.canvas_center(), origin)));
+        let clicked_pos = canvas_resp
             .secondary_clicked()
             .then(|| canvas_resp.interact_pointer_pos())
             .flatten()
@@ -2950,23 +2959,17 @@ impl LoomCanvasBoard {
                         .flatten()
                 })
                 .filter(|pos| rect.contains(*pos))
-            })
-            .or_else(|| {
-                // The same menu for a card a model names.
-                self.placements
-                    .iter()
-                    .find(|card| {
-                        let id = egui::Id::new(placement_author_id(&card.placement_id));
-                        crate::context_menu::model_asked(ui.ctx(), id)
-                    })
-                    .map(|card| self.canvas_to_screen(card.canvas_center(), origin))
             });
+        let secondary_click_pos = clicked_pos.or_else(|| asked.as_ref().map(|(_, pos)| *pos));
         if let Some(screen) = secondary_click_pos {
             crate::context_menu::request_open(ui.ctx(), canvas_resp.id, screen);
-            self.ctx_menu_placement = Some(screen)
-                .map(|screen| self.screen_to_canvas(screen, origin))
-                .and_then(|p| self.placement_at_canvas(p))
-                .map(|idx| self.placements[idx].placement_id.clone());
+            self.ctx_menu_placement = match (clicked_pos, &asked) {
+                (None, Some((placement_id, _))) => Some(placement_id.clone()),
+                _ => Some(screen)
+                    .map(|screen| self.screen_to_canvas(screen, origin))
+                    .and_then(|p| self.placement_at_canvas(p))
+                    .map(|idx| self.placements[idx].placement_id.clone()),
+            };
             self.ctx_menu_owner_pane_id = self
                 .ctx_menu_placement
                 .as_ref()
