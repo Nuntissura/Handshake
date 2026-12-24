@@ -2994,7 +2994,7 @@ mod live_backend {
         );
         drop(editor_harness);
 
-        // Negative identity path for save, followed by the real product client save/reload.
+        // A save without a sign-in gets the same denial, followed by the real product client save/reload.
         let missing_save_identity = runtime.block_on(async {
             http.put(format!(
                 "{}/knowledge/documents/{document_id}/save",
@@ -3009,7 +3009,7 @@ mod live_backend {
             .expect("missing-identity save response")
             .status()
         });
-        assert_eq!(missing_save_identity.as_u16(), 400);
+        assert_eq!(missing_save_identity.as_u16(), 403);
 
         let document_headers = HskDocumentHeaders::for_operator("SR-MT034-SAVE", &document_id);
         let saved = runtime
@@ -3047,11 +3047,12 @@ mod live_backend {
                 "content": [{"type": "text", "text": "must never win"}]
             }]
         });
-        let mut conflict_request = http
-            .put(format!(
+        let mut conflict_request = live
+            .backend
+            .authenticated(http.put(format!(
                 "{}/knowledge/documents/{document_id}/save",
                 live.base
-            ))
+            )))
             .header("x-hsk-actor-id", &document_headers.actor_id)
             .header(
                 "x-hsk-kernel-task-run-id",
