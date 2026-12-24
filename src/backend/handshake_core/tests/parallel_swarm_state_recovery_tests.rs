@@ -2390,6 +2390,34 @@ async fn swarm_dashboard_projection_api_exposes_embedded_eventledger_read_model(
         2
     );
 
+    // Another account reads nothing of the owner's workspace and writes nothing into it.
+    let other = account_session_support::OwnerSession::provision(
+        &backend.storage,
+        account.binding_token(),
+    )
+    .await;
+    let response = other
+        .client()
+        .get(&url)
+        .query(&[("workspace_id", &workspace)])
+        .send()
+        .await
+        .expect("other account projection");
+    assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+    let mut foreign = request.clone();
+    foreign.session_id = other.session_id.clone();
+    foreign.lane.actor_id = other.actor_id.clone();
+    assert_invalid_input_contains(
+        store
+            .claim_workspace_for_session(&state, &other.headers(), foreign)
+            .await,
+        "HSK-403-PROTECTED-RESOURCE",
+    );
+    assert_eq!(
+        inspector_row_count(&backend.storage, "kernel_event_ledger", RowFilter::All).await,
+        2
+    );
+
     let read = backend
         .storage
         .authorize_protected_resource(AuthorizationRequest {
