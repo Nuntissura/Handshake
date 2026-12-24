@@ -3268,7 +3268,7 @@ pub(crate) mod tests {
                 crate::storage::surreal::resource_authority::ResourceKind::Workspace,
                 &workspace.id,
                 "fs.read",
-                &["fs.read"],
+                &["fs.read", "fs.write"],
             )],
         )
         .await?;
@@ -3335,18 +3335,27 @@ pub(crate) mod tests {
                 assert_eq!(body[field], value);
             }
             if route == "workbench/layout" {
-                // A layout names the open tabs, so another person of the workspace does not get it.
-                let mut request = axum::http::Request::builder().uri(&uri);
-                for (name, value) in &colleague_headers {
-                    request = request.header(name, value);
+                // Each person of the workspace has an own layout. The last read below shows that the owner's one stayed.
+                let mut own = value.clone();
+                own["activePaneId"] = json!("pane-b");
+                for (method, expected) in [("GET", &Value::Null), ("PUT", &own), ("GET", &own)] {
+                    let mut request = axum::http::Request::builder()
+                        .method(method)
+                        .uri(&uri)
+                        .header("content-type", "application/json");
+                    for (name, value) in &colleague_headers {
+                        request = request.header(name, value);
+                    }
+                    let payload = serde_json::to_vec(&json!({field:own}))?;
+                    let response = routes(state.clone())
+                        .oneshot(request.body(axum::body::Body::from(payload))?)
+                        .await?;
+                    let status = response.status();
+                    let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
+                    let body: Value = serde_json::from_slice(&body)?;
+                    assert_eq!(status, StatusCode::OK, "{method} of a colleague: {body}");
+                    assert_eq!(&body[field], expected, "{method} of a colleague");
                 }
-                let response = routes(state.clone())
-                    .oneshot(request.body(axum::body::Body::empty())?)
-                    .await?;
-                assert_eq!(response.status(), StatusCode::OK);
-                let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
-                let body: Value = serde_json::from_slice(&body)?;
-                assert_eq!(body[field], Value::Null, "the layout of a colleague");
             }
             for method in ["GET", "PUT"] {
                 let mut request = axum::http::Request::builder()
@@ -3809,6 +3818,13 @@ pub(crate) mod tests {
     ) -> Result<HeaderMap, Box<dyn std::error::Error>> {
         use crate::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
         let name = format!("{account_key}-colleague");
+        // Only the rights that the grants name, so a rule that looks at the login alone cannot let more through.
+        let mut rights: Vec<String> = grants
+            .iter()
+            .flat_map(|grant| grant.3.iter().map(|right| right.to_string()))
+            .collect();
+        rights.sort();
+        rights.dedup();
         let colleague = state
             .surreal
             .provision_principal(
@@ -3817,7 +3833,7 @@ pub(crate) mod tests {
                 "human_account",
                 &name,
                 "Operator",
-                &["fs.read", "memory.read", "memory.propose"].map(str::to_owned),
+                &rights,
                 account_key,
                 Some(&sha256_hex(binding.token.as_bytes())),
                 std::time::Duration::from_secs(3600),
