@@ -234,7 +234,7 @@ impl LlamaCppRuntime {
         );
         let lora_stack = context.lora_stack_ops(id, base_model_tag);
         let chat_template = context.chat_template()
-            .and_then(|template| crate::model_runtime::chat_template::register(id, template));
+            .and_then(|template| crate::model_runtime::chat_template::register(id, &sha256_scope, template));
         let artifact_integrity = captured.receipt().clone();
         let handle = LlamaModelHandle {
             context,

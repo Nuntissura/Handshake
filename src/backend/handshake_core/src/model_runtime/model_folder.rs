@@ -319,8 +319,10 @@ pub fn view(catalog: Option<&ModelCatalog>) -> ModelFolderView {
         problem,
         genie_x_problem,
         models,
+        // What a model did when it was loaded goes before what was found when its file was read.
         chat_formats: read_state().models.into_iter()
             .filter_map(|model| Some((model.content_sha256, model.chat_format?)))
+            .chain(chat_template::lines_of_loaded())
             .collect(),
     }
 }

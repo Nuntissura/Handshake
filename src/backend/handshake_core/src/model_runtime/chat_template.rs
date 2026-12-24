@@ -2,10 +2,15 @@
 //! rambles, does not stop, or writes both sides. The template of the file is run by minijinja; when that fails,
 //! llama.cpp's fixed format for such a template is written; else the plain text that the model got before.
 //!
-//! A template comes with a file from anywhere. It runs with a limit on its steps, which also pay for every byte that
-//! it writes or holds, and with minijinja's limits on recursion, so that a faulty one ends with an error.
+//! A template comes with a file from anywhere. It runs with limits on its length, on its steps (which also pay for
+//! every byte that it writes or holds) and on recursion, on a thread with a large stack, so that a faulty one ends
+//! with an error. It runs when a model is read for a profile, loaded or asked, never when a folder is listed.
+//!
+//! Known limit: a template that puts a namespace inside itself and then writes it out overflows the stack and ends the
+//! backend. minijinja has no guard against that, and it assigns only to a namespace of its own type.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use minijinja::syntax::SyntaxConfig;
@@ -16,7 +21,12 @@ use super::types::PromptTurn;
 use super::ModelId;
 
 /// Steps of one rendering; each also pays for 64 bytes of text. A long chat needs a small part of them.
-const FUEL: u64 = 2_000_000;
+const FUEL: u64 = 300_000;
+/// Far above the largest template of a real model file (18 kB).
+const MOST_TEMPLATE_BYTES: usize = 64 * 1024;
+/// minijinja walks a nested value or a long expression level by level: room for the deepest that the two limits above
+/// allow. The memory is only reserved until it is used.
+const STACK_BYTES: usize = 256 * 1024 * 1024;
 
 /// The template of a model file with the tokens that it refers to.
 #[derive(Default)]
@@ -28,19 +38,60 @@ pub(crate) struct ChatTemplate {
     pub(crate) tokenizer_adds_bos: bool,
 }
 
+/// What writes the conversation for a model.
+#[derive(Clone, Copy)]
+enum Way {
+    Template,
+    LlamaCpp,
+    Plain,
+}
+
+impl Way {
+    /// For the profile page.
+    fn line(self) -> &'static str {
+        match self {
+            Way::Template => "the chat template of the model file",
+            Way::LlamaCpp => "llama.cpp's fixed format for this template, because the template itself cannot be run",
+            Way::Plain => "plain text, because the chat template of this file cannot be run",
+        }
+    }
+}
+
 impl ChatTemplate {
-    /// The conversation up to where the answer begins, and whether the template itself wrote it.
-    fn write(&self, turns: &[PromptTurn], prompt: &str) -> Option<(String, bool)> {
-        match self.run(turns, prompt) {
-            Ok(text) => Some((text, true)),
+    /// Which way writes a chat of this model. Tried with an earlier turn, which many templates treat on its own.
+    fn way(&self) -> Way {
+        let earlier = [PromptTurn { prompt: "probe".into(), answer: "probe".into() }];
+        match self.run(&earlier, "probe") {
+            Ok(_) => Way::Template,
             Err(error) => {
                 tracing::warn!(%error, "the chat template of the model file cannot be run");
-                apply_llama_cpp(&self.source, turns, prompt).map(|text| (text, false))
+                self.without_template()
             }
         }
     }
 
+    fn without_template(&self) -> Way {
+        match apply_llama_cpp(&self.source, &[], "probe") {
+            Some(_) => Way::LlamaCpp,
+            None => Way::Plain,
+        }
+    }
+
+    /// Runs the template on a thread of its own, with the stack that a deep value or expression needs.
     fn run(&self, turns: &[PromptTurn], prompt: &str) -> Result<String, Error> {
+        let failed = |why: &'static str| Error::new(ErrorKind::InvalidOperation, why);
+        if self.source.len() > MOST_TEMPLATE_BYTES {
+            return Err(failed("the template is too long"));
+        }
+        std::thread::scope(|scope| -> Result<String, Error> {
+            std::thread::Builder::new().name("chat-template".into()).stack_size(STACK_BYTES)
+                .spawn_scoped(scope, || self.render_here(turns, prompt))
+                .map_err(|_| failed("no thread for the template"))?
+                .join().unwrap_or_else(|_| Err(failed("running the template failed unexpectedly")))
+        })
+    }
+
+    fn render_here(&self, turns: &[PromptTurn], prompt: &str) -> Result<String, Error> {
         let mut environment = Environment::new();
         // As Hugging Face runs chat templates.
         environment.set_syntax(SyntaxConfig::builder().trim_blocks(true).lstrip_blocks(true).build()?);
@@ -99,6 +150,8 @@ fn python_method(state: &mut State, value: &Value, method: &str, args: &[Value])
                 let found = if method == "startswith" { text.starts_with(part) } else { text.ends_with(part) };
                 return Ok(Value::from(found));
             }
+            "lower" | "title" | "upper" => return state.apply_filter(method, std::slice::from_ref(value)),
+            "replace" => return state.apply_filter("replace", &[std::slice::from_ref(value), args].concat()),
             _ => {}
         }
     } else if value.kind() == ValueKind::Map {
@@ -115,9 +168,28 @@ fn python_method(state: &mut State, value: &Value, method: &str, args: &[Value])
     Err(Error::from(ErrorKind::UnknownMethod))
 }
 
-fn templates() -> MutexGuard<'static, HashMap<ModelId, Arc<ChatTemplate>>> {
-    static TEMPLATES: OnceLock<Mutex<HashMap<ModelId, Arc<ChatTemplate>>>> = OnceLock::new();
+/// The template of one loaded model.
+struct Loaded {
+    content_sha256: String,
+    template: ChatTemplate,
+    /// Off from the first chat in which the template fails: the later turns and chats are then all written alike.
+    by_template: AtomicBool,
+}
+
+fn templates() -> MutexGuard<'static, HashMap<ModelId, Arc<Loaded>>> {
+    static TEMPLATES: OnceLock<Mutex<HashMap<ModelId, Arc<Loaded>>>> = OnceLock::new();
     TEMPLATES.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The way of each model file that was loaded since the start, by the digest of the file.
+fn ways() -> MutexGuard<'static, HashMap<String, Way>> {
+    static WAYS: OnceLock<Mutex<HashMap<String, Way>>> = OnceLock::new();
+    WAYS.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What the loaded models do, for the profile page: `(digest, line)`.
+pub(crate) fn lines_of_loaded() -> Vec<(String, String)> {
+    ways().iter().map(|(digest, way)| (digest.clone(), way.line().to_owned())).collect()
 }
 
 /// Keeps the template of a loaded model for as long as the model is loaded.
@@ -130,29 +202,43 @@ impl Drop for LoadedTemplate {
 }
 
 /// `None` when neither the template nor llama.cpp's format for it can write a conversation.
-pub(crate) fn register(id: ModelId, template: ChatTemplate) -> Option<LoadedTemplate> {
-    template.write(&[], "probe")?;
-    templates().insert(id, Arc::new(template));
+pub(crate) fn register(id: ModelId, content_sha256: &str, template: ChatTemplate) -> Option<LoadedTemplate> {
+    let way = template.way();
+    ways().insert(content_sha256.to_owned(), way);
+    let by_template = match way {
+        Way::Template => true,
+        Way::LlamaCpp => false,
+        Way::Plain => return None,
+    };
+    let loaded = Loaded {
+        content_sha256: content_sha256.to_owned(), template, by_template: AtomicBool::new(by_template),
+    };
+    templates().insert(id, Arc::new(loaded));
     Some(LoadedTemplate(id))
 }
 
 /// The conversation in the format of the loaded model, up to where its answer begins. `None`: this model takes plain
 /// text.
 pub(crate) fn render(id: ModelId, turns: &[PromptTurn], prompt: &str) -> Option<String> {
-    let template = templates().get(&id).cloned()?;
-    template.write(turns, prompt).map(|(text, _)| text)
+    let loaded = templates().get(&id).cloned()?;
+    if loaded.by_template.load(Ordering::Relaxed) {
+        match loaded.template.run(turns, prompt) {
+            Ok(text) => return Some(text),
+            Err(error) => {
+                tracing::warn!(%error, "the chat template of the model file failed in a chat");
+                loaded.by_template.store(false, Ordering::Relaxed);
+                ways().insert(loaded.content_sha256.clone(), loaded.template.without_template());
+            }
+        }
+    }
+    apply_llama_cpp(&loaded.template.source, turns, prompt)
 }
 
 /// What a llama.cpp profile of a file with this template sends.
 pub(crate) fn describe(source: Option<&str>) -> &'static str {
-    let Some(source) = source else {
-        return "plain text, because the model file has no chat template";
-    };
-    let template = ChatTemplate { source: source.to_owned(), ..ChatTemplate::default() };
-    match template.write(&[], "probe") {
-        Some((_, true)) => "the chat template of the model file",
-        Some((_, false)) => "llama.cpp's fixed format for this template, because the template itself cannot be run",
-        None => "plain text, because the chat template of this file cannot be run",
+    match source {
+        None => "plain text, because the model file has no chat template",
+        Some(source) => ChatTemplate { source: source.to_owned(), ..ChatTemplate::default() }.way().line(),
     }
 }
 
@@ -225,11 +311,15 @@ mod tests {
              Who are you?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n");
 
         for runaway in [
+            "{% set ns = namespace(x=[]) %}{% for i in range(100000) %}{% set ns.x = [ns.x] %}{% endfor %}",
             "{% macro again() %}{{ again() }}{% endmacro %}{{ again() }}",
             "{% for a in range(100000) %}{% for b in range(100000) %}{% endfor %}{% endfor %}",
             "{% set ns = namespace(text='ab') %}{% for i in range(64) %}{% set ns.text = ns.text ~ ns.text %}{% endfor %}",
         ] {
             assert!(template(runaway).run(&[], "Hello").is_err(), "{runaway}");
         }
+        // As long an expression as the length limit lets through must not end the process, whatever it yields.
+        let _ = template(&format!("{{{{ 1{} }}}}", "+1".repeat(30_000))).run(&[], "Hello");
+        assert!(template(&" ".repeat(MOST_TEMPLATE_BYTES + 1)).run(&[], "Hello").is_err());
     }
 }
