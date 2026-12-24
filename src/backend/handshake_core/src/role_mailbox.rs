@@ -1,6 +1,7 @@
 use chrono::{DateTime, SecondsFormat, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     fmt, fs,
     path::PathBuf,
@@ -12,6 +13,8 @@ use uuid::Uuid;
 use crate::ace::ArtifactHandle;
 use crate::bundles::redactor::SecretRedactor;
 use crate::bundles::schemas::RedactionMode;
+use crate::role_mailbox_v1::repo::{message_record, thread_record};
+use crate::role_mailbox_v1::{MessageDeliveryState, MessageType};
 use crate::flight_recorder::{
     FlightRecorder, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
 };
@@ -427,14 +430,11 @@ fn ensure_advisory_not_solo(
     Ok(())
 }
 
-const BODIES: &str = "role_mailbox_body_artifacts";
-const THREADS: &str = "role_mailbox_threads";
-const MESSAGES: &str = "role_mailbox_messages";
+/// Threads and messages are rows of `role_mailbox_thread` and `role_mailbox_message`, the tables of
+/// the executor mailbox too. A message of this mailbox carries in `body.gov_mailbox` what those
+/// tables have no field for. The other mailbox writes no such key, so its rows are never read here.
+const STORED_MESSAGE: &str = "message_id, from_role, to_roles, body.gov_mailbox AS gov";
 const SPEC_LOG: &str = "spec_session_log_entries";
-const MESSAGE_COLUMNS: &str = "message_id, thread_id, created_at, from_role, to_roles, \
-    message_type, body_ref, body_sha256, attachments, relates_to_message_id, transcription_links, \
-    idempotency_key, context_spec_id, context_work_packet_id, context_task_board_id, \
-    context_governance_mode, context_project_id";
 const SPEC_LOG_COLUMNS: &str = "entry_id, spec_id, task_board_id, work_packet_id, event_type, \
     governance_mode, actor, timestamp, summary, linked_artifacts";
 
@@ -442,18 +442,10 @@ const SPEC_LOG_COLUMNS: &str = "entry_id, spec_id, task_board_id, work_packet_id
 /// write.
 static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-#[derive(SurrealValue)]
-struct BodyRow {
-    body_sha256: String,
-    artifact_id: String,
-    path: String,
-}
-
-#[derive(SurrealValue)]
-struct ThreadRow {
-    thread_id: String,
+/// A thread as it was opened.
+#[derive(Clone, SurrealValue)]
+struct GovThread {
     created_at: String,
-    closed_at: Option<String>,
     participants: Vec<String>,
     context_spec_id: Option<String>,
     context_work_packet_id: Option<String>,
@@ -465,12 +457,11 @@ struct ThreadRow {
 }
 
 #[derive(Clone, SurrealValue)]
-struct MessageRow {
-    message_id: String,
+struct GovMessage {
     thread_id: String,
+    /// Set on the message that opened the thread.
+    thread: Option<GovThread>,
     created_at: String,
-    from_role: String,
-    to_roles: Vec<String>,
     message_type: String,
     body_ref: String,
     body_sha256: String,
@@ -483,6 +474,64 @@ struct MessageRow {
     context_task_board_id: Option<String>,
     context_governance_mode: String,
     context_project_id: Option<String>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct StoredMessage {
+    message_id: Uuid,
+    from_role: String,
+    to_roles: Vec<String>,
+    gov: GovMessage,
+}
+
+#[derive(SurrealValue)]
+struct MessageBody {
+    gov_mailbox: GovMessage,
+}
+
+#[derive(SurrealValue)]
+struct NewThreadRow {
+    thread_id: Uuid,
+    title: String,
+    linked_record_kind: String,
+    linked_record_id: Option<String>,
+    lifecycle_state: String,
+    executor_kind_allowlist: Vec<String>,
+    claim_mode: String,
+    takeover_policy: String,
+    response_authority_scope: String,
+    created_at_utc: DateTime<Utc>,
+    updated_at_utc: DateTime<Utc>,
+}
+
+#[derive(SurrealValue)]
+struct NewMessageRow {
+    message_id: Uuid,
+    thread_id: RecordId,
+    message_type: String,
+    from_role: String,
+    to_roles: Vec<String>,
+    delivery_state: String,
+    body: MessageBody,
+    parent_message_id: Option<Uuid>,
+    created_at_utc: DateTime<Utc>,
+}
+
+/// The uuid that stands for a text or a body, the same every time.
+fn uuid_of(bytes: &[u8]) -> Uuid {
+    let digest = Sha256::digest(bytes);
+    let mut head = [0u8; 16];
+    head.copy_from_slice(&digest[..16]);
+    uuid::Builder::from_random_bytes(head).into_uuid()
+}
+
+/// The record key of a thread id. The table keys threads by uuid: an id that is not a uuid in its
+/// plain form gets the one that stands for it, and keeps its text in its messages.
+fn thread_key(thread_id: &str) -> Uuid {
+    match Uuid::parse_str(thread_id) {
+        Ok(id) if id.to_string() == thread_id => id,
+        _ => uuid_of(thread_id.as_bytes()),
+    }
 }
 
 #[derive(SurrealValue)]
@@ -622,7 +671,8 @@ impl RoleMailbox {
         }
 
         let created_at = now_utc_seconds();
-        let message_id = Uuid::now_v7().to_string();
+        let message_uuid = Uuid::now_v7();
+        let message_id = message_uuid.to_string();
 
         enum CreateMessageDbOutcome {
             Existing {
@@ -638,30 +688,30 @@ impl RoleMailbox {
             let _writing = WRITES.lock().await;
             let mut bindings = Object::new();
             bind(&mut bindings, "idempotency_key", req.idempotency_key.clone());
-            let existing: Option<String> = self
+            let existing: Option<Uuid> = self
                 .first(
-                    format!(
-                        "SELECT VALUE message_id FROM {MESSAGES} \
-                         WHERE idempotency_key = $idempotency_key LIMIT 1;"
-                    ),
+                    "SELECT VALUE message_id FROM role_mailbox_message \
+                     WHERE body.gov_mailbox.idempotency_key = $idempotency_key LIMIT 1;"
+                        .to_string(),
                     bindings,
                 )
                 .await?;
             if let Some(existing_id) = existing {
                 CreateMessageDbOutcome::Existing {
-                    message_id: existing_id,
+                    message_id: existing_id.to_string(),
                 }
             } else {
-                let new_thread = self.new_thread(&thread_id, &req, created_at).await?;
-                let (body_ref, body_sha256, new_body) =
-                    self.ensure_body_artifact(req.body.as_bytes()).await?;
+                let key = thread_key(&thread_id);
+                let (new_thread, thread) = self
+                    .new_thread(&thread_id, key, &req, created_at)
+                    .await?
+                    .unzip();
+                let (body_ref, body_sha256) = self.ensure_body_artifact(req.body.as_bytes())?;
 
-                let message = MessageRow {
-                    message_id: message_id.clone(),
+                let gov_mailbox = GovMessage {
                     thread_id: thread_id.clone(),
+                    thread,
                     created_at: format_rfc3339_seconds(created_at),
-                    from_role: req.from_role.to_string(),
-                    to_roles: req.to_roles.iter().map(|r| r.to_string()).collect(),
                     message_type: req.message_type.as_str().to_string(),
                     body_ref: body_ref.canonical_id(),
                     body_sha256: body_sha256.clone(),
@@ -684,20 +734,38 @@ impl RoleMailbox {
                     context_governance_mode: req.context.governance_mode.as_str().to_string(),
                     context_project_id: req.context.project_id.clone(),
                 };
+                let kind = match req.message_type {
+                    RoleMailboxMessageType::AnnounceBack => MessageType::AnnounceBack,
+                    RoleMailboxMessageType::Blocker => MessageType::Blocker,
+                    _ => MessageType::Other,
+                };
+                let message = NewMessageRow {
+                    message_id: message_uuid,
+                    thread_id: thread_record(key),
+                    message_type: kind.as_str().to_string(),
+                    from_role: req.from_role.to_string(),
+                    to_roles: req.to_roles.iter().map(|r| r.to_string()).collect(),
+                    // This mailbox has no delivery steps, and the executor mailbox counts queued
+                    // and delivered messages as waiting.
+                    delivery_state: MessageDeliveryState::Acknowledged.as_str().to_string(),
+                    body: MessageBody { gov_mailbox },
+                    parent_message_id: req
+                        .relates_to_message_id
+                        .as_deref()
+                        .and_then(|id| Uuid::parse_str(id).ok()),
+                    created_at_utc: created_at,
+                };
 
-                // One transaction: a message is stored with its thread and body or not at all.
+                // One transaction: a message is stored with its thread or not at all.
                 let mut bindings = Object::new();
-                bind(&mut bindings, "thread_row", RecordId::new(THREADS, thread_id.clone()));
+                bind(&mut bindings, "thread_row", thread_record(key));
                 bind(&mut bindings, "new_thread", new_thread);
-                bind(&mut bindings, "body_row", RecordId::new(BODIES, body_sha256.clone()));
-                bind(&mut bindings, "new_body", new_body);
-                bind(&mut bindings, "message_row", RecordId::new(MESSAGES, message_id.clone()));
+                bind(&mut bindings, "message_row", message_record(message_uuid));
                 bind(&mut bindings, "message", message);
                 self.storage
                     .role_mailbox_query(
                         "BEGIN TRANSACTION; \
                          IF $new_thread != NONE { CREATE $thread_row CONTENT $new_thread RETURN NONE; }; \
-                         IF $new_body != NONE { CREATE $body_row CONTENT $new_body RETURN NONE; }; \
                          CREATE $message_row CONTENT $message RETURN NONE; \
                          COMMIT TRANSACTION;"
                             .to_string(),
@@ -809,36 +877,38 @@ impl RoleMailbox {
             let row = self
                 .message_row(&req.message_id)
                 .await?
-                .filter(|row| row.thread_id == req.thread_id)
+                .filter(|row| row.gov.thread_id == req.thread_id)
                 .ok_or_else(|| {
                     RoleMailboxError::InvalidInput("message not found".to_string())
                 })?;
 
-            let mode = parse_governance_mode(&row.context_governance_mode)?;
+            let mode = parse_governance_mode(&row.gov.context_governance_mode)?;
 
-            let mut links_value: Value = serde_json::from_str(&row.transcription_links)?;
+            let mut links_value: Value = serde_json::from_str(&row.gov.transcription_links)?;
             let links_arr = links_value.as_array_mut().ok_or_else(|| {
                 RoleMailboxError::InvalidInput("transcription_links must be array".to_string())
             })?;
             links_arr.push(json!(self.export_link_shape(&req.link)?));
 
             let mut bindings = Object::new();
-            bind(&mut bindings, "message_row", RecordId::new(MESSAGES, req.message_id.clone()));
+            bind(&mut bindings, "message_row", message_record(row.message_id));
             bind(&mut bindings, "links", serde_json::to_string(&links_value)?);
             self.storage
                 .role_mailbox_query(
-                    "UPDATE $message_row SET transcription_links = $links RETURN NONE;".to_string(),
+                    "UPDATE $message_row SET body.gov_mailbox.transcription_links = $links \
+                     RETURN NONE;"
+                        .to_string(),
                     bindings,
                 )
                 .await?;
 
             (
                 RoleMailboxContext {
-                    spec_id: row.context_spec_id,
-                    work_packet_id: row.context_work_packet_id,
-                    task_board_id: row.context_task_board_id,
+                    spec_id: row.gov.context_spec_id,
+                    work_packet_id: row.gov.context_work_packet_id,
+                    task_board_id: row.gov.context_task_board_id,
                     governance_mode: mode,
-                    project_id: row.context_project_id,
+                    project_id: row.gov.context_project_id,
                 },
                 row.from_role,
             )
@@ -1011,11 +1081,17 @@ impl RoleMailbox {
         Ok(self.rows(statement, bindings).await?.into_iter().next())
     }
 
-    async fn message_row(&self, message_id: &str) -> Result<Option<MessageRow>, RoleMailboxError> {
+    async fn message_row(
+        &self,
+        message_id: &str,
+    ) -> Result<Option<StoredMessage>, RoleMailboxError> {
+        let Ok(message_id) = Uuid::parse_str(message_id) else {
+            return Ok(None);
+        };
         let mut bindings = Object::new();
-        bind(&mut bindings, "message_row", RecordId::new(MESSAGES, message_id.to_string()));
+        bind(&mut bindings, "message_row", message_record(message_id));
         self.first(
-            format!("SELECT {MESSAGE_COLUMNS} FROM $message_row;"),
+            format!("SELECT {STORED_MESSAGE} FROM $message_row WHERE body.gov_mailbox != NONE;"),
             bindings,
         )
         .await
@@ -1030,7 +1106,8 @@ impl RoleMailbox {
             .await?
             .ok_or_else(|| RoleMailboxError::InvalidInput("message not found".to_string()))?;
 
-        let created_at = DateTime::parse_from_rfc3339(&row.created_at)
+        let gov = row.gov;
+        let created_at = DateTime::parse_from_rfc3339(&gov.created_at)
             .map_err(|e| RoleMailboxError::InvalidInput(format!("invalid created_at: {e}")))?
             .with_timezone(&Utc);
         let from_role = RoleId::parse(&row.from_role)?;
@@ -1039,7 +1116,7 @@ impl RoleMailbox {
             .iter()
             .map(|v| RoleId::parse(v))
             .collect::<Result<Vec<_>, _>>()?;
-        let message_type = match row.message_type.as_str() {
+        let message_type = match gov.message_type.as_str() {
             "announce_back" => RoleMailboxMessageType::AnnounceBack,
             "clarification_request" => RoleMailboxMessageType::ClarificationRequest,
             "clarification_response" => RoleMailboxMessageType::ClarificationResponse,
@@ -1061,14 +1138,14 @@ impl RoleMailbox {
             }
         };
 
-        let body_ref = parse_artifact_handle_string(&row.body_ref)?;
-        let attachments = row
+        let body_ref = parse_artifact_handle_string(&gov.body_ref)?;
+        let attachments = gov
             .attachments
             .iter()
             .map(|v| parse_artifact_handle_string(v))
             .collect::<Result<Vec<_>, _>>()?;
 
-        let transcription_links: Vec<ExportTranscriptionLinkV1> = serde_json::from_str(&row.transcription_links)?;
+        let transcription_links: Vec<ExportTranscriptionLinkV1> = serde_json::from_str(&gov.transcription_links)?;
         let transcription_links = transcription_links
             .into_iter()
             .map(|link| {
@@ -1082,18 +1159,18 @@ impl RoleMailbox {
             .collect::<Result<Vec<_>, RoleMailboxError>>()?;
 
         Ok(RoleMailboxMessage {
-            message_id: row.message_id,
-            thread_id: row.thread_id,
+            message_id: row.message_id.to_string(),
+            thread_id: gov.thread_id,
             created_at,
             from_role,
             to_roles,
             message_type,
             body_ref,
-            body_sha256: row.body_sha256,
+            body_sha256: gov.body_sha256,
             attachments,
-            relates_to_message_id: row.relates_to_message_id,
+            relates_to_message_id: gov.relates_to_message_id,
             transcription_links,
-            idempotency_key: row.idempotency_key,
+            idempotency_key: gov.idempotency_key,
         })
     }
 
@@ -1101,18 +1178,36 @@ impl RoleMailbox {
     async fn new_thread(
         &self,
         thread_id: &str,
+        key: Uuid,
         req: &CreateRoleMailboxMessageRequest,
         created_at: DateTime<Utc>,
-    ) -> Result<Option<ThreadRow>, RoleMailboxError> {
+    ) -> Result<Option<(NewThreadRow, GovThread)>, RoleMailboxError> {
         let mut bindings = Object::new();
-        bind(&mut bindings, "thread_row", RecordId::new(THREADS, thread_id.to_string()));
-        let exists: Option<String> = self
+        bind(&mut bindings, "thread_row", thread_record(key));
+        bind(&mut bindings, "thread_id", thread_id.to_string());
+        let exists: Option<Uuid> = self
             .first(
                 "SELECT VALUE thread_id FROM $thread_row;".to_string(),
-                bindings,
+                bindings.clone(),
             )
             .await?;
         if exists.is_some() {
+            // A thread this mailbox did not open, such as one of the executor mailbox, is not its
+            // to write into.
+            let ours: Option<Uuid> = self
+                .first(
+                    "SELECT VALUE message_id FROM role_mailbox_message \
+                     WHERE thread_id = $thread_row AND body.gov_mailbox.thread_id = $thread_id \
+                     LIMIT 1;"
+                        .to_string(),
+                    bindings,
+                )
+                .await?;
+            if ours.is_none() {
+                return Err(RoleMailboxError::InvalidInput(
+                    "thread_id names a thread this mailbox did not open".to_string(),
+                ));
+            }
             return Ok(None);
         }
 
@@ -1141,44 +1236,45 @@ impl RoleMailbox {
 
         let subject_sha256 = sha256_hex_utf8(subject);
         let subject_redacted = redact_bounded_single_line(&self.redactor, subject);
-        Ok(Some(ThreadRow {
-            thread_id: thread_id.to_string(),
+        let thread = GovThread {
             created_at: format_rfc3339_seconds(created_at),
-            closed_at: None,
             participants: participants.iter().map(|r| r.to_string()).collect(),
             context_spec_id: req.context.spec_id.clone(),
             context_work_packet_id: req.context.work_packet_id.clone(),
             context_task_board_id: req.context.task_board_id.clone(),
             context_governance_mode: req.context.governance_mode.as_str().to_string(),
             context_project_id: req.context.project_id.clone(),
-            subject_redacted,
+            subject_redacted: subject_redacted.clone(),
             subject_sha256,
-        }))
+        };
+        let row = NewThreadRow {
+            thread_id: key,
+            title: subject_redacted,
+            linked_record_kind: if req.context.work_packet_id.is_some() {
+                "wp"
+            } else {
+                "freeform"
+            }
+            .to_string(),
+            linked_record_id: req.context.work_packet_id.clone(),
+            lifecycle_state: "open".to_string(),
+            executor_kind_allowlist: Vec::new(),
+            claim_mode: "open".to_string(),
+            takeover_policy: "never".to_string(),
+            response_authority_scope: "lease_holder".to_string(),
+            created_at_utc: created_at,
+            updated_at_utc: created_at,
+        };
+        Ok(Some((row, thread)))
     }
 
-    /// The artifact of the body, written to disk; with the row to create if the body is new.
-    async fn ensure_body_artifact(
+    /// The artifact of the body, written to disk. The same body is the same artifact: its path and
+    /// its id follow from the hash of its bytes.
+    fn ensure_body_artifact(
         &self,
         body_bytes: &[u8],
-    ) -> Result<(ArtifactHandle, String, Option<BodyRow>), RoleMailboxError> {
+    ) -> Result<(ArtifactHandle, String), RoleMailboxError> {
         let body_sha256 = sha256_hex(body_bytes);
-
-        let mut bindings = Object::new();
-        bind(&mut bindings, "body_row", RecordId::new(BODIES, body_sha256.clone()));
-        let existing: Option<BodyRow> = self
-            .first(
-                "SELECT body_sha256, artifact_id, path FROM $body_row;".to_string(),
-                bindings,
-            )
-            .await?;
-
-        if let Some(found) = existing {
-            let uuid = Uuid::parse_str(&found.artifact_id).map_err(|e| {
-                RoleMailboxError::InvalidInput(format!("stored artifact id invalid: {e}"))
-            })?;
-            return Ok((ArtifactHandle::new(uuid, found.path), body_sha256, None));
-        }
-
         let rel_path = format!("data/role_mailbox_bodies/{}.bin", body_sha256);
         let abs_path = self.root_dir.join(&rel_path);
         if let Some(parent) = abs_path.parent() {
@@ -1187,18 +1283,9 @@ impl RoleMailbox {
         if !abs_path.exists() {
             fs::write(&abs_path, body_bytes)?;
         }
-
-        let artifact_id = Uuid::now_v7();
-        let row = BodyRow {
-            body_sha256: body_sha256.clone(),
-            artifact_id: artifact_id.to_string(),
-            path: rel_path.clone(),
-        };
-
         Ok((
-            ArtifactHandle::new(artifact_id, rel_path),
+            ArtifactHandle::new(uuid_of(body_bytes), rel_path),
             body_sha256,
-            Some(row),
         ))
     }
 
@@ -1441,30 +1528,30 @@ impl RoleMailbox {
             })?;
 
         let (index_bytes, thread_files, thread_count, message_count, generated_at) = {
-            let (threads, messages) = {
+            let mut messages = {
                 let _writing = WRITES.lock().await;
-                let threads = self
-                    .rows::<ThreadRow>(
-                        format!(
-                            "SELECT thread_id, created_at, closed_at, participants, \
-                             context_spec_id, context_work_packet_id, context_task_board_id, \
-                             context_governance_mode, context_project_id, subject_redacted, \
-                             subject_sha256 FROM {THREADS} ORDER BY created_at ASC, thread_id ASC;"
-                        ),
-                        Object::new(),
-                    )
-                    .await?;
-                let messages = self
-                    .rows::<MessageRow>(
-                        format!(
-                            "SELECT {MESSAGE_COLUMNS} FROM {MESSAGES} \
-                             ORDER BY created_at ASC, message_id ASC;"
-                        ),
-                        Object::new(),
-                    )
-                    .await?;
-                (threads, messages)
+                self.rows::<StoredMessage>(
+                    format!(
+                        "SELECT {STORED_MESSAGE} FROM role_mailbox_message \
+                         WHERE body.gov_mailbox != NONE;"
+                    ),
+                    Object::new(),
+                )
+                .await?
             };
+            messages.sort_by(|a, b| {
+                (&a.gov.created_at, a.message_id).cmp(&(&b.gov.created_at, b.message_id))
+            });
+            let mut threads: Vec<(String, GovThread)> = messages
+                .iter()
+                .filter_map(|row| {
+                    row.gov
+                        .thread
+                        .clone()
+                        .map(|thread| (row.gov.thread_id.clone(), thread))
+                })
+                .collect();
+            threads.sort_by(|a, b| (&a.1.created_at, &a.0).cmp(&(&b.1.created_at, &b.0)));
 
             let mut threads_out: Vec<Value> = Vec::new();
             let mut thread_files_out: Vec<(String, Vec<u8>, u64)> = Vec::new();
@@ -1473,11 +1560,9 @@ impl RoleMailbox {
             let index_display = format!("{}index.json", self.export_root_display);
             let mailbox_profile_kind = ProjectProfileKind::Generic.as_str();
 
-            for thread_row in threads {
-                let ThreadRow {
-                    thread_id,
+            for (thread_id, thread) in threads {
+                let GovThread {
                     created_at,
-                    closed_at,
                     participants,
                     context_spec_id,
                     context_work_packet_id,
@@ -1486,7 +1571,7 @@ impl RoleMailbox {
                     context_project_id,
                     subject_redacted,
                     subject_sha256,
-                } = thread_row;
+                } = thread;
 
                 if !is_safe_id(&thread_id, 128) {
                     return Err(RoleMailboxError::InvalidInput(format!(
@@ -1495,21 +1580,21 @@ impl RoleMailbox {
                 }
 
                 max_ts = max_ts.max(created_at.clone());
-                if let Some(value) = closed_at.as_deref() {
-                    max_ts = max_ts.max(value.to_string());
-                }
 
                 let thread_file_rel = format!("threads/{}.jsonl", thread_id);
 
                 let mut thread_bytes: Vec<u8> = Vec::new();
                 let mut thread_message_count: u64 = 0;
 
-                for msg_row in messages.iter().filter(|row| row.thread_id == thread_id) {
-                    let MessageRow {
+                for msg_row in messages.iter().filter(|row| row.gov.thread_id == thread_id) {
+                    let StoredMessage {
                         message_id,
-                        created_at: msg_created_at,
                         from_role,
                         to_roles,
+                        gov,
+                    } = msg_row.clone();
+                    let GovMessage {
+                        created_at: msg_created_at,
                         message_type,
                         body_ref,
                         body_sha256,
@@ -1518,7 +1603,8 @@ impl RoleMailbox {
                         transcription_links,
                         idempotency_key,
                         ..
-                    } = msg_row.clone();
+                    } = gov;
+                    let message_id = message_id.to_string();
 
                     if !is_safe_id(&message_id, 128) {
                         return Err(RoleMailboxError::InvalidInput(format!(
@@ -1587,7 +1673,8 @@ impl RoleMailbox {
                 threads_out.push(json!({
                     "thread_id": thread_id,
                     "created_at": created_at,
-                    "closed_at": closed_at,
+                    // Nothing closes a thread of this mailbox.
+                    "closed_at": Value::Null,
                     "participants": participants,
                     "context": {
                         "spec_id": context_spec_id,
@@ -2080,6 +2167,86 @@ mod tests {
         super::keep_export_of_unknown_threads(dir.path(), &[]).expect("keep");
         assert_eq!(kept("index.kept-"), Some(index.to_vec()));
         assert_eq!(kept("export_manifest.kept-"), Some(b"{}".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn the_mailbox_keeps_a_named_thread_and_writes_into_no_thread_it_did_not_open(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::role_mailbox_v1::{
+            ClaimMode, LinkedRecordKind, ResponseAuthorityScope, RoleMailboxRepository,
+            RoleMailboxThread, TakeoverPolicy,
+        };
+
+        let dir = tempfile::tempdir()?;
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
+        let storage = recorder.storage().clone();
+        let mailbox =
+            RoleMailbox::new_for_root(dir.path().to_path_buf(), storage.clone(), recorder)?;
+        let request = |thread_id: &str, key: &str| CreateRoleMailboxMessageRequest {
+            thread_id: Some(thread_id.to_string()),
+            thread_subject: Some("Named thread".to_string()),
+            thread_participants: Some(vec![RoleId::Operator, RoleId::Coder]),
+            context: RoleMailboxContext {
+                spec_id: Some("SPEC-1".to_string()),
+                work_packet_id: Some("WP-1".to_string()),
+                task_board_id: Some("task_board".to_string()),
+                governance_mode: GovernanceMode::GovStandard,
+                project_id: None,
+            },
+            from_role: RoleId::Operator,
+            to_roles: vec![RoleId::Coder],
+            message_type: RoleMailboxMessageType::FYI,
+            body: "hello".to_string(),
+            attachments: Vec::new(),
+            relates_to_message_id: None,
+            transcription_links: Vec::new(),
+            idempotency_key: key.to_string(),
+        };
+
+        let first = mailbox.create_message(request("thread-alpha", "key-1")).await?;
+        let again = mailbox.create_message(request("thread-alpha", "key-1")).await?;
+        assert_eq!(again.message_id, first.message_id);
+        assert_eq!(again.thread_id, "thread-alpha");
+        assert_eq!(again.body_ref.artifact_id, first.body_ref.artifact_id);
+        mailbox.create_message(request("thread-alpha", "key-2")).await?;
+        mailbox
+            .add_transcription_link(AddTranscriptionLinkRequest {
+                thread_id: "thread-alpha".to_string(),
+                message_id: first.message_id.clone(),
+                link: TranscriptionLink {
+                    target_kind: TranscriptionTargetKind::TaskPacket,
+                    target_ref: ArtifactHandle::new(Uuid::now_v7(), "packet.md".to_string()),
+                    target_sha256: "0".repeat(64),
+                    note: "recorded".to_string(),
+                },
+            })
+            .await?;
+
+        let executor_thread = RoleMailboxThread::open(
+            "executor thread".to_string(),
+            LinkedRecordKind::Freeform,
+            None,
+            Vec::new(),
+            ClaimMode::Open,
+            TakeoverPolicy::Never,
+            ResponseAuthorityScope::LeaseHolder,
+        );
+        let executor_thread_id = executor_thread.thread_id.as_uuid().to_string();
+        RoleMailboxRepository::new(storage)
+            .create_thread(executor_thread)
+            .await?;
+        let refused = mailbox
+            .create_message(request(&executor_thread_id, "key-3"))
+            .await
+            .expect_err("a thread of the executor mailbox");
+        assert!(refused.to_string().contains("did not open"));
+
+        let lines = std::fs::read_to_string(mailbox.export_dir.join("threads/thread-alpha.jsonl"))?;
+        assert_eq!(lines.lines().count(), 2);
+        assert!(lines.contains("\"target_sha256\""));
+        let index = std::fs::read_to_string(mailbox.export_dir.join("index.json"))?;
+        assert!(!index.contains(&executor_thread_id));
+        Ok(())
     }
 
     use super::*;
