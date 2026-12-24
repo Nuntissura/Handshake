@@ -1924,7 +1924,7 @@
         "live_ref": "#/scope/acceptance_criteria/5",
         "old_text": "IC-05 (route note selection to Stage): passes — AccessKit widget 'stage.selection.preview' label matches the selected text after command dispatch.",
         "new_text": "IC-05 (route note selection to Stage): passes — the value of AccessKit node 'stage-routed-content' in the Stage pane contains the selected text after command dispatch.",
-        "reason": "'stage.selection.preview' was never an id in the product, only an alias that a test registered. 'stage-routed-content' is the widget in the Stage pane that shows the routed text. The text is in its value; its label is the fixed name 'Routed content'.",
+        "reason": "'stage.selection.preview' was never an id in the product, only an alias that a test registered. 'stage-routed-content' is the place in the Stage pane for the routed text; its label is the fixed name 'Routed content'. Corrected on 2026-12-24: at 9557b55d the pane and the value of this node held only the first 80 characters of the selection (StageContent::summary, stage_pane.rs 106-109 and 713-717), so a longer selection does not meet this criterion there. The repair is ordered and not proven.",
         "checked": [
           "stage_pane.rs 700-725",
           "tests/test_interconnect_ckc_to_note.rs 160-328"
