@@ -373,7 +373,8 @@ impl AcceptedRoute {
             schema_id: approved.expected.schema_id.clone(),
             deterministic_tie_break_rule: "lexicographic_selected_ref_then_lowest_event_seq".into(),
             promotion_gate_ref: "promotion-gate://operator-chat/validator-route".into(),
-            promotion_receipt_ref: None,
+            // The stored verdict that this decision rests on.
+            promotion_receipt_ref: Some(validator.evidence_ref.as_str().to_owned()),
             promoted_artifact_ref: Some(approved.subject.artifact_ref.clone()),
             promoted_artifact_sha256: Some(approved.subject.sha256.to_hex()),
             promoted_artifact_version: Some(approved.subject.version.clone()),
@@ -385,7 +386,7 @@ impl AcceptedRoute {
             owner_session: run.owner_session.clone(),
             idempotency_key: decision_id.clone(),
             replay_order_key: decision_id,
-            recovery_hint_ref: None,
+            recovery_hint_ref: Some("usermanual://operator-chat-launch#recovery".into()),
             created_at_utc: Utc::now().to_rfc3339(),
             diagnostic_payload: json!({ (STAGE_MODELS): message.diagnostic_payload[STAGE_MODELS] }),
         };
