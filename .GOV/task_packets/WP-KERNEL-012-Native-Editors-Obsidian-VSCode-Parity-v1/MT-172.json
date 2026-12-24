@@ -68873,5 +68873,19 @@
     ],
     "counts_as": "step 2 is attempt 3 of CX-VERIFY-007; if it crashes no further attempt, the program is then changed or split and the host lead decides",
     "for_the_validator": "both crashes, the changed debugging setting and the two source commits (core differs only in the jail-3 test)"
+  },
+  "host_lead_20261224_release_builds_c5028af3_amendment_4": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "amends": "host_lead_20261224_release_builds_c5028af3",
+    "fact": "composition-build red at 05:59: missing symbol in both composition programs, because one bit is wrong in the compiled libhandshake_core-b5dd0225a241c7d3.rlib (checked by the host lead: 3 x query_vadues_at, 0 x in the source); PC-FAULT-001, first attempt of CX-VERIFY-007 for this step",
+    "released": "move this library, its .rmeta and its fingerprint folder out of MT-172/r07/t/debug to r52/native-run-c5028af3/set-aside-b5dd0225 (kept, not deleted); red result files to attempt-1; repeat composition-build once",
+    "order_on_disk_d": [
+      "45 repeated store tests of the core",
+      "production build",
+      "composition rebuild with its two steps and PT013",
+      "desktop tests build"
+    ],
+    "rule": "nothing linked with the damaged library counts as proof; before a program is used, the libraries it was linked with are searched for names that the source does not hold where that is cheap; the validator's second production build stays"
   }
 }
