@@ -69128,5 +69128,68 @@
     "date": "2026-12-24",
     "by": "host lead",
     "adds": "cloud_model_lane_policy_surreal_tests from 0903671c, directly after the three released programs; it holds a_run_that_names_a_lane_that_was_never_stored_stays_usable, the first proof of lanes-12 and lanes-14"
+  },
+  "host_lead_20261224_release_last_head_149c8663": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "head": "149c86636a8e8d5a071a8f593baca2331c23718c",
+    "tree": "0507421b955f0a178b8843f96de85d27992b26ee",
+    "clone": "MT-172/r52/last-head-8 (build clone MT-172/r52/c8-core, detached at this head)",
+    "status": "head for the test builds; the final head if no open red needs a change",
+    "adds_to_0903671c": {
+      "lanes-18": "94bbe4a7e58cc5a111925f184e9b16164746e31fc8d44ea99d11e580b45990de; test only",
+      "lanes-19": "dd97039701b795d70d62c6197be46b5b112512105262e89cf03ca48eebcd617a; app: a signed-in person could not import a text file (500)",
+      "lanes-17": "e080a0889c771adc4f71fb7056eb4f016b3177290c12b6e55cbf45930c6fd743; app and schema: altered checkpoints are refused at recovery, a repeated or second naming of a validator in one login works; pins calculated, not measured",
+      "lanes-20": "92de0fa6a38b3ad594b8d2705b2dca6be6c2605b7244901a44e7365868d35366; tests only",
+      "lanes-21": "6c7896bde6889f508a2e8e9f0a544b0d422f90ed51f3f9a661507153f542f4cd; test only",
+      "lanes-22": "960fd719d4380944b2fa3041dd6f9146345f9c8bdb411ab653ccf059b222271e; tests only"
+    },
+    "reviews": "GO by reading for all six by afe34c560918f0b95; host lead rebuilt the tree from the patches: identical",
+    "start_condition": "After the results of 0920, 0962, 0973, 0984 and 0830 on 0903671c. 0962 may be red at the repeated naming (lanes-17 repairs that). Any other red is judged by a672583dc5aa3fd19 first; the build starts only if no app or schema change is needed for it.",
+    "build": {
+      "slot": "C, target C:/.temp/WP-KERNEL-012/team-b/target, no other build on C:",
+      "command": "cargo +1.97.1 test --locked --no-run, profile WPV-backend-profile.toml, features app-runtime,surreal-test-support,test-utils",
+      "jobs": "8 with at least 60 GB free commit, 4 with at least 30, else 2",
+      "step_1": [
+        "model_lane_recovery_surreal_tests",
+        "user_manual_knowledge_surreal_tests",
+        "model_lane_promotion_surreal_tests",
+        "operator_chat_surreal_tests",
+        "model_lane_context_bundle_surreal_tests"
+      ],
+      "step_2": "library test program: cargo rustc --lib --profile test, same features, -j 1, debuginfo=0 for this program only; first test 0784, then 0816, then the rest",
+      "step_3": [
+        "loom_graph_search_filters_tests",
+        "cloud_model_lane_policy_surreal_tests",
+        "model_lane_launch_surreal_tests",
+        "model_lane_navigation_api_tests",
+        "model_lane_navigation_surreal_tests"
+      ],
+      "step_4": [
+        "swarm_lane_diagnostics_surreal_tests (built only; run on the word of a672583dc5aa3fd19)",
+        "candle_e2e_smoke",
+        "model_lane_schema_surreal_tests",
+        "knowledge_crdt_proposal_surreal_tests",
+        "operator_chat_capture_surreal_tests"
+      ],
+      "step_5": [
+        "user_manual_behavior_coverage_tests",
+        "user_manual_api_tests"
+      ],
+      "only_if_their_older_greens_do_not_count": [
+        "worktree_vm_registry_surreal_tests",
+        "mixed_model_lane_integration_surreal_tests",
+        "model_lane_diagnostics_surreal_tests",
+        "surreal_test_store_crash_safety_tests"
+      ]
+    },
+    "rules": [
+      "0817 on a fresh store is the first test after step 1; red means no further build",
+      "a program whose tests are listed for this head but is missing here may be added after step 5 with a line in the build record",
+      "a crash without a source error is repeated unchanged at most three times per step, each recorded; LNK1318 twice: once more without debug information, then stop",
+      "name check after each step"
+    ],
+    "navigation_0864": "red under the open whole-WP condition navigation_flight_recorder (operator_decision_20261222_mt172_pass_scope); no blocker for the MT-172 verdict, never listed as green",
+    "production_build": "held (host_lead_20261224_hold_builds_for_unrun_tests)"
   }
 }
