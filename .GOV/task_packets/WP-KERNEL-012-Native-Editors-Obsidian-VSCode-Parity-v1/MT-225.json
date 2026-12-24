@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-225",
   "created_at_utc": "2026-12-14T00:34:07Z",
-  "updated_at_utc": "2026-12-24T20:05:44.543498+00:00",
+  "updated_at_utc": "2026-12-24T20:06:57.066588+00:00",
   "identity": {
     "mt_id": "MT-225",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Move the Flight Recorder durable event store from DuckDB to Handshake-managed SurrealDB",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -807,9 +807,9 @@
     "blocks": [],
     "active": false,
     "validator_verdict": "PENDING",
-    "claimed_by": null,
+    "claimed_by": "a2e4a9e42ba5dd143",
     "completed_by": null,
-    "next_actor": "Host lead after the start precondition: decide open items, capture baseline (PT225-01), allocate picotasks."
+    "next_actor": "Host lead: decide OI225-3, measure the old store for OI225-5, build and run the proof. Operator: OI225-13. Then the independent validator."
   },
   "scope": {
     "summary": "Replace the DuckDB Flight Recorder store (duckdb.rs, DuckDbFlightRecorder, the duckdb crate and the duckdb-flight-recorder feature) with a SurrealDB-backed recorder in Handshake-managed SurrealDB, move every direct DuckDB consumer to typed store methods, and keep event families, trace correlation, retention, API/UI query results, the export bundle and the HBR-INT-009 Tier 1 role.",
@@ -1144,7 +1144,7 @@
     "review_request_receipt_id": null,
     "review_response_receipt_id": null,
     "worker_final_status": null,
-    "next_actor": "Host lead after the start precondition."
+    "next_actor": "See lifecycle/next_actor."
   },
   "red_team": {
     "required": true,
@@ -1436,7 +1436,7 @@
   "validation": {
     "review_verdict": "PENDING",
     "proof_records": [],
-    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+    "implementation_result": "IMPLEMENTED_REVIEWED_BY_READING_NOT_BUILT"
   },
   "source_evidence": [
     {
@@ -1557,12 +1557,26 @@
   "open_items": [
     {
       "id": "OI225-1",
-      "item": "Existing DuckDB history: (a) cold start, old files left untouched (proposal), or (b) export JSONL with the last DuckDB build and import it into SurrealDB with a path that links no database engine. Operator decision."
+      "item": "Existing DuckDB history: (a) cold start, old files left untouched (proposal), or (b) export JSONL with the last DuckDB build and import it into SurrealDB with a path that links no database engine. Operator decision.",
+      "decision_20261224": {
+        "recorded_at_utc": "2026-12-24T20:06:57.066588+00:00",
+        "answer": "Option (a): old history is not carried over. Old files stay untouched on disk.",
+        "basis": "The host lead's reading of the Operator's words; the Operator was not asked this item itself.",
+        "operator_words": "what is inside the db is all just test and not of important we have never used the app for a real task. so a fresh db is ok for me.",
+        "words_recorded_in": "MT-172.json#/operator_fresh_database_20261224/operator_quote"
+      }
     },
     {
       "id": "OI225-2",
       "item": "Retention default: 11:4620 (7 days SHOULD) vs 11:4748 FR-EVT-004 (default 30 days); code uses 7. MT-225 keeps 7 configurable unless the Operator decides; a spec decision removes the conflict.",
-      "note_20261224": "Host lead, 2026-12-24: diagnostics that no event refers to are deleted once they are older than the retention window (7 days now), as AC225-7 says; diagnostics that a kept event refers to stay. In app-recorder-1 at cd1491a20 this is purge_older_than_window in flight_recorder/surreal.rs. The default itself is still open here."
+      "note_20261224": "Host lead, 2026-12-24: diagnostics that no event refers to are deleted once they are older than the retention window (7 days now), as AC225-7 says; diagnostics that a kept event refers to stay. In app-recorder-1 at cd1491a20 this is purge_older_than_window in flight_recorder/surreal.rs. The default is in decision_20261224.",
+      "decision_20261224": {
+        "recorded_at_utc": "2026-12-24T20:06:57.066588+00:00",
+        "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+        "authority": "packet.json#/operator_words_20261224_decide_with_the_team",
+        "answer": "7 days, configurable, unchanged from today's behaviour.",
+        "remains": "The Master Spec still names both 7 days (11:4620) and 30 days (11:4748); this decision does not change the spec."
+      }
     },
     {
       "id": "OI225-3",
@@ -1570,7 +1584,13 @@
     },
     {
       "id": "OI225-4",
-      "item": "Analytic export format: JSONL (no new dependency) as default; Parquet only if the Operator approves adding parquet and arrow crates."
+      "item": "Analytic export format: JSONL (no new dependency) as default; Parquet only if the Operator approves adding parquet and arrow crates.",
+      "decision_20261224": {
+        "recorded_at_utc": "2026-12-24T20:06:57.066588+00:00",
+        "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+        "authority": "packet.json#/operator_words_20261224_decide_with_the_team",
+        "answer": "The debug bundle reads the new store and keeps its present format. No separate on-demand export is made now, so no parquet or arrow crate is added."
+      }
     },
     {
       "id": "OI225-5",
@@ -1652,5 +1672,18 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "implementation_state_20261224": {
+    "recorded_at_utc": "2026-12-24T20:06:57.066588+00:00",
+    "recorded_on": "Order of the host lead (coordinator session)",
+    "implementer": "a2e4a9e42ba5dd143",
+    "state": "Implemented and reviewed by reading, not built. No PASS.",
+    "source": "Lane copy app-recorder-1, commits 0569e2b99 to cd1491a20.",
+    "before_claim_conditions_not_met": [
+      "OI225-5: the fixture size and the budget are to be recorded before claim (also AC225-10); both are open until the old store has been measured.",
+      "OI225-3 has no recorded decision, although execution/stop_conditions/4 asks for one before its picotask starts.",
+      "execution/start_precondition is not recorded as met."
+    ],
+    "unchanged": "Status, validator verdict and acceptance criteria."
   }
 }
