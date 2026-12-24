@@ -3352,7 +3352,6 @@ impl SurrealStorage {
             }), fence);
         let provider = super::model_lane::SurrealModelLaneStore::initialize(self.clone()).await?;
         let worker_provider = provider.clone();
-        let worker_storage = self.clone();
         let worker_retention = retention.clone();
         let scope = issuance.owner_read.record_user_scope();
         let committed = self.with_record_user_scope(scope,
@@ -3361,7 +3360,9 @@ impl SurrealStorage {
                     let OwnedRoleTransaction::ProtectedRoleConsumption(capture) = worker_retention.owner.as_ref() else {
                         return Err(ResourceAuthorityError::InvalidInput("protected role publication custody differs"));
                     };
-                    capture.issuance.revalidate(&worker_storage).await?;
+                    // This transaction runs with the login of the Owner, so it cannot check the rights of the validator's login.
+                    // They are checked before and after it, and the rule of the new row checks the validator's read right.
+                    capture.issuance.require_current_registry()?;
                     capture.issuance.owner_read.revalidate_in_transaction(&transaction, &capture.registry).await?;
                     let target_seal = ProtectedRoleEvidenceTargetReadSeal { capture, transaction: &transaction };
                     let targets = worker_provider.capture_protected_role_evidence_targets(&transaction, &target_seal).await?;
@@ -3553,14 +3554,24 @@ struct OwnedRoutingCapture {
     command: std::sync::OnceLock<crate::swarm_orchestration::model_lane::RoleConsumptionCommand>,
 }
 
+/// Inside a protected transaction only that transaction can check a second right of its login.
+async fn revalidate_routing_prior_read(
+    capture: &OwnedRoutingCapture, transaction: Option<&super::SurrealTransactionContext<'_>>,
+) -> Result<(), SurrealStorageError> {
+    match transaction {
+        Some(transaction) => capture.storage.with_record_user_scope(capture.owner_read.record_user_scope(),
+            capture.owner_read.revalidate_in_transaction(transaction, &capture.registry)).await,
+        None => capture.owner_read.revalidate_for_publication(&capture.storage, &capture.registry).await,
+    }.map_err(|_| SurrealStorageError::TransactionAuthorityRequired)
+}
+
 async fn with_routing_prior_read<T, F>(
-    capture: &OwnedRoutingCapture, run_id: &str, stage_id: &str, event_id: &str, operation: F,
+    capture: &OwnedRoutingCapture, transaction: Option<&super::SurrealTransactionContext<'_>>, run_id: &str, stage_id: &str, event_id: &str, operation: F,
 ) -> Result<T, SurrealStorageError>
 where F: std::future::Future<Output = Result<T, SurrealStorageError>> {
     let sources = capture.sources.with_selected_run(run_id.to_owned())
         .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
-    capture.owner_read.revalidate_for_publication(&capture.storage, &capture.registry).await
-        .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+    revalidate_routing_prior_read(capture, transaction).await?;
     let binding = RoutingPriorReadBinding {
         operation_id: capture.operation_id.to_string(), execution_id: capture.request.execution_id.clone(),
         stage_id: stage_id.to_owned(), run_id: run_id.to_owned(), event_id: event_id.to_owned(),
@@ -3569,8 +3580,7 @@ where F: std::future::Future<Output = Result<T, SurrealStorageError>> {
         with_routing_original_sources(sources,
             super::with_model_lane_operation(super::ContextCoordinationPurpose::SourceRead,
                 ROUTING_PRIOR_READ_BINDING.scope(binding, operation)))).await?;
-    capture.owner_read.revalidate_for_publication(&capture.storage, &capture.registry).await
-        .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+    revalidate_routing_prior_read(capture, transaction).await?;
     Ok(result)
 }
 
@@ -4049,7 +4059,7 @@ impl RoutingAuthorityCaptureTransaction {
             let prior_event_id = stage.prior_receipt_ref.as_str().strip_prefix("eventledger://role-authority/")
                 .ok_or_else(|| ModelLaneError::AuthorityDenied("canonical prior reference malformed".into()))?;
             let (receipt, issuance_operation_id) = with_routing_original_sources(selected,
-                with_routing_prior_read(capture, &inputs.execution().run_id, &capture.request.stage_id, prior_event_id,
+                with_routing_prior_read(capture, Some(transaction), &inputs.execution().run_id, &capture.request.stage_id, prior_event_id,
                     self.provider.read_routing_prior_in_transaction(transaction, &seal, &stage.prior_receipt_ref))).await?;
             if receipt.body.scope != capture.owner_read.exact {
                 return Err(ModelLaneError::AuthorityDenied(
@@ -4246,7 +4256,7 @@ impl RolePublicationGuard<'_> {
         let capture = self.owner.routing_prior_capture(selector).ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let event_id = selector.evidence_ref.as_str().strip_prefix("eventledger://role-authority/")
             .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
-        with_routing_prior_read(capture, &selector.expectation.run.run_id, &capture.request.stage_id, event_id, operation).await
+        with_routing_prior_read(capture, None, &selector.expectation.run.run_id, &capture.request.stage_id, event_id, operation).await
     }
 
     pub(crate) fn stage_verdict_prior(
@@ -4528,7 +4538,7 @@ impl CurrentConsumerSeal<'_> {
         let capture = self.owner.routing_prior_capture(selector).ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let event_id = selector.evidence_ref.as_str().strip_prefix("eventledger://role-authority/")
             .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
-        with_routing_prior_read(capture, &selector.expectation.run.run_id, &capture.request.stage_id, event_id, operation).await
+        with_routing_prior_read(capture, Some(self.transaction), &selector.expectation.run.run_id, &capture.request.stage_id, event_id, operation).await
     }
 
     pub(crate) fn require_routing_execution_fence(
