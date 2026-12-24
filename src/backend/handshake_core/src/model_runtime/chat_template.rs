@@ -43,7 +43,7 @@ pub(crate) fn describe(template: Option<&str>) -> &'static str {
         Some(template) if apply(template, &[], "probe").is_none() => {
             "plain text, because llama.cpp cannot apply the chat template of this file"
         }
-        Some(_) => "the chat template of the model file",
+        Some(_) => "the format that llama.cpp knows for the chat template of the model file",
     }
 }
 
