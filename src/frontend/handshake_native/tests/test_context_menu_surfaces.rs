@@ -2679,6 +2679,7 @@ fn mt070_mounted_canvas_localhost_argus_open_reveal_create_matrix() {
                     card.mark_live_unresolved(Some("Missing Canvas Note".to_owned()))
                 }
                 NodeMenuAction::RouteToStage => unreachable!(),
+                NodeMenuAction::OpenInAtelier(_) => unreachable!(),
             }
             board.set_board(vec![card], Vec::new(), egui::Vec2::ZERO, 1.0);
         }
@@ -2715,6 +2716,7 @@ fn mt070_mounted_canvas_localhost_argus_open_reveal_create_matrix() {
             NodeMenuAction::RevealNode => node_menu_ids::REVEAL_NODE,
             NodeMenuAction::CreateNoteFromLink => node_menu_ids::CREATE_NOTE_FROM_LINK,
             NodeMenuAction::RouteToStage => unreachable!(),
+            NodeMenuAction::OpenInAtelier(_) => unreachable!(),
         };
         let menu_target = format!("ctx-menu.{target}");
         let board = harness.state().mounted_canvas_board();
@@ -2736,12 +2738,14 @@ fn mt070_mounted_canvas_localhost_argus_open_reveal_create_matrix() {
                 "mt070.canvas.create-note-from-link.mt057-create-in-flight-for-exact-title"
             }
             NodeMenuAction::RouteToStage => unreachable!(),
+            NodeMenuAction::OpenInAtelier(_) => unreachable!(),
         };
         let expected_pane_type = match action {
             NodeMenuAction::OpenNote => Some(PaneType::LoomWikiPage),
             NodeMenuAction::RevealNode => Some(PaneType::LoomBlock),
             NodeMenuAction::CreateNoteFromLink => None,
             NodeMenuAction::RouteToStage => unreachable!(),
+            NodeMenuAction::OpenInAtelier(_) => unreachable!(),
         };
         let predicate_block_id = block_id.clone();
         let predicate_pane_type = expected_pane_type.clone();
@@ -2849,6 +2853,7 @@ fn mt070_mounted_canvas_localhost_argus_open_reveal_create_matrix() {
                 .wikilinks
                 .is_creating("Missing Canvas Note")),
             NodeMenuAction::RouteToStage => unreachable!(),
+            NodeMenuAction::OpenInAtelier(_) => unreachable!(),
         }
         assert_eq!(
             argus.dispatched_action_count(),

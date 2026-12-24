@@ -567,7 +567,7 @@ mod tests {
         let record: SurvivorRecordOnDisk = serde_json::from_value(
             serde_json::json!({"last_events": events}),
         ).unwrap();
-        assert_eq!(record.into_view().last_events, expected);
+        assert_eq!(record.into_view().expect("a shown record").last_events, expected);
     }
 
     #[test]
@@ -588,7 +588,7 @@ mod tests {
         events.extend(accepted.iter().copied());
         let bytes = serde_json::to_vec(&serde_json::json!({"last_events": events})).unwrap();
         let record: SurvivorRecordOnDisk = serde_json::from_slice(&bytes).unwrap();
-        let projected = record.into_view().last_events;
+        let projected = record.into_view().expect("a shown record").last_events;
         assert_eq!(projected, accepted[..64]);
         assert_eq!(projected[0], boundary);
     }
