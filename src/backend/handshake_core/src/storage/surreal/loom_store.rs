@@ -2174,8 +2174,21 @@ async fn workspace_blocks(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
 ) -> StorageResult<Vec<LoomBlock>> {
-    db.query_values::<BlockRow, _>(
+    block_query(
+        db,
         "SELECT * FROM loom_blocks WHERE workspace_id = $workspace;",
+        workspace_id,
+    )
+    .await
+}
+
+async fn block_query(
+    db: &SurrealDataContext<'_>,
+    statement: &'static str,
+    workspace_id: &str,
+) -> StorageResult<Vec<LoomBlock>> {
+    db.query_values::<BlockRow, _>(
+        statement,
         WorkspaceBinding {
             workspace: thing("workspaces", workspace_id),
         },
@@ -2185,6 +2198,40 @@ async fn workspace_blocks(
     .into_iter()
     .map(block_to_domain)
     .collect()
+}
+
+#[derive(SurrealValue)]
+struct WorkspaceRecordsBinding {
+    workspace: RecordId,
+    records: Vec<RecordId>,
+}
+
+/// The blocks with these ids that the reader may read.
+async fn read_blocks(
+    db: &SurrealDataContext<'_>,
+    workspace_id: &str,
+    ids: Vec<String>,
+) -> StorageResult<Vec<LoomBlock>> {
+    let mut blocks = Vec::with_capacity(ids.len());
+    for ids in ids.chunks(500) {
+        let rows = db
+            .query_values::<BlockRow, _>(
+                "SELECT * FROM $records WHERE workspace_id = $workspace;",
+                WorkspaceRecordsBinding {
+                    workspace: thing("workspaces", workspace_id),
+                    records: ids
+                        .iter()
+                        .map(|id| thing(BLOCKS_TABLE, id.as_str()))
+                        .collect(),
+                },
+            )
+            .await
+            .map_err(map_err)?;
+        for row in rows {
+            blocks.push(block_to_domain(row)?);
+        }
+    }
+    Ok(blocks)
 }
 
 async fn workspace_edges(
@@ -2369,9 +2416,30 @@ pub(crate) async fn query_loom_view(
     limit: u32,
     offset: u32,
 ) -> StorageResult<LoomViewResponse> {
-    let edges = workspace_edges(db, workspace_id).await?;
-    let mimes = asset_mimes(db, workspace_id).await?;
-    let mut blocks: Vec<_> = workspace_blocks(db, workspace_id)
+    // The store asks the rights for every row it reads, so only what the view needs is read.
+    let edges = if matches!(view_type, LoomViewType::Unlinked | LoomViewType::Sorted)
+        || !filters.tag_ids.is_empty()
+        || !filters.mention_ids.is_empty()
+    {
+        workspace_edges(db, workspace_id).await?
+    } else {
+        Vec::new()
+    };
+    let mimes = if filters.mime.is_some() {
+        asset_mimes(db, workspace_id).await?
+    } else {
+        HashMap::new()
+    };
+    let statement = match view_type {
+        LoomViewType::Pins => {
+            "SELECT * FROM loom_blocks WHERE workspace_id = $workspace AND pinned = true;"
+        }
+        LoomViewType::Favorites => {
+            "SELECT * FROM loom_blocks WHERE workspace_id = $workspace AND favorite = true;"
+        }
+        _ => "SELECT * FROM loom_blocks WHERE workspace_id = $workspace;",
+    };
+    let mut blocks: Vec<_> = block_query(db, statement, workspace_id)
         .await?
         .into_iter()
         .filter(|block| block_matches_view(block, &filters, &mimes, &edges))
@@ -3461,7 +3529,17 @@ pub(crate) async fn scan_unlinked_mentions(
         return Ok(Vec::new());
     }
 
-    let edges = workspace_edges(db, workspace_id).await?;
+    let linked: HashSet<String> = get_backlinks(db, workspace_id, block_id)
+        .await?
+        .into_iter()
+        .filter(|edge| {
+            matches!(
+                edge.edge_type,
+                LoomEdgeType::Mention | LoomEdgeType::Tag | LoomEdgeType::SubTag
+            )
+        })
+        .map(|edge| edge.source_block_id)
+        .collect();
     let mut blocks = workspace_blocks(db, workspace_id).await?;
     blocks.sort_by(|left, right| {
         right
@@ -3472,16 +3550,7 @@ pub(crate) async fn scan_unlinked_mentions(
     let scan_limit = limit.clamp(1, 500) as usize;
     let lowercase_terms: Vec<_> = terms.iter().map(|term| term.to_lowercase()).collect();
     let candidates = blocks.into_iter().filter(|source_block| {
-        if source_block.block_id == block_id
-            || edges.iter().any(|edge| {
-                edge.source_block_id == source_block.block_id
-                    && edge.target_block_id == block_id
-                    && matches!(
-                        edge.edge_type,
-                        LoomEdgeType::Mention | LoomEdgeType::Tag | LoomEdgeType::SubTag
-                    )
-            })
-        {
+        if source_block.block_id == block_id || linked.contains(&source_block.block_id) {
             return false;
         }
         let searchable = [
@@ -3833,17 +3902,22 @@ pub(crate) async fn get_tag_hub(
     if block.content_type != LoomBlockContentType::TagHub {
         return Err(StorageError::Validation("loom block is not a tag_hub"));
     }
-    let blocks: HashMap<_, _> = workspace_blocks(db, workspace_id)
+    let edges = get_backlinks(db, workspace_id, tag_block_id).await?;
+    let sources: HashSet<String> = edges
+        .iter()
+        .filter(|edge| matches!(edge.edge_type, LoomEdgeType::SubTag | LoomEdgeType::Tag))
+        .map(|edge| edge.source_block_id.clone())
+        .collect();
+    let blocks: HashMap<_, _> = read_blocks(db, workspace_id, sources.into_iter().collect())
         .await?
         .into_iter()
         .map(|block| (block.block_id.clone(), block))
         .collect();
-    let edges = workspace_edges(db, workspace_id).await?;
     let incoming = |edge_type: LoomEdgeType, edge_type_name: &'static str| {
         let incoming_edge_query_started = Instant::now();
         let incoming_edges: Vec<_> = edges
             .iter()
-            .filter(|edge| edge.target_block_id == tag_block_id && edge.edge_type == edge_type)
+            .filter(|edge| edge.edge_type == edge_type)
             .collect();
         tracing::info!(
             target: "handshake_core",
@@ -3902,10 +3976,7 @@ pub(crate) async fn get_tag_hub(
     );
 
     let backlink_count_started = Instant::now();
-    let backlink_count = edges
-        .iter()
-        .filter(|edge| edge.target_block_id == tag_block_id)
-        .count() as i64;
+    let backlink_count = edges.len() as i64;
     tracing::info!(
         target: "handshake_core",
         event = "loom_tag_hub_stage_timing",
@@ -3935,32 +4006,23 @@ pub(crate) async fn list_blocks_for_tag(
     if block.content_type != LoomBlockContentType::TagHub {
         return Err(StorageError::Validation("loom block is not a tag_hub"));
     }
-    let edges = workspace_edges(db, workspace_id).await?;
-    let mut tag_ids = HashSet::from([tag_block_id.to_owned()]);
-    if include_subtags {
-        let mut queue = VecDeque::from([tag_block_id.to_owned()]);
-        while let Some(parent) = queue.pop_front() {
-            for child in edges.iter().filter(|edge| {
-                edge.edge_type == LoomEdgeType::SubTag && edge.target_block_id == parent
-            }) {
-                if tag_ids.insert(child.source_block_id.clone()) {
-                    queue.push_back(child.source_block_id.clone());
-                }
+    let mut seen = HashSet::from([tag_block_id.to_owned()]);
+    let mut queue = VecDeque::from([tag_block_id.to_owned()]);
+    let mut tagged_block_ids = HashSet::new();
+    while let Some(tag_id) = queue.pop_front() {
+        for edge in get_backlinks(db, workspace_id, &tag_id).await? {
+            if edge.edge_type == LoomEdgeType::Tag {
+                tagged_block_ids.insert(edge.source_block_id);
+            } else if include_subtags
+                && edge.edge_type == LoomEdgeType::SubTag
+                && seen.insert(edge.source_block_id.clone())
+            {
+                queue.push_back(edge.source_block_id);
             }
         }
     }
-    let tagged_block_ids: HashSet<_> = edges
-        .iter()
-        .filter(|edge| {
-            edge.edge_type == LoomEdgeType::Tag && tag_ids.contains(&edge.target_block_id)
-        })
-        .map(|edge| edge.source_block_id.as_str())
-        .collect();
-    let mut blocks: Vec<_> = workspace_blocks(db, workspace_id)
-        .await?
-        .into_iter()
-        .filter(|block| tagged_block_ids.contains(block.block_id.as_str()))
-        .collect();
+    let mut blocks =
+        read_blocks(db, workspace_id, tagged_block_ids.into_iter().collect()).await?;
     blocks.sort_by(|left, right| {
         right
             .updated_at
@@ -4795,7 +4857,7 @@ pub(crate) async fn list_loom_folder_blocks(
         )
         .await
         .map_err(map_err)?;
-    let order_by_block: HashMap<_, _> = members
+    let order_by_block: HashMap<String, _> = members
         .into_iter()
         .map(|member| {
             Ok((
@@ -4804,11 +4866,8 @@ pub(crate) async fn list_loom_folder_blocks(
             ))
         })
         .collect::<StorageResult<_>>()?;
-    let mut blocks: Vec<_> = workspace_blocks(db, workspace_id)
-        .await?
-        .into_iter()
-        .filter(|block| order_by_block.contains_key(&block.block_id))
-        .collect();
+    let mut blocks =
+        read_blocks(db, workspace_id, order_by_block.keys().cloned().collect()).await?;
     blocks.sort_by(|left, right| match folder.sort_mode {
         LoomFolderSortMode::NameAsc => left
             .title
