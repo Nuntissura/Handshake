@@ -620,8 +620,100 @@
     "ready_for_validation_at_utc": "2026-09-11T11:19:40.452Z",
     "ready_for_validation_by": "KERNEL_BUILDER-20260910-073935",
     "prior_validator_verdict": "PARTIAL_PENDING_OPERATOR_DECISION",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "Host lead: close validation_v2_20261224.open_gap, then WP_VALIDATOR judges that alone.",
     "blocked_on": "end-of-WP proof run per operator_decision_2026_09_24 (PT-142-7 extended load rerun on an idle host, reusing the run50 binary (no build))"
+  },
+  "validation_v2_20261224": {
+    "verdict": "INCONCLUSIVE",
+    "at": "2026-12-24T16:16:54Z",
+    "validated_by": "WP_VALIDATOR independent subagent aca28458b069ea267; wrote none of this code",
+    "recorded_by": "the validator, on order of the host lead",
+    "candidate": {
+      "commit": "4e540a4b2381149adee98ae0af1d72086c842ac2",
+      "tree": "d65916a88c0e19954058f28b623692cc91cb6acc",
+      "same_code": "4e540a4b to 4f02a6b8 changes only src/frontend/handshake_native; src and app of main 161e7eb7 equal 4f02a6b8."
+    },
+    "results": {
+      "rows": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el6/rows.jsonl",
+      "sha256": "bf57cdd4adc0f33d4c1ff3ca1094ec2f9bc3d79793cdc604b56932478d689e13",
+      "tester": "a668e1b86ce6575e9",
+      "backend_build_profile": "dev with WPV-backend-profile.toml (surrealdb crates at opt-level 2)"
+    },
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/kernel-verdicts.json",
+      "entry": "verdicts/MT-142",
+      "sha256": "d7905334b6a963fed9ddc51934a1f65bbcc13e443477332b37eaa2b03adfc205",
+      "note": "The file also holds other MTs, so this hash can change later."
+    },
+    "yardstick": "Acceptance criteria and the open points of the last verdict only (MT-172.json#/operator_direction_20261224_no_invented_criteria).",
+    "criteria": [
+      {
+        "id": "AC-142-1",
+        "result": "met (earlier observation)",
+        "evidence": "Research basis read by the 09-17 validator; a later code change does not touch it."
+      },
+      {
+        "id": "AC-142-2",
+        "result": "met",
+        "evidence": "The two coarse locks occur only in UserManual text (read); disjoint_records_commit_concurrently_without_unrelated_waiting el6/0461."
+      },
+      {
+        "id": "AC-142-3",
+        "result": "not shown",
+        "evidence": "ci_profile_16_workers_2000_operations el6/0460 red: every delete answered 403 because the test calls the route without a login on unowned documents, so the class Delete never succeeded. Test repair 4caf8e4e4, not run."
+      },
+      {
+        "id": "AC-142-4",
+        "result": "met",
+        "evidence": "el6/0228 (one winner), 0224 (idempotency replay), 0461 (disjoint)."
+      },
+      {
+        "id": "AC-142-5",
+        "result": "met",
+        "evidence": "retry tests of the library 10/10, el6/0223 and 0462."
+      },
+      {
+        "id": "AC-142-6",
+        "result": "not shown",
+        "evidence": "The extended run (64 workers, 50000 operations) has never completed. It is not in this round and in no later one. operator_decision_2026_09_24 puts it at the end of the WP."
+      },
+      {
+        "id": "AC-142-7",
+        "result": "drain part met, cancel case not shown",
+        "evidence": "el6/0458 shutdown_under_load_then_reopen_is_durable green. shutdown_cancel_path_under_load red twice (0459, 0467): the heavy saves finished inside the 100 ms grace, so the cancel branch was not reached. Test repair 574dca65f, not run."
+      },
+      {
+        "id": "AC-142-8",
+        "result": "met",
+        "evidence": "el6/0225 and probe 0229."
+      },
+      {
+        "id": "AC-142-9",
+        "result": "met",
+        "evidence": "Read at faf3d965; to 4e540a4b only api/workspaces.rs and two preferences files changed in src/backend."
+      },
+      {
+        "id": "AC-142-10",
+        "result": "met",
+        "evidence": "el6/0226, 0227, probe 0230, keyed_lock library tests 14/14."
+      },
+      {
+        "id": "AC-142-11",
+        "result": "met",
+        "evidence": "user_manual library tests 34/34."
+      },
+      {
+        "id": "AC-142-12",
+        "result": "met (earlier observation)",
+        "evidence": "Two lens reviews with APPROVE, confirmed by the 09-17 validator."
+      }
+    ],
+    "open_gap": "(1) One run on the next version of the repaired tests: the 16-worker profile (AC-142-3) and the cancelled shutdown (AC-142-7). (2) The extended 64-worker/50000 run (AC-142-6, PT-142-7), which has never completed; it uses the same load harness, so it runs on the repaired version.",
+    "told_openly": [
+      "Also red, named by no criterion: deleted_backlink_target_converges_on_the_next_source_save (el6/0222, same 403 cause, repair 4caf8e4e4); mt142_title_anchor_upgrade_statements_match_schema and the other older-revision upgrade tests (test helper, repair bf86bf9ae); surreal_database_overrides_every_knowledge_store_method (el6/0312, the method count of MT-135, repair 4dbf0dfdb). Run them with (1).",
+      "PC-FAULT-001 (memory) is open on this computer. The test programs of this round were not built a second time and compared (CX-VERIFY-007 d). Red rows with a known cause were not run again."
+    ],
+    "next": "Judge only open_gap; the criteria marked met stay settled unless their inputs change."
   },
   "scope": {
     "summary": "Prove and harden the SurrealDB-only storage layer for parallel model swarms. Exercise concurrent point reads, range/search queries, creates, idempotent upserts, optimistic updates, deletes and multi-record projection transactions against a real embedded SurrealDB RocksDB store. Measure conflicts, retries, retry exhaustion, lock wait, operation latency and throughput. Replace the coarse process-global RICH_DOCUMENT_MUTATION_LOCK and KNOWLEDGE_UPSERT_LOCK in storage/surreal/knowledge.rs with record/workspace-keyed contention control where local coordination is useful and with atomic Surreal transactions plus in-transaction guards where correctness must survive independent clients or future remote deployment. A keyed in-process lock is only a local contention-shaping optimization; it MUST NOT be the sole correctness mechanism for uniqueness, compare-and-set, versioning, idempotency, ledger/projection atomicity or lost-update prevention. Preserve SurrealDB as the only database: no PostgreSQL or SQLite driver, fallback, fixture, syntax, environment variable, server spawn or compatibility path may be introduced.",

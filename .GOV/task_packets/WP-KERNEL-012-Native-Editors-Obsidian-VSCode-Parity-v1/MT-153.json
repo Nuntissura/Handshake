@@ -51,7 +51,7 @@
     "active": true,
     "validator_verdict": "FAIL_V16",
     "prior_validator_verdict": "FAIL_V14",
-    "next_actor": "WP_VALIDATOR independent R19 core round. Native proof after fixture and backend prerequisites.",
+    "next_actor": "Host lead: close validation_v17_20261224.open_gap, then WP_VALIDATOR judges that alone.",
     "ready_status_repair": {
       "by": "KERNEL_BUILDER on explicit Operator instruction 2026-09-24",
       "rule": "CX-STATUS-001",
@@ -112,6 +112,85 @@
     "status_before_f4e66906_resubmission": "FAIL_V14",
     "status_before_c1920348_resubmission": "FAIL_V15",
     "status_before_9191e8b5_resubmission": "READY_FOR_VALIDATION"
+  },
+  "validation_v17_20261224": {
+    "verdict": "INCONCLUSIVE",
+    "at": "2026-12-24T16:16:54Z",
+    "validated_by": "WP_VALIDATOR independent subagent aca28458b069ea267; wrote none of this code",
+    "recorded_by": "the validator, on order of the host lead",
+    "candidate": {
+      "commit": "4e540a4b2381149adee98ae0af1d72086c842ac2",
+      "tree": "d65916a88c0e19954058f28b623692cc91cb6acc",
+      "same_code": "4e540a4b to 4f02a6b8 changes only src/frontend/handshake_native; src and app of main 161e7eb7 equal 4f02a6b8."
+    },
+    "results": {
+      "rows": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el6/rows.jsonl",
+      "sha256": "bf57cdd4adc0f33d4c1ff3ca1094ec2f9bc3d79793cdc604b56932478d689e13",
+      "tester": "a668e1b86ce6575e9",
+      "backend_build_profile": "dev with WPV-backend-profile.toml (surrealdb crates at opt-level 2)"
+    },
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/kernel-verdicts.json",
+      "entry": "verdicts/MT-153",
+      "sha256": "d7905334b6a963fed9ddc51934a1f65bbcc13e443477332b37eaa2b03adfc205",
+      "note": "The file also holds other MTs, so this hash can change later."
+    },
+    "yardstick": "Acceptance criteria and the open points of the last verdict only (MT-172.json#/operator_direction_20261224_no_invented_criteria).",
+    "criteria": [
+      {
+        "id": "AC-153-1",
+        "result": "met",
+        "evidence": "By reading: the Loom routes authorize the caller and run in the account record-user scope; no file of this changed from faf3d965 to 4e540a4b."
+      },
+      {
+        "id": "AC-153-2",
+        "result": "met",
+        "evidence": "By reading, and api::loom::tests::mt153_loom_route_family_authority_matrix el6/0471."
+      },
+      {
+        "id": "AC-153-3",
+        "result": "met",
+        "evidence": "schema.surql predicates (spot check), route matrix el6/0471."
+      },
+      {
+        "id": "AC-153-4",
+        "result": "met",
+        "evidence": "el6/0471."
+      },
+      {
+        "id": "AC-153-5",
+        "result": "HTTP part met, native part not shown",
+        "evidence": "el6/0471 and 0472. MT-153-NATIVE-LOOM last passed at 1ad04e43 on 2026-10-08 and its inputs changed since."
+      },
+      {
+        "id": "AC-153-6",
+        "result": "met",
+        "evidence": "el6/0472 and 0471."
+      },
+      {
+        "id": "AC-153-7",
+        "result": "met",
+        "evidence": "By reading: stage card routes use the account scope; spawn_block_view_reconciler only publishes outbox events and marks them published."
+      },
+      {
+        "id": "AC-153-8",
+        "result": "met",
+        "evidence": "owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit el6/0451."
+      },
+      {
+        "id": "PIN-CONFIRM",
+        "result": "met",
+        "evidence": "7/7 pin tests (el6/0343, 0360, 0354, 0356, 0450, 0352, 0361); this closes the failure of FAIL_V16 (mt139 exact predecessor)."
+      }
+    ],
+    "open_gap": "The two native tests of MT-153-NATIVE-LOOM. block_collection_views_live_surrealdb_self_seed_full_round_trip is in the native round now running (r52/el7, head 4f02a6b8), result not there when judged. canvas_board_live_surrealdb_self_seeds_mounted_round_trip is NOT in that round: add it. It signs in (el7/sign-native.json) and is not among the 54 tests of el7/held-for-the-operator.json, so check that it is on an approved sign-in list.",
+    "told_openly": [
+      "mt259_range_endpoint_and_tier_serving_over_http (loom_media_tiers_tests) red twice (el6/0123, 0466): 403 because the test seeds its files in the old layout; test repair 4caf8e4e4, not run. It is an MT-259 case in the no-regression target and belongs to no criterion of MT-153.",
+      "MT-153-CHECK-TESTS and MT-153-CLIPPY-CHANGED have not run and are not counted as passed (Operator 2026-10-01: at the end of the WP). MT-153-FMT is waived.",
+      "git diff --check over the MT-153 files finds 4 trailing-whitespace lines in workflows.rs; they come from checkpoint fb5624af0, not from an MT-153 commit.",
+      "PC-FAULT-001 (memory) is open on this computer. The test programs of this round were not built a second time and compared (CX-VERIFY-007 d). Red rows with a known cause were not run again."
+    ],
+    "next": "Judge only open_gap; the criteria marked met stay settled unless their inputs change."
   },
   "closure_unit": {
     "outcome": "Every Loom HTTP route listed in scope.routes runs its protected-table reads and writes inside the authenticated account (record-user) session with least-privilege PERMISSIONS, so an owner succeeds, an anonymous caller and another account are denied with no side effect, and no Loom route executes a protected flow as root.",
