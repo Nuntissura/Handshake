@@ -85,10 +85,86 @@ pub enum Preparation {
     Failed { reason: String },
 }
 
+/// The folder of this computer's app data.
+pub(crate) fn data_dir() -> Option<PathBuf> {
+    std::env::var_os("HANDSHAKE_DATA_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from)
+        .or_else(|| dirs::data_local_dir().map(|dir| dir.join("handshake")))
+}
+
 fn state_path() -> Option<PathBuf> {
-    let data = std::env::var_os("HANDSHAKE_DATA_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from)
-        .or_else(|| dirs::data_local_dir().map(|dir| dir.join("handshake")))?;
-    Some(data.join(STATE_FILE))
+    Some(data_dir()?.join(STATE_FILE))
+}
+
+/// A file opened so that others can read it, and nothing can write, delete or rename it while the handle is open.
+#[cfg(windows)]
+pub(crate) fn open_held(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_SHARE_READ only.
+    std::fs::OpenOptions::new().read(true).share_mode(0x0000_0001).open(path)
+}
+
+/// The person's own model file, held where it is (see [`open_held`]), and the path that the handle names: no folder
+/// link leads there that could be pointed elsewhere, and Windows does not rename a folder while a file in it is
+/// held. `None`: this file cannot be held so and is copied.
+#[cfg(windows)]
+pub(crate) fn hold_in_place(source: &Path) -> Option<(std::fs::File, PathBuf)> {
+    let held = open_held(source).ok()?;
+    if !held.metadata().ok()?.is_file() {
+        return None;
+    }
+    let path = held_path(&held)?;
+    // The computer of a share can change the file past this hold.
+    (!on_network_share(&path)).then_some((held, path))
+}
+
+#[cfg(windows)]
+fn held_path(file: &std::fs::File) -> Option<PathBuf> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
+
+    let mut buffer = vec![0_u16; 32_768];
+    // SAFETY: the handle is live for the call and the length passed is that of the buffer.
+    let length = unsafe {
+        GetFinalPathNameByHandleW(file.as_raw_handle() as _, buffer.as_mut_ptr(), buffer.len() as u32, 0)
+    };
+    let length = usize::try_from(length).ok().filter(|length| *length > 0 && *length < buffer.len())?;
+    let path = String::from_utf16(&buffer[..length]).ok()?;
+    // The plain form of a drive path, while it is short enough for every reader.
+    Some(match path.strip_prefix(r"\\?\") {
+        Some(plain) if !plain.starts_with(r"UNC\") && plain.len() < 248 => plain.into(),
+        _ => path.into(),
+    })
+}
+
+/// Where a model that cannot be held in place is copied to before a load, with room for its `bytes`.
+pub(crate) fn stage_folder(bytes: u64) -> Result<PathBuf, ModelRuntimeError> {
+    let folder = data_dir()
+        .ok_or_else(|| ModelRuntimeError::LoadError("no data folder for a copy of the model".to_owned()))?
+        .join("model-stage");
+    let free = std::fs::create_dir_all(&folder).and_then(|()| fs2::available_space(&folder)).map_err(|error| {
+        ModelRuntimeError::LoadError(format!("cannot use {}: {error}", folder.display()))
+    })?;
+    // Leave the drive some room of its own.
+    let needed = bytes.saturating_add(1 << 30);
+    if free < needed {
+        return Err(ModelRuntimeError::LoadError(format!(
+            "This model is on a network drive or another program holds it, so it is copied before loading: \
+             {} needs {} free and has {}",
+            folder.display(),
+            gigabytes(needed),
+            gigabytes(free)
+        )));
+    }
+    tracing::warn!(target: "handshake_core", folder = %folder.display(), bytes, "copying a model that cannot be held in place");
+    Ok(folder)
+}
+
+/// Whether a file lies on a network share, also by way of a mapped drive or a folder link.
+pub(crate) fn on_network_share(path: &Path) -> bool {
+    use std::path::Prefix;
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    matches!(resolved.components().next(), Some(Component::Prefix(prefix))
+        if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
 }
 
 /// One writer at a time.
@@ -448,7 +524,10 @@ fn describe(file: &Found, genie_x_problem: Option<&str>, free: Option<u64>) -> F
             str::to_owned,
         )),
         candle_memory: memory_warning(file.bytes, candle_copies(file.safetensors), free),
-        llama_cpp_memory: memory_warning(file.bytes, LLAMA_CPP_COPIES, free),
+        llama_cpp_memory: memory_warning(file.bytes, LLAMA_CPP_COPIES, free).or_else(|| {
+            on_network_share(&file.path)
+                .then(|| "On a network drive: llama.cpp copies the file to this computer at each load.".to_owned())
+        }),
     }
 }
 

@@ -4725,6 +4725,10 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
                  the page says why.\n\
                  - A model split over several files is listed once and no preset opens it. Projector files (mmproj) \
                  are left out.\n\n\
+                 While llama.cpp is loading a model, its file cannot be changed, moved or deleted. A model on a \
+                 network drive, or one that another program is writing to, is first copied into `model-stage` of \
+                 the app data folder, which needs as much free room there; the copy is deleted when the model is \
+                 loaded.\n\n\
                  A model that needs more memory than is free has a line that says so, and loading it is refused with \
                  `Not enough free memory for this model`. The engines in the backend run on the CPU only, so a large \
                  model is slow. They send the prompt as plain text, without the chat format of the model.\n\n\
@@ -4855,9 +4859,10 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                 "What this surface is",
                 "When a local model is configured, the default LlmClient loads the selected proven \
                  Candle or opt-in llama.cpp model in-process through the embedded ModelRuntime. \
-                 The llama.cpp path captures one configured GGUF source handle into a private \
-                 retained stage, validates a GGUF-specific exact-byte integrity receipt, and gives \
-                 only that staged path to the native loader. A binding whose runtime feature or \
+                 The llama.cpp path holds the configured GGUF file against writers while it is read \
+                 (a file on a network drive, or one that another program writes to, is copied into a \
+                 private stage first), validates a GGUF-specific exact-byte integrity receipt, and gives \
+                 only the path of those bytes to the native loader. A binding whose runtime feature or \
                  exact-byte proof is unavailable still fails closed without READY exposure. This library load \
                  spawns no OS process, so master-spec §3.6.2 clause (1) \
                  (child of a SandboxAdapter, no bare std::process::Command) is satisfied \
@@ -4883,14 +4888,14 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  private staging file and loaded from its immutable read-only mapping, while captured \
                  config and optional tokenizer bytes are parsed directly. The runtime computes a \
                  path-independent canonical receipt containing bundle, weights, config, and tokenizer \
-                 SHA-256 values plus exact lengths. For llama.cpp, a bounded single-open copy creates \
-                 a private retained `model.gguf`; digest, GGUF magic, single-file/split rejection, and \
-                 tokenizer metadata are validated only from that stage. Linux/Android use a sealed \
-                 anonymous memfd and bind every later open to its `/proc/self/fd` descriptor path; \
-                 Windows retains a deny-write/delete file handle. Other Unix targets fail closed until \
-                 a fresh-offset sealed descriptor path is proven. Native model construction and \
-                 tokenizer loading use only that bound path, mmap is forced off, and the staged bytes are \
-                 re-hashed and re-parsed before publication. Its format-specific receipt contains the \
+                 SHA-256 values plus exact lengths. For llama.cpp, digest, GGUF magic, single-file/split rejection, and \
+                 tokenizer metadata are validated on bytes that are held against change until the native \
+                 load has read them. Windows holds the configured file itself with a deny-write/delete \
+                 handle and copies it into a private `model.gguf` only when it cannot be held. \
+                 Linux/Android use a sealed anonymous memfd and bind every later open to its \
+                 `/proc/self/fd` descriptor path. Other Unix targets fail closed until a fresh-offset \
+                 sealed descriptor path is proven. Native model construction and tokenizer loading use \
+                 only the path of the held bytes and mmap is forced off. Its format-specific receipt contains the \
                  canonical `model.gguf` bundle digest plus raw GGUF digest and exact length without \
                  fabricating Candle config or tokenizer components. Boot validates either receipt \
                  against the configured primary artifact digest. After each real load, \

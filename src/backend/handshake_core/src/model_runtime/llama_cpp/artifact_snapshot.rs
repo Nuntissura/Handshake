@@ -1,10 +1,13 @@
 //! Exact-byte capture boundary for llama.cpp's path-only GGUF loader.
 //!
-//! The configured source is opened once and copied through that handle into a
-//! private retained stage (a sealed memfd on Linux/Android, a deny-write/delete
-//! named file on Windows). Every digest, GGUF, split-model, and tokenizer check
-//! is then performed against that stage. The native wrapper receives only the
-//! bound staged path. Other Unix targets fail closed until an equivalent sealed
+//! The bytes that are checked are the bytes that are loaded. On Windows the
+//! configured file itself is held open against writers, deletion and renaming
+//! until the native load has read it, and the loader receives the path of that
+//! held file. A file that cannot be held so (a network share, or one that
+//! another program writes to) is copied through one handle into a private
+//! deny-write stage in the app's data folder. Linux/Android copy into a sealed
+//! memfd. Every digest, GGUF, split-model, and tokenizer check is performed on
+//! the held bytes. Other Unix targets fail closed until an equivalent sealed
 //! fresh-offset descriptor path is proven.
 
 use std::{
@@ -21,6 +24,8 @@ use sha2::{Digest, Sha256};
 use tempfile::Builder;
 use tempfile::TempDir;
 
+#[cfg(windows)]
+use crate::model_runtime::model_folder;
 use crate::model_runtime::{
     LlamaCppArtifactIntegrityReceipt, ModelArtifactComponentIntegrity, ModelRuntimeError,
     RuntimeArtifactIntegrityReceipt, RuntimeKind,
@@ -130,6 +135,11 @@ pub(super) fn capture_gguf_artifact(
         return Err(non_regular_source(source_path));
     }
 
+    #[cfg(windows)]
+    if let Some(stage) = lock_in_place(source_path) {
+        return verify_held_bytes(stage, expected_sha256);
+    }
+
     let mut source = open_source_once(source_path).map_err(|error| {
         ModelRuntimeError::LoadError(format!(
             "failed to open llama.cpp artifact {}: {error}",
@@ -153,7 +163,7 @@ pub(super) fn capture_gguf_artifact(
         )));
     }
 
-    let (mut staged, stage) = create_writable_stage()?;
+    let (mut staged, stage) = create_writable_stage(source_length)?;
 
     // Bound the copy to the opened file's initial length. Short reads prove
     // truncation; one trailing read proves the source did not grow underneath
@@ -192,10 +202,19 @@ pub(super) fn capture_gguf_artifact(
         ModelRuntimeError::LoadError(format!("failed to sync staged llama.cpp artifact: {error}"))
     })?;
     let stage = finalize_writable_stage(stage, staged)?;
+    verify_held_bytes(stage, expected_sha256)
+}
 
-    // Bind the staged bytes to the configured digest before parsing any
+fn verify_held_bytes(
+    stage: RetainedGgufStage,
+    expected_sha256: [u8; 32],
+) -> Result<CapturedGgufArtifact, ModelRuntimeError> {
+    // Bind the held bytes to the configured digest before parsing any
     // attacker-controlled metadata beyond the fixed header.
-    let gguf = hash_and_measure(&stage.load_path)?;
+    let held = stage.immutability_guard.as_ref().ok_or_else(|| {
+        ModelRuntimeError::LoadError("llama.cpp artifact is not held against writers".to_string())
+    })?;
+    let gguf = hash_and_measure(held)?;
     let receipt = RuntimeArtifactIntegrityReceipt::from(
         LlamaCppArtifactIntegrityReceipt::from_gguf_component(gguf)?,
     );
@@ -213,16 +232,15 @@ pub(super) fn capture_gguf_artifact(
 fn inspect_staged_gguf(
     staged_path: &Path,
 ) -> Result<(ModelArtifactComponentIntegrity, LlamaTokenizer), ModelRuntimeError> {
-    let component = hash_and_measure(staged_path)?;
+    let component = hash_and_measure(File::open(staged_path).map_err(|error| {
+        ModelRuntimeError::LoadError(format!("failed to open staged llama.cpp artifact: {error}"))
+    })?)?;
     gguf_loader::validate_gguf_magic(staged_path)?;
     let tokenizer = gguf_loader::parse_gguf_tokenizer_metadata(staged_path)?;
     Ok((component, tokenizer))
 }
 
-fn hash_and_measure(path: &Path) -> Result<ModelArtifactComponentIntegrity, ModelRuntimeError> {
-    let mut file = File::open(path).map_err(|error| {
-        ModelRuntimeError::LoadError(format!("failed to open staged llama.cpp artifact: {error}"))
-    })?;
+fn hash_and_measure(mut file: impl Read) -> Result<ModelArtifactComponentIntegrity, ModelRuntimeError> {
     let mut hasher = Sha256::new();
     let mut length_bytes = 0_u64;
     let mut buffer = [0_u8; 64 * 1024];
@@ -253,8 +271,20 @@ fn non_regular_source(path: &Path) -> ModelRuntimeError {
     ))
 }
 
+/// The person's own file, held where it is, so that no copy is needed. `None`: it cannot be held and is copied.
+#[cfg(windows)]
+fn lock_in_place(source_path: &Path) -> Option<RetainedGgufStage> {
+    let (held, load_path) = model_folder::hold_in_place(source_path)?;
+    Some(RetainedGgufStage {
+        immutability_guard: Some(held),
+        _directory: None,
+        original_path: None,
+        load_path,
+    })
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn create_writable_stage() -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
+fn create_writable_stage(_length: u64) -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
     use std::{ffi::CString, os::fd::FromRawFd};
 
     let name = CString::new("handshake-llama-model.gguf").expect("static memfd name has no NUL");
@@ -283,10 +313,11 @@ fn create_writable_stage() -> Result<(File, RetainedGgufStage), ModelRuntimeErro
 }
 
 #[cfg(windows)]
-fn create_writable_stage() -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
+fn create_writable_stage(length: u64) -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
+    let folder = model_folder::stage_folder(length)?;
     let directory = Builder::new()
         .prefix("handshake-llama-gguf-")
-        .tempdir()
+        .tempdir_in(&folder)
         .map_err(|error| {
             ModelRuntimeError::LoadError(format!(
                 "failed to create private llama.cpp staging directory: {error}"
@@ -312,7 +343,7 @@ fn create_writable_stage() -> Result<(File, RetainedGgufStage), ModelRuntimeErro
 }
 
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
-fn create_writable_stage() -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
+fn create_writable_stage(_length: u64) -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
     Err(ModelRuntimeError::LoadError(
         "llama.cpp exact-byte staging is unsupported on this Unix target; a sealed fresh-offset descriptor path is required"
             .to_string(),
@@ -320,7 +351,7 @@ fn create_writable_stage() -> Result<(File, RetainedGgufStage), ModelRuntimeErro
 }
 
 #[cfg(not(any(unix, windows)))]
-fn create_writable_stage() -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
+fn create_writable_stage(_length: u64) -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
     Err(ModelRuntimeError::LoadError(
         "llama.cpp exact-byte staging is unsupported on this platform".to_string(),
     ))
@@ -352,7 +383,12 @@ fn finalize_writable_stage(
         ModelRuntimeError::LoadError("llama.cpp named stage path is missing".to_string())
     })?;
     set_staged_read_only(original_path)?;
-    stage.immutability_guard = Some(open_immutability_guard(original_path)?);
+    // Readers only: llama.cpp and post-verification open it, writers, replacement and deletion are refused.
+    stage.immutability_guard = Some(model_folder::open_held(original_path).map_err(|error| {
+        ModelRuntimeError::LoadError(format!(
+            "failed to lock staged llama.cpp artifact against mutation: {error}"
+        ))
+    })?);
     bind_retained_load_path(&mut stage)?;
     Ok(stage)
 }
@@ -483,23 +519,6 @@ fn set_staged_read_only(path: &Path) -> Result<(), ModelRuntimeError> {
     })
 }
 
-#[cfg(windows)]
-fn open_immutability_guard(path: &Path) -> Result<File, ModelRuntimeError> {
-    use std::os::windows::fs::OpenOptionsExt;
-
-    // FILE_SHARE_READ only: llama.cpp and post-verification may open readers,
-    // while writers, replacement, and deletion remain denied.
-    OpenOptions::new()
-        .read(true)
-        .share_mode(0x0000_0001)
-        .open(path)
-        .map_err(|error| {
-            ModelRuntimeError::LoadError(format!(
-                "failed to lock staged llama.cpp artifact against mutation: {error}"
-            ))
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -557,11 +576,19 @@ mod tests {
         let captured =
             capture_gguf_artifact(&source, expected_digest(&original)).expect("capture exact GGUF");
         let replacement = minimal_tokenizer_gguf(&["<s>", "replacement", "</s>"], false);
-        fs::write(&source, replacement).expect("replace configured source");
+        // Windows holds the file itself, so the replacement is refused; a copy elsewhere lets it through and
+        // keeps the captured bytes. Either way what is loaded stays what was hashed.
+        let replaced = fs::write(&source, replacement);
+        assert_eq!(replaced.is_err(), cfg!(windows));
+        #[cfg(windows)]
+        {
+            assert!(fs::remove_file(&source).is_err(), "a held model file cannot be deleted");
+            assert!(fs::rename(&source, temp.path().join("moved.gguf")).is_err());
+        }
 
         captured
             .post_verify()
-            .expect("retained stage is independent of source replacement");
+            .expect("the held bytes are independent of the configured path");
         assert_eq!(captured.tokenizer().vocab_size, 3);
         assert_eq!(
             captured.receipt().primary_artifact_sha256(),
@@ -680,6 +707,14 @@ mod tests {
         // A truncating tamper is rejected too (at parse, before the digest comparison).
         fs::write(captured.staged_path(), &valid[..valid.len() - 1]).expect("truncate stage");
         assert!(captured.post_verify().is_err(), "post-verification must reject a truncated stage");
+
+        // A file that another program writes to cannot be held where it is: a locked copy is loaded.
+        fs::write(&source, &valid).expect("restore source");
+        let _writer = OpenOptions::new().write(true).open(&source).expect("a writer of the source");
+        let copied =
+            capture_gguf_artifact(&source, expected_digest(&valid)).expect("capture by copy");
+        assert_eq!(copied.staged_path().file_name(), Some("model.gguf".as_ref()));
+        assert!(OpenOptions::new().write(true).open(copied.staged_path()).is_err());
     }
 
     #[cfg(any(target_os = "linux", target_os = "android"))]

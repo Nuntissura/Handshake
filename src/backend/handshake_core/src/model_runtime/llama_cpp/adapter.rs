@@ -171,9 +171,9 @@ impl LlamaCppRuntime {
         handle.context.tokenize_prompt(prompt)
     }
 
-    /// Official production load boundary used by default boot. The configured
-    /// source is never passed to llama.cpp; the native engine receives only the
-    /// private exact-byte stage retained by the published model handle.
+    /// Official production load boundary used by default boot. The native engine
+    /// receives only the path of exact bytes that are held until it has read
+    /// them: the configured file under a write lock, or a private copy of it.
     pub async fn load_attested(
         &mut self,
         spec: LoadSpec,
@@ -246,8 +246,10 @@ impl LlamaCppRuntime {
             generation_epoch: Arc::new(AtomicU64::new(0)),
             perf_stats: Arc::new(Mutex::new(LlamaCppPerfStats::default())),
             artifact_integrity,
-            _artifact_snapshot: captured,
         };
+        // llama.cpp has read the whole file (it is not mapped): the person's file is free again, or the copy
+        // of it is deleted.
+        drop(captured);
         Ok(PreparedLlamaCppLoad {
             model_id: id,
             handle,
@@ -322,8 +324,6 @@ struct LlamaModelHandle {
     generation_epoch: Arc<AtomicU64>,
     perf_stats: Arc<Mutex<LlamaCppPerfStats>>,
     artifact_integrity: RuntimeArtifactIntegrityReceipt,
-    #[cfg(feature = "llama-cpp-runtime-engine")]
-    _artifact_snapshot: CapturedGgufArtifact,
 }
 
 #[cfg(feature = "llama-cpp-runtime-engine")]
