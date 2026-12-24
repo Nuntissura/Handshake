@@ -68144,5 +68144,10 @@
       "Used one-time folders and logs are renamed, not deleted."
     ],
     "validator": "The independent validator is told of this fault and decides what it means for the evidence."
+  },
+  "operator_fresh_database_20261224": {
+    "recorded_by": "host lead",
+    "operator_quote": "what is inside the db is all just test and not of important we have never used the app for a real task. so a fresh db is ok for me. lets finish mt 172 once and for all so we can move on",
+    "decision": "Stores of earlier heads need no upgrade step and no migration proof for the schema changes since 5979c3aa. The new trial copy starts with an empty store. The old stores are not deleted by this record."
   }
 }
