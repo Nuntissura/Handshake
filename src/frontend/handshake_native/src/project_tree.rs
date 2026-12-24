@@ -954,7 +954,13 @@ impl ProjectTree {
     ) -> (bool, bool) {
         let author_id = format!("project-tree.group.{slug}");
         let id = egui::Id::new(&author_id);
-        let was_expanded = cabinet.model().is_some_and(|model| model.expanded(&author_id));
+        let mut was_expanded = cabinet.model().is_some_and(|model| model.expanded(&author_id));
+        // The group is as the person left it, also after a restart.
+        if let Some(kept) = crate::person_view::kept_section(ui.ctx(), &author_id) {
+            if kept != was_expanded && cabinet.projection_expand(&author_id, kept).is_ok() {
+                was_expanded = kept;
+            }
+        }
         let header_text = |expanded| {
             let chevron = if expanded { "\u{25BE}" } else { "\u{25B8}" };
             format!("{chevron} {label} ({count})")
@@ -986,6 +992,7 @@ impl ProjectTree {
         }
         let changed = expanded != was_expanded;
         if changed {
+            crate::person_view::keep_section(ui.ctx(), &author_id, expanded);
             text = header_text(expanded);
             galley = ui.painter().layout_no_wrap(text.clone(), font, colors.group_text);
         }

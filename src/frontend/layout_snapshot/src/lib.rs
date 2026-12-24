@@ -198,6 +198,15 @@ pub struct ViewState {
     /// Where the window of a popped-out pane was last, by pane id: left, top, width, height.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub window_places: BTreeMap<String, [i32; 4]>,
+    /// Options of panels that are on or off.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub switches: BTreeMap<String, bool>,
+    /// Zoom, position, depth and colour as panels were left.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub numbers: BTreeMap<String, i64>,
+    /// Filter texts.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub texts: BTreeMap<String, String>,
     /// What was chosen in a chat, by chat.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub chats: BTreeMap<String, ChatChoice>,

@@ -162,6 +162,9 @@ fn full_layout_round_trips_through_the_app() {
     };
     handshake_native::person_view::keep_window_place(&h1.ctx, "pane-a", window);
     handshake_native::person_view::keep_chat_folder(&h1.ctx, "operator-chat", "D:/work/kept");
+    handshake_native::person_view::keep_switch(&h1.ctx, "find-in-files..case", true);
+    handshake_native::person_view::keep_number(&h1.ctx, "graph.global.pan-x", -40_000);
+    handshake_native::person_view::keep_text(&h1.ctx, "graph.global.search", "notes");
     let view = handshake_native::person_view::current(&h1.ctx);
 
     let mut expected = h1.state().capture_layout_snapshot();
@@ -197,6 +200,9 @@ fn full_layout_round_trips_through_the_app() {
     assert_eq!(brought_back.sections_open, view.sections_open, "the closed section is restored");
     assert_eq!(brought_back.window_places, view.window_places, "the window place is remembered");
     assert_eq!(brought_back.chats, view.chats, "the chat folder is remembered");
+    assert_eq!(brought_back.switches, view.switches, "the search options are remembered");
+    assert_eq!(brought_back.numbers, view.numbers, "the graph position is remembered");
+    assert_eq!(brought_back.texts, view.texts, "the graph filter is remembered");
 
     // Legacy restore binds the active module to the first tab-bar pane when no pane is active.
     expected.pane_modules.insert(pid("pane-a"), ModuleId::Main);

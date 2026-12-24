@@ -54,6 +54,9 @@ pub fn restore(ctx: &egui::Context, stored: &ViewState) {
         view.sections_open.extend(stored.sections_open.clone());
         view.window_places.extend(stored.window_places.clone());
         view.chats.extend(stored.chats.clone());
+        view.switches.extend(stored.switches.clone());
+        view.numbers.extend(stored.numbers.clone());
+        view.texts.extend(stored.texts.clone());
     });
 }
 
@@ -102,6 +105,35 @@ pub fn kept_section(ctx: &egui::Context, section: &str) -> Option<bool> {
 
 pub fn keep_section(ctx: &egui::Context, section: &str, open: bool) {
     change(ctx, |view| keep(&mut view.sections_open, section, open));
+}
+
+/// How an option of a panel was left, if the person set it.
+pub fn kept_switch(ctx: &egui::Context, name: &str) -> Option<bool> {
+    change(ctx, |view| view.switches.get(name).copied())
+}
+
+pub fn keep_switch(ctx: &egui::Context, name: &str, on: bool) {
+    change(ctx, |view| keep(&mut view.switches, name, on));
+}
+
+pub fn kept_number(ctx: &egui::Context, name: &str) -> Option<i64> {
+    change(ctx, |view| view.numbers.get(name).copied())
+}
+
+pub fn keep_number(ctx: &egui::Context, name: &str, value: i64) {
+    change(ctx, |view| keep(&mut view.numbers, name, value));
+}
+
+pub fn forget_number(ctx: &egui::Context, name: &str) {
+    change(ctx, |view| view.numbers.remove(name));
+}
+
+pub fn kept_text(ctx: &egui::Context, name: &str) -> Option<String> {
+    change(ctx, |view| view.texts.get(name).cloned())
+}
+
+pub fn keep_text(ctx: &egui::Context, name: &str, text: &str) {
+    change(ctx, |view| keep(&mut view.texts, name, text.to_owned()));
 }
 
 pub fn window_place(ctx: &egui::Context, pane: &str) -> Option<PopOutGeometry> {

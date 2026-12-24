@@ -284,6 +284,16 @@ impl GraphControls {
     /// every node via `views/all`, so changing depth there is meaningless — it renders disabled).
     pub fn show(&mut self, ui: &mut egui::Ui, is_local: bool) -> GraphControlsEvent {
         let mut event = GraphControlsEvent::None;
+        // Each control is as the person left it, also after a restart; local and global graph apart.
+        let at = if is_local { "graph.local" } else { "graph.global" };
+        let depth_before = self.link_depth;
+        if self.use_kept(ui.ctx(), at) {
+            event = GraphControlsEvent::FiltersChanged;
+        }
+        if is_local && self.link_depth != depth_before {
+            self.last_committed_depth = self.link_depth;
+            event = GraphControlsEvent::DepthChanged(self.link_depth);
+        }
 
         // Collapse / expand toggle — ALWAYS present (so a collapsed panel can be re-opened). When the
         // panel is closed, only this toggle renders, so it never steals canvas space.
@@ -302,6 +312,7 @@ impl GraphControls {
         );
         if toggle.clicked() {
             self.panel_open = !self.panel_open;
+            crate::person_view::keep_switch(ui.ctx(), &format!("{at}.panel"), self.panel_open);
         }
         if !self.panel_open {
             return event;
@@ -324,6 +335,7 @@ impl GraphControls {
             "Graph search filter",
         );
         if search.changed() {
+            crate::person_view::keep_text(ui.ctx(), &format!("{at}.search"), &self.search);
             event = GraphControlsEvent::FiltersChanged;
         }
 
@@ -347,6 +359,9 @@ impl GraphControls {
         // on RELEASE (debounce — RISK-2 / MC-2): `drag_stopped()` is the commit, and we only emit when the
         // committed value actually differs from the last committed depth.
         self.link_depth = depth;
+        if slider.changed() {
+            crate::person_view::keep_number(ui.ctx(), &format!("{at}.depth"), i64::from(depth));
+        }
         if is_local && slider.drag_stopped() && self.link_depth != self.last_committed_depth {
             self.last_committed_depth = self.link_depth;
             event = GraphControlsEvent::DepthChanged(self.link_depth);
@@ -375,6 +390,7 @@ impl GraphControls {
             "Show orphan nodes",
         );
         if orphan.changed() {
+            crate::person_view::keep_switch(ui.ctx(), &format!("{at}.orphans"), self.show_orphans);
             event = GraphControlsEvent::FiltersChanged;
         }
 
@@ -387,6 +403,7 @@ impl GraphControls {
             "Size nodes by degree",
         );
         if size.changed() {
+            crate::person_view::keep_switch(ui.ctx(), &format!("{at}.by-degree"), self.size_by_degree);
             event = GraphControlsEvent::FiltersChanged;
         }
 
@@ -415,12 +432,15 @@ impl GraphControls {
                 );
                 if toggle.changed() {
                     self.groups[i].enabled = enabled;
+                    crate::person_view::keep_switch(ui.ctx(), &format!("{at}.group.{key}"), enabled);
                     event = GraphControlsEvent::FiltersChanged;
                 }
                 // Colour swatch (an egui colour-edit button) + the legend label.
                 let mut color = self.groups[i].color;
                 if ui.color_edit_button_srgba(&mut color).changed() {
                     self.groups[i].color = color;
+                    let packed = i64::from(u32::from_le_bytes(color.to_array()));
+                    crate::person_view::keep_number(ui.ctx(), &format!("{at}.color.{key}"), packed);
                     event = GraphControlsEvent::FiltersChanged;
                 }
                 ui.label(label);
@@ -428,6 +448,41 @@ impl GraphControls {
         }
 
         event
+    }
+
+    /// Takes what the person set here before. The answer is whether what the graph shows changes with it.
+    fn use_kept(&mut self, ctx: &egui::Context, at: &str) -> bool {
+        use crate::person_view::{kept_number, kept_switch, kept_text};
+        let mut changed = false;
+        if let Some(open) = kept_switch(ctx, &format!("{at}.panel")) {
+            self.panel_open = open;
+        }
+        if let Some(search) = kept_text(ctx, &format!("{at}.search")) {
+            changed |= self.search != search;
+            self.search = search;
+        }
+        if let Some(depth) = kept_number(ctx, &format!("{at}.depth")) {
+            self.link_depth = u32::try_from(depth).map_or(self.link_depth, |depth| depth.clamp(MIN_LINK_DEPTH, MAX_LINK_DEPTH));
+        }
+        for (name, option) in [("orphans", &mut self.show_orphans), ("by-degree", &mut self.size_by_degree)] {
+            if let Some(on) = kept_switch(ctx, &format!("{at}.{name}")) {
+                changed |= *option != on;
+                *option = on;
+            }
+        }
+        for group in &mut self.groups {
+            if let Some(enabled) = kept_switch(ctx, &format!("{at}.group.{}", group.key)) {
+                changed |= group.enabled != enabled;
+                group.enabled = enabled;
+            }
+            if let Some(packed) = kept_number(ctx, &format!("{at}.color.{}", group.key)) {
+                let [r, g, b, a] = (packed as u32).to_le_bytes();
+                let color = egui::Color32::from_rgba_premultiplied(r, g, b, a);
+                changed |= group.color != color;
+                group.color = color;
+            }
+        }
+        changed
     }
 
     /// The set of currently-enabled groups, in vec order (the deterministic first-match-wins resolution

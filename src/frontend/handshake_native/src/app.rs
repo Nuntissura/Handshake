@@ -21998,6 +21998,7 @@ impl HandshakeApp {
         let mut action_event: Option<crate::stash_shelf::DrawerCardActionEvent> = None;
         if open {
             let avail = ctx.available_rect().height();
+            self.drawer.use_kept_height(ctx);
             self.drawer
                 .clamp_height(avail, crate::search_rail::RAIL_HEIGHT + 24.0);
             let height = self.drawer.height;
@@ -22005,7 +22006,7 @@ impl HandshakeApp {
             // ORDER: drawer -> rail -> central -- do not reorder. (egui registration order in THIS
             // codebase: the LATER bottom panel stacks ABOVE the earlier; the rail was registered in
             // drive_search_rail above, so registering the drawer here puts it ABOVE the rail.)
-            let inner = egui::TopBottomPanel::bottom("hsk.drawer")
+            let inner = egui::TopBottomPanel::bottom(crate::stash_shelf::DRAWER_PANEL_ID)
                 .exact_height(height)
                 .frame(egui::Frame::new().fill(colors.panel_bg))
                 .show(ctx, |ui| drawer.show_open_panel(ui, colors))
