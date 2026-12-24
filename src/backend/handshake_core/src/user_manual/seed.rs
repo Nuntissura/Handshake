@@ -218,6 +218,7 @@ fn seed_pages() -> Vec<NewUserManualPage> {
         page_missing_storage_behavior(),
         page_microvm_sandbox(),
         page_legacy_bridge(),
+        page_mcp_servers(),
     ];
     pages.extend(quickstart_pages());
     pages
@@ -271,6 +272,7 @@ fn page_manual_toc() -> NewUserManualPage {
         "atelier-storage-authority",
         "embedded-store-recovery",
         "surreal-swarm-concurrency-and-load",
+        "mcp-servers-surface",
     ];
     let mut anchors: Vec<NewManualAnchor> = all_slugs.iter().map(|s| page_link(s)).collect();
     anchors.push(route_anchor("GET", "/usermanual/pages"));
@@ -1716,6 +1718,119 @@ fn page_editor_preferences() -> NewUserManualPage {
             page_link("rich-documents-surface"),
             page_link("failure-modes-and-recovery"),
             spec_anchor("10.17"),
+        ],
+    }
+}
+
+fn page_mcp_servers() -> NewUserManualPage {
+    NewUserManualPage {
+        slug: "mcp-servers-surface".into(),
+        title: "MCP Servers — tool calls on configured servers".into(),
+        page_kind: "surface_guide",
+        audience: "model_and_operator",
+        spec_anchors: vec!["11.3.2.3".into()],
+        sections: vec![
+            section(
+                "purpose",
+                "What this surface is",
+                "A job calls one tool on a Model Context Protocol server that a person has \
+                 configured. Handshake starts the server inside the Windows sandbox when the first \
+                 job needs it, records the process in the process ownership ledger, sends the call \
+                 through the Tool Gate and ends the whole process tree when the server is stopped or \
+                 the backend shuts down. No server is configured by default and nothing starts by \
+                 itself. A job or a model names only a server id, a listed tool and the tool \
+                 arguments, never a program, program arguments or environment.",
+            ),
+            section_with_json(
+                "workflows",
+                "Configure a server",
+                "The server list is `mcp_servers.json` in Handshake's data folder \
+                 (`HANDSHAKE_DATA_DIR`, else `data` under the repository root). \
+                 `HANDSHAKE_MCP_SERVERS_CONFIG_PATH` names another file, which then has to exist. \
+                 There is no Settings page for it yet. The file is read again for every job; a \
+                 changed server is restarted by its next job.\n\n\
+                 Server fields: `id` (a-z, 0-9, `-`, `_`), `program` (full path of an `.exe`), \
+                 `args`, `env`, `working_dir`, `read_paths`, `write_paths`, `network` (`none` \
+                 default, or `outbound`), `request_timeout_ms` (60000), `startup_timeout_ms` \
+                 (30000), `memory_limit_mb` (1024), `tools`. Besides Windows itself the sandbox lets the server read only \
+                 its program and the listed paths, so list the folders that hold its libraries or \
+                 scripts in `read_paths`.\n\n\
+                 Tool fields: `name`, `input_schema`, `side_effect` (`READ`, `WRITE`, `EXECUTE`), \
+                 `idempotency` (default `NON_IDEMPOTENT`), `capability`, \
+                 `approved_without_prompt` (default false), `path_argument`. A server runs only the \
+                 tools listed here. Every call needs consent and there is no consent prompt yet, so a tool is \
+                 refused unless it has `approved_without_prompt`.\n\n\
+                 `args` and `env` may hold secrets. They do not appear in logs, the Flight Recorder \
+                 or the routes; keep the file readable for your Windows account only.",
+                json!({
+                    "schema_version": 1,
+                    "servers": [{
+                        "id": "files",
+                        "program": "C:\\Tools\\files-server\\server.exe",
+                        "read_paths": ["C:\\Tools\\files-server", "C:\\Work\\notes"],
+                        "tools": [{
+                            "name": "read_note",
+                            "input_schema": {"type": "object"},
+                            "side_effect": "READ",
+                            "capability": "fs.read",
+                            "approved_without_prompt": true,
+                            "path_argument": "path"
+                        }]
+                    }]
+                }),
+            ),
+            section_with_json(
+                "workflows",
+                "Call a tool and watch it",
+                "Create a job with `POST /jobs`: `job_kind` `workflow_run`, `protocol_id` \
+                 `mcp_tool_call_v1`, `workspace_id`, and `job_inputs` with exactly `server_id`, \
+                 `tool` and `arguments`. The job has the capabilities of the `Analyst` profile, so a \
+                 tool whose `capability` is not in that profile is refused. The job output holds \
+                 `server_id`, `tool`, `mcp_request_id` and the redacted `result`.\n\n\
+                 Only the account that the backend is mounted for may use these routes:\n\
+                 - `GET /mcp/status` — configured servers with their tools, process state, \
+                 connection health and the latest requests.\n\
+                 - `POST /mcp/requests/{request_id}/cancel` — ask a running call to stop (202).\n\
+                 - `POST /mcp/servers/{server_id}/stop` — fail what waits and end the process \
+                 tree.",
+                json!({
+                    "job": {
+                        "job_kind": "workflow_run",
+                        "protocol_id": "mcp_tool_call_v1",
+                        "workspace_id": "<workspace id>",
+                        "job_inputs": {
+                            "server_id": "files",
+                            "tool": "read_note",
+                            "arguments": {"path": "C:\\Work\\notes\\a.md"}
+                        }
+                    }
+                }),
+            ),
+            section(
+                "recovery",
+                "States and recovery",
+                "Request states: `running`, `completed`, `failed`, `timed_out`, \
+                 `cancel_requested`, `outcome_unknown`. After `timed_out`, `cancel_requested` or \
+                 `outcome_unknown` the server may still have done the work: check the effect before \
+                 you run a tool that writes again. A sent call is never sent a second time by \
+                 itself. Stopping the server is the way to end work it did not give up.\n\n\
+                 Process states: `not_started`, `starting`, `running`, `exited`, `stopped`, \
+                 `start_unsettled`, `cleanup_failed`, `stop_unrecorded`. A server is replaced only \
+                 after the end of its predecessor was observed. If `start_unsettled` or \
+                 `cleanup_failed` stays, restart the backend: the process ledger keeps the row open \
+                 and restart reclaim settles it. `stop_unrecorded` means the process ended and \
+                 reconciliation closes the row.\n\n\
+                 A connection `circuit_open` means reconnecting gave up; the next job after the \
+                 cool-down tries again. Standard error of a server is counted and discarded. Lasting \
+                 records: Flight Recorder kinds `mcp.server` and `mcp.lifecycle`, and Diagnostics \
+                 with codes that start with `HSK-MCP-`. `GET /mcp/status` covers this backend run \
+                 only.",
+            ),
+        ],
+        anchors: vec![
+            page_link("permissions-and-safety"),
+            page_link("failure-modes-and-recovery"),
+            spec_anchor("11.3.2.3"),
         ],
     }
 }

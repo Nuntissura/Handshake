@@ -88,6 +88,15 @@ impl AttachedStdioContract {
         }
     }
 
+    /// For a child that is spoken to over its standard input, such as a stdio protocol server. The
+    /// caller takes the parent end with [`AttachedSandboxProcess::take_stdin_file`].
+    pub const fn piped_stdin_and_output() -> Self {
+        Self {
+            stdin: AttachedStdioMode::Pipe,
+            ..Self::null_stdin_piped_output()
+        }
+    }
+
     pub(crate) fn validate(self, adapter_id: AdapterId) -> Result<(), SandboxAdapterError> {
         if self == Self::null_stdin_piped_output() {
             Ok(())
@@ -97,6 +106,18 @@ impl AttachedStdioContract {
                 reason: "attached execution supports only null stdin and piped stdout/stderr"
                     .to_string(),
             })
+        }
+    }
+
+    /// The check of an adapter that can also hand over a piped standard input.
+    pub(crate) fn validate_stdin_optional(
+        self,
+        adapter_id: AdapterId,
+    ) -> Result<(), SandboxAdapterError> {
+        if self == Self::piped_stdin_and_output() {
+            Ok(())
+        } else {
+            self.validate(adapter_id)
         }
     }
 }
@@ -522,6 +543,10 @@ pub enum OwnedAttachedSpawnError {
 pub trait AttachedSandboxProcess: Send {
     fn pid(&self) -> u32;
     fn receipt(&self) -> Option<AttachedSandboxReceipt> { None }
+    /// The parent's write end of a piped standard input. `None` when stdin is null, which is the
+    /// case for every start without [`AttachedStdioContract::piped_stdin_and_output`]. The caller
+    /// owns the end it takes and closes it; an end nobody takes is closed when the tree is ended.
+    fn take_stdin_file(&mut self) -> Option<std::fs::File> { None }
     fn take_stdout_file(&mut self) -> Option<std::fs::File> { None }
     fn take_stderr_file(&mut self) -> Option<std::fs::File> { None }
     /// Success acknowledges root reap and an empty owned tree. A clean-up that fails or does not

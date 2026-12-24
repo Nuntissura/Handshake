@@ -24,6 +24,18 @@ pub enum McpError {
     UnknownTool(String),
     #[error("HSK-MCP-500-FLIGHT-RECORDER: {0}")]
     FlightRecorder(String),
+    /// A bound of the client is reached; the request was not sent.
+    #[error("HSK-MCP-429-OVERLOADED: {0}")]
+    Overloaded(String),
+    /// There is no usable server connection; the request was not sent.
+    #[error("HSK-MCP-503-DISCONNECTED: {0}")]
+    Disconnected(String),
+    /// Reconnecting gave up; the request was not sent.
+    #[error("HSK-MCP-503-CIRCUIT-OPEN: {0}")]
+    CircuitOpen(String),
+    /// The request was sent and no answer can arrive; the server may have carried it out.
+    #[error("HSK-MCP-500-OUTCOME-UNKNOWN: {0}")]
+    OutcomeUnknown(String),
 }
 
 impl From<serde_json::Error> for McpError {

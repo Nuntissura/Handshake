@@ -44706,6 +44706,9 @@ impl eframe::App for HandshakeApp {
         self.poll_worksurface_snapshot();
         if let Some(handle) = self.palmistry.as_mut() {
             crate::diagnostics::drain_palmistry_child_watch_commands(handle);
+            if let (Some(account), Some(rt)) = (&self.local_account.context, &self.rt) {
+                crate::diagnostics::mcp_children::follow_mcp_server_processes(rt.handle(), account, &self.rich_doc_base_url);
+            }
             if let (Some(provenance), Some(rt)) = (&self.diagnostic_provenance, &self.rt) {
                 let admitted = self.workspace_activation.admitted().filter(|(account, _)| {
                     account.is_active()

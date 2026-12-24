@@ -1743,6 +1743,19 @@ mod windows_real_process {
     use handshake_core::sandbox::{
         process_creation_time_100ns, HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID,
     };
+    use std::io::BufRead;
+
+    use handshake_core::{
+        mcp::{
+            config::McpServerConfig,
+            transport::{
+                server_process::{McpServerObserver, ServerProcessTransport},
+                McpTransport,
+            },
+        },
+        process_ledger::{LedgerBatcherConfig, NoopOverflowSink, RetainedLedgerBatcher},
+        sandbox::HandshakeNativeSandboxAdapter,
+    };
     use sha2::{Digest, Sha256};
 
     use super::*;
@@ -1939,4 +1952,118 @@ mod windows_real_process {
         assert_eq!(state.stop_reason, None);
         fixture.shutdown().await;
     }
+
+    /// True when the process of this id and creation time does not run any more.
+    fn has_ended(pid: u32, created: u64) -> bool {
+        use windows_sys::Win32::{
+            Foundation::CloseHandle,
+            System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        };
+        // Another process may have taken the id.
+        if process_creation_time_100ns(pid).map_or(true, |now| now != created) {
+            return true;
+        }
+        // A handle that is still held keeps an ended process queryable.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return true;
+        }
+        let mut exit_code = 0;
+        let read = unsafe { GetExitCodeProcess(process, &mut exit_code) };
+        unsafe { CloseHandle(process) };
+        const STILL_ACTIVE: u32 = 259;
+        read != 0 && exit_code != STILL_ACTIVE
+    }
+
+    /// Stands in for an MCP server: it reads until its input closes.
+    #[test]
+    #[ignore]
+    fn mcp_server_probe() {
+        if std::env::var_os("HANDSHAKE_MCP_PROBE").is_some() {
+            for line in std::io::stdin().lock().lines() {
+                if line.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// MT-205: the server that a backend left without any clean-up is found again by the next
+    /// start, ended by its exact identity, and its row is closed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt205_restart_reclaim_ends_and_closes_the_mcp_server_a_dead_backend_left() {
+        let fixture = Fixture::open().await;
+        let prior = acquire_embedded_runtime_instance_lease(Uuid::now_v7(), "mt205-host")
+            .expect("acquire prior owner lease");
+        let batcher = RetainedLedgerBatcher::spawn_with_runtime_owner(
+            fixture.store.clone(),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+            prior.descriptor().process_runtime_owner(),
+        );
+        let server: McpServerConfig = serde_json::from_value(json!({
+            "id": "probe",
+            "program": std::env::current_exe().expect("test executable"),
+            "args": ["--ignored", "--exact", "windows_real_process::mcp_server_probe", "--nocapture"],
+            "env": { "HANDSHAKE_MCP_PROBE": "read" },
+            "startup_timeout_ms": 60_000,
+        }))
+        .expect("probe configuration");
+        let observer = Arc::new(McpServerObserver::new(Box::new(|_| {})));
+        let mut transport = ServerProcessTransport::new(
+            server,
+            Arc::new(HandshakeNativeSandboxAdapter::new()),
+            batcher.ledger(),
+            fixture.scope.clone(),
+            64 * 1024,
+            Arc::clone(&observer),
+        );
+        let connected = transport.connect().await.expect("start the probe server");
+        let status = observer.status();
+        let pid = status.pid.expect("pid");
+        let process_uuid = status.process_uuid.expect("process uuid");
+        let created = process_creation_time_100ns(pid).expect("creation time");
+        // The backend is gone without any clean-up: nothing is dropped, so the server runs on.
+        std::mem::forget(connected);
+        std::mem::forget(transport);
+        drop(prior);
+
+        let current = acquire_embedded_runtime_instance_lease(Uuid::now_v7(), "mt205-host")
+            .expect("acquire current owner lease");
+        let reclaim = ScopedReclaim::new(
+            Arc::clone(&fixture.store),
+            Arc::new(ProductionSandboxKill::with_registry(
+                fixture.storage.clone(),
+                production_process_sandbox_registry(),
+            )),
+            Arc::new(DirectStopWriter {
+                store: Arc::clone(&fixture.store),
+            }),
+        )
+        .with_kill_timeout_for_test(Duration::from_secs(30));
+        let source = SurrealModelLaneStaleSessionSource::new(
+            fixture.storage.clone(),
+            current.descriptor().clone(),
+        )
+        .with_dead_owner_confirmation_gap(Duration::ZERO);
+
+        let report = reconcile_restart_orphans_at_boot(&reclaim, &source)
+            .await
+            .expect("restart reconcile");
+
+        let reclaimed: Vec<_> = report
+            .reclaim_reports
+            .iter()
+            .flat_map(|report| &report.processes_reclaimed)
+            .collect();
+        assert_eq!(reclaimed.len(), 1, "{report:?}");
+        assert!(matches!(&reclaimed[0].kill_result, ScopedKillOutcome::Killed));
+        assert!(has_ended(pid, created), "the server process is gone");
+        let state = fixture.state(process_uuid).await.expect("the row of the server");
+        assert!(state.stopped_at.is_some());
+        assert_eq!(state.stop_reason.as_deref(), Some("reclaim"));
+        drop((batcher, current));
+        fixture.shutdown().await;
+    }
 }
+
