@@ -68449,5 +68449,16 @@
       "editor-14 and later",
       "the candle import repair"
     ]
+  },
+  "operator_approvals_20261224_3": {
+    "date": "2026-12-24",
+    "question": "May the graphics agent write this new test script, which deletes only its own temporary entries in Windows' password storage and its own test data folder: yes, or not now?",
+    "operator_answer": "Yes, allow it",
+    "covers": "writing v3/run.py of the Vulkan lane as described: it deletes only vault entries whose name ends in the hash of its own new data folder, and that folder; names are listed, values never read; no hard kill of the backend",
+    "does_not_cover": [
+      "any other removal",
+      "another route if the safety check blocks the script again"
+    ],
+    "run": "the V3 run itself still needs a review of the script and a release record of the host lead; not part of MT-172"
   }
 }
