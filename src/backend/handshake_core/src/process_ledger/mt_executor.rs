@@ -1039,7 +1039,6 @@ impl<'a> SurrealMtExecutorIo<'a> {
     }
 }
 
-#[async_trait]
 impl SurrealMtExecutorIo<'_> {
     /// One event for an accepted change of state, or for a write that the store refused to this claim. A recorder
     /// that does not take it changes nothing in the queue.
@@ -1087,6 +1086,7 @@ impl SurrealMtExecutorIo<'_> {
     }
 }
 
+#[async_trait]
 impl MtExecutorIo for SurrealMtExecutorIo<'_> {
     async fn claim_next(
         &self,
