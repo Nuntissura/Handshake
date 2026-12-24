@@ -34,6 +34,7 @@ use chrono::{DateTime, Utc};
 use jsonschema::{Draft, JSONSchema};
 use serde::{Deserialize, Serialize};
 use crate::storage::artifacts::sha256_hex;
+use crate::storage::surreal::keyed_lock::LockKey;
 use surrealdb::types::{Datetime, RecordId, SurrealValue, Uuid as SurrealUuid, Value};
 use uuid::Uuid;
 
@@ -1056,6 +1057,15 @@ impl AtelierStore {
         });
         let spec_hash = sha256_hex(&canonical_json_bytes(&canonical));
 
+        // The unique index does not hold for rows without an owner (a tuple with NONE is not compared).
+        let _guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                spec_hash.clone(),
+                "atelier_sourcing_spec",
+                "register",
+            ))
+            .await;
         // Idempotent fast path on canonical spec_hash.
         if let Some(existing) = self.get_sourcing_spec_by_hash(&spec_hash).await? {
             return Ok(existing);
@@ -1109,7 +1119,7 @@ impl AtelierStore {
             .with_data(move |ctx| {
                 Box::pin(async move {
                     ctx.query_first(
-                        "SELECT record_id, sourcing_spec_id, schema_version, source_kind, source_ref, handler_family, handler_version_pin, params_json, required_capabilities, idempotency_key, spec_hash, created_at_utc FROM atelier_sourcing_spec WHERE spec_hash = $spec_hash LIMIT 1;",
+                        "SELECT record_id, sourcing_spec_id, schema_version, source_kind, source_ref, handler_family, handler_version_pin, params_json, required_capabilities, idempotency_key, spec_hash, created_at_utc FROM atelier_sourcing_spec WHERE spec_hash = $spec_hash AND owner_account_id = $auth.account_id LIMIT 1;",
                         SourcingHashBinding { spec_hash },
                     )
                     .await

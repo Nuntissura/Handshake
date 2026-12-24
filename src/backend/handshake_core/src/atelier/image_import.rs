@@ -5,6 +5,7 @@
 //! fetch request after SSRF and media-downloader capability preflight; actual
 //! network fetch remains a Workflow-Engine responsibility.
 
+use crate::storage::surreal::keyed_lock::LockKey;
 use chrono::{DateTime, Utc};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -360,7 +361,8 @@ const IMAGE_IMPORT_BY_KEY_STATEMENT: &str = concat!(
      source_url_hash, source_host, source_label, expected_mime, capability_profile_id, \
      capability_grant_ref, required_capabilities, asset_id, artifact_ref, \
      source_provenance, preflight, created_at_utc, updated_at_utc",
-    " FROM atelier_image_import_request WHERE idempotency_key = $idempotency_key LIMIT 1;"
+    " FROM atelier_image_import_request WHERE idempotency_key = $idempotency_key \
+      AND owner_account_id = $auth.account_id LIMIT 1;"
 );
 
 #[derive(SurrealValue)]
@@ -555,6 +557,15 @@ impl AtelierStore {
         let source_application = source_application_token(input.source_application.as_deref())?;
         let source_provenance = format!("clipboard:{source_application}");
 
+        // The unique index does not hold for rows without an owner (a tuple with NONE is not compared).
+        let _guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                input.idempotency_key.clone(),
+                "atelier_image_import_request",
+                "record",
+            ))
+            .await;
         if let Some(existing) = self.image_import_by_key(&input.idempotency_key).await? {
             self.require_matching_clipboard_replay(
                 &existing,
@@ -663,6 +674,15 @@ impl AtelierStore {
             "ssrf_preflight": "passed",
         });
 
+        // The unique index does not hold for rows without an owner (a tuple with NONE is not compared).
+        let _guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                input.idempotency_key.clone(),
+                "atelier_image_import_request",
+                "record",
+            ))
+            .await;
         if let Some(existing) = self.image_import_by_key(&input.idempotency_key).await? {
             require_matching_url_replay(
                 &existing,

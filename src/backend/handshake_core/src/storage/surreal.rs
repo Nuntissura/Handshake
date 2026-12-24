@@ -3324,6 +3324,7 @@ enum TransactionSettlementMode {
 struct SurrealStorageInner {
     work_profile_authority_gate: keyed_lock::KeyedLockRegistry,
     recovery_run_gate: keyed_lock::KeyedLockRegistry,
+    atelier_locks: keyed_lock::KeyedLockRegistry,
     watcher_admission_credentials: Option<Arc<WatcherAdmissionCredentials>>,
     watcher_admission_configured: AtomicBool,
     run_summary_filled: AtomicBool,
@@ -4051,6 +4052,7 @@ impl SurrealStorage {
             inner: Arc::new(SurrealStorageInner {
                 work_profile_authority_gate: keyed_lock::KeyedLockRegistry::keyed(),
                 recovery_run_gate: keyed_lock::KeyedLockRegistry::keyed(),
+                atelier_locks: keyed_lock::KeyedLockRegistry::keyed(),
                 watcher_admission_credentials: watcher_admission_credentials_of_this_start().map(Arc::new),
                 watcher_admissions: StdMutex::new(BTreeMap::new()),
                 watcher_admission_configured: AtomicBool::new(false),
@@ -6407,6 +6409,11 @@ impl SurrealStorage {
     /// blocked inside the engine is not interruptible and is drained instead.
     pub fn cancellation_token(&self) -> CancellationToken {
         self.inner.child_cancellation_token()
+    }
+
+    /// The locks of the Atelier writes. A clone shares them, so two requests wait for each other.
+    pub(crate) fn atelier_lock_registry(&self) -> keyed_lock::KeyedLockRegistry {
+        self.inner.atelier_locks.clone()
     }
 
     /// Report of the most recent shutdown attempt, if one ran.

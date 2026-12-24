@@ -866,9 +866,9 @@ pub(crate) async fn with_atelier_session_actor<T>(
 #[derive(Clone)]
 pub struct AtelierStore {
     store: SurrealStorage,
-    /// MT-141 R8: process-local keyed locks (the MT-142 registry pattern) that serialise
-    /// natural-key allocations the schema cannot make atomic, currently the dense
-    /// story-card / story-beat `seq` per story document.
+    /// MT-141 R8: the keyed locks of the open storage (the MT-142 registry pattern). They serialise what the
+    /// schema cannot make atomic: the dense `seq` of story cards and beats, and look-up-then-create by a
+    /// natural key such as the hash of a picture.
     lock_registry: KeyedLockRegistry,
     #[cfg(feature = "runtime-full")]
     flight_recorder: Option<Arc<dyn FlightRecorder>>,
@@ -1020,8 +1020,8 @@ pub const ATELIER_TABLES: &[&str] = &[
 impl AtelierStore {
     pub fn new(store: SurrealStorage) -> Self {
         Self {
+            lock_registry: store.atelier_lock_registry(),
             store,
-            lock_registry: KeyedLockRegistry::keyed(),
             #[cfg(feature = "runtime-full")]
             flight_recorder: None,
         }
@@ -1030,8 +1030,8 @@ impl AtelierStore {
     #[cfg(feature = "runtime-full")]
     pub fn with_event_ledger(store: SurrealStorage, _event_ledger: Arc<dyn Database>) -> Self {
         Self {
+            lock_registry: store.atelier_lock_registry(),
             store,
-            lock_registry: KeyedLockRegistry::keyed(),
             flight_recorder: None,
         }
     }
@@ -1043,8 +1043,8 @@ impl AtelierStore {
         flight_recorder: Arc<dyn FlightRecorder>,
     ) -> Self {
         Self {
+            lock_registry: store.atelier_lock_registry(),
             store,
-            lock_registry: KeyedLockRegistry::keyed(),
             flight_recorder: Some(flight_recorder),
         }
     }
@@ -1054,7 +1054,7 @@ impl AtelierStore {
         &self.store
     }
 
-    /// Process-local keyed-lock registry shared by every clone of this store (MT-141 R8).
+    /// The keyed locks of the open storage: every Atelier store of every request on it shares them (MT-141 R8).
     pub(crate) fn lock_registry(&self) -> &KeyedLockRegistry {
         &self.lock_registry
     }

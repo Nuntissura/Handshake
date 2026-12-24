@@ -31,6 +31,7 @@
 //! Microtasks: MT-203 (transcript + caption governed records), MT-005 (event
 //! coverage), MT-004 (single-store-only authority).
 
+use crate::storage::surreal::keyed_lock::LockKey;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -889,7 +890,8 @@ struct JobIdBinding {
 const WRITE_PROBE_STATEMENT: &str = concat!(
     "RETURN { \
        LET $existing = (SELECT VALUE id FROM atelier_media_probe_report \
-                        WHERE source_media_hash = $domain.source_media_hash LIMIT 1); \
+                        WHERE source_media_hash = $domain.source_media_hash \
+                          AND owner_account_id = $auth.account_id LIMIT 1); \
        IF $existing = [] { \
          CREATE $domain.rid CONTENT { \
            probe_report_id: $domain.probe_report_id, media_source_id: $domain.media_source_id, \
@@ -904,13 +906,15 @@ const WRITE_PROBE_STATEMENT: &str = concat!(
                     duration_ms, streams, ffprobe_tool_version, artifact_ref, \
                     probed_at, created_at_utc \
              FROM atelier_media_probe_report \
-             WHERE source_media_hash = $domain.source_media_hash LIMIT 1); };"
+             WHERE source_media_hash = $domain.source_media_hash \
+               AND owner_account_id = $auth.account_id LIMIT 1); };"
 );
 
 const GET_PROBE_BY_HASH_STATEMENT: &str =
     "SELECT probe_report_id, media_source_id, source_media_hash, container, duration_ms, \
             streams, ffprobe_tool_version, artifact_ref, probed_at, created_at_utc \
-     FROM atelier_media_probe_report WHERE source_media_hash = $source_media_hash LIMIT 1;";
+     FROM atelier_media_probe_report WHERE source_media_hash = $source_media_hash \
+       AND owner_account_id = $auth.account_id LIMIT 1;";
 
 const WRITE_TRANSCRIPT_STATEMENT: &str = concat!(
     "RETURN { \
@@ -1039,7 +1043,23 @@ impl AtelierStore {
             ));
         }
 
-        let probe_report_id = stable_transcript_uuid("probe", &new.source_media_hash);
+        let _probe_guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                new.source_media_hash.clone(),
+                "atelier_media_probe_report",
+                "record",
+            ))
+            .await;
+        // The id comes from the hash only without a signed-in person: the reports of two accounts on the same
+        // media need two ids.
+        let probe_report_id = match self.get_media_probe_by_hash(&new.source_media_hash).await? {
+            Some(own) => own.probe_report_id,
+            None if crate::storage::surreal::current_record_user_scope().is_some() => {
+                Uuid::now_v7()
+            }
+            None => stable_transcript_uuid("probe", &new.source_media_hash),
+        };
         let row: MediaProbeRow = self
             .write_with_event(
                 WRITE_PROBE_STATEMENT,

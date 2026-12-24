@@ -3750,10 +3750,8 @@ pub(crate) mod tests {
         Ok(())
     }
 
-    /// MT-064: a person proposes a memory from an own note and from an own Loom block and reads both back. A
-    /// colleague of the same account who may read the note and may propose does not see that proposal.
     /// A second person of the owner's account, with only the listed grants. Each grant names the resource, a
-    /// right by which the owner reaches it, and the rights the colleague gets for reading and creating.
+    /// right by which the owner reaches it, and the rights the colleague gets for reading, creating and changing.
     async fn colleague_of(
         state: &AppState,
         binding: &WorkspaceBindingFixture,
@@ -3805,7 +3803,11 @@ pub(crate) mod tests {
                     ResourceGrantSpec {
                         principal_id: colleague.identity.principal_id.clone(),
                         resource_id: resource.resource_id,
-                        actions: vec![ResourceAction::Read, ResourceAction::Create],
+                        actions: vec![
+                            ResourceAction::Read,
+                            ResourceAction::Create,
+                            ResourceAction::Update,
+                        ],
                         capability_ids: granted.iter().map(|right| right.to_string()).collect(),
                         expires_at: None,
                         delegation_chain: Vec::new(),
@@ -3816,6 +3818,81 @@ pub(crate) mod tests {
         let mut colleague_headers = headers.clone();
         colleague_headers.insert("x-hsk-session-token", colleague.session.token.parse()?);
         Ok(colleague_headers)
+    }
+
+    /// A colleague who may propose memory but not write files indexes a file that imports a module nobody has
+    /// indexed before. Then two people index the same new module at the same moment and neither gets an error.
+    #[tokio::test]
+    async fn mt167_a_colleague_indexes_an_import_also_at_the_same_moment_as_the_owner(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::ResourceKind;
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (owner, headers) = workspace_test_principal(&state, &binding, "mt167-pair").await?;
+        let ws = create_owned_test_workspace(&state, &headers).await?.id;
+        let colleague_headers = colleague_of(
+            &state,
+            &binding,
+            (&owner, &headers),
+            "mt167-pair",
+            &[(
+                ResourceKind::Workspace,
+                &ws,
+                "fs.read",
+                &["fs.read", "memory.read", "memory.propose"],
+            )],
+        )
+        .await?;
+        let index = |headers: HeaderMap, folder: std::path::PathBuf| {
+            let router = crate::api::code_nav_index::routes(state.clone());
+            let uri = format!("/workspaces/{ws}/code-nav/index");
+            async move {
+                owned_route_json(
+                    router,
+                    "POST",
+                    &uri,
+                    &headers,
+                    Some(json!({"root_path": folder})),
+                )
+                .await
+            }
+        };
+        let (own, colleagues) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        std::fs::write(
+            colleagues.path().join("first.rs"),
+            "use std::fmt::Debug;\npub fn first() -> u32 { 1 }\n",
+        )?;
+        let (status, indexed) =
+            index(colleague_headers.clone(), colleagues.path().to_owned()).await?;
+        assert_eq!(status, StatusCode::OK, "the colleague alone: {indexed}");
+        assert_eq!(indexed["files_indexed"], 1, "{indexed}");
+
+        for (folder, name) in [(&own, "owner"), (&colleagues, "colleague")] {
+            std::fs::write(
+                folder.path().join(format!("{name}.rs")),
+                format!("use std::collections::BTreeMap;\npub fn {name}() -> u32 {{ 1 }}\n"),
+            )?;
+        }
+        let (by_owner, by_colleague) = tokio::join!(
+            index(headers.clone(), own.path().to_owned()),
+            index(colleague_headers, colleagues.path().to_owned()),
+        );
+        for (who, result) in [("the owner", by_owner), ("the colleague", by_colleague)] {
+            let (status, indexed) = result?;
+            assert_eq!(status, StatusCode::OK, "{who}: {indexed}");
+        }
+        let mut stored = state
+            .surreal
+            .test_admin_query(format!(
+                "SELECT VALUE entity_key FROM knowledge_entities \
+                   WHERE workspace_id = type::record('workspaces', '{ws}') \
+                     AND detection_provenance.kind = 'import_module';"
+            ))
+            .await?
+            .check()?;
+        let modules: Vec<String> = stored.take(0)?;
+        assert_eq!(modules.len(), 2, "one node for each module: {modules:?}");
+        Ok(())
     }
 
     #[tokio::test]
@@ -3922,6 +3999,8 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// MT-064: a person proposes a memory from an own note and from an own Loom block and reads both back. A
+    /// colleague of the same account who may read the note and may propose does not see that proposal.
     #[tokio::test]
     async fn mt064_only_the_proposer_reads_back_a_proposal_from_an_own_note_or_block(
     ) -> Result<(), Box<dyn std::error::Error>> {

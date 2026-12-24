@@ -2248,6 +2248,7 @@ async fn swarm_dashboard_projection_api_exposes_embedded_eventledger_read_model(
         "one of your own earlier claims already holds this workspace: claim {}",
         claim.claim_id
     );
+    assert!(conflict.to_string().contains(", expires "), "{conflict}");
     assert_invalid_input_contains(Err::<(), _>(conflict), &own_claim_holds);
     assert_eq!(claim.status, ClaimStatus::Active);
     let event_id = claim

@@ -2216,7 +2216,12 @@ impl ParallelSwarmStateRecoveryStore {
                         "HSK-TEST-FAIL-AFTER-EVENT".into(),
                     ));
                 }
-                _ => return Err(self.workspace_claim_refusal(&request.workspace_id).await),
+                Err(error)
+                    if is_unique_violation(&error, "ux_agent_worktree_claims_active_scope") =>
+                {
+                    return Err(self.workspace_claim_refusal(&request.workspace_id).await);
+                }
+                _ => return Err(claim_denied()),
             };
             if pair.claim_id != claim_id || pair.event_id != event_id {
                 return Err(claim_denied());
@@ -2273,8 +2278,8 @@ impl ParallelSwarmStateRecoveryStore {
         }
     }
 
-    /// Why the signed-in person's claim on a workspace was refused. It reads with that person's own rights, so
-    /// it names only an own earlier claim; for everything else the answer stays the constant denial.
+    /// The answer when an active claim already holds the workspace. It reads with the signed-in person's own
+    /// rights, so it names only an own earlier claim; for a foreign one the answer stays the constant denial.
     async fn workspace_claim_refusal(&self, workspace_id: &str) -> StateRecoveryError {
         let own: StateRecoveryResult<Option<ClaimRow>> = self
             .query_first(
@@ -2288,9 +2293,10 @@ impl ParallelSwarmStateRecoveryStore {
             .await;
         match own {
             Ok(Some(claim)) => StateRecoveryError::InvalidInput(format!(
-                "one of your own earlier claims already holds this workspace: claim {}, made {}",
+                "one of your own earlier claims already holds this workspace: claim {}, made {}, expires {}",
                 claim.claim_id,
-                claim.claimed_at_utc.to_rfc3339()
+                claim.claimed_at_utc.to_rfc3339(),
+                claim.expires_at_utc.to_rfc3339()
             )),
             _ => claim_denied(),
         }

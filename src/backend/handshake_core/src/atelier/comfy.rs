@@ -52,6 +52,7 @@
 //! Microtasks: MT-202 (ComfyUI intake records), MT-005 (event coverage).
 
 use crate::capabilities::CapabilityRegistry;
+use crate::storage::surreal::keyed_lock::LockKey;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1927,7 +1928,8 @@ const GET_WORKFLOW_SPEC_BY_KEY_STATEMENT: &str =
     "SELECT spec_id, workflow_kind, spec_version, spec_hash, handler_id, compatibility_pin, \
             spec_json, source_ref, created_at_utc, updated_at_utc \
      FROM atelier_comfy_workflow_spec \
-     WHERE workflow_kind = $workflow_kind AND spec_version = $spec_version LIMIT 1;";
+     WHERE workflow_kind = $workflow_kind AND spec_version = $spec_version \
+       AND owner_account_id = $auth.account_id LIMIT 1;";
 const GET_WORKFLOW_SPEC_STATEMENT: &str =
     "SELECT spec_id, workflow_kind, spec_version, spec_hash, handler_id, compatibility_pin, \
             spec_json, source_ref, created_at_utc, updated_at_utc FROM $record_id LIMIT 1;";
@@ -3396,6 +3398,15 @@ impl AtelierStore {
             ));
         }
 
+        // The unique index does not hold for rows without an owner (a tuple with NONE is not compared).
+        let _guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                format!("{}|{}", new.workflow_kind, new.spec_version),
+                "atelier_comfy_workflow_spec",
+                "register",
+            ))
+            .await;
         let lookup = WorkflowSpecKeyBinding {
             workflow_kind: new.workflow_kind.clone(),
             spec_version: new.spec_version.clone(),
