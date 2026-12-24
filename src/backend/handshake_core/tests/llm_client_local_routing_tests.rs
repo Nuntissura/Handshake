@@ -28,7 +28,7 @@ use handshake_core::{
     },
     storage::surreal::{
         resource_authority::{ResourceAction, ResourceKind},
-        SurrealStorage,
+        RowFilter, ScalarValue, SurrealStorage,
     },
     test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
     workflows::{
@@ -583,11 +583,22 @@ async fn ready_model_swap_is_serialized_audited_and_changes_default_routing() {
         .expect("new default-routed call uses the selected target");
     assert_eq!(response.text, "target response");
     assert_eq!(runtime.last_request().id, target);
-    assert!(recorder.events().iter().any(|event| {
-        event.payload["fr_event"] == "FR-EVT-MODEL-SELECTION-RECORDED"
-            && event.payload["selected_model_id"] == target.to_string()
-            && event.payload["actor"] == "native-model-runtime-panel"
-    }));
+    // The change, its identical retry and the refused one leave exactly one entry, with the signed-in person.
+    let inspector = storage.test_inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("event ledger");
+    let payload = ledger.field("payload").expect("payload");
+    let changes = inspector
+        .project(&ledger, &[payload], RowFilter::FieldEquals {
+            field: ledger.field("event_type").expect("event type"),
+            value: ScalarValue::String("MODEL_RUNTIME_SELECTION_REBOUND".to_owned()),
+        })
+        .await
+        .expect("read the stored change of the default model");
+    assert_eq!(changes.len(), 1);
+    let change = &changes[0].values["payload"];
+    assert_eq!(change["target_artifact_sha256"], hex::encode([2_u8; 32]));
+    assert_eq!(change["actor_principal_id"], exact_scope.actor_principal_id.to_string());
+    drop((inspector, ledger));
 
     let stale = client
         .swap_model(ready_model_swap_request(
