@@ -126,6 +126,20 @@ pub(super) fn encode(text: &str, form: Baseline, eol: Eol) -> Vec<u8> {
     bytes
 }
 
+/// Write a document to the file the person picked, with its byte order mark and line endings. `seen` is
+/// what was there when they agreed to replace it. Returns the form of the written file.
+pub(super) fn save_as(
+    seen: Option<Hash>,
+    text: &str,
+    form: Baseline,
+    eol: Eol,
+    write: impl FnOnce(&[u8], Option<Option<Hash>>) -> Result<(), String>,
+) -> Result<Baseline, String> {
+    let bytes = encode(text, form, eol);
+    write(&bytes, Some(seen))?;
+    Ok(Baseline { hash: Some(hash(&bytes)), ..form })
+}
+
 /// The baselines of the open code documents, by document key. The save worker reads and updates them.
 #[derive(Clone, Default)]
 pub(super) struct Baselines(Arc<Mutex<HashMap<String, Baseline>>>);
@@ -494,6 +508,20 @@ impl Keeper {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_as_writes_the_form_of_the_document_and_passes_on_what_was_agreed() {
+        let folder = tempfile::tempdir().unwrap();
+        let target = folder.path().join("copy.rs");
+        let form = Baseline { hash: None, bom: true, mixed_new_lines: false };
+        let written = save_as(None, "a\nb", form, Eol::Crlf, |bytes, still| {
+            assert_eq!(still, Some(None), "no file was there when the person chose the name");
+            std::fs::write(&target, bytes).map_err(|error| error.to_string())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"\xEF\xBB\xBFa\r\nb");
+        assert_eq!(written.hash, disk_hash(&target).unwrap());
+    }
 
     #[test]
     fn an_outside_change_reloads_a_clean_tab_and_asks_about_unsaved_text() {

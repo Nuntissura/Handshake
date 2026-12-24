@@ -1696,16 +1696,24 @@ fn code_files_body() -> String {
     "\
 The code folder (left rail, Files activity, lower panel). code-explorer.open-folder shows the normal Windows \
 window; the chosen folder is listed and becomes the workspace folder (as FILE > Open Workspace does). \
-code-explorer.open-file opens any one file. A folder is read only when it is opened, .git is not shown, links \
+code-explorer.open-file opens any one file. The same two windows are FILE > Open Code Folder… \
+(menu.file.open-code-folder) and FILE > Open File… (menu.file.open-file, Ctrl+O). FILE > Open \
+Workspace… (menu.file.open-workspace) is something else: it sets only the folder of terminals and model sessions, \
+with a path typed into a dialog. A folder is read only when it is opened, .git is not shown, links \
 are shown and not followed out of the folder. code-explorer.row.<path below the folder> opens a file or a \
 folder; code-explorer.page-up / page-down move through a long folder. code-explorer.new-file, new-folder, \
 rename and delete (also on a row's right-click menu) ask in code-explorer.dialog (code-explorer.name, \
 code-explorer.confirm, code-explorer.cancel); delete goes to the Windows Recycle Bin, and a file with unsaved \
-code is not renamed or deleted. Opening a folder or file with the Windows window, new, rename and delete are \
-for the person at the computer; a model opens and reads the files of the folder the person opened. After a \
+code is not renamed or deleted. Opening a folder or file with the Windows window, Save As, new, rename and delete \
+are for the person at the computer, with a screen reader or another Windows accessibility tool too; a model opens \
+and reads the files of the folder the person opened. After a \
 restart the tree of that folder is shown again for its workspace; the workspace folder for terminals and model \
 sessions is chosen again. A file or folder that cannot go to the Recycle Bin (a drive without one, or an item \
-too large for it) is not deleted and the status line says so.\n\n\
+too large for it) is not deleted and the status line says so; nothing is deleted on network and removable drives.\n\n\
+Save As (Ctrl+Shift+S, FILE > Save As…) on a code tab shows the Windows save window, for a file, for text without \
+a file and for recovered text; the window asks before an existing file is replaced. The byte order mark and line \
+endings stay, and the tab moves to the new file. A file that is open with unsaved text is not written over. Code \
+that belongs to a note is saved with Save.\n\n\
 Index this folder. code-explorer.index indexes the opened folder for symbols, references and code search; \
 code-explorer.index-status shows how far it is, code-explorer.index-stop stops it. With a server that reports \
 progress, a stopped run keeps the files indexed so far. With an older server only the waiting can be given up: \
@@ -3494,7 +3502,11 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: editor_menu_leaf_surface(author_id),
             action_label: "Use an operator editor menu leaf",
             mcp_tool: "click_widget",
-            description: "Open the matching FILE, EDIT, or GO dropdown, then click_widget targets this real menu leaf by author_id.",
+            description: if matches!(author_id, "menu.file.open-file" | "menu.file.open-code-folder") {
+                "Opens a Windows window and is for the person at the computer: a model's click is refused and the status line says so."
+            } else {
+                "Open the matching FILE, EDIT, or GO dropdown, then click_widget targets this real menu leaf by author_id."
+            },
         });
     }
 
@@ -4179,6 +4191,7 @@ fn editor_menu_leaf_surface(author_id: &str) -> ManualSurface {
         | "menu.file.export-md"
         | "menu.file.export-txt"
         | "menu.file.export-json" => ManualSurface::RichText,
+        "menu.file.open-file" | "menu.file.open-code-folder" => ManualSurface::Code,
         "menu.edit.command-palette"
         | "menu.edit.quick-switcher"
         | crate::command_registry::CMD_EDITOR_GO_TO_SYMBOL => ManualSurface::Knowledge,

@@ -86,6 +86,11 @@ pub(super) fn by_model(ctx: &egui::Context) -> bool {
 }
 
 impl Explorer {
+    /// The folder shown for this workspace.
+    pub(super) fn root(&self, workspace_id: &str) -> Option<PathBuf> {
+        self.trees.get(workspace_id).map(|tree| tree.root().to_path_buf())
+    }
+
     pub(super) fn show_folder(&mut self, ctx: &egui::Context, workspace_id: &str, root: PathBuf) {
         let wake = ctx.clone();
         self.trees.insert(workspace_id.to_owned(), Tree::new(root, move || wake.request_repaint()));
@@ -229,6 +234,16 @@ impl Explorer {
 }
 
 impl HandshakeApp {
+    /// FILE > Open File… and Ctrl+O.
+    pub(super) fn pick_code_file(&mut self, ctx: &egui::Context) {
+        self.apply_explorer_actions(ctx, vec![Action::PickFile]);
+    }
+
+    /// FILE > Open Code Folder….
+    pub(super) fn pick_code_folder(&mut self, ctx: &egui::Context) {
+        self.apply_explorer_actions(ctx, vec![Action::PickFolder]);
+    }
+
     pub(super) fn apply_explorer_actions(&mut self, ctx: &egui::Context, actions: Vec<Action>) {
         let workspace_id = self.active_project_id.clone();
         for action in actions {
@@ -437,7 +452,7 @@ impl HandshakeApp {
             .collect()
     }
 
-    fn close_code_tabs(&mut self, content_id: &str) {
+    pub(super) fn close_code_tabs(&mut self, content_id: &str) {
         while let Some((pane_id, index)) = self.code_tab(content_id) {
             if !self.close_tab_now(pane_id, index) {
                 break;
@@ -517,6 +532,9 @@ impl HandshakeApp {
                             Some(format!("The folder is shown but is not the workspace folder: {error}"));
                     }
                     self.open_chosen_folder(ctx, &workspace_id, path);
+                    // The person asked to see it, also when it was asked from the FILE menu.
+                    self.left_rail_open = true;
+                    self.left_rail.state.files_open = true;
                 }
                 Done::Opened { path, key, read, focus } => self.show_opened_file(path, key, read, focus),
                 Done::Remembered { workspace_id, folder } => {

@@ -93,6 +93,12 @@ pub(super) fn delete_to_recycle_bin(path: &Path) -> Result<(), String> {
     if !shown.is_absolute() || check_name(&name).is_err() {
         return Err(format!("{name} cannot be moved to the Recycle Bin from here. It was not deleted."));
     }
+    // Refused before the call: on network and removable drives Windows deletes for good.
+    if !shown.parent().is_some_and(on_fixed_drive) {
+        return Err(format!(
+            "{name} is on a network or removable drive, which has no Recycle Bin. It was not deleted."
+        ));
+    }
     // A thread of its own: the shell needs a COM apartment.
     let outcome = std::thread::spawn(move || recycle::into_the_bin(&shown))
         .join()
@@ -108,6 +114,21 @@ pub(super) fn delete_to_recycle_bin(path: &Path) -> Result<(), String> {
         Ok(recycle::Outcome::Moved) if !still_there => Ok(()),
         Ok(recycle::Outcome::Moved) => Err(format!("{name} was not moved to the Recycle Bin.")),
         Err(why) => Err(format!("{name} was not moved to the Recycle Bin: {why}")),
+    }
+}
+
+/// Whether `dir` is on a drive built into this computer. Unknown counts as not.
+#[cfg(windows)]
+fn on_fixed_drive(dir: &Path) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumePathNameW};
+    // `DRIVE_FIXED` of the Windows headers.
+    const DRIVE_FIXED: u32 = 3;
+    let dir = wide(dir);
+    let mut volume = [0_u16; 1024];
+    // SAFETY: `dir` ends in NUL, and the length passed is that of `volume`.
+    unsafe {
+        GetVolumePathNameW(dir.as_ptr(), volume.as_mut_ptr(), volume.len() as u32) != 0
+            && GetDriveTypeW(volume.as_ptr()) == DRIVE_FIXED
     }
 }
 
@@ -569,6 +590,7 @@ mod tests {
         // Puts one small file into the Recycle Bin of the person running the tests.
         #[cfg(windows)]
         {
+            assert!(!on_fixed_drive(Path::new(r"\\localhost\hsk-no-such-share")), "a network share has no bin");
             delete_to_recycle_bin(&c).unwrap();
             assert!(!c.exists() && a.exists());
         }

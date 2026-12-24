@@ -15931,6 +15931,9 @@ impl HandshakeApp {
             }
             // ── Save As -> the REAL export path's format picker (MT-069 REMEDIATION) ──────────────────
             cr::CMD_EDITOR_FILE_SAVE_AS => {
+                if self.active_editor_target(ctx) == Some(ActiveEditorTarget::Code) {
+                    return self.save_code_as(ctx);
+                }
                 // Save As names a NEW destination: that is the MT-020 export surface (format picker ->
                 // `export_document` -> the NativeFileSaveSink rfd save dialog), NOT a silent same-id
                 // SaveManager PUT (the pre-remediation lying-enabled path). Opening the picker is the
@@ -26121,6 +26124,14 @@ impl HandshakeApp {
             MenuBarAction::OpenModelSessionLaunch => self.open_model_session_launch_dialog(),
             MenuBarAction::OpenTerminal => self.open_workspace_terminal(),
             MenuBarAction::OpenWorkspacePicker => self.open_workspace_root_dialog(),
+            MenuBarAction::OpenCodeFile => {
+                self.pick_code_file(ctx);
+                true
+            }
+            MenuBarAction::OpenCodeFolder => {
+                self.pick_code_folder(ctx);
+                true
+            }
             MenuBarAction::QuitApp => {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 false
@@ -28461,7 +28472,7 @@ impl HandshakeApp {
             self.code_document_snapshot(content_id, panel)
         else {
             self.quick_switcher_nav_status = Some(
-                "Code save failed: the requesting code buffer is not backed by a local file"
+                "Code save failed: this text has no file yet. Use FILE > Save As (Ctrl+Shift+S)."
                     .to_owned(),
             );
             return;
@@ -40346,6 +40357,25 @@ impl HandshakeApp {
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::P));
         if switcher_chord {
             self.toggle_quick_switcher();
+            ctx.request_repaint();
+        }
+
+        // Code files: Save As before Save, because `consume_key` lets Ctrl+Shift+S pass as Ctrl+S.
+        let save_as_chord = !suppress_global_chords
+            && ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)
+            });
+        if save_as_chord {
+            self.dispatch_palette_action(ctx, crate::command_registry::CMD_EDITOR_FILE_SAVE_AS);
+            ctx.request_repaint();
+        }
+        // Ctrl+O opens a file. Not with Shift (go to symbol) or Alt (the Operator menu, AltGr).
+        let open_file_chord = !suppress_global_chords
+            && ctx.input_mut(|i| {
+                !i.modifiers.shift && !i.modifiers.alt && i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)
+            });
+        if open_file_chord {
+            self.pick_code_file(ctx);
             ctx.request_repaint();
         }
 

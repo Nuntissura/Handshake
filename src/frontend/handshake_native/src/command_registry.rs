@@ -1108,8 +1108,8 @@ pub fn editor_menu_command_enabled(command_id: &str, ctx: EditorMenuEnableContex
         CMD_WORKBENCH_SHOW_COMMANDS | CMD_WORKBENCH_QUICK_OPEN | CMD_EDITOR_FILE_NEW => true,
         CMD_EDITOR_FILE_SAVE => ctx.active_editor() || ctx.editor_can_save,
         CMD_EDITOR_FILE_SAVE_ALL => ctx.active_editor(),
-        CMD_EDITOR_FILE_SAVE_AS
-        | CMD_EDITOR_FILE_EXPORT_HTML
+        CMD_EDITOR_FILE_SAVE_AS => ctx.active_editor(),
+        CMD_EDITOR_FILE_EXPORT_HTML
         | CMD_EDITOR_FILE_EXPORT_MD
         | CMD_EDITOR_FILE_EXPORT_TXT
         | CMD_EDITOR_FILE_EXPORT_JSON => ctx.active_rich_editor,
@@ -1290,8 +1290,8 @@ mod tests {
             .find(|c| c.id == CMD_EDITOR_FILE_SAVE_AS)
             .unwrap();
         assert!(
-            effective_disabled(save_as, code),
-            "Editor Save As disabled for active code editor"
+            !effective_disabled(save_as, code),
+            "Editor Save As enabled for active code editor"
         );
         assert!(
             !effective_disabled(save_as, rich),
