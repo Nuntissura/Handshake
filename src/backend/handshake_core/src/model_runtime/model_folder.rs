@@ -261,12 +261,11 @@ fn split_part(lower: &str) -> Option<(&str, u32)> {
     Some((stem, part.parse().ok()?))
 }
 
-/// What opens a model: the reasons against Candle and llama.cpp, the architecture and the context length.
+/// What opens a model: the reasons against Candle and llama.cpp, and the architecture.
 struct Verdict {
     candle: Option<String>,
     llama_cpp: Option<String>,
     architecture: Option<String>,
-    context: Option<u32>,
 }
 
 fn judge(file: &Found) -> Verdict {
@@ -281,7 +280,7 @@ fn judge(file: &Found) -> Verdict {
 }
 
 fn neither(reason: &str, architecture: Option<String>) -> Verdict {
-    Verdict { candle: Some(reason.to_owned()), llama_cpp: Some(reason.to_owned()), architecture, context: None }
+    Verdict { candle: Some(reason.to_owned()), llama_cpp: Some(reason.to_owned()), architecture }
 }
 
 /// What the llama.cpp of this build loads: `LLM_ARCH_NAMES` of llama-cpp-sys-2 0.1.146. Without the check the
@@ -320,9 +319,9 @@ fn judge_gguf(file: &Found) -> Verdict {
     if matches!(name, "bert" | "nomic-bert" | "nomic-bert-moe" | "jina-bert-v2" | "t5encoder") {
         return neither("An embedding or encoder model; it does not chat.", architecture);
     }
-    let Some(context) = head.context_length else {
+    if head.context_length.is_none() {
         return neither("The file states no context length.", architecture);
-    };
+    }
     let tokenizer = head.tokenizer_model.as_deref().unwrap_or("");
     let pre = head.tokenizer_pre.as_deref().unwrap_or("");
     let candle = match name {
@@ -338,7 +337,7 @@ fn judge_gguf(file: &Found) -> Verdict {
     };
     let llama_cpp = (!LLAMA_CPP_ARCHITECTURES.contains(&name))
         .then(|| format!("The llama.cpp of this app does not know the {name} architecture yet."));
-    Verdict { candle, llama_cpp, architecture, context: Some(context) }
+    Verdict { candle, llama_cpp, architecture }
 }
 
 #[cfg(feature = "candle-runtime-engine")]
@@ -395,7 +394,7 @@ fn judge_safetensors(file: &Found) -> Verdict {
         None
     };
     let llama_cpp = Some("llama.cpp reads GGUF files only.".into());
-    Verdict { candle, llama_cpp, architecture: Some(kind), context }
+    Verdict { candle, llama_cpp, architecture: Some(kind) }
 }
 
 fn gigabytes(bytes: u64) -> String {
