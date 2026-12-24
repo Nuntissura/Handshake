@@ -642,6 +642,21 @@ impl McpHost {
         }
     }
 
+    /// Asks the open calls of the job `job_id` to stop. `None` when the host has no call of that job, else
+    /// whether an open one had been asked before.
+    pub(crate) fn cancel_job(&self, job_id: Uuid) -> Option<bool> {
+        let requests = lock(&self.requests);
+        let mut asked_before = None;
+        for tracked in requests.iter().filter(|tracked| tracked.record.job_id == job_id) {
+            let open = tracked.record.finished_at.is_none();
+            asked_before = Some(asked_before == Some(true) || (open && tracked.cancel.is_cancelled()));
+            if open {
+                tracked.cancel.cancel();
+            }
+        }
+        asked_before
+    }
+
     /// `false` when no running request has this id.
     pub fn cancel_request(&self, request_id: Uuid) -> bool {
         let requests = lock(&self.requests);
@@ -1137,6 +1152,25 @@ pub(crate) mod tests {
         assert!(host.stop_server("probe").await);
         assert!(!is_running(pid, created));
         assert_eq!(rows.starts_and_stops(), (1, 1));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mcp_stop_of_a_job_ends_its_open_call() {
+        let (host, _rows) = probe_host(true).await;
+        let running = {
+            let (host, caller) = (Arc::clone(&host), owner(&host, true));
+            tokio::spawn(async move {
+                host.run_tool_call(&job("ignore"), Uuid::now_v7(), caller).await
+            })
+        };
+        until("the call reaches the server", || waits_for_the_server(&host)).await;
+        assert_eq!(host.cancel_job(Uuid::now_v7()), None);
+        assert_eq!(host.cancel_job(host.status().requests[0].job_id), Some(false));
+
+        let outcome = running.await.expect("the job ends");
+        assert_eq!(outcome.state, JobState::Cancelled);
+        assert_eq!(host.status().requests[0].state, McpRequestState::CancelRequested);
+        host.shutdown().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

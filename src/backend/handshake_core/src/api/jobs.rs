@@ -122,10 +122,8 @@ fn workflow_error(err: WorkflowError) -> ApiError {
         if code == crate::workflows::JOB_ALREADY_RUNNING || code == crate::workflows::JOB_ALREADY_ENDED {
             return job_not_resumable();
         }
-        for refusal in [crate::workflows::JOB_STOPS_ELSEWHERE, crate::workflows::JOB_NOT_STOPPABLE] {
-            if code == refusal {
-                return (StatusCode::CONFLICT, Json(ErrorResponse { error: refusal }));
-            }
+        if code == crate::workflows::JOB_NOT_STOPPABLE {
+            return (StatusCode::CONFLICT, Json(ErrorResponse { error: crate::workflows::JOB_NOT_STOPPABLE }));
         }
         if code == crate::workflows::ATTEMPT_NOT_UNCONFIRMED {
             return (
@@ -846,7 +844,7 @@ async fn resume_job(
 #[derive(Serialize)]
 struct CancelJobResponse {
     job_id: Uuid,
-    /// `stop_requested`, `ended` or `already_ended`.
+    /// `stop_requested`, `already_stopping`, `ended` or `already_ended`.
     outcome: &'static str,
 }
 
@@ -876,6 +874,7 @@ async fn cancel_job(
         crate::workflows::JobStopOutcome::StopRequested => (StatusCode::ACCEPTED, "stop_requested"),
         crate::workflows::JobStopOutcome::Ended => (StatusCode::OK, "ended"),
         crate::workflows::JobStopOutcome::AlreadyEnded => (StatusCode::OK, "already_ended"),
+        crate::workflows::JobStopOutcome::AlreadyStopping => (StatusCode::ACCEPTED, "already_stopping"),
     };
     Ok((status, Json(CancelJobResponse { job_id: job.job_id, outcome })).into_response())
 }

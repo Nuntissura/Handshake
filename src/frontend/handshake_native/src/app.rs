@@ -22240,12 +22240,16 @@ impl HandshakeApp {
                 });
             });
 
+        // The click closes the window: without the acknowledgement Argus records it as rejected.
         if do_confirm {
-            self.confirm_pending_discard(ctx);
+            if self.confirm_pending_discard(ctx) {
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "hsk.drawer.confirm.ok");
+            }
         } else if do_cancel {
             // Cancel: clear the arm with NO backend call (the destructive op never runs).
             self.confirm_discard = None;
             ctx.request_repaint();
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "hsk.drawer.confirm.cancel");
         }
     }
 

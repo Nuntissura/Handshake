@@ -1099,9 +1099,10 @@ the row has neither \"Start again\" nor \"Close\". \"Not now\" (jobs-pane.<pane 
 job aside: it no longer counts and stands under \"Stopped\", where it can still be started again. This is \
 forgotten when Handshake closes or you sign in again. \"Close\" (jobs-pane.<pane id>.job.<job id>.close) \
 removes the row that tells the result of a start or a stop. \"Stop for good\" \
-(jobs-pane.<pane id>.job.<job id>.stop) ends a job that stands; it cannot be continued afterwards. Under \
+(jobs-pane.<pane id>.job.<job id>.stop) ends a job that stands; it cannot be continued afterwards. The row asks once: \"Yes\" \
+(jobs-pane.<pane id>.job.<job id>.stop-yes) or \"No\" (...stop-no). Under \
 \"Running\" stand the jobs of your account that run or wait in the queue, from every workspace and wherever they \
-were started, each with \"Stop\". A tool call of an MCP server is stopped where its server is. The row says \
+were started, each with \"Stop\". For a tool call of an MCP server, Stop also asks the server to stop. The row says \
 that stopping was asked for until the job reads as cancelled; a provider may still bill a request that was \
 already sent. Work that waits in Operator Chat has \"Look at the work\" \
 (jobs-pane.<pane id>.work.<execution id>.<stage id>.open), which opens it there. Under \"Stopped\" stand the \

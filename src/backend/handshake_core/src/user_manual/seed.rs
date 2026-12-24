@@ -675,10 +675,11 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  - \"Close\" (`jobs-pane.<pane id>.job.<job id>.close`) removes the row that tells the result of \
                  a start or a stop.\n\
                  - \"Stop for good\" (`jobs-pane.<pane id>.job.<job id>.stop`) ends a job that stands; it cannot \
-                 be continued afterwards.\n\
+                 be continued afterwards. The row asks once: \"Yes\" (`jobs-pane.<pane id>.job.<job \
+                 id>.stop-yes`) or \"No\" (`...stop-no`).\n\
                  - Under \"Running\" stand the jobs of your account that run or wait in the queue, from every \
-                 workspace and wherever they were started, each with \"Stop\" (same id). A tool call of an MCP \
-                 server is stopped where its server is. The row says that stopping was asked for until \
+                 workspace and wherever they were started, each with \"Stop\" (same id). For a tool call of an \
+                 MCP server, Stop also asks the server to stop. The row says that stopping was asked for until \
                  the job reads as cancelled. A provider may still bill a request that was already sent.\n\
                  - Work that waits in Operator Chat has \"Look at the work\" (`jobs-pane.<pane \
                  id>.work.<execution id>.<stage id>.open`), which opens it there, see [[operator-chat-launch]].\n\
@@ -1344,7 +1345,9 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - `POST /jobs/:id/cancel` stops a running job or ends a waiting one, a micro task job that keeps \
                  failing included. A running job answers `202` with `stop_requested`: the run is dropped where it \
                  waits, a model call included, and the job then reads `cancelled`. A provider may still bill a call \
-                 that was already sent. A job that was not running answers `ended`. A cancelled job cannot be resumed.\n\
+                 that was already sent. A second stop while the first is in progress \
+                 answers `already_stopping`. A job that was not running answers `ended`. A cancelled job cannot be resumed. \
+                 For an MCP tool call the server is asked to stop the call; whether it did is not known.\n\
                  - The consent receipt's `user_id` is the authenticated session's principal; a \
                  `user_id` in the request body is ignored.\n\
                  - Locus ids are per account: two accounts may use the same work packet, microtask \
@@ -1801,7 +1804,8 @@ fn page_mcp_servers() -> NewUserManualPage {
                  Only the account that the backend is mounted for may use these routes:\n\
                  - `GET /mcp/status` — configured servers with their tools, process state, \
                  connection health and the latest requests.\n\
-                 - `POST /mcp/requests/{request_id}/cancel` — ask a running call to stop (202).\n\
+                 - `POST /mcp/requests/{request_id}/cancel` — ask a running call to stop (202); \
+                 `POST /jobs/:id/cancel` does the same by job.\n\
                  - `POST /mcp/servers/{server_id}/stop` — fail what waits and end the process \
                  tree.",
                 json!({
