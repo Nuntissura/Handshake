@@ -68176,5 +68176,23 @@
       }
     },
     "not_covered": "routing-real-model-and-cli (provider account), byok-os-keychain, cli-login-quiet; files changed after this head."
+  },
+  "host_lead_20261224_hand_test_40d100f1_next_head": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "production_build": "40d100f1 BUILT; build.json sha256 e722dce8757bfd424b4677dc523d9971e9b0c1fe4ced0480154a1d1830ed7519",
+    "hand_test": "Handshake_Artifacts/WP-KERNEL-012/MT-172/trial-43c51d6a/GUI-TEST-FINDINGS-20261224.md",
+    "decision": "One next head on base 40d100f1 collects: the faults H1-H14 of the hand test, the menu tests, the Orchestration Console entry, the PoseKit manual page and repairs of tests that are red twice. No compile until all parts are reviewed.",
+    "console_parent": {
+      "request": "MT-212 WP1-CONSOLE-REQ-001",
+      "decision": "OPERATOR menu, as the current spec STU-SHL-004 says; id menu.models.wp1-orchestration-console stays",
+      "basis": "host lead under the Operator's delegation of decisions; the Operator can change it"
+    },
+    "tests": "The running tests of 40d100f1 go on; results are reused only where no input changes. One further test that signs in (operator_chat_capture_surreal_tests) is not covered by the approval of the 195 and waits.",
+    "deferred_to_next_head": [
+      "native-run-2",
+      "desktop-tests-run-2",
+      "second production build for comparison"
+    ]
   }
 }
