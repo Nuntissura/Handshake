@@ -1258,6 +1258,8 @@ pub struct CodeEditorPanel {
     /// MT-050 the LAST format toast (the non-blocking LspError / NoFormatter surface — AC-006). Queryable by
     /// a swarm agent + a unit test; `None` until the first non-applied format outcome that warrants a toast.
     last_format_toast: Mutex<Option<String>>,
+    /// Names the undo history of this document, the same in every pane that shows it.
+    undo_key: Arc<str>,
     /// MT-050 the queued single-undo snapshot `(before_text, after_text)` for a just-applied format. The
     /// panel records it on the UI thread (in `drain_format_result`); the factory render drains it into
     /// `interop_adapter::push_code_edit_undo` so ONE undo entry is recorded at the bus boundary (AC-001).
@@ -2231,6 +2233,7 @@ impl CodeEditorPanel {
             format_selection_request: std::sync::atomic::AtomicBool::new(false),
             format_result: Arc::new(Mutex::new(None)),
             last_format_toast: Mutex::new(None),
+            undo_key: Arc::from(format!("code-document:{}", uuid::Uuid::now_v7())),
             pending_format_undo: Mutex::new(None),
             // MT-051 line-edit transforms: undo snapshot empty; tab settings default to VS Code's 4 spaces
             // (insert_spaces=true). The host overrides them from the operator's editor settings via
@@ -6109,6 +6112,10 @@ impl CodeEditorPanel {
             drained = true;
         }
         drained
+    }
+
+    pub(crate) fn undo_key(&self) -> Arc<str> {
+        Arc::clone(&self.undo_key)
     }
 
     pub fn reset_text_edit_undo_batch(&self) {

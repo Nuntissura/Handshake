@@ -613,8 +613,10 @@ pub mod interop_adapter {
         // A prior frame may still own staged typing or Replace entries after bus contention.
         // Publish those first under this same lock, including both Cut/Paste dispatch paths.
         panel.drain_text_edit_undo_to_bus(bus, pane_id.clone());
+        let document = panel.undo_key();
+        bus.show_undo_document(&pane_id, Some(document.clone()));
         bus.push_undo_local(
-            pane_id,
+            document,
             code_edit_undo_action(panel, before, after, description),
         );
         // WP-KERNEL-012 MT-035 FIX A (undo-history corruption): a NON-typing code-edit undo entry (format /
@@ -640,9 +642,11 @@ pub mod interop_adapter {
         replace_tail: bool,
     ) {
         let action = code_edit_undo_action(panel, before, after, description);
-        if replace_tail && bus.replace_undo_local_tail(&pane_id, action.clone()) {
+        let document = panel.undo_key();
+        bus.show_undo_document(&pane_id, Some(document.clone()));
+        if replace_tail && bus.replace_undo_local_tail(&document, action.clone()) {
             return;
         }
-        bus.push_undo_local(pane_id, action);
+        bus.push_undo_local(document, action);
     }
 }

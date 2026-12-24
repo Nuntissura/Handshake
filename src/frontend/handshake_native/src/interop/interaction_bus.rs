@@ -590,6 +590,7 @@ pub struct InteractionBus {
     /// the bus is held in egui app data which is NOT persisted, so the scope is empty on restart
     /// (POLICY-3). The scope itself cannot serialize (no `Serialize` impl).
     undo_scope: UnifiedUndoScope,
+    undo_notice: Option<String>,
     /// Monotonic, session-only product observation of the last real undo transition. Argus uses this
     /// exact operation/correlation snapshot instead of inferring causality from changed ring counts.
     undo_transition_generation: u64,
@@ -651,6 +652,7 @@ impl InteractionBus {
             pending_locus_ref: None,
             pending_memory_proposal_request: None,
             undo_scope: UnifiedUndoScope::new(),
+            undo_notice: None,
             undo_transition_generation: 0,
             last_undo_transition: None,
             undo_transition_log: VecDeque::new(),
@@ -821,6 +823,7 @@ impl InteractionBus {
         // completion for a discarded provisional action is then rejected by
         // `complete_cross_pane_async` instead of repopulating the new workspace's ring.
         self.undo_scope = UnifiedUndoScope::new();
+        self.undo_notice = None;
         self.undo_transition_generation = 0;
         self.last_undo_transition = None;
         self.undo_transition_log.clear();
@@ -1668,9 +1671,19 @@ impl InteractionBus {
         self.undo_scope.push_local(pane_id, action);
     }
 
-    /// Drop the LOCAL undo history of a pane that lost its last tab.
-    pub(crate) fn forget_pane_undo(&mut self, pane_id: &PaneId) {
-        self.undo_scope.forget_pane(pane_id);
+    /// `pane_id` shows the document with the undo key `document`; see [`UnifiedUndoScope`].
+    pub(crate) fn show_undo_document(&mut self, pane_id: &PaneId, document: Option<PaneId>) {
+        self.undo_scope.show_document(pane_id, document);
+    }
+
+    /// Drop the history of a closed document.
+    pub(crate) fn forget_undo_document(&mut self, document: &PaneId) {
+        self.undo_scope.forget_document(document);
+    }
+
+    /// What the last cross-pane undo or redo changed. It may be out of sight, so the shell says it.
+    pub(crate) fn take_undo_notice(&mut self) -> Option<String> {
+        self.undo_notice.take()
     }
 
     /// Replace `pane_id`'s most recent LOCAL undo entry in place (MT-035 typing-coalescing — RISK-1 /
@@ -1796,6 +1809,9 @@ impl InteractionBus {
         let action_id = action.async_action_id.clone();
         let description = action.description.clone();
         let result = self.invoke_undo(action);
+        if result.ok {
+            self.undo_notice = Some(format!("Undid a cross-pane action: {description}."));
+        }
         // MT-036: emit the ONE-ledger `undo_fired` with scope=cross_pane (POLICY-2). This path was
         // ENTIRELY silent before MT-036 (UndoScope::CrossPane was dead-in-prod). The originating pane label
         // is the current focus owner (empty -> DEFAULT_ACTOR_ID for a pure cross-pane action).
@@ -1835,7 +1851,11 @@ impl InteractionBus {
             return Some(Self::missing_undo_runtime_result());
         }
         let action = self.undo_scope.pop_redo_cross_pane()?;
+        let description = action.description.clone();
         let result = self.invoke_redo(action);
+        if result.ok {
+            self.undo_notice = Some(format!("Redid a cross-pane action: {description}."));
+        }
         // MT-036: emit the ONE-ledger `undo_fired` with scope=cross_pane (POLICY-2) at the cross-pane redo
         // choke point (silent before MT-036, same as the cross-pane undo above).
         let pane_label = self

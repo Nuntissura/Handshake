@@ -922,6 +922,51 @@ fn code_pane_plain_typing_records_undo_and_shell_undo_reverts_live() {
     );
 }
 
+/// Undo follows the document: a tab switched away is left alone, and keeps its history for the return.
+#[test]
+fn undo_after_a_tab_switch_leaves_the_hidden_document_alone() {
+    let (app, _rt) = mt035_editor_shell();
+    let code_panel = app.mounted_code_panel();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.run_steps(4);
+
+    let before = code_panel.buffer().to_string();
+    code_panel.set_single_cursor(before.len());
+    focus_code_text_surface(&harness);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text("// typed before the tab switch".to_owned()));
+    harness.run_steps(2);
+    let after = code_panel.buffer().to_string();
+    assert_ne!(after, before, "the mounted code pane accepted live typing");
+
+    assert!(harness
+        .state_mut()
+        .open_document_in_pane_for_test("pane-a", "note-shown-instead"));
+    harness
+        .state_mut()
+        .set_active_pane_for_test(Some(PaneId::from("pane-a")));
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(
+        code_panel.buffer().to_string(),
+        after,
+        "Ctrl+Z changed a document the pane no longer shows"
+    );
+
+    assert!(harness.state_mut().close_active_tab_for_test());
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(
+        code_panel.buffer().to_string(),
+        before,
+        "the code document kept its history for when its tab returns"
+    );
+}
+
 #[test]
 fn code_pane_backspace_records_undo_and_shell_undo_reverts_live() {
     let (app, _rt) = mt035_editor_shell();

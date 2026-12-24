@@ -1,5 +1,5 @@
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use handshake_rich_document_model::edit_state::{DocumentEditState, EditCommit, EditError};
 use handshake_rich_document_model::history::UndoManager;
@@ -11,6 +11,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::local_account::AuthenticatedContext;
+use crate::rich_editor::renderer::rich_editor_widget::RichEditorState;
 
 /// A stored document may hold no block at all, and then the caret has no place and typed text is lost.
 /// Every document that is installed for editing goes through here and gets one empty paragraph.
@@ -111,7 +112,13 @@ pub enum DocumentLoadDisposition {
 #[derive(Clone)]
 pub struct DocumentEditOwner {
     inner: Arc<Mutex<OwnerState>>,
+    /// Names the undo history of this document, the same in every view of it.
+    undo_key: Arc<str>,
+    undo_view: UndoView,
 }
+
+/// The view an undo step of a document is applied through: it gets the caret.
+pub(crate) type UndoView = Arc<Mutex<Weak<Mutex<RichEditorState>>>>;
 
 #[derive(Clone)]
 struct OwnerBinding {
@@ -239,6 +246,8 @@ impl DocumentSaveGate<'_> {
 impl DocumentEditOwner {
     pub fn new(document: BlockNode) -> Self {
         Self {
+            undo_key: Arc::from(format!("note-document:{}", Uuid::now_v7())),
+            undo_view: UndoView::default(),
             inner: Arc::new(Mutex::new(OwnerState {
                 edits: DocumentEditState::new(document),
                 incarnation: Uuid::now_v7(),
@@ -262,6 +271,22 @@ impl DocumentEditOwner {
                 binding.workspace_id == workspace_id && binding.endpoint == endpoint
                     && binding.authentication.as_ref().is_some_and(|bound| Arc::ptr_eq(bound, authentication))
             })
+    }
+
+    pub(crate) fn undo_key(&self) -> Arc<str> {
+        Arc::clone(&self.undo_key)
+    }
+
+    pub(crate) fn undo_view(&self) -> &UndoView {
+        &self.undo_view
+    }
+
+    /// Undo goes through the view with the keyboard, else through any view that is still open.
+    pub(crate) fn offer_undo_view(&self, view: &Arc<Mutex<RichEditorState>>, has_keyboard: bool) {
+        let mut current = self.undo_view.lock().unwrap_or_else(|error| error.into_inner());
+        if has_keyboard || current.strong_count() == 0 {
+            *current = Arc::downgrade(view);
+        }
     }
 
     pub fn same_owner(&self, other: &Self) -> bool {

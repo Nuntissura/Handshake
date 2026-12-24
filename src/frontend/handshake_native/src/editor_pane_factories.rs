@@ -1058,14 +1058,15 @@ impl RichEditorDocumentStore {
         }
     }
 
+    /// Returns the undo key of the document when this was its last view.
     pub fn retire_closed_view(
         &self,
         document_id: &str,
         pane_id: &str,
         remaining_pane_ids: &[String],
-    ) {
+    ) -> Option<Arc<str>> {
         if remaining_pane_ids.iter().any(|remaining| remaining == pane_id) {
-            return;
+            return None;
         }
         if let Some(next) = remaining_pane_ids.iter().min() {
             self.state_for_view(Some(document_id), next);
@@ -1076,6 +1077,7 @@ impl RichEditorDocumentStore {
         let removed_keys: Vec<_> = states.keys().filter(|(document, pane)| {
             document == document_id && (last_view || pane == pane_id)
         }).cloned().collect();
+        let mut closed_history = None;
         if last_view {
             for key in &removed_keys {
                 if let Some(state) = states.get(key) {
@@ -1083,6 +1085,7 @@ impl RichEditorDocumentStore {
                     // Text typed since the last draft would end with this view. The request runs on.
                     state.send_waiting_draft();
                     state.document_owner().invalidate();
+                    closed_history = Some(state.document_owner().undo_key());
                 }
             }
         }
@@ -1107,6 +1110,7 @@ impl RichEditorDocumentStore {
         if active.as_ref().is_some_and(|(document, pane)| document == document_id && (last_view || pane == pane_id)) {
             *active = None;
         }
+        closed_history
     }
 
     /// Bind the document cache to one workspace. A workspace switch retires every file-backed state

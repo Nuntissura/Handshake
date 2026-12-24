@@ -2388,6 +2388,9 @@ impl RichEditorWidget {
                     });
                 }
 
+                // A reading view too: Undo must still reach the document when its other views are closed.
+                state.document_owner().offer_undo_view(&state_arc, has_focus);
+
                 // WP-KERNEL-012 MT-055: in reading mode SKIP the entire input/edit + drag-in path
                 // (RISK-005 / MC-005 — no input dispatch, no caret/selection alloc, the DocModel is
                 // never mutated). The bus undo wiring is also skipped (nothing to record). Wikilink
@@ -3181,8 +3184,12 @@ impl RichEditorWidget {
         // The applier the bus closures call to write a snapshot back into the live document. It rebuilds
         // the doc tree from content_json (the verified MT-011 round-trip), places the caret, and resets
         // the parallel UndoManager so it cannot fight the bus (ONE authority).
-        let restore: RichSnapshotApplier<RichEditorState> =
-            Arc::new(|s: &mut RichEditorState, snap| {
+        let restore: RichSnapshotApplier<std::sync::Weak<Mutex<RichEditorState>>> =
+            Arc::new(|view: &mut std::sync::Weak<Mutex<RichEditorState>>, snap| {
+                let Some(view) = view.upgrade() else {
+                    return;
+                };
+                let mut s = view.lock().unwrap_or_else(|e| e.into_inner());
                 if let Ok(doc) = crate::rich_editor::document_model::doc_json::from_json_value(snap)
                 {
                     let doc = crate::rich_editor::document_owner::editable_document(doc);
@@ -3202,13 +3209,17 @@ impl RichEditorWidget {
                 }
             });
 
-        // The entry captures a `Weak<Mutex<RichEditorState>>` to the SHARED state Arc the widget owns
-        // (RISK-3 / MC-3): it upgrades only during a bus-driven undo/redo and writes the snapshot back.
+        // The entry reaches the document through whichever view of it is open when it is undone, and is
+        // recorded for the document, so every view of it shares one history.
+        let owner = state.document_owner();
+        owner.offer_undo_view(state_arc, true);
+        let document = owner.undo_key();
         crate::interop::interaction_bus::InteractionBus::with_try_lock(bus, |b| {
+            b.show_undo_document(&pane_id, Some(document.clone()));
             let _pushed = push_or_coalesce_rich_edit_undo(
                 b,
-                pane_id.clone(),
-                state_arc,
+                document,
+                owner.undo_view(),
                 should_push,
                 batch_before,
                 before,

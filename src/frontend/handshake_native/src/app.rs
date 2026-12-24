@@ -15621,7 +15621,8 @@ impl HandshakeApp {
             cr::CMD_EDITOR_EDIT_UNDO | cr::CMD_EDITOR_EDIT_REDO
                 if self.undo_target_pane(ctx).is_some_and(|pane| {
                     self.editor_target_for_pane(&pane) == Some(ActiveEditorTarget::Rich)
-                }) && !self.active_note_takes_edits() => false,
+                        && !self.note_takes_edits(self.note_view_in(&pane))
+                }) => false,
             cr::CMD_EDITOR_EDIT_UNDO => {
                 let mt035_target = "menu.edit.undo";
                 if let Some(semantic) = self.mt035_dispatched_semantic(mt035_target) {
@@ -15629,6 +15630,7 @@ impl HandshakeApp {
                     self.mt035_argus_action_completion
                         .begin(mt035_target, semantic, baseline);
                 }
+                self.publish_undo_documents(ctx);
                 let bus = InteractionBus::get_or_init(ctx);
                 let target = self.undo_target_pane(ctx);
                 let cross_only = target
@@ -15650,6 +15652,7 @@ impl HandshakeApp {
                 dispatched
             }
             cr::CMD_EDITOR_EDIT_REDO => {
+                self.publish_undo_documents(ctx);
                 let bus = InteractionBus::get_or_init(ctx);
                 let target = self.undo_target_pane(ctx);
                 let cross_only = target
@@ -15697,13 +15700,16 @@ impl HandshakeApp {
             | cr::CMD_EDITOR_EDIT_PASTE
             | cr::CMD_EDITOR_EDIT_SELECT_ALL
             | cr::CMD_EDITOR_FIND_FIND => {
-                let active_target = match command_id {
-                    // Clipboard commands follow the CARET. See `clipboard_editor_target`.
+                let chosen = match command_id {
+                    // Clipboard commands follow the CARET. See `clipboard_pane`.
                     cr::CMD_EDITOR_EDIT_CUT
                     | cr::CMD_EDITOR_EDIT_COPY
-                    | cr::CMD_EDITOR_EDIT_PASTE => self.clipboard_editor_target(ctx),
-                    _ => self.active_editor_target(ctx),
+                    | cr::CMD_EDITOR_EDIT_PASTE => self.clipboard_pane(ctx),
+                    _ => self.command_pane(ctx),
                 };
+                let active_target = chosen
+                    .as_ref()
+                    .and_then(|pane_id| self.editor_target_for_pane(pane_id));
                 match (active_target, command_id) {
                     (Some(ActiveEditorTarget::Code), cr::CMD_EDITOR_EDIT_SELECT_ALL) => {
                         let panel = self.active_mounted_code_panel();
@@ -15714,7 +15720,7 @@ impl HandshakeApp {
                         // pane's focus-gated per-frame publisher intentionally stays quiet. Publish the
                         // newly materialized selection at this host command boundary; otherwise FEMS,
                         // Copy, and other shared-selection consumers see the stale caret/None state.
-                        if let Some(pane_id) = self.active_pane.clone() {
+                        if let Some(pane_id) = chosen {
                             let selection =
                                 crate::code_editor::interop_adapter::selection_for(&panel, pane_id);
                             let bus = crate::interop::InteractionBus::get_or_init(ctx);
@@ -15746,9 +15752,9 @@ impl HandshakeApp {
                         return false;
                     }
                 }
-                let active_target = active_target.expect("active editor target was checked above");
+                let chosen = chosen.expect("active editor target was checked above");
                 let dispatched =
-                    self.dispatch_clipboard_editor_command(ctx, active_target, command_id);
+                    self.dispatch_clipboard_editor_command(ctx, &chosen, command_id);
                 ctx.request_repaint();
                 dispatched
             }
@@ -16271,10 +16277,16 @@ impl HandshakeApp {
 
     /// The active Notes view, a new note included.
     fn active_note_view(&self) -> Option<RichDocumentViewKey> {
-        if let Some(binding) = self.focused_handpick_note_binding() {
+        self.focused_handpick_note_binding()
+            .or_else(|| self.note_view_in(&self.front_pane()?))
+    }
+
+    /// The Notes view `pane_id` shows, unless it shows the start note or no note.
+    fn note_view_in(&self, pane_id: &PaneId) -> Option<RichDocumentViewKey> {
+        if let Some(binding) = self.focused_handpick_note_binding()
+            .filter(|(view, _)| view == pane_id.as_ref()) {
             return Some(binding);
         }
-        let pane_id = self.active_pane.as_ref()?;
         let tab = self.tab_bar_states.get(pane_id)?.active()?;
         if !matches!(tab.pane_type, PaneType::LoomWikiPage) {
             return None;
@@ -16358,7 +16370,11 @@ impl HandshakeApp {
     }
 
     fn active_rich_state(&self) -> Arc<Mutex<RichEditorState>> {
-        match self.active_note_view() {
+        self.rich_state_of(self.active_note_view())
+    }
+
+    fn rich_state_of(&self, view: Option<RichDocumentViewKey>) -> Arc<Mutex<RichEditorState>> {
+        match view {
             Some((pane_id, document_id)) => self
                 .editor_mounts
                 .rich_documents
@@ -18513,9 +18529,12 @@ impl HandshakeApp {
     }
 
     fn active_code_panel_and_content_id(&self) -> (String, Arc<CodeEditorPanel>) {
-        let active_tab = self
-            .active_pane
-            .as_ref()
+        self.code_panel_in(self.front_pane().as_ref())
+    }
+
+    /// The code document `pane_id` shows; the code pane without a file when it shows none.
+    fn code_panel_in(&self, pane_id: Option<&PaneId>) -> (String, Arc<CodeEditorPanel>) {
+        let active_tab = pane_id
             .and_then(|pane_id| self.tab_bar_states.get(pane_id))
             .and_then(TabBarState::active)
             .filter(|tab| matches!(tab.pane_type, PaneType::CodeSymbol));
@@ -19969,34 +19988,58 @@ impl HandshakeApp {
         self.editor_target_for_pane(&focus_owner)
     }
 
-    /// Resolve the target for CUT / COPY / PASTE only.
+    /// The pane CUT / COPY / PASTE act on.
     ///
     /// Clipboard commands follow the CARET, so the pane that last had it wins over the shell's `active_pane`
     /// bookkeeping: an operator or out-of-process agent can move the caret into another editor without
     /// `active_pane` following, and a stale selection there must not take the Ctrl+V. It wins only while
-    /// that pane shows the default editor, the one the paste can reach from another pane, and never when
-    /// [`Self::active_editor_target`] has no editor at all.
-    fn clipboard_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
-        let active = self.active_editor_target(ctx)?;
-        Some(self.default_editor_with_caret(ctx).unwrap_or(active))
+    /// that pane shows the default editor, and never when [`Self::command_pane`] has no editor at all.
+    fn clipboard_pane(&self, ctx: &egui::Context) -> Option<PaneId> {
+        let chosen = self.command_pane(ctx)?;
+        Some(self.default_editor_with_caret(ctx).unwrap_or(chosen))
     }
 
-    /// The one place that chooses the editor for menu, palette and keyboard commands. They read and write
-    /// the editor of the active pane. Without an editor there they reach only the default editor (the start
-    /// note, or the code pane without a file), so they go to the pane that last had the caret only while it
-    /// shows that one. Otherwise there is no target and they are disabled.
-    fn active_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
-        if self.focused_handpick_note_binding().is_some() {
-            return Some(ActiveEditorTarget::Rich);
+    /// The popped-out pane whose window has the focus.
+    fn focused_popout_pane(&self, ctx: &egui::Context) -> Option<PaneId> {
+        if ctx.input(|input| input.viewport().focused.unwrap_or(input.focused)) {
+            return None;
         }
-        self.active_pane
+        let bus = crate::interop::InteractionBus::get_or_init(ctx);
+        crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner().cloned())
+            .flatten()
+            .filter(|pane_id| self.popout_manager.is_popped_out(pane_id))
+    }
+
+    /// The pane in front of the person: a popped-out editor while its window has the focus, else the
+    /// active pane.
+    fn front_pane(&self) -> Option<PaneId> {
+        self.frame_ctx
             .as_ref()
-            .and_then(|pane_id| self.editor_target_for_pane(pane_id))
+            .and_then(|ctx| self.focused_popout_pane(ctx))
+            .filter(|pane_id| self.editor_target_for_pane(pane_id).is_some())
+            .or_else(|| self.active_pane.clone())
+    }
+
+    /// The one place that chooses the target of menu, palette and keyboard commands: the pane whose editor
+    /// they read and write, which is the pane in front. Without an editor there they reach only the default
+    /// editor (the start note, or the code pane without a file), so they go to the pane that last had the
+    /// caret only while it shows that one. Otherwise there is no target and they are disabled.
+    fn command_pane(&self, ctx: &egui::Context) -> Option<PaneId> {
+        if let Some((view, _)) = self.focused_handpick_note_binding() {
+            return Some(Arc::from(view));
+        }
+        self.front_pane()
+            .filter(|pane_id| self.editor_target_for_pane(pane_id).is_some())
             .or_else(|| self.default_editor_with_caret(ctx))
     }
 
-    /// The kind of the editor that last had the caret, while its pane shows the default one.
-    fn default_editor_with_caret(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
+    /// The kind of editor in [`Self::command_pane`].
+    fn active_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
+        self.editor_target_for_pane(&self.command_pane(ctx)?)
+    }
+
+    /// The pane that last had the caret, while it shows the default editor.
+    fn default_editor_with_caret(&self, ctx: &egui::Context) -> Option<PaneId> {
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
         let owner: PaneId =
             crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner().cloned())
@@ -20006,7 +20049,7 @@ impl HandshakeApp {
             .get(&owner)
             .and_then(TabBarState::active)
             .is_none_or(|tab| tab.content_id.as_deref().is_none_or(str::is_empty));
-        self.editor_target_for_pane(&owner).filter(|_| shows_default)
+        (shows_default && self.editor_target_for_pane(&owner).is_some()).then_some(owner)
     }
 
     /// Dispatch the one canonical shared Find command, then mount both native find engines while granting
@@ -20363,48 +20406,27 @@ impl HandshakeApp {
         }
     }
 
-    fn active_editor_pane_id(
-        &self,
-        ctx: &egui::Context,
-        target: ActiveEditorTarget,
-    ) -> Option<PaneId> {
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        if let Some(pane_id) =
-            crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner().cloned())
-                .flatten()
-                .filter(|pane_id| self.editor_target_for_pane(pane_id) == Some(target))
-        {
-            return Some(pane_id);
-        }
-        if let Some(pane_id) = self.active_pane.as_ref() {
-            if self.editor_target_for_pane(pane_id) == Some(target) {
-                return Some(pane_id.clone());
-            }
-        }
-        None
-    }
-
     fn dispatch_clipboard_editor_command(
         &mut self,
         ctx: &egui::Context,
-        target: ActiveEditorTarget,
+        pane_id: &PaneId,
         command_id: &str,
     ) -> bool {
         use crate::command_registry as cr;
-        match (target, command_id) {
-            (ActiveEditorTarget::Code, cr::CMD_EDITOR_EDIT_COPY) => {
-                self.copy_code_selection_to_bus(ctx, false)
+        match (self.editor_target_for_pane(pane_id), command_id) {
+            (Some(ActiveEditorTarget::Code), cr::CMD_EDITOR_EDIT_COPY) => {
+                self.copy_code_selection_to_bus(ctx, pane_id, false)
             }
-            (ActiveEditorTarget::Code, cr::CMD_EDITOR_EDIT_CUT) => {
-                self.copy_code_selection_to_bus(ctx, true)
+            (Some(ActiveEditorTarget::Code), cr::CMD_EDITOR_EDIT_CUT) => {
+                self.copy_code_selection_to_bus(ctx, pane_id, true)
             }
-            (ActiveEditorTarget::Rich, cr::CMD_EDITOR_EDIT_COPY) => {
-                self.copy_rich_selection_to_bus(ctx, false)
+            (Some(ActiveEditorTarget::Rich), cr::CMD_EDITOR_EDIT_COPY) => {
+                self.copy_rich_selection_to_bus(ctx, pane_id, false)
             }
-            (ActiveEditorTarget::Rich, cr::CMD_EDITOR_EDIT_CUT) => {
-                self.copy_rich_selection_to_bus(ctx, true)
+            (Some(ActiveEditorTarget::Rich), cr::CMD_EDITOR_EDIT_CUT) => {
+                self.copy_rich_selection_to_bus(ctx, pane_id, true)
             }
-            (target, cr::CMD_EDITOR_EDIT_PASTE) => self.request_system_paste(ctx, target),
+            (Some(_), cr::CMD_EDITOR_EDIT_PASTE) => self.request_system_paste(ctx, pane_id),
             _ => false,
         }
     }
@@ -20412,8 +20434,8 @@ impl HandshakeApp {
     /// EDIT > Paste and the palette Paste. An app may only read the system clipboard through the window,
     /// which answers with a `Paste` event in the next frame, so the pane that asked is remembered and
     /// [`Self::apply_requested_system_paste`] completes the paste.
-    fn request_system_paste(&mut self, ctx: &egui::Context, target: ActiveEditorTarget) -> bool {
-        let asked: PastePending = (self.active_editor_pane_id(ctx, target), ctx.cumulative_frame_nr());
+    fn request_system_paste(&mut self, ctx: &egui::Context, pane_id: &PaneId) -> bool {
+        let asked: PastePending = (Some(pane_id.clone()), ctx.cumulative_frame_nr());
         ctx.data_mut(|data| data.insert_temp(paste_pending_id(), asked));
         ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
         ctx.request_repaint();
@@ -20441,10 +20463,7 @@ impl HandshakeApp {
         if text.is_none() && has_window {
             return; // the system clipboard is empty or holds no text
         }
-        let still_there = self
-            .clipboard_editor_target(ctx)
-            .is_some_and(|target| self.active_editor_pane_id(ctx, target) == asked_by);
-        if still_there {
+        if self.clipboard_pane(ctx) == asked_by {
             self.paste_into_clipboard_target(ctx, text.as_deref());
         }
     }
@@ -20452,9 +20471,12 @@ impl HandshakeApp {
     /// Paste into the editor that holds the caret; `system_text` is what the system clipboard holds, when
     /// that is known.
     fn paste_into_clipboard_target(&mut self, ctx: &egui::Context, system_text: Option<&str>) {
-        let pasted = match self.clipboard_editor_target(ctx) {
-            Some(ActiveEditorTarget::Code) => self.paste_bus_into_code(ctx, system_text),
-            Some(ActiveEditorTarget::Rich) => self.paste_bus_into_rich(ctx, system_text),
+        let Some(pane_id) = self.clipboard_pane(ctx) else {
+            return;
+        };
+        let pasted = match self.editor_target_for_pane(&pane_id) {
+            Some(ActiveEditorTarget::Code) => self.paste_bus_into_code(ctx, &pane_id, system_text),
+            Some(ActiveEditorTarget::Rich) => self.paste_bus_into_rich(ctx, &pane_id, system_text),
             None => false,
         };
         if pasted {
@@ -20462,11 +20484,13 @@ impl HandshakeApp {
         }
     }
 
-    fn copy_code_selection_to_bus(&mut self, ctx: &egui::Context, cut: bool) -> bool {
-        let Some(pane_id) = self.active_editor_pane_id(ctx, ActiveEditorTarget::Code) else {
-            return false;
-        };
-        let panel = self.active_mounted_code_panel();
+    fn copy_code_selection_to_bus(
+        &mut self,
+        ctx: &egui::Context,
+        pane_id: &PaneId,
+        cut: bool,
+    ) -> bool {
+        let panel = self.code_panel_in(Some(pane_id)).1;
         let sink = crate::rich_editor::properties::metadata_client::EguiClipboard::new(ctx.clone());
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
         let copied = crate::interop::InteractionBus::with_try_lock(&bus, |b| {
@@ -20497,11 +20521,13 @@ impl HandshakeApp {
         copied
     }
 
-    fn paste_bus_into_code(&mut self, ctx: &egui::Context, system_text: Option<&str>) -> bool {
-        let Some(pane_id) = self.active_editor_pane_id(ctx, ActiveEditorTarget::Code) else {
-            return false;
-        };
-        let panel = self.active_mounted_code_panel();
+    fn paste_bus_into_code(
+        &mut self,
+        ctx: &egui::Context,
+        pane_id: &PaneId,
+        system_text: Option<&str>,
+    ) -> bool {
+        let panel = self.code_panel_in(Some(pane_id)).1;
         let before = panel.buffer();
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
         crate::interop::InteractionBus::with_try_lock(
@@ -20515,7 +20541,7 @@ impl HandshakeApp {
         crate::interop::InteractionBus::with_try_lock(&bus, |b| {
             crate::code_editor::interop_adapter::push_code_edit_undo(
                 b,
-                pane_id,
+                pane_id.clone(),
                 &panel,
                 before,
                 after,
@@ -20528,20 +20554,33 @@ impl HandshakeApp {
     /// Whether the active note may be changed from outside its own input path: it is loaded and shown
     /// in Edit mode. A change before the load has landed would also make the load refuse to install.
     fn active_note_takes_edits(&self) -> bool {
-        let loaded = self.active_rich_document_binding().map_or(true, |(pane_id, document_id)| {
-            self.editor_mounts.rich_documents.is_view_ready(&document_id, &pane_id)
-        });
-        let rich_state = self.active_rich_state();
+        self.note_takes_edits(self.active_note_view())
+    }
+
+    fn note_takes_edits(&self, view: Option<RichDocumentViewKey>) -> bool {
+        let loaded = view
+            .as_ref()
+            .filter(|(_, id)| !crate::editor_pane_factories::is_new_note_id(id))
+            .is_none_or(|(pane_id, document_id)| {
+                self.editor_mounts.rich_documents.is_view_ready(document_id, pane_id)
+            });
+        let rich_state = self.rich_state_of(view);
         let shown_read_only = rich_state.lock().map_or(true, |state| state.shown_read_only);
         loaded && !shown_read_only
     }
 
-    fn copy_rich_selection_to_bus(&mut self, ctx: &egui::Context, cut: bool) -> bool {
-        if cut && !self.active_note_takes_edits() {
+    fn copy_rich_selection_to_bus(
+        &mut self,
+        ctx: &egui::Context,
+        pane_id: &PaneId,
+        cut: bool,
+    ) -> bool {
+        let view = self.note_view_in(pane_id);
+        if cut && !self.note_takes_edits(view.clone()) {
             return false;
         }
         let text = {
-            let rich_state = self.active_rich_state();
+            let rich_state = self.rich_state_of(view.clone());
             let Ok(state) = rich_state.lock() else {
                 return false;
             };
@@ -20558,7 +20597,7 @@ impl HandshakeApp {
         })
         .unwrap_or(false);
         if copied && cut {
-            let rich_state = self.active_rich_state();
+            let rich_state = self.rich_state_of(view);
             if let Ok(mut state) = rich_state.lock() {
                 let _ = state.delete_selection_for_host();
             };
@@ -20566,8 +20605,14 @@ impl HandshakeApp {
         copied
     }
 
-    fn paste_bus_into_rich(&mut self, ctx: &egui::Context, system_text: Option<&str>) -> bool {
-        if !self.active_note_takes_edits() {
+    fn paste_bus_into_rich(
+        &mut self,
+        ctx: &egui::Context,
+        pane_id: &PaneId,
+        system_text: Option<&str>,
+    ) -> bool {
+        let view = self.note_view_in(pane_id);
+        if !self.note_takes_edits(view.clone()) {
             return false;
         }
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
@@ -20576,7 +20621,7 @@ impl HandshakeApp {
         let Some(text) = crate::interop::InteractionBus::text_to_paste(&bus, system_text) else {
             return false;
         };
-        let rich_state = self.active_rich_state();
+        let rich_state = self.rich_state_of(view);
         let Ok(mut state) = rich_state.lock() else {
             return false;
         };
@@ -21694,7 +21739,9 @@ impl HandshakeApp {
             let store = &self.editor_mounts.rich_documents;
             if store.view_keys_for_content_id(&document_id).iter().any(|(view, _)| view == &view_id) {
                 let remaining = self.retained_rich_document_views(&document_id);
-                store.retire_closed_view(&document_id, &view_id, &remaining);
+                if let Some(closed) = store.retire_closed_view(&document_id, &view_id, &remaining) {
+                    self.forget_undo_document(&closed);
+                }
             }
             self.rich_doc_loads.remove(&(view_id, document_id));
         }
@@ -24877,11 +24924,13 @@ impl HandshakeApp {
         if matches!(tab.pane_type, PaneType::LoomWikiPage) {
             if let Some(document_id) = tab.content_id.as_deref().filter(|id| !id.is_empty()) {
                 let remaining_panes = self.retained_rich_document_views(document_id);
-                self.editor_mounts.rich_documents.retire_closed_view(
+                if let Some(closed) = self.editor_mounts.rich_documents.retire_closed_view(
                     document_id,
                     pane_id.as_ref(),
                     &remaining_panes,
-                );
+                ) {
+                    self.forget_undo_document(&closed);
+                }
                 if !remaining_panes.iter().any(|id| id == pane_id.as_ref()) {
                     self.rich_doc_loads.remove(&(
                         pane_id.as_ref().to_owned(),
@@ -24910,6 +24959,10 @@ impl HandshakeApp {
                     .remove_document(&content_id)
             };
             if let Some(panel) = panel {
+                // The code pane without a file keeps its text, and with it its history.
+                if !content_id.is_empty() {
+                    self.forget_undo_document(&panel.undo_key());
+                }
                 if let (Some(uri), Some(runtime)) =
                     (panel.format_uri(), self.runtime_handle.clone())
                 {
@@ -25892,19 +25945,65 @@ impl HandshakeApp {
         let bus_owner =
             crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner().cloned())
                 .flatten();
-        let current_viewport_focused =
-            ctx.input(|input| input.viewport().focused.unwrap_or(input.focused));
-        if !current_viewport_focused
-            && bus_owner
-                .as_ref()
-                .is_some_and(|pane| self.popout_manager.is_popped_out(pane))
-        {
-            return bus_owner;
+        if let Some(popped_out) = self.focused_popout_pane(ctx) {
+            return Some(popped_out);
         }
         if let Some((view_id, _)) = self.focused_handpick_note_binding() {
             return Some(Arc::from(view_id));
         }
         self.active_pane.clone().or(bus_owner)
+    }
+
+    /// The undo key of the document `pane_id` shows.
+    fn undo_document_in(&self, pane_id: &PaneId) -> Option<PaneId> {
+        let state = match self.editor_target_for_pane(pane_id)? {
+            ActiveEditorTarget::Code => {
+                return Some(self.code_panel_in(Some(pane_id)).1.undo_key());
+            }
+            ActiveEditorTarget::Rich => match self.note_view_in(pane_id) {
+                Some((_, document_id)) => self
+                    .editor_mounts
+                    .rich_documents
+                    .canonical_state_for_document(&document_id)?,
+                None => self.editor_mounts.rich_documents.base_state(),
+            },
+        };
+        let key = state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .document_owner()
+            .undo_key();
+        Some(key)
+    }
+
+    /// Tell the undo scope which document every pane shows, so Undo reaches no document out of sight.
+    fn publish_undo_documents(&self, ctx: &egui::Context) {
+        let shown: Vec<_> = self
+            .tab_bar_states
+            .keys()
+            .cloned()
+            .chain(self.focused_handpick_note_binding().map(|(view, _)| Arc::from(view)))
+            .map(|pane_id: PaneId| {
+                let document = self.undo_document_in(&pane_id);
+                (pane_id, document)
+            })
+            .collect();
+        let bus = crate::interop::InteractionBus::get_or_init(ctx);
+        crate::interop::InteractionBus::with_try_lock(&bus, |b| {
+            for (pane_id, document) in shown {
+                b.show_undo_document(&pane_id, document);
+            }
+        });
+    }
+
+    /// Drop the undo history of a document that was closed.
+    fn forget_undo_document(&self, document: &PaneId) {
+        if let Some(ctx) = &self.frame_ctx {
+            let bus = crate::interop::InteractionBus::get_or_init(ctx);
+            crate::interop::InteractionBus::with_try_lock(&bus, |b| {
+                b.forget_undo_document(document);
+            });
+        }
     }
 
     fn undo_target_is_cross_only(&self, pane_id: &PaneId) -> bool {
@@ -28555,9 +28654,13 @@ impl HandshakeApp {
                             && canonical_changed
                             && !self.pending_rich_code_block_saves.contains_key(&content_id)
                         {
-                            self.editor_mounts
+                            if let Some(replaced) = self
+                                .editor_mounts
                                 .code_documents
-                                .remove_document(&content_id);
+                                .remove_document(&content_id)
+                            {
+                                self.forget_undo_document(&replaced.undo_key());
+                            }
                             self.rich_code_block_bindings.remove(&content_id);
                         } else if canonical_changed {
                             self.quick_switcher_nav_status = Some(
@@ -39425,13 +39528,15 @@ impl HandshakeApp {
             self.frame_ctx = Some(ctx.clone());
         }
         if !self.capturing_snapshot {
-            // A pane without a tab keeps no edit history: Undo there would write into what nothing shows.
+            self.publish_undo_documents(ctx);
             let bus = crate::interop::InteractionBus::get_or_init(ctx);
-            crate::interop::InteractionBus::with_try_lock(&bus, |b| {
-                for (pane, _) in self.tab_bar_states.iter().filter(|(_, bar)| bar.tabs.is_empty()) {
-                    b.forget_pane_undo(pane);
-                }
-            });
+            if let Some(notice) = crate::interop::InteractionBus::with_try_lock(&bus, |b| {
+                b.take_undo_notice()
+            })
+            .flatten()
+            {
+                self.quick_switcher_nav_status = Some(notice);
+            }
             for state in self.editor_mounts.rich_documents.states() {
                 if let Ok(mut state) = state.lock() {
                     state.bind_authenticated_context(

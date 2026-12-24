@@ -7,9 +7,10 @@
 //! encodes Handshake's five undo policies so the four panes behave like ONE tool rather than four
 //! editors with ad-hoc per-pane undo:
 //!
-//! - **POLICY-1 (local-first):** Ctrl+Z in a focused pane undoes the most recent action IN THAT PANE,
-//!   not the most recent action globally (the VS Code / Obsidian model). Each pane owns a
-//!   [`PaneUndoRing`]; [`UnifiedUndoScope::undo_local`] touches only the focused pane's ring.
+//! - **POLICY-1 (local-first):** Ctrl+Z in a focused pane undoes the most recent action of the document
+//!   IN THAT PANE, not the most recent action globally (the VS Code / Obsidian model). Each document has
+//!   one [`PaneUndoRing`], however many panes show it; a pane reaches the ring of the document it shows,
+//!   so a document no pane shows cannot be undone.
 //! - **POLICY-2 (cross-pane ring):** an action that touches multiple panes atomically
 //!   (embed-from-atelier, route-to-stage, canvas placement) is pushed to the ONE
 //!   [`CrossPaneUndoRing`]; the dedicated `undo-cross-pane` command (Ctrl+Shift+Z) undoes the most
@@ -428,15 +429,21 @@ impl CrossPaneUndoRing {
     }
 }
 
-/// The one unified undo scope. Holds a [`PaneUndoRing`] per pane plus the single [`CrossPaneUndoRing`].
+/// The one unified undo scope. Holds a [`PaneUndoRing`] per document plus the single
+/// [`CrossPaneUndoRing`].
+///
+/// Editors push under the undo key of their document. The `pane_id` argument of the local methods is a
+/// pane, which reaches the ring of the document it shows, or else a ring key used as it is.
 ///
 /// POLICY-3 (session-scoped, NEVER persisted): this type deliberately does NOT derive or implement
 /// `Serialize`/`Deserialize`. The AC-3 proof asserts a fresh scope is empty and that the type cannot be
 /// serialized — adding a `#[derive(Serialize)]` here is a contract FAILURE.
 #[derive(Debug, Default)]
 pub struct UnifiedUndoScope {
-    /// One bounded undo ring per pane (POLICY-1 local-first).
+    /// One bounded undo ring per document (POLICY-1 local-first).
     pane_rings: HashMap<PaneId, PaneUndoRing>,
+    /// The undo key of the document each pane shows.
+    shown: HashMap<PaneId, PaneId>,
     /// The single cross-pane ring (POLICY-2).
     cross_pane_ring: CrossPaneUndoRing,
     pending_cross_pane: HashMap<String, PendingCrossPaneAction>,
@@ -469,34 +476,56 @@ impl UnifiedUndoScope {
     pub fn new() -> Self {
         Self {
             pane_rings: HashMap::new(),
+            shown: HashMap::new(),
             cross_pane_ring: CrossPaneUndoRing::new(),
             pending_cross_pane: HashMap::new(),
         }
     }
 
-    /// Push a local-pane action onto `pane_id`'s ring, creating the ring on first use (POLICY-1).
+    /// `pane_id` shows the document with the undo key `document`, or nothing that keeps a history.
+    pub(crate) fn show_document(&mut self, pane_id: &PaneId, document: Option<PaneId>) {
+        match document {
+            Some(document) => self.shown.insert(pane_id.clone(), document),
+            None => self.shown.remove(pane_id),
+        };
+    }
+
+    fn ring_key<'a>(&'a self, pane_id: &'a PaneId) -> &'a PaneId {
+        self.shown.get(pane_id).unwrap_or(pane_id)
+    }
+
+    fn ring(&self, pane_id: &PaneId) -> Option<&PaneUndoRing> {
+        self.pane_rings.get(self.ring_key(pane_id))
+    }
+
+    fn ring_mut(&mut self, pane_id: &PaneId) -> Option<&mut PaneUndoRing> {
+        let key = self.ring_key(pane_id).clone();
+        self.pane_rings.get_mut(&key)
+    }
+
+    /// Push a local action onto the ring of `pane_id`, creating the ring on first use (POLICY-1).
     pub fn push_local(&mut self, pane_id: PaneId, action: UndoAction) {
+        let key = self.ring_key(&pane_id).clone();
         self.pane_rings
-            .entry(pane_id.clone())
-            .or_insert_with(|| PaneUndoRing::new(pane_id))
+            .entry(key.clone())
+            .or_insert_with(|| PaneUndoRing::new(key))
             .push(action);
     }
 
-    /// Drop the local history of a pane. Cross-pane actions stay.
-    pub fn forget_pane(&mut self, pane_id: &PaneId) {
-        self.pane_rings.remove(pane_id);
+    /// Drop the history of a document that was closed. Cross-pane actions stay.
+    pub(crate) fn forget_document(&mut self, document: &PaneId) {
+        self.pane_rings.remove(document);
     }
 
     /// Pop the most recent local action for `pane_id` for undo. `None` when the pane has no ring or
     /// nothing to undo. The CALLER invokes the returned action (so the bus can choose sync vs async
     /// dispatch). This is the local-first primitive (POLICY-1).
     pub fn pop_undo_local(&mut self, pane_id: &PaneId) -> Option<UndoAction> {
-        self.pane_rings.get_mut(pane_id)?.pop_undo()
+        self.ring_mut(pane_id)?.pop_undo()
     }
 
     pub fn local_undo_requires_runtime(&self, pane_id: &PaneId) -> bool {
-        self.pane_rings
-            .get(pane_id)
+        self.ring(pane_id)
             .and_then(PaneUndoRing::peek_undo)
             .map(|action| action.undo_async_fn.is_some())
             .unwrap_or(false)
@@ -504,12 +533,11 @@ impl UnifiedUndoScope {
 
     /// Pop the most recently undone local action for `pane_id` for redo.
     pub fn pop_redo_local(&mut self, pane_id: &PaneId) -> Option<UndoAction> {
-        self.pane_rings.get_mut(pane_id)?.pop_redo()
+        self.ring_mut(pane_id)?.pop_redo()
     }
 
     pub fn local_redo_requires_runtime(&self, pane_id: &PaneId) -> bool {
-        self.pane_rings
-            .get(pane_id)
+        self.ring(pane_id)
             .and_then(PaneUndoRing::peek_redo)
             .map(|action| action.redo_async_fn.is_some())
             .unwrap_or(false)
@@ -519,7 +547,7 @@ impl UnifiedUndoScope {
     /// MC-1). Returns `true` when a tail entry existed and was replaced, `false` when the pane has no
     /// ring or an empty ring (the caller then `push_local`s a fresh entry). See [`PaneUndoRing::replace_tail`].
     pub fn replace_local_tail(&mut self, pane_id: &PaneId, action: UndoAction) -> bool {
-        match self.pane_rings.get_mut(pane_id) {
+        match self.ring_mut(pane_id) {
             Some(ring) => ring.replace_tail(action),
             None => false,
         }
@@ -631,8 +659,7 @@ impl UnifiedUndoScope {
     /// The number of undoable actions in `pane_id`'s local ring (the "Undo ({n})" indicator — AC-6).
     /// `0` when the pane has no ring yet.
     pub fn local_undo_count(&self, pane_id: &PaneId) -> usize {
-        self.pane_rings
-            .get(pane_id)
+        self.ring(pane_id)
             .map(|r| r.undo_len())
             .unwrap_or(0)
     }
@@ -644,16 +671,14 @@ impl UnifiedUndoScope {
 
     /// True when `pane_id`'s local ring can undo.
     pub fn can_undo_local(&self, pane_id: &PaneId) -> bool {
-        self.pane_rings
-            .get(pane_id)
+        self.ring(pane_id)
             .map(|r| r.can_undo())
             .unwrap_or(false)
     }
 
     /// True when `pane_id`'s local ring can redo.
     pub fn can_redo_local(&self, pane_id: &PaneId) -> bool {
-        self.pane_rings
-            .get(pane_id)
+        self.ring(pane_id)
             .map(|r| r.can_redo())
             .unwrap_or(false)
     }
@@ -684,8 +709,7 @@ impl UnifiedUndoScope {
     /// (MC-5): `(local_descriptions, cross_pane_descriptions)`, newest first, each capped at `n`.
     pub fn history_preview(&self, pane_id: &PaneId, n: usize) -> (Vec<String>, Vec<String>) {
         let local = self
-            .pane_rings
-            .get(pane_id)
+            .ring(pane_id)
             .map(|r| r.recent_descriptions(n))
             .unwrap_or_default();
         let cross = self.cross_pane_ring.recent_descriptions(n);
