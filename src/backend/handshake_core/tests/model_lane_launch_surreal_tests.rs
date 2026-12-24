@@ -2924,7 +2924,18 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
         .await
         .expect("the original exact owner retains its launch audit record");
     assert_eq!(replay.run, running.run);
-    assert_eq!(replay.lanes, running.lanes);
+    // The replay shows the lane as the revocation ended it. Everything else stays, also the event of its own row.
+    let mut ended = running.lanes[0].clone();
+    ended.inner.status = ModelLaneStatus::Cancelled;
+    ended.inner.recovery_state = ModelLaneRecoveryState::Terminal;
+    ended.inner.failstate_code = Some("CX-MM-007".into());
+    ended.inner.reason_ref =
+        Some(format!("cloud-consent-revoked://dexterity/{}/{}", contract.run_id, contract.lane_id));
+    ended.inner.recovery_hint_ref =
+        Some("usermanual://model-lane-cloud-projection-consent#recovery".into());
+    ended.inner.last_runtime_status_ref =
+        Some(format!("runtime-status://dexterity/{}/cloud-consent-revoked", contract.lane_id));
+    assert_eq!(replay.lanes, vec![ended]);
     // Cloud consent replay requires the exact writable scope (require_exact_cloud_launch_scope);
     // the reader-only store keeps covering the audit replays above and below.
     let consent = read
