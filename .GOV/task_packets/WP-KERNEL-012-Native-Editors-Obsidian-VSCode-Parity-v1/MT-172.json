@@ -68358,5 +68358,21 @@
       "the new refusal test accepts any error and refuses before the transaction opens; a withdrawal inside the transaction is proven by reading only",
       "a database error in the local log can repeat a field value of the run or lane record; no path for tokens, prompts or provider text was found"
     ]
+  },
+  "host_lead_20261224_start_tabs_and_tab_order": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "requirement": "WP-KERNEL-011 MT-012: choosing a module activates its default tab",
+    "start_tabs": {
+      "decision": "Temporary deviation, by the host lead under the Operator's delegation: MAIN opens on Notes, STAGE on Flight Recorder, LAB on Model Runtime",
+      "why": "the default pages Workspace, Fonts and Inference Lab say that they have no content in this version, and the Operator asked for a clear UI",
+      "ends": "each module goes back to its MT-012 default tab as soon as that page has content; no tab is removed"
+    },
+    "tab_order": {
+      "decision": "A page that is already open stays in its place; missing pages are added before the open tabs",
+      "why": "keeps open notes whole; the reviewer finds it in line with 'existing open tabs preserved at the end'"
+    },
+    "review": "shell-1 83271f7c and shell-2 a448cafc: GO by ad1ca30f2ac10807d by reading only, as reported by a90349c6e7a4bf315",
+    "open_question_to_operator": "whether the Vulkan lane may write its new V3 test script; not part of MT-172"
   }
 }
