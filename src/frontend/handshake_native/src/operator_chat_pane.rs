@@ -330,12 +330,20 @@ pub(crate) struct UsableModel {
     pub author_id: String,
 }
 
+/// How a local model is named in Runtime Chat and in the list of Operator Chat.
+fn local_model_label(display_name: &str, profile_id: Option<&str>) -> String {
+    match profile_id {
+        Some(profile_id) => format!("Local: {display_name} (profile {profile_id})"),
+        None => format!("Local: {display_name}"),
+    }
+}
+
 /// The models of the inventory that can answer now. A subagent is not among them, because it only stores the prompt.
 pub(crate) fn usable_models(inventory: &OperatorChatModelInventory) -> Vec<UsableModel> {
     let local = inventory.local.iter().filter(|row| row.ready).filter_map(|row| {
         let profile = row.engine_profile.clone()?;
         Some(UsableModel {
-            label: format!("Local: {} (profile {})", row.display_name, profile.profile.id),
+            label: local_model_label(&row.display_name, Some(&profile.profile.id)),
             author_id: profile_selection_author_id(&profile),
             selection: OperatorChatLaunchSelection::local(profile),
         })
@@ -1418,7 +1426,7 @@ impl OperatorChatUiState {
     fn choose_local(&mut self, selection: OperatorChatLaunchSelection, display: String) {
         self.pending_selection = None;
         self.selected = None;
-        self.selected_model = format!("Pending profile: {display}");
+        self.selected_model = display.clone();
         self.local_candidate = Some((selection, display));
         self.choose_profile = None;
         self.error = None;
@@ -2794,14 +2802,6 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 ui.separator();
             }
 
-            ui.label(format!(
-                "Inventory authority: {}",
-                if state.inventory.inventory_source == "operator_chat_backend" {
-                    "operator_chat_backend"
-                } else {
-                    "not loaded"
-                }
-            ));
             ui.label("Governed owner session");
             for row in &state.inventory.sessions {
                 let author = session_selection_author_id(&row.session_id);
@@ -2821,11 +2821,6 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 if !state.pending_models {
                     ui.label("Engine profiles changed. Refresh models before another local launch.");
                 }
-            } else if let Some(active) = state.inventory.active_engine_profile.as_ref() {
-                ui.label(format!(
-                    "Workspace active profile: {} / revision {}",
-                    active.profile_id, active.revision,
-                ));
             }
             // Model picker: a local row is a candidate until ordinary launch succeeds.
             ui.horizontal_wrapped(|ui| {
@@ -2878,19 +2873,14 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 } else {
                     "runtime not ready"
                 };
-                let detail = row.engine_profile.as_ref().map(|snapshot| format!(
-                    "{} / revision {} / {:?} / {:?} / {}",
-                    snapshot.profile.id, snapshot.profile.revision,
-                    snapshot.profile.engine, snapshot.profile.device,
-                    snapshot.profile.preset.name,
-                )).unwrap_or_else(|| row.runtime_binding.clone());
                 let active = !state.profile_inventory_stale && row.engine_profile.as_ref().is_some_and(|snapshot|
                     state.inventory.active_engine_profile.as_ref().is_some_and(|active|
                         active.profile_id == snapshot.profile.id
                         && active.revision == snapshot.profile.revision
                         && active.fingerprint == snapshot.fingerprint));
-                let label = format!("LOCAL  {}  ({})  [{}]{}",
-                    row.display_name, detail, status, if active { " [active]" } else { "" });
+                let name = local_model_label(&row.display_name,
+                    row.engine_profile.as_ref().map(|snapshot| snapshot.profile.id.as_str()));
+                let label = format!("{name}  [{status}]{}", if active { " [active]" } else { "" });
                 if row_ready && !state.pending_launch && labelled_button(ui, &author, &label) {
                     // Acknowledge the candidate UI effect only. The ordinary launch owns local audit.
                     if state.pending_selection.is_none() {
@@ -2899,7 +2889,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     if let Some(profile) = row.engine_profile.clone() {
                         select_model = Some((
                             OperatorChatLaunchSelection::local(profile),
-                            detail,
+                            name,
                         ));
                     }
                 } else if !row_ready || state.pending_launch {
@@ -3060,9 +3050,6 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     }
                 });
             }
-            if state.local_candidate.is_some() && !state.pending_launch && !state.profile_inventory_stale {
-                ui.label("Pending profile. Complete owner, folder and prompt, then launch.");
-            }
             if state.pending_launch {
                 ui.label("Launching and recording the selection audit...");
             }
@@ -3102,6 +3089,34 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             ui.separator();
             let scope_active = self.recovery_scope_is_active();
             fold(ui, DETAILS_AUTHOR_ID, "Details", |ui| {
+                ui.label(format!(
+                    "Inventory authority: {}",
+                    if state.inventory.inventory_source == "operator_chat_backend" {
+                        "operator_chat_backend"
+                    } else {
+                        "not loaded"
+                    }
+                ));
+                if state.local_candidate.is_some() && !state.pending_launch && !state.profile_inventory_stale {
+                    ui.label("Pending profile. Complete owner, folder and prompt, then launch.");
+                }
+                if let Some(active) = state.inventory.active_engine_profile.as_ref()
+                    .filter(|_| !state.profile_inventory_stale)
+                {
+                    ui.label(format!(
+                        "Workspace active profile: {} / revision {}",
+                        active.profile_id, active.revision,
+                    ));
+                }
+                for row in &state.inventory.local {
+                    let detail = row.engine_profile.as_ref().map(|snapshot| format!(
+                        "{} / revision {} / {:?} / {:?} / {}",
+                        snapshot.profile.id, snapshot.profile.revision,
+                        snapshot.profile.engine, snapshot.profile.device,
+                        snapshot.profile.preset.name,
+                    )).unwrap_or_else(|| row.runtime_binding.clone());
+                    ui.label(format!("{}: {detail}", row.display_name));
+                }
                 ui.label("Persisted routing lifecycle request (JSON)");
                 labelled_text_edit(
                     ui,
