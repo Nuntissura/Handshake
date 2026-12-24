@@ -4861,8 +4861,10 @@
     "counts": {
       "paths": 85,
       "equal": 50,
-      "changed": 26,
-      "replaced": 9
+      "changed": 25,
+      "replaced": 9,
+      "removed": 0,
+      "lost": 1
     },
     "equal_paths": [
       "src/backend/handshake_core/.gitattributes",
