@@ -509,6 +509,17 @@ async fn mt259_range_endpoint_and_tier_serving_over_http() {
     let (thumb_asset_id, thumb_hash, _) =
         make_original_asset(&store.db, tmp.path(), &ws, "image/png", &thumb_bytes).await;
     let ctx = WriteContext::human(None);
+    // Both files go to the ArtifactStore first. The content route only reads, and a login with a read
+    // right may not write the binding that a file in the old layout still needs.
+    for (id, bytes) in [(&asset_id, &original_bytes), (&thumb_asset_id, &thumb_bytes)] {
+        let asset = store.db.get_asset(&ws, id).await.expect("seeded asset");
+        assert_eq!(
+            &handshake_core::loom_fs::migrate_loom_asset(&store.db, &ctx, tmp.path(), &asset, None)
+                .await
+                .expect("move the seeded file to the ArtifactStore"),
+            bytes,
+        );
+    }
     store
         .db
         .upsert_media_tier(

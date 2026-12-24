@@ -517,40 +517,6 @@ fn combine_test_body_and_cleanup(
     }
 }
 
-/// Test-only record of every OS-vault lane a login wrote (api::authority `store_session_secret`):
-/// (store path, vault namespace, lane). Login tests rarely log out, so without this every test
-/// session left a `<session>.handshake-local-accounts-<hash>` credential behind until the Windows
-/// Credential Manager refused further writes (error 8).
-#[cfg(all(test, feature = "os-keychain"))]
-static TEST_VAULT_LANES: StdMutex<Vec<(PathBuf, String, String)>> = StdMutex::new(Vec::new());
-
-#[cfg(all(test, feature = "os-keychain"))]
-pub(crate) fn record_test_vault_lane(store_path: PathBuf, namespace: String, lane: String) {
-    if let Ok(mut lanes) = TEST_VAULT_LANES.lock() {
-        lanes.push((store_path, namespace, lane));
-    }
-}
-
-/// Recorded lanes on non-Windows platforms are the only available exact ownership proof.
-#[cfg(all(test, feature = "os-keychain"))]
-fn settle_recorded_lanes(store_path: &std::path::Path) -> Result<(), String> {
-    let mut lanes = TEST_VAULT_LANES
-        .lock()
-        .map_err(|_| "test vault log poisoned")?;
-    #[cfg(not(windows))]
-    for (_, namespace, lane) in lanes.iter().filter(|(path, _, _)| path == store_path) {
-        use crate::model_runtime::cloud::secrets_vault::{
-            OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
-        };
-        match OsKeychainSecretsVault::new(namespace.clone()).delete(lane) {
-            Ok(()) | Err(SecretsVaultError::NoSecretForLane(_)) => {}
-            Err(_) => return Err("recorded test session cleanup failed".into()),
-        }
-    }
-    lanes.retain(|(path, _, _)| path != store_path);
-    Ok(())
-}
-
 pub(crate) struct TestVault {
     config: SurrealStorageConfig,
     #[cfg(all(
@@ -606,8 +572,6 @@ impl TestVault {
             any(test, feature = "test-utils", feature = "surreal-test-support")
         ))]
         self.vault.finish_after_close()?;
-        #[cfg(all(test, feature = "os-keychain"))]
-        settle_recorded_lanes(config.path())?;
         Ok(())
     }
 }
@@ -668,8 +632,6 @@ async fn close_owned_store(
                 "test vault entries require their original fixture owner".into(),
             ));
         }
-        #[cfg(all(test, feature = "os-keychain"))]
-        settle_recorded_lanes(config.path()).map_err(StorageError::Database)?;
     }
     let removal = std::fs::remove_dir_all(&data_dir);
     let mut failures = Vec::new();
@@ -4385,7 +4347,7 @@ async fn write_vault_entries_like_the_product(
     let invitations = storage
         .member_invitation_vault_namespace()
         .expect("invitation vault namespace");
-    // The session vault uses the same installation hash (`api::authority::store_session_secret`).
+    // Older builds kept each login's bearer under the same installation hash (`api::authority`).
     let sessions = invitations.replace(
         "handshake-member-enrollment-invitations-",
         "handshake-local-accounts-",

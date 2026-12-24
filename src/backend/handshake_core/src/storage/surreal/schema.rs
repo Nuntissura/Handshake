@@ -3032,25 +3032,27 @@ fn restore_pre_indexed_grant_schema(mut source: String) -> String {
         source = source.replacen(current, previous, 1);
     }
     for (name, previous) in PRE_INDEXED_GRANT_FUNCTION_TEXTS {
-        let current = schema_function_definition(name);
+        // The text of that revision: today's text has later changes that the steps above took out.
+        let current = function_definition_in(&source, name).to_owned();
         assert_eq!(
-            source.matches(current).count(),
+            source.matches(current.as_str()).count(),
             1,
             "current {name} definition must occur exactly once"
         );
-        source = source.replacen(current, previous, 1);
+        source = source.replacen(&current, previous, 1);
     }
     // MT-166: drop the select-grant helper, restore the revision-161 ledger access check and the
     // inline protected_resources grant subquery.
-    let helper = schema_function_definition("mt166_resource_select_grant");
+    let helper = function_definition_in(&source, "mt166_resource_select_grant").to_owned();
     assert_eq!(
-        source.matches(helper).count(),
+        source.matches(helper.as_str()).count(),
         1,
         "MT-166 select-grant helper must occur exactly once"
     );
     source = source.replacen(&format!("{helper}\n\n"), "", 1);
+    let ledger_access = function_definition_in(&source, "mt109_ledger_access").to_owned();
     source = source.replacen(
-        schema_function_definition("mt109_ledger_access"),
+        &ledger_access,
         PRE_MT166_LEDGER_ACCESS_FUNCTION,
         1,
     );
@@ -3082,13 +3084,17 @@ fn restore_pre_document_grant_schema(source: String) -> String {
 
 /// The complete `DEFINE FUNCTION OVERWRITE fn::<name>(` statement from [`SCHEMA`].
 fn schema_function_definition(name: &str) -> &'static str {
-    let start = SCHEMA
+    function_definition_in(SCHEMA, name)
+}
+
+fn function_definition_in<'a>(source: &'a str, name: &str) -> &'a str {
+    let start = source
         .find(&format!("DEFINE FUNCTION OVERWRITE fn::{name}("))
         .expect("canonical schema defines the grant/access function");
     // Brace-aware end: a function body may close an inner block with a column-0 `};`
     // (fn::mt120_workspace_delete), which a plain "\n};" search would truncate.
-    let end = surql_statement_end(SCHEMA, start).expect("grant/access function terminates");
-    &SCHEMA[start..end]
+    let end = surql_statement_end(source, start).expect("grant/access function terminates");
+    &source[start..end]
 }
 
 const ARGUS_RECEIPT_SCHEMA_DELTAS: [(&str, &str); 2] = [
@@ -15608,7 +15614,9 @@ mod tests {
         // MT-172: +1 shared declaration (fn::mt109_session_row_live).
         // MT-172: +1 production declaration that revision 171 had with another text
         // (fn::wp012_profile_admission_current_head: the workspace is compared as a record).
-        assert_eq!(changed.len(), if production { 473 } else { 199 });
+        // MT-172: +3 shared declarations (fn::mt154_account_row, fn::mt154_account_catalog_read, fn::mt154_account_receipt)
+        // and +1 production declaration (fn::wp012_validator_association_snapshot), which revision 171 had with another text.
+        assert_eq!(changed.len(), if production { 477 } else { 202 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

@@ -24241,118 +24241,118 @@ impl HandshakeApp {
         }
 
         // 1. Drain a delivered settings LOAD (try_lock; never hold across ui.* — red-team MC1).
-        if let Ok(mut cell) = self.settings_load_cell.try_lock() {
-            if let Some(delivery) = cell.take() {
-                // Publication proves the worker finished its transport call. The UI consumer alone
-                // clears this gate after taking the result, so an older worker cannot clear ownership
-                // for a newer operation.
-                self.settings_io_in_flight
-                    .store(false, std::sync::atomic::Ordering::SeqCst);
-                let current = self.settings_loaded_project_id.as_deref()
-                    == Some(delivery.workspace_id.as_str())
-                    && self.settings_workspace_generation == delivery.generation;
-                if current {
-                    match delivery.result {
-                        Ok(blob) => {
-                            let fallback =
-                                crate::workspace_settings::default_workspace_settings_state();
-                            let remote = match blob {
-                                // A stored blob is normalized against defaults (red-team R6/MC6).
-                                Some(value) => {
-                                    crate::workspace_settings::normalize_workspace_settings_state(
-                                        &value, &fallback,
-                                    )
-                                }
-                                // First run (no settings yet): keep the defaults.
-                                None => fallback,
-                            };
-                            let baseline = self
-                                .settings_durable_baselines
-                                .get(&delivery.workspace_id)
-                                .cloned()
-                                .unwrap_or_else(
-                                    crate::workspace_settings::default_workspace_settings_state,
-                                );
-                            let local = self
-                                .settings_unsaved_by_workspace
-                                .get(&delivery.workspace_id)
-                                .cloned()
-                                .unwrap_or_else(|| remote.clone());
-                            let merged =
-                            crate::workspace_settings::merge_loaded_settings_preserving_local_changes(
-                                &remote.to_settings_state(),
-                                &baseline,
-                                &local,
+        // The lock ends here: taking the result over needs all of `self`.
+        let delivered = self.settings_load_cell.try_lock().ok().and_then(|mut cell| cell.take());
+        if let Some(delivery) = delivered {
+            // Publication proves the worker finished its transport call. The UI consumer alone
+            // clears this gate after taking the result, so an older worker cannot clear ownership
+            // for a newer operation.
+            self.settings_io_in_flight
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            let current = self.settings_loaded_project_id.as_deref()
+                == Some(delivery.workspace_id.as_str())
+                && self.settings_workspace_generation == delivery.generation;
+            if current {
+                match delivery.result {
+                    Ok(blob) => {
+                        let fallback =
+                            crate::workspace_settings::default_workspace_settings_state();
+                        let remote = match blob {
+                            // A stored blob is normalized against defaults (red-team R6/MC6).
+                            Some(value) => {
+                                crate::workspace_settings::normalize_workspace_settings_state(
+                                    &value, &fallback,
+                                )
+                            }
+                            // First run (no settings yet): keep the defaults.
+                            None => fallback,
+                        };
+                        let baseline = self
+                            .settings_durable_baselines
+                            .get(&delivery.workspace_id)
+                            .cloned()
+                            .unwrap_or_else(
+                                crate::workspace_settings::default_workspace_settings_state,
                             );
-                            self.settings_retry_snapshots.remove(&delivery.workspace_id);
-                            self.settings_durable_baselines
-                                .insert(delivery.workspace_id.clone(), remote.clone());
-                            if merged == remote {
-                                self.settings_unsaved_by_workspace
-                                    .remove(&delivery.workspace_id);
-                                // Exact GET readback proves the current local snapshot is durable. This
-                                // resolves both a prior Load failure and a PUT whose response was lost
-                                // after the server committed it.
-                                self.settings_failures.remove(&delivery.workspace_id);
-                            } else {
-                                self.settings_unsaved_by_workspace
-                                    .insert(delivery.workspace_id.clone(), merged.clone());
-                                if !self.settings_save_queue.contains(&delivery.workspace_id) {
-                                    self.settings_save_queue.push_back(delivery.workspace_id.clone());
-                                }
-                                self.settings_save_due_at =
-                                    Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
+                        let local = self
+                            .settings_unsaved_by_workspace
+                            .get(&delivery.workspace_id)
+                            .cloned()
+                            .unwrap_or_else(|| remote.clone());
+                        let merged =
+                        crate::workspace_settings::merge_loaded_settings_preserving_local_changes(
+                            &remote.to_settings_state(),
+                            &baseline,
+                            &local,
+                        );
+                        self.settings_retry_snapshots.remove(&delivery.workspace_id);
+                        self.settings_durable_baselines
+                            .insert(delivery.workspace_id.clone(), remote.clone());
+                        if merged == remote {
+                            self.settings_unsaved_by_workspace
+                                .remove(&delivery.workspace_id);
+                            // Exact GET readback proves the current local snapshot is durable. This
+                            // resolves both a prior Load failure and a PUT whose response was lost
+                            // after the server committed it.
+                            self.settings_failures.remove(&delivery.workspace_id);
+                        } else {
+                            self.settings_unsaved_by_workspace
+                                .insert(delivery.workspace_id.clone(), merged.clone());
+                            if !self.settings_save_queue.contains(&delivery.workspace_id) {
+                                self.settings_save_queue.push_back(delivery.workspace_id.clone());
                             }
-                            self.workspace_settings = merged;
-                            self.swarm_concurrency_refresh_pending = true;
-                            // Back the in-memory flags from the loaded settings (apply theme next frame).
-                            self.pending_theme_change =
-                                Some(self.workspace_settings.theme.to_hs_theme());
-                            self.view_mode = match self.workspace_settings.view_mode {
-                                crate::workspace_settings::SettingsViewMode::Nsfw => ViewMode::Nsfw,
-                                crate::workspace_settings::SettingsViewMode::Sfw => ViewMode::Sfw,
-                            };
-                            // WIRE-INTO-LIVE (MT-072): apply loaded editor prefs plus code/rich keymap
-                            // overrides to the mounted editors so a stored workspace opens with its
-                            // persisted editor configuration in effect (parity with theme/view_mode above),
-                            // not only after the user re-touches a control.
-                            self.sync_editor_prefs_to_panel();
-                            self.sync_editor_keymap_to_panel();
-                            // Editor preferences have their own records, which go before the settings blob.
-                            self.enqueue_preference_hydrate();
-                            if self
-                                .settings_failures
-                                .get(&delivery.workspace_id)
-                                .is_some_and(|(operation, _)| {
-                                    *operation
-                                    == crate::settings_dialog::SettingsPersistenceOperation::Load
-                                })
-                            {
-                                self.settings_failures.remove(&delivery.workspace_id);
-                            }
+                            self.settings_save_due_at =
+                                Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
                         }
-                        Err(msg) => {
-                            self.settings_failures.insert(
-                                delivery.workspace_id.clone(),
-                                (
-                                    crate::settings_dialog::SettingsPersistenceOperation::Load,
-                                    msg,
-                                ),
-                            );
+                        self.workspace_settings = merged;
+                        self.swarm_concurrency_refresh_pending = true;
+                        // Back the in-memory flags from the loaded settings (apply theme next frame).
+                        self.pending_theme_change =
+                            Some(self.workspace_settings.theme.to_hs_theme());
+                        self.view_mode = match self.workspace_settings.view_mode {
+                            crate::workspace_settings::SettingsViewMode::Nsfw => ViewMode::Nsfw,
+                            crate::workspace_settings::SettingsViewMode::Sfw => ViewMode::Sfw,
+                        };
+                        // WIRE-INTO-LIVE (MT-072): apply loaded editor prefs plus code/rich keymap
+                        // overrides to the mounted editors so a stored workspace opens with its
+                        // persisted editor configuration in effect (parity with theme/view_mode above),
+                        // not only after the user re-touches a control.
+                        self.sync_editor_prefs_to_panel();
+                        self.sync_editor_keymap_to_panel();
+                        // Editor preferences have their own records, which go before the settings blob.
+                        self.enqueue_preference_hydrate();
+                        if self
+                            .settings_failures
+                            .get(&delivery.workspace_id)
+                            .is_some_and(|(operation, _)| {
+                                *operation
+                                == crate::settings_dialog::SettingsPersistenceOperation::Load
+                            })
+                        {
+                            self.settings_failures.remove(&delivery.workspace_id);
                         }
                     }
-                    if let Some((operation, message)) =
-                        self.settings_failures.get(&delivery.workspace_id).cloned()
-                    {
-                        self.settings_retry_operation = Some(operation);
-                        self.settings_persist_error = Some(message);
-                    } else {
-                        self.settings_retry_operation = None;
-                        self.settings_persist_error = None;
+                    Err(msg) => {
+                        self.settings_failures.insert(
+                            delivery.workspace_id.clone(),
+                            (
+                                crate::settings_dialog::SettingsPersistenceOperation::Load,
+                                msg,
+                            ),
+                        );
                     }
                 }
-                ctx.request_repaint();
+                if let Some((operation, message)) =
+                    self.settings_failures.get(&delivery.workspace_id).cloned()
+                {
+                    self.settings_retry_operation = Some(operation);
+                    self.settings_persist_error = Some(message);
+                } else {
+                    self.settings_retry_operation = None;
+                    self.settings_persist_error = None;
+                }
             }
+            ctx.request_repaint();
         }
 
         // 2. Drain a delivered settings SAVE result.
@@ -24761,7 +24761,7 @@ impl HandshakeApp {
             .filter(|feature| !matches!(feature, PaneType::Placeholder(label) if label.is_empty()))
             .cloned().collect();
         registered_features.sort_by_key(|feature| feature.label());
-        let mut view = crate::settings_dialog::SettingsView {
+        let view = crate::settings_dialog::SettingsView {
             engine_profiles,
             registered_features: &registered_features,
             open_count: self.settings_open_count,

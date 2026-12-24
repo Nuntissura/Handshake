@@ -1422,8 +1422,8 @@ async fn deleted_backlink_target_converges_on_the_next_source_save_body() {
     let seed = workload_seed();
     println!("SWARM_SEED={seed}");
     let store = open_store_measured().await;
-    let workspace_id = op_within("create workspace", SETUP_BOUND, store.create_workspace()).await;
-    let doc_api = DocApi::boot(&store).await;
+    let doc_api = op_within("boot document api", SETUP_BOUND, DocApi::boot(&store)).await;
+    let workspace_id = op_within("create workspace", SETUP_BOUND, doc_api.create_workspace(&store)).await;
 
     let source = store
         .db
@@ -1435,6 +1435,14 @@ async fn deleted_backlink_target_converges_on_the_next_source_save_body() {
         .create_knowledge_rich_document(new_document(&workspace_id, "D-142-6 target", "target"))
         .await
         .expect("create target");
+    for document in [&source, &target] {
+        op_within(
+            "give the document to its owner",
+            SETUP_BOUND,
+            doc_api.give_to_owner(&workspace_id, &document.rich_document_id),
+        )
+        .await;
+    }
 
     let rows = store
         .db

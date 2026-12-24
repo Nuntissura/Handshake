@@ -3,7 +3,8 @@
 // The product names its vault entries after the installation: SHA-256 over (store path, namespace,
 // database). It writes three kinds (Windows Credential Manager target = `<lane>.<service>`):
 //
-// * `<session uuid>.handshake-local-accounts-<hash>` (`api::authority::store_session_secret`);
+// * `<session uuid>.handshake-local-accounts-<hash>` (builds before the login stopped writing it, and tests
+//   that plant one; `api::authority::delete_session_secret` removes it);
 // * `server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-<hash>`
 //   (`model_runtime::cloud::secrets_vault::recipient_credential_vault`);
 // * `invitation/identity_enrollment/<operation uuid>.handshake-member-enrollment-invitations-<hash>`
