@@ -21,6 +21,10 @@
 //! * A queue belongs to one authenticated owner. `enqueue` stores the account,
 //!   principal, AccessSpace and workspace on the job, and every statement
 //!   requires them, so another owner's queue neither sees nor changes the job.
+//! * Each write to a job of that owner also requires, in its own transaction, that the login of the queue is
+//!   still live and may still write in the workspace ([`authorized`]).
+//! * A claim sets `iteration_n` past every stored outcome of the job, so a job given up and taken again
+//!   records new outcomes instead of colliding with old ones.
 //! * `escalate_inner` also compare-and-swaps on `escalation_tier`, and appends to
 //!   `escalation_history` server-side with `array::append` so a concurrent
 //!   escalation cannot clobber a step by writing back a stale array.
@@ -36,7 +40,9 @@ use super::job::{
     EscalationStep, EscalationTier, MicroTaskClaim, MicroTaskJob, MicroTaskJobId, MicroTaskJobState,
 };
 use crate::process_ledger::ReclaimResourceScope;
-use crate::storage::surreal::retry::{classify_surreal_storage_error, RetryClass};
+use crate::storage::surreal::retry::{
+    classify_surreal_storage_error, retry_transaction_conflicts, RetryClass,
+};
 use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
 
 pub(crate) const JOB_TABLE: &str = "kernel_micro_task_job";
@@ -57,6 +63,9 @@ pub enum QueueError {
     InvalidEscalation,
     #[error("job not found")]
     NotFound,
+    /// The login of the queue ended, or it may no longer write in the workspace.
+    #[error("the login or its access to the workspace has ended")]
+    AccessEnded,
     #[error("hardgated job rejects further claims")]
     HardGated,
     #[error("HardGate transition requires a decision_request mailbox receipt")]
@@ -156,6 +165,8 @@ pub(crate) struct OwnerFields {
     actor_principal_id: String,
     access_space_id: String,
     workspace_id: String,
+    /// The `authenticated_sessions` record of the login that the queue acts under.
+    login: RecordId,
 }
 
 macro_rules! owned {
@@ -168,10 +179,79 @@ macro_rules! owned {
 }
 pub(crate) use owned;
 
+/// The message of the refusal that [`authorized`] throws.
+pub(crate) const ACCESS_ENDED: &str = "mt-job-access-ended";
+
+/// Statements that refuse the write unless the login of `$owner` is live and still holds the right to write in the
+/// workspace. They touch the login and the grant, so a revocation that commits at the same time makes one fail.
+macro_rules! authorized {
+    () => {
+        " LET $login = $owner.login; \
+         IF !fn::mt109_session_lineage_live($login) \
+             OR record::id($login.account_id) != $owner.owner_account_id \
+             OR record::id($login.principal_id) != $owner.actor_principal_id \
+             OR record::id($login.access_space_id) != $owner.access_space_id \
+             OR !($login.delegated_capabilities CONTAINS '*' OR $login.delegated_capabilities CONTAINS 'fs.write') \
+             OR !($login.principal_id.delegated_capabilities CONTAINS '*' \
+                 OR $login.principal_id.delegated_capabilities CONTAINS 'fs.write') \
+         { THROW 'mt-job-access-ended'; }; \
+         LET $workspace = (SELECT VALUE id FROM protected_resources WHERE resource_kind = 'workspace' \
+             AND external_resource_id = $owner.workspace_id LIMIT 1)[0]; \
+         LET $account = $login.account_id; LET $principal = $login.principal_id; \
+         LET $space = $login.access_space_id; \
+         LET $grants = (SELECT VALUE id FROM resource_grants WHERE account_id = $account \
+             AND principal_id = $principal AND access_space_id = $space AND resource_id = $workspace \
+             AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) \
+             AND $workspace.policy_version <= policy_version AND policy_version <= $login.policy_version \
+             AND actions CONTAINS 'update' AND capability_ids CONTAINS 'fs.write' \
+             AND delegation_chain = $login.delegation_chain); \
+         IF $workspace = NONE OR $workspace.lifecycle_state != 'active' \
+             OR $workspace.created_by_principal_id.status != 'enabled' \
+             OR $workspace.owner_account_id != $account OR $workspace.access_space_id != $space \
+             OR array::len($grants) = 0 \
+         { THROW 'mt-job-access-ended'; }; \
+         UPDATE $login SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN NONE; \
+         UPDATE $grants SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN NONE; "
+    };
+}
+pub(crate) use authorized;
+
+/// Opens a write on the job `$job_id`: nothing for a job that is not of `$owner`, then [`authorized`], then the
+/// write, which [`fenced_end`] closes and returns.
+macro_rules! fenced {
+    () => {
+        concat!(
+            "RETURN { IF count((SELECT VALUE id FROM kernel_micro_task_job WHERE",
+            owned!(),
+            "AND job_id = $job_id)) = 0 { RETURN []; }; ",
+            authorized!(),
+            "LET $written = ("
+        )
+    };
+}
+pub(crate) use fenced;
+
+macro_rules! fenced_end {
+    () => {
+        "); RETURN $written; };"
+    };
+}
+pub(crate) use fenced_end;
+
+/// The next iteration of the job `$job`: after every outcome stored for it.
+macro_rules! next_iteration {
+    () => {
+        " iteration_n = math::max(array::concat([iteration_n ?? 0], \
+         (SELECT VALUE iteration_n + 1 FROM kernel_mt_outcome WHERE job_id = $job))), "
+    };
+}
+pub(crate) use next_iteration;
+
 // ── bindings ────────────────────────────────────────────────────────────────
 
-#[derive(SurrealValue)]
+#[derive(Clone, SurrealValue)]
 struct CreateJobBindings {
+    owner: OwnerFields,
     record: RecordId,
     content: surrealdb::types::Value,
 }
@@ -187,15 +267,16 @@ struct OwnerBinding {
     owner: OwnerFields,
 }
 
-#[derive(SurrealValue)]
+#[derive(Clone, SurrealValue)]
 struct ClaimBindings {
     owner: OwnerFields,
+    job: RecordId,
     job_id: Uuid,
     session_id: Uuid,
     now: DateTime<Utc>,
 }
 
-#[derive(SurrealValue)]
+#[derive(Clone, SurrealValue)]
 struct UpdateStateBindings {
     owner: OwnerFields,
     job_id: Uuid,
@@ -209,7 +290,7 @@ struct UpdateStateBindings {
     now: DateTime<Utc>,
 }
 
-#[derive(SurrealValue)]
+#[derive(Clone, SurrealValue)]
 struct CancelQueuedBindings {
     owner: OwnerFields,
     job_id: Uuid,
@@ -218,7 +299,7 @@ struct CancelQueuedBindings {
     now: DateTime<Utc>,
 }
 
-#[derive(SurrealValue)]
+#[derive(Clone, SurrealValue)]
 struct EscalateBindings {
     owner: OwnerFields,
     job_id: Uuid,
@@ -238,7 +319,11 @@ struct EscalateBindings {
 
 // ── statements ──────────────────────────────────────────────────────────────
 
-const ENQUEUE_QUERY: &str = "CREATE $record CONTENT $content RETURN AFTER;";
+const ENQUEUE_QUERY: &str = concat!(
+    "RETURN { ",
+    authorized!(),
+    "LET $written = (CREATE $record CONTENT $content RETURN AFTER); RETURN $written; };"
+);
 
 const NEXT_QUEUED_QUERY: &str = concat!(
     "SELECT VALUE job_id FROM kernel_micro_task_job WHERE",
@@ -250,16 +335,20 @@ const NEXT_QUEUED_QUERY: &str = concat!(
 /// what the `FOR UPDATE` read had verified, so a row already claimed by another
 /// session matches zero rows here.
 const CLAIM_QUERY: &str = concat!(
-    "UPDATE kernel_micro_task_job SET \
-     state = 'claimed', claimed_by_session = $session_id, claimed_at_utc = $now, \
+    fenced!(),
+    "UPDATE kernel_micro_task_job SET",
+    next_iteration!(),
+    "state = 'claimed', claimed_by_session = $session_id, claimed_at_utc = $now, \
      claim_generation = (claim_generation ?? 0) + 1, updated_at_utc = $now WHERE",
     owned!(),
-    "AND job_id = $job_id AND state = 'queued' RETURN AFTER;"
+    "AND job_id = $job_id AND state = 'queued' RETURN AFTER",
+    fenced_end!()
 );
 
 /// The owner, claimant, generation, prior state and lease are all stated inside the write, so no other writer can
 /// slip between the check and the change. The lease counts only on the job's own thread.
 const UPDATE_STATE_QUERY: &str = concat!(
+    fenced!(),
     "UPDATE kernel_micro_task_job SET \
      state = $state, updated_at_utc = $now, \
      transition_reason = IF $transition_reason = NONE { transition_reason } \
@@ -272,18 +361,22 @@ const UPDATE_STATE_QUERY: &str = concat!(
        WHERE record::id(thread_id) = $parent.mailbox_thread_id AND holder_session_id = $session_id \
        AND ($lease_id = NONE OR lease_id = $lease_id) \
        AND released_at_utc = NONE AND expires_at_utc > time::now())) > 0) \
-     RETURN AFTER;"
+     RETURN AFTER",
+    fenced_end!()
 );
 
 /// Cancels a job that no worker holds. A claim made meanwhile changes both the state and the generation.
 const CANCEL_QUEUED_QUERY: &str = concat!(
+    fenced!(),
     "UPDATE kernel_micro_task_job SET \
      state = 'cancelled', transition_reason = $transition_reason, updated_at_utc = $now WHERE",
     owned!(),
-    "AND job_id = $job_id AND state = 'queued' AND claim_generation = $generation RETURN AFTER;"
+    "AND job_id = $job_id AND state = 'queued' AND claim_generation = $generation RETURN AFTER",
+    fenced_end!()
 );
 
 const ESCALATE_QUERY: &str = concat!(
+    fenced!(),
     "UPDATE kernel_micro_task_job SET \
      escalation_tier = $tier, \
      escalation_history = array::append(escalation_history, $step), \
@@ -299,7 +392,8 @@ const ESCALATE_QUERY: &str = concat!(
        WHERE record::id(thread_id) = $parent.mailbox_thread_id AND holder_session_id = $session_id \
        AND ($lease_id = NONE OR lease_id = $lease_id) \
        AND released_at_utc = NONE AND expires_at_utc > time::now())) > 0) \
-     AND escalation_tier = $current_tier RETURN AFTER;"
+     AND escalation_tier = $current_tier RETURN AFTER",
+    fenced_end!()
 );
 
 const GET_JOB_QUERY: &str = concat!(
@@ -389,6 +483,7 @@ impl MicroTaskQueue {
                 workspace_id: Some(scope.workspace_id.clone())
                     .filter(|workspace| !workspace.trim().is_empty())
                     .unwrap_or_default(),
+                login: RecordId::new("authenticated_sessions", scope.session_uuid.to_string()),
             },
         }
     }
@@ -417,27 +512,31 @@ impl MicroTaskQueue {
             .await
     }
 
-    /// A guarded claim statement: an engine commit conflict means another
-    /// claimer committed the row first, so the claim wrote nothing and is
-    /// reported as the same empty result set a lost `WHERE state = 'queued'`
-    /// race returns (the `SKIP LOCKED` contract; MT-141 V2-R3).
+    /// A write to a job. Writes under one login touch the same rows, so a commit conflict is replayed; a conflict
+    /// that outlasts the replays wrote nothing and is reported as the empty result of a lost race (MT-141 V2-R3).
     pub(crate) async fn claim_query<R, B>(
         &self,
         statement: &'static str,
         bindings: B,
-    ) -> Result<Vec<R>, SurrealStorageError>
+    ) -> Result<Vec<R>, QueueError>
     where
         R: SurrealValue + Send + 'static,
-        B: SurrealValue + Send + 'static,
+        B: SurrealValue + Clone + Send + Sync + 'static,
     {
-        match self.query(statement, bindings).await {
+        let replay_key = format!("mt-job-write:{}", Uuid::now_v7());
+        match retry_transaction_conflicts(&self.storage, replay_key, || {
+            self.query(statement, bindings.clone())
+        })
+        .await
+        {
             Ok(rows) => Ok(rows),
             Err(error)
                 if classify_surreal_storage_error(&error) == RetryClass::RetryableTransient =>
             {
                 Ok(Vec::new())
             }
-            Err(error) => Err(error),
+            Err(error) if error.to_string().contains(ACCESS_ENDED) => Err(QueueError::AccessEnded),
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -484,9 +583,10 @@ impl MicroTaskQueue {
         // CREATE, not UPSERT: a duplicate job id must fail exactly as the
         // original INSERT did rather than silently replacing a live job.
         let _: Vec<JobRow> = self
-            .query(
+            .claim_query(
                 ENQUEUE_QUERY,
                 CreateJobBindings {
+                    owner: self.owner(),
                     record: job_record(job.job_id.as_uuid()),
                     content: content.into_value(),
                 },
@@ -518,6 +618,7 @@ impl MicroTaskQueue {
                     CLAIM_QUERY,
                     ClaimBindings {
                         owner: self.owner(),
+                        job: job_record(job_id),
                         job_id,
                         session_id,
                         now: Utc::now(),
@@ -551,7 +652,12 @@ impl MicroTaskQueue {
             S::AwaitingVerification => (&[S::Running], true),
             S::Completed => (&[S::Running, S::AwaitingVerification], true),
             S::HardGated => (&[S::Claimed, S::Running, S::Escalated], true),
-            S::Queued => (&[S::Claimed, S::Running, S::Escalated], false),
+            // Also from awaiting verification: the executor gives its lease up there, so without this way back
+            // nobody could finish a job whose verification never comes.
+            S::Queued => (
+                &[S::Claimed, S::Running, S::AwaitingVerification, S::Escalated],
+                false,
+            ),
             // An expired lease is not a failure, so a worker that lost its lease cannot declare one.
             S::Failed => (
                 &[S::Claimed, S::Running, S::AwaitingVerification, S::Escalated],
@@ -783,7 +889,7 @@ impl MicroTaskQueue {
         // already moved the tier makes this affect zero rows, so the monotonic
         // ladder cannot be skipped or double-stepped.
         let updated: Vec<JobRow> = self
-            .query(
+            .claim_query(
                 ESCALATE_QUERY,
                 EscalateBindings {
                     owner: self.owner(),

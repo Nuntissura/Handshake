@@ -2418,7 +2418,9 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  - Stop a task that a worker holds: cancel it with the present claim. This needs no lease, so it works when the worker no longer answers.\n\
                  - Drop a queued task: cancel it with the claim number that was read. If a worker claimed it first, the refusal carries that claim; stop the task with it.\n\
                  - A job belongs to the account, principal, AccessSpace and workspace that queued it. Another owner neither sees nor changes it.\n\
-                 - An expired lease completes and fails nothing: the job keeps its state until someone takes it over or stops it.",
+                 - An expired lease completes and fails nothing: the job keeps its state until someone takes it over or stops it. While a worker runs the model, it keeps extending its lease.\n\
+                 - Every change also needs the login that owns the job to be live and still allowed to write in the workspace at the moment the change is stored. After a sign-out or a withdrawn grant the change is refused as \"access ended\".\n\
+                 - A job may go back to queued while it is claimed, running or awaiting verification. Each new claim counts on from the outcomes already stored, so the next attempt can record its own.",
             ),
         ],
         anchors: vec![

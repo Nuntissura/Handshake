@@ -991,6 +991,7 @@ async fn enqueue_and_claim(
     mt: &str,
     session: Uuid,
 ) -> (MicroTaskQueue, MicroTaskJob) {
+    handshake_core::storage::tests::seed_signed_in_owner(storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(storage.clone(), &queue_owner());
     let job = MicroTaskJob::queue(wp, mt, PathBuf::from("a.json"), 6, vec![]);
     queue.enqueue(&job).await.expect("enqueue");
@@ -1435,6 +1436,7 @@ async fn mt_188_unknown_job_returns_jobnotfound() {
     let backend = embedded_test_backend().await.expect("open outcome backend");
     let pool = backend.storage.clone();
 
+    handshake_core::storage::tests::seed_signed_in_owner(&pool, &queue_owner()).await;
     let q = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let phantom = MicroTaskJob::queue("WP-NOOP", "MT-NOOP", PathBuf::from("a.json"), 6, vec![]);
     let outcome = MtOutcome {

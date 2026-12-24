@@ -1268,6 +1268,7 @@ async fn mt_186_cancelled_job_is_terminal_in_queue() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated cancellation backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("terminal");
@@ -1321,6 +1322,7 @@ async fn mt_186_cooperative_to_cancelled_transition_with_hook_side_effect() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated cancellation backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("transition");
@@ -1388,6 +1390,7 @@ async fn mt_186_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated cancellation backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone(), &queue_owner()));
 
     let wp = unique_wp_id("interrupt");
@@ -1469,6 +1472,7 @@ async fn mt172_a_requeued_job_can_be_claimed_again() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated requeue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("requeue");

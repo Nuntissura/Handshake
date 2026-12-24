@@ -396,6 +396,7 @@ async fn mt_184_enqueue_then_dequeue_basic() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("basic");
@@ -433,6 +434,7 @@ async fn mt_184_atomic_claim_race_8_workers_one_winner() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone(), &queue_owner()));
 
     let wp = unique_wp_id("race1");
@@ -505,6 +507,7 @@ async fn mt_184_atomic_claim_race_8_jobs_8_workers_no_double_claim() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone(), &queue_owner()));
 
     let wp = unique_wp_id("race8");
@@ -590,6 +593,7 @@ async fn mt_184_fifo_order_preserved_on_claim() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("fifo");
@@ -654,6 +658,7 @@ async fn mt_184_retry_semantics_iteration_increments_across_requeue() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("retry");
@@ -693,6 +698,7 @@ async fn mt_184_failed_after_max_attempts_is_terminal() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("terminal");
@@ -755,6 +761,7 @@ async fn mt_184_hardgated_rejects_state_changes_away_from_hardgate() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("hardgate");
@@ -793,6 +800,7 @@ async fn mt_184_escalation_chain_monotonic_refuses_to_skip_tier() {
     let backend = embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
 
     let wp = unique_wp_id("monotonic");

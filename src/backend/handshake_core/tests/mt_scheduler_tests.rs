@@ -376,6 +376,7 @@ async fn mt_187_claim_next_priority_picks_old_t32b_over_fresh_fleet() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
+    handshake_core::storage::tests::seed_signed_in_owner(&pool, &queue_owner()).await;
     let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let sched = FairScheduler::new(StarvationConfig::default());
 
@@ -447,6 +448,7 @@ async fn mt_187_fair_scheduling_rotates_across_wps_under_imbalance() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
+    handshake_core::storage::tests::seed_signed_in_owner(&pool, &queue_owner()).await;
     let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let sched = FairScheduler::new(StarvationConfig::default());
 
@@ -546,6 +548,7 @@ async fn mt_187_starvation_watermark_is_monotonic_across_process_restart() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
+    handshake_core::storage::tests::seed_signed_in_owner(&pool, &queue_owner()).await;
     let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
 
     let wp = unique_wp_id("watermark");
@@ -601,6 +604,7 @@ async fn mt_187_claim_next_priority_returns_none_on_empty_queue() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
+    handshake_core::storage::tests::seed_signed_in_owner(&pool, &queue_owner()).await;
     let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let sched = FairScheduler::new(StarvationConfig::default());
     // We cannot guarantee the table is globally empty because parallel
@@ -637,6 +641,7 @@ async fn mt_187_claim_next_priority_no_double_claim_under_8_parallel_workers() {
         .await
         .expect("open scheduler backend");
     let pool = backend.storage.clone();
+    handshake_core::storage::tests::seed_signed_in_owner(&pool, &queue_owner()).await;
     let queue = MicroTaskQueue::new(pool.clone(), &queue_owner());
     let sched = Arc::new(FairScheduler::new(StarvationConfig::default()));
 

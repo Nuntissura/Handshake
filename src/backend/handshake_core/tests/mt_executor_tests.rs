@@ -309,6 +309,7 @@ async fn mt_184_queue_atomic_claim() {
     let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
         .expect("open isolated queue backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
     let q = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
     let job = MicroTaskJob::queue("W-A", "MT-1", PathBuf::from("a.json"), 6, vec![]);
     q.enqueue(&job).await.unwrap();
@@ -321,9 +322,11 @@ async fn mt_184_queue_atomic_claim() {
 // MT-207: who may change the state of a microtask.
 
 async fn mt207_backend() -> handshake_core::storage::tests::EmbeddedTestBackend {
-    handshake_core::storage::tests::embedded_test_backend()
+    let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
-        .expect("open isolated claim backend")
+        .expect("open isolated claim backend");
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &queue_owner()).await;
+    backend
 }
 
 fn mt207_job() -> MicroTaskJob {
@@ -565,6 +568,89 @@ async fn mt207_another_owner_changes_nothing() {
             .await,
         Err(QueueError::NoOwner)
     ));
+}
+
+#[tokio::test]
+async fn mt207_a_task_taken_again_records_its_new_outcome() {
+    use handshake_core::mt_executor::{MicroTaskQueue, Transition};
+    use MicroTaskJobState as S;
+    let backend = mt207_backend().await;
+    let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
+    let job = mt207_job();
+    let id = job.job_id;
+    queue.enqueue(&job).await.unwrap();
+
+    // The first worker stores its outcome and then has to give the task back.
+    for (round, last) in [(0, S::Queued), (1, S::Completed)] {
+        let session = Uuid::now_v7();
+        assert_eq!(queue.claim_next(session).await.unwrap(), Some(id));
+        let held = queue.get_job(id).await.unwrap().unwrap();
+        assert_eq!(held.iteration_n, round);
+        let claim = held.claim().unwrap();
+        queue.update_state(&claim, S::Running, None).await.unwrap();
+        MtOutcomeRecorder::persist(&queue, &held, mt207_success(), session)
+            .await
+            .expect("each attempt records its outcome");
+        assert_eq!(
+            queue.update_state(&claim, last, None).await.unwrap(),
+            Transition::Applied
+        );
+    }
+}
+
+#[tokio::test]
+async fn mt207_an_ended_login_or_grant_changes_nothing() {
+    use handshake_core::mt_executor::{MicroTaskQueue, QueueError};
+    use handshake_core::storage::tests::{revoke_seeded_grant, revoke_seeded_login};
+    use MicroTaskJobState as S;
+    for login_ends in [true, false] {
+        let backend = mt207_backend().await;
+        let queue = MicroTaskQueue::new(backend.storage.clone(), &queue_owner());
+        let (job, waiting) = (mt207_job(), mt207_job());
+        let id = job.job_id;
+        queue.enqueue(&job).await.unwrap();
+        let session = Uuid::now_v7();
+        assert_eq!(queue.claim_next(session).await.unwrap(), Some(id));
+        let claim = queue.get_job(id).await.unwrap().unwrap().claim().unwrap();
+        queue.update_state(&claim, S::Running, None).await.unwrap();
+        let held = queue.get_job(id).await.unwrap().unwrap();
+        queue.enqueue(&waiting).await.unwrap();
+
+        if login_ends {
+            revoke_seeded_login(&backend.storage, &queue_owner()).await;
+        } else {
+            revoke_seeded_grant(&backend.storage, &queue_owner()).await;
+        }
+
+        for target in [S::Completed, S::Cancelled] {
+            let refused = queue.update_state(&claim, target, None).await;
+            assert!(
+                matches!(refused, Err(QueueError::AccessEnded)),
+                "{target:?}: {refused:?}"
+            );
+        }
+        assert!(matches!(
+            queue.claim_next(Uuid::now_v7()).await,
+            Err(QueueError::AccessEnded)
+        ));
+        assert!(matches!(
+            queue.cancel_queued(waiting.job_id, 0, "late".to_string()).await,
+            Err(QueueError::AccessEnded)
+        ));
+        assert!(matches!(
+            queue.enqueue(&mt207_job()).await,
+            Err(QueueError::AccessEnded)
+        ));
+        assert!(matches!(
+            MtOutcomeRecorder::persist(&queue, &held, mt207_success(), session).await,
+            Err(MtOutcomeError::AccessEnded)
+        ));
+        assert_eq!(queue.get_job(id).await.unwrap(), Some(held));
+        assert_eq!(
+            queue.get_state(waiting.job_id).await.unwrap(),
+            Some(S::Queued)
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

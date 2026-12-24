@@ -291,6 +291,14 @@ impl MtExecutorIo for RecordingIo {
         Ok(())
     }
 
+    async fn extend_mailbox_lease(
+        &self,
+        _claim: &MicroTaskClaim,
+        _extra_secs: u32,
+    ) -> Result<(), MtExecutorRunError> {
+        Ok(())
+    }
+
     async fn record_exec_error(
         &self,
         _job: Option<&MicroTaskJob>,
@@ -355,6 +363,21 @@ impl MtCoderHandle for CancelsDuringExecutionCoder {
                 summary: "coder finished after cancellation request".to_string(),
             },
             evidence_pointers: vec!["artifact://mt-189/should-not-complete".to_string()],
+        })
+    }
+}
+
+struct SlowCoder(std::time::Duration);
+
+#[async_trait]
+impl MtCoderHandle for SlowCoder {
+    async fn execute(&self, _ctx: MtExecutionContext) -> Result<MtIterationResult, MtCoderError> {
+        tokio::time::sleep(self.0).await;
+        Ok(MtIterationResult {
+            outcome: MtIterationOutcome::Success {
+                summary: "slow work".to_string(),
+            },
+            evidence_pointers: vec!["artifact://mt-207/slow".to_string()],
         })
     }
 }
@@ -690,6 +713,91 @@ fn mt_189_message_family_bodies_encode_bounded() {
 }
 
 #[tokio::test]
+async fn mt_207_work_that_outlasts_the_lease_still_completes() {
+    let backend = embedded_test_backend()
+        .await
+        .expect("open isolated executor backend");
+    let owner = handshake_core::process_ledger::ReclaimResourceScope {
+        account_uuid: Uuid::now_v7(),
+        actor_uuid: Uuid::now_v7(),
+        session_uuid: Uuid::now_v7(),
+        workspace_id: format!("workspace-mt207-{}", Uuid::now_v7().simple()),
+        access_space_uuid: Uuid::now_v7(),
+    };
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &owner).await;
+    let queue =
+        handshake_core::mt_executor::MicroTaskQueue::new(backend.storage.clone(), &owner);
+    let scheduler = FairScheduler::new(StarvationConfig::default());
+    let mailbox_repo = RoleMailboxRepository::new(backend.storage.clone());
+    let checkpoint_repo = MtLoopCheckpointRepo::open(backend.storage.clone(), owner)
+        .await
+        .expect("open exact-scope checkpoint repo");
+    let backpressure = BackpressureGuard::new(BackpressureConfig {
+        inbox_cap: 100_000,
+        tokens_per_second: 100_000,
+        burst_capacity: 100_000,
+    });
+    let session_id = Uuid::now_v7();
+    let executor_identity = identity(session_id);
+    let thread = RoleMailboxThread::open(
+        format!("mt-207-slow-{session_id}"),
+        LinkedRecordKind::Mt,
+        Some("MT-207".to_string()),
+        vec![ExecutorKind::LocalSmallModel],
+        ClaimMode::Exclusive,
+        TakeoverPolicy::Never,
+        ResponseAuthorityScope::LeaseHolder,
+    );
+    let thread_id = thread.thread_id;
+    mailbox_repo
+        .create_thread(thread)
+        .await
+        .expect("create thread");
+    let mut job = MicroTaskJob::queue(
+        &mt_189_unique_wp_id("slow"),
+        "MT-207",
+        PathBuf::from("task_packets/WP-KERNEL-012/MT-207.json"),
+        6,
+        vec![],
+    );
+    job.mailbox_thread_id = Some(thread_id.as_uuid());
+    let job_id = job.job_id;
+    queue.enqueue(&job).await.expect("enqueue job");
+
+    let surreal_io = SurrealMtExecutorIo::new(
+        &queue,
+        &scheduler,
+        &mailbox_repo,
+        &checkpoint_repo,
+        &backpressure,
+    );
+    let outcome = executor_with_budget(Arc::new(MtCanceller::new()), 3)
+        .run(
+            executor_identity.clone(),
+            MtExecutorRunConfig {
+                lease_duration_secs: 2,
+                ..MtExecutorRunConfig::new(
+                    &surreal_io,
+                    AuthorizedMtCoder::new(
+                        Arc::new(SlowCoder(std::time::Duration::from_secs(5))),
+                        CoderAuthorizationToken::for_executor_identity(&executor_identity),
+                    ),
+                )
+            },
+        )
+        .await;
+
+    assert!(
+        matches!(outcome, MtExecutorRunOutcome::Completed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        queue.get_state(job_id).await.expect("state"),
+        Some(MicroTaskJobState::Completed)
+    );
+}
+
+#[tokio::test]
 async fn mt_189_embedded_orchestrator_persists_completion_and_releases_claim() {
     let backend = embedded_test_backend()
         .await
@@ -702,6 +810,7 @@ async fn mt_189_embedded_orchestrator_persists_completion_and_releases_claim() {
         workspace_id: format!("workspace-mt189-{}", Uuid::now_v7().simple()),
         access_space_uuid: Uuid::now_v7(),
     };
+    handshake_core::storage::tests::seed_signed_in_owner(&backend.storage, &owner).await;
     let queue =
         handshake_core::mt_executor::MicroTaskQueue::new(backend.storage.clone(), &owner);
     let scheduler = FairScheduler::new(StarvationConfig::default());

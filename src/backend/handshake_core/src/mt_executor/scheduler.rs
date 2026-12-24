@@ -43,12 +43,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use surrealdb::types::SurrealValue;
+use surrealdb::types::{RecordId, SurrealValue};
 use thiserror::Error;
 use uuid::Uuid;
 
 use super::job::{MicroTaskJob, MicroTaskJobId};
-use super::queue::{owned, MicroTaskQueue, OwnerFields};
+use super::queue::{
+    authorized, fenced, fenced_end, job_record, next_iteration, owned, MicroTaskQueue, OwnerFields,
+    QueueError,
+};
 use crate::storage::surreal::SurrealStorageError;
 
 #[derive(Debug, Error)]
@@ -57,6 +60,8 @@ pub enum SchedulerError {
     Storage(#[from] SurrealStorageError),
     #[error("serde error: {0}")]
     Serde(#[from] serde_json::Error),
+    #[error(transparent)]
+    Queue(#[from] QueueError),
 }
 
 // ── row shapes ──────────────────────────────────────────────────────────────
@@ -93,9 +98,10 @@ struct OwnerBinding {
     owner: OwnerFields,
 }
 
-#[derive(SurrealValue)]
+#[derive(Clone, SurrealValue)]
 struct ClaimBindings {
     owner: OwnerFields,
+    job: RecordId,
     job_id: Uuid,
     session_id: Uuid,
     now: DateTime<Utc>,
@@ -132,11 +138,15 @@ const QUEUED_CANDIDATES_QUERY: &str = concat!(
 /// for `FOR UPDATE SKIP LOCKED` and it is why ranking outside the statement
 /// cannot cause a double claim.
 const PRIORITY_CLAIM_QUERY: &str = concat!(
-    "UPDATE kernel_micro_task_job SET \
-     state = 'claimed', claimed_by_session = $session_id, claimed_at_utc = $now, \
-     claim_generation = (claim_generation ?? 0) + 1, updated_at_utc = $now WHERE",
+    fenced!(),
+    "UPDATE kernel_micro_task_job SET",
+    next_iteration!(),
+    "state = 'claimed', claimed_by_session = $session_id, claimed_at_utc = $now, \
+     claim_generation = (claim_generation ?? 0) + 1, updated_at_utc = $now \
+     WHERE job_id = $job_id AND state = 'queued' AND",
     owned!(),
-    "AND job_id = $job_id AND state = 'queued' RETURN AFTER;"
+    "RETURN AFTER",
+    fenced_end!()
 );
 
 /// Monotonic starvation watermark.
@@ -337,6 +347,7 @@ impl FairScheduler {
                     PRIORITY_CLAIM_QUERY,
                     ClaimBindings {
                         owner: queue.owner(),
+                        job: job_record(row.job_id),
                         job_id: row.job_id,
                         session_id,
                         now,
@@ -545,6 +556,7 @@ mod tests {
             workspace_id: "workspace-mt137-priority".to_owned(),
             access_space_uuid: Uuid::now_v7(),
         };
+        crate::storage::tests::seed_signed_in_owner(&storage, &scope).await;
         let queue = MicroTaskQueue::new(storage.clone(), &scope);
 
         for index in 0..500 {

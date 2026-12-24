@@ -82,7 +82,7 @@ use super::job::{
     CompletionSignal, EscalationTier, MicroTaskJob, MicroTaskJobId, RunLedgerPointer,
 };
 use super::loop_control::MtLoopControlBudget;
-use super::queue::{job_record, owned, MicroTaskQueue, OwnerFields};
+use super::queue::{authorized, job_record, owned, MicroTaskQueue, OwnerFields, ACCESS_ENDED};
 use crate::storage::surreal::retry::retry_transaction_conflicts;
 use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
 
@@ -313,6 +313,9 @@ pub enum MtOutcomeError {
     /// job's mailbox thread.
     #[error("the claimant holds no live mailbox lease for job {job_id}")]
     LeaseNotLive { job_id: MicroTaskJobId },
+    /// The login of the queue ended, or it may no longer write in the workspace.
+    #[error("the login or its access to the workspace has ended")]
+    AccessEnded,
     #[error("storage error: {0}")]
     Storage(#[from] SurrealStorageError),
     #[error("serde error: {0}")]
@@ -584,7 +587,7 @@ impl MtOutcomeRecorder {
         // nothing, so the bounded MT-142 replay re-runs the guarded statement
         // and reports the typed duplicate/forged verdict instead of the raw
         // conflict (MT-141 V2 red 307 concurrent ordering).
-        let verdict: Option<String> = retry_transaction_conflicts(
+        let verdict: Result<Option<String>, SurrealStorageError> = retry_transaction_conflicts(
             storage,
             format!("mt-outcome-persist:{}:{}", job.job_id, record.iteration_n),
             || {
@@ -622,8 +625,9 @@ impl MtOutcomeRecorder {
                                      AND released_at_utc = NONE \
                                      AND expires_at_utc > time::now())) > 0)) = 0 { \
                                  RETURN 'lease_not_live'; \
-                             } ELSE { \
-                                 IF $candidate_record != NONE { \
+                             } ELSE { ",
+                             authorized!(),
+                             " IF $candidate_record != NONE { \
                                      CREATE $candidate_record CONTENT $candidate_row; \
                                  }; \
                                  CREATE $outcome_record CONTENT $outcome_row; \
@@ -641,7 +645,13 @@ impl MtOutcomeRecorder {
                 }
             },
         )
-        .await?;
+        .await;
+        let verdict = match verdict {
+            Err(error) if error.to_string().contains(ACCESS_ENDED) => {
+                return Err(MtOutcomeError::AccessEnded)
+            }
+            other => other?,
+        };
 
         match verdict.as_deref() {
             Some("ok") => Ok((record, candidate)),
