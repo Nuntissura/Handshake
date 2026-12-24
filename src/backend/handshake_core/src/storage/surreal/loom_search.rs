@@ -15,7 +15,7 @@ use crate::{
     swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
 };
 
-use super::{SurrealStorage, SurrealStorageError};
+use super::{search_store, SurrealStorage, SurrealStorageError};
 
 const SCHEMA: &str = include_str!("loom_search_schema.surql");
 const EMBEDDING_DIMENSION: usize = 768;
@@ -1313,15 +1313,9 @@ fn score_rows(
     } else {
         Some(SemanticUnavailableReason::NoModel)
     };
+    let mut facets = BTreeMap::new();
     let mut scored = Vec::new();
     for row in rows {
-        if request
-            .content_type
-            .as_ref()
-            .is_some_and(|filter| filter.as_str() != row.content_type)
-        {
-            continue;
-        }
         if !request.tag_ids.is_empty()
             && !edges.iter().any(|edge| {
                 edge.source_block_id == row.block_id
@@ -1338,13 +1332,25 @@ fn score_rows(
             tokens.iter().filter(|token| text.contains(**token)).count() as f64
                 / tokens.len() as f64
         };
-        let trgm_sim = trigram_similarity(&normalized_query, &text);
+        let trgm_sim = search_store::trigram_similarity(&text, &normalized_query);
         let vector_sim = if semantic_available {
             row.vector_sim
         } else {
             0.0
         };
-        if !tokens.is_empty() && fts_rank == 0.0 && trgm_sim == 0.0 && vector_sim <= 0.0 {
+        if !tokens.is_empty()
+            && fts_rank == 0.0
+            && trgm_sim <= search_store::TRIGRAM_MATCH_THRESHOLD
+            && vector_sim <= search_store::VECTOR_MATCH_THRESHOLD
+        {
+            continue;
+        }
+        // Every kind is counted before the chosen one is applied, so that the other kinds stay selectable.
+        if !search_store::record_facet_then_matches_filter(
+            &mut facets,
+            &row.content_type,
+            request.content_type.as_ref().map(LoomBlockContentType::as_str),
+        ) {
             continue;
         }
         let edge_degree = edges
@@ -1395,12 +1401,6 @@ fn score_rows(
             .total_cmp(&left.0.score)
             .then_with(|| left.0.block.block_id.cmp(&right.0.block.block_id))
     });
-    let mut facets = BTreeMap::new();
-    for (hit, _, _) in &scored {
-        *facets
-            .entry(hit.block.content_type.as_str().to_owned())
-            .or_insert(0) += 1;
-    }
     let total = scored.len() as i64;
     let limit = if request.limit == 0 {
         20
@@ -1543,27 +1543,6 @@ fn block_search_text(block: &LoomBlock) -> String {
     .flatten()
     .collect::<Vec<_>>()
     .join(" ")
-}
-
-fn trigram_similarity(left: &str, right: &str) -> f64 {
-    fn trigrams(value: &str) -> std::collections::BTreeSet<String> {
-        let chars = format!("  {} ", value).chars().collect::<Vec<_>>();
-        chars
-            .windows(3)
-            .map(|window| window.iter().collect())
-            .collect()
-    }
-    if left.is_empty() {
-        return 1.0;
-    }
-    let left = trigrams(left);
-    let right = trigrams(right);
-    let union = left.union(&right).count();
-    if union == 0 {
-        0.0
-    } else {
-        left.intersection(&right).count() as f64 / union as f64
-    }
 }
 
 fn highlight(text: &str, tokens: &[&str]) -> String {
