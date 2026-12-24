@@ -2310,6 +2310,13 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
                     instance_ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
             })),
         ),
+        // The folder itself stays out of the answer; the caller has sent it.
+        OperatorChatError::Swarm(
+            crate::swarm_orchestration::error::SwarmError::CheckoutLeaseConflict { .. },
+        ) => (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "folder_in_use"})),
+        ),
         // Fail-closed launches (absent ModelLaneStore / bypass) surface here as a
         // SwarmError::LedgerFailed — a hard 500, never a partial success.
         error @ (OperatorChatError::Swarm(_)
@@ -2621,6 +2628,13 @@ mod client_safety_tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body, json!({"error": "bad_request"}));
         assert!(!body.to_string().contains(canary));
+
+        let busy = crate::swarm_orchestration::error::SwarmError::CheckoutLeaseConflict {
+            key_kind: "canonical_path".to_owned(),
+            key: canary.to_owned(),
+        };
+        let (status, Json(body)) = launch_api_error(OperatorChatError::Swarm(busy));
+        assert_eq!((status, body), (StatusCode::CONFLICT, json!({"error": "folder_in_use"})));
     }
 
     #[test]

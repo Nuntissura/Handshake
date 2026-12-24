@@ -4468,10 +4468,10 @@ fn a_repeated_launch_request_leaves_the_running_batch_alone() {
         };
         moved.grant.projection_plan.run_id = "run-batch-repeated-elsewhere".into();
         for (repeat, expected) in
-            [(&request, "launch_failed_closed"), (&moved, "model_lane_error")]
+            [(&request, (409, "folder_in_use")), (&moved, (500, "model_lane_error"))]
         {
             let (status, body) = post_batch(&harness, &base, "grant-launch", repeat).await;
-            assert_eq!((status, &body), (500, &json!({ "error": expected })));
+            assert_eq!((status, &body), (expected.0, &json!({ "error": expected.1 })));
             assert_eq!(rig.probe.calls(), 2);
             assert_eq!(authority_kinds(&harness, run).await, kinds);
             assert_eq!(

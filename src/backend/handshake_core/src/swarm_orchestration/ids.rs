@@ -149,7 +149,8 @@ pub struct SpawnRequest {
     /// `None` for a session with no assigned disk location.
     pub working_dir: Option<String>,
     /// Coordinator-minted authority. Callers cannot supply this; spawn_session
-    /// overwrites it after acquiring both OS-backed checkout lease keys.
+    /// overwrites it after acquiring both OS-backed checkout lease keys. Launches
+    /// that start no program on this host can hold one checkout together.
     pub checkout_lease: Option<CheckoutLeaseRef>,
     /// Operator-intended isolation tier for this session (mirrors
     /// [`crate::sandbox::adapter::IsolationTier`]).

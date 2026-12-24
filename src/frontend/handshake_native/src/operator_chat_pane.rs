@@ -361,7 +361,8 @@ pub(crate) fn launch_refusal_reason(error: &str) -> Option<&'static str> {
     Some(match code {
         "HSK-403-PROTECTED-RESOURCE" => "This sign-in may not start it. A cloud model, a command-line tool and a model inside the backend start only for the Owner of the workspace, signed in as a person.",
         "workspace_activation_required" => "The workspace is not open yet. Wait a moment and try again.",
-        "launch_failed_closed" => "The model could not be started, or it ended with an error. Another chat may still run in the same folder: wait for its end or name another folder.",
+        "launch_failed_closed" => "The model could not be started, or it ended with an error.",
+        "folder_in_use" => "Another chat is still answering in this folder or in the same Git repository, and one of the two may change files there. Nothing was sent. Wait until the other one has ended, or name another folder.",
         "invalid_owner_session" => "The chosen session has ended. Choose \"Your chat in this workspace\".",
         "chat_session_not_opened" => "Your chat session could not be opened. Try again.",
         "model_selection_unavailable" => "This model is not available any more. Read the models again and choose one.",

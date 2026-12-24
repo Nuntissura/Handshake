@@ -5,8 +5,11 @@
 //! the live session and is dropped only after teardown, ProcessOwnershipLedger
 //! STOP, and the completed cleanup receipt all succeed.
 //!
-//! The locks are exclusive against every other launch. The one exception is a
-//! SingleRun cloud batch, see [`CloudBatchCheckout`].
+//! A launch that may start a program on this host locks its checkout against
+//! every other launch. Launches that start none hold it together, and still
+//! keep out every launch that may write to it, see [`starts_no_program`]. The
+//! lanes of a SingleRun cloud batch share one exclusive lock, see
+//! [`CloudBatchCheckout`].
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -20,7 +23,7 @@ use super::error::{SwarmError, SwarmResult};
 #[cfg(test)]
 use super::ids::ModelInstanceId;
 use super::ids::{ByokCloudProvider, CheckoutLeaseRef, SpawnRequest};
-use crate::model_runtime::ProviderKind;
+use crate::model_runtime::{registry::RuntimeBinding, ProviderKind};
 
 /// What a request locks: its canonical checkout and its worktree id.
 #[derive(Debug, Clone)]
@@ -117,7 +120,8 @@ struct LockedCheckout {
 }
 
 impl LockedCheckout {
-    fn lock(keys: CheckoutKeys) -> SwarmResult<Self> {
+    /// `together`: other holders that also lock it together are let in, and nobody else.
+    fn lock(keys: CheckoutKeys, together: bool) -> SwarmResult<Self> {
         let lock_root = std::env::temp_dir()
             .join("handshake")
             .join("worktree_checkout_leases");
@@ -148,7 +152,12 @@ impl LockedCheckout {
                         lock_path.display()
                     ))
                 })?;
-            if let Err(error) = file.try_lock_exclusive() {
+            let taken = if together {
+                FileExt::try_lock_shared(&file)
+            } else {
+                FileExt::try_lock_exclusive(&file)
+            };
+            if let Err(error) = taken {
                 if error.kind() == fs2::lock_contended_error().kind() {
                     return Err(key.conflict());
                 }
@@ -187,7 +196,7 @@ impl CheckoutLeaseGuard {
         let Some(keys) = CheckoutKeys::of(request)? else {
             return Ok(None);
         };
-        let locked = Arc::new(LockedCheckout::lock(keys.clone())?);
+        let locked = Arc::new(LockedCheckout::lock(keys.clone(), starts_no_program(request))?);
         Ok(Some(Self::of(request, owner_generation, keys, locked)))
     }
 
@@ -247,7 +256,7 @@ impl CloudBatchCheckout {
             {
                 return Err(key.conflict());
             }
-            batch.locked.push(Arc::new(LockedCheckout::lock(keys)?));
+            batch.locked.push(Arc::new(LockedCheckout::lock(keys, false)?));
         }
         Ok(batch)
     }
@@ -282,16 +291,48 @@ impl CloudBatchCheckout {
     }
 }
 
-/// Only an API-key lane of a known provider outside a warm VM may share a
-/// checkout. Every other launch may write to it, so a new kind of launch is
-/// refused until it is added here.
-fn require_no_local_program(request: &SpawnRequest) -> SwarmResult<()> {
+/// An API-key lane of a known provider outside a warm VM.
+fn is_cloud_api(request: &SpawnRequest) -> bool {
     let known_cloud_api = request.provider == Some(ProviderKind::ByokCloud)
         && match request.byok_cloud_provider {
             Some(ByokCloudProvider::Anthropic | ByokCloudProvider::OpenAi) => true,
             None => false,
         };
-    if known_cloud_api && !request.wants_warm_vm_execution() {
+    known_cloud_api && !request.wants_warm_vm_execution()
+}
+
+/// Whether two of these may use one checkout at the same time: they have no
+/// program on this host that could write to it, and their folder is only
+/// recorded. Every other launch may write, so a new kind of launch stays
+/// exclusive until it is added here.
+fn starts_no_program(request: &SpawnRequest) -> bool {
+    let engine = request
+        .dexterity_launch
+        .as_ref()
+        .and_then(|launch| launch.engine_profile.as_ref())
+        .map(|snapshot| snapshot.profile.engine);
+    let local = matches!(request.provider, None | Some(ProviderKind::Local))
+        && !request.wants_warm_vm_execution()
+        && request.isolation_tier != Some(crate::sandbox::adapter::IsolationTier::Tier3Microvm);
+    is_cloud_api(request) || (local && answers_inside_the_backend(request.runtime_binding, engine))
+}
+
+/// A model that this backend itself has loaded, with an engine profile that says so.
+fn answers_inside_the_backend(
+    binding: RuntimeBinding,
+    engine: Option<handshake_dexterity::Engine>,
+) -> bool {
+    use handshake_dexterity::Engine;
+    matches!(
+        (binding, engine),
+        (RuntimeBinding::Candle, Some(Engine::BuiltInCandle))
+            | (RuntimeBinding::LlamaCpp, Some(Engine::BuiltInLlamaCpp))
+    )
+}
+
+/// The lanes of a batch share one lock, so each is checked by itself.
+fn require_no_local_program(request: &SpawnRequest) -> SwarmResult<()> {
+    if is_cloud_api(request) {
         return Ok(());
     }
     Err(SwarmError::CheckoutLeaseFailed(
@@ -342,7 +383,7 @@ fn lock_path(root: &Path, key_kind: &str, normalized_identity: &str) -> PathBuf 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model_runtime::{registry::RuntimeBinding, ModelId};
+    use crate::model_runtime::ModelId;
 
     fn request(instance: u32, worktree: &str, working_dir: &Path) -> SpawnRequest {
         SpawnRequest::new(
@@ -396,6 +437,38 @@ mod tests {
         request(instance, worktree, working_dir)
             .with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o-mini")
             .with_byok_cloud_provider(ByokCloudProvider::OpenAi)
+    }
+
+    /// Two chats of one person in one folder. Red when two launches without a program refuse each other, when one that
+    /// may write gets in beside them, or when they get in beside one that may write.
+    #[test]
+    fn launches_without_a_program_use_a_checkout_together_and_never_beside_one_that_may_write() {
+        let root = checkout("checkout-lease-together");
+        let cloud = |instance| cloud_request(instance, "wt-together", &root);
+        let program = request(3, "wt-together", &root)
+            .with_cloud_provider(ProviderKind::OfficialCli, "claude-code")
+            .with_official_cli_provider("claude_code");
+        let unnamed = request(4, "wt-together", &root);
+
+        let first = CheckoutLeaseGuard::acquire(&cloud(1), 1).expect("first chat").expect("guard");
+        let second = CheckoutLeaseGuard::acquire(&cloud(2), 2).expect("second chat").expect("guard");
+        assert_ne!(first.lease_ref().lease_id, second.lease_ref().lease_id);
+        assert!(is_conflict_of("canonical_path", CheckoutLeaseGuard::acquire(&program, 3)));
+        assert!(is_conflict_of("canonical_path", CheckoutLeaseGuard::acquire(&unnamed, 4)));
+        drop(first);
+        assert!(is_conflict_of("canonical_path", CheckoutLeaseGuard::acquire(&program, 3)));
+        drop(second);
+
+        let writer = CheckoutLeaseGuard::acquire(&program, 3).expect("the folder is free").expect("guard");
+        assert!(is_conflict_of("canonical_path", CheckoutLeaseGuard::acquire(&cloud(1), 1)));
+        drop(writer);
+        std::fs::remove_dir_all(root).expect("remove checkout");
+
+        use handshake_dexterity::Engine;
+        assert!(answers_inside_the_backend(RuntimeBinding::Candle, Some(Engine::BuiltInCandle)));
+        assert!(answers_inside_the_backend(RuntimeBinding::LlamaCpp, Some(Engine::BuiltInLlamaCpp)));
+        assert!(!answers_inside_the_backend(RuntimeBinding::Candle, None));
+        assert!(!answers_inside_the_backend(RuntimeBinding::GenieX, Some(Engine::BuiltInCandle)));
     }
 
     fn is_conflict_of(kind: &str, result: SwarmResult<Option<CheckoutLeaseGuard>>) -> bool {

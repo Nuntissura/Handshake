@@ -5698,7 +5698,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  stored, so the lane keeps the state it had. The stored end of its process can say `completed` with exit \
                  code 0 when the login ended while the launch was finishing, although the launch answered with an \
                  error. The end of the backend ends every launch.\n\n\
-                 Until a launch ends, a second one in the same folder is refused with `500 launch_failed_closed`. No \
+                 A launch of Claude Code, Codex or another program may write to its folder. Until it ends, every other \
+                 launch in the same folder is refused with `409 folder_in_use`, and such a program is refused while any \
+                 other launch runs there. All folders of one Git repository count as the same folder. Wait for the end \
+                 or name another folder. Chats with a cloud model (own key) or with a model inside the backend (engine \
+                 profile) start no program, so several of them can answer in one folder at the same time. No \
                  route stops one running chat launch by itself.",
             ),
             section(
@@ -5924,7 +5928,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  mismatches return `400 bad_request`; governed owner-lineage failures return `400 \
                  invalid_owner_session` with a stable code (`parent_session_not_registered`: the parent session \
                  is not active, or the caller may not read it); an own chat session that could not be opened \
-                 returns `500 chat_session_not_opened`, and another try is safe; coordinator failures return \
+                 returns `500 chat_session_not_opened`, and another try is safe; a folder in which another launch \
+                 still runs returns `409 folder_in_use`; coordinator failures return \
                  `500 launch_failed_closed`; ModelLane and recorder failures return \
                  `500 model_lane_error` and `500 recorder_error`. A selection audit can fail \
                  independently with `500 selection_audit_failed` when the run replay or the \
@@ -8960,6 +8965,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
                 .into(),
             "500 launch_failed_closed / model_lane_error / recorder_error (fail-closed authority path)"
                 .into(),
+            "409 folder_in_use (another launch still runs in this folder or Git repository)".into(),
             "409 validator_runner_refused / artifact_approval_id_used / routing_decision_refused (see Review an artifact with a validator)".into(),
             "503 earlier_runs_not_listed_yet (the list of earlier chats is not complete after a start)".into(),
             "500 selection_audit_failed (durable selection audit write failed)".into(),
