@@ -69101,5 +69101,27 @@
       "user_manual_knowledge_surreal_tests"
     ],
     "reason": "test 961 (mt172_validator_designation_route_refuses_other_callers_and_stores_one_designation) is in user_manual_knowledge_surreal_tests, not in operator_chat_capture_surreal_tests"
+  },
+  "host_lead_20261224_release_last_head_0903671c": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "head": "0903671cf0533fcec8a774f65f699e8a5f8bfe67",
+    "tree": "ec8f99b6323de267a38d3fa21cb7995d02e4827c",
+    "clone": "MT-172/r52/last-head-6",
+    "status": "for test builds, not the final head: lanes-17 follows",
+    "adds_to_0fb8ca79": {
+      "lanes-12": "0cc27d7a53b8d921923a519e7951c97ebcd2ccde32806347f4dfd8a16ccdd18f; app: the checkpoint of a run that a second lane has joined was refused",
+      "lanes-14": "24dee49fe27e19f027b3a834764c1ce262eca88f1b503710bf4e026a2a44ded2; app: the recovery of such a run was refused",
+      "lanes-13": "d4d9245fca839181243c1130f2ff33a5ebd42a3d2ff9ec671f34f2292b5b1402; app: five faults between naming a validator and the stored promotion",
+      "lanes-15": "fe0c4a16d5f8fc80dbd49f4c246d6cea7998fdd84e8cf71cb2d44e5d033540fb; app: a repeated or second approval in one login ended in an error; one pin calculated, not measured",
+      "lanes-16": "c2524f9748c68c958ff2a4beb81d517cc0a45158a9718cbf4c3919dd5ba528e5; one search test, out of date since search-1"
+    },
+    "reviews": "GO by reading: lanes-12 a30b50cee0b16c332, the others afe34c560918f0b95",
+    "decision_lanes_17": "goes into MT-172 as the last schema change: at start-up a run whose newest checkpoint was altered may continue from an older one without saying so (by reading; test recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read is red)",
+    "released_slot_c": [
+      "now: model_lane_recovery_surreal_tests, model_lane_promotion_surreal_tests, user_manual_knowledge_surreal_tests; run first a store test (pin), 0920 (a_request_that_differs_from_the_launch_plan_starts_nothing), 961, 972, 984, first_promotion_refuses..., a_run_that_names_a_lane_that_was_never_stored_stays_usable, ended_and_restarted...",
+      "the other programs, diagnostics and the library wait for the head with lanes-17"
+    ],
+    "production_build": "held (host_lead_20261224_hold_builds_for_unrun_tests)"
   }
 }
