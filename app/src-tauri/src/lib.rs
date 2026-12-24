@@ -4,7 +4,10 @@ use std::{
     net::Ipv4Addr,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 mod fonts;
@@ -1288,30 +1291,66 @@ pub fn run() {
     builder
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                write_queued_flight_recorder_rows(app);
+        .run(|app, event| match event {
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                hold_exit_until_rows_are_written(app, &api, code);
             }
+            // Reached without the rows written only by an exit that could not be held back.
+            tauri::RunEvent::Exit => {
+                if let Some(recorder) = flight_recorder_with_unwritten_rows(app) {
+                    tauri::async_runtime::block_on(write_queued_flight_recorder_rows(&recorder));
+                }
+            }
+            _ => {}
         });
 }
 
-/// Writes what the Flight Recorder still has queued. The app closes after the limit either way.
-fn write_queued_flight_recorder_rows(app: &tauri::AppHandle) {
-    let Some(recorder) =
-        app.try_state::<handshake_core::flight_recorder::surreal::SurrealFlightRecorder>()
-    else {
+static RECORDER_EXIT_WRITE_STARTED: AtomicBool = AtomicBool::new(false);
+static RECORDER_EXIT_WRITE_FINISHED: AtomicBool = AtomicBool::new(false);
+
+fn flight_recorder_with_unwritten_rows(
+    app: &tauri::AppHandle,
+) -> Option<handshake_core::flight_recorder::surreal::SurrealFlightRecorder> {
+    if RECORDER_EXIT_WRITE_FINISHED.load(Ordering::SeqCst) {
+        return None;
+    }
+    app.try_state::<handshake_core::flight_recorder::surreal::SurrealFlightRecorder>()
+        .map(|recorder| recorder.inner().clone())
+}
+
+/// The window thread does not wait for the recorder queue: the exit is held back, the rows are
+/// written on the runtime and the app then exits with the same code.
+fn hold_exit_until_rows_are_written(
+    app: &tauri::AppHandle,
+    api: &tauri::ExitRequestApi,
+    code: Option<i32>,
+) {
+    let Some(recorder) = flight_recorder_with_unwritten_rows(app) else {
         return;
     };
-    let recorder = recorder.inner().clone();
-    tauri::async_runtime::block_on(async move {
-        let limit = std::time::Duration::from_secs(5);
-        match tokio::time::timeout(limit, recorder.flush()).await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => eprintln!("Flight Recorder rows were not written at close: {error}"),
-            Err(_) => eprintln!(
-                "Flight Recorder rows were still queued after {limit:?}: {:?}",
-                recorder.health()
-            ),
-        }
+    api.prevent_exit();
+    if RECORDER_EXIT_WRITE_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        write_queued_flight_recorder_rows(&recorder).await;
+        RECORDER_EXIT_WRITE_FINISHED.store(true, Ordering::SeqCst);
+        app.exit(code.unwrap_or(0));
     });
+}
+
+/// Writes what the Flight Recorder still has queued. The app closes after the limit either way.
+async fn write_queued_flight_recorder_rows(
+    recorder: &handshake_core::flight_recorder::surreal::SurrealFlightRecorder,
+) {
+    let limit = std::time::Duration::from_secs(5);
+    match tokio::time::timeout(limit, recorder.flush()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => eprintln!("Flight Recorder rows were not written at close: {error}"),
+        Err(_) => eprintln!(
+            "Flight Recorder rows were still queued after {limit:?}: {:?}",
+            recorder.health()
+        ),
+    }
 }
