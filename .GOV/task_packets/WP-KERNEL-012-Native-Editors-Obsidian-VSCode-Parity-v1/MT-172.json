@@ -71976,5 +71976,41 @@
     "limits": "never in a head, no result counts for MT-172, no login token, password or prompt text in the print",
     "contract": "PT010 and PT034 name the actual promotion; this is no added requirement",
     "next": "lanes-36 with an independent GO, then head 11 = head 10 + lanes-32-2, 33, 34-2, 35, 36; its build needs a further release"
+  },
+  "host_lead_20261224_release_builds_head_11": {
+    "recorded_at_utc": "2026-12-24T10:55:10.643767+00:00",
+    "head": {
+      "parent": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+      "tree": "bfed364d5008716a47745ed5cf51c4a5946aab47",
+      "commit": "the one commit made by a90349c6e7a4bf315 with this parent and this tree; its id is recorded with the results",
+      "tree_checked": "computed by the host lead from head 10 and the seven patches with a separate index, before the commit was reported"
+    },
+    "patches_in_order": {
+      "lanes-32-2": "79eef8c20b36dffaa8fdb269e757a03b42fe85a536e10daac997a3e9897e6d18",
+      "lanes-33": "5a025cab3abb62e81ce46f975724722688593e6808d05e35ffec48ce6ec45fa3",
+      "lanes-34-2": "5d5880b0e29836b1a87d0a0ceb3202f14cd751704292d9c1f3356b0e51bba3fe",
+      "lanes-35": "6bc2e0cffe9de4c9add521617f42f72a29299aab0fdf7a93497e51411a662cfb",
+      "lanes-36": "f2685c4bdc5efe08e8a68e691952d64bc74a52fe5fb82b350a0cd44af2dcf8ef",
+      "lanes-37": "fa37eef40a821ae99151a95a57c98a9c6f3bbc8ed8f904c5340ba7fd61da237f",
+      "lanes-38": "8bcf393a460c366fb6d3c0ea745e5a6bd0a382ac7c0a4c0b844000ecc1d9a919"
+    },
+    "review": "all GO by reading, afe34c560918f0b95, who wrote none of them",
+    "released": {
+      "slot": "disk C:, target C:/.temp/WP-KERNEL-012/team-b/target, one build at a time",
+      "builds": [
+        "test program of the final promotion",
+        "test programs of 0953, 0822 and PT034",
+        "library test program, unless the one of head 10 is finished first"
+      ],
+      "runs_once_each": [
+        "0972 alone and first",
+        "0830, 0973, 0974, 0984, PT034 an_operator_acknowledgement_completes_the_execution_and_holds_no_publication_lock, 0953, 0822",
+        "library rows 0816, 0778, 0782, 0879, 0881, 0884, 0014, 0957, 0519",
+        "0971 and 0987 alone, when nothing builds or runs on C:"
+      ],
+      "by": "a668e1b86ce6575e9"
+    },
+    "schema_checksum": "45ade098 is calculated, not yet measured; a trace run measures it beside the build. If it is wrong, the build stops and a corrected head needs a new record.",
+    "limits": "lanes-37 and lanes-38 were never run before this head. No publication, no production build."
   }
 }
