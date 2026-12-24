@@ -241,6 +241,9 @@ pub struct LayoutSnapshot<P, T, M: LayoutModule, W, G> {
     pub drawers: DrawersState,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub kumihimo:Option<KumihimoLayoutState>,
+    /// The folder this person chose for the workspace. It is stored with their layout and nobody else's.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub workspace_folder:Option<String>,
 }
 
 impl<P, T, M: LayoutModule, W, G> LayoutSnapshot<P, T, M, W, G> {
@@ -269,6 +272,7 @@ impl<P, T, M: LayoutModule, W, G> LayoutSnapshot<P, T, M, W, G> {
             pop_outs,
             drawers: DrawersState::default(),
             kumihimo:None,
+            workspace_folder:None,
         }
     }
 

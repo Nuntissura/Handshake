@@ -1128,7 +1128,9 @@ or stale workspace with no usable root returns visible WorkspaceRootMissing/Work
 opens the FILE > Open Workspace… recovery dialog. Enter an existing absolute directory at \
 workspace-root.path and activate workspace-root.apply; after WorkspaceRootBound, retry the terminal launch. \
 The binding belongs to the captured workspace id, survives in-session workspace refresh, and is also the \
-single source used by Model Session in Workspace Folder. \
+single source used by Model Session in Workspace Folder. It is stored with the person's window layout of that \
+workspace and comes back after a restart, for that person only. A folder that is gone is reported, and the path \
+field stays empty until another one is chosen. \
 The terminal launch does not fabricate a PTY: it records terminal-launch-status with 'EndpointMissing: native terminal launch \
 needs HTTP /terminal/sessions' because current PTY reach is Tauri IPC-only. The backend PTY runtime exists in \
 handshake_core terminal/** and its TerminalRequest carries cwd plus command/args for the shell wrapper, but \

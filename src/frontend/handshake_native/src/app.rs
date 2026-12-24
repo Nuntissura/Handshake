@@ -14993,10 +14993,14 @@ impl HandshakeApp {
             .project_tabs
             .workspace_root_text(&self.active_project_id)
             .unwrap_or_default();
+        let workspace = self.active_project_id.as_str();
+        let gone = self.project_tabs.chosen_root(workspace)
+            .filter(|_| self.project_tabs.workspace_root_text(workspace).is_err())
+            .map(|folder| Self::folder_gone_text(&folder));
         self.workspace_root_dialog = Some(WorkspaceRootDialogState {
             workspace_id: self.active_project_id.clone(),
             path,
-            error: error.map(|error| error.to_string()),
+            error: error.map(|error| error.to_string()).or(gone),
             browsing: None,
         });
         true
@@ -38153,7 +38157,26 @@ impl HandshakeApp {
                 Err(reason)=>Some(handshake_layout_snapshot::KumihimoLayoutState::CaptureFailed {reason}),
             };
         }
+        snapshot.workspace_folder = self.project_tabs.chosen_root(&self.active_project_id);
         snapshot
+    }
+
+    /// Give the workspace the folder stored with its layout. Returns whether another one is chosen by now,
+    /// which then has to be stored.
+    fn restore_workspace_folder(&mut self, stored: &str) -> bool {
+        let workspace = self.active_project_id.as_str();
+        self.project_tabs.restore_workspace_root(workspace, stored);
+        if self.project_tabs.chosen_root(workspace).is_some_and(|chosen| chosen != stored) {
+            return true;
+        }
+        if self.project_tabs.workspace_root_text(workspace).is_err() {
+            self.quick_switcher_nav_status = Some(Self::folder_gone_text(stored));
+        }
+        false
+    }
+
+    fn folder_gone_text(folder: &str) -> String {
+        format!("The folder of this workspace is gone: {folder}. Choose it again with FILE > Open Workspace.")
     }
 
     /// Apply a restored [`LayoutSnapshot`] to the live shell (MT-009), the inverse of
@@ -38471,10 +38494,14 @@ impl HandshakeApp {
             // The stored layout wins; what somebody opened before it came stays open with it.
             let opened = self.tabs_with_content();
             let active_pane = self.active_pane.clone();
+            let folder = snapshot.workspace_folder.clone();
             if let Err(error)=self.apply_layout_snapshot(snapshot,monitor_extent) {
                 self.layout_manager.lock().unwrap_or_else(|error|error.into_inner()).reject_restore(error);
             } else {
                 changed = self.open_tabs_again(opened, active_pane);
+                if let Some(folder) = folder {
+                    changed |= self.restore_workspace_folder(&folder);
+                }
                 self.restore_tab_contents();
             }
         }

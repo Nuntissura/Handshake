@@ -318,6 +318,23 @@ impl ProjectTabBar {
         Ok(())
     }
 
+    /// The folder chosen for an open workspace, whether or not it is there now.
+    pub(crate) fn chosen_root(&self, workspace_id: &str) -> Option<String> {
+        let project = self.projects.iter().find(|project| project.id == workspace_id)?;
+        project.filesystem_root.as_ref()?.as_path().to_str().map(str::to_owned)
+    }
+
+    /// Take back the folder stored with the person's layout, unless one is chosen already. A folder that is
+    /// gone stays chosen: every use of it fails until it is back or another one is chosen.
+    pub(crate) fn restore_workspace_root(&mut self, workspace_id: &str, stored: &str) {
+        let stored = PathBuf::from(stored);
+        if let Some(project) = self.projects.iter_mut().find(|project| project.id == workspace_id) {
+            if stored.is_absolute() {
+                project.filesystem_root.get_or_insert(WorkspaceRoot(stored));
+            }
+        }
+    }
+
     /// Resolve an open workspace's canonical root as request-safe Unicode text.
     ///
     /// The stored root was canonicalized at bind time. Metadata is checked again here so a directory
