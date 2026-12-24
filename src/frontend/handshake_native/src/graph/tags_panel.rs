@@ -560,14 +560,16 @@ impl LoomTagsPanel {
 
         // ── Error banner (robustness) ───────────────────────────────────────────────────────────────
         if let Some(err) = self.error.clone() {
-            ui.horizontal(|ui| {
-                ui.colored_label(palette.error_text, format!("⚠ {err}"));
-                let retry = ui.button("Retry");
-                emit_button_accesskit(ui, retry.id, RETRY_AUTHOR_ID, "Retry");
-                if retry.clicked() {
-                    event = Some(TagsPanelEvent::Retry);
-                }
-            });
+            // The button comes first: a long error wraps below it and cannot push it out of the pane.
+            let retry = ui.button("Retry");
+            emit_button_accesskit(ui, retry.id, RETRY_AUTHOR_ID, "Retry");
+            if retry.clicked() {
+                event = Some(TagsPanelEvent::Retry);
+            }
+            ui.add(
+                egui::Label::new(egui::RichText::new(format!("⚠ {err}")).color(palette.error_text))
+                    .wrap(),
+            );
             ui.separator();
         }
 
@@ -843,14 +845,16 @@ impl LoomTagHubPanel {
 
         // ── Error banner ───────────────────────────────────────────────────────────────────────────
         if let Some(err) = self.error.clone() {
-            ui.horizontal(|ui| {
-                ui.colored_label(palette.error_text, format!("⚠ {err}"));
-                let retry = ui.button("Retry");
-                emit_button_accesskit(ui, retry.id, HUB_RETRY_AUTHOR_ID, "Retry");
-                if retry.clicked() {
-                    event = Some(TagHubEvent::Retry);
-                }
-            });
+            // The button comes first: a long error wraps below it and cannot push it out of the pane.
+            let retry = ui.button("Retry");
+            emit_button_accesskit(ui, retry.id, HUB_RETRY_AUTHOR_ID, "Retry");
+            if retry.clicked() {
+                event = Some(TagHubEvent::Retry);
+            }
+            ui.add(
+                egui::Label::new(egui::RichText::new(format!("⚠ {err}")).color(palette.error_text))
+                    .wrap(),
+            );
             ui.separator();
         }
 
