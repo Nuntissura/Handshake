@@ -6499,13 +6499,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-174",
   "created_at_utc": "2026-10-10T04:43:44.287718+00:00",
-  "updated_at_utc": "2026-10-22T17:00:19.547814Z",
+  "updated_at_utc": "2026-12-24T20:20:52.687690+00:00",
   "identity": {
     "mt_id": "MT-174",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Reconcile shared core/bootstrap/manifests import paths",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "closure_unit": {
     "outcome": "Reconcile shared core/bootstrap/manifests import paths",
@@ -6574,7 +6574,10 @@
       "src/backend/handshake_core/src/api/model_access.rs",
       "src/backend/handshake_core/src/storage/surreal/palmistry.rs",
       "src/backend/handshake_core/src/storage/surreal/schema.surql",
-      "src/backend/handshake_core/src/storage/surreal/schema.rs"
+      "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/model_runtime/llama_cpp/** (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)"
     ],
     "forbidden_write_paths": [
       ".GOV/**",
@@ -9066,7 +9069,10 @@
       "src/backend/handshake_core/src/api/model_access.rs",
       "src/backend/handshake_core/src/storage/surreal/palmistry.rs",
       "src/backend/handshake_core/src/storage/surreal/schema.surql",
-      "src/backend/handshake_core/src/storage/surreal/schema.rs"
+      "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/model_runtime/llama_cpp/** (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)"
     ],
     "forbidden_paths": [
       ".GOV/**",
@@ -13511,5 +13517,33 @@
       },
       "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08"
     }
+  },
+  "host_lead_decision_20261224_extraction_paths": {
+    "recorded_at_utc": "2026-12-24T20:20:52.687690+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "added_write_paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/model_runtime/llama_cpp/** (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)"
+    ],
+    "already_listed": "src/backend/handshake_core/src/llm/mod.rs",
+    "why": "The extraction job runs on the person's engine profile, with the model's chat template and forced JSON. Found by a802683575759e213.",
+    "writer": "a802683575759e213",
+    "reviewer": "afe34c560918f0b95",
+    "paths_checked_in": "Lane copy app-join-2, commit 4d4551cf8.",
+    "also_listed_by": {
+      "production_factory.rs": [
+        "MT-172",
+        "MT-206",
+        "MT-226"
+      ],
+      "model_runtime/llama_cpp": [
+        "MT-172 (single files)",
+        "MT-196 (model_runtime/**)"
+      ],
+      "rule": "One writer per file at a time."
+    },
+    "unchanged": "Status, claim and acceptance criteria.",
+    "authority": "packet.json#/operator_words_20261224_decide_with_the_team"
   }
 }
