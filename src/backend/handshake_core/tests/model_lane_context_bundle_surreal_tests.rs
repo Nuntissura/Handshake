@@ -1166,17 +1166,17 @@ async fn model_lane_context_bundle_crdt_state_vector_and_loom_refs_are_replayabl
     forged_projection.crdt_payload.as_mut().unwrap().materialized_projection_hash = "ff".repeat(32);
     forged_projection.context_bundle_id = model_lane_context_bundle_id_for_handoff(&forged_projection).unwrap();
     assert_handoff_denial(&harness, forged_projection, "materialized_projection_hash").await;
-    for (suffix, field, value) in [
-        ("order", "replay_order_key", json!("forged/replay/order")),
-        ("schema", "schema_version", json!("forged-crdt-schema-v9")),
-        ("dependencies", "dependency_update_ids", json!(["forged-missing-dependency"])),
+    for (suffix, field, value, refusal) in [
+        ("order", "replay_order_key", json!("forged/replay/order"), "crdt_payload replay metadata disagrees"),
+        ("schema", "schema_version", json!("forged-crdt-schema-v9"), "crdt_payload replay metadata disagrees"),
+        ("dependencies", "dependency_update_ids", json!(["forged-missing-dependency"]), "crdt_payload dependency_update_ids disagree"),
     ] {
         let mut forged = input.clone();
         forged.handoff_id.push_str(&format!("-forged-{suffix}"));
         forged.idempotency_key = forged.handoff_id.clone();
         forged.crdt_payload.as_mut().unwrap().replay_metadata[field] = value;
         forged.context_bundle_id = model_lane_context_bundle_id_for_handoff(&forged).unwrap();
-        assert_handoff_denial(&harness, forged, &format!("replay_metadata.{field}")).await;
+        assert_handoff_denial(&harness, forged, refusal).await;
     }
     let stored = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input))
         .await
