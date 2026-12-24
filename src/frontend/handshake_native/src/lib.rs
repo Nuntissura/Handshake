@@ -98,6 +98,7 @@ pub mod navigation_bus;
 pub mod palmistry;
 pub mod pane_header;
 pub mod pane_registry;
+pub mod person_view;
 pub mod popout_window;
 pub mod project_tabs;
 pub mod project_tree;

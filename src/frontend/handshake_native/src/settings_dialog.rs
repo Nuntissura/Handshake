@@ -872,6 +872,15 @@ pub fn show_detached(ctx: &egui::Context, view: SettingsView<'_>) -> SettingsFra
     show_host(ctx, view, true, None)
 }
 
+/// Remember a section that was opened or closed by hand.
+fn keep_section_choice(ui: &egui::Ui, name: &str, header: &egui::Response) {
+    if header.clicked() {
+        if let Some(state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), header.id) {
+            crate::person_view::keep_section(ui.ctx(), name, state.is_open());
+        }
+    }
+}
+
 /// Render the existing Settings content inside a caller-owned window or panel.
 /// The caller owns geometry and backdrop interaction; this path creates no independent container.
 /// Detached mode retains Re-dock and non-modal accessibility; embedded mode retains Pop out.
@@ -1285,7 +1294,7 @@ fn render_registered_features(
         return false;
     }
     let header = egui::CollapsingHeader::new("Features")
-        .default_open(false)
+        .default_open(crate::person_view::section_open(ui.ctx(), "features", false))
         .open((!query.is_empty() || state.tab == EngineProfilesTab::SharedFeature).then_some(true))
         .show(ui, |ui| {
             ui.label("Select a feature to view its settings.");
@@ -1308,6 +1317,7 @@ fn render_registered_features(
                 }
             });
         });
+    keep_section_choice(ui, "features", &header.header_response);
     set_author_id(ui, header.header_response.id, "settings.features.shared");
     if header.header_response.clicked() && query.is_empty() && state.tab != EngineProfilesTab::SharedFeature {
         record_settings_navigation(ui, true);
@@ -1464,11 +1474,12 @@ fn render_sections(
     ) {
         rendered = true;
         let header = egui::CollapsingHeader::new("Cloud Models")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "cloud-models", true))
             .open((!query.is_empty() || selected_section.is_some()).then_some(true))
             .show(ui, |ui| {
                 outcome = render_cloud_models_body(ui, view.cloud, outcome.clone());
             });
+        keep_section_choice(ui, "cloud-models", &header.header_response);
         set_author_id(
             ui,
             header.header_response.id,
@@ -1507,7 +1518,7 @@ fn render_sections(
     if section_visible(selected_section, "appearance") && show_appearance {
         rendered = true;
         let appearance_header = egui::CollapsingHeader::new("Appearance")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "appearance", true))
             .open(selected_section.map(|_| true))
             .show(ui, |ui| {
                 if show_view_mode_row {
@@ -1597,6 +1608,7 @@ fn render_sections(
                     });
                 }
             });
+        keep_section_choice(ui, "appearance", &appearance_header.header_response);
         set_author_id(
             ui,
             appearance_header.header_response.id,
@@ -1623,7 +1635,7 @@ fn render_sections(
     if section_visible(selected_section, "keybindings") && show_keybindings {
         rendered = true;
         let keybindings_header = egui::CollapsingHeader::new("Keybindings")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "keybindings", true))
             .open(selected_section.map(|_| true))
             .show(ui, |ui| {
                 // Conflict banner computed from the CURRENT drafts (normalized — red-team R3/MC3).
@@ -1732,7 +1744,7 @@ fn render_sections(
                 //    AccessKit-addressable once the sub-header is expanded.
                 ui.separator();
                 let editor_kb_header = egui::CollapsingHeader::new("Editor actions")
-                    .default_open(false)
+                    .default_open(crate::person_view::section_open(ui.ctx(), "editor-actions", false))
                     .show(ui, |ui| {
                         let o = editor_section.render_editor_keybindings(
                             ui,
@@ -1744,12 +1756,14 @@ fn render_sections(
                             outcome = map_editor_outcome(o);
                         }
                     });
+                keep_section_choice(ui, "editor-actions", &editor_kb_header.header_response);
                 set_author_id(
                     ui,
                     editor_kb_header.header_response.id,
                     &format!("{SECTION_HEADER_AUTHOR_ID_PREFIX}keybindings-editor"),
                 );
             });
+        keep_section_choice(ui, "keybindings", &keybindings_header.header_response);
         set_author_id(
             ui,
             keybindings_header.header_response.id,
@@ -1768,7 +1782,7 @@ fn render_sections(
     if section_visible(selected_section, "swarm") && show_swarm {
         rendered = true;
         let swarm_header = egui::CollapsingHeader::new("Swarm")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "swarm", true))
             .open(selected_section.map(|_| true))
             .show(ui, |ui| {
                 not_yet_wired_row(ui, &SWARM_RECONCILE_INTERVAL_SETTING);
@@ -1881,6 +1895,7 @@ fn render_sections(
                     }
                 });
             });
+        keep_section_choice(ui, "swarm", &swarm_header.header_response);
         set_author_id(
             ui,
             swarm_header.header_response.id,
@@ -1894,13 +1909,14 @@ fn render_sections(
     if section_visible(selected_section, "terminal") && show_terminal {
         rendered = true;
         let terminal_header = egui::CollapsingHeader::new("Terminal")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "terminal", true))
             .open(selected_section.map(|_| true))
             .show(ui, |ui| {
                 not_yet_wired_row(ui, &TERMINAL_DEFAULT_SHELL_SETTING);
                 not_yet_wired_row(ui, &TERMINAL_MAX_SCROLLBACK_SETTING);
                 not_yet_wired_row(ui, &TERMINAL_OUTPUT_LOGGING_SETTING);
             });
+        keep_section_choice(ui, "terminal", &terminal_header.header_response);
         set_author_id(
             ui,
             terminal_header.header_response.id,
@@ -1913,7 +1929,7 @@ fn render_sections(
     if section_visible(selected_section, "layout") && show_layout {
         rendered = true;
         let layout_header = egui::CollapsingHeader::new("Layout")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "layout", true))
             .open(selected_section.map(|_| true))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1932,6 +1948,7 @@ fn render_sections(
                     }
                 });
             });
+        keep_section_choice(ui, "layout", &layout_header.header_response);
         set_author_id(
             ui,
             layout_header.header_response.id,
@@ -1947,7 +1964,7 @@ fn render_sections(
     if section_visible(selected_section, "model-session") && show_model_session {
         rendered = true;
         let model_header = egui::CollapsingHeader::new("Model Session")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "model-session", true))
             .open(selected_section.map(|_| true))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1983,6 +2000,7 @@ fn render_sections(
                     });
                 });
             });
+        keep_section_choice(ui, "model-session", &model_header.header_response);
         set_author_id(
             ui,
             model_header.header_response.id,
@@ -2039,7 +2057,7 @@ fn render_sections(
         // no query, leave egui's own open/close state alone (`.open(None)`) so that choice sticks.
         let force_open = (!query.is_empty() || selected_section.is_some()).then_some(true);
         let editor_header = egui::CollapsingHeader::new("Editor")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "editor", true))
             .open(force_open)
             .show(ui, |ui| {
                 let o = editor_section.render_editor_prefs(ui, &editor_view);
@@ -2047,6 +2065,7 @@ fn render_sections(
                     outcome = map_editor_outcome(o);
                 }
             });
+        keep_section_choice(ui, "editor", &editor_header.header_response);
         set_author_id(
             ui,
             editor_header.header_response.id,
@@ -2076,7 +2095,7 @@ fn render_sections(
         rendered = true;
         let force_open = (!query.is_empty() || selected_section.is_some()).then_some(true);
         let syntax_header = egui::CollapsingHeader::new("Syntax")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "syntax", true))
             .open(force_open)
             .show(ui, |ui| {
                 let o = editor_section.render_syntax_palette(ui, &editor_view);
@@ -2084,6 +2103,7 @@ fn render_sections(
                     outcome = map_editor_outcome(o);
                 }
             });
+        keep_section_choice(ui, "syntax", &syntax_header.header_response);
         set_author_id(
             ui,
             syntax_header.header_response.id,
@@ -2098,7 +2118,7 @@ fn render_sections(
     if section_visible(selected_section, "about") && show_about {
         rendered = true;
         let about_header = egui::CollapsingHeader::new("About")
-            .default_open(true)
+            .default_open(crate::person_view::section_open(ui.ctx(), "about", true))
             .open(selected_section.map(|_| true))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -2110,6 +2130,7 @@ fn render_sections(
                     ui.label(ABOUT_VERSION);
                 });
             });
+        keep_section_choice(ui, "about", &about_header.header_response);
         set_author_id(
             ui,
             about_header.header_response.id,
@@ -2137,7 +2158,7 @@ fn render_sections(
         rendered = true;
         let force_open = (!query.is_empty() || selected_section.is_some() || view.diagnostics_force_open).then_some(true);
         let diagnostics_header = egui::CollapsingHeader::new("Diagnostics")
-            .default_open(false)
+            .default_open(crate::person_view::section_open(ui.ctx(), "diagnostics", false))
             .open(force_open)
             .show(ui, |ui| {
                 let diag_view = crate::settings_diagnostics_section::DiagnosticsSettingsView {
@@ -2152,6 +2173,7 @@ fn render_sections(
                     outcome = SettingsOutcome::WorksurfaceInspectorDumpRequested;
                 }
             });
+        keep_section_choice(ui, "diagnostics", &diagnostics_header.header_response);
         set_author_id(
             ui,
             diagnostics_header.header_response.id,

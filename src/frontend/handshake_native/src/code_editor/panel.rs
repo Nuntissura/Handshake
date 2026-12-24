@@ -7813,17 +7813,20 @@ impl CodeEditorPanel {
         // OUTLINE side panel (left). `show_inside` renders within this `ui`'s rect (the pane), so the
         // panel docks to the left edge of the editor pane rather than the whole app window.
         if show_outline && outline_fits {
-            let outline_panel_id = if self.instance.is_empty() {
-                egui::Id::new("code_editor_outline_panel")
+            let outline_panel = if self.instance.is_empty() {
+                "code_editor_outline_panel".to_owned()
             } else {
-                egui::Id::new(format!("code_editor_outline_panel#{}", self.instance))
+                format!("code_editor_outline_panel#{}", self.instance)
             };
-            let resp = egui::SidePanel::left(outline_panel_id)
+            let width = crate::person_view::panel_width(ui.ctx(), &outline_panel, OUTLINE_PANEL_WIDTH);
+            let resp = egui::SidePanel::left(egui::Id::new(outline_panel.as_str()))
                 .resizable(true)
-                .default_width(OUTLINE_PANEL_WIDTH)
+                .default_width(width)
                 .show_inside(ui, |ui| {
                     self.render_outline_panel(ui, &syntax);
                 });
+            crate::person_view::keep_panel_width(
+                ui.ctx(), &outline_panel, resp.response.rect.width(), OUTLINE_PANEL_WIDTH);
             *self
                 .last_outline_rect
                 .lock()
@@ -7840,17 +7843,20 @@ impl CodeEditorPanel {
         // routes a clicked row through the cross-pane Open-Document command (reuse — see
         // `render_note_refs_panel_into`). Resizable so a long note title is readable.
         if self.is_note_refs_shown() {
-            let note_refs_panel_id = if self.instance.is_empty() {
-                egui::Id::new("code_editor_note_refs_panel")
+            let note_refs_panel = if self.instance.is_empty() {
+                "code_editor_note_refs_panel".to_owned()
             } else {
-                egui::Id::new(format!("code_editor_note_refs_panel#{}", self.instance))
+                format!("code_editor_note_refs_panel#{}", self.instance)
             };
-            egui::SidePanel::right(note_refs_panel_id)
+            let width = crate::person_view::panel_width(ui.ctx(), &note_refs_panel, NOTE_REFS_PANEL_WIDTH);
+            let resp = egui::SidePanel::right(egui::Id::new(note_refs_panel.as_str()))
                 .resizable(true)
-                .default_width(NOTE_REFS_PANEL_WIDTH)
+                .default_width(width)
                 .show_inside(ui, |ui| {
                     self.render_note_refs_panel_into(ui);
                 });
+            crate::person_view::keep_panel_width(
+                ui.ctx(), &note_refs_panel, resp.response.rect.width(), NOTE_REFS_PANEL_WIDTH);
         }
 
         // MINIMAP side panel (right). Non-resizable, exact 80px (Monaco's minimap width).

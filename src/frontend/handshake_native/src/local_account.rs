@@ -532,6 +532,8 @@ pub struct AccountUi {
     pub context: Option<std::sync::Arc<AuthenticatedContext>>,
     reset_requested: bool,
     confirm_discard: bool,
+    /// "Log out" was pressed. The session still holds, so what waits can be stored.
+    sign_out_asked: bool,
     workspace_name: String,
     workspace_created: bool,
     account_name: String,
@@ -602,6 +604,10 @@ impl AccountUi {
     /// The backend said that this installation has no account yet.
     pub fn needs_first_account(&self) -> bool {
         self.setup_required == Some(true)
+    }
+
+    pub fn take_sign_out_asked(&mut self) -> bool {
+        std::mem::take(&mut self.sign_out_asked)
     }
 
     pub fn take_reset_requested(&mut self) -> bool {
@@ -739,6 +745,7 @@ impl AccountUi {
                     crate::accessibility::emit_interactive_node(ctx, button.id, "account.logout");
                     if allow_actions && button.clicked() {
                         self.confirm_discard = true;
+                        self.sign_out_asked = true;
                         crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "account.logout");
                     }
                     account_text_edit(ui, "New workspace name", "account.workspace-name",

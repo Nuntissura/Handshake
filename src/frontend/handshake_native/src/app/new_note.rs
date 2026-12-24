@@ -509,6 +509,8 @@ impl HandshakeApp {
             let shown = if note_id.is_empty() { modes.get(&format!("pane:{pane}")) } else { modes.get(note_id) };
             modes.set(&document_id, shown);
             crate::rich_editor::reading_mode::write_reading_mode_store(ctx, &modes);
+            let chosen_under = if note_id.is_empty() { format!("pane:{pane}") } else { note_id.to_owned() };
+            crate::person_view::rename_reading_view(ctx, &chosen_under, &document_id);
         }
         // The text is loaded already; this gives the views their properties, links and embeds.
         for pane in &panes {

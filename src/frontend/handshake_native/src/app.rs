@@ -4672,6 +4672,9 @@ const BACKGROUND_WORKER_SHUTDOWN_POLL: std::time::Duration = std::time::Duration
 /// How long leaving a workspace or the app waits for the last text to be stored.
 const UNSAVED_TEXT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How long closing the app waits for the last settings. A backend that is gone must not hold it open.
+const CHOICES_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// What to do with the unsaved text of a tab that is to be closed.
 enum UnsavedCloseChoice {
     Save,
@@ -7053,6 +7056,8 @@ pub struct HandshakeApp {
     /// Viewport PUT completions retain the exact returned board/EventLedger revision and the action
     /// identity that dispatched them. A late completion for a previous board is discarded.
     canvas_viewport_cells: Vec<PendingCanvasViewportMutation>,
+    /// The canvas views that are being stored, so that closing the app can wait for them.
+    canvas_viewport_sends: Vec<tokio::task::JoinHandle<()>>,
     /// MT-033: completion queue for backend-touching Canvas undo/redo. The async compensation publishes
     /// success or failure here; the shell finalizes the provisional undo-ring transition, surfaces a
     /// typed failure, and reloads the authoritative board on both successful undo and successful redo.
@@ -8942,6 +8947,7 @@ impl HandshakeApp {
             canvas_create_cells: Vec::new(),
             canvas_removal_cells: Vec::new(),
             canvas_viewport_cells: Vec::new(),
+            canvas_viewport_sends: Vec::new(),
             canvas_compensation_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             canvas_text_card_block_ids: std::collections::HashSet::new(),
             canvas_op_cells: Vec::new(),
@@ -14038,6 +14044,7 @@ impl HandshakeApp {
             canvas_create_cells: Vec::new(),
             canvas_removal_cells: Vec::new(),
             canvas_viewport_cells: Vec::new(),
+            canvas_viewport_sends: Vec::new(),
             canvas_compensation_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             canvas_text_card_block_ids: std::collections::HashSet::new(),
             canvas_op_cells: Vec::new(),
@@ -23252,6 +23259,71 @@ impl HandshakeApp {
         }));
     }
 
+    /// Send the settings, editor preferences and canvas views that are still on their way, without waiting
+    /// for another frame. The backend takes them only while their workspace is open and the person signed
+    /// in. The task ends with the answers.
+    fn send_waiting_choices(&mut self) -> Option<tokio::task::JoinHandle<()>> {
+        use crate::preference_client::{PreferenceDeliveryOutcome as Out, PreferenceWriteKind};
+        let runtime = self.runtime_handle.clone()?;
+        let workspace = self.active_project_id.clone();
+        // What is under way already goes first: a settings save builds on the one before it.
+        let mut under_way: Vec<_> =
+            [self.settings_io_handle.take(), self.preference_io_handle.take()].into_iter().flatten().collect();
+        under_way.append(&mut self.canvas_viewport_sends);
+
+        let mut settings: Vec<serde_json::Value> = Vec::new();
+        if self.settings_save_queue.contains(&workspace) && self.settings_durable_baselines.contains_key(&workspace) {
+            // A save that failed is sent again as it was, then what came after it.
+            settings.extend(self.settings_retry_snapshots.get(&workspace).map(|state| state.to_settings_state()));
+            let newest = self.settings_unsaved_by_workspace.get(&workspace).map(|state| state.to_settings_state());
+            settings.extend(newest.filter(|state| settings.last() != Some(state)));
+            self.settings_save_queue.retain(|queued| queued != &workspace);
+            self.settings_save_due_at = None;
+        }
+
+        let (loads, changes): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut self.preference_write_queue)
+            .into_iter()
+            .partition(|write| write.kind == PreferenceWriteKind::Hydrate);
+        self.preference_write_queue = loads;
+        // Of several waiting changes of one preference the last one counts.
+        let mut named = std::collections::BTreeSet::new();
+        let mut preferences: Vec<_> = changes.into_iter().rev()
+            .filter(|write| match &write.kind {
+                PreferenceWriteKind::Set { preference_id, .. } | PreferenceWriteKind::Reset { preference_id } =>
+                    named.insert(preference_id.clone()),
+                PreferenceWriteKind::Hydrate => false,
+            })
+            .collect();
+        preferences.reverse();
+
+        if under_way.is_empty() && settings.is_empty() && preferences.is_empty() {
+            return None;
+        }
+        let settings_transport = self.settings_transport.clone();
+        let preference_transport = self.preference_transport.clone();
+        Some(runtime.spawn(async move {
+            wait_for_all(under_way).await;
+            let sent = tokio::task::spawn_blocking(move || {
+                if let Some(transport) = settings_transport {
+                    for state in settings {
+                        if let Err(error) = transport.save_attempt(&workspace, state) {
+                            tracing::warn!(?error, "the last settings were not stored");
+                        }
+                    }
+                }
+                if let Some(transport) = preference_transport {
+                    for write in &preferences {
+                        let answer = crate::preference_client::run_preference_write(transport.as_ref(), write);
+                        if let Out::Set { result: Err(error), .. } | Out::Reset { result: Err(error), .. } = answer.outcome {
+                            tracing::warn!(?error, "an editor preference was not stored");
+                        }
+                    }
+                }
+            });
+            let _ = sent.await;
+        }))
+    }
+
     /// Apply a resolved PreferenceRecord projection (the canonical SurrealDB-authoritative effective
     /// values) onto the live workspace settings AND push it into every mounted editor: scalar editor
     /// prefs + reading-mode default, the syntax palette, and BOTH editor keymaps (the `code.` overrides
@@ -23604,7 +23676,11 @@ impl HandshakeApp {
             WordWrapMode::Off
         };
         if self.workspace_settings.editor_prefs.word_wrap != new_mode {
+            let before = self.workspace_settings.editor_prefs;
             self.workspace_settings.editor_prefs.word_wrap = new_mode;
+            // The preference record is what comes back at the next start.
+            let after = self.workspace_settings.editor_prefs;
+            self.enqueue_editor_pref_writes(&before, &after);
             self.schedule_settings_save();
         }
     }
@@ -24177,6 +24253,8 @@ impl HandshakeApp {
                             // not only after the user re-touches a control.
                             self.sync_editor_prefs_to_panel();
                             self.sync_editor_keymap_to_panel();
+                            // Editor preferences have their own records, which go before the settings blob.
+                            self.enqueue_preference_hydrate();
                             if self
                                 .settings_failures
                                 .get(&delivery.workspace_id)
@@ -34158,7 +34236,8 @@ impl HandshakeApp {
                     } => {
                         let cell: crate::backend_client::CanvasViewportMutationCell =
                             Arc::new(Mutex::new(None));
-                        client.dispatch_viewport(
+                        self.canvas_viewport_sends.retain(|sent| !sent.is_finished());
+                        self.canvas_viewport_sends.push(client.dispatch_viewport(
                             spec,
                             &workspace_id,
                             &canvas_block_id,
@@ -34167,7 +34246,7 @@ impl HandshakeApp {
                             pan_y,
                             zoom,
                             Arc::clone(&cell),
-                        );
+                        ));
                         self.canvas_viewport_cells
                             .push(PendingCanvasViewportMutation {
                                 cell,
@@ -36717,13 +36796,15 @@ impl HandshakeApp {
             {
                 let mut panel = self.atelier_side_panel.lock().unwrap_or_else(|p| p.into_inner());
                 if show_side_panel {
-                    egui::SidePanel::right("atelier-side-panel-host")
+                    let host = "atelier-side-panel-host";
+                    let shown = egui::SidePanel::right(host)
                         .resizable(true)
                         .min_width(200.0)
-                        .default_width(260.0)
+                        .default_width(crate::person_view::panel_width(ctx, host, 260.0))
                         .show(ctx, |ui| {
                             panel.show(ui, &panel_palette);
                         });
+                    crate::person_view::keep_panel_width(ctx, host, shown.response.rect.width(), 260.0);
                 }
                 while let Some(action) = panel.take_action() {
                     actions.push(action);
@@ -37063,9 +37144,17 @@ impl HandshakeApp {
         sent
     }
 
-    /// The last text is stored before the app ends, or the time for it is over.
+    /// The last text and settings are stored before the app ends, or the time for them is over.
     fn store_unsaved_text_before_exit(&mut self) {
-        let sent = self.send_unsaved_text();
+        let mut sent = self.send_unsaved_text();
+        // The settings get less time than the text: a backend that is gone must not hold the app open.
+        if let (Some(choices), Some(runtime)) = (self.send_waiting_choices(), self.runtime_handle.as_ref()) {
+            sent.push(runtime.spawn(async move {
+                if tokio::time::timeout(CHOICES_WAIT, choices).await.is_err() {
+                    tracing::warn!("the last settings were not answered by the backend before the app ended");
+                }
+            }));
+        }
         if sent.is_empty() {
             return;
         }
@@ -37115,6 +37204,7 @@ impl HandshakeApp {
         // The backend takes a text only while its workspace is open: store it before the next one opens.
         let mut unsaved_text = self.send_unsaved_text();
         unsaved_text.extend(self.send_waiting_layout(&runtime));
+        unsaved_text.extend(self.send_waiting_choices());
         let generation = self.workspace_activation.start_request(workspace_id);
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
         self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
@@ -37387,6 +37477,10 @@ impl HandshakeApp {
         //    lifecycle load overwrites this default with the stored layout if one exists (loaded_project_id
         //    now differs from active_project_id), else the fresh default remains.
         self.reset_to_default_layout(project_id);
+        // The entered workspace has its own stored view.
+        if let Some(ctx) = &self.frame_ctx {
+            crate::person_view::clear(ctx);
+        }
         self.ensure_rich_document_workspace();
         self.project_tabs.set_active_id(project_id);
         true
@@ -38158,6 +38252,9 @@ impl HandshakeApp {
             };
         }
         snapshot.workspace_folder = self.project_tabs.chosen_root(&self.active_project_id);
+        if let Some(ctx) = &self.frame_ctx {
+            snapshot.view = crate::person_view::current(ctx);
+        }
         snapshot
     }
 
@@ -38222,6 +38319,9 @@ impl HandshakeApp {
         // drawer flag, so a reopened project shows the rail in the state it was left.
         self.left_rail_open = snapshot.drawers.project;
         self.bottom_drawer_open = snapshot.drawers.bottom;
+        if let Some(ctx) = &self.frame_ctx {
+            crate::person_view::restore(ctx, &snapshot.view);
+        }
         // Restore the active MODULE highlight (MT-012) so a reopened project shows the module it was
         // left on, not the default. The pane tab bars are restored from the snapshot below, so we only
         // need to re-point the switcher highlight here.
@@ -39605,6 +39705,14 @@ impl HandshakeApp {
         if !self.capturing_snapshot {
             self.bind_mcp_capture_owner(&self.active_project_id);
         }
+        // Signing out ends the session with the click that confirms it: what waits is stored when it asks.
+        if self.local_account.take_sign_out_asked() {
+            if let Some(runtime) = self.runtime_handle.clone() {
+                // The tasks go on by themselves.
+                drop(self.send_waiting_layout(&runtime));
+                drop(self.send_waiting_choices());
+            }
+        }
         if self.local_account.take_reset_requested() {
             self.reset_account_workspace(ctx);
         }
@@ -40386,16 +40494,27 @@ impl HandshakeApp {
         let rail_open = self.left_rail_open;
         // The collapsed rail is just the icon strip (~40px incl. padding); the open rail is resizable
         // from a 200px default. min_width keeps the icon strip visible in both states.
+        // The open rail starts at the width it was given, also after it was the icon strip.
+        if rail_open
+            && egui::containers::panel::PanelState::load(ctx, egui::Id::new("left-rail"))
+                .is_some_and(|shown| shown.rect.width() < 180.0)
+        {
+            crate::person_view::forget_shown_width(ctx, "left-rail");
+        }
+        let rail_width = crate::person_view::panel_width(ctx, "left-rail", 220.0);
         let rail_event = {
             let left_rail = &mut self.left_rail;
-            egui::SidePanel::left("left-rail")
+            let rail = egui::SidePanel::left("left-rail")
                 .resizable(rail_open)
                 .min_width(if rail_open { 180.0 } else { 40.0 })
-                .default_width(if rail_open { 220.0 } else { 40.0 })
+                .default_width(if rail_open { rail_width } else { 40.0 })
                 .show(ctx, |ui| {
                     left_rail.show(ui, rail_open, &quick_link_entries, left_rail_colors)
-                })
-                .inner
+                });
+            if rail_open {
+                crate::person_view::keep_panel_width(ctx, "left-rail", rail.response.rect.width(), 220.0);
+            }
+            rail.inner
         };
         if let Some(event) = rail_event {
             if self.apply_left_rail_event(ctx, event) {

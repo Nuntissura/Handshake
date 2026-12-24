@@ -152,6 +152,12 @@ fn full_layout_round_trips_through_the_app() {
         "pane-b should be popped out before save"
     );
 
+    // What was set in the window belongs to the person's layout, too.
+    handshake_native::person_view::keep_reading_view(&h1.ctx, "KRD-read", true);
+    handshake_native::person_view::keep_panel_width(&h1.ctx, "atelier-side-panel-host", 340.0, 260.0);
+    handshake_native::person_view::keep_section(&h1.ctx, "editor", false);
+    let view = handshake_native::person_view::current(&h1.ctx);
+
     let mut expected = h1.state().capture_layout_snapshot();
     assert!(expected.active_pane.is_none());
     assert_eq!(expected.active_module, ModuleId::Main);
@@ -178,6 +184,11 @@ fn full_layout_round_trips_through_the_app() {
         .state_mut()
         .load_layout(DEFAULT_PROJECT_ID, big_desktop());
     assert!(applied, "a stored snapshot should have been applied");
+
+    let brought_back = handshake_native::person_view::current(&h2.ctx);
+    assert_eq!(brought_back.reading_views, view.reading_views, "the reading view is restored");
+    assert_eq!(brought_back.panel_widths.get("atelier-side-panel-host"), Some(&340), "the panel width is restored");
+    assert_eq!(brought_back.sections_open, view.sections_open, "the closed section is restored");
 
     // Legacy restore binds the active module to the first tab-bar pane when no pane is active.
     expected.pane_modules.insert(pid("pane-a"), ModuleId::Main);
