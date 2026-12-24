@@ -2079,6 +2079,8 @@ enum OutboxKind {
 // `WORKSPACE_WRITE_ANCHOR_UPSERT` (statement literals must be `&'static str`,
 // so the text is repeated; `anchored_statements_embed_the_workspace_write_anchor`
 // proves each copy is byte-identical).
+// MT-064: a saved note has a Loom block with its own id. That block is no second source: whoever may read it
+// may read the note, so only a block without a note counts.
 const PROPOSAL_INSERT_TRANSACTION: &str = "BEGIN TRANSACTION; \
     IF !record::exists($proposal.workspace_id) { \
     THROW 'HSK-MEM-WORKSPACE-MISSING'; \
@@ -2095,7 +2097,8 @@ const PROPOSAL_INSERT_TRANSACTION: &str = "BEGIN TRANSACTION; \
     WHERE source_id = $source_file_record AND workspace_id = $proposal.workspace_id \
     LIMIT 2; \
     LET $readable_loom_source = SELECT VALUE id FROM loom_blocks \
-    WHERE block_id = $source_document_id AND workspace_id = $proposal.workspace_id LIMIT 2; \
+    WHERE block_id = $source_document_id AND workspace_id = $proposal.workspace_id \
+    AND source_rich_document_id = NONE LIMIT 2; \
     IF array::len($readable_rich_source) + array::len($readable_code_source) + array::len($readable_loom_source) != 1 \
     OR (array::len($readable_code_source) = 1 AND array::len($readable_code_file) != 1) { \
     THROW 'HSK-MEM-SOURCE-AUTHORITY'; \

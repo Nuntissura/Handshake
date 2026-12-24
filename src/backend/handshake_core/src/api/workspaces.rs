@@ -3750,6 +3750,180 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// MT-064: a person proposes a memory from an own note and from an own Loom block and reads both back. A
+    /// colleague of the same account who may read the note and may propose does not see that proposal.
+    #[tokio::test]
+    async fn mt064_only_the_proposer_reads_back_a_proposal_from_an_own_note_or_block(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{
+            ResourceAction, ResourceGrantSpec, ResourceKind,
+        };
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (owner, headers) = workspace_test_principal(&state, &binding, "mt064-owner").await?;
+        let ws = create_owned_test_workspace(&state, &headers).await?.id;
+        let text = "a fact from my own note";
+        let (status, note) = owned_route_json(
+            crate::api::knowledge_documents::routes(state.clone()),
+            "POST",
+            "/knowledge/documents",
+            &headers,
+            Some(json!({"workspace_id": ws, "title": "MT-064 note", "content_json": {"type": "doc", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+            ]}})),
+        )
+        .await?;
+        assert!(status.is_success(), "create note -> {status}: {note}");
+        let note_id = note["document"]["rich_document_id"]
+            .as_str()
+            .ok_or("note id")?
+            .to_owned();
+        let (status, block) = owned_route_json(
+            crate::api::loom::routes(state.clone()),
+            "POST",
+            &format!("/workspaces/{ws}/loom/blocks"),
+            &headers,
+            Some(json!({"content_type": "note", "title": "MT-064 block"})),
+        )
+        .await?;
+        assert!(status.is_success(), "create block -> {status}: {block}");
+        let block_id = block["block_id"].as_str().ok_or("block id")?.to_owned();
+
+        let mut proposals = Vec::new();
+        for (source, content) in [
+            (&note_id, text.to_owned()),
+            (&block_id, format!("loom://{block_id}")),
+        ] {
+            let hash = sha256_hex(&crate::kernel::context_bundle::canonical_json_bytes(
+                &json!(content),
+            ));
+            let (status, ack) = owned_route_json(
+                crate::api::memory::routes(state.clone()),
+                "POST",
+                &format!("/workspaces/{ws}/memory/proposals"),
+                &headers,
+                Some(json!({"class": "semantic", "content": content, "review_gated": true, "source": {
+                    "document_id": source, "selection_start": 0, "selection_end": content.len(),
+                    "content_hash": hash, "pane_id": "pane", "workspace_id": ws,
+                }})),
+            )
+            .await?;
+            assert_eq!(status, StatusCode::OK, "propose from {source}: {ack}");
+            let id = ack["proposal_id"].as_str().ok_or("proposal id")?.to_owned();
+            let uri = format!("/workspaces/{ws}/memory/proposals/{id}");
+            let (status, read) = owned_route_json(
+                crate::api::memory::routes(state.clone()),
+                "GET",
+                &uri,
+                &headers,
+                None,
+            )
+            .await?;
+            assert_eq!(
+                status,
+                StatusCode::OK,
+                "the proposer reads {source} back: {read}"
+            );
+            assert_eq!(read["document_id"], json!(source));
+            proposals.push(uri);
+        }
+
+        let capabilities = ["fs.read", "memory.read", "memory.propose"].map(str::to_owned);
+        let colleague = state
+            .surreal
+            .provision_principal(
+                "mt064-owner",
+                "mt064-colleague",
+                "human_account",
+                "mt064-colleague",
+                "Operator",
+                &capabilities,
+                "mt064-owner",
+                Some(&sha256_hex(binding.token.as_bytes())),
+                std::time::Duration::from_secs(3600),
+            )
+            .await?;
+        assert_eq!(colleague.identity.account_id, owner.identity.account_id);
+        let memory = ["memory.read", "memory.propose"];
+        for (kind, id, own_right, granted) in [
+            (
+                ResourceKind::Workspace,
+                &ws,
+                "fs.read",
+                capabilities.to_vec(),
+            ),
+            (
+                ResourceKind::RichDocument,
+                &note_id,
+                "fs.read",
+                vec!["fs.read".to_owned()],
+            ),
+            (
+                ResourceKind::MemoryProposal,
+                &ws,
+                "memory.read",
+                memory.map(str::to_owned).to_vec(),
+            ),
+        ] {
+            let resource = crate::api::authority::authorize_request(
+                &state,
+                &headers,
+                own_right,
+                kind,
+                id,
+                ResourceAction::Read,
+            )
+            .await
+            .map_err(|_| "the owner holds the right on the resource")?;
+            state
+                .surreal
+                .grant_resource(
+                    &colleague.identity.account_id,
+                    &colleague.identity.access_space_id,
+                    ResourceGrantSpec {
+                        principal_id: colleague.identity.principal_id.clone(),
+                        resource_id: resource.resource_id,
+                        actions: vec![ResourceAction::Read, ResourceAction::Create],
+                        capability_ids: granted,
+                        expires_at: None,
+                        delegation_chain: Vec::new(),
+                    },
+                )
+                .await?;
+        }
+        let mut colleague_headers = headers.clone();
+        colleague_headers.insert("x-hsk-session-token", colleague.session.token.parse()?);
+        let (status, read) = owned_route_json(
+            crate::api::knowledge_documents::routes(state.clone()),
+            "GET",
+            &format!("/knowledge/documents/{note_id}"),
+            &colleague_headers,
+            None,
+        )
+        .await?;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "the colleague reads the note: {read}"
+        );
+        for uri in &proposals {
+            let (status, read) = owned_route_json(
+                crate::api::memory::routes(state.clone()),
+                "GET",
+                uri,
+                &colleague_headers,
+                None,
+            )
+            .await?;
+            assert_eq!(
+                status,
+                StatusCode::NOT_FOUND,
+                "a colleague reads no proposal of another person: {read}"
+            );
+        }
+        Ok(())
+    }
+
     async fn workspace_cascade_rows(
         state: &AppState,
         workspace_id: &str,
