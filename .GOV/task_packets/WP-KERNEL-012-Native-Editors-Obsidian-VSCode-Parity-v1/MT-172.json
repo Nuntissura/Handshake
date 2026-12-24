@@ -68493,5 +68493,32 @@
       "no provider account, money, credentials or outside publication",
       "deletions of files outside git only from an inspected exact list"
     ]
+  },
+  "host_lead_20261224_release_single_core_build_next_head": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "replaces": "host_lead_20261224_release_proof_build_lanes_1, which was never used: ten cloud reds had a second cause in a test helper (lanes-2)",
+    "operator_verbatim": "you can built and work on other mt's if possible if this can speed up dev time. just strategise work, tests and builds",
+    "source": "core head: 40d100f1 plus the 13 patches of host_lead_20261224_release_early_compile_next_head, candle-1 68c095d3ebca32b6d250602af7b600fb3008cba15cbb643e9cd2deea969b0ab0, jail-2 10491084ed6582dc0c1a4444a202217d7ed98c5899943aeba0c6555ebf12dff3, lanes-1 2b86d3a3ea14d326916f8d21dd8d4ff5d9a6f68922b755e469b98096436ba2e8, lanes-2 ee8b669fd5ebd4ccafd15b92e8c96579323d9a1caded816a0634e633ae9966c0; one detached commit by a90349c6e7a4bf315, no branch, no push",
+    "starts_when": [
+      "lanes-2 has the GO of ad1ca30f2ac10807d",
+      "handshake_core of the 13 patches compiles in the early compile",
+      "a668e1b86ce6575e9 has stopped the old round"
+    ],
+    "build": {
+      "by": "a668e1b86ce6575e9",
+      "slot": "slot-disk-c",
+      "target": "C:/.temp/WP-KERNEL-012/team-b/target",
+      "programs": "only those of the short selection",
+      "jobs": "-j 8 at 60 GB or more free commit memory, -j 4 at 30 to 60, else -j 2"
+    },
+    "run_order": [
+      "the 14 selectors of a672583dc5aa3fd19",
+      "the other tests that were red or not run because of the second lane",
+      "the rest of the short selection"
+    ],
+    "limits": "at most three store tests at once, each with a store of its own; sign-in tests one by one, removing only their own vault entries; the jail test alone; no other handshake_core.exe",
+    "later_patches": "editor-14 is expected to change only the desktop app; results of handshake_core tests stay valid if no input of theirs changes",
+    "a_red": "runs once more alone; the repair goes to its author at once while the rest goes on"
   }
 }
