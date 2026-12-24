@@ -5033,7 +5033,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "1773e2c062e22e09a2890bd6f13928ae663a51271d724a101f6aaa3f43e678ba";
+    "53fe90b58b83e5556c9c91c5cc138fa2b000f2803d93e218c129d7b5130914ea";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5077,8 +5077,10 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // statically derived with the compiled_schema_catalog_entries algorithm (reproduces the previous pin on its source).
 // Revision 173 re-pin: catalog identities gained index:knowledge_sources:idx_knowledge_sources_rich_document and field:loom_canvas_placements:atelier_refs (previous
 // 723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267); derived in the same way.
+// Revision 173 re-pin: 18 more identities, listed in schema_revision172.rs (previous
+// 1e3b9253144e295735c55fb5d0de207c0d556253208b46c74646eec79cda6f4a); derived in the same way.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "1e3b9253144e295735c55fb5d0de207c0d556253208b46c74646eec79cda6f4a";
+    "d0afa7399b5990fa45f7be5a08afb2e9db662902f7653262d81dcd5a27c082c7";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5558,7 +5560,8 @@ const TABLE_DEFINITION_COUNT: usize = 316;
 // applied_update_sha256); pin_order and the quick-switcher kind unions changed in place.
 // MT-158 re-pin: +2 fields (mt_iterations.owner_account_id, dependencies.owner_account_id; D-154-3
 // extension).
-const SOURCE_FIELD_DEFINITION_COUNT: usize = 3741;
+// Revision 173: +9 (who made a workspace claim), +2 (automatic saves of a note), +1 (whose layout it is).
+const SOURCE_FIELD_DEFINITION_COUNT: usize = 3753;
 const FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT: usize = 253;
 const FLEXIBLE_FIELD_DEFINITION_COUNT: usize = 194;
 const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 2] = [
@@ -5574,8 +5577,9 @@ const AUTHORED_FIELD_DEFINITION_COUNT: usize =
 const ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT: usize = 62;
 const FIELD_DEFINITION_COUNT: usize =
     AUTHORED_FIELD_DEFINITION_COUNT + ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT;
-// MT-168: +1 index (protected_resources_parent_idx). Revision 173: +1 (idx_knowledge_sources_rich_document).
-const INDEX_DEFINITION_COUNT: usize = 864;
+// MT-168: +1 index (protected_resources_parent_idx). Revision 173: +2 (idx_knowledge_sources_rich_document,
+// resource_grants_resource_idx).
+const INDEX_DEFINITION_COUNT: usize = 865;
 const EVENT_DEFINITION_COUNT: usize = 50;
 const VIEW_DEFINITION_COUNT: usize = 2;
 const SEQUENCE_DEFINITION_COUNT: usize = 2;
@@ -5589,11 +5593,12 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-172 batch-07: +1 (fn::wp012_model_lane_crdt_reviewer_receipt_read); batch-08: -1 (reverted, host-lead batch-08 decision 1).
 // MT-172 round 52: +1 (fn::wp012_search_block_read), +6 for the registration of a running crash watcher,
 // +6 for the import of the report of an ended one.
-// Revision 173: +1 (fn::mt154_workflow_event).
-const FUNCTION_DEFINITION_COUNT: usize = 182;
+// Revision 173: +6 (fn::mt154_workflow_event, fn::mt064_own_proposal_read, fn::mt167_module_node, fn::mt154_claim_origin,
+// fn::mt154_claim_receipt, fn::mt154_workspace_claim).
+const FUNCTION_DEFINITION_COUNT: usize = 187;
 const SOURCE_TABLE_COUNT: usize = 313;
 const SOURCE_VIEW_COUNT: usize = 2;
-const SOURCE_NAMED_INDEX_COUNT: usize = 592;
+const SOURCE_NAMED_INDEX_COUNT: usize = 593;
 const SURREAL_PRIMARY_KEY_INDEX_COUNT: usize = 271;
 const SURREAL_BOOTSTRAP_STATE_TABLE_COUNT: usize = 1;
 const SURREAL_BOOTSTRAP_STATE_INDEX_COUNT: usize = 1;
@@ -5603,7 +5608,7 @@ const SURREAL_BOOTSTRAP_STATE_INDEX_COUNT: usize = 1;
 #[cfg(test)]
 const REFERENCE_FIELD_COUNT: usize = 424;
 const EXPLICIT_REFERENCE_EXISTENCE_ASSERTION_COUNT: usize = 419;
-const RECORD_ID_ALIAS_ASSERTION_COUNT: usize = 244;
+const RECORD_ID_ALIAS_ASSERTION_COUNT: usize = 245;
 
 static BOOTSTRAP_MUTEX: Mutex<()> = Mutex::const_new(());
 
@@ -10013,8 +10018,8 @@ async fn upgrade_workspace_claim_predecessor(
     let source = if production { production_source_sha256() } else { SCHEMA_LINEAGE_SHA256.to_owned() };
     let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
     let mut schema_delta = match previous_state.revision {
-        // Revision 173 adds one index and one field and changes two functions; the refresh of retained inputs below belongs to revision 172.
-        revision172::REVISION => revision172::upgrade_statements(),
+        // The refresh of retained inputs below belongs to revision 172.
+        revision172::REVISION => revision172::upgrade_statements(production),
         revision171::REVISION | revision170::REVISION | revision169::REVISION => String::new(),
         revision168::REVISION => revision168::append_upgrade_statements(String::new()),
         _ => revision168::append_upgrade_statements(
@@ -13431,8 +13436,9 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(sources[0].0, "shared");
             sources[0].1 = shared.clone();
-            // Revision 173 leaves the modules of revision 172 as they are.
-            if predecessor_revision != revision172::REVISION {
+            if predecessor_revision == revision172::REVISION {
+                revision172::restore_production_sources(&mut sources);
+            } else {
                 revision171::restore_production_sources(&mut sources);
                 let mut restored_again = sources.clone();
                 revision171::restore_production_sources(&mut restored_again);
@@ -15829,7 +15835,9 @@ mod tests {
         // Revision 173: +9 shared declarations (the index idx_knowledge_sources_rich_document, the field atelier_refs,
         // the fields claim_generation, owner_account_id, actor_principal_id, access_space_id and workspace_id of
         // kernel_micro_task_job, fn::mt154_workflow_event and fn::mt154_workspace_event).
-        assert_eq!(changed.len(), if production { 486 } else { 211 });
+        // Revision 173: +43 shared declarations that revision 172 had not changed: the 18 new ones of the schema parts of
+        // MT-064, MT-154, MT-167, MT-168, the automatic saves and the layout per person, and the 25 of FIRST_CHANGED.
+        assert_eq!(changed.len(), if production { 529 } else { 254 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

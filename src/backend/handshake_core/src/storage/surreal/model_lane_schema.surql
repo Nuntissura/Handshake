@@ -2820,6 +2820,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
                 OR (!$write AND ($row.record_kind = 'run'
                     OR ($wp012_original_purpose = 'recovery_checkpoint_record' AND $row.record_kind IN ['lane', 'launch_admission_transition']))));
     };
+    IF $wp012_original_purpose = 'source_read' AND $row.record_kind IN ['recovery_checkpoint', 'recovery_event'] {
+        -- The swarm dashboard lists what the runs of this login recorded for a recovery.
+        RETURN !$write AND fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id);
+    };
     IF !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
         OR !fn::wp012_model_lane_source_kind($row.record_kind) { RETURN false; };
     IF $write AND $row.record_kind = 'message' AND !fn::wp012_model_lane_crdt_admission($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
@@ -2916,6 +2920,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_identity($row: object, $wp
         RETURN (fn::wp012_model_lane_recording_kind($row.record_kind, $wp012_original_purpose) OR $row.record_kind IN ['run', 'lane', 'launch_admission_transition']
                 OR ($row.record_kind = 'message' AND $wp012_original_purpose = 'recovery_checkpoint_record'))
             AND fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    };
+    IF $wp012_original_purpose = 'source_read' AND $row.record_kind IN ['recovery_checkpoint', 'recovery_event'] {
+        RETURN fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
     IF !fn::wp012_model_lane_source_kind($row.record_kind)
         OR !type::is_string($row.aggregate_id) OR string::trim($row.aggregate_id) = ''

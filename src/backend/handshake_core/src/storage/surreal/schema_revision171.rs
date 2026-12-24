@@ -197,6 +197,38 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     // MT-172: the two delete rules with the ordinary right first, in neither of the two cohorts.
     "DEFINE TABLE OVERWRITE loom_canvas_placements ",
     "DEFINE TABLE OVERWRITE stage_capture_artifacts ",
+    // MT-154: no older cohort replays the table of the claims.
+    "DEFINE TABLE OVERWRITE knowledge_agent_worktree_claims ",
+    // MT-064: no older cohort replays the table of the proposals.
+    "DEFINE TABLE OVERWRITE fems_memory_proposals ",
+    // No older cohort replays the versions of a note.
+    "DEFINE TABLE OVERWRITE knowledge_rich_document_versions ",
+    // MT-168: no older cohort replays these (the pre-Argus cohort replays the two session functions).
+    "DEFINE INDEX OVERWRITE resource_grants_resource_idx ON TABLE resource_grants ",
+    "DEFINE FUNCTION OVERWRITE fn::mt109_source_read(",
+    "DEFINE FUNCTION OVERWRITE fn::mt120_document_access(",
+    "DEFINE FUNCTION OVERWRITE fn::mt120_loom_block_access(",
+    "DEFINE TABLE OVERWRITE knowledge_entities ",
+    "DEFINE FUNCTION OVERWRITE fn::mt120_entity_read(",
+    "DEFINE FUNCTION OVERWRITE fn::mt120_edge_read(",
+    "DEFINE FUNCTION OVERWRITE fn::mt120_entity_write(",
+    "DEFINE FUNCTION OVERWRITE fn::mt120_edge_write(",
+    // MT-171: no older cohort replays the per-owner indexes and the two fields of the import source.
+    "DEFINE INDEX OVERWRITE uq_atelier_media_asset_1 ON TABLE atelier_media_asset ",
+    "DEFINE INDEX OVERWRITE uq_atelier_transcript_artifact_1 ON TABLE atelier_transcript_artifact ",
+    "DEFINE INDEX OVERWRITE uq_atelier_caption_artifact_1 ON TABLE atelier_caption_artifact ",
+    "DEFINE INDEX OVERWRITE uq_atelier_sourcing_spec_1 ON TABLE atelier_sourcing_spec ",
+    "DEFINE INDEX OVERWRITE uq_atelier_media_probe_report_1 ON TABLE atelier_media_probe_report ",
+    "DEFINE INDEX OVERWRITE uq_atelier_image_import_request_1 ON TABLE atelier_image_import_request ",
+    "DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_kind_version ON TABLE atelier_comfy_workflow_spec ",
+    "DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_hash ON TABLE atelier_comfy_workflow_spec ",
+    "DEFINE FIELD OVERWRITE source_kind ON TABLE atelier_image_import_request ",
+    "DEFINE FIELD OVERWRITE capability_grant_ref ON TABLE atelier_image_import_request ",
+    // No older cohort replays the layouts.
+    "DEFINE TABLE OVERWRITE knowledge_workbench_layout_states ",
+    "DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_workbench_layout_states ",
+    "DEFINE FIELD OVERWRITE layout_state ON TABLE knowledge_workbench_layout_states ",
+    "DEFINE INDEX OVERWRITE pk_knowledge_workbench_layout_states ON TABLE knowledge_workbench_layout_states ",
 ];
 // Pre-member (revision 165) stores replay neither the PRE_ARGUS shared cohort nor the revision
 // 166 registry cohort, so these changed declarations are re-emitted explicitly on that path.
@@ -343,6 +375,24 @@ pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade<'_>
     statements
 }
 
+/// The text that revision 171 had for a shared declaration.
+#[cfg(test)]
+pub(super) fn previous_declaration(header: &str) -> Option<String> {
+    let (_, inverse) = SHARED_DECLARATIONS.iter().find(|(candidate, _)| *candidate == header)?;
+    match inverse {
+        Inverse::Previous(previous) => Some((*previous).to_owned()),
+        Inverse::Fragments(fragments) => {
+            let (start, end) = canonical_upgrade_spans(SCHEMA, &[header]).into_iter().next()?;
+            Some(fragments.iter().fold(SCHEMA[start..end].to_owned(), |mut text, &(from, to)| {
+                assert!(unique_offset(&text, from).is_some(), "a fragment of revision 172: {header}");
+                replace_once(&mut text, from, to);
+                text
+            }))
+        }
+        Inverse::Added => None,
+    }
+}
+
 fn declaration_spans(source: &str, declarations: &[(&str, Inverse)]) -> BTreeMap<usize, usize> {
     let headers: Vec<_> = declarations.iter().map(|(header, _)| *header).collect();
     canonical_upgrade_spans(source, &headers)
@@ -419,7 +469,7 @@ fn unique_offset(source: &str, fragment: &str) -> Option<usize> {
     offset
 }
 
-const DIAGNOSTICS_ACCESS_GUARD: &str = r#"    IF $capability = 'diagnostics.read' AND $auth.principal_id.capability_profile_id = 'Operator' {
+pub(super) const DIAGNOSTICS_ACCESS_GUARD: &str = r#"    IF $capability = 'diagnostics.read' AND $auth.principal_id.capability_profile_id = 'Operator' {
         RETURN fn::mt172_diagnostics_access($grants, $action);
     };
 "#;
@@ -503,14 +553,6 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
         )]),
     ),
     (
-        "DEFINE FUNCTION OVERWRITE fn::mt109_has_grant(",
-        Inverse::Fragments(&[(DIAGNOSTICS_ACCESS_GUARD, "")]),
-    ),
-    (
-        "DEFINE FUNCTION OVERWRITE fn::mt109_has_workspace_access(",
-        Inverse::Fragments(&[(DIAGNOSTICS_ACCESS_GUARD, "")]),
-    ),
-    (
         "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_access(",
         Inverse::Fragments(&[(DIAGNOSTICS_ACCESS_GUARD, "")]),
     ),
@@ -572,6 +614,366 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
             AND $row.owner_lease_port = $manifest.original_start.runtime_owner.lease_port"#,
             "",
         )]),
+    ),
+    // MT-154: the login that made a workspace claim reads it.
+    (
+        "DEFINE TABLE OVERWRITE knowledge_agent_worktree_claims ",
+        Inverse::Previous("DEFINE TABLE OVERWRITE knowledge_agent_worktree_claims SCHEMAFULL PERMISSIONS NONE;"),
+    ),
+    // MT-064: a person reads back an own proposal.
+    (
+        "DEFINE TABLE OVERWRITE fems_memory_proposals ",
+        Inverse::Fragments(&[(" OR fn::mt064_own_proposal_read(record::id(workspace_id), document_id, proposal.actor_id)", "")]),
+    ),
+    // Automatic saves of a note: the next one of the same login takes the place of the previous one.
+    (
+        "DEFINE TABLE OVERWRITE knowledge_rich_document_versions ",
+        Inverse::Fragments(&[(
+            "FOR delete WHERE automatic_since != NONE AND automatic_in_session_id = $auth.id AND doc_version > 1 AND doc_version < rich_document_id.doc_version AND rich_document_id.deleted_at = NONE AND fn::mt120_document_access(record::id(rich_document_id), record::id(rich_document_id.workspace_id), 'update', 'fs.write');",
+            "FOR delete NONE;",
+        )]),
+    ),
+    // The layout of the native app, one per person and workspace.
+    (
+        "DEFINE TABLE OVERWRITE knowledge_workbench_layout_states ",
+        Inverse::Fragments(&[
+            ("(principal_id = NONE OR principal_id = $auth.principal_id) AND ", ""),
+            ("FOR create WHERE principal_id = $auth.principal_id AND ", "FOR create WHERE "),
+            ("FOR update WHERE principal_id = $auth.principal_id AND ", "FOR update WHERE "),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_workbench_layout_states ",
+        Inverse::Fragments(&[(
+            "(IF $this.principal_id = NONE { record::id($value) = record::id($this.id) } ELSE { [record::id($value), record::id($this.principal_id)] = record::id($this.id) })",
+            "(record::id($value) = record::id($this.id))",
+        )]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE layout_state ON TABLE knowledge_workbench_layout_states ",
+        Inverse::Fragments(&[(
+            "ASSERT $value.schema_id IN ['hsk.native_worksurface_layout@1', 'hsk.workbench_layout_state@1'];",
+            "ASSERT $value.schema_id = 'hsk.workbench_layout_state@1';",
+        )]),
+    ),
+    (
+        "DEFINE INDEX OVERWRITE pk_knowledge_workbench_layout_states ON TABLE knowledge_workbench_layout_states ",
+        Inverse::Fragments(&[("FIELDS workspace_id;", "FIELDS workspace_id UNIQUE;")]),
+    ),
+    // MT-168: the delete of a workspace asks which artifacts hold a grant of anybody.
+    ("DEFINE INDEX OVERWRITE resource_grants_resource_idx ON TABLE resource_grants ", Inverse::Added),
+    // MT-171: a picture is unique per owner. Stored rows were unique by the hash alone, so none can collide.
+    (
+        "DEFINE INDEX OVERWRITE uq_atelier_media_asset_1 ON TABLE atelier_media_asset ",
+        Inverse::Previous("DEFINE INDEX OVERWRITE uq_atelier_media_asset_1 ON TABLE atelier_media_asset FIELDS content_hash UNIQUE;"),
+    ),
+    // MT-171: these are unique per owner as well. Stored rows were unique without the owner, so none can collide.
+    (
+        "DEFINE INDEX OVERWRITE uq_atelier_transcript_artifact_1 ON TABLE atelier_transcript_artifact ",
+        Inverse::Previous("DEFINE INDEX OVERWRITE uq_atelier_transcript_artifact_1 ON TABLE atelier_transcript_artifact FIELDS artifact_ref UNIQUE;"),
+    ),
+    (
+        "DEFINE INDEX OVERWRITE uq_atelier_caption_artifact_1 ON TABLE atelier_caption_artifact ",
+        Inverse::Previous("DEFINE INDEX OVERWRITE uq_atelier_caption_artifact_1 ON TABLE atelier_caption_artifact FIELDS artifact_ref UNIQUE;"),
+    ),
+    (
+        "DEFINE INDEX OVERWRITE uq_atelier_sourcing_spec_1 ON TABLE atelier_sourcing_spec ",
+        Inverse::Previous("DEFINE INDEX OVERWRITE uq_atelier_sourcing_spec_1 ON TABLE atelier_sourcing_spec FIELDS spec_hash UNIQUE;"),
+    ),
+    (
+        "DEFINE INDEX OVERWRITE uq_atelier_media_probe_report_1 ON TABLE atelier_media_probe_report ",
+        Inverse::Previous("DEFINE INDEX OVERWRITE uq_atelier_media_probe_report_1 ON TABLE atelier_media_probe_report FIELDS source_media_hash UNIQUE;"),
+    ),
+    (
+        "DEFINE INDEX OVERWRITE uq_atelier_image_import_request_1 ON TABLE atelier_image_import_request ",
+        Inverse::Previous("DEFINE INDEX OVERWRITE uq_atelier_image_import_request_1 ON TABLE atelier_image_import_request FIELDS idempotency_key UNIQUE;"),
+    ),
+    (
+        "DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_kind_version ON TABLE atelier_comfy_workflow_spec ",
+        Inverse::Previous("DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_kind_version ON TABLE atelier_comfy_workflow_spec FIELDS workflow_kind, spec_version UNIQUE;"),
+    ),
+    (
+        "DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_hash ON TABLE atelier_comfy_workflow_spec ",
+        Inverse::Previous("DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_hash ON TABLE atelier_comfy_workflow_spec FIELDS spec_hash UNIQUE;"),
+    ),
+    // MT-171: a picture can also come from a folder.
+    (
+        "DEFINE FIELD OVERWRITE source_kind ON TABLE atelier_image_import_request ",
+        Inverse::Fragments(&[(" | 'folder'", "")]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE capability_grant_ref ON TABLE atelier_image_import_request ",
+        Inverse::Fragments(&[("IN ['clipboard', 'folder']", "= 'clipboard'")]),
+    ),
+    // MT-168: the record-user check functions fetch each record once and check each distinct evidence source once.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_has_grant(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt109_has_grant($kind: string, $external: string, $action: string, $capability: string) {
+    LET $live = fn::mt109_live_session();
+    IF !$live { RETURN false; };
+    IF !(($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    IF !(($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    LET $resource = (SELECT VALUE id FROM protected_resources
+        WHERE resource_kind = $kind AND external_resource_id = $external LIMIT 1)[0];
+    IF !($resource != NONE) { RETURN false; };
+    IF !($resource.resource_kind = $kind) { RETURN false; };
+    IF !($resource.external_resource_id = $external) { RETURN false; };
+    IF !($resource.lifecycle_state = 'active') { RETURN false; };
+    IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
+    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    LET $acct = $auth.account_id;
+    LET $prin = $auth.principal_id;
+    LET $space = $auth.access_space_id;
+    LET $policy = $auth.policy_version;
+    LET $chain = $auth.delegation_chain;
+    LET $resource_policy = $resource.policy_version;
+    LET $candidates = SELECT * FROM resource_grants
+        WHERE account_id = $acct AND principal_id = $prin
+          AND access_space_id = $space AND resource_id = $resource;
+    LET $now = time::now();
+    LET $grants = $candidates[WHERE status = 'active'
+          AND revoked_at = NONE
+          AND (expires_at = NONE OR expires_at > $now)
+          AND $resource_policy <= policy_version
+          AND policy_version <= $policy
+          AND ($kind != 'reconciliation_queue' OR (principal_id.principal_kind = 'service_identity' AND principal_id.capability_profile_id = 'MT109Reconciler'))
+          AND (actions CONTAINS $action)
+          AND (capability_ids CONTAINS $capability)
+          AND delegation_chain = $chain];
+    RETURN array::len($grants) > 0;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_has_workspace_access(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt109_has_workspace_access($external: string, $action: string, $capability: string) {
+    LET $live = fn::mt109_live_session();
+    IF !$live { RETURN false; };
+    IF !(($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    IF !(($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    LET $resource = (SELECT VALUE id FROM protected_resources
+        WHERE resource_kind = 'workspace' AND external_resource_id = $external LIMIT 1)[0];
+    IF !($resource != NONE) { RETURN false; };
+    IF !($resource.resource_kind = 'workspace') { RETURN false; };
+    IF !($resource.external_resource_id = $external) { RETURN false; };
+    IF !($resource.lifecycle_state = 'active') { RETURN false; };
+    IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
+    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    LET $acct = $auth.account_id;
+    LET $prin = $auth.principal_id;
+    LET $space = $auth.access_space_id;
+    LET $policy = $auth.policy_version;
+    LET $chain = $auth.delegation_chain;
+    LET $resource_policy = $resource.policy_version;
+    LET $candidates = SELECT * FROM resource_grants
+        WHERE account_id = $acct AND principal_id = $prin
+          AND access_space_id = $space AND resource_id = $resource;
+    LET $now = time::now();
+    LET $grants = $candidates[WHERE status = 'active'
+          AND revoked_at = NONE
+          AND (expires_at = NONE OR expires_at > $now)
+          AND $resource_policy <= policy_version
+          AND policy_version <= $policy
+          AND (actions CONTAINS $action)
+          AND (capability_ids CONTAINS $capability)
+          AND delegation_chain = $chain];
+    RETURN array::len($grants) > 0;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_source_read(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt109_source_read($kind: string, $external: string, $workspace: string, $parent_kind: string, $parent_external: string) {
+    LET $source_grant = fn::mt109_has_grant($kind, $external, 'read', 'memory.propose')
+        OR fn::mt109_has_grant($kind, $external, 'read', 'memory.read');
+    IF !$source_grant { RETURN false; };
+    LET $workspace_grant = fn::mt109_has_workspace_access($workspace, 'read', 'memory.read');
+    IF !$workspace_grant { RETURN false; };
+    LET $resource = (SELECT VALUE id FROM protected_resources
+        WHERE resource_kind = $kind AND external_resource_id = $external LIMIT 1)[0];
+    IF !($resource != NONE) { RETURN false; };
+    IF !($resource.resource_kind = $kind) { RETURN false; };
+    IF !($resource.external_resource_id = $external) { RETURN false; };
+    IF !($resource.lifecycle_state = 'active') { RETURN false; };
+    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
+    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    LET $parent_resource = $resource.parent_resource_id;
+    IF !($parent_resource.resource_kind = $parent_kind) { RETURN false; };
+    IF !($parent_resource.external_resource_id = $parent_external) { RETURN false; };
+    IF !($parent_resource.lifecycle_state = 'active') { RETURN false; };
+    IF !($parent_resource.owner_account_id = $auth.account_id) { RETURN false; };
+    IF !($parent_resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    IF !($parent_resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    IF $parent_kind = 'workspace' {
+        IF !($parent_external = $workspace) { RETURN false; };
+    } ELSE {
+        IF !($parent_kind IN ['knowledge_source', 'rich_document']) { RETURN false; };
+        LET $grandparent_resource = $parent_resource.parent_resource_id;
+        IF !($grandparent_resource.resource_kind = 'workspace') { RETURN false; };
+        IF !($grandparent_resource.external_resource_id = $workspace) { RETURN false; };
+        IF !($grandparent_resource.lifecycle_state = 'active') { RETURN false; };
+        IF !($grandparent_resource.owner_account_id = $auth.account_id) { RETURN false; };
+        IF !($grandparent_resource.access_space_id = $auth.access_space_id) { RETURN false; };
+        IF !($grandparent_resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    };
+    LET $acct = $auth.account_id;
+    LET $prin = $auth.principal_id;
+    LET $space = $auth.access_space_id;
+    LET $delegated = $auth.delegated_capabilities;
+    LET $chain = $auth.delegation_chain;
+    LET $candidates = SELECT * FROM resource_grants
+        WHERE account_id = $acct AND principal_id = $prin
+          AND access_space_id = $space AND resource_id = $resource;
+    LET $now = time::now();
+    LET $grants = $candidates[WHERE status = 'active'
+          AND revoked_at = NONE
+          AND (expires_at = NONE OR expires_at > $now)
+          AND actions CONTAINS 'read'
+          AND (capability_ids CONTAINS 'memory.propose' OR capability_ids CONTAINS 'memory.read')
+          AND (($delegated CONTAINS '*') OR ($delegated CONTAINS 'memory.propose' AND capability_ids CONTAINS 'memory.propose') OR ($delegated CONTAINS 'memory.read' AND capability_ids CONTAINS 'memory.read'))
+          AND delegation_chain = $chain];
+    RETURN array::len($grants) > 0;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt120_document_access(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt120_document_access($document: string, $workspace: string, $action: string, $capability: string) {
+    LET $live = fn::mt109_live_session();
+    IF !$live { RETURN false; };
+    IF !(($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    IF !(($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    LET $workspace_grant = fn::mt109_has_workspace_access($workspace, 'read', 'fs.read');
+    IF !$workspace_grant { RETURN false; };
+    LET $resource = (SELECT VALUE id FROM protected_resources
+        WHERE resource_kind = 'rich_document' AND external_resource_id = $document LIMIT 1)[0];
+    IF !($resource != NONE) { RETURN false; };
+    IF !($resource.resource_kind = 'rich_document') { RETURN false; };
+    IF !($resource.external_resource_id = $document) { RETURN false; };
+    IF !($resource.lifecycle_state = 'active') { RETURN false; };
+    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
+    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    LET $parent_resource = $resource.parent_resource_id;
+    IF !($parent_resource.resource_kind = 'workspace') { RETURN false; };
+    IF !($parent_resource.external_resource_id = $workspace) { RETURN false; };
+    IF !($parent_resource.lifecycle_state = 'active') { RETURN false; };
+    IF !($parent_resource.owner_account_id = $auth.account_id) { RETURN false; };
+    IF !($parent_resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    IF !($parent_resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    LET $acct = $auth.account_id;
+    LET $prin = $auth.principal_id;
+    LET $space = $auth.access_space_id;
+    LET $policy = $auth.policy_version;
+    LET $chain = $auth.delegation_chain;
+    LET $resource_policy = $resource.policy_version;
+    LET $candidates = SELECT * FROM resource_grants
+        WHERE account_id = $acct AND principal_id = $prin
+          AND access_space_id = $space AND resource_id = $resource;
+    LET $now = time::now();
+    LET $grants = $candidates[WHERE status = 'active'
+          AND revoked_at = NONE
+          AND (expires_at = NONE OR expires_at > $now)
+          AND $resource_policy <= policy_version
+          AND policy_version <= $policy
+          AND actions CONTAINS $action
+          AND capability_ids CONTAINS $capability
+          AND delegation_chain = $chain];
+    RETURN array::len($grants) > 0;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt120_loom_block_access(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt120_loom_block_access($block: string, $workspace: string, $action: string, $capability: string) {
+    LET $block_grant = fn::mt109_has_grant('loom_block', $block, $action, $capability);
+    IF !$block_grant { RETURN false; };
+    LET $workspace_grant = fn::mt109_has_workspace_access($workspace, 'read', 'fs.read');
+    IF !$workspace_grant { RETURN false; };
+    LET $resource = (SELECT VALUE id FROM protected_resources
+        WHERE resource_kind = 'loom_block' AND external_resource_id = $block LIMIT 1)[0];
+    IF !($resource != NONE) { RETURN false; };
+    IF !($resource.resource_kind = 'loom_block') { RETURN false; };
+    IF !($resource.external_resource_id = $block) { RETURN false; };
+    IF !($resource.lifecycle_state = 'active') { RETURN false; };
+    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
+    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    LET $parent_resource = $resource.parent_resource_id;
+    IF !($parent_resource.resource_kind = 'workspace') { RETURN false; };
+    IF !($parent_resource.external_resource_id = $workspace) { RETURN false; };
+    IF !($parent_resource.lifecycle_state = 'active') { RETURN false; };
+    IF !($parent_resource.owner_account_id = $auth.account_id) { RETURN false; };
+    IF !($parent_resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    IF !($parent_resource.created_by_principal_id.status = 'enabled') { RETURN false; };
+    LET $acct = $auth.account_id;
+    LET $prin = $auth.principal_id;
+    LET $space = $auth.access_space_id;
+    LET $chain = $auth.delegation_chain;
+    LET $candidates = SELECT * FROM resource_grants
+        WHERE account_id = $acct AND principal_id = $prin
+          AND access_space_id = $space AND resource_id = $resource;
+    LET $now = time::now();
+    LET $grants = $candidates[WHERE status = 'active'
+          AND revoked_at = NONE
+          AND (expires_at = NONE OR expires_at > $now)
+          AND actions CONTAINS $action
+          AND capability_ids CONTAINS $capability
+          AND delegation_chain = $chain];
+    RETURN array::len($grants) > 0;
+};"#),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE knowledge_entities ",
+        Inverse::Fragments(&[(
+            " OR (fn::mt167_module_node(entity_kind, entity_key, primary_source_id) AND fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'memory.propose'))",
+            "",
+        )]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt120_entity_read(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt120_entity_read($entity: record<knowledge_entities>) {
+    IF !record::exists($entity) OR !fn::mt120_index_source_read($entity.primary_source_id, $entity.workspace_id) { RETURN false; };
+    LET $evidence_rows = (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $entity);
+    FOR $evidence IN $evidence_rows {
+        IF !fn::mt120_index_source_read($evidence.span_id.source_id, $entity.workspace_id) { RETURN false; };
+    };
+    RETURN true;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt120_edge_read(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt120_edge_read($edge: record<knowledge_edges>) {
+    IF !record::exists($edge) OR $edge.source_entity_id.workspace_id != $edge.workspace_id
+        OR $edge.target_entity_id.workspace_id != $edge.workspace_id
+        OR !fn::mt120_entity_read($edge.source_entity_id) OR !fn::mt120_entity_read($edge.target_entity_id) { RETURN false; };
+    LET $evidence_rows = (SELECT span_id FROM knowledge_edge_spans WHERE edge_id = $edge);
+    FOR $evidence IN $evidence_rows {
+        IF !fn::mt120_index_source_read($evidence.span_id.source_id, $edge.workspace_id) { RETURN false; };
+    };
+    RETURN true;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt120_entity_write(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt120_entity_write($entity: record<knowledge_entities>, $source: option<record<knowledge_sources>>, $workspace: record<workspaces>) {
+    IF !fn::mt120_index_source_write($source, $workspace) { RETURN false; };
+    FOR $evidence IN (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $entity) {
+        IF !fn::mt120_index_source_write($evidence.span_id.source_id, $workspace) { RETURN false; };
+    };
+    RETURN true;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt120_edge_write(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt120_edge_write($edge: record<knowledge_edges>, $source: record<knowledge_entities>, $target: record<knowledge_entities>, $workspace: record<workspaces>) {
+    IF $source.workspace_id != $workspace OR $target.workspace_id != $workspace
+        OR !fn::mt120_entity_write($source, $source.primary_source_id, $workspace)
+        OR !fn::mt120_entity_write($target, $target.primary_source_id, $workspace) { RETURN false; };
+    FOR $evidence IN (SELECT span_id FROM knowledge_edge_spans WHERE edge_id = $edge) {
+        IF !fn::mt120_index_source_write($evidence.span_id.source_id, $workspace) { RETURN false; };
+    };
+    RETURN true;
+};"#),
     ),
     // DX-172-GRANT-HOLDER-RESOURCE-READ-01: the grant-holder read branch on the canonical external id.
     (
@@ -1217,7 +1619,10 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_delete(",
-        Inverse::Fragments(&[(r#"    (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
+        Inverse::Fragments(&[(r#"        } ELSE IF !fn::mt167_module_node($entity.entity_kind, $entity.entity_key, $entity.primary_source_id)
+            AND ($entity.primary_source_id = NONE OR $entity.primary_source_id.workspace_id != $workspace OR !fn::mt109_has_grant('knowledge_source', record::id($entity.primary_source_id), 'delete', 'fs.write')) { RETURN false; };
+"#, r#"        } ELSE IF $entity.primary_source_id = NONE OR $entity.primary_source_id.workspace_id != $workspace OR !fn::mt109_has_grant('knowledge_source', record::id($entity.primary_source_id), 'delete', 'fs.write') { RETURN false; };
+"#), (r#"    (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
     -- MT-172: a job stores its artifact directly under the workspace and makes no grant on it, so nobody could delete
     -- the workspace afterwards. For such an artifact the delete right on the workspace is enough. As soon as anybody
     -- holds or held a grant on it, it needs a delete grant like every other kind. All other checks hold for it too.
@@ -1715,6 +2120,17 @@ IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_rec
     (
         "DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live(",
         Inverse::Fragments(&[
+            (
+                r#"    LET $row = $session.*;
+    LET $path = $row.ancestor_session_ids ?? [];
+    IF $row.authentication_strength != 'local_delegated_opaque' {
+        RETURN $row.parent_session_id = NONE AND array::len($path) = 0
+            AND array::len($row.delegation_grant_edges ?? []) = 0;"#,
+                r#"    LET $path = $session.ancestor_session_ids ?? [];
+    IF $session.authentication_strength != 'local_delegated_opaque' {
+        RETURN $session.parent_session_id = NONE AND array::len($path) = 0
+            AND array::len($session.delegation_grant_edges ?? []) = 0;"#,
+            ),
             (
                 r#"        IF !fn::mt109_session_row_live($node) { RETURN false; };
         IF $node.account_id != $session.account_id OR $node.access_space_id != $session.access_space_id { RETURN false; };"#,
