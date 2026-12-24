@@ -3752,12 +3752,180 @@ pub(crate) mod tests {
 
     /// MT-064: a person proposes a memory from an own note and from an own Loom block and reads both back. A
     /// colleague of the same account who may read the note and may propose does not see that proposal.
+    /// A second person of the owner's account, with only the listed grants. Each grant names the resource, a
+    /// right by which the owner reaches it, and the rights the colleague gets for reading and creating.
+    async fn colleague_of(
+        state: &AppState,
+        binding: &WorkspaceBindingFixture,
+        (owner, headers): (
+            &crate::storage::surreal::resource_authority::ProvisionedPrincipal,
+            &HeaderMap,
+        ),
+        account_key: &str,
+        grants: &[(
+            crate::storage::surreal::resource_authority::ResourceKind,
+            &str,
+            &str,
+            &[&str],
+        )],
+    ) -> Result<HeaderMap, Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
+        let name = format!("{account_key}-colleague");
+        let colleague = state
+            .surreal
+            .provision_principal(
+                account_key,
+                &name,
+                "human_account",
+                &name,
+                "Operator",
+                &["fs.read", "memory.read", "memory.propose"].map(str::to_owned),
+                account_key,
+                Some(&sha256_hex(binding.token.as_bytes())),
+                std::time::Duration::from_secs(3600),
+            )
+            .await?;
+        assert_eq!(colleague.identity.account_id, owner.identity.account_id);
+        for &(kind, id, own_right, granted) in grants {
+            let resource = crate::api::authority::authorize_request(
+                state,
+                headers,
+                own_right,
+                kind,
+                id,
+                ResourceAction::Read,
+            )
+            .await
+            .map_err(|_| "the owner holds the right on the resource")?;
+            state
+                .surreal
+                .grant_resource(
+                    &colleague.identity.account_id,
+                    &colleague.identity.access_space_id,
+                    ResourceGrantSpec {
+                        principal_id: colleague.identity.principal_id.clone(),
+                        resource_id: resource.resource_id,
+                        actions: vec![ResourceAction::Read, ResourceAction::Create],
+                        capability_ids: granted.iter().map(|right| right.to_string()).collect(),
+                        expires_at: None,
+                        delegation_chain: Vec::new(),
+                    },
+                )
+                .await?;
+        }
+        let mut colleague_headers = headers.clone();
+        colleague_headers.insert("x-hsk-session-token", colleague.session.token.parse()?);
+        Ok(colleague_headers)
+    }
+
+    #[tokio::test]
+    async fn mt167_a_shared_module_connects_only_the_files_the_reader_may_see(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::ResourceKind;
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (owner, headers) = workspace_test_principal(&state, &binding, "mt167-owner").await?;
+        let ws = create_owned_test_workspace(&state, &headers).await?.id;
+        let files = tempfile::tempdir()?;
+        for name in ["a", "b"] {
+            std::fs::write(
+                files.path().join(format!("{name}.rs")),
+                format!("use std::fmt::Debug;\npub fn {name}_only() -> u32 {{ 1 }}\n"),
+            )?;
+        }
+        let (status, indexed) = owned_route_json(
+            crate::api::code_nav_index::routes(state.clone()),
+            "POST",
+            &format!("/workspaces/{ws}/code-nav/index"),
+            &headers,
+            Some(json!({"root_path": files.path()})),
+        )
+        .await?;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "index two importing files: {indexed}"
+        );
+        assert_eq!(indexed["files_indexed"], 2, "{indexed}");
+
+        let mut stored = state
+            .surreal
+            .test_admin_query(format!(
+                "LET $ws = type::record('workspaces', '{ws}'); \
+                 SELECT VALUE record::id(id) FROM knowledge_entities WHERE workspace_id = $ws \
+                   AND detection_provenance.kind = 'import_module'; \
+                 SELECT VALUE [record::id(id), record::id(primary_source_id)] FROM knowledge_entities \
+                   WHERE workspace_id = $ws AND entity_kind = 'file';"
+            ))
+            .await?
+            .check()?;
+        let modules: Vec<String> = stored.take(1)?;
+        assert_eq!(modules.len(), 1, "one node for one module: {modules:?}");
+        let file_rows: Vec<Vec<String>> = stored.take(2)?;
+        let [file_a, file_b] = file_rows.as_slice() else {
+            return Err(format!("two file entities: {file_rows:?}").into());
+        };
+
+        let colleague_headers = colleague_of(
+            &state,
+            &binding,
+            (&owner, &headers),
+            "mt167-owner",
+            &[
+                (
+                    ResourceKind::Workspace,
+                    &ws,
+                    "fs.read",
+                    &["fs.read", "memory.read", "memory.propose"],
+                ),
+                (
+                    ResourceKind::KnowledgeSource,
+                    &file_a[1],
+                    "memory.propose",
+                    &["memory.propose"],
+                ),
+            ],
+        )
+        .await?;
+        for (who, headers, expected) in [
+            ("the owner", &headers, vec![&file_a[0], &file_b[0]]),
+            (
+                "the reader of one file",
+                &colleague_headers,
+                vec![&file_a[0]],
+            ),
+        ] {
+            let (status, read) = owned_route_json(
+                crate::api::knowledge_memory::routes(state.clone()),
+                "GET",
+                &format!(
+                    "/knowledge/memory/entities/{}/neighborhood?workspace_id={ws}",
+                    modules[0]
+                ),
+                headers,
+                None,
+            )
+            .await?;
+            assert_eq!(status, StatusCode::OK, "{who}: {read}");
+            let mut importers: Vec<&str> = read["edges"]
+                .as_array()
+                .ok_or("edges")?
+                .iter()
+                .filter_map(|view| view["edge"]["source_entity_id"].as_str())
+                .collect();
+            importers.sort_unstable();
+            let mut expected: Vec<&str> = expected.into_iter().map(String::as_str).collect();
+            expected.sort_unstable();
+            assert_eq!(importers, expected, "importing files for {who}: {read}");
+            assert_eq!(read["count"], json!(importers.len()), "{who}: {read}");
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn mt064_only_the_proposer_reads_back_a_proposal_from_an_own_note_or_block(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        use crate::storage::surreal::resource_authority::{
-            ResourceAction, ResourceGrantSpec, ResourceKind,
-        };
+        use crate::storage::surreal::resource_authority::ResourceKind;
         let binding = WorkspaceBindingFixture::new()?;
         let (state, _store) = setup_state().await?;
         let (owner, headers) = workspace_test_principal(&state, &binding, "mt064-owner").await?;
@@ -3828,71 +3996,29 @@ pub(crate) mod tests {
             proposals.push(uri);
         }
 
-        let capabilities = ["fs.read", "memory.read", "memory.propose"].map(str::to_owned);
-        let colleague = state
-            .surreal
-            .provision_principal(
-                "mt064-owner",
-                "mt064-colleague",
-                "human_account",
-                "mt064-colleague",
-                "Operator",
-                &capabilities,
-                "mt064-owner",
-                Some(&sha256_hex(binding.token.as_bytes())),
-                std::time::Duration::from_secs(3600),
-            )
-            .await?;
-        assert_eq!(colleague.identity.account_id, owner.identity.account_id);
         let memory = ["memory.read", "memory.propose"];
-        for (kind, id, own_right, granted) in [
-            (
-                ResourceKind::Workspace,
-                &ws,
-                "fs.read",
-                capabilities.to_vec(),
-            ),
-            (
-                ResourceKind::RichDocument,
-                &note_id,
-                "fs.read",
-                vec!["fs.read".to_owned()],
-            ),
-            (
-                ResourceKind::MemoryProposal,
-                &ws,
-                "memory.read",
-                memory.map(str::to_owned).to_vec(),
-            ),
-        ] {
-            let resource = crate::api::authority::authorize_request(
-                &state,
-                &headers,
-                own_right,
-                kind,
-                id,
-                ResourceAction::Read,
-            )
-            .await
-            .map_err(|_| "the owner holds the right on the resource")?;
-            state
-                .surreal
-                .grant_resource(
-                    &colleague.identity.account_id,
-                    &colleague.identity.access_space_id,
-                    ResourceGrantSpec {
-                        principal_id: colleague.identity.principal_id.clone(),
-                        resource_id: resource.resource_id,
-                        actions: vec![ResourceAction::Read, ResourceAction::Create],
-                        capability_ids: granted,
-                        expires_at: None,
-                        delegation_chain: Vec::new(),
-                    },
-                )
-                .await?;
-        }
-        let mut colleague_headers = headers.clone();
-        colleague_headers.insert("x-hsk-session-token", colleague.session.token.parse()?);
+        let colleague_headers = colleague_of(
+            &state,
+            &binding,
+            (&owner, &headers),
+            "mt064-owner",
+            &[
+                (
+                    ResourceKind::Workspace,
+                    &ws,
+                    "fs.read",
+                    &["fs.read", "memory.read", "memory.propose"],
+                ),
+                (
+                    ResourceKind::RichDocument,
+                    &note_id,
+                    "fs.read",
+                    &["fs.read"],
+                ),
+                (ResourceKind::MemoryProposal, &ws, "memory.read", &memory),
+            ],
+        )
+        .await?;
         let (status, read) = owned_route_json(
             crate::api::knowledge_documents::routes(state.clone()),
             "GET",

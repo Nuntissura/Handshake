@@ -996,7 +996,7 @@ async fn mounted_index_account_source_witness_revocation_and_workspace_delete() 
     let files = tempfile::tempdir_in(crate::storage::tests::test_store_root().unwrap()).unwrap();
     std::fs::write(
         files.path().join("probe.rs"),
-        "pub fn account_index_target() -> u32 { 7 }\npub fn account_index_probe() -> u32 { account_index_target() }\n",
+        "use std::fmt::Debug;\npub fn account_index_target() -> u32 { 7 }\npub fn account_index_probe() -> u32 { account_index_target() }\n",
     ).unwrap();
     let (status, indexed) = request(&router,"POST",&format!("/workspaces/{workspace_id}/code-nav/index"),&headers,
         json!({"root_path":files.path()})).await;

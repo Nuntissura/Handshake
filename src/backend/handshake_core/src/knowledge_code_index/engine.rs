@@ -282,6 +282,8 @@ struct BatchConceptWrite {
     entity_key: String,
     display_name: String,
     provenance: Value,
+    /// False for an imported module: it belongs to the workspace, not to one file.
+    owned_by_file: bool,
 }
 
 struct BatchSpanWrite {
@@ -426,7 +428,7 @@ struct CleanCodeEntityRow {
     display_name: String,
     detection_provenance: Value,
     lifecycle_state: String,
-    primary_source_id: RecordId,
+    primary_source_id: Option<RecordId>,
     first_detected_in_run: RecordId,
     last_detected_in_run: RecordId,
 }
@@ -1121,9 +1123,9 @@ impl CodeIndexEngine {
             let relationships = extract_relationships(&tree, text, &symbols);
             let test_mappings = extract_test_mappings(&tree, text, &symbols);
             docs.extend(operators);
-            // MT-167: passages and calls/implements relationships are written in
-            // this same transaction below. Test mappings and imports keep the per-file
-            // writer (validates edges and import module concepts are not mirrored here).
+            // MT-167: passages and calls/implements/imports relationships are written in
+            // this same transaction below. Test mappings keep the per-file writer
+            // (validates edges are not mirrored here).
             let file_key = format!("file:{relative_path}");
             let extras = if test_mappings.is_empty() {
                 batch_file_extras(
@@ -1479,7 +1481,7 @@ impl CodeIndexEngine {
                 display_name: file.relative_path,
                 detection_provenance: file.file_provenance,
                 lifecycle_state: "active".to_owned(),
-                primary_source_id: file.source.clone(),
+                primary_source_id: Some(file.source.clone()),
                 first_detected_in_run: index_run.clone(),
                 last_detected_in_run: index_run.clone(),
             });
@@ -1494,7 +1496,7 @@ impl CodeIndexEngine {
                     display_name: symbol.display_name,
                     detection_provenance: symbol.provenance,
                     lifecycle_state: "active".to_owned(),
-                    primary_source_id: file.source.clone(),
+                    primary_source_id: Some(file.source.clone()),
                     first_detected_in_run: index_run.clone(),
                     last_detected_in_run: index_run.clone(),
                 });
@@ -1543,11 +1545,12 @@ impl CodeIndexEngine {
             // primary source, like upsert_knowledge_entity's UPDATE branch).
             for concept in extras.concepts {
                 let identity = ("concept".to_owned(), concept.entity_key.clone());
+                let primary_source_id = concept.owned_by_file.then(|| file.source.clone());
                 if let Some(&row) = concept_rows.get(&identity) {
                     let existing_row = &mut entities[row];
                     existing_row.display_name = concept.display_name;
                     existing_row.detection_provenance = concept.provenance;
-                    existing_row.primary_source_id = file.source.clone();
+                    existing_row.primary_source_id = primary_source_id;
                     continue;
                 }
                 let entity_id = existing_entities
@@ -1566,7 +1569,7 @@ impl CodeIndexEngine {
                     display_name: concept.display_name,
                     detection_provenance: concept.provenance,
                     lifecycle_state: "active".to_owned(),
-                    primary_source_id: file.source.clone(),
+                    primary_source_id,
                     first_detected_in_run: index_run.clone(),
                     last_detected_in_run: index_run.clone(),
                 });
@@ -2425,13 +2428,9 @@ impl CodeIndexEngine {
                         .upsert_knowledge_entity(NewKnowledgeEntity {
                             workspace_id: workspace_id.to_string(),
                             entity_kind: KnowledgeEntityKind::Concept,
-                            entity_key: format!("module:{}", rel.target_name),
+                            entity_key: module_entity_key(&rel.target_name),
                             display_name: rel.target_name.clone(),
-                            detection_provenance: json!({
-                                "extractor": "knowledge_code_index",
-                                "extractor_version": CODE_EXTRACTOR_VERSION,
-                                "kind": "import_module",
-                            }),
+                            detection_provenance: import_module_provenance(),
                             primary_source_id: None,
                             detected_in_run: index_run_id.map(|s| s.to_string()),
                             evidence_span_ids: Vec::new(),
@@ -3008,11 +3007,25 @@ fn resolve_symbol_by_name(
     candidates.first().map(|(_, r)| r.entity_id.clone())
 }
 
+/// An imported module: one entity per workspace without a source, so files that import the same module meet
+/// there. `fn::mt167_module_node` in the schema recognizes it by this key; the right on the workspace decides.
+fn module_entity_key(module: &str) -> String {
+    format!("module:{module}")
+}
+
+fn import_module_provenance() -> Value {
+    json!({
+        "extractor": "knowledge_code_index",
+        "extractor_version": CODE_EXTRACTOR_VERSION,
+        "kind": "import_module",
+    })
+}
+
 /// MT-167: the passage and relationship rows `index_code_file` would write for one
 /// file, expressed against natural entity identities `(kind, entity_key)`. The
 /// in-file symbol index carries symbol KEYS in `entity_id`, so resolution reuses
 /// `resolve_symbol_by_name` unchanged (exact path, then sorted last segment). `None`
-/// when the file has imports or a row would fail the per-file writer's validation,
+/// when a row would fail the per-file writer's validation,
 /// so that file keeps the per-file path and its exact semantics. Returns the extras
 /// and the number of relationship edges written (the per-file `write_relationships`
 /// count).
@@ -3070,6 +3083,7 @@ fn batch_file_extras(
                 "passage_kind": passage.kind.as_str(),
                 "marker": passage.marker,
             }),
+            owned_by_file: true,
         });
         extras
             .entity_spans
@@ -3126,10 +3140,22 @@ fn batch_file_extras(
                     None => continue,
                 }
             }
-            // Import module concepts carry no primary source; their record-user write
-            // path is not proven for the batch (MT-167 review finding 2), so a file with
-            // imports keeps the established per-file writer.
-            RelationshipKind::Imports => return None,
+            RelationshipKind::Imports => {
+                let entity_key = module_entity_key(&rel.target_name);
+                if !valid_identity(&entity_key, &rel.target_name) {
+                    return None;
+                }
+                extras.concepts.push(BatchConceptWrite {
+                    entity_key: entity_key.clone(),
+                    display_name: rel.target_name.clone(),
+                    provenance: import_module_provenance(),
+                    owned_by_file: false,
+                });
+                (
+                    (KnowledgeEntityKind::Concept, entity_key),
+                    KnowledgeEdgeType::DependsOn,
+                )
+            }
         };
         if source == target {
             // A symbol referencing itself recursively is not a useful edge.
