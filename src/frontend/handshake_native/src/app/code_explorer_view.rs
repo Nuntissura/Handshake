@@ -660,8 +660,8 @@ impl HandshakeApp {
         self.code_files.explorer.show_folder(ctx, workspace_id, root);
     }
 
-    /// Look up once what the person had open in this workspace. The tree only: terminals and model
-    /// sessions get a folder when the person chooses one.
+    /// Look up once what the person had open in this workspace. The tree only: the folder of terminals and
+    /// model sessions comes back with the window layout.
     fn restore_chosen_folder(&mut self, ctx: &egui::Context) {
         let workspace_id = self.active_project_id.clone();
         let signed_in = self.local_account.context.as_ref().is_some_and(|account| account.is_active());

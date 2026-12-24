@@ -343,12 +343,26 @@ pub(super) struct Unsaved {
     pub(super) text: String,
 }
 
-/// The folder of one account. `HANDSHAKE_UNSAVED_CODE_DIR` moves the root (tests, portable setups).
+/// Where the recovery copies of all accounts are: `unsaved-code` in Handshake's data folder, so that it is
+/// found, moved and backed up with the rest. The data folder is chosen as the server chooses it
+/// (`HANDSHAKE_DATA_DIR`, else `handshake` under the local application data); the app knows it only from
+/// its own environment. `HANDSHAKE_UNSAVED_CODE_DIR` moves this folder alone (tests).
+fn recovery_root(
+    own: Option<std::ffi::OsString>,
+    data: Option<std::ffi::OsString>,
+    local: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let set = |value: Option<std::ffi::OsString>| value.filter(|value| !value.is_empty()).map(PathBuf::from);
+    set(own).or_else(|| set(data).or_else(|| local.map(|local| local.join("handshake"))).map(|data| data.join("unsaved-code")))
+}
+
+/// The folder of one account.
 pub(super) fn recovery_dir(account_id: &str) -> Option<PathBuf> {
-    let root = match std::env::var_os("HANDSHAKE_UNSAVED_CODE_DIR") {
-        Some(root) => PathBuf::from(root),
-        None => dirs::data_local_dir()?.join("handshake").join("unsaved-code"),
-    };
+    let root = recovery_root(
+        std::env::var_os("HANDSHAKE_UNSAVED_CODE_DIR"),
+        std::env::var_os("HANDSHAKE_DATA_DIR"),
+        dirs::data_local_dir(),
+    )?;
     let account: String = account_id
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
@@ -631,6 +645,15 @@ mod tests {
         remember_folder(data.path(), "x", "C:/b").unwrap();
         assert_eq!(opened_folders(data.path()).get("w").map(String::as_str), Some("C:/a"));
         assert!(records_to_restore(data.path(), "w").is_empty());
+    }
+
+    #[test]
+    fn recovery_copies_go_where_the_data_folder_of_handshake_is() {
+        let (own, data, local) = (Some("own".into()), Some("data".into()), Some(PathBuf::from("local")));
+        assert_eq!(recovery_root(own, data.clone(), local.clone()), Some(PathBuf::from("own")));
+        assert_eq!(recovery_root(None, data, local.clone()), Some(Path::new("data").join("unsaved-code")));
+        let standard = Path::new("local").join("handshake").join("unsaved-code");
+        assert_eq!(recovery_root(None, Some("".into()), local), Some(standard));
     }
 
     #[test]

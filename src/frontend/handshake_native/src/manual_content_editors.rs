@@ -1707,8 +1707,9 @@ code-explorer.confirm, code-explorer.cancel); delete goes to the Windows Recycle
 code is not renamed or deleted. Opening a folder or file with the Windows window, Save As, new, rename and delete \
 are for the person at the computer, with a screen reader or another Windows accessibility tool too; a model opens \
 and reads the files of the folder the person opened. After a \
-restart the tree of that folder is shown again for its workspace; the workspace folder for terminals and model \
-sessions is chosen again. A file or folder that cannot go to the Recycle Bin (a drive without one, or an item \
+restart the tree of that folder is shown again for its workspace, and the folder of terminals and model \
+sessions is the one the window layout holds. A file or folder that cannot go to the Recycle Bin (a drive \
+without one, or an item \
 too large for it) is not deleted and the status line says so; nothing is deleted on network and removable drives.\n\n\
 Save As (Ctrl+Shift+S, FILE > Save As…) on a code tab shows the Windows save window, for a file, for text without \
 a file and for recovered text; the window asks before an existing file is replaced. The byte order mark and line \
@@ -1729,9 +1730,10 @@ Changed outside Handshake. Open files are looked at once a second. A tab without
 content by itself (Undo takes it back). With unsaved text code-conflict.dialog offers code-conflict.keep-mine \
 (write my text over the file), code-conflict.take-file (replace my text; Undo brings it back), \
 code-conflict.compare (file on the left, my text on the right) and code-conflict.later.\n\n\
-Unsaved code survives. Typed and unsaved code is written within about a second to the account's own data \
-folder (handshake/unsaved-code under the local application data; HANDSHAKE_UNSAVED_CODE_DIR moves it), never \
-into a project folder, and removed after saving. Closing Handshake asks first: code-leaving.save, \
+Unsaved code survives. Typed and unsaved code is written within about a second to Handshake's data folder, \
+in unsaved-code, one folder for each account: under HANDSHAKE_DATA_DIR when that is set for the app as for \
+the server, otherwise under handshake in the local application data. Never into a project folder; removed \
+after saving. Closing Handshake asks first: code-leaving.save, \
 code-leaving.discard or code-leaving.cancel. After a crash or forced end the text comes back into its tab \
 (\"Recovered text\" for text without a file) as unsaved text.\n\n"
         .to_owned()
