@@ -72310,5 +72310,11 @@
     "reviewer": "afe34c560918f0b95",
     "verdict": "GO by reading, r52/app-line-2 9bff50b2e72d3eee76d81cf4992fb805a6e6f12e; not compiled or run yet",
     "accepted_by_host_lead": "Condition 3 is met more widely than worded: two turns without a program may also share when only the folder or only the worktree id is equal. Accepted, because the reviewer found that neither turn can write or start anything. If such a turn ever gets a tool, it must hold the folder alone."
+  },
+  "host_lead_20261224_shared_folder_scope": {
+    "widens": "host_lead_20261224_shared_folder_for_chats_without_program",
+    "scope": "All launches that start no program may share a folder, not only separate chat turns: also a routed model stage and a validator runner with an own key.",
+    "why": "None of them has a tool or starts a program. That none of them writes to the folder rests on reading and text search by the author and the reviewer, not on a full call trace.",
+    "stays": "Every launch that may start a program holds the folder alone, in both directions."
   }
 }
