@@ -5926,7 +5926,8 @@ impl OperatorChatLaunchService {
             agent: Some(selection.owner_session.clone()), purpose: Some("ordinary_engine_profile_one_shot".into()),
         }).await.map_err(|error| OperatorChatError::Invalid(error.to_string()))?;
         self.coordinator.effective_budget().await?;
-        let _tokens = self.coordinator.reserve_tokens(u64::from(snapshot.profile.preset.max_tokens))?;
+        let _tokens = self.coordinator.reserve_tokens(u64::from(snapshot.profile.preset.max_tokens))
+            .map_err(|_| self.coordinator.generation_refused(instance_id, "tokens"))?;
         let (client, actual_model_id, cancel, deadline) = self.coordinator.begin_profile_invocation(instance_id)?;
         if actual_model_id != model_id { return Err(OperatorChatError::Invalid("profile live model identity changed".into())); }
         crate::storage::Database::update_model_session_state(&database, &lane.model_session_id,

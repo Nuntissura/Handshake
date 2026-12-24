@@ -883,7 +883,8 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                             "POST /operator-chat/launch",
                             "GET /operator-chat/transcript/:run_id",
                             "GET /operator-chat/swarm/max-concurrent",
-                            "PUT /operator-chat/swarm/max-concurrent"
+                            "PUT /operator-chat/swarm/max-concurrent",
+                            "GET /operator-chat/swarm/budget"
                         ]
                     },
                     "authority_source": "src/api/account_scope.rs"
@@ -4473,7 +4474,11 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  `tokens_remaining`, `cost_micros_remaining`, \
                  `committed_memory_bytes_remaining`, and `exhausted`. No provider reports cost: \
                  `cost_usage_unknown` = true means `cost_micros_remaining` is the whole limit, \
-                 not a measurement.",
+                 not a measurement.\n\n\
+                 `GET /operator-chat/swarm/budget` answers `budget` (the limits in force, with the \
+                 stored ones read at that moment), `remaining` and `live_sessions`. It needs the \
+                 signed-in session that the workspace is mounted for, and changes nothing. A null \
+                 limit is not set.",
             ),
             section(
                 "failure_modes",
@@ -4495,6 +4500,9 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  - `budget:work_units` — the work-unit cap is taken by other work units.\n\
                  - `budget:cold_start` — the person set a cold-start limit and every boot slot \
                  is busy. Without a set limit a launch waits for a slot instead.\n\
+                 - `generation:budget:tokens`, `generation:budget:cost`, \
+                 `generation:budget:cost_unmeasured` — a limit refused a further answer of a \
+                 session that is already running. No session was spawned or ended by this.\n\
                  - `lifetime_ceiling` — paired with \
                  `SwarmError::LifetimeSpawnCeilingReached { spawned, ceiling }`.\n\
                  - `concurrency_cap` — paired with \
@@ -6182,6 +6190,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 anchor_kind: "http_route",
                 anchor_value: "/operator-chat/swarm/max-concurrent".into(),
                 http_method: "PUT",
+            },
+            NewManualAnchor {
+                anchor_kind: "http_route",
+                anchor_value: "/operator-chat/swarm/budget".into(),
+                http_method: "GET",
             },
             page_link("swarm-budget-and-spawn-rejection"),
             page_link("wp1-orchestration-console"),

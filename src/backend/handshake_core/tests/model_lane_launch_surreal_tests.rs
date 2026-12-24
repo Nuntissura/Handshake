@@ -5629,6 +5629,7 @@ async fn mounted_product_refuses_every_other_caller_alike_and_without_side_effec
     let entries = [
         entry_point("models", "GET", "/operator-chat/models", ""),
         entry_point("limit", "GET", limit, ""),
+        entry_point("budget", "GET", "/operator-chat/swarm/budget", ""),
         entry_point("new limit", "PUT", limit, json!({"max_concurrent": cap + 1})),
         entry_point("new limit, invalid body", "PUT", limit, "{"),
         entry_point("selection", "POST", "/operator-chat/selection", selection_for(&run_id)),

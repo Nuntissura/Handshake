@@ -4081,6 +4081,17 @@ impl SwarmCoordinator {
         })
     }
 
+    /// Records that a limit refused a generation of an admitted session, and returns the refusal. It is stored
+    /// under the rejection event with a reason that starts with `generation:`.
+    pub(crate) fn generation_refused(&self, instance_id: ModelInstanceId, dimension: &str) -> SwarmError {
+        match self.emit_spawn_rejected(instance_id, &format!("generation:budget:{dimension}")) {
+            Ok(()) => SwarmError::BudgetExhausted {
+                dimension: dimension.to_string(),
+            },
+            Err(sink) => sink,
+        }
+    }
+
     fn emit_event(&self, event: SwarmEvent) -> SwarmResult<()> {
         self.inner
             .sink
@@ -6248,14 +6259,26 @@ impl SwarmCoordinator {
         requires_current_validator: bool,
     ) -> SwarmResult<TokenStream> {
         if self.remaining().cost_micros_remaining == Some(0) {
-            return Err(SwarmError::BudgetExhausted {
-                dimension: "cost".to_string(),
-            });
+            return Err(self.generation_refused(instance_id, "cost"));
         }
-        let mut reservation = Some(self.reserve_tokens(u64::from(request.max_tokens))?);
+        let mut reservation = Some(
+            self.reserve_tokens(u64::from(request.max_tokens))
+                .map_err(|_| self.generation_refused(instance_id, "tokens"))?,
+        );
         // No provider reports a price, so a paid cloud session cannot be held to a cost limit. It may have
         // started before the limit was set.
         let cost_limited = self.inner.budget().max_total_cost_micros.is_some();
+        let paid_cloud = cost_limited
+            && self
+                .inner
+                .registry
+                .lock()
+                .expect("registry poisoned")
+                .get(&instance_id)
+                .is_some_and(|handle| handle.paid_cloud);
+        if paid_cloud {
+            return Err(self.generation_refused(instance_id, "cost_unmeasured"));
+        }
         let (llm_client, model_id, cancel) = {
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
             let handle = registry
@@ -6278,11 +6301,6 @@ impl SwarmCoordinator {
                     "session {instance_id} must be Ready before generation; got {:?}",
                     handle.state
                 )));
-            }
-            if cost_limited && handle.paid_cloud {
-                return Err(SwarmError::BudgetExhausted {
-                    dimension: "cost_unmeasured".to_string(),
-                });
             }
             let from = handle.state;
             if let Some(context) = invocation_context.as_ref() {
@@ -6853,7 +6871,9 @@ impl SwarmCoordinator {
     ) -> SwarmResult<crate::model_runtime::Score> {
         let token_cost = u64::try_from(sequence.len()).unwrap_or(u64::MAX);
         Box::pin(self.effective_budget()).await?;
-        let _reservation = self.reserve_tokens(token_cost)?;
+        let _reservation = self
+            .reserve_tokens(token_cost)
+            .map_err(|_| self.generation_refused(instance_id, "tokens"))?;
         let (client, model_id, spawn_generation) = {
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
             let handle = registry

@@ -46,6 +46,8 @@ pub enum DiagnosticCode {
     RingPublishFailed,
     WatcherUnavailable,
     WatcherRecoveredRecord,
+    /// A resource limit refused to start a model. Which limit is in the backend's Flight Recorder.
+    ResourceLimitRefused,
 }
 
 /// The open diagnostic-event API accepts only these mechanical fields. There

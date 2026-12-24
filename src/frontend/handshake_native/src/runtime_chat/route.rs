@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::backend_client::EngineProfileSnapshotV1;
 use handshake_layout_snapshot::ChatChoice;
 use crate::operator_chat_pane::{
-    launch_refusal_reason, model_gone, models_that_cannot_have_a_profile, profile_offers, same_model, usable_models,
+    launch_refusal_reason, model_gone, record_limit_refusal, models_that_cannot_have_a_profile, profile_offers, same_model, usable_models,
     FolderCheck, FolderOffer, LaunchCell, MadeProfileCell, ModelsCell, OperatorChatBackend,
     OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell, CHOOSE_FOLDER_WIDTH,
     FOLDER_PURPOSE, NO_MODEL_HINT, PROFILE_NOT_MADE,
@@ -269,9 +269,12 @@ impl ChatRoute {
                     Ok(_) => Err(format!(
                         "The backend did not say which run this was. {SEE_EARLIER}"
                     )),
-                    Err(error) => Err(launch_refusal_reason(&error)
-                        .unwrap_or("The message was not accepted, and no model has answered.")
-                        .to_owned()),
+                    Err(error) => {
+                        record_limit_refusal(&error);
+                        Err(launch_refusal_reason(&error)
+                            .unwrap_or("The message was not accepted, and no model has answered.")
+                            .to_owned())
+                    }
                 }
             }
             Step::Read {
