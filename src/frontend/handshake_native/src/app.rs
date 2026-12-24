@@ -14536,6 +14536,12 @@ impl HandshakeApp {
                 }
                 opened
             }
+            QuickSwitcherTarget::LoomBlock { block_id }
+                if page_of(PaneType::LoomBlock, Some(block_id)) == PaneType::LoomWikiPage =>
+            {
+                let note = QuickSwitcherTarget::Document { document_id: block_id.clone() };
+                self.dispatch_find_in_files_target_on_pane(pane_id, &note)
+            }
             QuickSwitcherTarget::LoomBlock { block_id } => {
                 let opened = self
                     .open_navigator_tab_in_pane(
@@ -17072,7 +17078,9 @@ impl HandshakeApp {
             .as_ref()
             .and_then(|pane_id| self.tab_bar_states.get(pane_id))
             .and_then(|bar| bar.active())
-            .filter(|tab| tab.pane_type == PaneType::LoomBlock)
+            .filter(|tab| tab.pane_type == PaneType::LoomBlock
+                || (tab.pane_type == PaneType::LoomWikiPage
+                    && tab.content_id.as_deref().is_some_and(|id| id.starts_with("KRD-"))))
             .and_then(|tab| tab.content_id.clone());
         let Ok(mut registry) = self.pane_registry.lock() else {
             return;
@@ -23321,6 +23329,11 @@ impl HandshakeApp {
             let Some(workspace) = self.settings_save_queue.pop_front() else {
                 return;
             };
+            if !self.settings_durable_baselines.contains_key(&workspace) {
+                // The stored settings were never read, so this save could overwrite them. The edit stays in
+                // `settings_unsaved_by_workspace`; the load that succeeds merges it and queues the save again.
+                continue;
+            }
             if let Some(saved_state) = self.settings_retry_snapshots.get(&workspace)
                 .or_else(|| self.settings_unsaved_by_workspace.get(&workspace)).cloned() {
                 break (workspace, saved_state);

@@ -2346,7 +2346,7 @@ impl FindInFilesPanelState {
         } else {
             compile_search_regex(&self.query, opts).ok()
         };
-        let indices: Vec<usize> = match &regex {
+        let mut indices: Vec<usize> = match &regex {
             None => (0..self.results.len()).collect(),
             Some(re) => self
                 .results
@@ -2356,6 +2356,11 @@ impl FindInFilesPanelState {
                 .map(|(i, _)| i)
                 .collect(),
         };
+        // The list shows a note once, by its document row; the Loom block of a note has the id of its document.
+        let documents: std::collections::HashSet<&str> = indices.iter().map(|&i| &self.results[i])
+            .filter(|hit| hit.source_kind == "document").map(|hit| hit.ref_id.trim()).collect();
+        indices.retain(|&i| self.results[i].source_kind != "loom_block"
+            || !documents.contains(self.results[i].ref_id.trim()));
         *self.visible_cache.borrow_mut() = Some(VisibleCache { key, indices });
         let cache = self.visible_cache.borrow();
         f(&cache.as_ref().expect("just stored above").indices)
