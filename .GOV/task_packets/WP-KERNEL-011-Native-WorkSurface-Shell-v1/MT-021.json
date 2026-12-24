@@ -276,5 +276,14 @@
     "blocking_issues": [],
     "failure_report": "",
     "remediation_plan": []
+  },
+  "host_lead_20261224_new_verdict_needed_row_menu": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "status": "NEW_VERDICT_NEEDED",
+    "found_by": "WP-KERNEL-012 parity work P7 (read in the code, not run)",
+    "why": "criteria 4 to 6 (row menu, stage, diff) were proven on a widget that the app never mounted; criterion 12 was accepted although Problems opens instead of System Status",
+    "repair": "after-172 patches p7-2 and p7-3",
+    "next": "independent verdict on the native app after the after-172 build; criterion 12 decided there against the contract text"
   }
 }

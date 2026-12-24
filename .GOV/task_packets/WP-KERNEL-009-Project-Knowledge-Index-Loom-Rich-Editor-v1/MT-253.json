@@ -157,5 +157,17 @@
     "minimum_controls": [
       "No placeholders, mocks, scaffolding, or deferred-live escapes; runtime proof against Handshake-managed PostgreSQL/EventLedger and/or offline Playwright where the contract names durable state or GUI behavior."
     ]
+  },
+  "host_lead_20261224_new_verdict_needed_source_control": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "status": "NEW_VERDICT_NEEDED",
+    "found_by": "WP-KERNEL-012 parity work P7 (read in the code, not run)",
+    "why": "PASS_V2 was proven on the old web app; in the native app the Source Control tab is a placeholder until after-172 patches p7-1 to p7-6 are in",
+    "still_missing": [
+      "history of the note (ledger) beside the git history in the native app: assigned in P9/P7 follow-up",
+      "engine.version, in the Master Spec the default route for git, is not in src at c5028af3 (text search: no hit); needs an MT of its own, the signed-in /source-control routes exist"
+    ],
+    "next": "independent verdict on the native app after the after-172 build, with hand use on a real repository"
   }
 }
