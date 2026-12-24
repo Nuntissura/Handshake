@@ -213,7 +213,11 @@ pub struct RichEditorDocumentStore {
     document_authority_views: Mutex<BTreeMap<String, String>>,
     /// The one visible rich view that owns the unsuffixed AccessKit/action namespace. The host prepares
     /// visible bindings in sorted pane/layout order before render, so this never depends on render order.
-    canonical_accessibility_view: Mutex<Option<(String, String)>>,
+    /// `None` until the next preparation computes it.
+    canonical_accessibility_view: Mutex<Option<Option<(String, String)>>>,
+    /// Several panes can show one start note at once. `None`: never placed, so a host with one view of it uses
+    /// the plain ids. `Some(Some(pane))`: the start note of `pane` has them. `Some(None)`: a filed note has them.
+    start_note_ids: Mutex<Option<Option<String>>>,
     ready_views: Mutex<std::collections::BTreeSet<(String, String)>>,
     workspace_id: Mutex<String>,
     active_view: Mutex<Option<(String, String)>>,
@@ -231,10 +235,23 @@ impl RichEditorDocumentStore {
             view_incarnations: Mutex::new(BTreeMap::new()),
             document_authority_views: Mutex::new(BTreeMap::new()),
             canonical_accessibility_view: Mutex::new(None),
+            start_note_ids: Mutex::new(None),
             ready_views: Mutex::new(std::collections::BTreeSet::new()),
             workspace_id: Mutex::new(String::new()),
             active_view: Mutex::new(None),
             editor_action_registry: Mutex::new(None),
+        }
+    }
+
+    /// The suffix of every author id of the view `pane_id` renders, `None` for the plain ids. `own` is the
+    /// suffix its state was prepared with.
+    fn view_namespace(&self, content_id: Option<&str>, pane_id: &str, own: Option<String>) -> Option<String> {
+        if content_id.is_some() {
+            return own;
+        }
+        match self.start_note_ids.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(owner) if owner.as_deref() != Some(pane_id) => Some(document_instance_namespace(pane_id)),
+            _ => None,
         }
     }
 
@@ -420,8 +437,14 @@ impl RichEditorDocumentStore {
 
     /// Prepare the complete set of visible Notes bindings before any pane renders. This makes both the
     /// unsuffixed accessibility/action owner and each document's shared editing authority deterministic
-    /// from stable pane identity, independent of construction or render order.
-    pub fn prepare_visible_views(&self, bindings: &[(String, String)]) {
+    /// from stable pane identity, independent of construction or render order. `start_note_panes`, sorted,
+    /// show the start note; while the pane in front is one of them, its start note has the plain ids.
+    pub fn prepare_visible_views(
+        &self,
+        bindings: &[(String, String)],
+        start_note_panes: &[String],
+        front: Option<&str>,
+    ) {
         let mut ordered = bindings.to_vec();
         ordered.sort();
         ordered.dedup();
@@ -444,18 +467,25 @@ impl RichEditorDocumentStore {
             self.set_document_authority_view(&document_id, &pane_id);
         }
 
+        let front_start_note = front.filter(|front| start_note_panes.iter().any(|pane| pane == front));
         let desired_canonical = ordered
             .first()
+            .filter(|_| front_start_note.is_none())
             .cloned()
             .map(|(pane_id, document_id)| (document_id, pane_id));
+        *self.start_note_ids.lock().unwrap_or_else(|e| e.into_inner()) = Some(match front_start_note {
+            Some(front) => Some(front.to_owned()),
+            None if desired_canonical.is_some() => None,
+            None => start_note_panes.first().cloned(),
+        });
         let mut current = self
             .canonical_accessibility_view
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if *current == desired_canonical {
+        if current.as_ref() == Some(&desired_canonical) {
             return;
         }
-        *current = desired_canonical.clone();
+        *current = Some(desired_canonical.clone());
         drop(current);
 
         let Some(registry) = self
@@ -1932,9 +1962,9 @@ impl RichEditorPaneMount {
                 .synchronize_view_from_canonical(document_id, pane_id);
         }
         let _accessibility_namespace = {
-            let state = state.lock().unwrap_or_else(|e| e.into_inner());
+            let own = state.lock().unwrap_or_else(|e| e.into_inner()).accessibility_namespace.clone();
             crate::rich_editor::push_accessibility_view_namespace(
-                state.accessibility_namespace.clone(),
+                self.documents.view_namespace(content_id, pane_id, own),
             )
         };
         // The id a server knows; a new note has none.
@@ -3752,6 +3782,27 @@ mod tests {
     }
 
     #[test]
+    fn a_start_note_shown_twice_has_the_plain_ids_in_the_pane_in_front_only() {
+        let store = RichEditorDocumentStore::new(Arc::new(Mutex::new(RichEditorState::demo())));
+        let panes = vec!["pane-a".to_owned(), "pane-b".to_owned()];
+        let filed = vec![("pane-c".to_owned(), "doc-1".to_owned())];
+        let suffix = |pane: &str| Some(document_instance_namespace(pane));
+        assert_eq!(store.view_namespace(None, "pane-b", None), None, "never prepared");
+
+        store.prepare_visible_views(&[], &panes, Some("pane-b"));
+        assert_eq!(store.view_namespace(None, "pane-b", None), None);
+        assert_eq!(store.view_namespace(None, "pane-a", None), suffix("pane-a"));
+
+        store.prepare_visible_views(&filed, &panes, Some("pane-c"));
+        assert_eq!(store.view_namespace(None, "pane-a", None), suffix("pane-a"));
+        assert_eq!(store.view_namespace(None, "pane-b", None), suffix("pane-b"));
+
+        store.prepare_visible_views(&[], &panes, None);
+        assert_eq!(store.view_namespace(None, "pane-a", None), None);
+        assert_eq!(store.view_namespace(None, "pane-b", None), suffix("pane-b"));
+    }
+
+    #[test]
     fn session_context_is_bound_only_with_workspace_and_runtime() {
         let rt = rt();
         assert!(!EditorSessionContext::default().is_bound());
@@ -3846,7 +3897,7 @@ mod tests {
             ("pane-a".to_owned(), "doc-1".to_owned()),
             ("pane-b".to_owned(), "doc-1".to_owned()),
         ];
-        store.prepare_visible_views(&visible);
+        store.prepare_visible_views(&visible, &[], None);
         let authority = store.state_for_view(Some("doc-1"), "pane-a");
         let target = store.state_for_view(Some("doc-1"), "pane-b");
         {
@@ -3914,7 +3965,7 @@ mod tests {
         );
         // Simulate the next shell frame's deterministic authority recomputation. The canonical
         // document/save/draft/pending receipt must not move or disappear.
-        store.prepare_visible_views(&visible);
+        store.prepare_visible_views(&visible, &[], None);
         let canonical = store
             .canonical_state_for_document("doc-1")
             .expect("stable canonical authority");

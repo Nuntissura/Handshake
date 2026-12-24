@@ -16352,9 +16352,23 @@ impl HandshakeApp {
         }
         bindings.sort();
         bindings.dedup();
-        self.editor_mounts
-            .rich_documents
-            .prepare_visible_views(&bindings);
+        let mut start_note_panes: Vec<String> = self
+            .tab_bar_states
+            .iter()
+            .filter(|(_, bar)| {
+                bar.active().is_some_and(|tab| {
+                    matches!(tab.pane_type, PaneType::LoomWikiPage)
+                        && tab.content_id.as_deref().is_none_or(|id| id.trim().is_empty())
+                })
+            })
+            .map(|(pane_id, _)| pane_id.to_string())
+            .collect();
+        start_note_panes.sort();
+        self.editor_mounts.rich_documents.prepare_visible_views(
+            &bindings,
+            &start_note_panes,
+            self.front_pane().as_deref(),
+        );
         bindings.retain(|(_, id)| !crate::editor_pane_factories::is_new_note_id(id));
         if let Some(active) = self.active_rich_document_binding() {
             if let Some(index) = bindings.iter().position(|binding| binding == &active) {
