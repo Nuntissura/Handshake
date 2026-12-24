@@ -245,6 +245,15 @@ pub(crate) async fn intake_item_original(
     else {
         return Ok(None);
     };
+    // Refused from the recorded size, before the file is read and encoded.
+    if asset.byte_len > crate::api::loom::LOOM_IMPORT_MAX_BYTES as i64 {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(ErrorResponse {
+                error: crate::api::loom::LOOM_IMPORT_TOO_LARGE,
+            }),
+        ));
+    }
     match as_account(state, &account, store.read_media_asset_bytes(asset.asset_id)).await {
         Ok(original) => Ok(original.map(|original| (item.file_name, original))),
         Err(MediaAssetBytesError::PayloadMissing) => Ok(None),

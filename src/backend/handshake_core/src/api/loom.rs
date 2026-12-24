@@ -52,7 +52,12 @@ type ApiResult<T> = Result<T, ApiError>;
 pub const LOOM_IMPORT_MAX_BYTES: usize = 64 * 1024 * 1024;
 /// The base64 of the largest file plus the JSON around it.
 const LOOM_IMPORT_MAX_JSON_BYTES: usize = LOOM_IMPORT_MAX_BYTES.div_ceil(3) * 4 + 64 * 1024;
-const LOOM_IMPORT_TOO_LARGE: &str = "HSK-413-LOOM-IMPORT: a file can be at most 64 MiB";
+pub(crate) const LOOM_IMPORT_TOO_LARGE: &str = "HSK-413-LOOM-IMPORT: a file can be at most 64 MiB";
+/// Large imports hold the whole file in memory more than once, so only this many run at a time.
+static LARGE_IMPORTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+/// A posted body longer than this is a large import. The size of an intake item's file is not known
+/// before it is looked up, so each of those counts as one.
+const LARGE_IMPORT_B64_BYTES: usize = 8 * 1024 * 1024;
 
 fn import_too_large() -> ApiError {
     (
@@ -3782,6 +3787,15 @@ async fn import_loom_asset_authenticated(
             }),
         ),
     })?;
+    let large = body
+        .bytes_b64
+        .as_ref()
+        .map_or(true, |bytes| bytes.len() > LARGE_IMPORT_B64_BYTES);
+    let _permit = if large {
+        Some(LARGE_IMPORTS.acquire().await.map_err(internal_error)?)
+    } else {
+        None
+    };
     let payload = match (body.intake_item_id, body.bytes_b64) {
         (None, Some(bytes_b64)) => LoomImportRequest {
             bytes_b64,
