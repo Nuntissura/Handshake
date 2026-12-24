@@ -1040,7 +1040,7 @@ mod tests {
         assert_eq!(gpu[7], "test_wiki_page_panel_argus");
         assert_eq!(
             gpu[8],
-            "mt025_mounted_wiki_current_source_pg_gpu_argus_edit_cancel_save_readback"
+            "mt025_mounted_wiki_current_source_gpu_argus_edit_cancel_save_readback"
         );
         assert_eq!(
             &expected_verifier_arguments()[..6],

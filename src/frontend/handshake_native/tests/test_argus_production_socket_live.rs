@@ -1,7 +1,7 @@
 //! Ignored production-binary Argus socket proof.
 //!
 //! This target is intentionally outside the default suite. It opens real native windows and requires
-//! managed PostgreSQL plus a Palmistry-ready `handshake_core` on `127.0.0.1:37501`. Before running,
+//! a Palmistry-ready `handshake_core` on `127.0.0.1:37501`. Before running,
 //! set `HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1` and point `HANDSHAKE_DIAGNOSTICS_DIR` at the existing
 //! absolute directory shared by the backend, Palmistry, and the native child.
 //!
@@ -474,7 +474,7 @@ fn first_scoped_id_matching(
 }
 
 #[ignore = "LIVE production socket MT-008 E2E: opens a native diagnostics pane/pop-out and requires \
-            managed PostgreSQL, Palmistry-ready handshake_core on 127.0.0.1:37501, \
+            a Palmistry-ready handshake_core on 127.0.0.1:37501, \
             HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, HANDSHAKE_MT008_ARGUS_PROOF_NONCE, and a shared \
             HANDSHAKE_DIAGNOSTICS_DIR"]
 #[test]
@@ -550,7 +550,7 @@ fn mt008_production_socket_diagnostics_scope_and_detached_capture() {
 
     // The pane shell is synchronous, while its backend projection is fetched on
     // the native runtime.  Wait for one projection-owned privacy landmark before
-    // taking the decisive snapshot so a slow real PostgreSQL read cannot be
+    // taking the decisive snapshot so a slow real store read cannot be
     // mistaken for a missing exact-scope contract.
     wait_for_author_id_between(
         &mut app.client,
@@ -1445,8 +1445,8 @@ fn mt008_production_socket_diagnostics_scope_and_detached_capture() {
     app.shutdown();
 }
 
-#[ignore = "LIVE production socket E2E: opens native main/pop-out windows and requires managed \
-            PostgreSQL, Palmistry-ready handshake_core on 127.0.0.1:37501, \
+#[ignore = "LIVE production socket E2E: opens native main/pop-out windows and requires a \
+            Palmistry-ready handshake_core on 127.0.0.1:37501, \
             HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, and a shared HANDSHAKE_DIAGNOSTICS_DIR"]
 #[test]
 fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popout() {

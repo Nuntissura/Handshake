@@ -326,7 +326,7 @@
       "edge_state_tag": "read_only_edit_cancel",
       "proof_kind": "canonical_driver",
       "test_binary": "test_wiki_page_panel_argus",
-      "test_name": "mt025_mounted_wiki_current_source_pg_gpu_argus_edit_cancel_save_readback",
+      "test_name": "mt025_mounted_wiki_current_source_gpu_argus_edit_cancel_save_readback",
       "ignored": false,
       "headless_test_binary": "test_mt108_argus_matrix",
       "headless_test_name": "mt108_argus_wiki_projection_headless_route",

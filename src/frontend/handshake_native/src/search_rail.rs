@@ -1729,7 +1729,19 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                                         node.set_author_id(format!("handpick.result.{}:{}", row.item.key.provider.as_str(), row.item.key.result.as_str()));
                                         node.set_selected(selected);
                                     });
-                                    if response.clicked() { picked = Some(hit.clone()); }
+                                    // A click selects the result. Open, Enter or a double click opens it. The double
+                                    // click counts only on the selected row: egui times clicks, not their target.
+                                    if response.clicked() {
+                                        if (selected && response.double_clicked())
+                                            || response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                                            picked = Some(hit.clone());
+                                        } else {
+                                            // The row is on screen, so the picker knows it.
+                                            let _ = host.picker.select(row.item.key.clone());
+                                            ctx.memory_mut(|memory| memory.request_focus(input_id));
+                                            ctx.request_repaint();
+                                        }
+                                    }
                                     if selected && selection_moved { response.scroll_to_me(None); }
                                     response.context_menu(|ui| {
                                         if ui.add_enabled(supported && !frame.composing, egui::Button::new("Open")).clicked() {
@@ -1739,7 +1751,16 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                                         if let Some(location) = &row.location { ui.small(location); }
                                         if !hit.excerpt.is_empty() { ui.label(&hit.excerpt); }
                                     });
-                                    ui.add(egui::Label::new(egui::RichText::new(result_line(hit)).small()).truncate());
+                                    // Open shares the line under the result, so selecting a row moves no other row.
+                                    ui.horizontal(|ui| {
+                                        if selected {
+                                            let open = ui.add_enabled(supported && !frame.composing,
+                                                egui::Button::new("Open").small());
+                                            ctx.accesskit_node_builder(open.id, |node| node.set_author_id("handpick.open"));
+                                            if open.clicked() { picked = Some(hit.clone()); }
+                                        }
+                                        ui.add(egui::Label::new(egui::RichText::new(result_line(hit)).small()).truncate());
+                                    });
                                 }
                             }
                             if group.has_more {
@@ -2144,6 +2165,55 @@ mod handpick_boundary_tests {
             }
         }
         assert_eq!(result_line(&Hit { source_kind: "user_manual_page".into(), ..hit("storage") }), "Manual page");
+    }
+
+    #[test]
+    fn a_click_selects_a_result_and_only_open_or_enter_opens_it() {
+        let input_id = unsafe { egui::Id::from_high_entropy_bits(RAIL_INPUT_NODE_ID) };
+        let click = |mounted: &mut Mounted, nodes: &[(accesskit::NodeId, accesskit::Node)], wanted: &dyn Fn(&accesskit::Node) -> bool| {
+            let bounds = nodes.iter().find(|(_, node)| wanted(node)).and_then(|(_, node)| node.bounds())
+                .expect("the control is on screen");
+            let pos = egui::pos2((bounds.x0 + bounds.x1) as f32 / 2.0, (bounds.y0 + bounds.y1) as f32 / 2.0);
+            mounted.frame(vec![egui::Event::PointerMoved(pos)]);
+            mounted.frame([true, false].map(|pressed| egui::Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+            }).to_vec());
+            mounted.frame(Vec::new())
+        };
+        for way in ["open", "enter", "double-click"] {
+            let mut mounted = Mounted::new(egui::vec2(1282.0, 832.0), "milk");
+            mounted.frame(Vec::new());
+            mounted.host.due = None;
+            let rows: Vec<Hit> = (0..3).map(|index| Hit {
+                title: format!("Shopping list {index}"), ..hit(&format!("block-{index}"))
+            }).collect();
+            let second = header_key(&rows[1]).unwrap();
+            let fence = mounted.host.session.as_ref().unwrap().fence();
+            *mounted.host.delivery.lock().unwrap() = Some((mounted.host.binding.clone(), fence, Ok(rows)));
+            let mut nodes = Vec::new();
+            for _ in 0..3 { nodes = mounted.frame(Vec::new()); }
+
+            let nodes = click(&mut mounted, &nodes, &|node| node.label() == Some("Shopping list 1"));
+            assert!(mounted.host.open, "a click on a result does not open it");
+            assert_eq!(mounted.host.picker.view().selected, Some(second));
+            assert!(mounted.ctx.memory(|memory| memory.has_focus(input_id)));
+
+            match way {
+                "enter" => {
+                    mounted.frame([true, false].map(|pressed| egui::Event::Key {
+                        key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE,
+                    }).to_vec());
+                }
+                "open" => {
+                    click(&mut mounted, &nodes, &|node| node.author_id() == Some("handpick.open"));
+                }
+                // The second click follows the first one at once, on the same, unmoved row.
+                _ => {
+                    click(&mut mounted, &nodes, &|node| node.label() == Some("Shopping list 1"));
+                }
+            }
+            assert!(!mounted.host.open, "{way}: the selected result is opened");
+        }
     }
 
     #[test]

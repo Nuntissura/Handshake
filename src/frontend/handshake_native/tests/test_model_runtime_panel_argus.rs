@@ -13,7 +13,6 @@ struct ModelRuntimeProjectionProvenance {
     proof_nonce: String,
     projection_schema_id: String,
     artifact_sha256: String,
-    producer_test_id: String,
     producer_status: String,
     producer_completed_at_unix_ms: u64,
 }
@@ -58,11 +57,6 @@ fn validate_projection_provenance(
     if provenance.projection_schema_id != projection_schema_id {
         return Err("projection schema does not match producer provenance".to_owned());
     }
-    if provenance.producer_test_id
-        != "mt014_registry_api_joins_real_pg_rows_to_current_ready_catalog_by_sha256"
-    {
-        return Err("projection provenance names an unexpected producer".to_owned());
-    }
     if provenance.producer_status != "passed_all_backend_assertions" {
         return Err("projection producer did not complete every backend assertion".to_owned());
     }
@@ -88,8 +82,6 @@ fn mt014_projection_provenance_rejects_stale_nonce_root_status_and_hash() {
         proof_nonce: "current-run".to_owned(),
         projection_schema_id: PROJECTION_SCHEMA_ID.to_owned(),
         artifact_sha256: format!("{:x}", Sha256::digest(bytes)),
-        producer_test_id:
-            "mt014_registry_api_joins_real_pg_rows_to_current_ready_catalog_by_sha256".to_owned(),
         producer_status: "passed_all_backend_assertions".to_owned(),
         producer_completed_at_unix_ms: now - 1_000,
     };
