@@ -875,6 +875,17 @@ pub fn native_worksurface_layout_entry() -> PreferenceSchemaEntry {
     }
 }
 
+impl PreferenceSchemaEntry {
+    /// What a change receipt keeps of `value`. A window layout is stored after nearly every change of the
+    /// window, so its receipts name the two layouts by hash; only the record itself holds a layout.
+    pub(crate) fn receipt_value(&self, value: Value) -> Value {
+        match self.constraint {
+            PreferenceConstraint::NativeWorksurfaceLayout => json!({ "value_ref": value_hash_ref(&value) }),
+            _ => value,
+        }
+    }
+}
+
 pub fn native_worksurface_layout_scope(workspace_id: &str, principal_id: &str) -> PreferenceScope {
     PreferenceScope {
         kind: PreferenceScopeKind::Surface,

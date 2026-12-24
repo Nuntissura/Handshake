@@ -195,6 +195,7 @@ pub struct LayoutPersistenceManager {
     last_known_good: Option<LayoutSnapshot>,
     status: LayoutPersistenceStatus,
     save_failed: bool,
+    load_unanswered: bool,
 }
 
 impl LayoutPersistenceManager {
@@ -210,6 +211,7 @@ impl LayoutPersistenceManager {
             last_known_good: None,
             status: LayoutPersistenceStatus::Idle,
             save_failed: false,
+            load_unanswered: false,
         }
     }
 
@@ -226,6 +228,11 @@ impl LayoutPersistenceManager {
     /// Whether the last save failed for good or after its retries. A successful save ends it.
     pub fn last_save_failed(&self) -> bool {
         self.save_failed
+    }
+
+    /// Whether the last load got no answer, so nobody knows what is stored. A damaged layout is an answer.
+    pub fn last_load_was_unanswered(&self) -> bool {
+        self.load_unanswered
     }
 
     /// Whether a save is currently debounced and pending.
@@ -338,7 +345,9 @@ impl LayoutPersistenceManager {
     /// The returned snapshot is NOT yet clamped; the caller clamps it once against the monitor extent
     /// when applying (the restore-time MT-008 clamp lives in `apply_layout_snapshot`).
     pub fn load(&mut self, workspace_id: &str) -> Result<Option<LayoutSnapshot>, LayoutError> {
-        match self.transport.load(workspace_id) {
+        let stored = self.transport.load(workspace_id);
+        self.load_unanswered = stored.is_err();
+        match stored {
             Ok(Some(value)) => match LayoutSnapshot::from_layout_state(value) {
                 Ok(snapshot) => {
                     if let Err(error)=validate_snapshot(&snapshot) {return Ok(self.fall_back_to_lkg(error,workspace_id));}

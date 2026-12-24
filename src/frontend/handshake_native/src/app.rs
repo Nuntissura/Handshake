@@ -4814,7 +4814,8 @@ pub enum HealthDisplayState {
 ///   ignored rather than clobbering the now-current layout);
 /// - `snapshot` — the manager's validated `load` outcome: `Ok(Some(..))` is a restored layout to apply;
 ///   `Ok(None)` is "no stored layout / fell back to default" (keep the seeded default — the
-///   degraded-but-responsive state); `Err` would be unreachable-with-no-LKG.
+///   degraded-but-responsive state); `Err` would be unreachable-with-no-LKG;
+/// - whether the backend answered what is stored.
 ///
 /// The worker runs the load OFF the egui UI thread; the UI thread NEVER `lock()`s the manager on the
 /// frame path (it uses `try_lock` and skips when the worker holds it), so a backend-down `GET` can never
@@ -4823,6 +4824,7 @@ pub enum HealthDisplayState {
 type LayoutLoadResult = (
     String,
     Result<Option<LayoutSnapshot>, crate::layout_persistence::LayoutError>,
+    bool,
 );
 
 /// MT-099 Notes end-to-end load delivery:
@@ -6205,6 +6207,7 @@ pub struct HandshakeApp {
     new_notes: new_note::NewNotes,
     /// What the tabs of a restored layout show, while it is fetched.
     layout_restore: layout_restore::LayoutRestore,
+    stored_layout: layout_restore::StoredLayoutWait,
     layout_save_failed: bool,
     /// Stable remainder of a Close All/Close Others operation paused by a dirty prompt.
     pending_tab_close_batch: VecDeque<PendingTabCloseTarget>,
@@ -8640,6 +8643,7 @@ impl HandshakeApp {
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
             layout_restore: Default::default(),
+            stored_layout: Default::default(),
             layout_save_failed: false,
             pending_tab_close_batch: VecDeque::new(),
             code_document_close_after_save: HashMap::new(),
@@ -13730,6 +13734,7 @@ impl HandshakeApp {
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
             layout_restore: Default::default(),
+            stored_layout: Default::default(),
             layout_save_failed: false,
             pending_tab_close_batch: VecDeque::new(),
             code_document_close_after_save: HashMap::new(),
@@ -36873,7 +36878,8 @@ impl HandshakeApp {
             return true;
         }
         // The backend takes a text only while its workspace is open: store it before the next one opens.
-        let unsaved_text = self.send_unsaved_text();
+        let mut unsaved_text = self.send_unsaved_text();
+        unsaved_text.extend(self.send_waiting_layout(&runtime));
         let generation = self.workspace_activation.start_request(workspace_id);
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
         self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
@@ -37137,7 +37143,9 @@ impl HandshakeApp {
         //    `PUT` on the UI thread, so a backend-down switch would stall the frame loop (the same freeze
         //    class this MT fixes). The snapshot is captured on the UI thread (it reads live shell state),
         //    then the network `PUT` runs on a short-lived worker; the layout reset below proceeds at once.
-        if !self.workspace_activation.required() || self.workspace_activation.has_committed_workspace() {
+        //    With activation the leaving workspace is closed by now; its layout was stored before that
+        //    (`send_waiting_layout`).
+        if !self.workspace_activation.required() && !self.stored_layout.is_open() {
             self.spawn_layout_save_now();
         }
         // 2. Reset to the entered project's fresh default + point the shell at it. The next frame's
@@ -37369,6 +37377,7 @@ impl HandshakeApp {
             Err(poisoned) => *poisoned.into_inner() = None,
         }
         self.loaded_project_id = None;
+        self.stored_layout = Default::default();
     }
 
     fn abort_and_drain_runtime_task<T>(
@@ -38113,8 +38122,10 @@ impl HandshakeApp {
         // flight, leave `loaded_project_id` unchanged so the newer active project triggers a fresh load
         // once the current owner lands. Marking the unclaimed project as loaded here would lose it.
         let ownership = Arc::clone(&self.layout_load_ownership);
+        let first_try = self.loaded_project_id.as_deref() != Some(project_id);
         let Some(generation) = ownership.try_claim(|| {
             self.loaded_project_id = Some(project_id.to_owned());
+            self.stored_layout.begin(first_try);
         }) else {
             return;
         };
@@ -38147,9 +38158,9 @@ impl HandshakeApp {
         let worker = std::thread::spawn(move || {
             let _active_guard = ActiveLayoutWorkerGuard;
             let operation_handle = operation_handle;
-            let result = {
+            let (result, answered) = {
                 let mut mgr = manager.lock().unwrap_or_else(|p| p.into_inner());
-                mgr.load(&project)
+                (mgr.load(&project), !mgr.last_load_was_unanswered())
             };
             if pause_before_publication {
                 publication_pause
@@ -38178,7 +38189,7 @@ impl HandshakeApp {
                         Ok(g) => g,
                         Err(poisoned) => poisoned.into_inner(),
                     };
-                    *slot = Some((project, result));
+                    *slot = Some((project, result, answered));
                     if let Some(ctx) = wake_ctx {
                         ctx.request_repaint();
                     }
@@ -38209,11 +38220,15 @@ impl HandshakeApp {
             };
             slot.take()
         };
-        let Some((project, result)) = delivered else {
+        let Some((project, result, answered)) = delivered else {
             return false;
         };
         // Ignore a stale delivery for a since-switched project (do not clobber the current layout).
         if project != self.active_project_id {
+            return true;
+        }
+        // Somebody changed the window before the stored layout came: the window stays and is saved.
+        if self.settle_stored_layout(answered) {
             return true;
         }
         // `Ok(Some(snapshot))` is a restored layout to apply (the manager already validated it;
@@ -38398,15 +38413,24 @@ impl HandshakeApp {
         // (b) Kick off a load when the active project has no (or a stale) loaded layout and none is in
         //     flight. `spawn_layout_load` marks `loaded_project_id` immediately so this does not re-spawn
         //     every frame; the worker delivers into the cell for (a) next frame.
-        if self.loaded_project_id.as_deref() != Some(self.active_project_id.as_str())
+        let first_try = self.loaded_project_id.as_deref() != Some(self.active_project_id.as_str());
+        if (first_try || self.stored_layout_is_asked_again(now))
             && !self.layout_load_ownership.is_in_flight()
         {
             let project = self.active_project_id.clone();
             self.spawn_layout_load(&project);
             // Re-baseline change detection to the CURRENT (default, pre-load) layout so the seeded default
             // shown while the load is in flight is not mistaken for a user change and re-saved.
-            self.last_seen_layout
-                .rebaseline(self.capture_layout_snapshot().to_layout_state());
+            if first_try {
+                self.layout_dirty_signal = false;
+                self.last_seen_layout
+                    .rebaseline(self.capture_layout_snapshot().to_layout_state());
+            }
+        }
+        // Until the stored layout is known a save would replace it unseen.
+        if self.stored_layout.is_open() {
+            self.note_change_before_stored_layout();
+            return;
         }
 
         // ── 2. Detect a layout-affecting change + mark dirty ────────────────────────────────────
@@ -45168,6 +45192,64 @@ mod layout_autosave_detection_tests {
         assert!(!dirty(&app), "one tab change was saved twice");
         assert_eq!(saved.panes[&pane].pane_type, PaneType::AtelierEditor);
         assert_eq!(saved.panes[&pane].content_id.as_deref(), Some("canvas-1"));
+    }
+
+    /// The first load gets no answer, the next one brings a stored layout.
+    struct LateTransport {
+        stored: serde_json::Value,
+        loads: std::sync::atomic::AtomicUsize,
+        saves: Arc<Mutex<Vec<serde_json::Value>>>,
+    }
+
+    impl crate::layout_persistence::LayoutTransport for LateTransport {
+        fn load(&self, _: &str) -> Result<Option<serde_json::Value>, crate::layout_persistence::LayoutError> {
+            match self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => Err(crate::layout_persistence::LayoutError::Transport("no connection".into())),
+                _ => Ok(Some(self.stored.clone())),
+            }
+        }
+        fn save(&self, _: &str, layout: serde_json::Value) -> Result<(), crate::layout_persistence::LayoutError> {
+            self.saves.lock().unwrap().push(layout);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn nothing_is_saved_before_the_stored_layout_is_known() {
+        for changed_meanwhile in [false, true] {
+            let mut app = HandshakeApp::with_health(HealthDisplayState::Error("test".into()));
+            app.retire_layout_load_generation();
+            let mut stored = app.capture_layout_snapshot();
+            stored.drawers.project = !app.left_rail_open;
+            let first = app.left_rail_open;
+            let saves = Arc::new(Mutex::new(Vec::new()));
+            app.set_layout_manager(LayoutPersistenceManager::new(
+                Box::new(LateTransport {
+                    stored: stored.to_layout_state(),
+                    loads: Default::default(),
+                    saves: Arc::clone(&saves),
+                }),
+                std::time::Duration::ZERO,
+            ));
+            let mut now = std::time::Instant::now();
+            let end_the_load = |app: &mut HandshakeApp, now: std::time::Instant| {
+                app.drive_layout_persistence(now);
+                assert_eq!(app.settle_layout_workers_with_timeout(std::time::Duration::from_secs(10)), 0);
+                app.drive_layout_persistence(now);
+            };
+            end_the_load(&mut app, now);
+            if changed_meanwhile {
+                app.bottom_drawer_open = !app.bottom_drawer_open;
+                app.drive_layout_persistence(now);
+            }
+            assert!(saves.lock().unwrap().is_empty(), "the stored layout is not known yet");
+
+            now += std::time::Duration::from_secs(60);
+            end_the_load(&mut app, now);
+            app.settle_layout_workers_with_timeout(std::time::Duration::from_secs(10));
+            assert_eq!(app.left_rail_open, if changed_meanwhile { first } else { !first });
+            assert_eq!(saves.lock().unwrap().len(), usize::from(changed_meanwhile));
+        }
     }
 }
 

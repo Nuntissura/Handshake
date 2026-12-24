@@ -12337,14 +12337,20 @@ impl RichDocClient {
     }
 
     /// Whether the backend says that this document does not exist or may not be read. Any other failure
-    /// says nothing about the document.
+    /// says nothing about the document, and neither does a refusal of a login that has ended.
     pub async fn document_is_gone(&self, document_id: &str) -> bool {
         use crate::backend::knowledge_documents::{HskDocumentHeaders, KnowledgeDocumentsError};
         let headers = HskDocumentHeaders::for_operator(self.session_run_id.clone(), document_id);
-        matches!(
-            self.consolidated().load_document(&headers, document_id).await,
-            Err(KnowledgeDocumentsError::NotFound(_) | KnowledgeDocumentsError::Forbidden(_))
-        )
+        match self.consolidated().load_document(&headers, document_id).await {
+            Err(KnowledgeDocumentsError::NotFound(_)) => true,
+            Err(KnowledgeDocumentsError::Forbidden(_)) => match &self.authenticated_context {
+                Some(login) => {
+                    crate::local_account::current_session(&self.client, &self.base_url, login).await == Ok(true)
+                }
+                None => false,
+            },
+            _ => false,
+        }
     }
 
     /// `PUT /knowledge/documents/{id}/save` with `{expected_version, content_json}` -> the

@@ -3221,6 +3221,17 @@ pub(crate) mod tests {
             .run(&state, state.surreal.preference_get(&scope, &native_worksurface_layout_entry()))
             .await?;
         assert_eq!(seen.revision, 0, "the row itself is hidden from another account");
+
+        let own = crate::api::authority::authorize_account_session(
+            &state, &headers, "fs.read", crate::storage::surreal::resource_authority::ResourceAction::Read,
+        )
+        .await
+        .map_err(|(status, _)| format!("the owner is logged in: {status}"))?;
+        let history = own
+            .run(&state, state.surreal.preference_history(&scope, crate::preferences::PREF_NATIVE_WORKSURFACE_LAYOUT))
+            .await?;
+        assert_eq!(history.len(), 1, "one receipt for the one stored layout");
+        assert_eq!(history[0].new_value, json!({"value_ref": crate::preferences::value_hash_ref(&layout)}));
         Ok(())
     }
 
