@@ -68294,5 +68294,40 @@
     "newly_accepted_by_review_reading_only": [
       "probe-3 7d037aed"
     ]
+  },
+  "host_lead_20261224_real_model_checks_and_limits": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "real_model_checks": {
+      "116 and 117": "to run on the next head with the local tiny-random Llama snapshot, if candle_e2e_smoke needs no separate rebuild of handshake_core",
+      "22": "replaced by 116: its test program no longer exists and 116 covers the same behaviour",
+      "13": "NOT_RUN: the recorded GGUF is gone and the check needs a llama.cpp build with downloads; nothing is downloaded",
+      "basis": "by af7b957f013b5deab's reading none of the four is among the draft-15 tests of the locked finish line; PT026 still asks for genuine configured models, so the independent validator can judge otherwise"
+    },
+    "hand_checks": {
+      "73": "open; needs a cloud or command line model with the Operator's provider account",
+      "110": "to be tried with a local TinyLLama file in the next build",
+      "11": "owned by MT-171, does not decide MT-172"
+    },
+    "limit_owners": {
+      "PoseKit PNG without a rig cannot be loaded again": "MT-171",
+      "Model Ops and writes under a lease are refused": "MT-171",
+      "editor commands and terminal entry that end as indeterminate for a model": "MT-212",
+      "enrolled member without an operator session": "UNASSIGNED"
+    },
+    "small_proof_build": {
+      "state": "NOT released",
+      "source": "40d100f1 + lanes-1 (2b86d3a3) + jail-2 (10491084)",
+      "needs": [
+        "GO of ad1ca30f2ac10807d for both",
+        "a boundary in a668e1b86ce6575e9's round",
+        "a release record"
+      ]
+    },
+    "accepted_by_review_reading_only": [
+      "manual-8 9f28a610",
+      "crdt-1 777e324f",
+      "count-1 fef2fc1f"
+    ]
   }
 }
