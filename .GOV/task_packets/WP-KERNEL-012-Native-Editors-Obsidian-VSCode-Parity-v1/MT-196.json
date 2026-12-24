@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-196",
   "created_at_utc": "2026-10-23T00:12:14.972572Z",
-  "updated_at_utc": "2026-12-24T15:12:51Z",
+  "updated_at_utc": "2026-12-24T15:17:30Z",
   "identity": {
     "mt_id": "MT-196",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Pinned Dexterity Engine Profiles Settings and chat host adoption",
     "version": 1,
-    "contract_revision": 3
+    "contract_revision": 4
   },
   "closure_unit": {
     "outcome": "Settings Engine Profiles CRUD and durable active choice feed the chat chooser; complete immutable profile survives legitimate audit, backend engine/device dispatch and run/lane/session recovery.",
@@ -121,7 +121,9 @@
       "src/backend/handshake_core/Cargo.toml",
       "src/backend/handshake_core/Cargo.lock",
       "src/backend/handshake_core/src/model_runtime/**",
-      "src/backend/handshake_core/src/user_manual/mod.rs (only the line USER_MANUAL_VERSION, the next number after MT-226)"
+      "src/backend/handshake_core/src/user_manual/mod.rs (only the line USER_MANUAL_VERSION, the next number after MT-226)",
+      "src/backend/handshake_core/src/backend_runtime/mod.rs (only one line, so that a backend started without HANDSHAKE_LOCAL_MODEL_PATH still has a model catalog)",
+      "src/backend/handshake_core/src/api/ (new route files for Engine Profiles; of the existing files only those named in this list)"
     ],
     "forbidden_write_paths": [
       "Canonical Dexterity/worker asset internals",
@@ -466,7 +468,9 @@
       "src/backend/handshake_core/Cargo.toml",
       "src/backend/handshake_core/Cargo.lock",
       "src/backend/handshake_core/src/model_runtime/**",
-      "src/backend/handshake_core/src/user_manual/mod.rs (only the line USER_MANUAL_VERSION, the next number after MT-226)"
+      "src/backend/handshake_core/src/user_manual/mod.rs (only the line USER_MANUAL_VERSION, the next number after MT-226)",
+      "src/backend/handshake_core/src/backend_runtime/mod.rs (only one line, so that a backend started without HANDSHAKE_LOCAL_MODEL_PATH still has a model catalog)",
+      "src/backend/handshake_core/src/api/ (new route files for Engine Profiles; of the existing files only those named in this list)"
     ],
     "forbidden_paths": [
       "Canonical Dexterity/worker asset internals",
@@ -756,7 +760,7 @@
   "host_lead_20261224_assignment": {
     "builder": "a1efb8a726a9fbda7",
     "reviewer": "afe34c560918f0b95",
-    "write_paths": "The builder has the paths of execution.allowed_write_paths. Added today: src/backend/handshake_core/src/model_runtime/** and the line USER_MANUAL_VERSION of src/backend/handshake_core/src/user_manual/mod.rs. Cargo.toml and Cargo.lock of the backend were already in the list; for them the builder takes the place of the Primary named in execution.ownership.",
+    "write_paths": "The builder has the paths of execution.allowed_write_paths. Added today: src/backend/handshake_core/src/model_runtime/**, the line USER_MANUAL_VERSION of src/backend/handshake_core/src/user_manual/mod.rs, one line in src/backend/handshake_core/src/backend_runtime/mod.rs, and new route files under src/backend/handshake_core/src/api/. Cargo.toml and Cargo.lock of the backend were already in the list; for them the builder takes the place of the Primary named in execution.ownership. This includes the build features in Cargo.toml that put the Candle and llama.cpp engines into the backend.",
     "status_change": {
       "from": "BLOCKED",
       "to": "PENDING, active, claimed by the builder",
