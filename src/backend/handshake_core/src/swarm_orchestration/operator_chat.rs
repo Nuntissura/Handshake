@@ -1890,8 +1890,10 @@ fn require_consent_ends_within_a_working_day(valid_until_utc: &str) -> Result<()
 /// The consent of a cloud launch is given for the hash of its payload, so the payload names the earlier turns that go along.
 fn with_history_hash(history: Option<&ChatHistory>, mut payload: Value) -> Value {
     if let Some(turns) = history.map(ChatHistory::turns).filter(|turns| !turns.is_empty()) {
+        let content = canonical_json_bytes(&json!(turns));
         payload["history_turns"] = json!(turns.len());
-        payload["history_sha256"] = json!(sha256_hex(&canonical_json_bytes(&json!(turns))));
+        payload["history_bytes"] = json!(content.len());
+        payload["history_sha256"] = json!(sha256_hex(&content));
     }
     payload
 }
@@ -2767,7 +2769,7 @@ pub struct OperatorChatLaunchService {
 }
 
 /// With earlier turns in its prompt a model without a chat template can go on and write the next words of the user.
-const NEXT_USER: &str = "\nUser:";
+const NEXT_USER: &str = "\n\nUser:";
 
 /// One process-backed chat launch, from its spawn to the settled end of its session. A routed stage is none: when
 /// its request goes away it stays in flight, and the recovery after its lease ends its session.
@@ -5540,8 +5542,8 @@ impl OperatorChatLaunchService {
             if let (Some(live), Ok(_)) = (&live, &launched) { live.end("completed"); }
             return launched;
         }
-        // The consent below is for exactly these turns. Only a loaded local model can count its tokens, so its turns are
-        // fitted later.
+        // The consent below is for exactly these turns. A model inside the backend counts its tokens once it is loaded, so
+        // its turns are fitted later.
         if let Some(history) = &mut history {
             // A session gets no turns of another session.
             if (&history.session.0, &history.session.1) != (&selection.owner_session, &selection.parent_session_id) {
@@ -5550,7 +5552,13 @@ impl OperatorChatLaunchService {
             match selection.lane_kind {
                 OperatorChatLaneKind::Cloud => history.fit_cloud(selection.cloud_provider.as_deref()),
                 OperatorChatLaneKind::Cli => history.fit_cli(&selection.prompt, selection.cli_provider.as_deref()),
-                OperatorChatLaneKind::Local | OperatorChatLaneKind::Subagent => {}
+                OperatorChatLaneKind::Local => match selection.engine_profile.as_ref().map(|snapshot| &snapshot.profile) {
+                    None => history.fit_cli(&selection.prompt, None),
+                    Some(profile) if !profile.engine.is_built_in() => history.fit_local_tool(&selection.prompt,
+                        profile.preset.context_limit.saturating_sub(profile.preset.max_tokens)),
+                    Some(_) => {}
+                },
+                OperatorChatLaneKind::Subagent => {}
             }
         }
         let began = tokio::time::Instant::now();

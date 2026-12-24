@@ -11,6 +11,8 @@ const CLOUD_BYTES: usize = 96 * 1024;
 /// The most room that the whole prompt of a command-line tool takes in its command line, in UTF-16 units. Windows allows
 /// 32,767 for the program, all arguments and their quoting.
 const CLI_UNITS: usize = 28_000;
+/// A local model that runs as a program counts its tokens only after it has run. Usual text has more bytes in a token.
+const BYTES_PER_TOKEN: usize = 2;
 
 /// The earlier turns of a chat, the oldest first, and what of them is left out.
 #[derive(Debug, Clone, Default)]
@@ -68,6 +70,19 @@ impl ChatHistory {
             self.fit_bytes(most);
         }
         while !self.turns.is_empty() && argument_units(&self.text_for_cli(prompt)) > CLI_UNITS {
+            self.leave_out_oldest();
+        }
+    }
+
+    /// For a local model that runs as a program and takes the prompt in its command line. `tokens` is the room of its
+    /// engine profile for the prompt.
+    pub(crate) fn fit_local_tool(&mut self, prompt: &str, tokens: u32) {
+        let most = usize::try_from(tokens).unwrap_or(usize::MAX).saturating_mul(BYTES_PER_TOKEN);
+        while !self.turns.is_empty() {
+            let text = self.text_for_local(prompt);
+            if text.len() <= most && argument_units(&text) <= CLI_UNITS {
+                break;
+            }
             self.leave_out_oldest();
         }
     }
@@ -142,6 +157,13 @@ mod tests {
             let mut cli = history(3, &answer.repeat(9_000));
             cli.fit_cli("new", None);
             assert_eq!(cli.usage().sent_turns, sent, "{answer}");
+        }
+
+        // The room of the engine profile, and with much room still the command line.
+        for (tokens, sent) in [(1_500, 0), (5_000, 1), (1_000_000, 3)] {
+            let mut tool = history(4, &"x".repeat(9_000));
+            tool.fit_local_tool("new", tokens);
+            assert_eq!(tool.usage(), ChatHistoryUse { sent_turns: sent, older_left_out: true }, "{tokens}");
         }
 
         // A prompt that is too long by itself goes out as it is, without earlier turns.

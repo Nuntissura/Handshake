@@ -5459,10 +5459,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  earlier turns itself, with the caller's right to read, only from ended runs of the same login \
                  and the same owner session, and records that read in the Flight Recorder (run ids and a hash). \
                  Any other run answers 409 `previous_chat_unavailable`, and no model starts. For a cloud model \
-                 the stored consent names the number and the SHA-256 of the turns that go along. The oldest turns \
-                 stay out when they no longer fit: a model inside the backend has the context limit of its \
-                 engine profile, a cloud model gets at most 98,304 bytes of earlier turns, and a command-line \
-                 tool what fits in its command line. `HANDSHAKE_CHAT_HISTORY_BYTES_<PROVIDER>` (for example \
+                 the stored consent names the number, the size and the SHA-256 of the turns that go along. The oldest \
+                 turns stay out when they no longer fit: a model inside the backend has the context limit of its \
+                 engine profile, a local model that runs as a program gets two bytes for each token of that limit \
+                 without the answer, a cloud model gets at most 98,304 bytes of earlier turns, and a command-line \
+                 tool, the local program too, what fits in its command line. `HANDSHAKE_CHAT_HISTORY_BYTES_<PROVIDER>` (for example \
                  `_ANTHROPIC`, `_OPENAI`, `_CODEX`) sets another number of bytes. `history` in the answer gives \
                  `sent_turns` and `older_left_out`. A helper agent gets no earlier turns.\n\n\
                  While the model writes, `GET /operator-chat/launch/:launch_id/answer` gives the same login the \

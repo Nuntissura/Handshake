@@ -7595,8 +7595,12 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
             let payload = &plan.diagnostic_payload["payload"];
             use sha2::{Digest, Sha256};
             assert_eq!(
-                (&payload["history_turns"], &payload["history_sha256"]),
-                (&json!(turns.len()), &json!(hex::encode(Sha256::digest(json!(turns).to_string()))))
+                (&payload["history_turns"], &payload["history_bytes"], &payload["history_sha256"]),
+                (
+                    &json!(turns.len()),
+                    &json!(json!(turns).to_string().len()),
+                    &json!(hex::encode(Sha256::digest(json!(turns).to_string())))
+                )
             );
         }
         turns.push(json!({"answer": "An answer.", "prompt": text}));
