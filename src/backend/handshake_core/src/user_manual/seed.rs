@@ -2525,6 +2525,9 @@ fn page_embedded_store_recovery() -> NewUserManualPage {
                  and terminal output in the embedded SurrealDB store of Handshake. Rows are written in \
                  batches in the background from a bounded queue. A row that is not queued or not \
                  written is counted and logged, and the recorder records a system event about the loss. \
+                 `GET /health` gives the counts of the running backend as `flight_recorder_loss` \
+                 (`dropped`, `failed`, `conflicts`); the system event has no workspace, so the event \
+                 list of a workspace does not show it. \
                  A normal close writes the queue and waits at most five seconds.\n\n\
                  Retention is 7 days and has no setting. The backend removes older rows when it starts \
                  and then every `JANITOR_INTERVAL_SECS` (default 3600).\n\n\

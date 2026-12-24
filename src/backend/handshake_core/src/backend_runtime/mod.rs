@@ -382,7 +382,8 @@ async fn run(
     // graceful shutdown drains through the server result instead of a closed mailbox.
     let bootstrap = api::authority::bootstrap_routes(bootstrap_state.clone(), activation_tx.clone())
         .merge(api::workspaces::bootstrap_routes(bootstrap_state.clone()))
-        .merge(Router::new().route("/health", get(bootstrap_health)).with_state(bootstrap_state.clone()))
+        .merge(Router::new().route("/health", get(bootstrap_health))
+            .layer(axum::Extension(recorder.clone())).with_state(bootstrap_state.clone()))
         .layer(axum::Extension(mounted.clone()));
     let dispatch_mount = mounted.clone();
     let app = bootstrap.clone().nest("/api", bootstrap)

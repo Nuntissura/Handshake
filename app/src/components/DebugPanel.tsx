@@ -205,6 +205,16 @@ export function DebugPanel() {
           <span className="muted">DB</span>
           <strong>{dbStatus}</strong>
         </div>
+        {health?.flight_recorder_loss && (
+          <div className="debug-panel__row">
+            <span className="muted">Flight Recorder rows not written</span>
+            <strong>
+              {health.flight_recorder_loss.dropped +
+                health.flight_recorder_loss.failed +
+                health.flight_recorder_loss.conflicts}
+            </strong>
+          </div>
+        )}
         <div className="debug-panel__row">
           <span className="muted">Checked</span>
           <strong>{healthCheckedAt ?? "never"}</strong>

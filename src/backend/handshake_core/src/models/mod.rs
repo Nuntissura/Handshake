@@ -29,6 +29,16 @@ pub struct HealthResponse {
     pub version: &'static str,
     pub db_status: String,
     pub migration_version: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flight_recorder_loss: Option<FlightRecorderLoss>,
+}
+
+/// Flight Recorder rows this process did not write. Counts only, no event content.
+#[derive(Serialize)]
+pub struct FlightRecorderLoss {
+    pub dropped: u64,
+    pub failed: u64,
+    pub conflicts: u64,
 }
 
 #[derive(Deserialize)]

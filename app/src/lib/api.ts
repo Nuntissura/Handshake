@@ -243,6 +243,7 @@ export type HealthResponse = {
   component?: string;
   version?: string;
   db_status?: string;
+  flight_recorder_loss?: { dropped: number; failed: number; conflicts: number };
 };
 
 export type DccPanelKind =

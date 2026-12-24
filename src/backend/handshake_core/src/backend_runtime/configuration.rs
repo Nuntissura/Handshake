@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::FlightRecorderLoss;
 
 pub(super) fn backend_listen_addr() -> Result<SocketAddr, io::Error> {
     let value = std::env::var("HANDSHAKE_BACKEND_LISTEN_ADDR")
@@ -198,7 +199,10 @@ pub(super) fn model_access_state(
     Ok((state, cloud, registry, providers))
 }
 
-pub(super) async fn bootstrap_health(State(state): State<crate::AccountBootstrapState>) -> Json<HealthResponse> {
+pub(super) async fn bootstrap_health(
+    State(state): State<crate::AccountBootstrapState>,
+    axum::Extension(recorder): axum::Extension<Arc<SurrealFlightRecorder>>,
+) -> Json<HealthResponse> {
     let (status, version) = match state.storage.ping().await {
         Ok(()) => match state.storage.migration_version().await {
             Ok(version) => ("ok", Some(version)),
@@ -206,7 +210,18 @@ pub(super) async fn bootstrap_health(State(state): State<crate::AccountBootstrap
         },
         Err(_) => ("error", None),
     };
-    Json(build_health_response(status, version))
+    let mut response = build_health_response(status, version);
+    response.flight_recorder_loss = Some(recorder_loss(&recorder));
+    Json(response)
+}
+
+fn recorder_loss(recorder: &SurrealFlightRecorder) -> FlightRecorderLoss {
+    let health = recorder.health();
+    FlightRecorderLoss {
+        dropped: health.dropped,
+        failed: health.failed,
+        conflicts: health.conflicts,
+    }
 }
 
 pub(super) async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
@@ -224,7 +239,11 @@ pub(super) async fn health(State(state): State<AppState>) -> Json<HealthResponse
         }
     };
 
-    let response = build_health_response(db_status, migration_version);
+    let mut response = build_health_response(db_status, migration_version);
+    response.flight_recorder_loss = state
+        .flight_recorder
+        .recorder_store()
+        .map(|recorder| recorder_loss(&recorder));
     tracing::info!(
         target: "handshake_core",
         route = "/health",
@@ -245,6 +264,7 @@ fn build_health_response(db_status: &str, migration_version: Option<i64>) -> Hea
         version: env!("CARGO_PKG_VERSION"),
         db_status: db_status.to_string(),
         migration_version,
+        flight_recorder_loss: None,
     }
 }
 
