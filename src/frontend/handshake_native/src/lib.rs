@@ -39,6 +39,7 @@ pub(crate) mod workspace_activation_observation;
 // and the typed DiagEvent lands in (a) a bounded in-process ring the Diagnostics Panel (MT-087) reads
 // AND (b) the MT-081 shared-memory ring Palmistry (Tier 3) maps with zero cooperation. Installed +
 // proven LIVE in `HandshakeApp::new` (one startup-marker call site — the anti-dead-code gate).
+pub mod dev_command_center;
 pub mod diagnostics;
 pub mod internal_diagnostics;
 pub mod drawer;

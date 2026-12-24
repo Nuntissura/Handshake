@@ -13,10 +13,11 @@ use axum::{
     Extension, Json, Router,
 };
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::str::FromStr;
 use tracing::Instrument;
+use uuid::Uuid;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
 
@@ -118,8 +119,13 @@ fn job_not_awaiting_user_consent() -> ApiError {
 
 fn workflow_error(err: WorkflowError) -> ApiError {
     if let WorkflowError::Terminal(code) = &err {
-        if code == crate::workflows::JOB_ALREADY_RUNNING {
+        if code == crate::workflows::JOB_ALREADY_RUNNING || code == crate::workflows::JOB_ALREADY_ENDED {
             return job_not_resumable();
+        }
+        for refusal in [crate::workflows::JOB_STOPS_ELSEWHERE, crate::workflows::JOB_NOT_STOPPABLE] {
+            if code == refusal {
+                return (StatusCode::CONFLICT, Json(ErrorResponse { error: refusal }));
+            }
         }
         if code == crate::workflows::ATTEMPT_NOT_UNCONFIRMED {
             return (
@@ -438,7 +444,8 @@ pub fn routes(state: AppState) -> Router {
     Router::new()
         .route("/jobs", post(create_new_job))
         .route("/jobs/:id/resume", post(resume_job))
-        // Only the two routes above.
+        .route("/jobs/:id/cancel", post(cancel_job))
+        // Only the three routes above.
         .route_layer(axum::middleware::from_fn(in_own_task))
         .route("/jobs", get(list_jobs))
         .route("/jobs/:id", get(get_job))
@@ -834,6 +841,43 @@ async fn resume_job(
         .await
         .map_err(|error| workflow_error(error).into_response())?;
     Ok(Json(workflow_run))
+}
+
+#[derive(Serialize)]
+struct CancelJobResponse {
+    job_id: Uuid,
+    /// `stop_requested`, `ended` or `already_ended`.
+    outcome: &'static str,
+}
+
+/// Stops a running job or ends one that waits, with the rights a resume needs.
+async fn cancel_job(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
+    let job = visible_job(&state, &headers, &id)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let (_, record_user_scope) = job_workspace_authority(
+        &state,
+        &headers,
+        job_workspace(&job),
+        crate::storage::surreal::resource_authority::ResourceAction::Update,
+    )
+    .await
+    .map_err(IntoResponse::into_response)?;
+    let outcome = state
+        .surreal
+        .with_record_user_scope(record_user_scope, crate::workflows::stop_job(&state, &job))
+        .await
+        .map_err(|error| workflow_error(error).into_response())?;
+    let (status, outcome) = match outcome {
+        crate::workflows::JobStopOutcome::StopRequested => (StatusCode::ACCEPTED, "stop_requested"),
+        crate::workflows::JobStopOutcome::Ended => (StatusCode::OK, "ended"),
+        crate::workflows::JobStopOutcome::AlreadyEnded => (StatusCode::OK, "already_ended"),
+    };
+    Ok((status, Json(CancelJobResponse { job_id: job.job_id, outcome })).into_response())
 }
 
 async fn record_cloud_escalation_consent(

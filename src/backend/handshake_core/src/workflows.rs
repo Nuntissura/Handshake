@@ -11141,29 +11141,177 @@ pub async fn start_workflow_for_job_with_artifact_authority(
 
 pub(crate) const JOB_ALREADY_RUNNING: &str = "HSK-409-WORKFLOW-JOB-ALREADY-RUNNING";
 
-/// Micro-task jobs that run in this process. A second run of one of them would write over the first.
-static RUNNING_MICRO_TASK_JOBS: Lazy<Mutex<HashSet<Uuid>>> = Lazy::new(Default::default);
+/// Jobs that run in this process, with the sender that tells a run to stop. A run that cannot be stopped from
+/// here has no sender.
+static RUNNING_JOBS: Lazy<Mutex<HashMap<Uuid, Option<tokio::sync::watch::Sender<bool>>>>> =
+    Lazy::new(Default::default);
 
-struct MicroTaskJobRun(Uuid);
+struct JobRun {
+    job_id: Uuid,
+    registered: bool,
+}
 
-impl MicroTaskJobRun {
-    fn begin(job_id: Uuid) -> Result<Self, WorkflowError> {
-        let mut running = RUNNING_MICRO_TASK_JOBS
+impl JobRun {
+    /// `exclusive` refuses a second run of the job: a second micro task run would write over the first.
+    fn begin(job_id: Uuid, stoppable: bool, exclusive: bool) -> Result<Self, WorkflowError> {
+        let mut running = RUNNING_JOBS
             .lock()
-            .map_err(|_| WorkflowError::Terminal("micro task run set poisoned".to_string()))?;
-        if !running.insert(job_id) {
-            return Err(WorkflowError::Terminal(JOB_ALREADY_RUNNING.to_string()));
+            .map_err(|_| WorkflowError::Terminal("job run set poisoned".to_string()))?;
+        match running.entry(job_id) {
+            std::collections::hash_map::Entry::Occupied(_) if exclusive => {
+                Err(WorkflowError::Terminal(JOB_ALREADY_RUNNING.to_string()))
+            }
+            std::collections::hash_map::Entry::Occupied(_) => Ok(Self { job_id, registered: false }),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(stoppable.then(|| tokio::sync::watch::channel(false).0));
+                Ok(Self { job_id, registered: true })
+            }
         }
-        Ok(Self(job_id))
     }
 }
 
-impl Drop for MicroTaskJobRun {
+impl Drop for JobRun {
     fn drop(&mut self) {
-        if let Ok(mut running) = RUNNING_MICRO_TASK_JOBS.lock() {
-            running.remove(&self.0);
+        if !self.registered {
+            return;
+        }
+        if let Ok(mut running) = RUNNING_JOBS.lock() {
+            running.remove(&self.job_id);
         }
     }
+}
+
+/// Ends when a person stops this job; never for a job that cannot be stopped from here.
+async fn stop_requested(job_id: Uuid) {
+    let stop = RUNNING_JOBS
+        .lock()
+        .ok()
+        .and_then(|running| running.get(&job_id).and_then(|stop| stop.as_ref().map(|stop| stop.subscribe())));
+    if let Some(mut stop) = stop {
+        if stop.wait_for(|requested| *requested).await.is_ok() {
+            return;
+        }
+    }
+    std::future::pending::<()>().await
+}
+
+/// What a person's stop did to a job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobStopOutcome {
+    /// The run was told to stop. The job reads as cancelled once the run has ended.
+    StopRequested,
+    /// The job was not running and is cancelled now.
+    Ended,
+    /// The job had ended before.
+    AlreadyEnded,
+}
+
+pub const JOB_STOPS_ELSEWHERE: &str = "HSK-409-WORKFLOW-JOB-OWN-STOP";
+pub const JOB_NOT_STOPPABLE: &str = "HSK-409-WORKFLOW-JOB-NOT-STOPPABLE";
+pub const JOB_ALREADY_ENDED: &str = "HSK-409-WORKFLOW-JOB-ENDED";
+const STOPPED_BY_USER: &str = "stopped_by_user";
+
+/// An MCP tool call has its own stop, which also tells its server.
+fn job_stops_elsewhere(job: &AiJob) -> bool {
+    job.protocol_id == "mcp_tool_call_v1"
+}
+
+/// Whether dropping the run stops the job. A media download ends what it started outside the run by itself,
+/// when it is told to.
+fn job_stops_by_drop(job: &AiJob) -> bool {
+    !job_stops_elsewhere(job) && !job.protocol_id.starts_with("hsk.media_downloader.")
+}
+
+fn job_has_ended(state: &JobState) -> bool {
+    matches!(
+        state,
+        JobState::Completed
+            | JobState::CompletedWithIssues
+            | JobState::Failed
+            | JobState::Cancelled
+            | JobState::Poisoned
+    )
+}
+
+/// Stops a running job or ends one that waits. The caller has checked the person's right to the job and runs
+/// this as that account's record user.
+pub async fn stop_job(state: &AppState, job: &AiJob) -> Result<JobStopOutcome, WorkflowError> {
+    if job_has_ended(&job.state) {
+        return Ok(JobStopOutcome::AlreadyEnded);
+    }
+    if job_stops_elsewhere(job) {
+        return Err(WorkflowError::Terminal(JOB_STOPS_ELSEWHERE.to_string()));
+    }
+    let outcome = if matches!(job.job_kind, JobKind::ModelRun) {
+        cancel_model_run_job(state, job.job_id, "user".to_string(), STOPPED_BY_USER.to_string()).await?;
+        JobStopOutcome::Ended
+    } else {
+        // Holding the claim keeps a resume from starting the job while it is being ended.
+        match JobRun::begin(job.job_id, false, true) {
+            Err(_) => {
+                let running = RUNNING_JOBS
+                    .lock()
+                    .map_err(|_| WorkflowError::Terminal("job run set poisoned".to_string()))?;
+                match running.get(&job.job_id) {
+                    Some(Some(stop)) => {
+                        stop.send_replace(true);
+                    }
+                    Some(None) if job.protocol_id == MD_BATCH_PROTOCOL_ID_V0 => {
+                        md_request_cancel(&md_job_cancel_key(job.job_id));
+                    }
+                    Some(None) => return Err(WorkflowError::Terminal(JOB_NOT_STOPPABLE.to_string())),
+                    // It ended between the two looks; the job's state says how.
+                    None => {}
+                }
+                JobStopOutcome::StopRequested
+            }
+            Ok(_claim) => {
+                // Read again under the claim: a run may have ended since the caller read the job.
+                let current = state.storage.get_ai_job(job.job_id.to_string().as_str()).await?;
+                if job_has_ended(&current.state) {
+                    return Ok(JobStopOutcome::AlreadyEnded);
+                }
+                let reason = Some("stopped by the user".to_string());
+                state
+                    .storage
+                    .update_ai_job_status(JobStatusUpdate {
+                        job_id: current.job_id,
+                        state: JobState::Cancelled,
+                        error_message: reason.clone(),
+                        status_reason: STOPPED_BY_USER.to_string(),
+                        metrics: None,
+                        workflow_run_id: current.workflow_run_id,
+                        trace_id: Some(derive_trace_id(&current, None)),
+                        job_outputs: None,
+                    })
+                    .await?;
+                if let Some(run_id) = current.workflow_run_id {
+                    state
+                        .storage
+                        .update_workflow_run_status(run_id, JobState::Cancelled, reason)
+                        .await?;
+                }
+                JobStopOutcome::Ended
+            }
+        }
+    };
+    record_event_safely(
+        state,
+        FlightRecorderEvent::new(
+            FlightRecorderEventType::System,
+            FlightRecorderActor::Human,
+            derive_trace_id(job, None),
+            json!({
+                "component": "workflow_engine",
+                "message": "job stop",
+                "job_id": job.job_id.to_string(),
+                "outcome": format!("{outcome:?}"),
+            }),
+        )
+        .with_job_id(job.job_id.to_string()),
+    )
+    .await;
+    Ok(outcome)
 }
 
 async fn start_workflow_for_job_inner(
@@ -11173,9 +11321,24 @@ async fn start_workflow_for_job_inner(
     artifact_authority: Option<Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>>,
 ) -> Result<WorkflowRun, WorkflowError> {
     let trace_id = derive_trace_id(&job, None);
-    let _only_run = matches!(job.job_kind, JobKind::MicroTaskExecution)
-        .then(|| MicroTaskJobRun::begin(job.job_id))
+    // A model run is queued here and stops through its own path.
+    let exclusive = matches!(job.job_kind, JobKind::MicroTaskExecution);
+    let job_run = (!matches!(job.job_kind, JobKind::ModelRun))
+        .then(|| {
+            JobRun::begin(
+                job.job_id,
+                artifact_authority.is_none() && job_stops_by_drop(&job),
+                exclusive,
+            )
+        })
         .transpose()?;
+    // A resume that read the job before a stop ended it must not run it.
+    if exclusive
+        && job.state != JobState::Cancelled
+        && state.storage.get_ai_job(job.job_id.to_string().as_str()).await?.state == JobState::Cancelled
+    {
+        return Err(WorkflowError::Terminal(JOB_ALREADY_ENDED.to_string()));
+    }
 
     if let Err(err) = enforce_capabilities(state, &job, trace_id).await {
         let err_text = err.to_string();
@@ -11298,6 +11461,7 @@ async fn start_workflow_for_job_inner(
         let authority_storage = state.surreal.clone();
 
         tokio::spawn(async move {
+            let _job_run = job_run;
             crate::storage::surreal::event_ledger::with_captured_account_authority(
                 &authority_storage,
                 account_authority,
@@ -11498,10 +11662,22 @@ async fn run_and_finalize_workflow_job_inner(
     memory_pack_authority: Option<WorkflowMemoryPackAuthority>,
     artifact_authority: Option<Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>>,
 ) -> Result<WorkflowRun, WorkflowError> {
-    let result = WORKFLOW_MEMORY_PACK_AUTHORITY.scope(
+    let run = Box::pin(WORKFLOW_MEMORY_PACK_AUTHORITY.scope(
         memory_pack_authority.clone(),
         run_job(&state, &job, workflow_run.id, trace_id, memory_pack_authority, artifact_authority.clone()),
-    ).await;
+    ));
+    // A stop drops the run where it waits, a model call included. The stop is looked at first, so a run that was
+    // stopped before it began asks nothing.
+    let result = tokio::select! {
+        biased;
+        () = stop_requested(job.job_id) => Ok(RunJobOutcome {
+            state: JobState::Cancelled,
+            status_reason: STOPPED_BY_USER.to_string(),
+            output: None,
+            error_message: Some("stopped by the user".to_string()),
+        }),
+        result = run => result,
+    };
 
     let (final_status, error_message, status_reason, output_payload, captured_error) = match result
     {
@@ -12700,7 +12876,10 @@ async fn run_job(
             if !matches!(error, WorkflowError::SecurityViolation(_)));
         if interrupted {
             // A failure after the model answered must not cost the answer: a failed job cannot be
-            // resumed, a waiting one can.
+            // resumed, a waiting one can. If the answer itself was not written, the next run finds
+            // the attempt without one and asks the person before the model is asked again.
+            let not_stored = matches!(&result, Err(WorkflowError::Terminal(message))
+                if message.starts_with(recovery::ANSWER_NOT_STORED));
             let kept = recovery::job_keeps_an_answer(state, job.job_id).await;
             recovery::diagnose(
                 state,
@@ -12710,14 +12889,19 @@ async fn run_job(
                 format!("workflow run {workflow_run_id}; recorded answer kept: {kept}"),
             )
             .await;
-            if kept {
+            if kept || not_stored {
+                let reason = if not_stored {
+                    recovery::UNCONFIRMED
+                } else {
+                    recovery::ANSWER_KEPT
+                };
                 let error = result.err().map(|error| error.to_string()).unwrap_or_default();
                 result = Ok(RunJobOutcome {
                     state: JobState::AwaitingUser,
-                    status_reason: recovery::ANSWER_KEPT.to_string(),
+                    status_reason: reason.to_string(),
                     output: Some(json!({
                         "wp_id": wp_id,
-                        "reason": recovery::ANSWER_KEPT,
+                        "reason": reason,
                         "error": error,
                     })),
                     error_message: Some(error),
@@ -20819,7 +21003,8 @@ NEED: {{what you need to unblock}}
                         // The answer is on record before the checks run.
                         attempt_result.retry_decision = None;
                         recovery::record(state, attempt_id, &attempt_result, JobState::Running)
-                            .await?;
+                            .await
+                            .map_err(recovery::answer_not_stored)?;
                         recovery::receipt(
                             state,
                             &lineage,
@@ -20841,7 +21026,8 @@ NEED: {{what you need to unblock}}
                         );
                     }
                     recovery::record(state, attempt_id, &attempt_result, JobState::Completed)
-                        .await?;
+                        .await
+                        .map_err(recovery::answer_not_stored)?;
                     recovery::receipt(
                         state,
                         &lineage,

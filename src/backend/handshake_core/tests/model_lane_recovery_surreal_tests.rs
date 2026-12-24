@@ -3884,31 +3884,90 @@ async fn recovery_denies_grant_or_session_expiry_after_replay_validation_without
     }
 }
 
-/// MT-172 N3: another connection revokes the recovery grant during the pause. The body reads its own
-/// snapshot, so the orphan write still commits, exactly as before; the caller gets no value, because the
-/// revoked authority cannot release the run guard afterwards.
+/// MT-187 AC4: another connection revokes the recovery grant, or ends the login, during the pause. The recovery's own
+/// snapshot does not show it, so the authority is read again before the commit and nothing is written. Until this
+/// change the orphan write of the older snapshot was committed (MT-172 N3).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn recovery_returns_no_value_when_its_grant_is_revoked_after_replay_validation() {
+async fn recovery_writes_nothing_when_its_grant_or_login_is_revoked_after_replay_validation() {
     use handshake_core::storage::surreal::SurrealStorageError;
     use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
-    let harness = Harness::create("grant-revoked-mid-body").await;
-    let posture = harness.minimal_run("grant-revoked-mid-body", Some("2020-01-01T00:00:00Z")).await;
-    let request = harness.workspace_recovery();
-    let grant = harness.storage.authorize_protected_resource(request.clone())
-        .await.expect("live recovery grant").grant_id;
-    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 0);
+    for (label, revoke_login) in [("grant-revoked-mid-body", false), ("login-revoked-mid-body", true)] {
+        let harness = Harness::create(label).await;
+        let posture = harness.minimal_run(label, Some("2020-01-01T00:00:00Z")).await;
+        let request = harness.workspace_recovery();
+        let decision = harness.storage.authorize_protected_resource(request.clone())
+            .await.expect("live recovery grant");
+        let session_expiry = harness.storage.test_session_expiry(&decision.session_id).await.expect("stored session expiry");
+        assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 0);
 
-    let (resume, recovery) = harness.recovery_paused_after_replay(&posture.run_id).await;
-    tokio::time::timeout(WAIT_LIMIT, harness.storage.revoke_grant(&grant))
-        .await.expect("revocation is not blocked by the paused recovery").expect("revoke the recovery grant");
-    assert!(!harness.authorized(&request).await, "the revocation is committed before the body resumes");
-    match finish_recovery(resume, recovery).await {
-        Err(ModelLaneError::Surreal(SurrealStorageError::TransactionSettlementPending { .. })) => {}
-        Err(other) => panic!("expected the pending settlement error, got {other:?}"),
-        Ok(_) => panic!("a recovery whose grant was revoked must not return a value"),
+        let (resume, recovery) = harness.recovery_paused_after_replay(&posture.run_id).await;
+        if revoke_login {
+            tokio::time::timeout(WAIT_LIMIT, harness.storage.test_set_session_liveness(&decision.session_id, &session_expiry, true))
+                .await.expect("revocation is not blocked by the paused recovery").expect("revoke the login");
+        } else {
+            tokio::time::timeout(WAIT_LIMIT, harness.storage.revoke_grant(&decision.grant_id))
+                .await.expect("revocation is not blocked by the paused recovery").expect("revoke the recovery grant");
+        }
+        assert!(!harness.authorized(&request).await, "{label}: the revocation is committed before the body resumes");
+        match finish_recovery(resume, recovery).await {
+            Err(ModelLaneError::Surreal(SurrealStorageError::TransactionAuthorityRequired)) => {}
+            Err(other) => panic!("{label}: expected the authority denial, got {other:?}"),
+            Ok(_) => panic!("{label}: a recovery whose authority was revoked must not return a value"),
+        }
+        assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 0, "{label}: the write is rolled back");
+        if revoke_login {
+            harness.storage.test_set_session_liveness(&decision.session_id, &session_expiry, false)
+                .await.expect("restore the login");
+        }
+        harness.cleanup().await;
     }
-    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 1,
-        "existing behaviour: the orphan written in the older snapshot is committed exactly once");
+}
+
+/// MT-187 AC4: the caller of a recovery disappears before the commit. The body is dropped, nothing is written, and the
+/// next recovery of the same run reads the stored state and writes what is due.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancelled_recovery_writes_nothing_and_the_next_one_writes_once() {
+    let harness = Harness::create("recovery-caller-gone").await;
+    let posture = harness.minimal_run("recovery-caller-gone", Some("2020-01-01T00:00:00Z")).await;
+
+    let (mut resume, recovery) = harness.recovery_paused_after_replay(&posture.run_id).await;
+    recovery.abort();
+    assert!(recovery.await.expect_err("the caller is gone").is_cancelled());
+    tokio::time::timeout(WAIT_LIMIT, resume.closed()).await.expect("the recovery body is dropped, not resumed");
+
+    harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
+        .await.expect("the next recovery of the same run");
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 1, "the orphan is written by one recovery only");
+    harness.cleanup().await;
+}
+
+/// MT-187 AC4: the recovery commits and its answer never reaches the caller. The next call reads the stored receipts
+/// and writes nothing a second time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_recovery_whose_answer_is_lost_is_read_again_and_not_written_twice() {
+    let harness = Harness::create("recovery-answer-lost").await;
+    let posture = harness.minimal_run("recovery-answer-lost", Some("2020-01-01T00:00:00Z")).await;
+    let operation = AuthenticatedModelLaneTestOperation::authorize(harness.storage.clone(), harness.workspace_recovery(),
+        ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope).expect("canonical five-field scope"))
+        .await.expect("live recovery authority");
+    let (committed, release) = harness.store.context_completion_test_control().await
+        .expect("completion control").pause_next().expect("pause after the commit");
+    let (store, registry, run) = (harness.store.clone(), harness.capabilities.clone(), posture.run_id.clone());
+    let lost = tokio::spawn(async move {
+        operation.run_with_configured_registry(registry, store.recover_run_after_restart(&run)).await
+    });
+    tokio::time::timeout(WAIT_LIMIT, committed).await.expect("commit within the wait limit").expect("committed operation");
+    lost.abort();
+    assert!(lost.await.expect_err("the caller never gets the answer").is_cancelled());
+    release.send(()).expect("the committed operation still releases its fences");
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 1, "committed before the answer was lost");
+
+    let first = harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
+        .await.expect("the run is read again");
+    let second = harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
+        .await.expect("and again");
+    assert_eq!(first, second);
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 1, "nothing is written twice");
     harness.cleanup().await;
 }
 

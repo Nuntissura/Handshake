@@ -1,4 +1,5 @@
 //! What waits for the person: one line at the top of the window, and the tab "Jobs" with a row for each.
+//! The tab also lists the jobs of the account that run now, in every workspace, so that each can be stopped.
 //!
 //! Three lists of stopped jobs (`GET /jobs`) and the work that waits in Operator Chat
 //! (`GET /operator-chat/routing/waiting`) are read at most every 30 seconds and after each answer. The
@@ -8,8 +9,9 @@
 //!
 //! This is the only reader of the list of waiting work: the pane of Operator Chat takes it from here.
 //!
-//! The only act of this file is `POST /jobs/:id/resume`, for a job that was interrupted. What it did is
-//! never assumed: the job is read again afterwards and its state is shown.
+//! The acts of this file are `POST /jobs/:id/resume`, for a job that was interrupted, and
+//! `POST /jobs/:id/cancel`, which stops a job that runs or ends one that stands. What an act did is never
+//! assumed: the job is read again afterwards and its state is shown.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -27,6 +29,8 @@ const ASK_EVERY: Duration = Duration::from_secs(30);
 const NOT_READ: &str = "Not everything that waits could be read.";
 /// The states in which a job does nothing until somebody acts.
 const STOPPED_STATES: [&str; 3] = ["stalled", "awaiting_user", "awaiting_validation"];
+/// The states in which a job goes on by itself.
+const ACTIVE_STATES: [&str; 2] = ["running", "queued"];
 /// The most jobs that one answer of `GET /jobs` holds.
 const JOBS_IN_ONE_ANSWER: usize = 200;
 /// One page of the waiting work looks at 60 requests at most, also those that were answered before. The
@@ -34,7 +38,7 @@ const JOBS_IN_ONE_ANSWER: usize = 200;
 const PAGES_IN_ONE_ROUND: usize = 10;
 
 /// Status and body of an answer; a body that is not JSON comes as a text. `Err` when there was no answer.
-type Answer = Result<(u16, Value), String>;
+pub(crate) type Answer = Result<(u16, Value), String>;
 type Done = Box<dyn FnOnce(Answer) + Send>;
 
 trait Backend: Send + Sync {
@@ -53,11 +57,15 @@ impl Backend for HttpBackend {
     }
 }
 
-async fn send(account: AccountContext, request: RequestSpec) -> Answer {
+pub(crate) async fn send(account: AccountContext, request: RequestSpec) -> Answer {
     let client = shared_http_client();
     let builder = match request.method {
         HttpMethod::Post => client.post(&request.url),
         _ => client.get(&request.url),
+    };
+    let builder = match &request.body {
+        Some(body) => builder.json(body),
+        None => builder,
     };
     let response = crate::local_account::AuthenticatedRequest::new(client, account, builder).send().await?;
     let status = response.status().as_u16();
@@ -75,20 +83,29 @@ fn read_as<T: serde::de::DeserializeOwned>(answer: Answer) -> Result<T, String> 
     serde_json::from_value(body).map_err(|error| format!("unexpected answer: {error}"))
 }
 
-#[derive(Clone, Deserialize)]
-struct Job {
-    job_id: String,
-    job_kind: String,
-    state: String,
-    status_reason: String,
+/// A job as `GET /jobs` gives it; also read by the Dev Command Center.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Job {
+    pub(crate) job_id: String,
+    pub(crate) job_kind: String,
+    #[serde(default)]
+    protocol_id: String,
+    pub(crate) state: String,
+    pub(crate) status_reason: String,
     error_message: Option<String>,
     job_inputs: Option<Value>,
-    created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub(crate) job_outputs: Option<Value>,
+    #[serde(default)]
+    pub(crate) workflow_run_id: Option<String>,
+    #[serde(default)]
+    pub(crate) trace_id: Option<String>,
+    pub(crate) created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
 
 impl Job {
-    fn title(&self) -> String {
+    pub(crate) fn title(&self) -> String {
         let name = match self.job_kind.as_str() {
             "asr_transcribe" => "Transcript",
             "canvas_cluster" => "Canvas grouping",
@@ -160,11 +177,17 @@ impl Job {
     /// Whether the person can go on with it from here: the resume route takes it, the row says what runs,
     /// and starting it again is no approval that the person could not see. A micro task run can stop at such
     /// questions.
-    fn can_start_again(&self) -> bool {
+    pub(crate) fn can_start_again(&self) -> bool {
         self.state == "stalled" && self.what_runs(str::to_owned).is_some()
     }
 
-    fn why_it_stands(&self) -> &'static str {
+    /// Whether the cancel route can take it. An MCP tool call is stopped where its server is.
+    pub(crate) fn can_stop(&self) -> bool {
+        !matches!(self.state.as_str(), "completed" | "completed_with_issues" | "cancelled" | "failed" | "poisoned")
+            && self.protocol_id != "mcp_tool_call_v1"
+    }
+
+    pub(crate) fn why_it_stands(&self) -> &'static str {
         if self.can_start_again() && self.job_kind == "model_run" && self.input_is_set("cloud_escalation_bundle") {
             return "It was interrupted. Start it again from the beginning? Its text is sent to the cloud provider \
                     again.";
@@ -174,6 +197,8 @@ impl Job {
                     second time.";
         }
         match (self.state.as_str(), self.job_kind.as_str(), self.status_reason.as_str()) {
+            ("running", ..) => "It runs.",
+            ("queued", ..) => "It waits in the queue and starts by itself.",
             ("awaiting_user", "model_run", "paused_cloud_consent") => {
                 "It asked for a cloud model, but its permission for the cloud is missing or does not hold. The \
                  permission cannot be added afterwards, so this session cannot go on. Choose a cloud model in \
@@ -199,13 +224,14 @@ impl Job {
             key: self.key(),
             text: format!("{}. {}", self.title(), self.why_it_stands()),
             act: self.can_start_again().then(|| Act::StartAgain(self.clone())),
+            stop: self.can_stop().then(|| self.clone()),
             close: None,
             not_now: false,
             details: self.details(),
         }
     }
 
-    fn details(&self) -> Vec<String> {
+    pub(crate) fn details(&self) -> Vec<String> {
         let mut lines = vec![
             format!("Job {}", self.job_id),
             format!("Kind {}, state {}, reason {}", self.job_kind, self.state, self.status_reason),
@@ -280,6 +306,7 @@ fn work_row(work: &WaitingWork) -> Option<(Row, bool)> {
             execution_id: work.execution_id.clone(),
             stage_id: work.stage_id.clone(),
         })),
+        stop: None,
         close: None,
         not_now: false,
         details: vec![format!("Execution {}, stage {}", work.execution_id, work.stage_id)],
@@ -308,14 +335,35 @@ impl<T> Read<T> {
     }
 }
 
-/// A job that the person started again, until its row is closed.
-struct StartedAgain {
+/// A job that the person started again or stopped, until its row is closed.
+struct Followed {
     job: Job,
     phase: Phase,
-    /// Why the start was refused or has no answer yet, for "Details".
+    /// Set when the last click was "Stop".
+    stop: Option<StopAnswer>,
+    /// Its row stood under "Running" at the first click and stays there.
+    in_running: bool,
+    /// Why the start or the stop was refused or has no answer yet, for "Details".
     trouble: Option<String>,
     /// Set when the start got no answer: until then a job that still stands may be about to start.
     unanswered: Option<Instant>,
+}
+
+/// What the request to stop has answered so far.
+#[derive(Clone, Copy, PartialEq)]
+enum StopAnswer {
+    Waited,
+    Accepted,
+    Refused,
+    Missing,
+}
+
+/// The part of the tab in which the row of a job stands.
+#[derive(Clone, Copy)]
+enum Place {
+    Waits,
+    Running,
+    Stopped,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -337,6 +385,8 @@ struct State {
     next_round: Option<Instant>,
     open_requests: usize,
     jobs: [Read<Vec<Job>>; 3],
+    /// The jobs that run or wait in the queue, of every workspace of the account.
+    active: [Read<Vec<Job>>; 2],
     /// The pages that were read; `next` is set when they did not reach the oldest request.
     work: Read<Arc<WaitingPage>>,
     work_pages: usize,
@@ -349,7 +399,7 @@ struct State {
     /// The tab "Jobs" was drawn since the last poll, and before it.
     tab_drawn: bool,
     tab_open: bool,
-    started: Vec<StartedAgain>,
+    followed: Vec<Followed>,
     /// The keys of the jobs that the person does not want to start now.
     set_aside: HashSet<String>,
     /// What the person saw in the tab: the keys of stopped things, and the note about unreadable ones.
@@ -358,8 +408,23 @@ struct State {
 }
 
 impl State {
-    fn started(&mut self, job_id: &str) -> Option<&mut StartedAgain> {
-        self.started.iter_mut().find(|started| started.job.job_id == job_id)
+    fn followed(&mut self, job_id: &str) -> Option<&mut Followed> {
+        self.followed.iter_mut().find(|followed| followed.job.job_id == job_id)
+    }
+
+    /// A click on a job: from here on its row tells what the click did.
+    fn follow(&mut self, job: Job, stop: Option<StopAnswer>) {
+        let in_running = match self.followed(&job.job_id) {
+            Some(before) => before.in_running,
+            None => ACTIVE_STATES.contains(&job.state.as_str()),
+        };
+        self.followed.retain(|followed| followed.job.job_id != job.job_id);
+        // When it stops once more, that is news.
+        let key = job.key();
+        self.set_aside.remove(&key);
+        self.seen.remove(&key);
+        self.followed
+            .push(Followed { job, phase: Phase::Asked, stop, in_running, trouble: None, unanswered: None });
     }
 }
 
@@ -381,6 +446,8 @@ struct Row {
     key: String,
     text: String,
     act: Option<Act>,
+    /// The job that "Stop" ends.
+    stop: Option<Job>,
     /// Set for the result of a click: the job whose row can be closed.
     close: Option<String>,
     /// The row can be set aside.
@@ -392,6 +459,7 @@ struct Row {
 struct View {
     /// What the person can act on, and the results of clicks.
     rows: Vec<Row>,
+    running: Vec<Row>,
     stopped: Vec<Row>,
     /// How many of `stopped` the person has not seen yet.
     new_stopped: usize,
@@ -416,6 +484,7 @@ impl View {
 
 enum Click {
     Act(Act),
+    Stop(Job),
     Close(String),
     /// Sets the row with this key aside.
     NotNow(String),
@@ -537,14 +606,20 @@ impl WaitingItems {
             let request = self.get("/jobs", &[("status", job_state), ("wsid", workspace_id)]);
             self.ask(request, read_as::<Vec<Job>>, move |mut state, _, jobs| state.jobs[list].store(jobs));
         }
-        let moving = self.lock().started.iter()
-            .filter(|started| {
-                started.phase != Phase::Read || matches!(started.job.state.as_str(), "queued" | "running")
+        for (list, job_state) in ACTIVE_STATES.into_iter().enumerate() {
+            // Without a workspace: paid work can be stopped from here wherever it was started. The backend
+            // gives a sign-in the jobs of its own account only.
+            let request = self.get("/jobs", &[("status", job_state)]);
+            self.ask(request, read_as::<Vec<Job>>, move |mut state, _, jobs| state.active[list].store(jobs));
+        }
+        let moving = self.lock().followed.iter()
+            .filter(|followed| {
+                followed.phase != Phase::Read || matches!(followed.job.state.as_str(), "queued" | "running")
             })
-            .map(|started| started.job.job_id.clone())
+            .map(|followed| followed.job.job_id.clone())
             .collect::<Vec<_>>();
         for job_id in moving {
-            self.read_started(job_id);
+            self.read_followed(job_id);
         }
     }
 
@@ -580,17 +655,36 @@ impl WaitingItems {
         });
     }
 
+    fn stop(&self, job: Job) {
+        let job_id = job.job_id.clone();
+        self.lock().follow(job, Some(StopAnswer::Waited));
+        let request = RequestSpec {
+            method: HttpMethod::Post,
+            url: format!("{}/jobs/{job_id}/cancel", self.base_url),
+            body: None,
+        };
+        self.ask(request, |answer| answer, move |mut state, items, answer| {
+            let (stop, trouble) = match answer {
+                Ok((200..=299, _)) => (StopAnswer::Accepted, None),
+                Ok((status, body)) => {
+                    (StopAnswer::Refused, Some(format!("Answer to the stop: status {status}: {body}")))
+                }
+                Err(error) => (StopAnswer::Missing, Some(format!("No answer to the stop: {error}"))),
+            };
+            if let Some(followed) = state.followed(&job_id) {
+                followed.stop = Some(stop);
+                followed.trouble = trouble;
+            }
+            // A run that was told to stop ends at once, so look again soon.
+            state.next_round = Some(Instant::now() + Duration::from_secs(2));
+            drop(state);
+            items.read_followed(job_id);
+        });
+    }
+
     fn start_again(&self, job: Job) {
         let job_id = job.job_id.clone();
-        {
-            let mut state = self.lock();
-            state.started.retain(|started| started.job.job_id != job_id);
-            // When it stops once more, that is news.
-            let key = job.key();
-            state.set_aside.remove(&key);
-            state.seen.remove(&key);
-            state.started.push(StartedAgain { job, phase: Phase::Asked, trouble: None, unanswered: None });
-        }
+        self.lock().follow(job, None);
         let request = RequestSpec {
             method: HttpMethod::Post,
             url: format!("{}/jobs/{job_id}/resume", self.base_url),
@@ -606,30 +700,31 @@ impl WaitingItems {
                 Ok((status, body)) => Some(format!("Answer to the start: status {status}: {body}")),
                 Err(error) => Some(format!("No answer to the start yet: {error}")),
             };
-            if let Some(started) = state.started(&job_id) {
-                started.unanswered = unanswered;
-                started.trouble = trouble;
+            // A start that ends because the person stopped the job says nothing new.
+            if let Some(followed) = state.followed(&job_id).filter(|followed| followed.stop.is_none()) {
+                followed.unanswered = unanswered;
+                followed.trouble = trouble;
+                state.next_round = unanswered;
             }
-            state.next_round = unanswered;
             drop(state);
-            items.read_started(job_id);
+            items.read_followed(job_id);
         });
     }
 
-    fn read_started(&self, job_id: String) {
+    fn read_followed(&self, job_id: String) {
         let request = self.get(&format!("/jobs/{job_id}"), &[]);
         self.ask(request, read_as::<Job>, move |mut state, _, result| {
-            let Some(started) = state.started(&job_id) else { return };
+            let Some(followed) = state.followed(&job_id) else { return };
             match result {
                 Ok(job) => {
                     let too_early = job.state == "stalled"
-                        && started.unanswered.is_some_and(|until| Instant::now() < until);
-                    started.job = job;
-                    started.phase = if too_early { Phase::Unclear } else { Phase::Read };
+                        && followed.unanswered.is_some_and(|until| Instant::now() < until);
+                    followed.job = job;
+                    followed.phase = if too_early { Phase::Unclear } else { Phase::Read };
                 }
                 Err(error) => {
-                    started.phase = Phase::Unclear;
-                    started.trouble = Some(format!("The job could not be read: {error}"));
+                    followed.phase = Phase::Unclear;
+                    followed.trouble = Some(format!("The job could not be read: {error}"));
                 }
             }
         });
@@ -644,10 +739,13 @@ impl WaitingItems {
         let state = self.lock();
         let mut view = View { loaded: state.work.value.is_some(), ..View::default() };
         view.failures.extend(state.work.failure.clone());
-        let mut jobs = state.started.iter()
-            .map(|started| (&started.job, started_row(started), true))
+        let mut jobs = state.followed.iter()
+            .map(|followed| {
+                let place = if followed.in_running { Place::Running } else { Place::Waits };
+                (&followed.job, followed_row(followed), place)
+            })
             .collect::<Vec<_>>();
-        let mut known = state.started.iter().map(|started| started.job.job_id.as_str()).collect::<HashSet<_>>();
+        let mut known = state.followed.iter().map(|followed| followed.job.job_id.as_str()).collect::<HashSet<_>>();
         if let Some(page) = &state.work.value {
             for (row, can_act) in page.waiting.iter().filter_map(work_row) {
                 let list = if can_act { &mut view.rows } else { &mut view.stopped };
@@ -680,15 +778,32 @@ impl WaitingItems {
                     let mut row = job.row();
                     let waits = job.can_start_again() && !state.set_aside.contains(&row.key);
                     row.not_now = waits;
-                    jobs.push((job, row, waits));
+                    jobs.push((job, row, if waits { Place::Waits } else { Place::Stopped }));
+                }
+            }
+        }
+        for read in &state.active {
+            view.loaded &= read.value.is_some();
+            view.failures.extend(read.failure.clone());
+            let list = read.value.as_deref().unwrap_or_default();
+            if list.len() >= JOBS_IN_ONE_ANSWER {
+                view.notes.push(format!("There may be more running jobs: only the newest {JOBS_IN_ONE_ANSWER} are read."));
+            }
+            for job in list {
+                if known.insert(&job.job_id) {
+                    jobs.push((job, job.row(), Place::Running));
                 }
             }
         }
         // By age alone: a job keeps its place when it is started again, so that no other button comes under
         // the pointer.
         jobs.sort_by(|(a, ..), (b, ..)| (b.created_at, &b.job_id).cmp(&(a.created_at, &a.job_id)));
-        for (_, row, waits) in jobs {
-            let list = if waits { &mut view.rows } else { &mut view.stopped };
+        for (_, row, place) in jobs {
+            let list = match place {
+                Place::Waits => &mut view.rows,
+                Place::Running => &mut view.running,
+                Place::Stopped => &mut view.stopped,
+            };
             list.push(row);
         }
         view.new_stopped = view.stopped.iter().filter(|row| !state.seen.contains(&row.key)).count();
@@ -765,6 +880,11 @@ impl WaitingItems {
                 ui.label(note);
             }
             show_rows(ui, prefix, &view.rows, &mut clicked);
+            if !view.running.is_empty() {
+                ui.add_space(8.0);
+                ui.strong("Running");
+                show_rows(ui, prefix, &view.running, &mut clicked);
+            }
             if !view.stopped.is_empty() {
                 ui.add_space(8.0);
                 ui.strong("Stopped");
@@ -779,19 +899,21 @@ impl WaitingItems {
     fn apply(&self, ctx: &egui::Context, clicked: Click) {
         match clicked {
             Click::Act(Act::StartAgain(job)) => self.start_again(job),
+            Click::Stop(job) => self.stop(job),
             Click::Act(Act::Open(open)) => self.lock().open = Some(open),
             Click::Close(job_id) => {
                 let mut state = self.lock();
-                state.started.retain(|started| started.job.job_id != job_id);
-                // The lists can be older than the start.
-                for jobs in state.jobs.iter_mut().filter_map(|read| read.value.as_mut()) {
+                state.followed.retain(|followed| followed.job.job_id != job_id);
+                // The lists can be older than the click.
+                let state = &mut *state;
+                for jobs in state.jobs.iter_mut().chain(&mut state.active).filter_map(|read| read.value.as_mut()) {
                     jobs.retain(|job| job.job_id != job_id);
                 }
                 state.next_round = None;
             }
             Click::NotNow(key) => {
                 let mut state = self.lock();
-                state.started.retain(|started| started.job.key() != key);
+                state.followed.retain(|followed| followed.job.key() != key);
                 state.seen.insert(key.clone());
                 state.set_aside.insert(key);
             }
@@ -800,10 +922,26 @@ impl WaitingItems {
     }
 }
 
+/// One sentence of what is true after "Stop", from the state that was read.
+fn stopped_text(stop: StopAnswer, phase: Phase, job_state: &str) -> &'static str {
+    match (phase, job_state) {
+        (Phase::Asked, _) => "Handshake was asked to stop it.",
+        (Phase::Unclear, _) => "It is not known yet whether it stopped. Handshake looks again every 30 seconds.",
+        (Phase::Read, "cancelled") => "It was stopped.",
+        (Phase::Read, "completed" | "completed_with_issues") => "It was done before it was stopped.",
+        (Phase::Read, "failed" | "poisoned") => "It failed. The reason is under Details.",
+        (Phase::Read, _) => match stop {
+            StopAnswer::Waited | StopAnswer::Accepted => "Stopping was asked for. It is not stopped yet.",
+            StopAnswer::Refused => "It was not stopped. The reason is under Details.",
+            StopAnswer::Missing => "The stop got no answer and it is not stopped. Try it again.",
+        },
+    }
+}
+
 /// One sentence of what is true after "Start again", from the state that was read.
-fn started_row(started: &StartedAgain) -> Row {
-    let job = &started.job;
-    let text = match (started.phase, job.state.as_str()) {
+fn started_text(followed: &Followed) -> &'static str {
+    let job = &followed.job;
+    match (followed.phase, job.state.as_str()) {
         (Phase::Asked, _) => "Handshake was asked to start it again.",
         (Phase::Unclear, _) => "It is not known yet whether it started. Handshake looks again every 30 seconds.",
         (Phase::Read, "queued") => "It is in the queue and starts by itself.",
@@ -812,20 +950,34 @@ fn started_row(started: &StartedAgain) -> Row {
         (Phase::Read, "completed_with_issues") => "It ran again and is done, with issues.",
         (Phase::Read, "cancelled") => "It was cancelled.",
         (Phase::Read, "failed" | "poisoned") => "It failed. The reason is under Details.",
-        (Phase::Read, "stalled") if started.unanswered.is_none() => {
+        (Phase::Read, "stalled") if followed.unanswered.is_none() => {
             "It did not start. Try it again. The reason is under Details."
         }
         (Phase::Read, _) => job.why_it_stands(),
+    }
+}
+
+/// The row of a job after a click.
+fn followed_row(followed: &Followed) -> Row {
+    let job = &followed.job;
+    let text = match followed.stop {
+        Some(stop) => stopped_text(stop, followed.phase, &job.state),
+        None => started_text(followed),
     };
     let mut row = job.row();
     row.text = format!("{}. {text}", job.title());
-    if started.phase != Phase::Read {
+    // While a stop is on its way, nothing else is offered for the job.
+    let stopping = matches!(followed.stop, Some(StopAnswer::Waited | StopAnswer::Accepted));
+    if stopping {
+        row.stop = None;
+    }
+    if followed.phase != Phase::Read || stopping {
         row.act = None;
     }
     row.not_now = row.act.is_some();
     // While the result is unclear, closing it would bring back "Start again" from the list.
-    row.close = (started.phase == Phase::Read && !row.not_now).then(|| job.job_id.clone());
-    row.details.extend(started.trouble.clone());
+    row.close = (followed.phase == Phase::Read && !row.not_now).then(|| job.job_id.clone());
+    row.details.extend(followed.trouble.clone());
     row
 }
 
@@ -859,6 +1011,17 @@ fn show_rows(ui: &mut egui::Ui, prefix: &str, rows: &[Row], clicked: &mut Option
                 }
                 if row.not_now && button(ui, "Not now", &author("not-now")) {
                     *clicked = Some(Click::NotNow(row.key.clone()));
+                }
+                if let Some(job) = &row.stop {
+                    // A job that stands cannot be continued after this, and the button says so.
+                    let text = if matches!(job.state.as_str(), "queued" | "running") {
+                        "Stop"
+                    } else {
+                        "Stop for good"
+                    };
+                    if button(ui, text, &author("stop")) {
+                        *clicked = Some(Click::Stop(job.clone()));
+                    }
                 }
                 if let Some(job_id) = &row.close {
                     if button(ui, "Close", &author("close")) {
@@ -1056,6 +1219,61 @@ mod tests {
         harness.get_by_label_contains("It runs again.");
         harness.get_by_label("1 thing waits for you.");
         harness.get_by_label("Start again");
+    }
+
+    #[test]
+    fn a_stop_is_told_as_asked_until_the_job_reads_cancelled() {
+        let state = Arc::new(Mutex::new("running"));
+        let read = state.clone();
+        let (items, backend) = items(move |request| {
+            if request.url.contains("status=awaiting_user") {
+                json!([job(JOB, "micro_task_execution", "awaiting_user", "recorded_answer_kept")])
+            } else if request.url.ends_with(JOB) {
+                job(JOB, "micro_task_execution", *read.lock().unwrap(), "stopped_by_user")
+            } else {
+                nothing(request)
+            }
+        });
+        let mut harness = screen(&items, true);
+        harness.get_by_label("Stop for good").click();
+        harness.run();
+        let posts = backend.sent.lock().unwrap().iter()
+            .filter(|request| request.method == HttpMethod::Post)
+            .map(|request| request.url.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(posts, [format!("{BASE}/jobs/{JOB}/cancel")]);
+        harness.get_by_label_contains("It is not stopped yet.");
+        assert!(harness.query_by_label("Stop").is_none());
+
+        *state.lock().unwrap() = "cancelled";
+        items.read_followed(JOB.to_owned());
+        harness.run();
+        harness.get_by_label_contains("It was stopped.");
+        harness.get_by_label("Close");
+    }
+
+    #[test]
+    fn a_job_that_runs_is_listed_with_stop_wherever_it_was_started() {
+        let (items, backend) = items(|request| {
+            if request.url.contains("status=running") {
+                json!([job(JOB, "model_run", "running", "running")])
+            } else if request.url.ends_with(JOB) {
+                job(JOB, "model_run", "cancelled", "stopped_by_user")
+            } else {
+                nothing(request)
+            }
+        });
+        let mut harness = screen(&items, true);
+        harness.get_by_label("Running");
+        harness.get_by_label_contains("It runs.");
+        harness.get_by_label("Nothing waits for you.");
+        let every_workspace = format!("{BASE}/jobs?status=running");
+        assert!(backend.sent.lock().unwrap().iter().any(|request| request.url == every_workspace));
+
+        harness.get_by_label("Stop").click();
+        harness.run();
+        harness.get_by_label_contains("It was stopped.");
+        harness.get_by_label("Running");
     }
 
     #[test]

@@ -491,7 +491,8 @@ fn page_core_workflows() -> NewUserManualPage {
                  already runs cannot be started a second time.\n\n\
                  A run that fails after the model answered (a file could not be written, the store was away) \
                  does not end the job. It waits with the reason `recorded_answer_kept`; resume it, and the \
-                 recorded answer is used without asking the model again. Diagnostics record these events \
+                 recorded answer is used without asking the model again. If the answer itself could not be \
+                 written, the job waits with `unconfirmed_side_effect`. Diagnostics record these events \
                  with the codes `HSK-MT-RUN-INTERRUPTED`, `HSK-MT-STEP-UNCONFIRMED`, \
                  `HSK-MT-STEP-OWNER-MISMATCH`, `HSK-MT-STEP-REPLAYED` and `HSK-MT-RETRY-REFUSED`, with ids, \
                  counts and times only.",
@@ -672,7 +673,13 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  counts and stands under \"Stopped\", where it can still be started again. This is forgotten \
                  when Handshake closes or you sign in again.\n\
                  - \"Close\" (`jobs-pane.<pane id>.job.<job id>.close`) removes the row that tells the result of \
-                 a start.\n\
+                 a start or a stop.\n\
+                 - \"Stop for good\" (`jobs-pane.<pane id>.job.<job id>.stop`) ends a job that stands; it cannot \
+                 be continued afterwards.\n\
+                 - Under \"Running\" stand the jobs of your account that run or wait in the queue, from every \
+                 workspace and wherever they were started, each with \"Stop\" (same id). A tool call of an MCP \
+                 server is stopped where its server is. The row says that stopping was asked for until \
+                 the job reads as cancelled. A provider may still bill a request that was already sent.\n\
                  - Work that waits in Operator Chat has \"Look at the work\" (`jobs-pane.<pane \
                  id>.work.<execution id>.<stage id>.open`), which opens it there, see [[operator-chat-launch]].\n\
                  - Under \"Stopped\" stand the jobs that you set aside, and jobs and work that cannot be \
@@ -1334,6 +1341,10 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  job stays `running` in the list. When a workspace is opened later, a run that has given no sign \
                  of life for more than 30 seconds becomes `stalled`, and `POST /jobs/:id/resume` can start it \
                  again.\n\
+                 - `POST /jobs/:id/cancel` stops a running job or ends a waiting one, a micro task job that keeps \
+                 failing included. A running job answers `202` with `stop_requested`: the run is dropped where it \
+                 waits, a model call included, and the job then reads `cancelled`. A provider may still bill a call \
+                 that was already sent. A job that was not running answers `ended`. A cancelled job cannot be resumed.\n\
                  - The consent receipt's `user_id` is the authenticated session's principal; a \
                  `user_id` in the request body is ignored.\n\
                  - Locus ids are per account: two accounts may use the same work packet, microtask \
@@ -1343,8 +1354,8 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  example an operating-system file flush that stalls) fails with \"schema bootstrap \
                  stalled\" instead of hanging.",
                 json!({
-                    "routes": ["POST /jobs", "GET /jobs", "GET /jobs/:id", "POST /jobs/:id/resume", "POST /jobs/:id/cloud_escalation/consent"],
-                    "authority": {"create": ["Workspace", "Create", "fs.write"], "read": ["account session", "fs.read"], "resume_consent": ["Workspace", "Update", "fs.write"]},
+                    "routes": ["POST /jobs", "GET /jobs", "GET /jobs/:id", "POST /jobs/:id/resume", "POST /jobs/:id/cancel", "POST /jobs/:id/cloud_escalation/consent"],
+                    "authority": {"create": ["Workspace", "Create", "fs.write"], "read": ["account session", "fs.read"], "resume_consent": ["Workspace", "Update", "fs.write"], "cancel": ["Workspace", "Update", "fs.write"]},
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
                     "owner_scoped_ids": ["work_packets.wp_id", "micro_tasks.mt_id", "mt_iterations.iteration_id", "dependencies.dependency_id"],
                     "consent_receipt_user_id": "authenticated session principal_id (request body user_id ignored)",
