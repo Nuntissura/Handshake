@@ -71938,5 +71938,14 @@
     "why": "these tests stopped because the stand-in reviewer answered with a sentence where the app demands a report. The stored promotion after an accepted review is the outcome of PT010 and PT034 and has no evidence without them. No app code and no assertion changes.",
     "for_the_validator": "In these tests the reviewer is a stand-in program and no real model. It compares only the artifact version and returns the report the app asks for. They prove how the app checks, signs and stores a review, not the judgement of a model.",
     "next_head": "head 11 is made once, after all last runs of head b5da03e3 are judged: lanes-32 and lanes-33 (sha256 5a025cab3abb62e81ce46f975724722688593e6808d05e35ffec48ce6ec45fa3, app: replaying a handoff with shared-document data was always refused; found by reading, not proven by a run). Its build needs a further release."
+  },
+  "host_lead_20261224_release_stand_in_lanes_32_amendment_1": {
+    "by": "host lead",
+    "date": "2026-12-24",
+    "replaces": "the patch file in host_lead_20261224_release_stand_in_lanes_32",
+    "patch": "lanes-32-the-stand-in-answers-a-review-with-the-asked-report-2.patch",
+    "sha256": "79eef8c20b36dffaa8fdb269e757a03b42fe85a536e10daac997a3e9897e6d18",
+    "difference": "a prompt without a review request gets one fixed line, as before, in place of an error; the review answer is the same. Both files read by the host lead.",
+    "unchanged": "the independent GO comes before the build"
   }
 }
