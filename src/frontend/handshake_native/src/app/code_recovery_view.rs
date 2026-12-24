@@ -378,6 +378,11 @@ impl HandshakeApp {
         let choice = unsaved_close_dialog(ctx, "Unsaved code", &message, "code-leaving-dialog", "code-leaving");
         let Some(choice) = choice else { return };
         ctx.request_repaint();
+        if matches!(choice, UnsavedCloseChoice::Discard) && super::code_explorer_view::by_model(ctx) {
+            self.quick_switcher_nav_status =
+                Some("Only the person at this computer discards unsaved code.".to_owned());
+            return;
+        }
         match choice {
             UnsavedCloseChoice::Save => {
                 self.code_files.unsaved.quitting = Some(Quit::Saving);
@@ -431,5 +436,64 @@ impl HandshakeApp {
         self.code_files.unsaved.quitting = None;
         self.code_files.unsaved.close_confirmed = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// A shell without a backend that keeps its recovery copies in `recovery`.
+    fn shell(recovery: &Path) -> HandshakeApp {
+        let mut app = HandshakeApp::with_health(HealthDisplayState::Error("offline".to_owned()));
+        app.code_files.unsaved.dir = Some(recovery.to_owned());
+        app
+    }
+
+    /// The file is open and holds `text`, which is not saved.
+    fn typed(app: &mut HandshakeApp, file: &Path, text: &str) -> (String, Arc<CodeEditorPanel>) {
+        let key = code_document_key(file);
+        let panel = app.editor_mounts.code_documents.insert_loaded_document(key.clone(), file, "");
+        panel.set_text(text);
+        (key, panel)
+    }
+
+    /// One drawn frame of the question about unsaved code, with these input events.
+    fn frame(app: &mut HandshakeApp, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        let input = egui::RawInput { events, ..Default::default() };
+        ctx.run(input, |ctx| app.ask_about_unsaved_code(ctx))
+    }
+
+    #[test]
+    fn a_model_does_not_discard_unsaved_code() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = shell(folder.path());
+        typed(&mut app, &folder.path().join("a.rs"), "typed\n");
+        app.code_files.unsaved.quitting = Some(Quit::Asking);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        frame(&mut app, &ctx, Vec::new());
+        let shown = frame(&mut app, &ctx, Vec::new());
+        let nodes = shown.platform_output.accesskit_update.expect("a tree").nodes;
+        let (discard, _) = nodes
+            .iter()
+            .find(|(_, node)| node.author_id() == Some("code-leaving.discard"))
+            .expect("the Discard button");
+        let click = egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Click,
+            target: *discard,
+            data: None,
+        });
+
+        super::super::code_explorer_view::note_model_acting(&ctx, true);
+        frame(&mut app, &ctx, vec![click.clone()]);
+        assert!(app.code_files.unsaved.given_up.is_empty());
+        assert!(matches!(app.code_files.unsaved.quitting, Some(Quit::Asking)));
+
+        // The same click of the person (a screen reader) does discard.
+        super::super::code_explorer_view::note_model_acting(&ctx, false);
+        frame(&mut app, &ctx, vec![click]);
+        assert_eq!(app.code_files.unsaved.given_up.len(), 1);
     }
 }

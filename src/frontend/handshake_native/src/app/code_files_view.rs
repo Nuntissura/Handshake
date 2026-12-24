@@ -367,6 +367,11 @@ impl HandshakeApp {
         });
         let Some(choice) = choice else { return };
         ctx.request_repaint();
+        if matches!(choice, ConflictChoice::KeepMine) && super::code_explorer_view::by_model(ctx) {
+            self.quick_switcher_nav_status =
+                Some("Only the person at this computer writes over the other change.".to_owned());
+            return;
+        }
         match (choice, theirs) {
             (ConflictChoice::KeepMine, Some(theirs)) => {
                 if let Some(baseline) = self.code_files.baselines.get(&key) {
