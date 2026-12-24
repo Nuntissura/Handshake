@@ -4,7 +4,10 @@ use std::{
     net::Ipv4Addr,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 mod fonts;
@@ -451,31 +454,6 @@ fn peft_job_spawner_state() -> commands::peft::PeftJobSpawnerState {
             )
         }
     }
-}
-
-fn distillation_jobs_state_from_app_data_root(
-    app_data_root: &Path,
-) -> Result<commands::distillation::DistillationJobsState, String> {
-    let recorder_root = app_data_root.join("flight_recorder");
-    std::fs::create_dir_all(&recorder_root).map_err(|error| {
-        format!(
-            "create Tauri distillation flight recorder root {}: {error}",
-            recorder_root.display()
-        )
-    })?;
-    let recorder_path = recorder_root.join("distillation_jobs.duckdb");
-    let recorder = handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_on_path(
-        &recorder_path,
-        7,
-    )
-    .map_err(|error| {
-        format!(
-            "open Tauri distillation flight recorder {}: {error}",
-            recorder_path.display()
-        )
-    })?;
-    let recorder: Arc<dyn handshake_core::flight_recorder::FlightRecorder> = Arc::new(recorder);
-    Ok(commands::distillation::DistillationJobsState::new(recorder))
 }
 
 fn steering_vector_store_state() -> Result<commands::steering::SteeringVectorStoreState, String> {
@@ -1070,32 +1048,23 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
-            // rank-3: a DuckDB Flight Recorder for the swarm, so deployed
-            // swarm/VM lifecycle events persist + are queryable (board drill-down
-            // + audit). Best-effort: on init failure the swarm keeps running and counts
-            // its events as not recorded, rather than failing app startup.
-            let swarm_recorder: Option<Arc<dyn handshake_core::flight_recorder::FlightRecorder>> = {
-                let _ = std::fs::create_dir_all(&app_data_root);
-                let path = app_data_root.join("swarm_flight_recorder.duckdb");
-                match handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_on_path(
-                    &path, 7,
-                ) {
-                    Ok(rec) => Some(Arc::new(rec)),
-                    Err(error) => {
-                        eprintln!(
-                            "swarm flight recorder init failed ({error}); \
-                             swarm events are counted as not recorded"
-                        );
-                        None
-                    }
-                }
-            };
+            // One Flight Recorder in the control-plane store for the swarm, terminal, transcript
+            // and distillation paths.
+            let flight_recorder = tauri::async_runtime::block_on(async {
+                handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(
+                    control_plane_for_setup.surreal.clone(),
+                    7,
+                )
+            })
+            .map_err(|error| {
+                std::io::Error::other(format!("Flight Recorder init failed: {error}"))
+            })?;
+            app.manage(flight_recorder.clone());
+            let flight_recorder: Arc<dyn handshake_core::flight_recorder::FlightRecorder> =
+                Arc::new(flight_recorder);
+            let swarm_recorder = Some(flight_recorder.clone());
             let distillation_jobs_state =
-                distillation_jobs_state_from_app_data_root(&app_data_root).map_err(|error| {
-                    std::io::Error::other(format!(
-                        "MT-124 distillation jobs FlightRecorder init failed: {error}"
-                    ))
-                })?;
+                commands::distillation::DistillationJobsState::new(flight_recorder);
             // TRACK 1 (calendar): the swarm schedule store lives under the SAME
             // app_data_root. Clone the owned PathBuf before `app_data_root` is
             // moved into the SessionChatLogState below so the scheduler bootstrap
@@ -1118,7 +1087,7 @@ pub fn run() {
             // cloud routing policy (MT-206) drive this managed coordinator.
             // TRACK 1 (calendar): the scheduler shares the SAME durable recorder
             // the swarm runtime uses, so `FR-EVT-SWARM-SCHED-*` fires land in the
-            // same DuckDB Flight Recorder. Clone the handle before the match below
+            // same Flight Recorder. Clone the handle before the match below
             // consumes `swarm_recorder` into the swarm runtime constructor.
             let schedule_recorder = swarm_recorder.clone();
             let control_plane_storage_result: Result<_, handshake_core::storage::StorageError> =
@@ -1127,16 +1096,16 @@ pub fn run() {
                 Ok(control_plane) => Some(control_plane.database.clone()),
                 Err(error) => {
                     eprintln!(
-                        "MT-252 terminal EventLedger mirror unavailable: {error}; terminal receipts remain DuckDB-only"
+                        "MT-252 terminal EventLedger mirror unavailable: {error}; terminal receipts stay in the Flight Recorder only"
                     );
                     None
                 }
             };
             // INTEGRATED TERMINAL (spec §10.1): build the production
-            // `TerminalRuntime` bound to the SAME durable DuckDB Flight Recorder
+            // `TerminalRuntime` bound to the SAME Flight Recorder
             // the swarm path uses, so `FR-EVT-TERMINAL-SESSION-OPEN / -COMMAND-EXEC
             // / -SESSION-CLOSE` land in the same recorder as the swarm lifecycle.
-            // When the PostgreSQL control plane is available, the recorder is also
+            // When the control plane is available, the recorder is also
             // wrapped with the MT-252 EventLedger mirror so terminal start/command/
             // close receipts replay by terminal_session aggregate. The capability
             // registry is the canonical one (validates the `terminal.interact`
@@ -1320,58 +1289,68 @@ pub fn run() {
     let builder = builder.invoke_handler(handshake_invoke_handlers!());
 
     builder
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| match event {
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                hold_exit_until_rows_are_written(app, &api, code);
+            }
+            // Reached without the rows written only by an exit that could not be held back.
+            tauri::RunEvent::Exit => {
+                if let Some(recorder) = flight_recorder_with_unwritten_rows(app) {
+                    tauri::async_runtime::block_on(write_queued_flight_recorder_rows(&recorder));
+                }
+            }
+            _ => {}
+        });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use handshake_core::flight_recorder::{
-        EventFilter, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
+static RECORDER_EXIT_WRITE_STARTED: AtomicBool = AtomicBool::new(false);
+static RECORDER_EXIT_WRITE_FINISHED: AtomicBool = AtomicBool::new(false);
+
+fn flight_recorder_with_unwritten_rows(
+    app: &tauri::AppHandle,
+) -> Option<handshake_core::flight_recorder::surreal::SurrealFlightRecorder> {
+    if RECORDER_EXIT_WRITE_FINISHED.load(Ordering::SeqCst) {
+        return None;
+    }
+    app.try_state::<handshake_core::flight_recorder::surreal::SurrealFlightRecorder>()
+        .map(|recorder| recorder.inner().clone())
+}
+
+/// The window thread does not wait for the recorder queue: the exit is held back, the rows are
+/// written on the runtime and the app then exits with the same code.
+fn hold_exit_until_rows_are_written(
+    app: &tauri::AppHandle,
+    api: &tauri::ExitRequestApi,
+    code: Option<i32>,
+) {
+    let Some(recorder) = flight_recorder_with_unwritten_rows(app) else {
+        return;
     };
-    use serde_json::json;
+    api.prevent_exit();
+    if RECORDER_EXIT_WRITE_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        write_queued_flight_recorder_rows(&recorder).await;
+        RECORDER_EXIT_WRITE_FINISHED.store(true, Ordering::SeqCst);
+        app.exit(code.unwrap_or(0));
+    });
+}
 
-    #[tokio::test]
-    async fn distillation_jobs_state_from_app_data_root_attaches_writable_duckdb_recorder() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let state = distillation_jobs_state_from_app_data_root(tmp.path())
-            .expect("app data root should create a writable distillation jobs recorder");
-        let recorder = state
-            .recorder()
-            .expect("recorder should be attached")
-            .clone();
-
-        let event = FlightRecorderEvent::new(
-            FlightRecorderEventType::DistillPiiDetected,
-            FlightRecorderActor::System,
-            Uuid::now_v7(),
-            json!({
-                "type": "distill.pii_detected",
-                "fr_event_id": "FR-EVT-DISTILL-PII-DETECT",
-                "turn_id": "turn-app-root-recorder",
-                "pii_kinds": ["email"],
-                "severity": "High"
-            }),
-        )
-        .with_job_id("job-app-root-recorder");
-
-        recorder
-            .record_event(event)
-            .await
-            .expect("app recorder should accept valid distill event");
-        let events = recorder
-            .list_events(EventFilter {
-                job_id: Some("job-app-root-recorder".to_string()),
-                ..EventFilter::default()
-            })
-            .await
-            .expect("app recorder should list recorded distill events");
-
-        assert_eq!(events.len(), 1);
-        assert_eq!(
-            events[0].event_type,
-            FlightRecorderEventType::DistillPiiDetected
-        );
+/// Writes what the Flight Recorder still has queued. The app closes after the limit either way.
+async fn write_queued_flight_recorder_rows(
+    recorder: &handshake_core::flight_recorder::surreal::SurrealFlightRecorder,
+) {
+    let limit = std::time::Duration::from_secs(5);
+    match tokio::time::timeout(limit, recorder.flush()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => eprintln!("Flight Recorder rows were not written at close: {error}"),
+        Err(_) => eprintln!(
+            "Flight Recorder rows were still queued after {limit:?}: {:?}",
+            recorder.health()
+        ),
     }
 }

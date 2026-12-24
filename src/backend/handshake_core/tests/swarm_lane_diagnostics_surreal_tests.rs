@@ -1,4 +1,4 @@
-#[cfg(all(feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "runtime-full")]
 mod large_stack_support;
 mod surreal_test_store_support;
 
@@ -1317,11 +1317,9 @@ async fn assert_incomplete_legacy_scope_is_absent(fixture: &DiagnosticsFixture) 
 }
 
 async fn assert_real_recorder_only_event_is_not_authority(fixture: &mut DiagnosticsFixture) {
-    use handshake_core::flight_recorder::duckdb::{system_event, DuckDbFlightRecorder};
+    use handshake_core::flight_recorder::surreal::{system_event, SurrealFlightRecorder};
     let absent = format!("recorder-only-diagnostics-{}", Uuid::new_v4());
-    let path = fixture.native_channel.as_ref().expect("owned recorder output")
-        ._directory.path().join("explicit-recorder-only-negative.duckdb");
-    let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&path, 7)
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await
         .expect("original real recorder-only negative requires its actual engine"));
     let mut event = system_event("explicit recorder-only test input, not a canonical run", "diagnostics-conformance");
     event.job_id = Some(absent.clone());
@@ -1371,12 +1369,12 @@ fn emit_completed_projection(wire: Value) {
         serde_json::to_vec_pretty(&provenance).expect("original typed provenance bytes"))
         .expect("actual completed producer provenance write");
 }
-#[cfg(all(feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "runtime-full")]
 mod routing_conservation {
     use super::*;
     use surrealdb::types::SurrealValue;
     use std::time::Duration;
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::llm::{boot, LlmClient};
     use handshake_core::model_runtime::{ModelRegistryStore, ScopedModelRegistryAuthority};
     use handshake_core::process_ledger::{
@@ -1415,7 +1413,7 @@ mod routing_conservation {
             std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
             let directory = tempfile::tempdir_in(&root).map_err(|error| error.to_string())?;
             let recorder: Arc<dyn FlightRecorder> = Arc::new(
-                DuckDbFlightRecorder::new_on_path(&directory.path().join("routing.duckdb"), 7)
+                SurrealFlightRecorder::new_for_test(7).await
                     .map_err(|error| error.to_string())?,
             );
             let registry = production_process_sandbox_registry_async().await
@@ -2503,7 +2501,7 @@ mod routing_conservation {
 /// The producer of the projection file that the native proof
 /// `native_consumes_backend_generated_schema_v3_projection_artifact` reads. It needs
 /// `HANDSHAKE_MT017_DIAGNOSTICS_PROOF_NONCE` and `HANDSHAKE_ARTIFACTS_DIR`, as that proof does.
-#[cfg(all(feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "runtime-full")]
 #[test]
 fn swarm_lane_diagnostics_backend_projection_matches_eventledger() {
     large_stack_support::run_on_large_stack(
@@ -2520,7 +2518,7 @@ fn swarm_lane_diagnostics_backend_projection_matches_eventledger() {
 
 /// Stored lanes and three routing executions, produced signed in over the mounted routes. The models of the
 /// routing stages answer in this process: no real model and no outside program takes part.
-#[cfg(all(feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "runtime-full")]
 mod backend_projection {
     use super::*;
     use std::future::Future;
@@ -2531,7 +2529,7 @@ mod backend_projection {
     use axum::Extension;
     use futures::stream;
     use handshake_core::api::operator_chat;
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::kernel::context_bundle::ContextBundle;
     use handshake_core::kernel::crdt::actor_site::{
         derive_knowledge_site_id, KnowledgeActorIdV1, KnowledgeActorKind,
@@ -2837,7 +2835,7 @@ mod backend_projection {
                 ledger.clone(),
                 fixture.model_lane_store().with_model_catalog(catalog.clone()),
             ));
-            let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+            let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("own test recorder"));
             let service =
                 Arc::new(OperatorChatLaunchService::new(coordinator.clone(), catalog.clone(), recorder.clone()));
             let state = operator_chat::OperatorChatState::production()
@@ -4032,8 +4030,8 @@ mod backend_projection {
     }
 }
 
-#[cfg(not(all(feature = "runtime-full", feature = "duckdb-flight-recorder")))]
+#[cfg(not(feature = "runtime-full"))]
 #[test]
 fn routing_diagnostics_conservation_requires_real_runtime_features() {
-    panic!("routing diagnostics conservation requires existing runtime-full and duckdb-flight-recorder features plus genuine configured local and Validator CLI inputs; no skipped or synthetic proof");
+    panic!("routing diagnostics conservation requires the existing runtime-full feature plus genuine configured local and Validator CLI inputs; no skipped or synthetic proof");
 }

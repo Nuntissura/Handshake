@@ -2479,7 +2479,7 @@ impl handshake_document::operations::DocumentStore for SurrealDatabase {
     }
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::workspaces::tests::{

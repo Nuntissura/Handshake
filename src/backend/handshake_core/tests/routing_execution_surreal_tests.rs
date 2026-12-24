@@ -2653,7 +2653,7 @@ mod stage_launch {
     use axum::{Extension, Router};
     use futures::stream;
     use handshake_core::api::{account_scope::ProductLocalResourceScope, operator_chat};
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::model_runtime::catalog::ModelCatalog;
     use handshake_core::model_runtime::cloud::{
         AllowlistedCliBridgeConfig, CliBridgeAuthStatus, CliBridgeAuthStatusProbe, CliBridgeConfig,
@@ -3289,7 +3289,7 @@ mod stage_launch {
                 ledger,
                 store.clone(),
             ));
-            let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+            let recorder = Arc::new(SurrealFlightRecorder::new(authority.storage.clone(), 7).expect("own test recorder"));
             let service = Arc::new(OperatorChatLaunchService::new(coordinator.clone(), catalog.clone(), recorder.clone()));
             let exact = authority.identity.exact.clone();
             let router = operator_chat::scoped_routes(operator_chat::OperatorChatState::production()

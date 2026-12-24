@@ -4,7 +4,7 @@ use crate::{
     atelier::AtelierStore,
     capabilities::CapabilityRegistry,
     diagnostics::DiagnosticsStore,
-    flight_recorder::{duckdb::DuckDbFlightRecorder, FlightRecorder},
+    flight_recorder::{surreal::SurrealFlightRecorder, FlightRecorder},
     llm::{boot::resolve_default_llm_client, LlmClient},
     logging,
     model_runtime::{ModelRegistryStore, ScopedModelRegistryAuthority},
@@ -21,7 +21,7 @@ use crate::{
     storage::{
         self,
         retention::{Janitor, JanitorConfig},
-        surreal::SurrealDatabase,
+        surreal::{SurrealDatabase, SurrealStorage},
     },
     user_manual, workflows, AppState,
 };
@@ -35,6 +35,9 @@ use std::{
 };
 use tokio::net::TcpListener;
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+
+/// How long the Flight Recorder keeps its rows.
+const FLIGHT_RECORDER_RETENTION_DAYS: u32 = 7;
 
 /// The only web pages that may read an answer of this backend: the window of the desktop app in `app`
 /// (tauri.conf.json), installed and from its development server. Programs send no origin.
@@ -232,12 +235,22 @@ pub(crate) async fn end_model_runtime(
 
 /// The builtin rows that every opening of a workspace checks and, where they are missing, writes again. So a failure
 /// here is only logged.
-async fn seed_new_store(storage: storage::surreal::SurrealStorage, recorder: Arc<DuckDbFlightRecorder>) {
-    let atelier = AtelierStore::with_observability(
-        storage.clone(), Arc::new(SurrealDatabase::new(storage.clone())), recorder,
-    );
-    if let Err(error) = atelier.bootstrap_builtin_command_corpus().await {
-        tracing::warn!(target: "handshake_core::atelier", %error, "command corpus not written during the set-up");
+async fn seed_new_store(storage: storage::surreal::SurrealStorage) {
+    // The recorder of the set-up store writes to that store, so it ends with it.
+    match init_flight_recorder(storage.clone()) {
+        Ok(recorder) => {
+            let atelier = AtelierStore::with_observability(
+                storage.clone(), Arc::new(SurrealDatabase::new(storage.clone())), recorder.clone(),
+            );
+            if let Err(error) = atelier.bootstrap_builtin_command_corpus().await {
+                tracing::warn!(target: "handshake_core::atelier", %error, "command corpus not written during the set-up");
+            }
+            // The store closes right after the set-up, so what is still queued is written first.
+            if let Err(error) = recorder.flush().await {
+                tracing::warn!(target: "handshake_core::flight_recorder", %error, "set-up events not written");
+            }
+        }
+        Err(error) => tracing::warn!(target: "handshake_core::flight_recorder", %error, "no recorder for the set-up"),
     }
     if let Err(error) = user_manual::seed::ensure_seeded(&SurrealDatabase::new(storage)).await {
         tracing::warn!(target: "handshake_core::user_manual", %error, "UserManual not written during the set-up");
@@ -293,11 +306,8 @@ async fn run(
     // The first start also writes the builtin rows here, where a commit does not wait for the disk. On a slow disk
     // they took longer than the app waits for the first workspace to open.
     let surreal_config = storage_config.surreal_config()?;
-    let mut recorder = None;
     if recovery_only_scope.is_none() && storage::surreal::is_new_store(surreal_config.path())? {
-        let own = init_flight_recorder().await?;
-        recorder = Some(own.clone());
-        Box::pin(storage::surreal::set_up_new_store(&surreal_config, |storage| seed_new_store(storage, own))).await?;
+        Box::pin(storage::surreal::set_up_new_store(&surreal_config, seed_new_store)).await?;
     }
     let control_plane = storage::init_control_plane_storage_with_config(&storage_config).await?;
     macro_rules! retain_on_error {
@@ -340,10 +350,7 @@ async fn run(
         settled.store(true, std::sync::atomic::Ordering::Release);
         return report_result;
     }
-    let recorder = match recorder {
-        Some(recorder) => recorder,
-        None => init_flight_recorder().await?,
-    };
+    let recorder = init_flight_recorder(control_plane.surreal.clone())?;
     let capability_registry = Arc::new(CapabilityRegistry::new());
     #[cfg(feature = "os-keychain")]
     let mut recipient_startup = member_recipient_startup::member_recipient_startup(control_plane.surreal.clone());
@@ -405,7 +412,8 @@ async fn run(
     // graceful shutdown drains through the server result instead of a closed mailbox.
     let bootstrap = api::authority::bootstrap_routes(bootstrap_state.clone(), activation_tx.clone())
         .merge(api::workspaces::bootstrap_routes(bootstrap_state.clone()))
-        .merge(Router::new().route("/health", get(bootstrap_health)).with_state(bootstrap_state.clone()))
+        .merge(Router::new().route("/health", get(bootstrap_health))
+            .layer(axum::Extension(recorder.clone())).with_state(bootstrap_state.clone()))
         .layer(axum::Extension(mounted.clone()));
     let dispatch_mount = mounted.clone();
     let app = bootstrap.clone().nest("/api", bootstrap)
@@ -440,7 +448,7 @@ async fn run(
     };
     let actual_addr = retain_on_error!(listener.local_addr());
     retain_on_error!(write_backend_listen_report(actual_addr));
-    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    #[cfg(feature = "test-utils")]
     let _recorder_proof_attachment = retain_on_error!(attach_recorder_shutdown_proof(
         retain_on_error!(recorder.recorder_proof_control().ok_or("recorder proof control unavailable")),
         shutdown_tx.clone(),
@@ -1187,7 +1195,7 @@ mod model_access_tests {
             format!("cli-recorder-{}", uuid::Uuid::now_v7()),
             Duration::from_secs(30),
         ).await.expect("process runtime");
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("recorder"));
 
         let (state, cloud, registry, providers) = {
             let _variable = CliConfigVariable::set(&record);

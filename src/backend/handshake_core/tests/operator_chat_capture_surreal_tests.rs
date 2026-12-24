@@ -273,7 +273,7 @@ fn uuid(value: &Value, key: &str) -> Uuid {
 fn sha(bytes: &[u8]) -> String { hex::encode(Sha256::digest(bytes)) }
 
 use std::time::Duration;
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 use handshake_core::model_runtime::cloud::{parse_agent_activity_line, AgentActivity, CliKind};
 use handshake_core::process_ledger::{
     production_process_sandbox_registry_async, LedgerDrainJoinOutcome, ProcessReclaimRuntime,
@@ -292,7 +292,7 @@ struct OriginalChatOwners {
     runtime: Option<ProcessReclaimRuntime>,
     service: Option<Arc<handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService>>,
     drain: Option<DurableSwarmFrDrain>,
-    recorder: Option<Arc<DuckDbFlightRecorder>>,
+    recorder: Option<Arc<SurrealFlightRecorder>>,
     llm: Option<Arc<dyn handshake_core::llm::LlmClient>>,
     app_state: Option<handshake_core::AppState>,
     owned_jobs: Vec<Uuid>,
@@ -450,7 +450,7 @@ struct CaptureFailure {
     fixture: FixtureFailure,
     retained_drain: Option<DurableSwarmFrDrain>,
     retained_runtime: Option<ProcessReclaimRuntime>,
-    retained_recorder: Option<Arc<DuckDbFlightRecorder>>,
+    retained_recorder: Option<Arc<SurrealFlightRecorder>>,
     retained_llm: Option<Arc<dyn handshake_core::llm::LlmClient>>,
     retained_app_state: Option<handshake_core::AppState>,
     unresolved_jobs: Vec<Uuid>,
@@ -539,8 +539,7 @@ async fn scoped_production_factory_retains_actual_scope_and_paired_durable_drain
         *runtime = Some(ProcessReclaimRuntime::production(storage.clone(), reclaim, None, registry,
             format!("capture-proof:{}", fixture.isolated.namespace()), Duration::from_secs(30))
             .await.expect("actual retained process-ledger runtime"));
-        *recorder = Some(Arc::new(DuckDbFlightRecorder::new_on_path(
-            &fixture.isolated.scope_path().join("operator-chat-flight-recorder.duckdb"), 7)
+        *recorder = Some(Arc::new(SurrealFlightRecorder::new_for_test(7).await
             .expect("owned durable Flight Recorder")));
         let process = runtime.as_ref().expect("retained process runtime");
         // The app starts its model signed in, with the right to create in the workspace.

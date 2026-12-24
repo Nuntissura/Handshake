@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::flight_recorder::{
-    duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorder, FlightRecorderEventType,
+    surreal::SurrealFlightRecorder, EventFilter, FlightRecorder, FlightRecorderEventType,
 };
 use handshake_core::terminal::config::TerminalConfig;
 use handshake_core::terminal::guards::{DefaultTerminalGuard, TerminalGuard};
@@ -66,7 +66,7 @@ fn default_request(command: String, args: Vec<String>, cwd: Option<PathBuf>) -> 
 }
 
 #[allow(clippy::type_complexity)]
-fn default_deps(
+async fn default_deps(
     workspace_root: PathBuf,
 ) -> (
     TerminalConfig,
@@ -78,7 +78,7 @@ fn default_deps(
     let cfg = TerminalConfig::new(workspace_root);
     let registry = CapabilityRegistry::new();
     let recorder: Arc<dyn FlightRecorder> =
-        Arc::new(DuckDbFlightRecorder::new_in_memory(7).unwrap());
+        Arc::new(SurrealFlightRecorder::new_for_test(7).await.unwrap());
     let guards: Vec<Box<dyn TerminalGuard>> = vec![Box::new(DefaultTerminalGuard)];
     let redactor = PatternRedactor;
     (cfg, registry, recorder, guards, redactor)
@@ -92,7 +92,7 @@ async fn allows_cwd_inside_workspace() -> Result<(), Box<dyn std::error::Error>>
 
     let (cmd, args) = echo_command("hello");
     let request = default_request(cmd, args, Some(PathBuf::from("subdir")));
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let result = TerminalService::run_command(
         request,
@@ -116,7 +116,7 @@ async fn blocks_cwd_escape() {
     let workspace_root = dir.path().to_path_buf();
     let (cmd, args) = echo_command("blocked");
     let request = default_request(cmd, args, Some(PathBuf::from("..")));
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let result = TerminalService::run_command(
         request,
@@ -141,7 +141,7 @@ async fn blocks_absolute_cwd() {
 
     let (cmd, args) = echo_command("abs");
     let request = default_request(cmd, args, Some(absolute_cwd));
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let result = TerminalService::run_command(
         request,
@@ -165,7 +165,7 @@ async fn allows_cwd_within_allowed_roots() -> Result<(), Box<dyn std::error::Err
 
     let (cmd, args) = echo_command("allowed");
     let request = default_request(cmd, args, Some(PathBuf::from("allowed")));
-    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
     cfg.allowed_cwd_roots = vec![PathBuf::from("allowed")];
 
     let result = TerminalService::run_command(
@@ -192,7 +192,7 @@ async fn blocks_cwd_outside_allowed_roots() {
 
     let (cmd, args) = echo_command("blocked");
     let request = default_request(cmd, args, Some(PathBuf::from("other")));
-    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
     cfg.allowed_cwd_roots = vec![PathBuf::from("allowed")];
 
     let result = TerminalService::run_command(
@@ -215,7 +215,7 @@ async fn denies_command_matching_denylist() {
     let workspace_root = dir.path().to_path_buf();
     let (cmd, args) = echo_command("nope");
     let request = default_request(cmd, args, None);
-    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
     cfg.denied_command_patterns = vec![String::from("(?i)echo")];
 
     let result = TerminalService::run_command(
@@ -238,7 +238,7 @@ async fn denies_command_without_allowlist_match() {
     let workspace_root = dir.path().to_path_buf();
     let (cmd, args) = echo_command("blocked");
     let request = default_request(cmd, args, None);
-    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
     cfg.allowed_command_patterns = vec![String::from("(?i)git")];
 
     let result = TerminalService::run_command(
@@ -262,7 +262,7 @@ async fn enforces_timeout_and_kill_grace() -> Result<(), Box<dyn std::error::Err
     let (cmd, args) = slow_command();
     let mut request = default_request(cmd, args, None);
     request.timeout_ms = Some(200);
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let result = TerminalService::run_command(
         request,
@@ -305,7 +305,7 @@ async fn flags_truncation_when_output_exceeds_limit() -> Result<(), Box<dyn std:
 
     let mut request = default_request(cmd, args, None);
     request.max_output_bytes = Some(1_000_000);
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let result = TerminalService::run_command(
         request,
@@ -329,7 +329,7 @@ async fn redacts_secrets_in_logged_command() -> Result<(), Box<dyn std::error::E
     let workspace_root = dir.path().to_path_buf();
     let (cmd, args) = echo_command("API_KEY=supersecret");
     let request = default_request(cmd, args, None);
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let _ = TerminalService::run_command(
         request,
@@ -371,7 +371,7 @@ async fn emits_capability_audit_on_allowed() -> Result<(), Box<dyn std::error::E
     let workspace_root = dir.path().to_path_buf();
     let (cmd, args) = echo_command("audit-allowed");
     let request = default_request(cmd, args, None);
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let _ = TerminalService::run_command(
         request,
@@ -418,7 +418,7 @@ async fn emits_capability_audit_on_denied() {
     let workspace_root = dir.path().to_path_buf();
     let (cmd, args) = echo_command("audit-denied");
     let request = default_request(cmd, args, None);
-    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (mut cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
     cfg.allowed_command_patterns = vec![String::from("(?i)git")]; // Deny echo
 
     let _ = TerminalService::run_command(
@@ -460,7 +460,7 @@ async fn emits_attach_human_audit_on_denied() {
 
     let dir = tempdir().unwrap();
     let workspace_root = dir.path().to_path_buf();
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let (cmd, args) = echo_command("attach-denied");
     // Create a request that simulates AI trying to attach to human session without capability

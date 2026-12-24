@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::FlightRecorderLoss;
 
 pub(super) fn backend_listen_addr() -> Result<SocketAddr, io::Error> {
     let value = std::env::var("HANDSHAKE_BACKEND_LISTEN_ADDR")
@@ -96,27 +97,13 @@ pub(super) fn init_janitor_config() -> JanitorConfig {
     }
 }
 
-pub(super) async fn init_flight_recorder() -> Result<Arc<DuckDbFlightRecorder>, Box<dyn std::error::Error>> {
-    let data_dir = if let Some(configured) = std::env::var_os("HANDSHAKE_DATA_DIR") {
-        PathBuf::from(configured)
-    } else {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let root_dir = manifest_dir
-            .parent()
-            .and_then(Path::parent)
-            .and_then(Path::parent)
-            .map(Path::to_path_buf)
-            .ok_or("failed to resolve repo root")?;
-        root_dir.join("data")
-    };
-    if !data_dir.exists() {
-        std::fs::create_dir_all(&data_dir)?;
-    }
-    // Flight recorder gets its own file
-    let fr_db_path = data_dir.join("flight_recorder.db");
-
-    let recorder = DuckDbFlightRecorder::new_on_path(&fr_db_path, 7)?;
-    tracing::info!(target: "handshake_core", db_path = %fr_db_path.display(), "flight recorder ready");
+/// The Flight Recorder in the control-plane store. Files that an earlier build wrote below the data
+/// directory stay where they are and are not read.
+pub(super) fn init_flight_recorder(
+    storage: SurrealStorage,
+) -> Result<Arc<SurrealFlightRecorder>, Box<dyn std::error::Error>> {
+    let recorder = SurrealFlightRecorder::new(storage, FLIGHT_RECORDER_RETENTION_DAYS)?;
+    tracing::info!(target: "handshake_core", "flight recorder ready");
 
     Ok(Arc::new(recorder))
 }
@@ -212,7 +199,10 @@ pub(super) fn model_access_state(
     Ok((state, cloud, registry, providers))
 }
 
-pub(super) async fn bootstrap_health(State(state): State<crate::AccountBootstrapState>) -> Json<HealthResponse> {
+pub(super) async fn bootstrap_health(
+    State(state): State<crate::AccountBootstrapState>,
+    axum::Extension(recorder): axum::Extension<Arc<SurrealFlightRecorder>>,
+) -> Json<HealthResponse> {
     let (status, version) = match state.storage.ping().await {
         Ok(()) => match state.storage.migration_version().await {
             Ok(version) => ("ok", Some(version)),
@@ -220,7 +210,18 @@ pub(super) async fn bootstrap_health(State(state): State<crate::AccountBootstrap
         },
         Err(_) => ("error", None),
     };
-    Json(build_health_response(status, version))
+    let mut response = build_health_response(status, version);
+    response.flight_recorder_loss = Some(recorder_loss(&recorder));
+    Json(response)
+}
+
+fn recorder_loss(recorder: &SurrealFlightRecorder) -> FlightRecorderLoss {
+    let health = recorder.health();
+    FlightRecorderLoss {
+        dropped: health.dropped,
+        failed: health.failed,
+        conflicts: health.conflicts,
+    }
 }
 
 pub(super) async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
@@ -238,7 +239,11 @@ pub(super) async fn health(State(state): State<AppState>) -> Json<HealthResponse
         }
     };
 
-    let response = build_health_response(db_status, migration_version);
+    let mut response = build_health_response(db_status, migration_version);
+    response.flight_recorder_loss = state
+        .flight_recorder
+        .recorder_store()
+        .map(|recorder| recorder_loss(&recorder));
     tracing::info!(
         target: "handshake_core",
         route = "/health",
@@ -259,6 +264,7 @@ fn build_health_response(db_status: &str, migration_version: Option<i64>) -> Hea
         version: env!("CARGO_PKG_VERSION"),
         db_status: db_status.to_string(),
         migration_version,
+        flight_recorder_loss: None,
     }
 }
 

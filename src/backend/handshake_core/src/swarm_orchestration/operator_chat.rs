@@ -2904,7 +2904,7 @@ pub(super) fn validator_prior_selector(
 }
 
 /// The answer of a designated Validator to its review of an artifact.
-#[cfg(all(feature = "surreal-test-support", feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[cfg(all(feature = "surreal-test-support", feature = "runtime-full"))]
 pub(crate) enum DesignatedValidatorReview {
     /// `recommend_accept`: the Validator signed its verdict.
     Accepted(
@@ -4572,7 +4572,7 @@ impl OperatorChatLaunchService {
 
     /// The first review of the designated Validator, as the test harness needs it. See
     /// [`Self::review_with_designated_runner`].
-    #[cfg(all(feature = "surreal-test-support", feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+    #[cfg(all(feature = "surreal-test-support", feature = "runtime-full"))]
     pub(crate) async fn review_designated_validator_with_custody(
         &self,
         bootstrap: &crate::AccountBootstrapState,
@@ -5571,7 +5571,7 @@ impl OperatorChatLaunchService {
         let contract = request.dexterity_launch.clone().ok_or_else(|| {
             OperatorChatError::Invalid("missing dexterity launch contract".into())
         })?;
-        #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+        #[cfg(feature = "test-utils")]
         if let Some(control) = self.recorder.recorder_proof_control() {
             if let Some(scope) = request_scope.filter(|_| control.allocation_requested()) {
                 control.before_session_spawn(crate::flight_recorder::shutdown_proof::AllocationPending {
@@ -6817,14 +6817,13 @@ mod tests {
 
     /// The chat's activity events belong to the login whose request records them: its session finds
     /// them in its own workspace, another session does not.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn activity_events_belong_to_the_login_that_records_them() {
-        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter};
+        use crate::flight_recorder::{surreal::SurrealFlightRecorder, EventFilter};
         use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
 
         const WORKSPACE: &str = "ws-chat-owner";
-        let recorder = DuckDbFlightRecorder::new_in_memory(7).expect("recorder");
+        let recorder = SurrealFlightRecorder::new_for_test(7).await.expect("recorder");
         let activity_event = || {
             event_of_the_signed_in_request(agent_activity_event(
                 ModelId::new_v7(),
@@ -6837,12 +6836,16 @@ mod tests {
             ))
         };
         let owned_by = |session: &str| {
-            DuckDbFlightRecorder::events_of_sessions(
-                &recorder.connection(),
-                EventFilter { wsid: Some(WORKSPACE.to_owned()), ..Default::default() },
-                &[session.to_owned()],
-            )
-            .expect("read the events of a session")
+            let (recorder, sessions) = (recorder.clone(), [session.to_owned()]);
+            async move {
+                recorder
+                    .events_of_sessions(
+                        EventFilter { wsid: Some(WORKSPACE.to_owned()), ..Default::default() },
+                        &sessions,
+                    )
+                    .await
+                    .expect("read the events of a session")
+            }
         };
 
         let unsigned = activity_event();
@@ -6867,8 +6870,8 @@ mod tests {
             event_id
         })
         .await;
-        assert_eq!(owned_by(&session), [own]);
-        assert!(owned_by(&Uuid::now_v7().to_string()).is_empty());
+        assert_eq!(owned_by(&session).await, [own]);
+        assert!(owned_by(&Uuid::now_v7().to_string()).await.is_empty());
     }
 
     #[test]

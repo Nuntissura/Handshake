@@ -3652,7 +3652,7 @@ pub fn flight_recorder_rows_from_json(
                 chrono::DateTime::parse_from_rfc3339(&payload_ts).map_err(|_| {
                     "native editor Flight Recorder row has invalid payload timestamp".to_owned()
                 })?;
-            // DuckDB stores the recorder's typed TIMESTAMPTZ column at microsecond precision while
+            // The recorder stores its typed timestamp at microsecond precision while
             // the immutable native payload retains the producer's RFC3339 nanoseconds. Match the
             // backend ingestion verifier's exact storage boundary: sub-microsecond spelling loss is
             // the same instant for the recorder column, but the next microsecond is a real mismatch.

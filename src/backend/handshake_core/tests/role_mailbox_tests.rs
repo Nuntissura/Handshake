@@ -18,7 +18,8 @@ use handshake_core::{
     bundles::zip::sha256_hex,
     capabilities::CapabilityRegistry,
     flight_recorder::{
-        duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorder, FlightRecorderEventType,
+        surreal::SurrealFlightRecorder,
+        EventFilter, FlightRecorder, FlightRecorderEventType,
     },
     llm::{CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage},
     role_mailbox::{
@@ -77,7 +78,7 @@ fn test_guard() -> std::sync::MutexGuard<'static, ()> {
 }
 
 async fn setup_api_state(
-    recorder: Arc<DuckDbFlightRecorder>,
+    recorder: Arc<SurrealFlightRecorder>,
 ) -> Result<(AppState, atelier_surreal_support::AtelierSurrealHarness), Box<dyn std::error::Error>>
 {
     let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
@@ -202,12 +203,10 @@ async fn role_mailbox_export_empty_is_deterministic() {
     let dir = tempdir().unwrap();
     let root = dir.path().to_path_buf();
     fs::create_dir_all(root.join("data")).unwrap();
-    let db_path = root.join("data").join("flight_recorder.db");
-
-    let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&db_path, 7).unwrap());
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.unwrap());
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
 
-    let mailbox = RoleMailbox::new_for_root(root.clone(), flight_recorder).unwrap();
+    let mailbox = RoleMailbox::new_for_root(root.clone(), recorder.storage().clone(), flight_recorder).unwrap();
     let ctx = test_context();
 
     mailbox
@@ -295,11 +294,9 @@ async fn role_mailbox_create_message_emits_events_and_export() {
     let dir = tempdir().unwrap();
     let root = dir.path().to_path_buf();
     fs::create_dir_all(root.join("data")).unwrap();
-    let db_path = root.join("data").join("flight_recorder.db");
-
-    let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&db_path, 7).unwrap());
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.unwrap());
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
-    let mailbox = RoleMailbox::new_for_root(root.clone(), flight_recorder).unwrap();
+    let mailbox = RoleMailbox::new_for_root(root.clone(), recorder.storage().clone(), flight_recorder).unwrap();
 
     let ctx = test_context();
     let body = "secret body content";
@@ -432,14 +429,9 @@ async fn role_mailbox_create_message_emits_events_and_export() {
         .iter()
         .any(|e| matches!(e.event_type, FlightRecorderEventType::GovMailboxExported)));
 
-    let conn = recorder.connection();
-    let conn = conn.lock().unwrap();
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM spec_session_log_entries WHERE event_type = 'mailbox_exported'",
-            [],
-            |row| row.get(0),
-        )
+    let count = mailbox
+        .spec_session_log_count("mailbox_exported")
+        .await
         .unwrap();
     assert!(count >= 1);
 }
@@ -449,11 +441,9 @@ async fn role_mailbox_validation_reports_schema_and_authority_drift() {
     let dir = tempdir().unwrap();
     let root = dir.path().to_path_buf();
     fs::create_dir_all(root.join("data")).unwrap();
-    let db_path = root.join("data").join("flight_recorder.db");
-
-    let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&db_path, 7).unwrap());
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.unwrap());
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
-    let mailbox = RoleMailbox::new_for_root(root.clone(), flight_recorder).unwrap();
+    let mailbox = RoleMailbox::new_for_root(root.clone(), recorder.storage().clone(), flight_recorder).unwrap();
 
     let created = mailbox
         .create_message(CreateRoleMailboxMessageRequest {
@@ -568,11 +558,9 @@ async fn role_mailbox_validation_reports_redacted_field_drift() {
     let dir = tempdir().unwrap();
     let root = dir.path().to_path_buf();
     fs::create_dir_all(root.join("data")).unwrap();
-    let db_path = root.join("data").join("flight_recorder.db");
-
-    let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&db_path, 7).unwrap());
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.unwrap());
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
-    let mailbox = RoleMailbox::new_for_root(root.clone(), flight_recorder).unwrap();
+    let mailbox = RoleMailbox::new_for_root(root.clone(), recorder.storage().clone(), flight_recorder).unwrap();
 
     let created = mailbox
         .create_message(CreateRoleMailboxMessageRequest {
@@ -686,11 +674,9 @@ async fn role_mailbox_idempotency_key_is_deduped() {
     let dir = tempdir().unwrap();
     let root = dir.path().to_path_buf();
     fs::create_dir_all(root.join("data")).unwrap();
-    let db_path = root.join("data").join("flight_recorder.db");
-
-    let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&db_path, 7).unwrap());
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.unwrap());
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
-    let mailbox = RoleMailbox::new_for_root(root.clone(), flight_recorder).unwrap();
+    let mailbox = RoleMailbox::new_for_root(root.clone(), recorder.storage().clone(), flight_recorder).unwrap();
 
     let ctx = test_context();
 
@@ -741,11 +727,9 @@ async fn role_mailbox_create_announce_back_message_carries_spawn_fields() {
     let dir = tempdir().unwrap();
     let root = dir.path().to_path_buf();
     fs::create_dir_all(root.join("data")).unwrap();
-    let db_path = root.join("data").join("flight_recorder.db");
-
-    let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&db_path, 7).unwrap());
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.unwrap());
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
-    let mailbox = RoleMailbox::new_for_root(root.clone(), flight_recorder).unwrap();
+    let mailbox = RoleMailbox::new_for_root(root.clone(), recorder.storage().clone(), flight_recorder).unwrap();
 
     let child_session_id = "session-child-001".to_string();
     let requester_session_id = "session-parent-001".to_string();
@@ -805,9 +789,9 @@ async fn role_mailbox_index_api_returns_valid_structured_export(
     let _test_guard = test_guard();
     let dir = tempdir()?;
     let _env = WorkspaceEnvGuard::activate(dir.path());
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
-    let mailbox = RoleMailbox::new_for_root(dir.path().to_path_buf(), flight_recorder.clone())?;
+    let mailbox = RoleMailbox::new_for_root(dir.path().to_path_buf(), recorder.storage().clone(), flight_recorder.clone())?;
     mailbox
         .export_repo(&test_context(), "operator".to_string())
         .await?;
@@ -845,9 +829,9 @@ async fn role_mailbox_index_api_rejects_invalid_structured_export(
     let _test_guard = test_guard();
     let dir = tempdir()?;
     let _env = WorkspaceEnvGuard::activate(dir.path());
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
-    let mailbox = RoleMailbox::new_for_root(dir.path().to_path_buf(), flight_recorder.clone())?;
+    let mailbox = RoleMailbox::new_for_root(dir.path().to_path_buf(), recorder.storage().clone(), flight_recorder.clone())?;
     mailbox
         .export_repo(&test_context(), "operator".to_string())
         .await?;

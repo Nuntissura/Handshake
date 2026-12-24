@@ -1,5 +1,5 @@
 //! Mounted production indexing, source-scoped navigation and owned cleanup.
-#![cfg(all(feature = "duckdb-flight-recorder", feature = "os-keychain"))]
+#![cfg(feature = "os-keychain")]
 
 use std::{panic::AssertUnwindSafe, sync::Arc};
 use axum::{body::{to_bytes, Body}, http::{HeaderMap, HeaderValue, Request, StatusCode}, response::Response, Router};
@@ -74,7 +74,7 @@ async fn mounted_index_account_fixture(compute_only: bool) -> MountedIndexAccoun
 }
 
 fn mount_index_account(backend: &crate::storage::tests::EmbeddedTestBackend) -> (AppState, Router) {
-    let recorder = Arc::new(crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7).unwrap());
+    let recorder = Arc::new(crate::flight_recorder::surreal::SurrealFlightRecorder::new(backend.storage.clone(), 7).unwrap());
     let state = AppState {
         storage: backend.database.clone(), surreal: backend.storage.clone(),
         flight_recorder: recorder.clone(), diagnostics: recorder,

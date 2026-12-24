@@ -202,20 +202,16 @@ impl CheckedArtifactOwner {
 }
 
 struct RecorderOwner {
-    wrapper: Option<Arc<crate::flight_recorder::duckdb::DuckDbFlightRecorder>>,
-    connection_arc: Option<Arc<Mutex<duckdb::Connection>>>,
-    connection: Option<duckdb::Connection>,
-    native_unknown: bool,
+    wrapper: Option<Arc<crate::flight_recorder::surreal::SurrealFlightRecorder>>,
 }
 
 impl RecorderOwner {
-    fn new(wrapper: Arc<crate::flight_recorder::duckdb::DuckDbFlightRecorder>) -> Self {
-        let connection_arc = Some(wrapper.connection());
-        Self { wrapper: Some(wrapper), connection_arc, connection: None, native_unknown: false }
+    fn new(wrapper: Arc<crate::flight_recorder::surreal::SurrealFlightRecorder>) -> Self {
+        Self { wrapper: Some(wrapper) }
     }
 
+    /// Drops the recorder, and with it its store, once nothing else holds it.
     fn close_retaining(&mut self) -> Result<(), String> {
-        if self.native_unknown { return Err("recorder native close outcome Unknown".into()); }
         if let Some(wrapper) = self.wrapper.take() {
             match Arc::try_unwrap(wrapper) {
                 Ok(wrapper) => drop(wrapper),
@@ -223,34 +219,6 @@ impl RecorderOwner {
                     self.wrapper = Some(wrapper);
                     return Err("recorder wrapper still shared; original wrapper retained".into());
                 }
-            }
-        }
-        if let Some(connection) = self.connection_arc.take() {
-            let mutex = match Arc::try_unwrap(connection) {
-                Ok(mutex) => mutex,
-                Err(connection) => {
-                    self.connection_arc = Some(connection);
-                    return Err("recorder connection still shared; original Arc retained".into());
-                }
-            };
-            match mutex.into_inner() {
-                Ok(connection) => self.connection = Some(connection),
-                Err(error) => {
-                    self.connection = Some(error.into_inner());
-                    return Err("recorder mutex poisoned; original connection retained".into());
-                }
-            }
-        }
-        if let Some(connection) = self.connection.take() {
-            self.native_unknown = true;
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| connection.close())) {
-                Ok(Ok(())) => self.native_unknown = false,
-                Ok(Err((connection, error))) => {
-                    self.connection = Some(connection);
-                    self.native_unknown = false;
-                    return Err(format!("recorder native close: {error}"));
-                }
-                Err(cause) => return Err(panic_message("recorder native close outcome Unknown", &cause)),
             }
         }
         Ok(())
@@ -2066,11 +2034,9 @@ async fn assert_incomplete_legacy_scope_is_absent(fixture: &DiagnosticsFixture) 
 }
 
 async fn assert_real_recorder_only_event_is_not_authority(fixture: &mut DiagnosticsFixture) {
-    use crate::flight_recorder::duckdb::{system_event, DuckDbFlightRecorder};
+    use crate::flight_recorder::surreal::{system_event, SurrealFlightRecorder};
     let absent = format!("recorder-only-diagnostics-{}", Uuid::new_v4());
-    let path = fixture.native_channel.as_ref().expect("owned recorder output")
-        .directory_path.join("explicit-recorder-only-negative.duckdb");
-    let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&path, 7)
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await
         .expect("original real recorder-only negative requires its actual engine"));
     fixture.recorders.push(RecorderOwner::new(recorder.clone()));
     let mut event = system_event("explicit recorder-only test input, not a canonical run", "diagnostics-conformance");
@@ -2094,7 +2060,7 @@ async fn assert_real_recorder_only_event_is_not_authority(fixture: &mut Diagnost
     assert!(response.1.get("run").is_none(), "real recorder rows cannot supply canonical projection authority");
 }
 
-#[cfg(all(feature = "test-utils", feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[cfg(all(feature = "test-utils", feature = "runtime-full"))]
 pub struct CapturedRoutingRevisionObservation {
     pub captured: crate::swarm_orchestration::routing_execution::ModelLaneRoutingExecutionState,
     pub advanced: crate::swarm_orchestration::routing_execution::ModelLaneRoutingExecutionState,
@@ -2103,7 +2069,7 @@ pub struct CapturedRoutingRevisionObservation {
         crate::swarm_orchestration::routing_execution::ModelLaneRoutingExecutionState>,
 }
 
-#[cfg(all(feature = "test-utils", feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[cfg(all(feature = "test-utils", feature = "runtime-full"))]
 pub async fn consume_routing_authority_after_real_revision_advance(
     bootstrap: &crate::AccountBootstrapState,
     coordinator: &crate::swarm_orchestration::coordinator::SwarmCoordinator,

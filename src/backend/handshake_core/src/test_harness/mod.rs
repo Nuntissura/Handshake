@@ -6,7 +6,7 @@ pub mod scenarios;
 pub mod session;
 pub mod swarm;
 
-#[cfg(all(feature = "surreal-test-support", feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[cfg(all(feature = "surreal-test-support", feature = "runtime-full"))]
 pub mod ac9_role_authority;
 
 pub use invariants::{

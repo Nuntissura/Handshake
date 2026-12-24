@@ -106,37 +106,37 @@ test = false
 [[bin]]
 name = "mt249_code_intelligence_fixture"
 path = "src/bin/mt249_code_intelligence_fixture.rs"
-required-features = ["runtime-full", "duckdb-flight-recorder"]
+required-features = ["runtime-full"]
 test = false
 
 [[bin]]
 name = "mt250_workspace_search_fixture"
 path = "src/bin/mt250_workspace_search_fixture.rs"
-required-features = ["runtime-full", "duckdb-flight-recorder"]
+required-features = ["runtime-full"]
 test = false
 
 [[bin]]
 name = "mt253_source_control_fixture"
 path = "src/bin/mt253_source_control_fixture.rs"
-required-features = ["runtime-full", "duckdb-flight-recorder"]
+required-features = ["runtime-full"]
 test = false
 
 [[bin]]
 name = "mt254_debug_session_fixture"
 path = "src/bin/mt254_debug_session_fixture.rs"
-required-features = ["runtime-full", "duckdb-flight-recorder"]
+required-features = ["runtime-full"]
 test = false
 
 [[bin]]
 name = "mt261_loom_canvas_fixture"
 path = "src/bin/mt261_loom_canvas_fixture.rs"
-required-features = ["runtime-full", "duckdb-flight-recorder"]
+required-features = ["runtime-full"]
 test = false
 
 [[bin]]
 name = "mt262_block_collection_views_fixture"
 path = "src/bin/mt262_block_collection_views_fixture.rs"
-required-features = ["runtime-full", "duckdb-flight-recorder"]
+required-features = ["runtime-full"]
 test = false
 
 [[bin]]
@@ -235,7 +235,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 tracing-appender = "0.2"
 thiserror = "2.0.17"
-duckdb = { version = "1.4.3", optional = true, features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 eventsource-stream = "0.2"
 keyring = { version = "3", optional = true, features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
@@ -359,11 +358,10 @@ model-runtime-engines = ["llama-cpp-runtime-engine", "candle-runtime-engine"]
 facial-onnx-runtime = ["dep:tract-onnx"]
 # llama.cpp is built from its sources: a build needs CMake and LLVM (libclang).
 # MSBuild fails on a deep cargo target folder (FTK1011): keep CARGO_TARGET_DIR at about 90 characters or less.
-app-runtime = ["runtime-full", "duckdb-flight-recorder", "llama-cpp-runtime-engine"]
-duckdb-flight-recorder = ["dep:duckdb"]
+app-runtime = ["runtime-full", "llama-cpp-runtime-engine"]
 tokenization = ["dep:tiktoken-rs", "dep:tokenizers"]
 test-utils = ["dep:tempfile"]  # Embedded account-session fixtures use temporary binding files.
-surreal-test-support = ["duckdb-flight-recorder", "handshake_document/surreal-test-support", "handshake_document_surreal/surreal-test-support", "handshake_storage_support/surreal-test-support", "dep:tower", "dep:tempfile"]
+surreal-test-support = ["handshake_document/surreal-test-support", "handshake_document_surreal/surreal-test-support", "handshake_storage_support/surreal-test-support", "dep:tower", "dep:tempfile"]
 wsl2-integration = []
 docker-integration = []
 win-native-integration = []
@@ -376,7 +374,7 @@ required-features = ["surreal-test-support"]
 [[test]]
 name = "ai_ready_data_arch_tests"
 path = "tests/ai_ready_data_arch_tests.rs"
-required-features = ["duckdb-flight-recorder", "test-utils"]
+required-features = ["test-utils"]
 
 [[test]]
 name = "calendar_storage_tests"
@@ -411,32 +409,29 @@ required-features = ["test-utils"]
 [[test]]
 name = "mcp_e2e_tests"
 path = "tests/mcp_e2e_tests.rs"
-required-features = ["duckdb-flight-recorder", "test-utils"]
+required-features = ["test-utils"]
 
 [[test]]
 name = "mcp_gate_tests"
 path = "tests/mcp_gate_tests.rs"
-required-features = ["duckdb-flight-recorder"]
 
 [[test]]
 name = "mex_tests"
 path = "tests/mex_tests.rs"
-required-features = ["duckdb-flight-recorder", "test-utils"]
+required-features = ["test-utils"]
 
 [[test]]
 name = "micro_task_executor_tests"
 path = "tests/micro_task_executor_tests.rs"
-required-features = ["duckdb-flight-recorder"]
 
 [[test]]
 name = "model_session_scheduler_tests"
 path = "tests/model_session_scheduler_tests.rs"
-required-features = ["duckdb-flight-recorder"]
 
 [[test]]
 name = "role_mailbox_tests"
 path = "tests/role_mailbox_tests.rs"
-required-features = ["duckdb-flight-recorder"]
+required-features = ["test-utils"]
 
 [[test]]
 name = "role_mailbox_v1_tests"
@@ -576,12 +571,10 @@ required-features = ["test-utils"]
 [[test]]
 name = "role_registry_append_only_tests"
 path = "tests/role_registry_append_only_tests.rs"
-required-features = ["duckdb-flight-recorder"]
 
 [[test]]
 name = "runtime_chat_events_tests"
 path = "tests/runtime_chat_events_tests.rs"
-required-features = ["duckdb-flight-recorder"]
 
 [[test]]
 name = "storage_conformance"
@@ -591,17 +584,14 @@ required-features = ["test-utils"]
 [[test]]
 name = "terminal_guards_tests"
 path = "tests/terminal_guards_tests.rs"
-required-features = ["duckdb-flight-recorder"]
 
 [[test]]
 name = "terminal_session_tests"
 path = "tests/terminal_session_tests.rs"
-required-features = ["duckdb-flight-recorder"]
 
 [[test]]
 name = "distillation_corpus_extractor_tests"
 path = "tests/distillation_corpus_extractor_tests.rs"
-required-features = ["duckdb-flight-recorder"]
 
 [[test]]
 name = "native_screenshot_capture_tests"
@@ -916,7 +906,7 @@ required-features = ["app-runtime", "test-utils", "surreal-test-support", "os-ke
 [[test]]
 name = "local_account_http_setup_tests"
 path = "tests/local_account_http_setup_tests.rs"
-required-features = ["runtime-full", "os-keychain", "test-utils", "surreal-test-support", "duckdb-flight-recorder"]
+required-features = ["runtime-full", "os-keychain", "test-utils", "surreal-test-support"]
 
 # llama.cpp itself is built in Release. With debug assertions its build script still links the debug C runtime,
 # and two C runtimes in one program corrupt its memory (a debug build crashed in the flight recorder).

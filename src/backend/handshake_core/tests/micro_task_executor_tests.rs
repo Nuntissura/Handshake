@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use handshake_core::ace::ArtifactHandle;
 use handshake_core::capabilities::CapabilityRegistry;
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 use handshake_core::flight_recorder::{EventFilter, FlightRecorderEventType};
 use handshake_core::llm::{
     CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, ModelTier, TokenUsage,
@@ -278,7 +278,7 @@ async fn setup_state(
     let process_lock = acquire_process_serial_lock()?;
     let backend = embedded_test_backend().await?;
 
-    let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
+    let flight_recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 32)?);
 
     let state = AppState {
         storage: backend.database.clone(),
@@ -303,7 +303,7 @@ async fn setup_state_without_seed(
     let process_lock = acquire_process_serial_lock()?;
     let backend = embedded_test_backend().await?;
 
-    let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
+    let flight_recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 32)?);
 
     Ok(Some(TestAppState {
         state: AppState {
@@ -3152,23 +3152,21 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
     assert_eq!(swap_calls[0].current_model_id, FIRST_MODEL);
     assert_eq!(swap_calls[0].target_model_id, SECOND_MODEL);
 
-    let duckdb = state
+    let recorded = state
         .flight_recorder
-        .duckdb_connection()
-        .expect("duckdb connection");
-    let conn = duckdb.lock().expect("duckdb mutex poisoned");
-
-    let mut stmt =
-        conn.prepare("SELECT event_type, payload FROM events WHERE job_id = ? ORDER BY timestamp")?;
-    let mut rows = stmt.query(duckdb::params![job_id.to_string()])?;
+        .list_events(handshake_core::flight_recorder::EventFilter {
+            job_id: Some(job_id.to_string()),
+            ..Default::default()
+        })
+        .await?;
 
     let mut requested_payload: Option<serde_json::Value> = None;
     let mut completed_payload: Option<serde_json::Value> = None;
 
-    while let Some(row) = rows.next()? {
-        let event_type: String = row.get(0)?;
-        let payload_str: String = row.get(1)?;
-        let payload: serde_json::Value = serde_json::from_str(&payload_str)?;
+    // Oldest first.
+    for event in recorded.iter().rev() {
+        let event_type = event.event_type.to_string();
+        let payload = event.payload.clone();
 
         if event_type == FlightRecorderEventType::ModelSwapRequested.to_string() {
             requested_payload = Some(payload);
@@ -3368,25 +3366,23 @@ async fn micro_task_executor_emits_model_swap_failed_when_policy_disallows_swaps
         "swap_model should not run when swaps are disallowed by policy"
     );
 
-    let duckdb = state
+    let recorded = state
         .flight_recorder
-        .duckdb_connection()
-        .expect("duckdb connection");
-    let conn = duckdb.lock().expect("duckdb mutex poisoned");
-
-    let mut stmt =
-        conn.prepare("SELECT event_type, payload FROM events WHERE job_id = ? ORDER BY timestamp")?;
-    let mut rows = stmt.query(duckdb::params![job_id.to_string()])?;
+        .list_events(handshake_core::flight_recorder::EventFilter {
+            job_id: Some(job_id.to_string()),
+            ..Default::default()
+        })
+        .await?;
 
     let mut requested_payload: Option<serde_json::Value> = None;
     let mut failed_payload: Option<serde_json::Value> = None;
     let mut completed_payload: Option<serde_json::Value> = None;
     let mut rollback_payload: Option<serde_json::Value> = None;
 
-    while let Some(row) = rows.next()? {
-        let event_type: String = row.get(0)?;
-        let payload_str: String = row.get(1)?;
-        let payload: serde_json::Value = serde_json::from_str(&payload_str)?;
+    // Oldest first.
+    for event in recorded.iter().rev() {
+        let event_type = event.event_type.to_string();
+        let payload = event.payload.clone();
 
         if event_type == FlightRecorderEventType::ModelSwapRequested.to_string() {
             requested_payload = Some(payload);
@@ -3497,25 +3493,23 @@ async fn micro_task_executor_emits_model_swap_runtime_failure_and_rollback_when_
     let swap_calls = llm.swap_calls.lock().expect("swap_calls mutex poisoned");
     assert_eq!(swap_calls.len(), 1, "swap_model should be invoked once");
 
-    let duckdb = state
+    let recorded = state
         .flight_recorder
-        .duckdb_connection()
-        .expect("duckdb connection");
-    let conn = duckdb.lock().expect("duckdb mutex poisoned");
-
-    let mut stmt =
-        conn.prepare("SELECT event_type, payload FROM events WHERE job_id = ? ORDER BY timestamp")?;
-    let mut rows = stmt.query(duckdb::params![job_id.to_string()])?;
+        .list_events(handshake_core::flight_recorder::EventFilter {
+            job_id: Some(job_id.to_string()),
+            ..Default::default()
+        })
+        .await?;
 
     let mut requested_payload: Option<serde_json::Value> = None;
     let mut failed_payload: Option<serde_json::Value> = None;
     let mut rollback_payload: Option<serde_json::Value> = None;
     let mut completed_payload: Option<serde_json::Value> = None;
 
-    while let Some(row) = rows.next()? {
-        let event_type: String = row.get(0)?;
-        let payload_str: String = row.get(1)?;
-        let payload: serde_json::Value = serde_json::from_str(&payload_str)?;
+    // Oldest first.
+    for event in recorded.iter().rev() {
+        let event_type = event.event_type.to_string();
+        let payload = event.payload.clone();
 
         if event_type == FlightRecorderEventType::ModelSwapRequested.to_string() {
             requested_payload = Some(payload);
@@ -3633,25 +3627,23 @@ async fn micro_task_executor_emits_model_swap_timeout_and_rollback_on_runtime_ti
     let swap_calls = llm.swap_calls.lock().expect("swap_calls mutex poisoned");
     assert_eq!(swap_calls.len(), 1, "swap_model should be invoked once");
 
-    let duckdb = state
+    let recorded = state
         .flight_recorder
-        .duckdb_connection()
-        .expect("duckdb connection");
-    let conn = duckdb.lock().expect("duckdb mutex poisoned");
-
-    let mut stmt =
-        conn.prepare("SELECT event_type, payload FROM events WHERE job_id = ? ORDER BY timestamp")?;
-    let mut rows = stmt.query(duckdb::params![job_id.to_string()])?;
+        .list_events(handshake_core::flight_recorder::EventFilter {
+            job_id: Some(job_id.to_string()),
+            ..Default::default()
+        })
+        .await?;
 
     let mut requested_payload: Option<serde_json::Value> = None;
     let mut timeout_payload: Option<serde_json::Value> = None;
     let mut rollback_payload: Option<serde_json::Value> = None;
     let mut completed_payload: Option<serde_json::Value> = None;
 
-    while let Some(row) = rows.next()? {
-        let event_type: String = row.get(0)?;
-        let payload_str: String = row.get(1)?;
-        let payload: serde_json::Value = serde_json::from_str(&payload_str)?;
+    // Oldest first.
+    for event in recorded.iter().rev() {
+        let event_type = event.event_type.to_string();
+        let payload = event.payload.clone();
 
         if event_type == FlightRecorderEventType::ModelSwapRequested.to_string() {
             requested_payload = Some(payload);

@@ -238,7 +238,7 @@ fn request(account: &account_session_support::AccountFixture, kind: ResourceKind
 }
 
 fn app_state(storage: &SurrealStorage) -> handshake_core::AppState {
-    let recorder = Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+    let recorder = Arc::new(handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(storage.clone(), 7)
         .expect("create bounded recorder"));
     handshake_core::AppState {
         storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(storage.clone())),

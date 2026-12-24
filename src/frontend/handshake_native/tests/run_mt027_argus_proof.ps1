@@ -228,11 +228,8 @@ $argusBindingRoot = Join-Path $runDir 'argus-binding'
 #
 # The fixture derives the owned backend's runtime directory from HANDSHAKE_ARTIFACTS_ROOT by appending
 # a FIXED 105-character suffix (`\wp-kernel-012\backend-runtime\r-<16>\s-<16>\<36-char uuid>`), and the
-# backend then opens `<runtime>\data\flight_recorder.db` through DuckDB. DuckDB is a C++ dependency: it
-# does not use Windows extended-length `\\?\` paths, so that file name is hard-bound by MAX_PATH (260).
-# Nesting the runtime root inside `integrated\<RunId>\fixture-artifacts` pushed the DuckDB file to 272
-# characters and the backend exited 1 with `Cannot open file ... flight_recorder.db` before publishing
-# its listen report — for ANY RunId, because the fixed overhead alone exceeds the budget.
+# backend keeps its data below it. Native code that does not use extended-length `\\?\` paths is bound
+# by MAX_PATH (260). Nesting the runtime root inside `integrated\<RunId>\fixture-artifacts` overran it.
 #
 # The runtime root therefore lives directly under the artifact sibling in a short run-scoped directory.
 # Containment is unchanged in strength: it stays inside the approved Handshake_Artifacts root, its
@@ -248,19 +245,19 @@ foreach ($containedRoot in @($stageBindingRoot, $runtimeArtifactsRoot, $argusBin
     New-Item -ItemType Directory -Path $containedRoot | Out-Null
     Assert-NoReparsePointEscape -Path $containedRoot -Root $artifactSibling
 }
-# The DuckDB flight-recorder file is the deepest path the owned backend opens without `\\?\` support.
+# Conservative path budget for the files below <runtime>\data.
 $backendRuntimeSuffixLength =
     '\wp-kernel-012\backend-runtime\r-'.Length + 16 + '\s-'.Length + 16 + 1 + 36
-$duckDbSuffixLength = '\data\flight_recorder.db'.Length
-$projectedRecorderPathLength =
-    $runtimeArtifactsRoot.Length + $backendRuntimeSuffixLength + $duckDbSuffixLength
+$dataFileSuffixLength = '\data\flight_recorder.db'.Length
+$projectedDataPathLength =
+    $runtimeArtifactsRoot.Length + $backendRuntimeSuffixLength + $dataFileSuffixLength
 $maxNonExtendedPathLength = 259
-if ($projectedRecorderPathLength -gt $maxNonExtendedPathLength) {
-    $overflow = $projectedRecorderPathLength - $maxNonExtendedPathLength
+if ($projectedDataPathLength -gt $maxNonExtendedPathLength) {
+    $overflow = $projectedDataPathLength - $maxNonExtendedPathLength
     $maxRunId = $RunId.Length - $overflow
-    throw ("MT-027 proof RunId '$RunId' makes the owned backend DuckDB flight-recorder path " +
-        "$projectedRecorderPathLength characters, over the $maxNonExtendedPathLength-character " +
-        "MAX_PATH budget DuckDB is bound by; use a RunId of at most $maxRunId characters")
+    throw ("MT-027 proof RunId '$RunId' makes the owned backend data path " +
+        "$projectedDataPathLength characters, over the $maxNonExtendedPathLength-character " +
+        "MAX_PATH budget; use a RunId of at most $maxRunId characters")
 }
 
 # A transient proof root is cleanable only when it is EXACTLY one of the run-scoped directories this
@@ -407,7 +404,7 @@ $cargoArguments = @(
 $backendBuildArguments = @(
     'build',
     '--manifest-path', (Join-Path $repoRoot 'src\backend\handshake_core\Cargo.toml'),
-    '--features', 'app-runtime,duckdb-flight-recorder',
+    '--features', 'app-runtime',
     '--bin', 'handshake_core',
     '-j', '6'
 )

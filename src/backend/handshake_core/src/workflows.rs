@@ -97,7 +97,7 @@ use std::{
     path::PathBuf,
     pin::Pin,
     sync::{
-        atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         Arc, Mutex,
     },
 };
@@ -5541,12 +5541,14 @@ async fn materialize_structured_collaboration_artifacts(
                 )?;
                 record_event_required(state, gate_event).await?;
                 append_workflow_spec_session_log_entries(
+                    state.surreal.clone(),
                     state.flight_recorder.clone(),
                     &runtime_paths,
                     &work_packet,
                     params.gate,
                     activation_passed,
-                )?;
+                )
+                .await?;
             }
             emit_task_board_projection_artifacts(db, &runtime_paths).await?;
         }
@@ -5820,7 +5822,8 @@ fn workflow_spec_session_log_requests(
     requests
 }
 
-fn append_workflow_spec_session_log_entries(
+async fn append_workflow_spec_session_log_entries(
+    storage: crate::storage::surreal::SurrealStorage,
     flight_recorder: Arc<dyn crate::flight_recorder::FlightRecorder>,
     runtime_paths: &RuntimeGovernancePaths,
     work_packet: &locus::TrackedWorkPacket,
@@ -5835,6 +5838,7 @@ fn append_workflow_spec_session_log_entries(
 
     let mailbox = crate::role_mailbox::RoleMailbox::new_for_root(
         runtime_paths.workspace_root().to_path_buf(),
+        storage,
         flight_recorder,
     )
     .map_err(|err| {
@@ -5846,6 +5850,7 @@ fn append_workflow_spec_session_log_entries(
     for request in requests {
         mailbox
             .append_workflow_spec_session_log(request)
+            .await
             .map_err(|err| {
                 WorkflowError::Terminal(format!(
                     "failed to append workflow spec session log entry: {err}"
@@ -24585,22 +24590,6 @@ struct MdSessionRecordV0 {
     cookie_jar_artifact_ref: Option<ArtifactHandle>,
 }
 
-static MD_FR_EVENT_ID_LAST: Lazy<AtomicI64> = Lazy::new(|| AtomicI64::new(0));
-
-fn md_next_fr_event_id() -> i64 {
-    let now = Utc::now().timestamp_micros();
-    loop {
-        let prev = MD_FR_EVENT_ID_LAST.load(Ordering::SeqCst);
-        let next = now.max(prev.saturating_add(1));
-        if MD_FR_EVENT_ID_LAST
-            .compare_exchange(prev, next, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-        {
-            return next;
-        }
-    }
-}
-
 async fn md_insert_fr_event_best_effort(
     state: &AppState,
     job_id: Uuid,
@@ -24612,47 +24601,20 @@ async fn md_insert_fr_event_best_effort(
         return;
     }
 
-    let Some(conn) = state.flight_recorder.duckdb_connection() else {
+    let Some(store) = state.flight_recorder.recorder_store() else {
         return;
     };
-    let Ok(conn) = conn.lock() else {
-        return;
-    };
-
-    let event_id = md_next_fr_event_id();
-    let ts_utc = Utc::now().to_rfc3339();
-    let payload_str = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
-
-    let _ = conn.execute(
-        r#"
-        INSERT INTO fr_events (
-            event_id,
-            ts_utc,
-            session_id,
-            task_id,
-            job_id,
-            workflow_run_id,
-            event_kind,
-            source,
-            level,
-            message,
-            payload
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        "#,
-        duckdb::params![
-            event_id,
-            ts_utc,
-            Option::<String>::None,
-            Option::<String>::None,
-            job_id.to_string(),
-            workflow_run_id.to_string(),
-            event_kind.to_string(),
-            "media_downloader".to_string(),
-            Option::<String>::None,
-            Option::<String>::None,
-            payload_str,
-        ],
-    );
+    let result = store.record_breadcrumb(crate::flight_recorder::surreal::FrBreadcrumb {
+        job_id: Some(job_id.to_string()),
+        workflow_run_id: Some(workflow_run_id.to_string()),
+        event_kind: event_kind.to_string(),
+        source: "media_downloader".to_string(),
+        payload: Some(serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string())),
+        ..Default::default()
+    });
+    if let Err(error) = result {
+        tracing::warn!(%error, event_kind, "media downloader breadcrumb was not recorded");
+    }
 }
 
 async fn md_record_md_system_event(
@@ -30280,18 +30242,19 @@ mod tests {
     use serde_json::json;
     use std::sync::{Arc, Mutex};
 
-    /// The workflow tests run against the real in-memory DuckDB Flight Recorder
-    /// (the same recorder the `api::*` in-crate tests use): it records every
-    /// event with the production filters, and exposes the DuckDB connection the
-    /// legacy role mailbox needs. MT-141 V2: the former no-op recorder answered
+    /// The workflow tests run against the real Flight Recorder on the store of
+    /// the test (the same recorder the `api::*` in-crate tests use): it records
+    /// every event with the production filters. MT-141 V2: the former no-op recorder answered
     /// `list_events` with an empty list and exposed no connection, so every
     /// event assertion (`memory_write_proposed`, recovery events, gate
     /// transitions) and every mailbox-backed workflow failed regardless of
     /// behaviour.
-    fn test_recorder() -> Arc<crate::flight_recorder::duckdb::DuckDbFlightRecorder> {
+    fn test_recorder(
+        storage: &crate::storage::surreal::SurrealStorage,
+    ) -> Arc<crate::flight_recorder::surreal::SurrealFlightRecorder> {
         Arc::new(
-            crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
-                .expect("in-memory DuckDB flight recorder for workflow tests"),
+            crate::flight_recorder::surreal::SurrealFlightRecorder::new(storage.clone(), 7)
+                .expect("flight recorder for workflow tests"),
         )
     }
 
@@ -30300,7 +30263,7 @@ mod tests {
     {
         let backend = embedded_test_backend().await?;
 
-        let flight_recorder = test_recorder();
+        let flight_recorder = test_recorder(&backend.storage);
 
         let state = AppState {
             storage: backend.database.clone(),
@@ -31003,7 +30966,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn task_board_projection_preserves_updated_at_then_wp_id_order(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -31077,7 +31039,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     async fn create_test_model_session(
         state: &AppState,
         session_state: ModelSessionState,
@@ -31115,7 +31076,6 @@ mod tests {
         Ok(session)
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     fn find_session_recovery_event(
         events: &[FlightRecorderEvent],
         session_id: &str,
@@ -31127,7 +31087,6 @@ mod tests {
             .find(|payload: &FrEvtSessionRecoveryAttempted| payload.session_id == session_id)
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     fn terminal_command() -> (String, Vec<String>) {
         if cfg!(target_os = "windows") {
             (
@@ -31139,7 +31098,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     async fn create_debug_bundle_job(
         state: &AppState,
         scope: serde_json::Value,
@@ -31387,7 +31345,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn job_fails_when_missing_required_capability() -> Result<(), Box<dyn std::error::Error>>
     {
@@ -31420,7 +31377,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn terminal_job_enforces_capability() -> Result<(), Box<dyn std::error::Error>> {
         let (state, _store) = setup_state().await?;
@@ -31452,7 +31408,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn terminal_job_runs_when_authorized() -> Result<(), Box<dyn std::error::Error>> {
         let (state, _store) = setup_state().await?;
@@ -31499,7 +31454,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn workflow_persists_node_history_and_outputs() -> Result<(), Box<dyn std::error::Error>>
     {
@@ -31537,7 +31491,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn debug_bundle_export_rejects_workflow_run_scope_without_workflow_run_id(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -31566,7 +31519,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn debug_bundle_export_rejects_workflow_node_execution_scope_without_workflow_run_id(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -31602,7 +31554,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn debug_bundle_export_rejects_workflow_node_execution_scope_without_node_id(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -31639,7 +31590,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_poisoning_trap() -> Result<(), Box<dyn std::error::Error>> {
         let (state, _store) = setup_state().await?;
@@ -31683,7 +31633,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_mark_stalled_workflows() -> Result<(), Box<dyn std::error::Error>> {
         let (state, _store) = setup_state().await?;
@@ -31752,7 +31701,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_create_session_checkpoint() -> Result<(), Box<dyn std::error::Error>> {
         let (state, _store) = setup_state().await?;
@@ -31786,7 +31734,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_recover_session_from_checkpoint() -> Result<(), Box<dyn std::error::Error>> {
         let (state, _store) = setup_state().await?;
@@ -31824,7 +31771,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_mark_stalled_workflows_recovers_orphaned_active_session(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -31868,7 +31814,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_recover_session_from_checkpoint_idempotent(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -31898,7 +31843,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_startup_recovery_blocks_job_acceptance() -> Result<(), Box<dyn std::error::Error>>
     {
@@ -31935,7 +31879,6 @@ mod tests {
     /// Integration test: run_job MUST invoke validate_trace and reject budget violations.
     /// This test creates a trace that EXCEEDS max_total_evidence_tokens budget.
     /// RetrievalBudgetGuard.validate_trace will detect this and return AceError::BudgetExceeded.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn run_job_rejects_budget_exceeded() -> Result<(), Box<dyn std::error::Error>> {
         use crate::storage::{NewBlock, NewDocument, NewWorkspace, WriteContext};
@@ -32030,14 +31973,12 @@ mod tests {
 
     /// Stands for a client with a model selection: `profile()` keeps the model of the start,
     /// `selected_model_id()` follows the user. Another selection arrives while the call runs.
-    #[cfg(feature = "duckdb-flight-recorder")]
     struct SelectingLlmClient {
         profile: crate::llm::ModelProfile,
         selected: Mutex<String>,
         asked: Mutex<Vec<String>>,
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[async_trait::async_trait]
     impl crate::llm::LlmClient for SelectingLlmClient {
         async fn completion(
@@ -32066,7 +32007,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn document_job_asks_and_records_the_selected_model(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -32298,7 +32238,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     struct WorkflowMemoryFixture {
         workspace_id: String,
         original_scope: crate::storage::surreal::resource_authority::RecordUserScope,
@@ -32308,7 +32247,6 @@ mod tests {
         _binding_lock: std::sync::MutexGuard<'static, ()>,
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     impl Drop for WorkflowMemoryFixture {
         fn drop(&mut self) {
             if let Some(previous) = self.previous_binding.take() {
@@ -32319,7 +32257,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     async fn workflow_memory_fixture(
         state: &AppState,
     ) -> Result<WorkflowMemoryFixture, Box<dyn std::error::Error>> {
@@ -32400,7 +32337,6 @@ mod tests {
         })
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn fems_extract_emits_proposal_without_commit_and_without_raw_fr_content(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -32491,16 +32427,13 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn fems_forget_persists_exact_status_events_and_sorted_commit_hash(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::flight_recorder::surreal::SurrealFlightRecorder;
 
         let storage = embedded_test_backend().await?;
-        let external = tempfile::tempdir()?;
-        let recorder_path = external.path().join("fems-forget-flight-recorder.duckdb");
-        let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&recorder_path, 7)?);
+        let recorder = Arc::new(SurrealFlightRecorder::new(storage.storage.clone(), 7)?);
         let state = AppState {
             storage: storage.database.clone(),
             surreal: storage.storage.clone(),
@@ -32625,9 +32558,10 @@ mod tests {
         status_ids.sort();
         assert_eq!(status_ids, vec!["mem-a", "mem-z"]);
 
+        recorder.flush().await?;
         drop(state);
         drop(recorder);
-        let reopened = DuckDbFlightRecorder::new_on_path(&recorder_path, 7)?;
+        let reopened = SurrealFlightRecorder::new(storage.storage.clone(), 7)?;
         let durable = reopened
             .list_events(EventFilter {
                 job_id: Some(job.job_id.to_string()),
@@ -32642,7 +32576,7 @@ mod tests {
                 })
                 .count(),
             2,
-            "FR-EVT-MEM-005 rows survive a real on-disk Flight Recorder reopen"
+            "FR-EVT-MEM-005 rows are read by a second recorder of the store"
         );
         Ok(())
     }
@@ -32653,7 +32587,6 @@ mod tests {
     /// packets, gate metadata) and prove the DCC snapshot builder reads them
     /// back through the real code path, producing correct ready_queue,
     /// micro_task_summary, and gate_state fields.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn dcc_ready_query_projection_is_backend_backed() -> Result<(), Box<dyn std::error::Error>>
     {
@@ -32870,7 +32803,6 @@ mod tests {
     /// Register model sessions with worktree bindings in the SessionRegistry
     /// and prove the DCC snapshot builder projects them into DccSessionBinding
     /// with correct model_id, backend, bound_micro_task_id, and worktree_dir.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn dcc_session_binding_projection_matches_runtime_state(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -33066,7 +32998,6 @@ mod tests {
 
     // MT-001 validator-gate closeout posture proof tests.
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn validator_gate_runtime_summary_links_check_evidence(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -33967,7 +33898,6 @@ mod tests {
 
     // MT-003 backend-backed DCC collaboration projection tests.
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn governance_workflow_mirror_gate_transition_emits_fr_event(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -34190,6 +34120,7 @@ mod tests {
 
         let mailbox = crate::role_mailbox::RoleMailbox::new_for_root(
             tmp.path().to_path_buf(),
+            state.surreal.clone(),
             state.flight_recorder.clone(),
         )?;
         let log_entries = mailbox.query_workflow_spec_session_log(
@@ -34199,7 +34130,8 @@ mod tests {
                 work_packet_id: Some(wp_id.to_string()),
                 limit: 16,
             },
-        )?;
+        )
+        .await?;
         assert_eq!(log_entries.len(), 2);
         let activation_entry = log_entries
             .iter()
@@ -34229,7 +34161,6 @@ mod tests {
     /// JSONL) and prove the DCC snapshot builder reads them back through the
     /// real code path, producing correct active_threads, pending_wait_reasons,
     /// mailbox_summary, evidence refs, and linked work IDs.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn dcc_mailbox_projection_preserves_wait_reasons(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -34529,7 +34460,6 @@ mod tests {
     /// deterministically query entries by WorkflowStateFamily and
     /// WorkflowQueueReasonCode without lane-name heuristics — and that
     /// allowed_action_ids remain visible through the filtered results.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn dcc_task_board_filters_by_state_family_and_queue_reason(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -34768,7 +34698,6 @@ mod tests {
 
     // ── MT-005: compact summary contract (6.3) ──────────────────────────
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn dcc_compact_summary_contract_preserves_stable_ids(
     ) -> Result<(), Box<dyn std::error::Error>> {

@@ -427,9 +427,7 @@ async fn authenticated_document_admits_real_yjs_canonical_producers_and_revoked_
         handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::compose_module_schemas(
             fixture.isolated.storage()).await.expect("module schemas as the product installs them");
         let workspace = fixture.workspace().await;
-        let recorder = Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_on_path(
-            &fixture.isolated.scope_path().join("crdt-document-flight-recorder.duckdb"), 7,
-        ).expect("actual owned ancillary recorder for document API"));
+        let recorder = Arc::new(handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(fixture.isolated.storage().clone(), 7).expect("actual owned ancillary recorder for document API"));
         let state = handshake_core::AppState {
             storage: fixture.database.as_ref().expect("open canonical database").clone(),
             surreal: fixture.isolated.storage().clone(),

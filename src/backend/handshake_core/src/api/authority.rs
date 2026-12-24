@@ -1529,7 +1529,7 @@ async fn revoke_member_enrollment(
     }
 }
 
-#[cfg(all(any(test, feature = "test-utils"), feature = "duckdb-flight-recorder", feature = "os-keychain"))]
+#[cfg(all(any(test, feature = "test-utils"), feature = "os-keychain"))]
 pub mod local_account_http_test_support {
     use super::*;
     use crate::api::MountedRequestExt;
@@ -1618,7 +1618,7 @@ pub mod local_account_http_test_support {
             .await
             .unwrap();
         let recorder = Arc::new(
-            crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7).unwrap(),
+            crate::flight_recorder::surreal::SurrealFlightRecorder::new(backend.storage.clone(), 7).unwrap(),
         );
         let state = AppState {
             storage: backend.database.clone(),
@@ -1808,7 +1808,7 @@ pub mod local_account_http_test_support {
 }
 
 /// What the shared login and rights checks answer when the store fails.
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod store_fault_tests {
     use super::*;
     use crate::api::workspaces::tests::{
@@ -1903,7 +1903,7 @@ mod store_fault_tests {
     }
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder", feature = "os-keychain"))]
+#[cfg(all(test, feature = "os-keychain"))]
 mod local_account_http_tests {
     use super::*;
     use std::sync::Arc;
@@ -2207,7 +2207,7 @@ mod local_account_http_tests {
             .await
             .unwrap();
         let recorder = Arc::new(
-            crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7).unwrap(),
+            crate::flight_recorder::surreal::SurrealFlightRecorder::new(backend.storage.clone(), 7).unwrap(),
         );
         let state = AppState {
             storage: backend.database.clone(),
@@ -2452,7 +2452,7 @@ mod local_account_http_tests {
             .await
             .unwrap();
         let recorder = Arc::new(
-            crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7).unwrap(),
+            crate::flight_recorder::surreal::SurrealFlightRecorder::new(backend.storage.clone(), 7).unwrap(),
         );
         let state = AppState {
             storage: backend.database.clone(),

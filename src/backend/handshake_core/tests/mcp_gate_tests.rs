@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use handshake_core::capabilities::CapabilityRegistry;
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 use handshake_core::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEventType};
 use handshake_core::mcp::errors::McpError;
 use handshake_core::mcp::gate::{
@@ -660,7 +660,7 @@ impl McpTransport for FlakyTestTransport {
 
 #[tokio::test]
 async fn mcp_tool_call_records_fr_events_and_logging() -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -713,29 +713,15 @@ async fn mcp_tool_call_records_fr_events_and_logging() -> Result<(), Box<dyn std
         .await?;
     assert_eq!(result.get("echoed").and_then(|v| v.as_str()), Some("hi"));
 
-    let conn_handle = recorder.connection();
-    let conn = match conn_handle.lock() {
-        Ok(conn) => conn,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    let mut stmt = conn.prepare(
-        "SELECT event_kind, job_id, payload FROM fr_events WHERE job_id = ? ORDER BY event_id ASC",
-    )?;
-    let rows = stmt.query_map(duckdb::params![job_id_str.clone()], |row| {
-        let kind: String = row.get(0)?;
-        let job_id: Option<String> = row.get(1)?;
-        let payload: Option<String> = row.get(2)?;
-        Ok((kind, job_id, payload))
-    })?;
-
     let mut kinds = Vec::new();
     let mut payloads = Vec::new();
-    for row in rows {
-        let (kind, jid, payload_str) = row?;
-        assert_eq!(jid.as_deref(), Some(job_id_str.as_str()));
-        kinds.push(kind);
-        if let Some(payload_str) = payload_str {
-            payloads.push(serde_json::from_str::<Value>(&payload_str).unwrap_or(Value::Null));
+    for row in recorder.list_breadcrumbs().await? {
+        if row.job_id.as_deref() != Some(job_id_str.as_str()) {
+            continue;
+        }
+        kinds.push(row.event_kind);
+        if let Some(payload) = row.payload {
+            payloads.push(serde_json::from_str::<Value>(&payload).unwrap_or(Value::Null));
         }
     }
 
@@ -782,7 +768,7 @@ async fn mcp_tool_call_records_fr_events_and_logging() -> Result<(), Box<dyn std
 #[tokio::test]
 async fn mcp_tool_call_allows_when_session_scoped_grants_satisfy_required_caps(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -880,7 +866,7 @@ async fn mcp_tool_call_allows_when_session_scoped_grants_satisfy_required_caps(
 #[tokio::test]
 async fn mcp_tool_call_denies_when_session_scoped_grants_do_not_satisfy_required_caps(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -984,7 +970,7 @@ async fn mcp_tool_call_denies_when_session_scoped_grants_do_not_satisfy_required
 #[tokio::test]
 async fn mcp_tool_call_denies_and_records_tool_call_when_session_scoped_grants_unavailable(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -1051,7 +1037,7 @@ async fn mcp_tool_call_denies_and_records_tool_call_when_session_scoped_grants_u
 #[tokio::test]
 async fn mcp_tool_call_denies_and_records_tool_call_when_child_session_widens_vs_parent_trust_003(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -1184,7 +1170,7 @@ async fn mcp_tool_call_denies_and_records_tool_call_when_child_session_widens_vs
 #[tokio::test]
 async fn mcp_tools_call_redacts_sensitive_output_before_return_and_recording(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -1247,16 +1233,16 @@ async fn mcp_tools_call_redacts_sensitive_output_before_return_and_recording(
         "expected redaction marker in result"
     );
 
-    let conn_handle = recorder.connection();
-    let conn = match conn_handle.lock() {
-        Ok(conn) => conn,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    let payload_str: String = conn.query_row(
-        "SELECT payload FROM fr_events WHERE event_kind = 'tool.result' AND job_id = ? ORDER BY event_id DESC LIMIT 1",
-        duckdb::params![job_id_str.clone()],
-        |row| row.get(0),
-    )?;
+    let payload_str = recorder
+        .list_breadcrumbs()
+        .await?
+        .into_iter()
+        .rev()
+        .find(|row| {
+            row.event_kind == "tool.result" && row.job_id.as_deref() == Some(job_id_str.as_str())
+        })
+        .and_then(|row| row.payload)
+        .ok_or("payload of the tool.result breadcrumb")?;
     assert!(
         !payload_str.contains(raw_secret),
         "expected fr_events payload to be redacted"
@@ -1282,11 +1268,11 @@ async fn mcp_tools_call_redacts_sensitive_output_before_return_and_recording(
         .unwrap_or("");
     assert_eq!(result_hash.len(), 64, "expected sha256 hex in result_hash");
 
-    let stored_payload_str: String = conn.query_row(
-        "SELECT CAST(payload AS VARCHAR) FROM tool_payloads WHERE tool_call_id = ? AND payload_kind = 'result'",
-        duckdb::params![tool_call_id.to_string()],
-        |row| row.get(0),
-    )?;
+    let stored_payload_str = recorder
+        .tool_payload(tool_call_id, "result")
+        .await?
+        .ok_or("stored tool payload")?
+        .payload;
     assert!(
         !stored_payload_str.contains(raw_secret),
         "expected stored tool payload to be redacted"
@@ -1301,7 +1287,7 @@ async fn mcp_tools_call_redacts_sensitive_output_before_return_and_recording(
 
 #[tokio::test]
 async fn mcp_auto_reconnects_when_transport_severs() -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -1361,7 +1347,7 @@ async fn mcp_auto_reconnects_when_transport_severs() -> Result<(), Box<dyn std::
 #[tokio::test]
 async fn mcp_logging_message_custom_event_kind_creates_breadcrumb(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -1413,32 +1399,16 @@ async fn mcp_logging_message_custom_event_kind_creates_breadcrumb(
         .tools_call(ctx, tool_id.as_str(), json!({ "message": "hi" }))
         .await?;
 
-    let conn_handle = recorder.connection();
-    let conn = match conn_handle.lock() {
-        Ok(conn) => conn,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    let mut stmt = conn.prepare(
-        "SELECT event_kind, source, job_id FROM fr_events WHERE message = ? ORDER BY event_id ASC",
-    )?;
-    let rows = stmt.query_map(
-        duckdb::params!["stub tool called (custom event kind)"],
-        |row| {
-            let kind: String = row.get(0)?;
-            let source: String = row.get(1)?;
-            let job_id: Option<String> = row.get(2)?;
-            Ok((kind, source, job_id))
-        },
-    )?;
-
     let mut found_custom = false;
     let mut found_breadcrumb = false;
-    for row in rows {
-        let (kind, source, job_id) = row?;
-        if kind == "stub.custom" && job_id.as_deref() == Some(job_id_str.as_str()) {
+    for row in recorder.list_breadcrumbs().await? {
+        if row.message.as_deref() != Some("stub tool called (custom event kind)") {
+            continue;
+        }
+        if row.event_kind == "stub.custom" && row.job_id.as_deref() == Some(job_id_str.as_str()) {
             found_custom = true;
         }
-        if kind == "mcp.logging" && source == server_id && job_id.is_none() {
+        if row.event_kind == "mcp.logging" && row.source == server_id && row.job_id.is_none() {
             found_breadcrumb = true;
         }
     }
@@ -1451,7 +1421,7 @@ async fn mcp_logging_message_custom_event_kind_creates_breadcrumb(
 
 #[tokio::test]
 async fn mcp_schema_validation_failure_is_explicit() -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
     let job_id = Uuid::now_v7();
@@ -1507,7 +1477,7 @@ async fn mcp_schema_validation_failure_is_explicit() -> Result<(), Box<dyn std::
 
 #[tokio::test]
 async fn mcp_capability_denied_blocks_tool_call() -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
     let job_id = Uuid::now_v7();
@@ -1558,7 +1528,7 @@ async fn mcp_capability_denied_blocks_tool_call() -> Result<(), Box<dyn std::err
 
 #[tokio::test]
 async fn mcp_consent_deny_and_timeout_are_explicit() -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
     let job_id = Uuid::now_v7();
@@ -1620,7 +1590,7 @@ async fn mcp_consent_deny_and_timeout_are_explicit() -> Result<(), Box<dyn std::
     let client = GatedMcpClient::connect(
         "stub-mcp",
         transport,
-        Arc::new(DuckDbFlightRecorder::new_in_memory(7)?),
+        Arc::new(SurrealFlightRecorder::new_for_test(7).await?),
         registry,
         Arc::new(SlowConsent(Duration::from_millis(100))),
         gate,
@@ -1639,7 +1609,7 @@ async fn mcp_consent_deny_and_timeout_are_explicit() -> Result<(), Box<dyn std::
 
 #[tokio::test]
 async fn mcp_timeout_sends_notifications_cancelled() -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
     let job_id = Uuid::now_v7();
@@ -1701,7 +1671,7 @@ async fn mcp_timeout_sends_notifications_cancelled() -> Result<(), Box<dyn std::
 
 #[tokio::test]
 async fn mcp_path_escape_and_symlink_are_blocked() -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
     let job_id = Uuid::now_v7();
@@ -1776,16 +1746,15 @@ async fn mcp_path_escape_and_symlink_are_blocked() -> Result<(), Box<dyn std::er
     assert!(matches!(err, McpError::SecurityViolation(_)));
 
     // Gate decision is recorded for security denials.
-    let conn_handle = recorder.connection();
-    let conn = match conn_handle.lock() {
-        Ok(conn) => conn,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    let mut stmt = conn.prepare(
-        "SELECT COUNT(*) FROM fr_events WHERE job_id = ? AND event_kind = 'mcp.gate.decision'",
-    )?;
-    let decision_count: i64 =
-        stmt.query_row(duckdb::params![job_id.to_string()], |row| row.get(0))?;
+    let decision_count = recorder
+        .list_breadcrumbs()
+        .await?
+        .iter()
+        .filter(|row| {
+            row.event_kind == "mcp.gate.decision"
+                && row.job_id.as_deref() == Some(job_id.to_string().as_str())
+        })
+        .count();
     assert!(
         decision_count >= 1,
         "expected at least one mcp.gate.decision row"

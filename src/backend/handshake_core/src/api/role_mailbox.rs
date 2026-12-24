@@ -109,7 +109,8 @@ async fn create_message(
     Json(req): Json<CreateMessageApiRequest>,
 ) -> Result<Json<RoleMailboxMessage>, String> {
     let mailbox =
-        RoleMailbox::new_for_repo(state.flight_recorder.clone()).map_err(|e| e.to_string())?;
+        RoleMailbox::new_for_repo(state.surreal.clone(), state.flight_recorder.clone())
+            .map_err(|e| e.to_string())?;
     let internal = CreateRoleMailboxMessageRequest {
         thread_id: req.thread_id,
         thread_subject: req.thread_subject,
@@ -137,7 +138,8 @@ async fn add_transcription_link(
     Json(req): Json<AddTranscriptionApiRequest>,
 ) -> Result<Json<Value>, String> {
     let mailbox =
-        RoleMailbox::new_for_repo(state.flight_recorder.clone()).map_err(|e| e.to_string())?;
+        RoleMailbox::new_for_repo(state.surreal.clone(), state.flight_recorder.clone())
+            .map_err(|e| e.to_string())?;
     let internal = AddTranscriptionLinkRequest {
         thread_id: req.thread_id,
         message_id: req.message_id,

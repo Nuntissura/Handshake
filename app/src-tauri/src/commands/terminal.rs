@@ -522,7 +522,7 @@ pub fn spawn_terminal_forwarder(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::flight_recorder::EventFilter;
 
     #[cfg(windows)]
@@ -572,7 +572,7 @@ mod tests {
     #[tokio::test]
     async fn run_command_success_returns_output_records_receipt_and_reclaims_session(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
         let runtime = TerminalRuntime::new(Arc::new(CapabilityRegistry::new()), recorder.clone());
         let (shell, args) = successful_pty_command();
 
@@ -634,7 +634,7 @@ mod tests {
     #[tokio::test]
     async fn run_command_timeout_is_explicit_and_reclaims_session(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
         let runtime = TerminalRuntime::new(Arc::new(CapabilityRegistry::new()), recorder.clone());
         let (shell, args) = slow_pty_command();
 

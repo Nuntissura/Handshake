@@ -71,7 +71,7 @@ impl Harness {
             .expect("bootstrap canonical production schemas");
         let account = cloud_support::account_session_support::AccountFixture::install(&storage).await;
         let recorder = std::sync::Arc::new(
-            handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+            handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(storage.clone(), 7)
                 .expect("create bounded MT-018 fixture recorder"),
         );
         let state = handshake_core::AppState {

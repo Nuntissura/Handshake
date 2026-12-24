@@ -27,6 +27,8 @@ use tokio_util::sync::CancellationToken;
 use super::{DefaultStorageGuard, StorageGuard, StorageResult};
 
 mod cloud_model_lane;
+pub(crate) mod flight_recorder;
+mod role_mailbox;
 mod loom_search;
 mod model_lane;
 mod model_registry;
@@ -3327,6 +3329,7 @@ struct SurrealStorageInner {
     recovery_run_gate: keyed_lock::KeyedLockRegistry,
     atelier_locks: keyed_lock::KeyedLockRegistry,
     watcher_admission_credentials: Option<Arc<WatcherAdmissionCredentials>>,
+    flight_recorder: flight_recorder::RecorderStore,
     watcher_admission_configured: AtomicBool,
     run_summary_filled: AtomicBool,
     session_clean_up_works: AtomicBool,
@@ -4056,6 +4059,7 @@ impl SurrealStorage {
                 atelier_locks: keyed_lock::KeyedLockRegistry::keyed(),
                 watcher_admission_credentials: watcher_admission_credentials_of_this_start().map(Arc::new),
                 watcher_admissions: StdMutex::new(BTreeMap::new()),
+                flight_recorder: flight_recorder::RecorderStore::default(),
                 watcher_admission_configured: AtomicBool::new(false),
                 run_summary_filled: AtomicBool::new(false),
                 session_clean_up_works: AtomicBool::new(false),
@@ -6445,6 +6449,10 @@ impl SurrealStorage {
         if INSIDE_SURREAL_OPERATION.try_with(|_| ()).is_ok() {
             return Err(SurrealStorageError::ReentrantShutdown);
         }
+        // Queued recorder rows are written while the store still takes operations.
+        if self.is_accepting_operations() {
+            self.drain_recorders().await;
+        }
 
         let mut receiver = {
             let mut coordinator = self.inner.shutdown.lock().await;
@@ -6609,6 +6617,8 @@ impl SurrealStorage {
         let Some(client) = guard.take() else {
             return Ok(());
         };
+        // Under the write lease: no recorder statement is running.
+        inner.flight_recorder.end_sessions().await;
         drop(guard);
         drop(client);
         wait_for_engine_release(&inner.config.path, release_budget)

@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::capabilities::CapabilityRegistry;
 use crate::flight_recorder::{
-    duckdb::store_terminal_output_redacted, FlightRecorder, FlightRecorderActor,
+    FlightRecorder, FlightRecorderActor,
     FlightRecorderEvent, FlightRecorderEventType, TerminalCommandEvent,
 };
 use crate::terminal::config::TerminalConfig;
@@ -492,26 +492,18 @@ impl TerminalService {
 
         let mut stdout_ref: Value = Value::Null;
         let mut stderr_ref: Value = Value::Null;
-        if let Some(conn) = flight_recorder.duckdb_connection() {
-            let conn = conn.lock().map_err(|_| {
-                TerminalError::RedactionFailed("HSK-TERM-006: duckdb lock error".to_string())
-            })?;
+        if let Some(store) = flight_recorder.recorder_store() {
+            store
+                .store_terminal_output_redacted(event.event_id, &stdout_redacted, &stderr_redacted)
+                .map_err(|e| {
+                    TerminalError::RedactionFailed(format!(
+                        "HSK-TERM-006: failed to store terminal output: {}",
+                        e
+                    ))
+                })?;
 
-            store_terminal_output_redacted(
-                &conn,
-                event.event_id,
-                &stdout_redacted,
-                &stderr_redacted,
-            )
-            .map_err(|e| {
-                TerminalError::RedactionFailed(format!(
-                    "HSK-TERM-006: failed to store terminal output: {}",
-                    e
-                ))
-            })?;
-
-            stdout_ref = Value::String(format!("duckdb:terminal_output:{}:stdout", event.event_id));
-            stderr_ref = Value::String(format!("duckdb:terminal_output:{}:stderr", event.event_id));
+            stdout_ref = Value::String(format!("flight_recorder:terminal_output:{}:stdout", event.event_id));
+            stderr_ref = Value::String(format!("flight_recorder:terminal_output:{}:stderr", event.event_id));
         }
 
         if let Value::Object(map) = &mut event.payload {

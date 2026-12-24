@@ -280,22 +280,15 @@ pub fn single_engine_registry(engine_id: &str) -> MexRegistry {
 mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
-    #[cfg(feature = "duckdb-flight-recorder")]
     use std::sync::Arc;
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     use serde_json::Value;
-    #[cfg(feature = "duckdb-flight-recorder")]
     use uuid::Uuid;
 
     use super::*;
-    #[cfg(feature = "duckdb-flight-recorder")]
     use crate::capabilities::CapabilityRegistry;
-    #[cfg(feature = "duckdb-flight-recorder")]
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
-    #[cfg(feature = "duckdb-flight-recorder")]
+    use crate::flight_recorder::surreal::SurrealFlightRecorder;
     use crate::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEventType};
-    #[cfg(feature = "duckdb-flight-recorder")]
     use crate::mex::gates::{
         BudgetGate, CapabilityGate, DetGate, GatePipeline, IntegrityGate, ProvenanceGate,
         SchemaGate,
@@ -348,13 +341,12 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_mex_runtime_emits_tool_call_and_result_in_fr_events(
     ) -> Result<(), Box<dyn std::error::Error>> {
         use tokio::time::{timeout, Duration};
 
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
         let registry = single_engine_registry("test_engine");
         let capability_registry = CapabilityRegistry::new();
         let gates = GatePipeline::new(vec![
@@ -408,28 +400,14 @@ mod tests {
 
         let job_id = op.op_id.to_string();
         let (kinds, payloads) = {
-            let conn_handle = recorder.connection();
-            let conn = match conn_handle.lock() {
-                Ok(conn) => conn,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            let mut stmt = conn.prepare(
-                "SELECT event_kind, job_id, payload FROM fr_events WHERE job_id = ? ORDER BY event_id ASC",
-            )?;
-            let rows = stmt.query_map(duckdb::params![job_id.clone()], |row| {
-                let event_kind: String = row.get(0)?;
-                let job_id: Option<String> = row.get(1)?;
-                let payload: Option<String> = row.get(2)?;
-                Ok((event_kind, job_id, payload))
-            })?;
-
             let mut kinds = Vec::new();
             let mut payloads = Vec::new();
-            for row in rows {
-                let (kind, jid, payload_str) = row?;
-                assert_eq!(jid.as_deref(), Some(job_id.as_str()));
-                kinds.push(kind);
-                if let Some(payload_str) = payload_str {
+            for row in recorder.list_breadcrumbs().await? {
+                if row.job_id.as_deref() != Some(job_id.as_str()) {
+                    continue;
+                }
+                kinds.push(row.event_kind);
+                if let Some(payload_str) = row.payload {
                     payloads
                         .push(serde_json::from_str::<Value>(&payload_str).unwrap_or(Value::Null));
                 }

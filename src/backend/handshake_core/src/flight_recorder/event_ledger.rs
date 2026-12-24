@@ -1,8 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use duckdb::Connection as DuckDbConnection;
 use serde_json::{json, Value};
 
 use crate::kernel::{KernelActor, KernelEvent, KernelEventType, NewKernelEvent};
@@ -122,8 +121,12 @@ impl FlightRecorder for EventLedgerFlightRecorderMirror {
         self.mirror_terminal_event(&event).await
     }
 
-    fn duckdb_connection(&self) -> Option<Arc<Mutex<DuckDbConnection>>> {
-        self.inner.duckdb_connection()
+    fn recorder_store(&self) -> Option<super::surreal::SurrealFlightRecorder> {
+        self.inner.recorder_store()
+    }
+
+    async fn delete_workspace_events(&self, workspace_id: &str) -> Result<u64, RecorderError> {
+        self.inner.delete_workspace_events(workspace_id).await
     }
 
     async fn enforce_retention(&self) -> Result<u64, RecorderError> {
@@ -188,6 +191,7 @@ mod tests {
     use super::*;
     use crate::kernel::KernelEvent;
     use crate::storage::{StorageError, StorageResult};
+    use std::sync::Mutex;
     use uuid::Uuid;
 
     #[derive(Default)]

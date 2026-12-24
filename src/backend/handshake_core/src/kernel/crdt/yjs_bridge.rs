@@ -1046,7 +1046,7 @@ pub async fn pull_yjs_updates(
     })
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::knowledge_crdt::{is_record_user_denial, routes, KnowledgeAccount};

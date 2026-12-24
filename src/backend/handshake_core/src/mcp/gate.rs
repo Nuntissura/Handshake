@@ -13,7 +13,6 @@ use crate::ace::ArtifactHandle;
 use crate::bundles::redactor::SecretRedactor;
 use crate::bundles::schemas::RedactionMode;
 use crate::capabilities::CapabilityRegistry;
-use crate::flight_recorder::duckdb::store_tool_payload_redacted;
 use crate::flight_recorder::{
     canonical_json_sha256_hex, model_run_activity_span_id, model_session_span_id,
     tool_call_activity_span_id, FlightRecorder, FlightRecorderActor, FlightRecorderEvent,
@@ -895,12 +894,9 @@ impl GatedMcpClient {
         let (args_redacted, args_redaction_logs) =
             redactor.redact_value(&arguments, RedactionMode::SafeDefault, "tool_gate/mcp/args");
 
-        let (args_handle, args_hash) = if let Some(conn) = self.flight_recorder.duckdb_connection()
-        {
-            let conn = conn.lock().map_err(|_| {
-                McpError::FlightRecorder("duckdb connection lock error".to_string())
-            })?;
-            store_tool_payload_redacted(&conn, tool_call_id, "args", &args_redacted)
+        let (args_handle, args_hash) = if let Some(store) = self.flight_recorder.recorder_store() {
+            store
+                .store_tool_payload_redacted(tool_call_id, "args", &args_redacted)
                 .map_err(|e| McpError::FlightRecorder(e.to_string()))?
         } else {
             let artifact_path =
@@ -1820,13 +1816,9 @@ impl GatedMcpClient {
                     "tool_gate/mcp/result",
                 );
 
-                let (result_handle, result_hash) = if let Some(conn) =
-                    self.flight_recorder.duckdb_connection()
-                {
-                    let conn = conn.lock().map_err(|_| {
-                        McpError::FlightRecorder("duckdb connection lock error".to_string())
-                    })?;
-                    store_tool_payload_redacted(&conn, tool_call_id, "result", &result_redacted)
+                let (result_handle, result_hash) = if let Some(store) = self.flight_recorder.recorder_store() {
+                    store
+                        .store_tool_payload_redacted(tool_call_id, "result", &result_redacted)
                         .map_err(|e| McpError::FlightRecorder(e.to_string()))?
                 } else {
                     let artifact_path =

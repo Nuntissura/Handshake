@@ -1663,7 +1663,7 @@ mod tests {
     #[cfg(feature = "candle-runtime-engine")]
     #[tokio::test]
     async fn a_hot_chat_model_answers_two_messages_after_one_load() {
-        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::flight_recorder::surreal::SurrealFlightRecorder;
         use crate::flight_recorder::{EventFilter, FlightRecorder};
         use crate::model_runtime::chat_models::{ChatModelKey, ChatModels, FreshModel};
         use futures::StreamExt;
@@ -1681,7 +1681,7 @@ mod tests {
             content_sha256: first.runtime.artifact_integrity(first.model_id).unwrap().profile_content_sha256().to_owned(),
             context_tokens: None,
         };
-        let recorder: Arc<dyn FlightRecorder> = Arc::new(DuckDbFlightRecorder::new_in_memory(1).expect("recorder"));
+        let recorder: Arc<dyn FlightRecorder> = Arc::new(SurrealFlightRecorder::new_for_test(1).await.expect("recorder"));
         let models = Arc::new(ChatModels::new(std::time::Duration::from_secs(600), || false));
         for _ in 0..2 {
             let model = models.take(key.clone(), ModelId::new_v7(), Some(recorder.clone()), load).await.expect("model");

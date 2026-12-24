@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     str::FromStr,
-    sync::{Arc, Mutex, OnceLock},
+    sync::OnceLock,
 };
 use surrealdb::types::{RecordId, SurrealValue};
 use uuid::Uuid;
@@ -28,8 +28,8 @@ use crate::diagnostics::{
     DiagFilter, Diagnostic, DiagnosticActor, DiagnosticInput, DiagnosticSeverity,
     DiagnosticSurface, ProblemGroup,
 };
-use crate::flight_recorder::duckdb::{DiagnosticOwner, DuckDbFlightRecorder};
-use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+use crate::flight_recorder::surreal::{DiagnosticOwner, SurrealFlightRecorder};
+use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction, ResourceKind};
 use crate::storage::StorageError;
 use crate::swarm_orchestration::model_lane::{ModelLaneDiagnosticsProjection, ModelLaneStore};
 use crate::AppState;
@@ -287,14 +287,14 @@ async fn authorize_person_diagnostics(
     Ok((broker, workspace_id))
 }
 
-/// The store and the owner whose diagnostics the caller may read. All logins of the same person in
-/// the same access space count, ended ones included.
+/// The store, the owner whose diagnostics the caller may read and the login that reads them. All
+/// logins of the same person in the same access space count, ended ones included.
 async fn person_diagnostics_reader(
     state: &AppState,
     headers: &HeaderMap,
     named: Option<&str>,
     host: &HostSelection,
-) -> PersonResult<(Arc<Mutex<duckdb::Connection>>, DiagnosticOwner)> {
+) -> PersonResult<(SurrealFlightRecorder, DiagnosticOwner, RecordUserScope)> {
     let (broker, workspace_id) =
         authorize_person_diagnostics(state, headers, named, host, &Method::GET).await?;
     let sessions = own_login_sessions(
@@ -307,13 +307,13 @@ async fn person_diagnostics_reader(
     .map_err(|_| diagnostics_failure("read_login_sessions"))?;
     let store = state
         .flight_recorder
-        .duckdb_connection()
+        .recorder_store()
         .ok_or_else(|| diagnostics_failure("open_diagnostics_store"))?;
     let owner = DiagnosticOwner {
         sessions: session_keys(&sessions),
         workspace_id,
     };
-    Ok((store, owner))
+    Ok((store, owner, broker.record_user_scope))
 }
 
 /// An empty selector names no workspace.
@@ -329,9 +329,12 @@ async fn list_diagnostics(
 ) -> PersonResult<Json<Vec<Diagnostic>>> {
     query.wsid = named_workspace(query.wsid);
     let filter = into_filter(query).map_err(invalid_diagnostics_input)?;
-    let (store, owner) =
+    let (store, owner, login) =
         person_diagnostics_reader(&state, &headers, filter.wsid.as_deref(), &host).await?;
-    DuckDbFlightRecorder::own_diagnostics(&store, filter, &owner)
+    state
+        .surreal
+        .with_record_user_scope(login, store.own_diagnostics(filter, &owner))
+        .await
         .map(Json)
         .map_err(|_| diagnostics_failure("list_diagnostics"))
 }
@@ -344,9 +347,12 @@ async fn list_problems(
 ) -> PersonResult<Json<Vec<ProblemGroup>>> {
     query.wsid = named_workspace(query.wsid);
     let filter = into_filter(query).map_err(invalid_diagnostics_input)?;
-    let (store, owner) =
+    let (store, owner, login) =
         person_diagnostics_reader(&state, &headers, filter.wsid.as_deref(), &host).await?;
-    DuckDbFlightRecorder::own_problems(&store, filter, &owner)
+    state
+        .surreal
+        .with_record_user_scope(login, store.own_problems(filter, &owner))
+        .await
         .map(Json)
         .map_err(|_| diagnostics_failure("list_problems"))
 }
@@ -364,9 +370,12 @@ async fn get_diagnostic(
     Query(query): Query<DiagnosticWorkspaceQuery>,
 ) -> PersonResult<Json<Diagnostic>> {
     let named = named_workspace(query.wsid);
-    let (store, owner) =
+    let (store, owner, login) =
         person_diagnostics_reader(&state, &headers, named.as_deref(), &host).await?;
-    DuckDbFlightRecorder::own_diagnostic(&store, id, &owner)
+    state
+        .surreal
+        .with_record_user_scope(login, store.own_diagnostic(id, &owner))
+        .await
         .map_err(|_| diagnostics_failure("read_diagnostic"))?
         .map(Json)
         .ok_or_else(diagnostic_not_found)

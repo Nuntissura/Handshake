@@ -2227,7 +2227,7 @@ struct CreateLoomFolderRequest {
 
 /// WP-KERNEL-012 E3 MT-022: best-effort Tier-1 Flight Recorder mirror of a Loom
 /// folder mutation. The DURABLE receipt is the atomic KNOWLEDGE_LOOM_FOLDER_MUTATED
-/// EventLedger row appended inside the storage transaction; this DuckDB mirror is
+/// EventLedger row appended inside the storage transaction; this recorder mirror is
 /// observability only and its failure never affects the committed mutation.
 async fn record_loom_folder_flight_event(
     state: &AppState,
@@ -3038,7 +3038,12 @@ async fn record_block_view_event_idempotent(
         }
         return Err(internal_error(write_error));
     }
-    Ok(())
+    // The caller marks the publication as done, so the row has to be in the store first.
+    state
+        .flight_recorder
+        .confirm_recorded(event.event_id)
+        .await
+        .map_err(internal_error)
 }
 
 async fn reconcile_block_view_events(
@@ -7145,13 +7150,13 @@ async fn query_block_view_results(
         .await
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     #[cfg(feature = "os-keychain")]
     use crate::api::MountedRequestExt;
     use crate::capabilities::CapabilityRegistry;
-    use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter};
+    use crate::flight_recorder::{surreal::SurrealFlightRecorder, EventFilter};
     use crate::llm::in_memory::InMemoryLlmClient;
     use crate::storage::{tests::embedded_test_backend, Database, NewWorkspace};
     use axum::{
@@ -7258,7 +7263,7 @@ mod tests {
     ) -> Result<(AppState, crate::storage::tests::EmbeddedTestBackend), Box<dyn std::error::Error>>
     {
         let backend = embedded_test_backend().await?;
-        let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let flight_recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 7)?);
 
         let state = AppState {
             storage: backend.database.clone(),
@@ -8884,7 +8889,7 @@ mod tests {
     ) -> Result<(AppState, crate::storage::tests::EmbeddedTestBackend), Box<dyn std::error::Error>>
     {
         let backend = embedded_test_backend().await?;
-        let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let flight_recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 7)?);
         let state = AppState {
             storage: backend.database.clone(),
             surreal: backend.storage.clone(),
@@ -10162,35 +10167,23 @@ mod tests {
     }
 
     /// MT-027 V3: prove the transactional outbox recovery matrix against real
-    /// storage and a real DuckDB recorder. No mock recorder participates.
+    /// storage and the real recorder. No mock recorder participates.
     #[tokio::test]
     async fn mt027_block_view_publication_survives_outage_restart_races_and_retention(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let (mut state, _store) = setup_state().await?;
         let workspace_id = create_workspace(&state).await?;
-        let recorder_dir = TempDir::new()?;
-        let recorder_path = recorder_dir.path().join("mt027-flight-recorder.duckdb");
-        let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&recorder_path, 7)?);
-        let recorder_connection = recorder.connection();
+        let recorder = Arc::new(SurrealFlightRecorder::new(state.surreal.clone(), 7)?);
         state.flight_recorder = recorder.clone();
-        state.diagnostics = recorder;
+        state.diagnostics = recorder.clone();
 
         // Recorder outage after the SurrealDB commit: publication fails and
         // durable intent remains retryable until a reconstructed service object
-        // drains it after the real DuckDB surface returns.
+        // drains it after the store takes writes again.
         let outage_id = Uuid::new_v4().to_string();
         let outage = mt027_create_pending_view(&state, &workspace_id, &outage_id).await?;
         let outage_event_id = outage.publication_event_id.expect("outage event id");
-        recorder_connection
-            .lock()
-            .expect("recorder connection")
-            .execute_batch(
-                "DROP INDEX IF EXISTS idx_events_trace_id;
-                 DROP INDEX IF EXISTS idx_events_job_id;
-                 DROP INDEX IF EXISTS idx_events_model_session_id;
-                 DROP INDEX IF EXISTS idx_events_timestamp;
-                 ALTER TABLE events RENAME TO events_mt027_offline;",
-            )?;
+        recorder.fail_writes(true);
         assert!(
             reconcile_block_view_events(&state, Some(&workspace_id), Some(outage_event_id))
                 .await
@@ -10198,11 +10191,8 @@ mod tests {
             "a real recorder outage must not be reported as publication success"
         );
         assert!(!mt027_is_published(&state, &workspace_id, outage_event_id).await?);
-        recorder_connection
-            .lock()
-            .expect("recorder connection")
-            .execute_batch("ALTER TABLE events_mt027_offline RENAME TO events")?;
-        let restarted = Arc::new(DuckDbFlightRecorder::new(recorder_connection.clone(), 7)?);
+        drop(recorder);
+        let restarted = Arc::new(SurrealFlightRecorder::new(state.surreal.clone(), 7)?);
         state.flight_recorder = restarted.clone();
         state.diagnostics = restarted;
         reconcile_block_view_events(&state, Some(&workspace_id), Some(outage_event_id))
@@ -10238,7 +10228,7 @@ mod tests {
                 )
             })?;
         assert!(!mt027_is_published(&state, &workspace_id, crash_event_id).await?);
-        let restarted = Arc::new(DuckDbFlightRecorder::new(recorder_connection.clone(), 7)?);
+        let restarted = Arc::new(SurrealFlightRecorder::new(state.surreal.clone(), 7)?);
         state.flight_recorder = restarted.clone();
         state.diagnostics = restarted;
         reconcile_block_view_events(&state, Some(&workspace_id), Some(crash_event_id))

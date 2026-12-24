@@ -1986,7 +1986,7 @@ use handshake_core::test_harness::crdt_workspace::{AuthenticatedModelLaneFixture
 use handshake_core::swarm_orchestration::model_lane as lane;
 
 fn navigation_app_state(storage: &SurrealStorage) -> handshake_core::AppState {
-    let recorder = std::sync::Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7).expect("bounded navigation fixture recorder"));
+    let recorder = std::sync::Arc::new(handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(storage.clone(), 7).expect("bounded navigation fixture recorder"));
     handshake_core::AppState {
         storage: std::sync::Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(storage.clone())),
         surreal: storage.clone(), flight_recorder: recorder.clone(), diagnostics: recorder,

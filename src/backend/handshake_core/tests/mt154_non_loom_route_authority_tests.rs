@@ -2907,7 +2907,7 @@ async fn runtime_chat_last(m: &Matrix, session_id: &str) -> Value {
 /// POST /workspaces/:ws/flight_recorder/runtime_chat_event writes its durable receipt as the
 /// account record user with the SESSION PRINCIPAL as actor (AC-154-5), the owner reads it and
 /// another account reads none of it; anonymous and other-account ingestion are denied with no
-/// receipt; and the DuckDB Flight Recorder read route (D-154-2) never returns another account's
+/// receipt; and the Flight Recorder read route (D-154-2) never returns another account's
 /// workspace and refuses unscoped enumeration without fr.read.global.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt154_flight_recorder_runtime_chat_receipt_is_session_attributed() {
@@ -2999,7 +2999,7 @@ async fn mt154_flight_recorder_runtime_chat_receipt_is_session_attributed() {
         "another account reads none of the owner's receipts: {other_events}"
     );
 
-    // D-154-2: DuckDB Flight Recorder reads stay behind fr.read on the path workspace.
+    // D-154-2: Flight Recorder reads stay behind fr.read on the path workspace.
     let other_workspace = m.other.create_workspace(&m.state).await;
     let (status, body) = status_and_json(
         m.other

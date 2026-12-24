@@ -5174,7 +5174,7 @@ fn profile_app_state(
     fixture: &AuthenticatedModelLaneFixture,
 ) -> handshake_core::AppState {
     let recorder = Arc::new(
-        handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+        handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(storage.clone(), 7)
             .expect("in-memory recorder"),
     );
     handshake_core::AppState {

@@ -1191,7 +1191,7 @@ async fn original_replay_scope_read_orders_by_projected_event_sequence() {
     removed.expect("remove the replay scope read store");
 }
 
-#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "test-utils")]
 mod full_main_shutdown {
     use super::apply_quiet_process_flags;
     use handshake_core::flight_recorder::shutdown_proof::{
@@ -1761,5 +1761,5 @@ mod full_main_shutdown {
     }
 }
 
-#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "test-utils")]
 pub use full_main_shutdown::FullMainChild;

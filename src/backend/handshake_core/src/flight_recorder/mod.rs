@@ -1,9 +1,7 @@
 use std::{
     fmt,
-    sync::{Arc, Mutex},
 };
 
-use ::duckdb::Connection as DuckDbConnection;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -13,12 +11,12 @@ use thiserror::Error;
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
-pub mod duckdb;
-#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "test-utils")]
 pub mod shutdown_proof {
     use super::*;
     use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
     use std::io::{Read, Write};
+    use std::sync::Mutex;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
     use tokio::sync::Notify;
 
@@ -82,7 +80,7 @@ pub mod shutdown_proof {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "snake_case")]
     pub enum ProofFailureClass {
-        OwnedTemporarySequenceExhausted,
+        InjectedWriteFailure,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -385,8 +383,11 @@ pub mod events_agent_activity;
 pub mod events_llm_infer;
 pub mod fr_emitter;
 pub mod fr_event_registry;
+#[cfg(test)]
+mod route_corpus_tests;
 pub mod span_repo;
 pub mod spans;
+pub mod surreal;
 pub mod workflow_event_kinds;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -6643,8 +6644,8 @@ impl EventFilter {
 
 #[async_trait]
 pub trait FlightRecorder: Send + Sync {
-    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
-    fn recorder_proof_control(&self) -> Option<Arc<shutdown_proof::RecorderProofControl>> {
+    #[cfg(feature = "test-utils")]
+    fn recorder_proof_control(&self) -> Option<std::sync::Arc<shutdown_proof::RecorderProofControl>> {
         None
     }
 
@@ -6657,13 +6658,23 @@ pub trait FlightRecorder: Send + Sync {
         Ok(0)
     }
 
-    /// If backed by DuckDB, returns the shared connection so subsystems can create additional tables
-    /// in the existing `data/flight_recorder.db` file.
-    fn duckdb_connection(&self) -> Option<Arc<Mutex<DuckDbConnection>>> {
+    /// The store behind this recorder, for the callers that need more than the common operations:
+    /// tool breadcrumbs, tool payloads, terminal output, the account reads and the confirmation of a
+    /// write. A wrapper passes on the one of the recorder it wraps.
+    fn recorder_store(&self) -> Option<surreal::SurrealFlightRecorder> {
         None
     }
 
-    /// Enforces the 7-day retention policy (purge old events).
+    /// Fails unless the store holds `event_id`, recorded before, now. Recording is queued; a caller
+    /// that is about to state durably that an event was recorded asks this first.
+    async fn confirm_recorded(&self, event_id: Uuid) -> Result<(), RecorderError> {
+        match self.recorder_store() {
+            Some(store) => store.confirm(event_id).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Enforces the retention window of the recorder (purge old rows).
     /// Returns the number of events purged.
     async fn enforce_retention(&self) -> Result<u64, RecorderError>;
 
@@ -6683,9 +6694,9 @@ pub trait FlightRecorder: Send + Sync {
     ///
     /// Ordering is ascending by timestamp; there is NO row cap (the caller may
     /// time-window via `from`/`to`). The default implementation returns an empty
-    /// vec so a non-DuckDB recorder degrades honestly (the transcript reports the
-    /// FR lane as `unavailable` rather than fabricating rows). DuckDB-backed
-    /// recorders override this with a scoped `SELECT`.
+    /// vec so a recorder without a store degrades honestly (the transcript reports the
+    /// FR lane as `unavailable` rather than fabricating rows). The stored
+    /// recorder overrides this with a scoped `SELECT`.
     async fn list_session_scoped_events(
         &self,
         _session_id: &str,

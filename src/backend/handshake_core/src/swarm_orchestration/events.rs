@@ -466,7 +466,7 @@ where
 /// fallible. This bridge converts an async persistence rejection into the
 /// synchronous producer result after terminal outbox commit acknowledgement:
 /// `emit` does a non-blocking `try_send` into a bounded channel, and a spawned
-/// drain task records each event into the async recorder (e.g. the DuckDB store).
+/// drain task records each event into the async recorder (the Flight Recorder).
 /// A full channel increments a `dropped` counter so event loss is OBSERVABLE
 /// (mirrors the process-ledger overflow counter) rather than silently swallowed.
 ///
@@ -634,11 +634,11 @@ impl DurableSwarmFrBridge {
                                 task_drain_failed.store(true, Ordering::Release);
                             }
                             while let Some(event) = rx.recv().await {
-                                #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+                                #[cfg(feature = "test-utils")]
                                 let proof_event_id = event.event_id;
                                 if let Err(error) = recorder.record_event(event).await {
                                     task_drain_failed.store(true, Ordering::Release);
-                                    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+                                    #[cfg(feature = "test-utils")]
                                     if let Some(control) = recorder.recorder_proof_control() {
                                         control.swarm_failure_observed(proof_event_id);
                                     }
@@ -716,11 +716,11 @@ impl DurableSwarmFrBridge {
                     },
                     event = rx.recv() => match event {
                         Some(event) => {
-                            #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+                            #[cfg(feature = "test-utils")]
                             let proof_event_id = event.event_id;
                             if let Err(error) = recorder.record_event(event).await {
                                 task_drain_failed.store(true, Ordering::Release);
-                                #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+                                #[cfg(feature = "test-utils")]
                                 if let Some(control) = recorder.recorder_proof_control() {
                                     control.swarm_failure_observed(proof_event_id);
                                 }
@@ -968,7 +968,14 @@ async fn retry_one_terminal_outbox(
     };
     let event_id = row.event_id.clone();
     let recorded = match serde_json::from_str::<FlightRecorderEvent>(&row.event_json) {
-        Ok(event) if event.event_id.to_string() == event_id => recorder.record_event(event).await,
+        Ok(event) if event.event_id.to_string() == event_id => {
+            let recorded_id = event.event_id;
+            // The recorder may write later. The outbox row is the only safe copy until then.
+            match recorder.record_event(event).await {
+                Ok(()) => recorder.confirm_recorded(recorded_id).await,
+                failed => failed,
+            }
+        }
         Ok(_) => Err(RecorderError::InvalidEvent(
             "embedded swarm outbox event identity mismatch".to_string(),
         )),
@@ -1355,9 +1362,7 @@ pub(super) mod tests {
         assert_eq!(events[0].payload["outcome"], "failed");
     }
 
-    /// Deterministic in-process recorder so the bridge test runs in default CI
-    /// without the `duckdb-flight-recorder` feature (the real production recorder
-    /// is DuckDB; the bridge contract is recorder-agnostic).
+    /// Deterministic in-process recorder: the bridge contract is recorder-agnostic.
     pub(in crate::swarm_orchestration) struct CollectingRecorder {
         pub(in crate::swarm_orchestration) events: std::sync::Arc<Mutex<Vec<FlightRecorderEvent>>>,
     }
@@ -1503,7 +1508,6 @@ pub(super) mod tests {
         assert!(collected.lock().unwrap().is_empty());
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn scoped_swarm_capture_filters_in_storage_and_reauthorizes_all_five_fields(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1511,7 +1515,7 @@ pub(super) mod tests {
             AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
             ResourceScopeQuery, WorkspaceScopeRef,
         };
-        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorder};
+        use crate::flight_recorder::{surreal::SurrealFlightRecorder, EventFilter, FlightRecorder};
 
         let owner = OwnerAccountId::mint();
         let workspace = WorkspaceScopeRef::new("fr-private").expect("valid workspace scope");
@@ -1548,7 +1552,7 @@ pub(super) mod tests {
             serde_json::from_value(event.payload.clone())?;
         assert_eq!(stamped, attribution, "all five scope fields survive capture");
 
-        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        let recorder = SurrealFlightRecorder::new_for_test(7).await?;
         recorder.record_event(event.clone()).await?;
         // Newer events of another account and of another workspace each fill the bounded result
         // window: the owner still sees the own event only when both are filtered in storage.
@@ -1606,7 +1610,6 @@ pub(super) mod tests {
 
     /// The process stopped after the recorder took the oldest terminal event and before its
     /// outbox row was removed. The repeat must be accepted, or no later row is ever delivered.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn terminal_event_recorded_before_its_outbox_mark_does_not_hold_later_events(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1614,7 +1617,7 @@ pub(super) mod tests {
             AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
             WorkspaceScopeRef,
         };
-        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorder};
+        use crate::flight_recorder::{surreal::SurrealFlightRecorder, EventFilter, FlightRecorder};
 
         let scope = ExactResourceScopeAttribution {
             owner_account_id: OwnerAccountId::mint(),
@@ -1650,7 +1653,7 @@ pub(super) mod tests {
                 .persist(&event.event_id.to_string(), serde_json::to_string(event)?, 8)
                 .await?;
         }
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
         recorder.record_event(events[0].clone()).await?;
 
         let (bridge, drain) =
@@ -1673,6 +1676,50 @@ pub(super) mod tests {
         drop((bridge, drain, outbox));
         backend.close_and_remove().await?;
         Ok(())
+    }
+
+    /// Takes every event and never gets it into its store.
+    struct UnwritingRecorder;
+
+    #[async_trait::async_trait]
+    impl crate::flight_recorder::FlightRecorder for UnwritingRecorder {
+        async fn record_event(
+            &self,
+            _event: FlightRecorderEvent,
+        ) -> Result<(), crate::flight_recorder::RecorderError> {
+            Ok(())
+        }
+
+        async fn confirm_recorded(
+            &self,
+            _event_id: Uuid,
+        ) -> Result<(), crate::flight_recorder::RecorderError> {
+            Err(crate::flight_recorder::RecorderError::SinkError(
+                "injected: the event is not written".to_string(),
+            ))
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, crate::flight_recorder::RecorderError> {
+            Ok(0)
+        }
+
+        async fn list_events(
+            &self,
+            _filter: crate::flight_recorder::EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, crate::flight_recorder::RecorderError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_session_end_the_store_does_not_have_stays_in_the_outbox() {
+        let durable = DurableSwarmEvents::open(Arc::new(UnwritingRecorder)).await;
+        let (event_id, event) = session_end(1, "queued but not written");
+        durable.sink.emit(event).expect("the event is stored in the outbox");
+        assert!(!durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        let pending = durable.outbox.next_pending().await.unwrap().expect("the row waits");
+        assert_eq!(pending.event_id, event_id.to_string());
+        durable.close().await;
     }
 
     /// Holds every delivery until it is opened.

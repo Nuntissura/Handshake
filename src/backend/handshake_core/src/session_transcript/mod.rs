@@ -843,13 +843,12 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn raw_seam_scopes_by_composite_instance_id() {
-        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::flight_recorder::surreal::SurrealFlightRecorder;
         use crate::flight_recorder::FlightRecorder;
 
-        let recorder = DuckDbFlightRecorder::new_in_memory(7).expect("in-memory recorder");
+        let recorder = SurrealFlightRecorder::new_for_test(7).await.expect("in-memory recorder");
         let instance = "qwen2.5-coder#0";
         let other = "qwen2.5-coder#1";
 
@@ -901,13 +900,12 @@ mod tests {
         assert!(kinds.contains(&TranscriptKind::TerminalChunk));
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn raw_seam_time_window_filters() {
-        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::flight_recorder::surreal::SurrealFlightRecorder;
         use crate::flight_recorder::FlightRecorder;
 
-        let recorder = DuckDbFlightRecorder::new_in_memory(7).expect("in-memory recorder");
+        let recorder = SurrealFlightRecorder::new_for_test(7).await.expect("in-memory recorder");
         let instance = "m#0";
         for secs in [10_i64, 100, 1000] {
             recorder

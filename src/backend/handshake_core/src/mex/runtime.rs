@@ -16,7 +16,7 @@ use crate::diagnostics::{
     DiagnosticActor, DiagnosticInput, DiagnosticSeverity, DiagnosticSource, DiagnosticSurface,
     DiagnosticsStore, LinkConfidence,
 };
-use crate::flight_recorder::duckdb::store_tool_payload_redacted;
+use crate::flight_recorder::surreal::FrBreadcrumb;
 use crate::flight_recorder::{
     canonical_json_sha256_hex, FlightRecorder, FlightRecorderActor, FlightRecorderEvent,
     FlightRecorderEventType,
@@ -164,60 +164,23 @@ impl MexRuntime {
         message: &str,
         payload: Value,
     ) -> Result<(), MexRuntimeError> {
-        let Some(conn) = self.flight_recorder.duckdb_connection() else {
+        let Some(store) = self.flight_recorder.recorder_store() else {
             return Ok(());
         };
-        let conn = conn
-            .lock()
-            .map_err(|_| MexRuntimeError::Logging("duckdb connection lock error".to_string()))?;
-
-        let next_id: i64 = conn
-            .prepare("SELECT COALESCE(MAX(event_id), 0) + 1 FROM fr_events")
-            .map_err(|e| MexRuntimeError::Logging(e.to_string()))?
-            .query_row(duckdb::params![], |row| row.get(0))
-            .map_err(|e| MexRuntimeError::Logging(e.to_string()))?;
-
-        let payload_str =
-            serde_json::to_string(&payload).map_err(|e| MexRuntimeError::Logging(e.to_string()))?;
-
-        let source = format!("mex:{}", op.engine_id);
-        let job_id = op.op_id.to_string();
-        let workflow_run_id: Option<&str> = None;
-        let session_id: Option<&str> = None;
-        let task_id: Option<&str> = None;
-
-        conn.execute(
-            r#"
-            INSERT INTO fr_events (
-                event_id,
-                ts_utc,
-                session_id,
-                task_id,
-                job_id,
-                workflow_run_id,
-                event_kind,
-                source,
-                level,
-                message,
-                payload
-            ) VALUES (?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        "#,
-            duckdb::params![
-                next_id,
-                session_id,
-                task_id,
-                job_id,
-                workflow_run_id,
-                event_kind,
-                source,
-                level,
-                message,
-                payload_str
-            ],
-        )
-        .map_err(|e| MexRuntimeError::Logging(e.to_string()))?;
-
-        Ok(())
+        store
+            .record_breadcrumb(FrBreadcrumb {
+                job_id: Some(op.op_id.to_string()),
+                event_kind: event_kind.to_string(),
+                source: format!("mex:{}", op.engine_id),
+                level: Some(level.to_string()),
+                message: Some(message.to_string()),
+                payload: Some(
+                    serde_json::to_string(&payload)
+                        .map_err(|e| MexRuntimeError::Logging(e.to_string()))?,
+                ),
+                ..FrBreadcrumb::default()
+            })
+            .map_err(|e| MexRuntimeError::Logging(e.to_string()))
     }
 
     fn record_tool_call(&self, op: &PlannedOperation) -> Result<(), MexRuntimeError> {
@@ -325,12 +288,9 @@ impl MexRuntime {
             RedactionMode::SafeDefault,
             "tool_gate/mex/args",
         );
-        let (args_handle, args_hash) = if let Some(conn) = self.flight_recorder.duckdb_connection()
-        {
-            let conn = conn.lock().map_err(|_| {
-                MexRuntimeError::Logging("duckdb connection lock error".to_string())
-            })?;
-            store_tool_payload_redacted(&conn, tool_call_id, "args", &args_redacted)
+        let (args_handle, args_hash) = if let Some(store) = self.flight_recorder.recorder_store() {
+                store
+                    .store_tool_payload_redacted(tool_call_id, "args", &args_redacted)
                 .map_err(|e| MexRuntimeError::Logging(e.to_string()))?
         } else {
             let artifact_path =
@@ -358,11 +318,9 @@ impl MexRuntime {
                 RedactionMode::SafeDefault,
                 "tool_gate/mex/result",
             );
-            let (handle, hash) = if let Some(conn) = self.flight_recorder.duckdb_connection() {
-                let conn = conn.lock().map_err(|_| {
-                    MexRuntimeError::Logging("duckdb connection lock error".to_string())
-                })?;
-                store_tool_payload_redacted(&conn, tool_call_id, "result", &result_redacted)
+            let (handle, hash) = if let Some(store) = self.flight_recorder.recorder_store() {
+                store
+                    .store_tool_payload_redacted(tool_call_id, "result", &result_redacted)
                     .map_err(|e| MexRuntimeError::Logging(e.to_string()))?
             } else {
                 let artifact_path =

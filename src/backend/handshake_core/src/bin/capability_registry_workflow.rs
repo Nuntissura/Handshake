@@ -1,12 +1,12 @@
-use std::path::Path;
-use std::{env, fs};
+use std::env;
 
 use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::capability_registry_workflow::{
     repo_root_from_manifest_dir, run_capability_registry_workflow, CapabilityRegistryWorkflowError,
     CapabilityRegistryWorkflowParams,
 };
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
+use handshake_core::storage::{init_control_plane_storage_with_config, ControlPlaneStorageConfig};
 use uuid::Uuid;
 
 fn usage_string() -> String {
@@ -24,22 +24,6 @@ fn take_flag_value(
         });
     }
     Ok(args.remove(0))
-}
-
-fn init_flight_recorder(
-    repo_root: &Path,
-) -> Result<DuckDbFlightRecorder, CapabilityRegistryWorkflowError> {
-    let data_dir = repo_root.join("data");
-    fs::create_dir_all(&data_dir).map_err(|source| CapabilityRegistryWorkflowError::CreateDir {
-        path: data_dir.clone(),
-        source,
-    })?;
-    let fr_db_path = data_dir.join("flight_recorder.db");
-    DuckDbFlightRecorder::new_on_path(&fr_db_path, 7).map_err(|source| {
-        CapabilityRegistryWorkflowError::FlightRecorderInit {
-            message: source.to_string(),
-        }
-    })
 }
 
 #[tokio::main]
@@ -92,7 +76,14 @@ async fn run() -> Result<(), CapabilityRegistryWorkflowError> {
         .unwrap_or_else(|| "llama3".to_string());
 
     let repo_root = repo_root_from_manifest_dir()?;
-    let flight_recorder = init_flight_recorder(&repo_root)?;
+    // The recorder lives in Handshake's embedded store, which one process at a time may open.
+    let init_failed = |message: String| CapabilityRegistryWorkflowError::FlightRecorderInit { message };
+    let storage_config = ControlPlaneStorageConfig::from_env().map_err(|e| init_failed(e.to_string()))?;
+    let control_plane = init_control_plane_storage_with_config(&storage_config)
+        .await
+        .map_err(|e| init_failed(e.to_string()))?;
+    let flight_recorder = SurrealFlightRecorder::new(control_plane.surreal.clone(), 7)
+        .map_err(|e| init_failed(e.to_string()))?;
     let trace_id = Uuid::now_v7();
 
     let registry = CapabilityRegistry::new();
@@ -106,6 +97,14 @@ async fn run() -> Result<(), CapabilityRegistryWorkflowError> {
         workflow_id: None,
     };
 
-    run_capability_registry_workflow(&repo_root, &registry, &flight_recorder, params).await?;
+    let result =
+        run_capability_registry_workflow(&repo_root, &registry, &flight_recorder, params).await;
+    // Writes the queued rows before the process ends.
+    control_plane
+        .surreal
+        .shutdown()
+        .await
+        .map_err(|e| init_failed(e.to_string()))?;
+    result?;
     Ok(())
 }

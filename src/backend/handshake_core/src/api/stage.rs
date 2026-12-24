@@ -931,6 +931,11 @@ async fn record_flight_event_once(
                 return Err(internal_error(error));
             }
         }
+        state
+            .flight_recorder
+            .confirm_recorded(event_id)
+            .await
+            .map_err(internal_error)?;
     }
     Ok(())
 }

@@ -1,12 +1,12 @@
 use chrono::{DateTime, SecondsFormat, Timelike, Utc};
-use duckdb::Connection as DuckDbConnection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     fmt, fs,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
+use surrealdb::types::{Object, RecordId, SurrealValue};
 use uuid::Uuid;
 
 use crate::ace::ArtifactHandle;
@@ -16,6 +16,7 @@ use crate::flight_recorder::{
     FlightRecorder, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
 };
 use crate::runtime_governance::RuntimeGovernancePaths;
+use crate::storage::surreal::SurrealStorage;
 use crate::workflows::locus::task_board::SoftwareDeliveryCloseoutProjectionBadgeV1;
 use crate::workflows::locus::SoftwareDeliveryProjectionSurfaceV1;
 use crate::workflows::locus::SoftwareDeliveryWorkflowBindingState;
@@ -34,15 +35,21 @@ pub enum RoleMailboxError {
     Io(#[from] std::io::Error),
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("duckdb error: {0}")]
-    DuckDb(String),
+    #[error("role mailbox store error: {0}")]
+    Store(String),
     #[error("flight recorder error: {0}")]
     FlightRecorder(String),
 }
 
-impl From<duckdb::Error> for RoleMailboxError {
-    fn from(value: duckdb::Error) -> Self {
-        Self::DuckDb(value.to_string())
+impl From<crate::storage::surreal::SurrealStorageError> for RoleMailboxError {
+    fn from(value: crate::storage::surreal::SurrealStorageError) -> Self {
+        Self::Store(value.to_string())
+    }
+}
+
+impl From<surrealdb::Error> for RoleMailboxError {
+    fn from(value: surrealdb::Error) -> Self {
+        Self::Store(value.to_string())
     }
 }
 
@@ -420,78 +427,80 @@ fn ensure_advisory_not_solo(
     Ok(())
 }
 
-fn init_role_mailbox_schema(conn: &DuckDbConnection) -> Result<(), RoleMailboxError> {
-    conn.execute_batch(
-        r#"
-        CREATE TABLE IF NOT EXISTS role_mailbox_body_artifacts (
-            body_sha256 TEXT PRIMARY KEY,
-            artifact_id TEXT NOT NULL,
-            path TEXT NOT NULL
-        );
+const BODIES: &str = "role_mailbox_body_artifacts";
+const THREADS: &str = "role_mailbox_threads";
+const MESSAGES: &str = "role_mailbox_messages";
+const SPEC_LOG: &str = "spec_session_log_entries";
+const MESSAGE_COLUMNS: &str = "message_id, thread_id, created_at, from_role, to_roles, \
+    message_type, body_ref, body_sha256, attachments, relates_to_message_id, transcription_links, \
+    idempotency_key, context_spec_id, context_work_packet_id, context_task_board_id, \
+    context_governance_mode, context_project_id";
+const SPEC_LOG_COLUMNS: &str = "entry_id, spec_id, task_board_id, work_packet_id, event_type, \
+    governance_mode, actor, timestamp, summary, linked_artifacts";
 
-        CREATE TABLE IF NOT EXISTS role_mailbox_threads (
-            thread_id TEXT PRIMARY KEY,
-            created_at TEXT NOT NULL,
-            closed_at TEXT,
-            participants JSON NOT NULL,
-            context_spec_id TEXT,
-            context_work_packet_id TEXT,
-            context_task_board_id TEXT,
-            context_governance_mode TEXT NOT NULL,
-            context_project_id TEXT,
-            subject_redacted TEXT NOT NULL,
-            subject_sha256 TEXT NOT NULL
-        );
+/// One message writer at a time: the idempotency key, the thread and the body are read before the
+/// write.
+static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-        CREATE TABLE IF NOT EXISTS role_mailbox_messages (
-            message_id TEXT PRIMARY KEY,
-            thread_id TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            from_role TEXT NOT NULL,
-            to_roles JSON NOT NULL,
-            message_type TEXT NOT NULL,
-            body_ref TEXT NOT NULL,
-            body_sha256 TEXT NOT NULL,
-            attachments JSON NOT NULL,
-            relates_to_message_id TEXT,
-            transcription_links JSON NOT NULL,
-            idempotency_key TEXT NOT NULL UNIQUE,
-            context_spec_id TEXT,
-            context_work_packet_id TEXT,
-            context_task_board_id TEXT,
-            context_governance_mode TEXT NOT NULL,
-            context_project_id TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS spec_session_log_entries (
-            entry_id TEXT PRIMARY KEY,
-            spec_id TEXT NOT NULL,
-            task_board_id TEXT NOT NULL,
-            work_packet_id TEXT,
-            event_type TEXT NOT NULL,
-            governance_mode TEXT NOT NULL,
-            actor TEXT NOT NULL,
-            timestamp TEXT NOT NULL,
-            summary TEXT NOT NULL,
-            linked_artifacts JSON NOT NULL
-        );
-        "#,
-    )?;
-
-    Ok(())
+#[derive(SurrealValue)]
+struct BodyRow {
+    body_sha256: String,
+    artifact_id: String,
+    path: String,
 }
 
-fn load_optional_string(
-    conn: &DuckDbConnection,
-    query: &str,
-    params: &[&dyn duckdb::ToSql],
-) -> Result<Option<String>, RoleMailboxError> {
-    let mut stmt = conn.prepare(query)?;
-    match stmt.query_row(params, |row| row.get::<_, String>(0)) {
-        Ok(value) => Ok(Some(value)),
-        Err(duckdb::Error::QueryReturnedNoRows) => Ok(None),
-        Err(err) => Err(err.into()),
-    }
+#[derive(SurrealValue)]
+struct ThreadRow {
+    thread_id: String,
+    created_at: String,
+    closed_at: Option<String>,
+    participants: Vec<String>,
+    context_spec_id: Option<String>,
+    context_work_packet_id: Option<String>,
+    context_task_board_id: Option<String>,
+    context_governance_mode: String,
+    context_project_id: Option<String>,
+    subject_redacted: String,
+    subject_sha256: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct MessageRow {
+    message_id: String,
+    thread_id: String,
+    created_at: String,
+    from_role: String,
+    to_roles: Vec<String>,
+    message_type: String,
+    body_ref: String,
+    body_sha256: String,
+    attachments: Vec<String>,
+    relates_to_message_id: Option<String>,
+    transcription_links: String,
+    idempotency_key: String,
+    context_spec_id: Option<String>,
+    context_work_packet_id: Option<String>,
+    context_task_board_id: Option<String>,
+    context_governance_mode: String,
+    context_project_id: Option<String>,
+}
+
+#[derive(SurrealValue)]
+struct SpecLogRow {
+    entry_id: String,
+    spec_id: String,
+    task_board_id: String,
+    work_packet_id: Option<String>,
+    event_type: String,
+    governance_mode: String,
+    actor: String,
+    timestamp: String,
+    summary: String,
+    linked_artifacts: String,
+}
+
+fn bind(bindings: &mut Object, name: &str, value: impl SurrealValue) {
+    bindings.insert(name.to_string(), value.into_value());
 }
 
 #[derive(Debug, Clone)]
@@ -523,13 +532,14 @@ pub struct RoleMailbox {
     export_dir: PathBuf,
     export_root_display: String,
     default_task_board_id: String,
-    conn: Arc<Mutex<DuckDbConnection>>,
+    storage: SurrealStorage,
     flight_recorder: Arc<dyn FlightRecorder>,
     redactor: SecretRedactor,
 }
 
 impl RoleMailbox {
     pub fn new_for_repo(
+        storage: SurrealStorage,
         flight_recorder: Arc<dyn FlightRecorder>,
     ) -> Result<Self, RoleMailboxError> {
         let runtime_paths = RuntimeGovernancePaths::resolve().map_err(|e| {
@@ -537,11 +547,12 @@ impl RoleMailbox {
                 "failed to resolve runtime governance paths: {e}"
             ))
         })?;
-        Self::new_for_runtime_paths(runtime_paths, flight_recorder)
+        Self::new_for_runtime_paths(runtime_paths, storage, flight_recorder)
     }
 
     pub fn new_for_root(
         root_dir: PathBuf,
+        storage: SurrealStorage,
         flight_recorder: Arc<dyn FlightRecorder>,
     ) -> Result<Self, RoleMailboxError> {
         let runtime_paths = RuntimeGovernancePaths::from_workspace_root(root_dir).map_err(|e| {
@@ -549,35 +560,24 @@ impl RoleMailbox {
                 "failed to resolve runtime governance paths: {e}"
             ))
         })?;
-        Self::new_for_runtime_paths(runtime_paths, flight_recorder)
+        Self::new_for_runtime_paths(runtime_paths, storage, flight_recorder)
     }
 
     fn new_for_runtime_paths(
         runtime_paths: RuntimeGovernancePaths,
+        storage: SurrealStorage,
         flight_recorder: Arc<dyn FlightRecorder>,
     ) -> Result<Self, RoleMailboxError> {
         let root_dir = runtime_paths.workspace_root().to_path_buf();
         let data_dir = root_dir.join("data");
         fs::create_dir_all(&data_dir)?;
 
-        let conn = flight_recorder.duckdb_connection().ok_or_else(|| {
-            RoleMailboxError::DuckDb(
-                "flight_recorder does not expose DuckDB connection".to_string(),
-            )
-        })?;
-        {
-            let conn = conn
-                .lock()
-                .map_err(|_| RoleMailboxError::DuckDb("lock error".to_string()))?;
-            init_role_mailbox_schema(&conn)?;
-        }
-
         Ok(Self {
             export_dir: runtime_paths.role_mailbox_export_dir(),
             export_root_display: runtime_paths.role_mailbox_export_dir_display(),
             default_task_board_id: runtime_paths.task_board_display(),
             root_dir,
-            conn,
+            storage,
             flight_recorder,
             redactor: SecretRedactor::new(),
         })
@@ -635,91 +635,75 @@ impl RoleMailbox {
         }
 
         let outcome = {
-            let conn = self
-                .conn
-                .lock()
-                .map_err(|_| RoleMailboxError::DuckDb("lock error".to_string()))?;
-            conn.execute_batch("BEGIN TRANSACTION")?;
-
-            let existing = load_optional_string(
-                &conn,
-                "SELECT message_id FROM role_mailbox_messages WHERE idempotency_key = ?",
-                &[&req.idempotency_key],
-            )?;
+            let _writing = WRITES.lock().await;
+            let mut bindings = Object::new();
+            bind(&mut bindings, "idempotency_key", req.idempotency_key.clone());
+            let existing: Option<String> = self
+                .first(
+                    format!(
+                        "SELECT VALUE message_id FROM {MESSAGES} \
+                         WHERE idempotency_key = $idempotency_key LIMIT 1;"
+                    ),
+                    bindings,
+                )
+                .await?;
             if let Some(existing_id) = existing {
-                conn.execute_batch("COMMIT")?;
                 CreateMessageDbOutcome::Existing {
                     message_id: existing_id,
                 }
             } else {
-                self.ensure_thread_exists(&conn, &thread_id, &req, created_at)?;
+                let new_thread = self.new_thread(&thread_id, &req, created_at).await?;
+                let (body_ref, body_sha256, new_body) =
+                    self.ensure_body_artifact(req.body.as_bytes()).await?;
 
-                let (body_ref, body_sha256) =
-                    self.ensure_body_artifact(&conn, req.body.as_bytes())?;
-
-                let to_roles_json = serde_json::to_string(
-                    &req.to_roles
-                        .iter()
-                        .map(|r| r.to_string())
-                        .collect::<Vec<_>>(),
-                )?;
-                let attachments_json = serde_json::to_string(
-                    &req.attachments
+                let message = MessageRow {
+                    message_id: message_id.clone(),
+                    thread_id: thread_id.clone(),
+                    created_at: format_rfc3339_seconds(created_at),
+                    from_role: req.from_role.to_string(),
+                    to_roles: req.to_roles.iter().map(|r| r.to_string()).collect(),
+                    message_type: req.message_type.as_str().to_string(),
+                    body_ref: body_ref.canonical_id(),
+                    body_sha256: body_sha256.clone(),
+                    attachments: req
+                        .attachments
                         .iter()
                         .map(ArtifactHandle::canonical_id)
-                        .collect::<Vec<_>>(),
-                )?;
-                let transcription_links_json = serde_json::to_string(
-                    &req.transcription_links
-                        .iter()
-                        .map(|link| self.export_link_shape(link))
-                        .collect::<Result<Vec<_>, RoleMailboxError>>()?,
-                )?;
+                        .collect(),
+                    relates_to_message_id: req.relates_to_message_id.clone(),
+                    transcription_links: serde_json::to_string(
+                        &req.transcription_links
+                            .iter()
+                            .map(|link| self.export_link_shape(link))
+                            .collect::<Result<Vec<_>, RoleMailboxError>>()?,
+                    )?,
+                    idempotency_key: req.idempotency_key.clone(),
+                    context_spec_id: req.context.spec_id.clone(),
+                    context_work_packet_id: req.context.work_packet_id.clone(),
+                    context_task_board_id: req.context.task_board_id.clone(),
+                    context_governance_mode: req.context.governance_mode.as_str().to_string(),
+                    context_project_id: req.context.project_id.clone(),
+                };
 
-                conn.execute(
-                    r#"
-                    INSERT INTO role_mailbox_messages (
-                        message_id,
-                        thread_id,
-                        created_at,
-                        from_role,
-                        to_roles,
-                        message_type,
-                        body_ref,
-                        body_sha256,
-                        attachments,
-                        relates_to_message_id,
-                        transcription_links,
-                        idempotency_key,
-                        context_spec_id,
-                        context_work_packet_id,
-                        context_task_board_id,
-                        context_governance_mode,
-                        context_project_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    "#,
-                    duckdb::params![
-                        message_id,
-                        thread_id,
-                        format_rfc3339_seconds(created_at),
-                        req.from_role.to_string(),
-                        to_roles_json,
-                        req.message_type.as_str(),
-                        body_ref.canonical_id(),
-                        body_sha256,
-                        attachments_json,
-                        req.relates_to_message_id,
-                        transcription_links_json,
-                        req.idempotency_key,
-                        req.context.spec_id,
-                        req.context.work_packet_id,
-                        req.context.task_board_id,
-                        req.context.governance_mode.as_str(),
-                        req.context.project_id
-                    ],
-                )?;
-
-                conn.execute_batch("COMMIT")?;
+                // One transaction: a message is stored with its thread and body or not at all.
+                let mut bindings = Object::new();
+                bind(&mut bindings, "thread_row", RecordId::new(THREADS, thread_id.clone()));
+                bind(&mut bindings, "new_thread", new_thread);
+                bind(&mut bindings, "body_row", RecordId::new(BODIES, body_sha256.clone()));
+                bind(&mut bindings, "new_body", new_body);
+                bind(&mut bindings, "message_row", RecordId::new(MESSAGES, message_id.clone()));
+                bind(&mut bindings, "message", message);
+                self.storage
+                    .role_mailbox_query(
+                        "BEGIN TRANSACTION; \
+                         IF $new_thread != NONE { CREATE $thread_row CONTENT $new_thread RETURN NONE; }; \
+                         IF $new_body != NONE { CREATE $body_row CONTENT $new_body RETURN NONE; }; \
+                         CREATE $message_row CONTENT $message RETURN NONE; \
+                         COMMIT TRANSACTION;"
+                            .to_string(),
+                        bindings,
+                    )
+                    .await?;
 
                 CreateMessageDbOutcome::Created {
                     body_ref,
@@ -765,7 +749,8 @@ impl RoleMailbox {
                 256,
             ),
             self.collect_linked_artifacts(&body_ref, &req.attachments, &req.transcription_links),
-        )?;
+        )
+        .await?;
 
         if matches!(
             req.context.governance_mode,
@@ -820,69 +805,42 @@ impl RoleMailbox {
         }
 
         let (context, actor) = {
-            let conn = self
-                .conn
-                .lock()
-                .map_err(|_| RoleMailboxError::DuckDb("lock error".to_string()))?;
+            let _writing = WRITES.lock().await;
+            let row = self
+                .message_row(&req.message_id)
+                .await?
+                .filter(|row| row.thread_id == req.thread_id)
+                .ok_or_else(|| {
+                    RoleMailboxError::InvalidInput("message not found".to_string())
+                })?;
 
-            let mut stmt = conn.prepare(
-                r#"
-                SELECT
-                    context_spec_id,
-                    context_work_packet_id,
-                    context_task_board_id,
-                    context_governance_mode,
-                    context_project_id,
-                    from_role,
-                    transcription_links
-                FROM role_mailbox_messages
-                WHERE thread_id = ? AND message_id = ?
-                "#,
-            )?;
+            let mode = parse_governance_mode(&row.context_governance_mode)?;
 
-            let row = stmt.query_row(duckdb::params![req.thread_id, req.message_id], |row| {
-                Ok((
-                    row.get::<_, Option<String>>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
-                ))
-            })?;
-
-            let mode = match row.3.as_str() {
-                "gov_strict" => GovernanceMode::GovStrict,
-                "gov_standard" => GovernanceMode::GovStandard,
-                "gov_light" => GovernanceMode::GovLight,
-                other => {
-                    return Err(RoleMailboxError::InvalidInput(format!(
-                        "stored governance_mode invalid: {other}"
-                    )))
-                }
-            };
-
-            let mut links_value: Value = serde_json::from_str(&row.6)?;
+            let mut links_value: Value = serde_json::from_str(&row.transcription_links)?;
             let links_arr = links_value.as_array_mut().ok_or_else(|| {
                 RoleMailboxError::InvalidInput("transcription_links must be array".to_string())
             })?;
             links_arr.push(json!(self.export_link_shape(&req.link)?));
 
-            conn.execute(
-                "UPDATE role_mailbox_messages SET transcription_links = ? WHERE thread_id = ? AND message_id = ?",
-                duckdb::params![serde_json::to_string(&links_value)?, req.thread_id, req.message_id],
-            )?;
+            let mut bindings = Object::new();
+            bind(&mut bindings, "message_row", RecordId::new(MESSAGES, req.message_id.clone()));
+            bind(&mut bindings, "links", serde_json::to_string(&links_value)?);
+            self.storage
+                .role_mailbox_query(
+                    "UPDATE $message_row SET transcription_links = $links RETURN NONE;".to_string(),
+                    bindings,
+                )
+                .await?;
 
             (
                 RoleMailboxContext {
-                    spec_id: row.0,
-                    work_packet_id: row.1,
-                    task_board_id: row.2,
+                    spec_id: row.context_spec_id,
+                    work_packet_id: row.context_work_packet_id,
+                    task_board_id: row.context_task_board_id,
                     governance_mode: mode,
-                    project_id: row.4,
+                    project_id: row.context_project_id,
                 },
-                row.5,
+                row.from_role,
             )
         };
 
@@ -903,7 +861,8 @@ impl RoleMailbox {
                 256,
             ),
             vec![req.link.target_ref.clone()],
-        )?;
+        )
+        .await?;
 
         if matches!(
             context.governance_mode,
@@ -915,7 +874,7 @@ impl RoleMailbox {
         Ok(())
     }
 
-    pub fn append_workflow_spec_session_log(
+    pub async fn append_workflow_spec_session_log(
         &self,
         req: AppendWorkflowSpecSessionLogRequest,
     ) -> Result<SpecSessionLogEntry, RoleMailboxError> {
@@ -968,9 +927,10 @@ impl RoleMailbox {
             req.summary,
             req.linked_artifacts,
         )
+        .await
     }
 
-    pub fn query_workflow_spec_session_log(
+    pub async fn query_workflow_spec_session_log(
         &self,
         req: QueryWorkflowSpecSessionLogRequest,
     ) -> Result<Vec<SpecSessionLogEntry>, RoleMailboxError> {
@@ -993,131 +953,93 @@ impl RoleMailbox {
         }
 
         let limit = req.limit.clamp(1, 512) as i64;
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| RoleMailboxError::DuckDb("lock error".to_string()))?;
-
-        let mut out = Vec::new();
+        let mut bindings = Object::new();
+        bind(&mut bindings, "spec_id", req.spec_id);
+        bind(&mut bindings, "task_board_id", req.task_board_id);
+        bind(&mut bindings, "rows", limit);
+        let mut condition = "spec_id = $spec_id AND task_board_id = $task_board_id".to_string();
         if let Some(work_packet_id) = req.work_packet_id {
-            let mut stmt = conn.prepare(
-                r#"
-                SELECT
-                    entry_id,
-                    spec_id,
-                    task_board_id,
-                    work_packet_id,
-                    event_type,
-                    governance_mode,
-                    actor,
-                    timestamp,
-                    summary,
-                    linked_artifacts
-                FROM spec_session_log_entries
-                WHERE spec_id = ?
-                  AND task_board_id = ?
-                  AND work_packet_id = ?
-                  AND event_type LIKE 'workflow_%'
-                ORDER BY timestamp ASC, entry_id ASC
-                LIMIT ?
-                "#,
-            )?;
-            let rows = stmt.query_map(
-                duckdb::params![req.spec_id, req.task_board_id, work_packet_id, limit],
-                parse_spec_session_log_row,
-            )?;
-            for row in rows {
-                out.push(row?);
-            }
-        } else {
-            let mut stmt = conn.prepare(
-                r#"
-                SELECT
-                    entry_id,
-                    spec_id,
-                    task_board_id,
-                    work_packet_id,
-                    event_type,
-                    governance_mode,
-                    actor,
-                    timestamp,
-                    summary,
-                    linked_artifacts
-                FROM spec_session_log_entries
-                WHERE spec_id = ?
-                  AND task_board_id = ?
-                  AND event_type LIKE 'workflow_%'
-                ORDER BY timestamp ASC, entry_id ASC
-                LIMIT ?
-                "#,
-            )?;
-            let rows = stmt.query_map(
-                duckdb::params![req.spec_id, req.task_board_id, limit],
-                parse_spec_session_log_row,
-            )?;
-            for row in rows {
-                out.push(row?);
-            }
+            condition.push_str(" AND work_packet_id = $work_packet_id");
+            bind(&mut bindings, "work_packet_id", work_packet_id);
         }
+        let statement = format!(
+            "SELECT {SPEC_LOG_COLUMNS} FROM {SPEC_LOG} WHERE {condition} \
+             AND string::starts_with(event_type, 'workflow_') \
+             ORDER BY timestamp ASC, entry_id ASC LIMIT $rows;"
+        );
+        self.rows::<SpecLogRow>(statement, bindings)
+            .await?
+            .into_iter()
+            .map(spec_log_entry)
+            .collect()
+    }
 
-        Ok(out)
+    /// The number of spec session log entries of one event type, for tests.
+    #[cfg(feature = "test-utils")]
+    pub async fn spec_session_log_count(
+        &self,
+        event_type: &str,
+    ) -> Result<usize, RoleMailboxError> {
+        let mut bindings = Object::new();
+        bind(&mut bindings, "event_type", event_type.to_string());
+        Ok(self
+            .rows::<String>(
+                format!("SELECT VALUE entry_id FROM {SPEC_LOG} WHERE event_type = $event_type;"),
+                bindings,
+            )
+            .await?
+            .len())
+    }
+
+    async fn rows<T: SurrealValue>(
+        &self,
+        statement: String,
+        bindings: Object,
+    ) -> Result<Vec<T>, RoleMailboxError> {
+        Ok(self
+            .storage
+            .role_mailbox_query(statement, bindings)
+            .await?
+            .take(0)?)
+    }
+
+    async fn first<T: SurrealValue>(
+        &self,
+        statement: String,
+        bindings: Object,
+    ) -> Result<Option<T>, RoleMailboxError> {
+        Ok(self.rows(statement, bindings).await?.into_iter().next())
+    }
+
+    async fn message_row(&self, message_id: &str) -> Result<Option<MessageRow>, RoleMailboxError> {
+        let mut bindings = Object::new();
+        bind(&mut bindings, "message_row", RecordId::new(MESSAGES, message_id.to_string()));
+        self.first(
+            format!("SELECT {MESSAGE_COLUMNS} FROM $message_row;"),
+            bindings,
+        )
+        .await
     }
 
     async fn load_message_by_id(
         &self,
         message_id: &str,
     ) -> Result<RoleMailboxMessage, RoleMailboxError> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| RoleMailboxError::DuckDb("lock error".to_string()))?;
-        let mut stmt = conn.prepare(
-            r#"
-            SELECT
-                message_id,
-                thread_id,
-                created_at,
-                from_role,
-                to_roles,
-                message_type,
-                body_ref,
-                body_sha256,
-                attachments,
-                relates_to_message_id,
-                transcription_links,
-                idempotency_key
-            FROM role_mailbox_messages
-            WHERE message_id = ?
-            "#,
-        )?;
+        let row = self
+            .message_row(message_id)
+            .await?
+            .ok_or_else(|| RoleMailboxError::InvalidInput("message not found".to_string()))?;
 
-        let row = stmt.query_row(duckdb::params![message_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, String>(7)?,
-                row.get::<_, String>(8)?,
-                row.get::<_, Option<String>>(9)?,
-                row.get::<_, String>(10)?,
-                row.get::<_, String>(11)?,
-            ))
-        })?;
-
-        let created_at = DateTime::parse_from_rfc3339(&row.2)
+        let created_at = DateTime::parse_from_rfc3339(&row.created_at)
             .map_err(|e| RoleMailboxError::InvalidInput(format!("invalid created_at: {e}")))?
             .with_timezone(&Utc);
-        let from_role = RoleId::parse(&row.3)?;
-        let to_roles: Vec<String> = serde_json::from_str(&row.4)?;
-        let to_roles = to_roles
+        let from_role = RoleId::parse(&row.from_role)?;
+        let to_roles = row
+            .to_roles
             .iter()
             .map(|v| RoleId::parse(v))
             .collect::<Result<Vec<_>, _>>()?;
-        let message_type = match row.5.as_str() {
+        let message_type = match row.message_type.as_str() {
             "announce_back" => RoleMailboxMessageType::AnnounceBack,
             "clarification_request" => RoleMailboxMessageType::ClarificationRequest,
             "clarification_response" => RoleMailboxMessageType::ClarificationResponse,
@@ -1139,14 +1061,14 @@ impl RoleMailbox {
             }
         };
 
-        let body_ref = parse_artifact_handle_string(&row.6)?;
-        let attachments: Vec<String> = serde_json::from_str(&row.8)?;
-        let attachments = attachments
+        let body_ref = parse_artifact_handle_string(&row.body_ref)?;
+        let attachments = row
+            .attachments
             .iter()
             .map(|v| parse_artifact_handle_string(v))
             .collect::<Result<Vec<_>, _>>()?;
 
-        let transcription_links: Vec<ExportTranscriptionLinkV1> = serde_json::from_str(&row.10)?;
+        let transcription_links: Vec<ExportTranscriptionLinkV1> = serde_json::from_str(&row.transcription_links)?;
         let transcription_links = transcription_links
             .into_iter()
             .map(|link| {
@@ -1160,36 +1082,38 @@ impl RoleMailbox {
             .collect::<Result<Vec<_>, RoleMailboxError>>()?;
 
         Ok(RoleMailboxMessage {
-            message_id: row.0,
-            thread_id: row.1,
+            message_id: row.message_id,
+            thread_id: row.thread_id,
             created_at,
             from_role,
             to_roles,
             message_type,
             body_ref,
-            body_sha256: row.7,
+            body_sha256: row.body_sha256,
             attachments,
-            relates_to_message_id: row.9,
+            relates_to_message_id: row.relates_to_message_id,
             transcription_links,
-            idempotency_key: row.11,
+            idempotency_key: row.idempotency_key,
         })
     }
 
-    fn ensure_thread_exists(
+    /// The row of the thread to create, or nothing if the thread exists.
+    async fn new_thread(
         &self,
-        conn: &DuckDbConnection,
         thread_id: &str,
         req: &CreateRoleMailboxMessageRequest,
         created_at: DateTime<Utc>,
-    ) -> Result<(), RoleMailboxError> {
-        let exists = load_optional_string(
-            conn,
-            "SELECT thread_id FROM role_mailbox_threads WHERE thread_id = ?",
-            &[&thread_id],
-        )?
-        .is_some();
-        if exists {
-            return Ok(());
+    ) -> Result<Option<ThreadRow>, RoleMailboxError> {
+        let mut bindings = Object::new();
+        bind(&mut bindings, "thread_row", RecordId::new(THREADS, thread_id.to_string()));
+        let exists: Option<String> = self
+            .first(
+                "SELECT VALUE thread_id FROM $thread_row;".to_string(),
+                bindings,
+            )
+            .await?;
+        if exists.is_some() {
+            return Ok(None);
         }
 
         let subject = req.thread_subject.as_deref().ok_or_else(|| {
@@ -1217,70 +1141,42 @@ impl RoleMailbox {
 
         let subject_sha256 = sha256_hex_utf8(subject);
         let subject_redacted = redact_bounded_single_line(&self.redactor, subject);
-        let participants_json = serde_json::to_string(
-            &participants
-                .iter()
-                .map(|r| r.to_string())
-                .collect::<Vec<_>>(),
-        )?;
-
-        conn.execute(
-            r#"
-            INSERT INTO role_mailbox_threads (
-                thread_id,
-                created_at,
-                closed_at,
-                participants,
-                context_spec_id,
-                context_work_packet_id,
-                context_task_board_id,
-                context_governance_mode,
-                context_project_id,
-                subject_redacted,
-                subject_sha256
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            "#,
-            duckdb::params![
-                thread_id,
-                format_rfc3339_seconds(created_at),
-                Option::<String>::None,
-                participants_json,
-                req.context.spec_id.clone(),
-                req.context.work_packet_id.clone(),
-                req.context.task_board_id.clone(),
-                req.context.governance_mode.as_str(),
-                req.context.project_id.clone(),
-                subject_redacted,
-                subject_sha256
-            ],
-        )?;
-
-        Ok(())
+        Ok(Some(ThreadRow {
+            thread_id: thread_id.to_string(),
+            created_at: format_rfc3339_seconds(created_at),
+            closed_at: None,
+            participants: participants.iter().map(|r| r.to_string()).collect(),
+            context_spec_id: req.context.spec_id.clone(),
+            context_work_packet_id: req.context.work_packet_id.clone(),
+            context_task_board_id: req.context.task_board_id.clone(),
+            context_governance_mode: req.context.governance_mode.as_str().to_string(),
+            context_project_id: req.context.project_id.clone(),
+            subject_redacted,
+            subject_sha256,
+        }))
     }
 
-    fn ensure_body_artifact(
+    /// The artifact of the body, written to disk; with the row to create if the body is new.
+    async fn ensure_body_artifact(
         &self,
-        conn: &DuckDbConnection,
         body_bytes: &[u8],
-    ) -> Result<(ArtifactHandle, String), RoleMailboxError> {
+    ) -> Result<(ArtifactHandle, String, Option<BodyRow>), RoleMailboxError> {
         let body_sha256 = sha256_hex(body_bytes);
 
-        let mut stmt = conn.prepare(
-            "SELECT artifact_id, path FROM role_mailbox_body_artifacts WHERE body_sha256 = ?",
-        )?;
-        let existing = match stmt.query_row(duckdb::params![body_sha256.clone()], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        }) {
-            Ok(found) => Some(found),
-            Err(duckdb::Error::QueryReturnedNoRows) => None,
-            Err(err) => return Err(err.into()),
-        };
+        let mut bindings = Object::new();
+        bind(&mut bindings, "body_row", RecordId::new(BODIES, body_sha256.clone()));
+        let existing: Option<BodyRow> = self
+            .first(
+                "SELECT body_sha256, artifact_id, path FROM $body_row;".to_string(),
+                bindings,
+            )
+            .await?;
 
-        if let Some((artifact_id, path)) = existing {
-            let uuid = Uuid::parse_str(&artifact_id).map_err(|e| {
+        if let Some(found) = existing {
+            let uuid = Uuid::parse_str(&found.artifact_id).map_err(|e| {
                 RoleMailboxError::InvalidInput(format!("stored artifact id invalid: {e}"))
             })?;
-            return Ok((ArtifactHandle::new(uuid, path), body_sha256));
+            return Ok((ArtifactHandle::new(uuid, found.path), body_sha256, None));
         }
 
         let rel_path = format!("data/role_mailbox_bodies/{}.bin", body_sha256);
@@ -1293,12 +1189,17 @@ impl RoleMailbox {
         }
 
         let artifact_id = Uuid::now_v7();
-        conn.execute(
-            "INSERT INTO role_mailbox_body_artifacts (body_sha256, artifact_id, path) VALUES (?, ?, ?)",
-            duckdb::params![body_sha256.clone(), artifact_id.to_string(), rel_path.clone()],
-        )?;
+        let row = BodyRow {
+            body_sha256: body_sha256.clone(),
+            artifact_id: artifact_id.to_string(),
+            path: rel_path.clone(),
+        };
 
-        Ok((ArtifactHandle::new(artifact_id, rel_path), body_sha256))
+        Ok((
+            ArtifactHandle::new(artifact_id, rel_path),
+            body_sha256,
+            Some(row),
+        ))
     }
 
     fn export_link_shape(
@@ -1332,7 +1233,7 @@ impl RoleMailbox {
         out
     }
 
-    fn append_spec_session_log(
+    async fn append_spec_session_log(
         &self,
         context: &RoleMailboxContext,
         actor: String,
@@ -1340,56 +1241,43 @@ impl RoleMailbox {
         summary: String,
         linked_artifacts: Vec<ArtifactHandle>,
     ) -> Result<(), RoleMailboxError> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| RoleMailboxError::DuckDb("lock error".to_string()))?;
-
         let entry_id = Uuid::now_v7().to_string();
-        let spec_id = context
-            .spec_id
-            .clone()
-            .unwrap_or_else(|| "UNKNOWN".to_string());
-        let task_board_id = context
-            .task_board_id
-            .clone()
-            .unwrap_or_else(|| self.default_task_board_id.clone());
-        let timestamp = format_rfc3339_seconds(now_utc_seconds());
-        let linked_json = serde_json::to_string(&linked_artifacts)?;
+        let row = SpecLogRow {
+            entry_id,
+            spec_id: context
+                .spec_id
+                .clone()
+                .unwrap_or_else(|| "UNKNOWN".to_string()),
+            task_board_id: context
+                .task_board_id
+                .clone()
+                .unwrap_or_else(|| self.default_task_board_id.clone()),
+            work_packet_id: context.work_packet_id.clone(),
+            event_type: event_type.to_string(),
+            governance_mode: context.governance_mode.as_str().to_string(),
+            actor,
+            timestamp: format_rfc3339_seconds(now_utc_seconds()),
+            summary,
+            linked_artifacts: serde_json::to_string(&linked_artifacts)?,
+        };
 
-        conn.execute(
-            r#"
-            INSERT INTO spec_session_log_entries (
-                entry_id,
-                spec_id,
-                task_board_id,
-                work_packet_id,
-                event_type,
-                governance_mode,
-                actor,
-                timestamp,
-                summary,
-                linked_artifacts
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            "#,
-            duckdb::params![
-                entry_id,
-                spec_id,
-                task_board_id,
-                context.work_packet_id.clone(),
-                event_type,
-                context.governance_mode.as_str(),
-                actor,
-                timestamp,
-                summary,
-                linked_json
-            ],
-        )?;
+        self.store_spec_log_row(row).await
+    }
 
+    async fn store_spec_log_row(&self, row: SpecLogRow) -> Result<(), RoleMailboxError> {
+        let mut bindings = Object::new();
+        bind(&mut bindings, "entry_row", RecordId::new(SPEC_LOG, row.entry_id.clone()));
+        bind(&mut bindings, "entry", row);
+        self.storage
+            .role_mailbox_query(
+                "CREATE $entry_row CONTENT $entry RETURN NONE;".to_string(),
+                bindings,
+            )
+            .await?;
         Ok(())
     }
 
-    fn insert_spec_session_log_entry(
+    async fn insert_spec_session_log_entry(
         &self,
         spec_id: String,
         task_board_id: String,
@@ -1435,11 +1323,6 @@ impl RoleMailbox {
             ));
         }
 
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| RoleMailboxError::DuckDb("lock error".to_string()))?;
-
         let entry = SpecSessionLogEntry {
             entry_id: Uuid::now_v7().to_string(),
             spec_id,
@@ -1452,36 +1335,19 @@ impl RoleMailbox {
             summary,
             linked_artifacts,
         };
-        let linked_json = serde_json::to_string(&entry.linked_artifacts)?;
-
-        conn.execute(
-            r#"
-            INSERT INTO spec_session_log_entries (
-                entry_id,
-                spec_id,
-                task_board_id,
-                work_packet_id,
-                event_type,
-                governance_mode,
-                actor,
-                timestamp,
-                summary,
-                linked_artifacts
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            "#,
-            duckdb::params![
-                entry.entry_id,
-                entry.spec_id,
-                entry.task_board_id,
-                entry.work_packet_id,
-                entry.event_type,
-                entry.governance_mode.as_str(),
-                entry.actor,
-                format_rfc3339_seconds(entry.timestamp),
-                entry.summary,
-                linked_json
-            ],
-        )?;
+        self.store_spec_log_row(SpecLogRow {
+            entry_id: entry.entry_id.clone(),
+            spec_id: entry.spec_id.clone(),
+            task_board_id: entry.task_board_id.clone(),
+            work_packet_id: entry.work_packet_id.clone(),
+            event_type: entry.event_type.clone(),
+            governance_mode: entry.governance_mode.as_str().to_string(),
+            actor: entry.actor.clone(),
+            timestamp: format_rfc3339_seconds(entry.timestamp),
+            summary: entry.summary.clone(),
+            linked_artifacts: serde_json::to_string(&entry.linked_artifacts)?,
+        })
+        .await?;
 
         Ok(entry)
     }
@@ -1575,14 +1441,40 @@ impl RoleMailbox {
             })?;
 
         let (index_bytes, thread_files, thread_count, message_count, generated_at) = {
-            let conn = self
-                .conn
-                .lock()
-                .map_err(|_| RoleMailboxError::DuckDb("lock error".to_string()))?;
+            let (threads, messages) = {
+                let _writing = WRITES.lock().await;
+                let threads = self
+                    .rows::<ThreadRow>(
+                        format!(
+                            "SELECT thread_id, created_at, closed_at, participants, \
+                             context_spec_id, context_work_packet_id, context_task_board_id, \
+                             context_governance_mode, context_project_id, subject_redacted, \
+                             subject_sha256 FROM {THREADS} ORDER BY created_at ASC, thread_id ASC;"
+                        ),
+                        Object::new(),
+                    )
+                    .await?;
+                let messages = self
+                    .rows::<MessageRow>(
+                        format!(
+                            "SELECT {MESSAGE_COLUMNS} FROM {MESSAGES} \
+                             ORDER BY created_at ASC, message_id ASC;"
+                        ),
+                        Object::new(),
+                    )
+                    .await?;
+                (threads, messages)
+            };
 
-            let mut stmt = conn.prepare(
-                r#"
-                SELECT
+            let mut threads_out: Vec<Value> = Vec::new();
+            let mut thread_files_out: Vec<(String, Vec<u8>, u64)> = Vec::new();
+            let mut max_ts = "1970-01-01T00:00:00Z".to_string();
+            let mut total_messages: u64 = 0;
+            let index_display = format!("{}index.json", self.export_root_display);
+            let mailbox_profile_kind = ProjectProfileKind::Generic.as_str();
+
+            for thread_row in threads {
+                let ThreadRow {
                     thread_id,
                     created_at,
                     closed_at,
@@ -1593,49 +1485,8 @@ impl RoleMailbox {
                     context_governance_mode,
                     context_project_id,
                     subject_redacted,
-                    subject_sha256
-                FROM role_mailbox_threads
-                ORDER BY created_at ASC, thread_id ASC
-                "#,
-            )?;
-
-            let thread_rows = stmt.query_map(duckdb::params![], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                    row.get::<_, Option<String>>(6)?,
-                    row.get::<_, String>(7)?,
-                    row.get::<_, Option<String>>(8)?,
-                    row.get::<_, String>(9)?,
-                    row.get::<_, String>(10)?,
-                ))
-            })?;
-
-            let mut threads_out: Vec<Value> = Vec::new();
-            let mut thread_files_out: Vec<(String, Vec<u8>, u64)> = Vec::new();
-            let mut max_ts = "1970-01-01T00:00:00Z".to_string();
-            let mut total_messages: u64 = 0;
-            let index_display = format!("{}index.json", self.export_root_display);
-            let mailbox_profile_kind = ProjectProfileKind::Generic.as_str();
-
-            for thread_row in thread_rows {
-                let (
-                    thread_id,
-                    created_at,
-                    closed_at,
-                    participants_json,
-                    context_spec_id,
-                    context_work_packet_id,
-                    context_task_board_id,
-                    context_governance_mode,
-                    context_project_id,
-                    subject_redacted,
                     subject_sha256,
-                ) = thread_row?;
+                } = thread_row;
 
                 if !is_safe_id(&thread_id, 128) {
                     return Err(RoleMailboxError::InvalidInput(format!(
@@ -1648,15 +1499,15 @@ impl RoleMailbox {
                     max_ts = max_ts.max(value.to_string());
                 }
 
-                let participants: Vec<String> = serde_json::from_str(&participants_json)?;
-
                 let thread_file_rel = format!("threads/{}.jsonl", thread_id);
 
-                let mut msg_stmt = conn.prepare(
-                    r#"
-                    SELECT
+                let mut thread_bytes: Vec<u8> = Vec::new();
+                let mut thread_message_count: u64 = 0;
+
+                for msg_row in messages.iter().filter(|row| row.thread_id == thread_id) {
+                    let MessageRow {
                         message_id,
-                        created_at,
+                        created_at: msg_created_at,
                         from_role,
                         to_roles,
                         message_type,
@@ -1665,46 +1516,9 @@ impl RoleMailbox {
                         attachments,
                         relates_to_message_id,
                         transcription_links,
-                        idempotency_key
-                    FROM role_mailbox_messages
-                    WHERE thread_id = ?
-                    ORDER BY created_at ASC, message_id ASC
-                    "#,
-                )?;
-
-                let msg_rows = msg_stmt.query_map(duckdb::params![thread_id.clone()], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, String>(4)?,
-                        row.get::<_, String>(5)?,
-                        row.get::<_, String>(6)?,
-                        row.get::<_, String>(7)?,
-                        row.get::<_, Option<String>>(8)?,
-                        row.get::<_, String>(9)?,
-                        row.get::<_, String>(10)?,
-                    ))
-                })?;
-
-                let mut thread_bytes: Vec<u8> = Vec::new();
-                let mut thread_message_count: u64 = 0;
-
-                for msg_row in msg_rows {
-                    let (
-                        message_id,
-                        msg_created_at,
-                        from_role,
-                        to_roles_json,
-                        message_type,
-                        body_ref,
-                        body_sha256,
-                        attachments_json,
-                        relates_to_message_id,
-                        transcription_links_json,
                         idempotency_key,
-                    ) = msg_row?;
+                        ..
+                    } = msg_row.clone();
 
                     if !is_safe_id(&message_id, 128) {
                         return Err(RoleMailboxError::InvalidInput(format!(
@@ -1714,10 +1528,8 @@ impl RoleMailbox {
 
                     max_ts = max_ts.max(msg_created_at.clone());
 
-                    let to_roles: Vec<String> = serde_json::from_str(&to_roles_json)?;
-                    let attachments: Vec<String> = serde_json::from_str(&attachments_json)?;
                     let transcription_links: Vec<ExportTranscriptionLinkV1> =
-                        serde_json::from_str(&transcription_links_json)?;
+                        serde_json::from_str(&transcription_links)?;
                     let thread_display = format!("{}{}", self.export_root_display, thread_file_rel);
                     let mut evidence_refs = vec![thread_display, body_ref.clone()];
                     evidence_refs.extend(attachments.iter().cloned());
@@ -1843,6 +1655,7 @@ impl RoleMailbox {
             }));
         }
 
+        keep_export_of_unknown_threads(&self.export_dir, &thread_files)?;
         let index_path = self.export_dir.join("index.json");
         fs::write(&index_path, &index_bytes)?;
         let index_sha256 = sha256_hex(&index_bytes);
@@ -1887,7 +1700,8 @@ impl RoleMailbox {
                 Uuid::now_v7(),
                 self.export_manifest_ref_path(),
             )],
-        )?;
+        )
+        .await?;
 
         Ok(RoleMailboxExportSummary {
             export_manifest_sha256,
@@ -1930,6 +1744,44 @@ impl RoleMailbox {
             self.export_root_display.trim_end_matches('/')
         )
     }
+}
+
+/// Before an index is overwritten that names a thread the store does not have, such as a thread
+/// from before the mailbox moved into SurrealDB, copies the index and its manifest aside.
+/// `thread_files` are those of the new export. The thread files themselves are never removed.
+fn keep_export_of_unknown_threads(
+    export_dir: &std::path::Path,
+    thread_files: &[(String, Vec<u8>, u64)],
+) -> Result<(), RoleMailboxError> {
+    let index = match fs::read(export_dir.join("index.json")) {
+        Ok(index) => index,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let known = |thread: &Value| {
+        thread["thread_file"]
+            .as_str()
+            .is_some_and(|file| thread_files.iter().any(|(path, _, _)| path == file))
+    };
+    let all_known = serde_json::from_slice::<Value>(&index)
+        .ok()
+        .and_then(|index| Some(index["threads"].as_array()?.iter().all(known)))
+        .unwrap_or(false);
+    if all_known {
+        return Ok(());
+    }
+    let tag = sha256_hex(&index);
+    let tag = &tag[..16];
+    fs::write(export_dir.join(format!("index.kept-{tag}.json")), &index)?;
+    match fs::read(export_dir.join("export_manifest.json")) {
+        Ok(manifest) => fs::write(
+            export_dir.join(format!("export_manifest.kept-{tag}.json")),
+            manifest,
+        )?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -2091,28 +1943,19 @@ fn parse_governance_mode(value: &str) -> Result<GovernanceMode, RoleMailboxError
     }
 }
 
-fn parse_spec_session_log_row(row: &duckdb::Row<'_>) -> Result<SpecSessionLogEntry, duckdb::Error> {
-    let governance_mode = row.get::<_, String>(5)?;
-    let timestamp = row.get::<_, String>(7)?;
-    let linked_artifacts = row.get::<_, String>(9)?;
-
-    let entry = SpecSessionLogEntry {
-        entry_id: row.get::<_, String>(0)?,
-        spec_id: row.get::<_, String>(1)?,
-        task_board_id: row.get::<_, String>(2)?,
-        work_packet_id: row.get::<_, Option<String>>(3)?,
-        event_type: row.get::<_, String>(4)?,
-        governance_mode: parse_governance_mode(&governance_mode)
-            .map_err(|err| duckdb::Error::InvalidParameterName(err.to_string()))?,
-        actor: row.get::<_, String>(6)?,
-        timestamp: parse_rfc3339_seconds(&timestamp)
-            .map_err(|err| duckdb::Error::InvalidParameterName(err.to_string()))?,
-        summary: row.get::<_, String>(8)?,
-        linked_artifacts: serde_json::from_str(&linked_artifacts)
-            .map_err(|err| duckdb::Error::InvalidParameterName(err.to_string()))?,
-    };
-
-    Ok(entry)
+fn spec_log_entry(row: SpecLogRow) -> Result<SpecSessionLogEntry, RoleMailboxError> {
+    Ok(SpecSessionLogEntry {
+        entry_id: row.entry_id,
+        spec_id: row.spec_id,
+        task_board_id: row.task_board_id,
+        work_packet_id: row.work_packet_id,
+        event_type: row.event_type,
+        governance_mode: parse_governance_mode(&row.governance_mode)?,
+        actor: row.actor,
+        timestamp: parse_rfc3339_seconds(&row.timestamp)?,
+        summary: row.summary,
+        linked_artifacts: serde_json::from_str(&row.linked_artifacts)?,
+    })
 }
 
 fn parse_rfc3339_seconds(value: &str) -> Result<DateTime<Utc>, RoleMailboxError> {
@@ -2216,19 +2059,42 @@ fn write_canonical_json_string(out: &mut String, value: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    #[cfg(feature = "duckdb-flight-recorder")]
-    use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, FlightRecorder};
-
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[test]
-    fn governance_workflow_mirror_spec_session_log_enforces_runtime_artifact_boundary(
+    fn an_export_that_names_unknown_threads_is_copied_aside() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let index = br#"{"threads":[{"thread_file":"threads/earlier.jsonl"}]}"#;
+        std::fs::write(dir.path().join("index.json"), index).expect("index");
+        std::fs::write(dir.path().join("export_manifest.json"), b"{}").expect("manifest");
+        let kept = |name: &str| {
+            std::fs::read_dir(dir.path())
+                .expect("list")
+                .filter_map(Result::ok)
+                .find(|entry| entry.file_name().to_string_lossy().starts_with(name))
+                .map(|entry| std::fs::read(entry.path()).expect("read"))
+        };
+
+        let known = [("threads/earlier.jsonl".to_string(), Vec::new(), 0)];
+        super::keep_export_of_unknown_threads(dir.path(), &known).expect("check");
+        assert_eq!(kept("index.kept-"), None, "nothing is unknown");
+
+        super::keep_export_of_unknown_threads(dir.path(), &[]).expect("keep");
+        assert_eq!(kept("index.kept-"), Some(index.to_vec()));
+        assert_eq!(kept("export_manifest.kept-"), Some(b"{}".to_vec()));
+    }
+
+    use super::*;
+    use crate::flight_recorder::{surreal::SurrealFlightRecorder, FlightRecorder};
+
+    #[tokio::test]
+    async fn governance_workflow_mirror_spec_session_log_enforces_runtime_artifact_boundary(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let runtime_paths = RuntimeGovernancePaths::from_workspace_root(dir.path().to_path_buf())?;
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
+        let storage = recorder.storage().clone();
         let flight_recorder: Arc<dyn FlightRecorder> = recorder;
-        let mailbox = RoleMailbox::new_for_root(dir.path().to_path_buf(), flight_recorder)?;
+        let mailbox =
+            RoleMailbox::new_for_root(dir.path().to_path_buf(), storage, flight_recorder)?;
 
         let err = mailbox
             .append_workflow_spec_session_log(AppendWorkflowSpecSessionLogRequest {
@@ -2244,6 +2110,7 @@ mod tests {
                     runtime_paths.validator_gate_display("WP-BOUNDARY-1"),
                 )],
             })
+            .await
             .expect_err(
                 "runtime task-board display path must be rejected as logical task_board_id",
             );
@@ -2265,6 +2132,7 @@ mod tests {
                     ".GOV/validator_gates/WP-BOUNDARY-1.json".to_string(),
                 )],
             })
+            .await
             .expect_err("repo-governance paths must be rejected");
         assert!(err
             .to_string()
@@ -2273,8 +2141,8 @@ mod tests {
 
         let gate_ref = runtime_paths.validator_gate_display("WP-BOUNDARY-1");
         let activation_ref = runtime_paths.activation_traceability_display("WP-BOUNDARY-1");
-        let entry =
-            mailbox.append_workflow_spec_session_log(AppendWorkflowSpecSessionLogRequest {
+        let entry = mailbox
+            .append_workflow_spec_session_log(AppendWorkflowSpecSessionLogRequest {
                 spec_id: "SPEC-BOUNDARY-1".to_string(),
                 task_board_id: "task_board".to_string(),
                 work_packet_id: Some("WP-BOUNDARY-1".to_string()),
@@ -2283,11 +2151,13 @@ mod tests {
                 event_type: "workflow_gate_transition".to_string(),
                 summary: "workflow boundary accept".to_string(),
                 linked_artifacts: vec![ArtifactHandle::new(Uuid::now_v7(), gate_ref.clone())],
-            })?;
+            })
+            .await?;
         assert_eq!(entry.linked_artifacts.len(), 1);
         assert_eq!(entry.linked_artifacts[0].path, gate_ref);
 
-        mailbox.append_workflow_spec_session_log(AppendWorkflowSpecSessionLogRequest {
+        mailbox
+            .append_workflow_spec_session_log(AppendWorkflowSpecSessionLogRequest {
             spec_id: "SPEC-BOUNDARY-1".to_string(),
             task_board_id: "task_board".to_string(),
             work_packet_id: Some("WP-BOUNDARY-1".to_string()),
@@ -2296,15 +2166,17 @@ mod tests {
             event_type: "workflow_stub_activation".to_string(),
             summary: "workflow activation accept".to_string(),
             linked_artifacts: vec![ArtifactHandle::new(Uuid::now_v7(), activation_ref.clone())],
-        })?;
+        })
+        .await?;
 
-        let entries =
-            mailbox.query_workflow_spec_session_log(QueryWorkflowSpecSessionLogRequest {
+        let entries = mailbox
+            .query_workflow_spec_session_log(QueryWorkflowSpecSessionLogRequest {
                 spec_id: "SPEC-BOUNDARY-1".to_string(),
                 task_board_id: "task_board".to_string(),
                 work_packet_id: Some("WP-BOUNDARY-1".to_string()),
                 limit: 16,
-            })?;
+            })
+            .await?;
         assert_eq!(entries.len(), 2);
         assert!(entries
             .iter()

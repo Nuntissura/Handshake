@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use handshake_core::capabilities::CapabilityRegistry;
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 use handshake_core::flight_recorder::FlightRecorder;
 use handshake_core::mcp::errors::McpError;
 use handshake_core::mcp::gate::{
@@ -255,7 +255,7 @@ async fn mcp_e2e_tests_embedded_store_persists_progress_mapping_records_fr_event
 }
 
 async fn run_mcp_e2e(db: Arc<dyn Database>) -> Result<(), Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await?);
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let registry = Arc::new(CapabilityRegistry::new());
 
@@ -433,29 +433,18 @@ async fn run_mcp_e2e(db: Arc<dyn Database>) -> Result<(), Box<dyn std::error::Er
         Err(McpError::SecurityViolation(_))
     ));
 
-    let conn_handle = recorder.connection();
-    let conn = match conn_handle.lock() {
-        Ok(conn) => conn,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    let mut stmt = conn.prepare(
-        "SELECT event_kind, payload FROM fr_events WHERE job_id = ? ORDER BY event_id ASC",
-    )?;
-    let rows = stmt.query_map(duckdb::params![job.job_id.to_string()], |row| {
-        let kind: String = row.get(0)?;
-        let payload: Option<String> = row.get(1)?;
-        Ok((kind, payload))
-    })?;
-
+    let job_id = job.job_id.to_string();
     let mut kinds = Vec::new();
     let mut progress_payloads = Vec::new();
-    for row in rows {
-        let (kind, payload) = row?;
-        if kind == "mcp.progress" {
-            let payload = payload.unwrap_or("null".to_string());
+    for row in recorder.list_breadcrumbs().await? {
+        if row.job_id.as_deref() != Some(job_id.as_str()) {
+            continue;
+        }
+        if row.event_kind == "mcp.progress" {
+            let payload = row.payload.unwrap_or("null".to_string());
             progress_payloads.push(serde_json::from_str::<Value>(&payload).unwrap_or(Value::Null));
         }
-        kinds.push(kind);
+        kinds.push(row.event_kind);
     }
 
     assert!(

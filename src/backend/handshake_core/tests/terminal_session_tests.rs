@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use handshake_core::capabilities::CapabilityRegistry;
-use handshake_core::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorder};
+use handshake_core::flight_recorder::{surreal::SurrealFlightRecorder, EventFilter, FlightRecorder};
 use handshake_core::terminal::config::TerminalConfig;
 use handshake_core::terminal::guards::{DefaultTerminalGuard, TerminalGuard};
 use handshake_core::terminal::redaction::{PatternRedactor, SecretRedactor};
@@ -38,7 +38,7 @@ fn slow_command() -> (String, Vec<String>) {
 }
 
 #[allow(clippy::type_complexity)]
-fn default_deps(
+async fn default_deps(
     workspace_root: PathBuf,
 ) -> (
     TerminalConfig,
@@ -50,7 +50,7 @@ fn default_deps(
     let cfg = TerminalConfig::new(workspace_root);
     let registry = CapabilityRegistry::new();
     let recorder: Arc<dyn FlightRecorder> =
-        Arc::new(DuckDbFlightRecorder::new_in_memory(7).unwrap());
+        Arc::new(SurrealFlightRecorder::new_for_test(7).await.unwrap());
     let guards: Vec<Box<dyn TerminalGuard>> = vec![Box::new(DefaultTerminalGuard)];
     let redactor = PatternRedactor;
     (cfg, registry, recorder, guards, redactor)
@@ -116,7 +116,7 @@ fn human_target_request(command: String, args: Vec<String>) -> TerminalRequest {
 async fn blocks_ai_from_human_session_without_attach_capability() {
     let dir = tempdir().unwrap();
     let workspace_root = dir.path().to_path_buf();
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let (cmd, args) = echo_command("nope");
     let request = human_target_request(cmd, args);
@@ -140,7 +140,7 @@ async fn allows_ai_with_attach_capability_and_logged_consent(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let workspace_root = dir.path().to_path_buf();
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let (cmd, args) = echo_command("ok");
     let mut request = human_target_request(cmd, args);
@@ -169,7 +169,7 @@ async fn flight_recorder_captures_session_type_and_consent(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let workspace_root = dir.path().to_path_buf();
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let (cmd, args) = echo_command("audit");
     let mut request = human_target_request(cmd, args);
@@ -238,7 +238,7 @@ async fn redaction_handles_non_utf8_output() {
 async fn cancels_inflight_command() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let workspace_root = dir.path().to_path_buf();
-    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root);
+    let (cfg, registry, recorder, guards, redactor) = default_deps(workspace_root).await;
 
     let (cmd, args) = slow_command();
     let mut request = ai_request(cmd, args);

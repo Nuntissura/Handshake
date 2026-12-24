@@ -2044,9 +2044,7 @@ async fn configured_real_candle_load_has_scoped_owned_registry_and_http_process_
     };
     let bootstrap = handshake_core::AccountBootstrapState::from(&engine_profile_durable_boundary::state(storage.clone()));
     let recorder_root = tempfile::TempDir::new().expect("fixture recorder root");
-    let recorder = Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_on_path(
-        &recorder_root.path().join("genuine-registry-fixture.duckdb"), 7,
-    ).expect("actual fixture flight recorder"));
+    let recorder = Arc::new(handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new_for_test(7).await.expect("actual fixture flight recorder"));
     // Process ownership is composed outside the narrow registry Create context, as in production.
     let runtime = ProcessReclaimRuntime::production(
         storage.clone(), ReclaimResourceScope::from_exact(&exact).expect("real exact runtime scope"), None,
