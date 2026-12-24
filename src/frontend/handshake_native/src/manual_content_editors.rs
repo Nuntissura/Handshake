@@ -704,11 +704,12 @@ GET /atelier/characters/{id}/documents?doc_type=moodboard, also atelier-item-* r
 refValue=document ref). In CastKit, select an album member, then atelier-ckc-selected-media-insert or \
 atelier-ckc-selected-media-canvas does what dragging that member does. Dropping on a canvas, or Place on \
 Canvas, makes the Loom block the item lacks: media is imported with POST /workspaces/{id}/loom/import (an \
-intake item only when its source_path is a file on this computer, not a source:// or artifact:// \
-reference; an album member from its Atelier bytes) and an intake item then records \
+intake item from the file its source_path names, or, for a source:// or artifact:// reference, by \
+{intake_item_id} from the copy Atelier holds; a folder scan keeps only a checksum, so such an item is \
+refused; an album member from its Atelier bytes) and an intake item then records \
 it with PUT /atelier/intake/items/{item_id}/loom-projection; a character or moodboard gets one note card \
-named after it. A second placement reuses the same block and card. The import route refuses large files \
-(a JSON body over 2 MB, so roughly 1.5 MB of media) and the canvas status says the file is too large. \
+named after it. A second placement reuses the same block and card. A file larger than 64 MiB is refused \
+and the canvas status names that limit. \
 In CastKit, album, folder and source-URL rows drag into notes, and atelier-ckc-insert--{row id} does the \
 same by click; they cannot be placed on a canvas. Character sheets have no drag source. \
 The editor never creates an empty synthetic file block. Placement retries reconcile against a fresh board and the backend one-block-per-canvas \

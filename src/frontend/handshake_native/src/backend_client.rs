@@ -5467,8 +5467,9 @@ async fn resolve_atelier_projection_and_place(
 
 static ATELIER_PLACEMENT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Larger files are not read into memory. The import route enforces its own, smaller limit.
+/// The limit of the Loom import route (`LOOM_IMPORT_MAX_BYTES`); a larger file is not read into memory.
 const ATELIER_IMPORT_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const ATELIER_IMPORT_TOO_LARGE: &str = "its file is larger than the 64 MiB import limit";
 
 /// Log the technical cause and keep the clause the person reads.
 fn atelier_step_failed(reason: &'static str) -> impl FnOnce(AppError) -> String {
@@ -5581,7 +5582,7 @@ fn atelier_media_mime(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// The bytes of one media item: an album member (`atelier://media/{asset_id}`) is read from Atelier, an
-/// intake item from its source path. No route serves an intake item's bytes.
+/// intake item from the file its source path names.
 async fn atelier_media_bytes(
     client: &reqwest::Client,
     authenticated_context: &Arc<crate::local_account::AuthenticatedContext>,
@@ -5601,10 +5602,6 @@ async fn atelier_media_bytes(
         .source_path
         .as_deref()
         .ok_or("it has no file to import")?;
-    // A folder scan or recovered output records a `source://` or `artifact://` reference, not a path.
-    if source.contains("://") {
-        return Err("Atelier holds only a reference to its file, not the file itself".to_owned());
-    }
     let path = std::path::PathBuf::from(source);
     let read = tokio::task::spawn_blocking(move || -> std::io::Result<Option<Vec<u8>>> {
         if std::fs::metadata(&path)?.len() > ATELIER_IMPORT_MAX_FILE_BYTES {
@@ -5615,7 +5612,7 @@ async fn atelier_media_bytes(
     .await;
     match read {
         Ok(Ok(Some(bytes))) => Ok(bytes),
-        Ok(Ok(None)) => Err("its file is too large to import".to_owned()),
+        Ok(Ok(None)) => Err(ATELIER_IMPORT_TOO_LARGE.to_owned()),
         Ok(Err(_)) | Err(_) => Err("its file could not be read on this computer".to_owned()),
     }
 }
@@ -5636,32 +5633,48 @@ async fn import_atelier_media(
         .item_id
         .strip_prefix("atelier://media/")
         .and_then(|id| uuid::Uuid::parse_str(id).ok());
-    let bytes = atelier_media_bytes(
-        client,
-        authenticated_context,
-        base_url,
-        atelier_ref,
-        album_asset,
-    )
-    .await?;
-    let mime = atelier_media_mime(&bytes).ok_or("its file is not an image or a video")?;
+    // A folder scan or recovered output records a `source://` or `artifact://` reference, not a path:
+    // the backend then imports the copy Atelier holds for that item.
+    let held_by_atelier = album_asset.is_none()
+        && atelier_ref
+            .source_path
+            .as_deref()
+            .is_some_and(|source| source.contains("://"));
+    let body = if held_by_atelier {
+        serde_json::json!({ "intake_item_id": atelier_ref.item_id })
+    } else {
+        let bytes = atelier_media_bytes(
+            client,
+            authenticated_context,
+            base_url,
+            atelier_ref,
+            album_asset,
+        )
+        .await?;
+        let mime = atelier_media_mime(&bytes).ok_or("its file is not an image or a video")?;
+        serde_json::json!({
+            "bytes_b64": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            "original_filename": atelier_ref.label,
+            "mime": mime,
+        })
+    };
     let response = send_canvas_request(
         client,
         Some(authenticated_context.clone()),
         client
             .post(format!("{base_url}/workspaces/{workspace_id}/loom/import"))
-            .timeout(Duration::from_secs(30))
-            .json(&serde_json::json!({
-                "bytes_b64": base64::engine::general_purpose::STANDARD.encode(&bytes),
-                "original_filename": atelier_ref.label,
-                "mime": mime,
-            })),
+            // The answer waits for the preview of the picture.
+            .timeout(Duration::from_secs(120))
+            .json(&body),
     )
     .await
     .map_err(atelier_step_failed(NOT_IMPORTED))?;
     let status = response.status();
     if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
-        return Err("its file is too large to import".to_owned());
+        return Err(ATELIER_IMPORT_TOO_LARGE.to_owned());
+    }
+    if held_by_atelier && status == reqwest::StatusCode::NOT_FOUND {
+        return Err("Atelier holds no copy of its file, only its checksum".to_owned());
     }
     if !status.is_success() {
         return Err(atelier_step_failed(NOT_IMPORTED)(AppError::Http(format!(
