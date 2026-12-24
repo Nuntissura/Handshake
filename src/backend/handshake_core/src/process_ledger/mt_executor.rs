@@ -20,9 +20,9 @@ use crate::flight_recorder::{
 };
 use crate::mt_executor::{
     CompletionSignal, EscalationTier, FairScheduler, MicroTaskExecutor, MicroTaskJob,
-    MicroTaskJobId, MicroTaskJobState, MicroTaskQueue, MtCancellationReason, MtCoderHandle,
-    MtExecutionContext, MtIterationOutcome, MtLoopControl, MtLoopState, MtOutcome, MtOutcomeKind,
-    MtOutcomeRecorder,
+    MicroTaskClaim, MicroTaskJobState, MicroTaskQueue, MtCancellationReason, MtCoderHandle,
+    MtExecutionContext, MtIterationOutcome, MtLoopControl, MtLoopState, MtOutcome, MtOutcomeError,
+    MtOutcomeKind, MtOutcomeRecorder, QueueError, SchedulerError,
 };
 use crate::process_ledger::mt_loop_control::{MtLoopCheckpoint, MtLoopCheckpointRepo};
 use crate::role_mailbox::RoleId;
@@ -116,6 +116,12 @@ pub enum MtExecutorRunOutcome {
         job_id: Option<Uuid>,
         reason: String,
     },
+    /// The store refused the executor's write: another claim holds the job, it was stopped, its lease ran out or
+    /// the login ended. Nothing was recorded against the task.
+    Refused {
+        job_id: Option<Uuid>,
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -144,6 +150,8 @@ pub enum MtExecutorRunError {
     FlightRecorder(String),
     #[error("missing mailbox thread for job {0}")]
     MissingMailboxThread(Uuid),
+    #[error("refused: {0}")]
+    Refused(String),
 }
 
 impl MtExecutorRunError {
@@ -159,6 +167,7 @@ impl MtExecutorRunError {
                 retry_after_secs,
                 backpressure_receipt_id,
             },
+            MtExecutorRunError::Refused(reason) => MtExecutorRunOutcome::Refused { job_id, reason },
             other => MtExecutorRunOutcome::Failed {
                 job_id,
                 reason: other.to_string(),
@@ -192,11 +201,7 @@ pub trait MtExecutorIo: Send + Sync {
         executor_identity: &ExecutorIdentity,
     ) -> Result<Option<MicroTaskJob>, MtExecutorRunError>;
 
-    async fn mark_running(
-        &self,
-        job: &MicroTaskJob,
-        executor_identity: &ExecutorIdentity,
-    ) -> Result<(), MtExecutorRunError>;
+    async fn mark_running(&self, claim: &MicroTaskClaim) -> Result<(), MtExecutorRunError>;
 
     async fn acquire_mailbox_lease(
         &self,
@@ -250,14 +255,14 @@ pub trait MtExecutorIo: Send + Sync {
 
     async fn update_state(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         new_state: MicroTaskJobState,
         reason: Option<String>,
     ) -> Result<(), MtExecutorRunError>;
 
     async fn escalate_job(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         new_tier: EscalationTier,
         reason: String,
         lora_id: Option<String>,
@@ -265,12 +270,19 @@ pub trait MtExecutorIo: Send + Sync {
 
     async fn hard_gate_job(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         reason: String,
         decision_request_message_id: Uuid,
     ) -> Result<(), MtExecutorRunError>;
 
     async fn release_mailbox_lease(&self, lease_id: Uuid) -> Result<(), MtExecutorRunError>;
+
+    /// Keeps the lease of `claim` alive while its work runs, as long as the claim still runs the job.
+    async fn extend_mailbox_lease(
+        &self,
+        claim: &MicroTaskClaim,
+        extra_secs: u32,
+    ) -> Result<(), MtExecutorRunError>;
 
     async fn record_exec_error(
         &self,
@@ -325,6 +337,19 @@ impl MicroTaskExecutor {
         mut job: MicroTaskJob,
     ) -> MtExecutorRunOutcome {
         let job_uuid = job.job_id.as_uuid();
+        let Some(mut claim) = job
+            .claim()
+            .filter(|claim| claim.session_id == executor_identity.session_id)
+        else {
+            let err = MtExecutorRunError::RoutingDenied(
+                "the job is not claimed by this executor session".to_string(),
+            );
+            let _ = config
+                .io
+                .record_exec_error(Some(&job), &executor_identity, &err.to_string())
+                .await;
+            return err.into_outcome(Some(job_uuid));
+        };
         let lease = match config
             .io
             .acquire_mailbox_lease(&job, &executor_identity, config.lease_duration_secs)
@@ -335,7 +360,7 @@ impl MicroTaskExecutor {
                 let _ = config
                     .io
                     .update_state(
-                        job.job_id,
+                        &claim,
                         MicroTaskJobState::Queued,
                         Some(format!("executor deferred before lease: {err}")),
                     )
@@ -348,7 +373,8 @@ impl MicroTaskExecutor {
             }
         };
 
-        if let Err(err) = config.io.mark_running(&job, &executor_identity).await {
+        claim.lease_id = Some(lease.lease_id);
+        if let Err(err) = config.io.mark_running(&claim).await {
             let _ = config.io.release_mailbox_lease(lease.lease_id).await;
             let _ = config
                 .io
@@ -415,7 +441,31 @@ impl MicroTaskExecutor {
                 compact_summary_from_checkpoint: Some(checkpoint.compact_summary.clone()),
             };
 
-            let iter_res = match config.coder.execute(ctx).await {
+            // Model work can outlast the lease, and a result returned to a dead lease is refused. So the lease is
+            // extended every third of its length while the work runs.
+            let heartbeat = std::time::Duration::from_millis(
+                (u64::from(config.lease_duration_secs) * 1000 / 3).max(1),
+            );
+            let extension_secs = config.lease_duration_secs.div_ceil(3).max(1);
+            let execution = config.coder.execute(ctx);
+            tokio::pin!(execution);
+            let executed = loop {
+                tokio::select! {
+                    executed = &mut execution => break executed,
+                    () = tokio::time::sleep(heartbeat) => {
+                        if !token.is_cancelled() {
+                            if let Err(err) = config.io.extend_mailbox_lease(&claim, extension_secs).await {
+                                let _ = config
+                                    .io
+                                    .record_exec_error(Some(&job), &executor_identity, &err.to_string())
+                                    .await;
+                            }
+                        }
+                    }
+                }
+            };
+
+            let iter_res = match executed {
                 Ok(result) => result,
                 Err(err) => {
                     return self
@@ -477,7 +527,7 @@ impl MicroTaskExecutor {
                     if let Err(err) = config
                         .io
                         .update_state(
-                            job.job_id,
+                            &claim,
                             MicroTaskJobState::Completed,
                             Some(summary.clone()),
                         )
@@ -543,7 +593,7 @@ impl MicroTaskExecutor {
                     if let Err(err) = config
                         .io
                         .update_state(
-                            job.job_id,
+                            &claim,
                             MicroTaskJobState::AwaitingVerification,
                             Some(reason),
                         )
@@ -623,7 +673,7 @@ impl MicroTaskExecutor {
                             if let Err(err) = config
                                 .io
                                 .escalate_job(
-                                    job.job_id,
+                                    &claim,
                                     next_tier,
                                     reason.clone(),
                                     lora_id.clone(),
@@ -678,7 +728,7 @@ impl MicroTaskExecutor {
                             };
                             if let Err(err) = config
                                 .io
-                                .hard_gate_job(job.job_id, reason.clone(), message_id)
+                                .hard_gate_job(&claim, reason.clone(), message_id)
                                 .await
                             {
                                 return self
@@ -728,7 +778,7 @@ impl MicroTaskExecutor {
             .await;
         let _ = io
             .update_state(
-                job.job_id,
+                &held_claim(job, executor_identity, lease),
                 MicroTaskJobState::Cancelled,
                 Some(format!("cancelled: {reason:?}")),
             )
@@ -750,7 +800,7 @@ impl MicroTaskExecutor {
     ) -> MtExecutorRunOutcome {
         let _ = io
             .update_state(
-                job.job_id,
+                &held_claim(job, executor_identity, lease),
                 MicroTaskJobState::Queued,
                 Some(format!("MT-189 soft defer: {err}")),
             )
@@ -778,12 +828,25 @@ impl MicroTaskExecutor {
             run_ledger_ref: None,
             evidence_pointers: vec![],
         };
-        let _ = io
+        // A worker that lost its claim, or whose task was stopped, has not failed the task.
+        let written = match io
             .persist_outcome(job, outcome, executor_identity.session_id)
-            .await;
-        let _ = io
-            .update_state(job.job_id, MicroTaskJobState::Failed, Some(reason.clone()))
-            .await;
+            .await
+        {
+            Err(refused @ MtExecutorRunError::Refused(_)) => Err(refused),
+            _ => {
+                io.update_state(
+                    &held_claim(job, executor_identity, lease),
+                    MicroTaskJobState::Failed,
+                    Some(reason.clone()),
+                )
+                .await
+            }
+        };
+        if let Err(refused @ MtExecutorRunError::Refused(_)) = written {
+            let _ = io.release_mailbox_lease(lease.lease_id).await;
+            return refused.into_outcome(Some(job.job_id.as_uuid()));
+        }
         let _ = io
             .record_exec_error(Some(job), executor_identity, &reason)
             .await;
@@ -792,6 +855,43 @@ impl MicroTaskExecutor {
             job_id: Some(job.job_id.as_uuid()),
             reason,
         }
+    }
+}
+
+/// The claim that the executor holds on `job`, with its mailbox lease.
+fn held_claim(
+    job: &MicroTaskJob,
+    executor_identity: &ExecutorIdentity,
+    lease: &RoleMailboxClaimLeaseV1,
+) -> MicroTaskClaim {
+    MicroTaskClaim {
+        job_id: job.job_id,
+        session_id: executor_identity.session_id,
+        generation: job.claim_generation,
+        lease_id: Some(lease.lease_id),
+    }
+}
+
+/// A queue error that means "this claim may no longer write" is told apart from a fault.
+fn queue_error(err: QueueError) -> MtExecutorRunError {
+    match err {
+        QueueError::StaleClaim
+        | QueueError::IllegalTransition { .. }
+        | QueueError::HardGated
+        | QueueError::LeaseNotLive
+        | QueueError::AccessEnded => MtExecutorRunError::Refused(err.to_string()),
+        other => MtExecutorRunError::Queue(other.to_string()),
+    }
+}
+
+fn outcome_error(err: MtOutcomeError) -> MtExecutorRunError {
+    match err {
+        MtOutcomeError::StaleClaim { .. }
+        | MtOutcomeError::ForgedSession { .. }
+        | MtOutcomeError::NotRunning { .. }
+        | MtOutcomeError::LeaseNotLive { .. }
+        | MtOutcomeError::AccessEnded => MtExecutorRunError::Refused(err.to_string()),
+        other => MtExecutorRunError::Outcome(other.to_string()),
     }
 }
 
@@ -894,7 +994,10 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
             .scheduler
             .claim_next_priority(self.queue, executor_identity.session_id)
             .await
-            .map_err(|err| MtExecutorRunError::Queue(err.to_string()))?
+            .map_err(|err| match err {
+                SchedulerError::Queue(err) => queue_error(err),
+                other => MtExecutorRunError::Queue(other.to_string()),
+            })?
         else {
             return Ok(None);
         };
@@ -906,19 +1009,13 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
             .map(Some)
     }
 
-    async fn mark_running(
-        &self,
-        job: &MicroTaskJob,
-        _executor_identity: &ExecutorIdentity,
-    ) -> Result<(), MtExecutorRunError> {
-        self.queue
-            .update_state(
-                job.job_id,
-                MicroTaskJobState::Running,
-                Some("MT-189 executor started job".to_string()),
-            )
-            .await
-            .map_err(|err| MtExecutorRunError::Queue(err.to_string()))
+    async fn mark_running(&self, claim: &MicroTaskClaim) -> Result<(), MtExecutorRunError> {
+        self.update_state(
+            claim,
+            MicroTaskJobState::Running,
+            Some("MT-189 executor started job".to_string()),
+        )
+        .await
     }
 
     async fn acquire_mailbox_lease(
@@ -997,7 +1094,14 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
         self.checkpoint_repo
             .persist(checkpoint)
             .await
-            .map_err(|err| MtExecutorRunError::Checkpoint(err.to_string()))
+            .map_err(|err| {
+                let err = err.to_string();
+                if err.contains("mt-loop-checkpoint-stale-claim") {
+                    MtExecutorRunError::Refused(err)
+                } else {
+                    MtExecutorRunError::Checkpoint(err)
+                }
+            })
     }
 
     async fn persist_outcome(
@@ -1006,10 +1110,10 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
         outcome: MtOutcome,
         session_id: Uuid,
     ) -> Result<(), MtExecutorRunError> {
-        MtOutcomeRecorder::persist(self.queue.storage(), job, outcome, session_id)
+        MtOutcomeRecorder::persist(self.queue, job, outcome, session_id)
             .await
             .map(|_| ())
-            .map_err(|err| MtExecutorRunError::Outcome(err.to_string()))
+            .map_err(outcome_error)
     }
 
     async fn post_completion_report(
@@ -1142,41 +1246,42 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
 
     async fn update_state(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         new_state: MicroTaskJobState,
         reason: Option<String>,
     ) -> Result<(), MtExecutorRunError> {
         self.queue
-            .update_state(job_id, new_state, reason)
+            .update_state(claim, new_state, reason)
             .await
-            .map_err(|err| MtExecutorRunError::Queue(err.to_string()))
+            .map(|_| ())
+            .map_err(queue_error)
     }
 
     async fn escalate_job(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         new_tier: EscalationTier,
         reason: String,
         lora_id: Option<String>,
     ) -> Result<(), MtExecutorRunError> {
         self.queue
-            .escalate_with_lora(job_id, new_tier, reason, lora_id)
+            .escalate_with_lora(claim, new_tier, reason, lora_id)
             .await
             .map(|_| ())
-            .map_err(|err| MtExecutorRunError::Queue(err.to_string()))
+            .map_err(queue_error)
     }
 
     async fn hard_gate_job(
         &self,
-        job_id: MicroTaskJobId,
+        claim: &MicroTaskClaim,
         reason: String,
         decision_request_message_id: Uuid,
     ) -> Result<(), MtExecutorRunError> {
         self.queue
-            .hard_gate_after_mailbox_post(job_id, reason, decision_request_message_id)
+            .hard_gate_after_mailbox_post(claim, reason, decision_request_message_id)
             .await
             .map(|_| ())
-            .map_err(|err| MtExecutorRunError::Queue(err.to_string()))
+            .map_err(queue_error)
     }
 
     async fn release_mailbox_lease(&self, lease_id: Uuid) -> Result<(), MtExecutorRunError> {
@@ -1184,6 +1289,34 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
             .release_lease(lease_id)
             .await
             .map_err(|err| MtExecutorRunError::Lease(err.to_string()))
+    }
+
+    async fn extend_mailbox_lease(
+        &self,
+        claim: &MicroTaskClaim,
+        extra_secs: u32,
+    ) -> Result<(), MtExecutorRunError> {
+        let Some(lease_id) = claim.lease_id else {
+            return Ok(());
+        };
+        // A job that was stopped or taken over gets no more time.
+        let still_runs = self
+            .queue
+            .get_job(claim.job_id)
+            .await
+            .map_err(queue_error)?
+            .is_some_and(|job| {
+                job.state == MicroTaskJobState::Running
+                    && job.claimed_by_session == Some(claim.session_id)
+                    && job.claim_generation == claim.generation
+            });
+        if still_runs {
+            self.mailbox_repo
+                .extend_lease(lease_id, extra_secs)
+                .await
+                .map_err(|err| MtExecutorRunError::Lease(err.to_string()))?;
+        }
+        Ok(())
     }
 
     async fn record_exec_error(

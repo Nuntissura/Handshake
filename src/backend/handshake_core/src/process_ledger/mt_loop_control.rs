@@ -434,6 +434,7 @@ impl LoopCheckpointRow {
 struct PersistCheckpointBindings {
     record: RecordId,
     job: RecordId,
+    created_by_session: Uuid,
     checkpoint_id: Uuid,
     content: surrealdb::types::Value,
     owner_account_id: String,
@@ -465,8 +466,9 @@ struct JobRecordBindings {
 
 const CHECKPOINT_TABLE: &str = "kernel_mt_loop_checkpoint";
 
-/// Scoped duplicate-id refusal, CREATE and in-statement read-back. The THROWs
+/// Scoped duplicate-id refusal, claim check, CREATE and in-statement read-back. The THROWs
 /// abort the whole statement, so a conflicting or unverifiable write commits nothing.
+/// Only the session that holds the job while it works on it may add to its loop record.
 const PERSIST_CHECKPOINT: &str = "RETURN { \
     LET $existing = (SELECT VALUE id FROM $record \
         WHERE owner_account_id = $owner_account_id \
@@ -475,6 +477,14 @@ const PERSIST_CHECKPOINT: &str = "RETURN { \
           AND access_space_id = $access_space_id \
           AND workspace_id = $workspace_id); \
     IF array::len($existing) != 0 { THROW 'mt-loop-checkpoint-id-conflict'; }; \
+    IF count((SELECT VALUE id FROM $job \
+        WHERE owner_account_id = $owner_account_id \
+          AND actor_principal_id = $actor_principal_id \
+          AND access_space_id = $access_space_id \
+          AND workspace_id = $workspace_id \
+          AND claimed_by_session = $created_by_session \
+          AND state INSIDE ['claimed', 'running'])) = 0 \
+        { THROW 'mt-loop-checkpoint-stale-claim'; }; \
     CREATE $record CONTENT $content RETURN NONE; \
     LET $stored = (SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
         retry_budget_remaining, verifier_feedback_history, compact_summary, \
@@ -640,6 +650,7 @@ impl MtLoopCheckpointRepo {
                         surrealdb::types::Uuid::from(checkpoint.checkpoint_id),
                     ),
                     job: job_record(checkpoint.job_id.as_uuid()),
+                    created_by_session: checkpoint.created_by_session,
                     checkpoint_id: checkpoint.checkpoint_id,
                     content: row.into_value(),
                     owner_account_id: scope.owner_account_id,
@@ -921,12 +932,16 @@ mod tests {
         let repo = MtLoopCheckpointRepo::open(storage.clone(), scope)
             .await
             .expect("open exact-scope checkpoint repo");
-        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone(), repo.resource_scope());
+
+        crate::storage::tests::seed_signed_in_owner(&storage, repo.resource_scope()).await;
 
         for (lower_id, higher_id, higher_first) in [(1, 2, false), (3, 4, true)] {
             let wp = format!("WP-MT172-SAME-INSTANT-{lower_id}");
             let job = MicroTaskJob::queue(&wp, "MT-185", PathBuf::from("a.json"), 6, vec![]);
             queue.enqueue(&job).await.expect("enqueue parent job");
+            let writer = Uuid::now_v7();
+            claim_for(&queue, writer).await;
             let mut lower = MtLoopControl::record_checkpoint(
                 &job,
                 MtLoopState::WaitingForVerifier,
@@ -934,7 +949,7 @@ mod tests {
                 vec![],
                 &MtLoopControlBudget::default(),
                 vec![],
-                Uuid::now_v7(),
+                writer,
             )
             .expect("record a checkpoint within the budget");
             let mut higher = lower.clone();
@@ -983,7 +998,15 @@ mod tests {
         (storage, repo)
     }
 
-    fn checkpoint_of(job: &MicroTaskJob, summary: String) -> MtLoopCheckpoint {
+    async fn claim_for(queue: &crate::mt_executor::queue::MicroTaskQueue, writer: Uuid) {
+        queue
+            .claim_next(writer)
+            .await
+            .expect("claim the parent job")
+            .expect("a queued job");
+    }
+
+    fn checkpoint_of(job: &MicroTaskJob, writer: Uuid, summary: String) -> MtLoopCheckpoint {
         MtLoopControl::record_checkpoint(
             job,
             MtLoopState::WaitingForVerifier,
@@ -991,7 +1014,7 @@ mod tests {
             vec![],
             &MtLoopControlBudget::default(),
             vec![],
-            Uuid::now_v7(),
+            writer,
         )
         .expect("record a checkpoint within the budget")
     }
@@ -1002,19 +1025,23 @@ mod tests {
     async fn mt172_a_deleted_job_takes_its_checkpoints_along() {
         let directory = tempfile::tempdir().expect("temporary checkpoint root");
         let (storage, repo) = open_checkpoint_store(directory.path()).await;
-        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone(), repo.resource_scope());
 
         let mut deleted = sample_job(0);
         let kept = sample_job(0);
+        crate::storage::tests::seed_signed_in_owner(&storage, repo.resource_scope()).await;
         queue.enqueue(&deleted).await.expect("enqueue the job to delete");
         queue.enqueue(&kept).await.expect("enqueue the job to keep");
+        let writer = Uuid::now_v7();
+        claim_for(&queue, writer).await;
+        claim_for(&queue, writer).await;
         for iteration_n in 0..3 {
             deleted.iteration_n = iteration_n;
-            repo.persist(&checkpoint_of(&deleted, "ok".to_owned()))
+            repo.persist(&checkpoint_of(&deleted, writer, "ok".to_owned()))
                 .await
                 .expect("persist a checkpoint of the job to delete");
         }
-        repo.persist(&checkpoint_of(&kept, "ok".to_owned()))
+        repo.persist(&checkpoint_of(&kept, writer, "ok".to_owned()))
             .await
             .expect("persist a checkpoint of the job to keep");
         assert_eq!(repo.chain_for_job(deleted.job_id).await.expect("chain").len(), 3);
@@ -1050,10 +1077,13 @@ mod tests {
     async fn mt172_the_store_refuses_an_oversized_checkpoint_summary() {
         let directory = tempfile::tempdir().expect("temporary checkpoint root");
         let (storage, repo) = open_checkpoint_store(directory.path()).await;
-        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone(), repo.resource_scope());
         let job = sample_job(0);
+        crate::storage::tests::seed_signed_in_owner(&storage, repo.resource_scope()).await;
         queue.enqueue(&job).await.expect("enqueue parent job");
-        let checkpoint = checkpoint_of(&job, "ok".to_owned());
+        let writer = Uuid::now_v7();
+        claim_for(&queue, writer).await;
+        let checkpoint = checkpoint_of(&job, writer, "ok".to_owned());
         repo.persist(&checkpoint).await.expect("persist");
 
         let write = |length: usize| {

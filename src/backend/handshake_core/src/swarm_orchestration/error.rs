@@ -146,6 +146,26 @@ impl SwarmError {
         }
     }
 
+    /// The code of a launch that a limit refused. The app shows it where the launch was started, so each code
+    /// names its limit.
+    pub fn limit_code(&self) -> Option<&'static str> {
+        match self {
+            Self::ConcurrencyCapReached { .. } => Some("limit_of_sessions_at_once_reached"),
+            Self::LifetimeSpawnCeilingReached { .. } => Some("limit_of_sessions_started_in_total_reached"),
+            Self::BudgetExhausted { dimension } => Some(match dimension.as_str() {
+                "tokens" => "token_limit_reached",
+                "cost" => "cost_limit_reached",
+                "cost_unmeasured" => "cost_limit_set_and_this_provider_reports_no_cost",
+                "committed_memory" => "memory_limit_reached",
+                "committed_memory_unestimated" => "memory_limit_set_and_model_size_unknown",
+                "work_units" => "limit_of_microtasks_at_once_reached",
+                "cold_start" => "limit_of_models_starting_at_once_reached",
+                _ => "resource_limit_reached",
+            }),
+            _ => None,
+        }
+    }
+
     /// Whether this error is a *capacity / budget* refusal (caller backs off)
     /// rather than a *failure* (counts toward the circuit breaker). Capacity
     /// refusals must NOT feed the breaker, or normal saturation would trip it.

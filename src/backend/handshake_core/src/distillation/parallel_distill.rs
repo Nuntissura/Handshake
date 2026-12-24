@@ -439,6 +439,10 @@ impl ParallelDistillOrchestrator {
                 speculative_mode: None,
                 structured_decoding: None,
             };
+            self.coordinator
+                .effective_budget()
+                .await
+                .map_err(ParallelDistillError::TeacherSpawn)?;
             let mut stream = self
                 .coordinator
                 .generate_session_managed(teacher_iid, req)

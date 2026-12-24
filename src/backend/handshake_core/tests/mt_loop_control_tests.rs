@@ -477,12 +477,20 @@ fn unique_wp_id(test_label: &str) -> String {
     format!("WP-MT185-{}-{}", test_label, Uuid::now_v7().simple())
 }
 
-async fn enqueue_parent_job(storage: &SurrealStorage, wp_id: &str) -> MicroTaskJobId {
-    let queue = handshake_core::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+/// A job of `scope` that a new session has claimed, and that session: only it may write the job's checkpoints.
+async fn claimed_parent_job(
+    storage: &SurrealStorage,
+    scope: &ReclaimResourceScope,
+    wp_id: &str,
+) -> (MicroTaskJobId, Uuid) {
+    handshake_core::storage::tests::seed_signed_in_owner(storage, scope).await;
+    let queue = handshake_core::mt_executor::queue::MicroTaskQueue::new(storage.clone(), scope);
     let job = MicroTaskJob::queue(wp_id, "MT-185", PathBuf::from("a.json"), 6, vec![]);
     let id = job.job_id;
     queue.enqueue(&job).await.expect("enqueue parent job");
-    id
+    let writer = Uuid::now_v7();
+    assert_eq!(queue.claim_next(writer).await.expect("claim parent job"), Some(id));
+    (id, writer)
 }
 
 /// MT-172 batch-11 item 4: checkpoint repos are bound to one exact five-field scope.
@@ -533,7 +541,7 @@ async fn mt172_checkpoint_repo_reads_are_exact_scope_and_duplicate_ids_are_refus
     let pool = backend.storage.clone();
     let scope = checkpoint_scope();
     let wp = unique_wp_id("scope");
-    let job_id = enqueue_parent_job(&pool, &wp).await;
+    let (job_id, writer) = claimed_parent_job(&pool, &scope, &wp).await;
     let repo = scoped_repo(&pool, &scope).await;
     let mut job = MicroTaskJob::queue(&wp, "MT-185", PathBuf::from("a.json"), 6, vec![]);
     job.job_id = job_id;
@@ -545,7 +553,7 @@ async fn mt172_checkpoint_repo_reads_are_exact_scope_and_duplicate_ids_are_refus
         vec![],
         &MtLoopControlBudget::default(),
         vec![],
-        Uuid::now_v7(),
+        writer,
     )
     .expect("record");
     repo.persist(&cp).await.expect("persist in exact scope");
@@ -603,7 +611,7 @@ async fn mt_185_persisted_checkpoint_survives_repo_handle_churn() {
     let scope = checkpoint_scope();
 
     let wp = unique_wp_id("persist");
-    let job_id = enqueue_parent_job(&pool, &wp).await;
+    let (job_id, writer) = claimed_parent_job(&pool, &scope, &wp).await;
 
     let cp = {
         let repo = scoped_repo(&pool, &scope).await;
@@ -623,7 +631,7 @@ async fn mt_185_persisted_checkpoint_survives_repo_handle_churn() {
             }],
             &MtLoopControlBudget::default(),
             vec![],
-            Uuid::now_v7(),
+            writer,
         )
         .expect("record");
         repo.persist(&cp).await.expect("persist");
@@ -650,7 +658,7 @@ async fn mt_185_latest_for_job_returns_most_recent() {
     let scope = checkpoint_scope();
 
     let wp = unique_wp_id("latest");
-    let job_id = enqueue_parent_job(&pool, &wp).await;
+    let (job_id, writer) = claimed_parent_job(&pool, &scope, &wp).await;
     let repo = scoped_repo(&pool, &scope).await;
 
     // Three sequential checkpoints; the third should win latest_for_job.
@@ -666,7 +674,7 @@ async fn mt_185_latest_for_job_returns_most_recent() {
             vec![],
             &MtLoopControlBudget::default(),
             vec![],
-            Uuid::now_v7(),
+            writer,
         )
         .expect("record");
         repo.persist(&cp).await.expect("persist");
@@ -693,7 +701,7 @@ async fn mt_185_chain_for_job_returns_ascending_order() {
     let scope = checkpoint_scope();
 
     let wp = unique_wp_id("chain");
-    let job_id = enqueue_parent_job(&pool, &wp).await;
+    let (job_id, writer) = claimed_parent_job(&pool, &scope, &wp).await;
     let repo = scoped_repo(&pool, &scope).await;
 
     let mut ordered_ids = Vec::new();
@@ -708,7 +716,7 @@ async fn mt_185_chain_for_job_returns_ascending_order() {
             vec![],
             &MtLoopControlBudget::default(),
             vec![],
-            Uuid::now_v7(),
+            writer,
         )
         .expect("record");
         repo.persist(&cp).await.expect("persist");
@@ -773,7 +781,7 @@ async fn mt_185_concurrent_checkpoints_do_not_double_count_retries() {
     let scope = checkpoint_scope();
 
     let wp = unique_wp_id("concurrent");
-    let job_id = enqueue_parent_job(&pool, &wp).await;
+    let (job_id, writer) = claimed_parent_job(&pool, &scope, &wp).await;
     let repo = Arc::new(scoped_repo(&pool, &scope).await);
 
     let mut handles = Vec::new();
@@ -791,7 +799,7 @@ async fn mt_185_concurrent_checkpoints_do_not_double_count_retries() {
                 vec![],
                 &MtLoopControlBudget::default(),
                 vec![],
-                Uuid::now_v7(),
+                writer,
             )
             .expect("record");
             repo.persist(&cp).await.expect("persist");
@@ -831,9 +839,8 @@ async fn mt_185_cross_executor_resume_byte_identical() {
     let scope = checkpoint_scope();
 
     let wp = unique_wp_id("xresume");
-    let job_id = enqueue_parent_job(&pool, &wp).await;
+    let (job_id, session_writer) = claimed_parent_job(&pool, &scope, &wp).await;
 
-    let session_writer = Uuid::now_v7();
     let cp = {
         let repo = scoped_repo(&pool, &scope).await;
         let mut j = MicroTaskJob::queue(&wp, "MT-185", PathBuf::from("a.json"), 6, vec![]);

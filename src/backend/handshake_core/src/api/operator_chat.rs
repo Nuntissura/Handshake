@@ -2480,6 +2480,11 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
             StatusCode::CONFLICT,
             Json(json!({"error": "folder_in_use"})),
         ),
+        // A limit refused the launch; the code says which one.
+        OperatorChatError::Swarm(refused) if refused.limit_code().is_some() => (
+            StatusCode::CONFLICT,
+            Json(json!({"error": refused.limit_code()})),
+        ),
         // Fail-closed launches (absent ModelLaneStore / bypass) surface here as a
         // SwarmError::LedgerFailed — a hard 500, never a partial success.
         error @ (OperatorChatError::Swarm(_)

@@ -2498,6 +2498,19 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  - Lost session state -> [[state-recovery-guide]]\n\
                  - Embedded store unavailable -> [[embedded-store-recovery]]",
             ),
+            section(
+                "recovery",
+                "Who may change a microtask job's state",
+                "The microtask job queue lets only the present claim of a job change its state. No product path calls this queue yet: the microtask execution workflow keeps its own progress files and is not covered by these rules.\n\n\
+                 A claim is the claiming session plus the claim number of the job, which rises with every claim. Reading a job and its claim is free for its owner; only changes of state are fenced. A refused change writes nothing and says why: the claim is not the present one, the state does not allow the change, or the claimant holds no live mailbox lease. Repeating the change that was already made answers \"already applied\".\n\n\
+                 - Takeover: read the present claim, put the job back to queued with it, and claim it again. The earlier worker is refused from then on.\n\
+                 - Stop a task that a worker holds: cancel it with the present claim. This needs no lease, so it works when the worker no longer answers.\n\
+                 - Drop a queued task: cancel it with the claim number that was read. If a worker claimed it first, the refusal carries that claim; stop the task with it.\n\
+                 - A job belongs to the account, principal, AccessSpace and workspace that queued it. Another owner neither sees nor changes it.\n\
+                 - An expired lease completes and fails nothing: the job keeps its state until someone takes it over or stops it. While a worker runs the model, it keeps extending its lease.\n\
+                 - Every change also needs the login that owns the job to be live and still allowed to write in the workspace at the moment the change is stored. After a sign-out or a withdrawn grant the change is refused as \"access ended\".\n\
+                 - A job may go back to queued while it is claimed, running or awaiting verification. Each new claim counts on from the outcomes already stored, so the next attempt can record its own.",
+            ),
         ],
         anchors: vec![
             page_link("repair-queues-and-staleness"),
@@ -4524,9 +4537,33 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  - `max_total_tokens`, `max_total_cost_micros` — optional accounting ceilings.\n\
                  - `max_committed_memory_bytes` — optional no-overcommit cap on total live \
                  committed memory; reserved BEFORE create/boot and released after terminal \
-                 teardown.\n\n\
+                 teardown. A local launch without an estimate is charged the size of its model \
+                 files, which is the least it commits.\n\
+                 - `max_concurrent_work_units` — optional cap on distinct work units (work packet \
+                 and microtask) with a live launch at once.\n\n\
                  `RunBudget::defaulted(n)` caps concurrency at `min(cpus, n)` and draws the \
-                 lifetime ceiling from the HBR-SWARM-002 loop cap.",
+                 lifetime ceiling from the HBR-SWARM-002 loop cap.\n\n\
+                 The person's limits are stored in the workspace settings (route \
+                 `/workspaces/:workspace_id/settings`, keys under `settings`) and are read before \
+                 every launch, so they survive a restart. A key that is absent or `null` sets no \
+                 limit. Keys: `swarm_model_sessions_max_concurrent`, \
+                 `swarm_max_concurrent_work_units`, `swarm_max_concurrent_cold_starts`, \
+                 `swarm_max_lifetime_spawns` (can only lower the loop cap), \
+                 `swarm_max_total_tokens`, `swarm_max_total_cost_micros`, \
+                 `swarm_max_committed_memory_bytes`. Settings that cannot be read, or a key that \
+                 is not a whole number, refuse the launch. The coordinator's `effective_budget` \
+                 returns the budget in force.\n\n\
+                 In the app these limits are set under Settings > Swarm; the two on starting at \
+                 the same time and on microtasks are under Advanced there. An empty field sets no \
+                 limit, and a save keeps the settings that the app does not edit. Token, cost and \
+                 session counts are kept by the running app only: after a restart they start again \
+                 at 0, while the limits stay. The stored limits are read again before every \
+                 generation, and a generation starts only when its longest allowed answer still \
+                 fits under the token limit, so answers running side by side cannot pass it \
+                 together. No provider reports what a call costs: while a cost limit is set, a paid \
+                 cloud model is neither started nor asked again. A launch that a limit refuses answers 409 with a code \
+                 that names the limit, such as token_limit_reached or memory_limit_reached, and \
+                 Operator Chat says it in words.",
             ),
             section(
                 "workflows",
@@ -4536,20 +4573,22 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  2. Breaker ADMISSION gate — before any expensive work. If this instance's most \
                  recent failure signature is currently suppressed, the spawn is refused \
                  immediately so an Open breaker never pays the full load.\n\
-                 3. Global budget ceilings — tokens, then cost.\n\
+                 3. Global budget ceilings — the stored limits are read, then tokens and cost.\n\
                  4. Committed-memory reservation.\n\
                  5. Lifetime spawn ceiling — reserved atomically and rolled back if anything \
                  downstream fails, so a rejected spawn does not permanently consume budget.\n\
                  6. Concurrency permit — `try_acquire`, so an over-cap spawn returns a typed \
                  error immediately instead of blocking forever.\n\
-                 7. Cold-start admission, then factory create.\n\n\
-                 Every refusal from steps 2-6 emits a spawn-rejection event BEFORE returning \
+                 7. Work-unit cap, then cold-start admission, then factory create.\n\n\
+                 Every refusal from steps 2-7 emits a spawn-rejection event BEFORE returning \
                  its typed error, so a refusal is never silent.\n\n\
                  Live headroom without reaching into coordinator internals: \
                  `SwarmCoordinator::remaining` returns a `BudgetRemaining` snapshot with \
                  `concurrency_permits_available`, `lifetime_spawns_remaining`, \
                  `tokens_remaining`, `cost_micros_remaining`, \
-                 `committed_memory_bytes_remaining`, and `exhausted`.",
+                 `committed_memory_bytes_remaining`, and `exhausted`. No provider reports cost: \
+                 `cost_usage_unknown` = true means `cost_micros_remaining` is the whole limit, \
+                 not a measurement.",
             ),
             section(
                 "failure_modes",
@@ -4563,9 +4602,14 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  - `budget:cost` — paired with `SwarmError::BudgetExhausted`.\n\
                  - `budget:committed_memory` — the reservation would exceed \
                  `max_committed_memory_bytes`.\n\
-                 - `budget:committed_memory_unestimated` — a memory ceiling is configured but \
-                 the request carried no estimate; fail-closed rather than admit an unbounded \
-                 reservation.\n\
+                 - `budget:committed_memory_unestimated` — a memory ceiling is configured, the \
+                 request carried no estimate and its model files cannot be read; fail-closed \
+                 rather than admit an unbounded reservation.\n\
+                 - `budget:cost_unmeasured` — a cost limit is set and the launch is a paid cloud \
+                 lane (BYOK), whose cost nobody reports.\n\
+                 - `budget:work_units` — the work-unit cap is taken by other work units.\n\
+                 - `budget:cold_start` — the person set a cold-start limit and every boot slot \
+                 is busy. Without a set limit a launch waits for a slot instead.\n\
                  - `lifetime_ceiling` — paired with \
                  `SwarmError::LifetimeSpawnCeilingReached { spawned, ceiling }`.\n\
                  - `concurrency_cap` — paired with \
@@ -4621,6 +4665,9 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  - `budget:committed_memory_unestimated`: supply `committed_memory_bytes` on the \
                  spawn request, or clear `max_committed_memory_bytes` if you do not want the \
                  no-overcommit cap.\n\
+                 - `budget:cost_unmeasured`: use a local or CLI model, or clear the cost limit.\n\
+                 - `budget:work_units` / `budget:cold_start`: retry after a running launch ends, \
+                 or raise the limit.\n\
                  - `breaker_open`: DO NOT hammer. Read `cooldown_remaining_ms` from the error, \
                  fix the underlying systemic failure (that is what the shared signature is \
                  telling you), then retry after the cooldown. The breaker heals through \
@@ -9171,6 +9218,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
                 .into(),
             "409 folder_in_use (another launch still runs in this folder or Git repository)".into(),
             "409 chat_stopped (the person stopped the answer) / 404 chat_not_running (nothing to stop) / 409 launch_id_in_use".into(),
+            "409 a limit under Settings > Swarm refused the launch (the code names it, such as token_limit_reached)".into(),
             "409 validator_runner_refused / artifact_approval_id_used / routing_decision_refused (see Review an artifact with a validator)".into(),
             "503 earlier_runs_not_listed_yet (the list of earlier chats is not complete after a start)".into(),
             "500 selection_audit_failed (durable selection audit write failed)".into(),

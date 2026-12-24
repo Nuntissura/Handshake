@@ -4392,3 +4392,93 @@ async fn write_vault_entries_like_the_product(
     }
     installation
 }
+
+/// Writes the rows that make `scope` the live login of an account that may write in its workspace, without a
+/// password store. For tests of store writes that check the login.
+#[cfg(any(test, feature = "test-utils"))]
+pub async fn seed_signed_in_owner(
+    storage: &super::surreal::SurrealStorage,
+    scope: &crate::process_ledger::ReclaimResourceScope,
+) {
+    let account = scope.account_uuid;
+    let person = scope.actor_uuid;
+    let session = scope.session_uuid;
+    let space = scope.access_space_uuid;
+    let workspace = &scope.workspace_id;
+    let resource = Uuid::now_v7();
+    let grant = Uuid::now_v7();
+    let times = "created_at = time::now(), updated_at = time::now()";
+    let seed = format!(
+        "CREATE type::record('local_accounts', '{account}') SET account_key = '{account}', account_role = 'Member', \
+             status = 'enabled', revocation_epoch = 0, policy_version = 1, {times}; \
+         CREATE type::record('principals', '{person}') SET principal_key = '{person}', \
+             account_id = type::record('local_accounts', '{account}'), principal_kind = 'human_account', \
+             actor_kind = 'operator', actor_id = '{person}', capability_profile_id = 'Operator', \
+             delegated_capabilities = ['fs.read', 'fs.write'], status = 'enabled', revocation_epoch = 0, \
+             policy_version = 1, {times}; \
+         CREATE type::record('access_spaces', '{space}') SET space_key = '{space}', \
+             account_id = type::record('local_accounts', '{account}'), name = '{space}', status = 'active', \
+             revocation_epoch = 0, policy_version = 1, {times}; \
+         CREATE type::record('authenticated_sessions', '{session}') SET \
+             account_id = type::record('local_accounts', '{account}'), \
+             principal_id = type::record('principals', '{person}'), \
+             access_space_id = type::record('access_spaces', '{space}'), token_hash = crypto::sha256('{session}'), \
+             authentication_strength = 'local_opaque', delegated_capabilities = ['fs.read', 'fs.write'], \
+             delegation_chain = ['{person}'], account_revocation_epoch = 0, principal_revocation_epoch = 0, \
+             space_revocation_epoch = 0, policy_version = 1, issued_at = time::now(), expires_at = time::now() + 1h; \
+         CREATE type::record('protected_resources', '{resource}') SET resource_kind = 'workspace', \
+             external_resource_id = '{workspace}', owner_account_id = type::record('local_accounts', '{account}'), \
+             created_by_principal_id = type::record('principals', '{person}'), \
+             created_in_session_id = type::record('authenticated_sessions', '{session}'), \
+             access_space_id = type::record('access_spaces', '{space}'), parent_resource_id = NONE, \
+             schema_version = 1, lifecycle_state = 'active', policy_version = 1, classification = 'account_private', \
+             storage_locator_hash = crypto::sha256('{workspace}'), {times}; \
+         CREATE type::record('resource_grants', '{grant}') SET account_id = type::record('local_accounts', '{account}'), \
+             principal_id = type::record('principals', '{person}'), \
+             access_space_id = type::record('access_spaces', '{space}'), \
+             resource_id = type::record('protected_resources', '{resource}'), actions = ['read', 'create', 'update'], \
+             capability_ids = ['fs.read', 'fs.write'], delegation_chain = ['{person}'], status = 'active', \
+             grant_version = 1, policy_version = 1, {times};"
+    );
+    storage
+        .test_admin_query(seed)
+        .await
+        .expect("seed statements run")
+        .check()
+        .expect("seed rows are accepted");
+}
+
+/// Ends the login of `scope`, as a sign-out does.
+#[cfg(any(test, feature = "test-utils"))]
+pub async fn revoke_seeded_login(
+    storage: &super::surreal::SurrealStorage,
+    scope: &crate::process_ledger::ReclaimResourceScope,
+) {
+    let session = scope.session_uuid;
+    storage
+        .test_admin_query(format!(
+            "UPDATE type::record('authenticated_sessions', '{session}') SET revoked_at = time::now();"
+        ))
+        .await
+        .expect("revoke statement runs")
+        .check()
+        .expect("the login is revoked");
+}
+
+/// Takes back every grant of the account of `scope`, with its login left live.
+#[cfg(any(test, feature = "test-utils"))]
+pub async fn revoke_seeded_grant(
+    storage: &super::surreal::SurrealStorage,
+    scope: &crate::process_ledger::ReclaimResourceScope,
+) {
+    let account = scope.account_uuid;
+    storage
+        .test_admin_query(format!(
+            "UPDATE resource_grants SET status = 'revoked', revoked_at = time::now() \
+             WHERE account_id = type::record('local_accounts', '{account}');"
+        ))
+        .await
+        .expect("revoke statement runs")
+        .check()
+        .expect("the grant is revoked");
+}

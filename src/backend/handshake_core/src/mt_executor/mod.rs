@@ -25,8 +25,8 @@ pub use executor::{
     MtIterationResult,
 };
 pub use job::{
-    CompletionSignal, EscalationStep, EscalationTier, MicroTaskJob, MicroTaskJobId,
-    MicroTaskJobState, RunLedgerPointer,
+    CompletionSignal, EscalationStep, EscalationTier, MicroTaskClaim, MicroTaskJob,
+    MicroTaskJobId, MicroTaskJobState, RunLedgerPointer,
 };
 pub use loop_control::{
     LoopControlError, MtLoopCheckpoint, MtLoopControl, MtLoopControlBudget, MtLoopState,
@@ -38,7 +38,7 @@ pub use outcome::{
     EscalationMailboxPoster, EscalationRouter, MtOutcome, MtOutcomeError, MtOutcomeKind,
     MtOutcomeRecord, MtOutcomeRecorder, RoleMailboxEscalationPoster,
 };
-pub use queue::{MicroTaskQueue, QueueError};
+pub use queue::{MicroTaskQueue, QueueError, Transition};
 pub use scheduler::{
     FairScheduler, SchedulerError, StarvationConfig, StarvationGuard, StarvationSignal,
 };

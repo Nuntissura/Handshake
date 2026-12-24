@@ -613,7 +613,7 @@ pub struct EditorKeybinding {
 /// The full persisted workspace settings state. Port of the React `WorkspaceSettingsState`.
 ///
 /// `PartialEq` only (not `Eq`) since MT-072's [`EditorPrefs::editor_font_size`] is an `f32`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct WorkspaceSettingsState {
     /// Workspace-scoped shell theme (wired: drives `HsTheme`).
     pub theme: WorkspaceTheme,
@@ -637,9 +637,178 @@ pub struct WorkspaceSettingsState {
     /// MT-072 editor keybinding OVERRIDES (kept SEPARATE from the WP-011 `keybindings` map — the
     /// backend deny-unknown-validates that map's keys, so editor bindings live here; RISK-001).
     pub editor_keybindings: Vec<EditorKeybinding>,
+    /// The `settings_state` as it was loaded, `null` when nothing was. A save replaces the stored object, so
+    /// [`Self::to_settings_state`] writes this document with only the changed values laid over it. That keeps
+    /// what this build does not edit, such as custom theme tokens and the run limits under `settings`.
+    pub loaded: Value,
+}
+
+/// A limit on model runs that Settings > Swarm offers. An empty field means that no limit is set.
+pub struct SwarmLimit {
+    /// The key under `settings` in `settings_state`; the backend reads the same key.
+    pub key: &'static str,
+    pub label: &'static str,
+    /// The stored whole number is the typed number times this.
+    pub unit: u64,
+    pub help: &'static str,
+    /// Shown under the closed "Advanced" header.
+    pub advanced: bool,
+}
+
+pub const SWARM_LIMITS: [SwarmLimit; 6] = [
+    SwarmLimit {
+        key: "swarm_max_committed_memory_bytes",
+        label: "Memory for models on this computer (GB)",
+        unit: 1 << 30,
+        help: "A model that would not fit is not started. A model whose size cannot be told is not started either.",
+        advanced: false,
+    },
+    SwarmLimit {
+        key: "swarm_max_total_tokens",
+        label: "Tokens the models write, in total",
+        unit: 1,
+        help: "Counted per run of the app: the count starts again at 0 after a restart. An answer starts only when its longest allowed length still fits.",
+        advanced: false,
+    },
+    SwarmLimit {
+        key: "swarm_max_total_cost_micros",
+        label: "Cost in total, in your provider's currency",
+        unit: 1_000_000,
+        help: "No provider reports what a call costs, so while this is set no paid cloud model that uses your key is started or asked. Command-line tools are not counted.",
+        advanced: false,
+    },
+    SwarmLimit {
+        key: "swarm_max_lifetime_spawns",
+        label: "Model sessions started in total",
+        unit: 1,
+        help: "Counted per run of the app: the count starts again at 0 after a restart. It can only lower the built-in ceiling.",
+        advanced: false,
+    },
+    SwarmLimit {
+        key: "swarm_max_concurrent_cold_starts",
+        label: "Models starting up at the same time",
+        unit: 1,
+        help: "A further start is refused while this many models are starting.",
+        advanced: true,
+    },
+    SwarmLimit {
+        key: "swarm_max_concurrent_work_units",
+        label: "Microtasks worked on at the same time",
+        unit: 1,
+        help: "A chat that belongs to no microtask is not counted.",
+        advanced: true,
+    },
+];
+
+impl SwarmLimit {
+    /// The text of the field for a stored value.
+    pub fn shown(&self, stored: Option<&Value>) -> String {
+        match stored.and_then(Value::as_u64) {
+            Some(whole) if self.unit == 1 => whole.to_string(),
+            Some(scaled) => format!("{:.6}", scaled as f64 / self.unit as f64)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned(),
+            None => stored.map(Value::to_string).unwrap_or_default(),
+        }
+    }
+
+    /// The value to store for a typed text; `Ok(None)` for an empty field, which sets no limit.
+    pub fn parse(&self, typed: &str) -> Result<Option<u64>, &'static str> {
+        let typed = typed.trim();
+        if typed.is_empty() {
+            return Ok(None);
+        }
+        let number = if self.unit == 1 {
+            typed.parse::<u64>().ok()
+        } else {
+            typed
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'.')
+                .then(|| typed.parse::<f64>().ok())
+                .flatten()
+                .map(|number| number * self.unit as f64)
+                .filter(|scaled| *scaled < i64::MAX as f64)
+                .map(|scaled| scaled.round() as u64)
+        };
+        number
+            .filter(|number| (1..=i64::MAX as u64).contains(number))
+            .map(Some)
+            .ok_or(if self.unit == 1 {
+                "Type a whole number above zero, or leave the field empty for no limit."
+            } else {
+                "Type a number above zero, or leave the field empty for no limit."
+            })
+    }
+}
+
+/// Two states are equal when a save of either writes the same document.
+impl PartialEq for WorkspaceSettingsState {
+    fn eq(&self, other: &Self) -> bool {
+        self.to_settings_state() == other.to_settings_state()
+    }
+}
+
+/// `target` with what `edited` changed from `baseline`: objects key by key, arrays and scalars as a whole. A key
+/// that neither of the two has stays as it is.
+fn overlay_changes(target: Value, baseline: &Value, edited: &Value) -> Value {
+    if baseline == edited {
+        return target;
+    }
+    match (target, baseline, edited) {
+        (Value::Object(mut target), Value::Object(baseline), Value::Object(edited)) => {
+            let keys: std::collections::BTreeSet<_> = baseline.keys().chain(edited.keys()).collect();
+            for key in keys {
+                if baseline.get(key) == edited.get(key) {
+                    continue;
+                }
+                match (baseline.get(key), edited.get(key)) {
+                    (_, None) => {
+                        target.remove(key);
+                    }
+                    (None, Some(edited_value)) => {
+                        target.insert(key.clone(), edited_value.clone());
+                    }
+                    (Some(baseline_value), Some(edited_value)) => {
+                        let value = target.remove(key).unwrap_or(Value::Null);
+                        target.insert(key.clone(), overlay_changes(value, baseline_value, edited_value));
+                    }
+                }
+            }
+            Value::Object(target)
+        }
+        (_, _, edited) => edited.clone(),
+    }
 }
 
 impl WorkspaceSettingsState {
+    /// The stored value of a run limit, `None` when no limit is set. A value that is not a whole number is
+    /// returned as it is, so that it can be seen and corrected.
+    pub fn swarm_limit_value(&self, key: &str) -> Option<&Value> {
+        self.loaded_setting(key).filter(|value| !value.is_null())
+    }
+
+    fn loaded_setting(&self, key: &str) -> Option<&Value> {
+        self.loaded.get("settings")?.get(key)
+    }
+
+    /// Set a run limit, or with `None` take it away. Taking it away stores `null`, so that the change is not lost
+    /// when the settings are loaded again.
+    pub fn set_swarm_limit(&mut self, key: &str, value: Option<u64>) {
+        if !self.loaded.is_object() {
+            self.loaded = self.written_by_this_build();
+        }
+        let Some(loaded) = self.loaded.as_object_mut() else {
+            return;
+        };
+        let settings = loaded
+            .entry("settings")
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if let Some(settings) = settings.as_object_mut() {
+            settings.insert(key.to_owned(), value.map_or(Value::Null, Value::from));
+        }
+    }
+
     /// The chord currently assigned to `action_id`, if present.
     pub fn chord_for(&self, action_id: &str) -> Option<&str> {
         self.keybindings
@@ -707,10 +876,24 @@ impl WorkspaceSettingsState {
         self.editor_keybindings.clear();
     }
 
-    /// Serialize to the backend `settings_state` JSON shape (React `WorkspaceSettingsState` JSON).
+    /// The `settings_state` to store: the loaded document with the values changed since then laid over it, or,
+    /// when nothing was loaded, this state as a whole.
+    pub fn to_settings_state(&self) -> Value {
+        let written = self.written_by_this_build();
+        match parse_settings_state(&self.loaded, &default_workspace_settings_state()) {
+            Some(unchanged) => overlay_changes(
+                self.loaded.clone(),
+                &unchanged.written_by_this_build(),
+                &written,
+            ),
+            None => written,
+        }
+    }
+
+    /// The fields of this state in the backend JSON shape (React `WorkspaceSettingsState` JSON).
     /// `keybindings` is emitted as a JSON object keyed by action id (React parity), `settings` is the
     /// nested object the React schema uses for view_mode + swarm_board_default_open.
-    pub fn to_settings_state(&self) -> Value {
+    fn written_by_this_build(&self) -> Value {
         let mut keybindings = serde_json::Map::new();
         for binding in &self.keybindings {
             keybindings.insert(
@@ -770,6 +953,7 @@ pub fn default_workspace_settings_state() -> WorkspaceSettingsState {
         editor_prefs: EditorPrefs::default(),
         syntax_palette: SyntaxPalette::default(),
         editor_keybindings: Vec::new(),
+        loaded: Value::Null,
     }
 }
 
@@ -782,42 +966,23 @@ pub fn merge_loaded_settings_preserving_local_changes(
     load_baseline: &WorkspaceSettingsState,
     local_now: &WorkspaceSettingsState,
 ) -> WorkspaceSettingsState {
-    fn overlay(remote: Value, baseline: &Value, local: &Value) -> Value {
-        if baseline == local {
-            return remote;
-        }
-        match (remote, baseline, local) {
-            (Value::Object(mut remote), Value::Object(baseline), Value::Object(local)) => {
-                let keys: std::collections::BTreeSet<_> = baseline.keys().chain(local.keys()).collect();
-                for key in keys {
-                    if baseline.get(key) == local.get(key) {
-                        continue;
-                    }
-                    match (baseline.get(key), local.get(key)) {
-                        (_, None) => { remote.remove(key); }
-                        (None, Some(local_value)) => {
-                            remote.insert(key.clone(), local_value.clone());
-                        }
-                        (Some(baseline_value), Some(local_value)) => {
-                            let remote_value = remote.remove(key).unwrap_or(Value::Null);
-                            remote.insert(key.clone(), overlay(remote_value, baseline_value, local_value));
-                        }
-                    }
-                }
-                Value::Object(remote)
-            }
-            (_, _, local) => local.clone(),
-        }
-    }
-
     let fallback = default_workspace_settings_state();
     let remote = normalize_workspace_settings_state(remote, &fallback).to_settings_state();
-    let merged = overlay(
+    let merged = overlay_changes(
         remote,
-        &load_baseline.to_settings_state(),
-        &local_now.to_settings_state(),
+        &load_baseline.written_by_this_build(),
+        &local_now.written_by_this_build(),
     );
-    normalize_workspace_settings_state(&merged, &fallback)
+    let mut merged = normalize_workspace_settings_state(&merged, &fallback);
+    // A run limit has no field: it is changed in the loaded document.
+    for limit in &SWARM_LIMITS {
+        if let Some(value) = local_now.loaded_setting(limit.key) {
+            if load_baseline.loaded_setting(limit.key) != Some(value) {
+                merged.set_swarm_limit(limit.key, value.as_u64());
+            }
+        }
+    }
+    merged
 }
 
 /// Normalize a keybinding chord to canonical form. Verbatim port of the React `normalizeChordInput`:
@@ -948,11 +1113,21 @@ pub fn normalize_workspace_settings_state(
     value: &Value,
     fallback: &WorkspaceSettingsState,
 ) -> WorkspaceSettingsState {
-    let Some(obj) = value.as_object() else {
+    let Some(mut state) = parse_settings_state(value, fallback) else {
         return fallback.clone();
     };
+    state.loaded = value.clone();
+    state
+}
+
+/// The fields of a `settings_state`, `None` for a value that is not one.
+fn parse_settings_state(
+    value: &Value,
+    fallback: &WorkspaceSettingsState,
+) -> Option<WorkspaceSettingsState> {
+    let obj = value.as_object()?;
     if obj.get("schema_id").and_then(Value::as_str) != Some(WORKSPACE_SETTINGS_SCHEMA_ID) {
-        return fallback.clone();
+        return None;
     }
 
     let raw_keybindings = obj.get("keybindings").and_then(Value::as_object);
@@ -1030,7 +1205,7 @@ pub fn normalize_workspace_settings_state(
         None => fallback.editor_keybindings.clone(),
     };
 
-    WorkspaceSettingsState {
+    Some(WorkspaceSettingsState {
         theme,
         reduce_motion,
         keybindings,
@@ -1041,7 +1216,8 @@ pub fn normalize_workspace_settings_state(
         editor_prefs,
         syntax_palette,
         editor_keybindings,
-    }
+        loaded: Value::Null,
+    })
 }
 
 /// Resolve the operating-system timezone to an IANA tzdb identifier, with a
@@ -1500,6 +1676,49 @@ mod tests {
             got.chord_for("app.command_palette.open"),
             Some("Mod-Shift-p"),
         );
+    }
+
+    #[test]
+    fn a_save_keeps_the_limits_and_the_keys_this_build_does_not_edit() {
+        let fallback = default_workspace_settings_state();
+        let stored = serde_json::json!({
+            "schema_id": WORKSPACE_SETTINGS_SCHEMA_ID,
+            "later_feature": { "on": true },
+            "custom_theme_tokens": { "accent": "#ff8800" },
+            "settings": { "swarm_max_total_tokens": 5000, "later_choice": "x" },
+        });
+        let mut state = normalize_workspace_settings_state(&stored, &fallback);
+        state.theme = WorkspaceTheme::Light;
+        let saved = state.to_settings_state();
+        assert_eq!(saved["theme"], "light");
+        assert_eq!(saved["later_feature"], stored["later_feature"]);
+        assert_eq!(saved["custom_theme_tokens"], stored["custom_theme_tokens"]);
+        assert_eq!(saved["settings"]["later_choice"], "x");
+        assert_eq!(saved["settings"]["swarm_max_total_tokens"], 5000);
+
+        // A change made while the settings were still loading keeps what the store holds.
+        let mut early = fallback.clone();
+        early.theme = WorkspaceTheme::Light;
+        let merged = merge_loaded_settings_preserving_local_changes(&stored, &fallback, &early);
+        assert_eq!(merged.to_settings_state()["settings"]["swarm_max_total_tokens"], 5000);
+
+        state.set_swarm_limit("swarm_max_total_tokens", None);
+        let merged = merge_loaded_settings_preserving_local_changes(&stored, &fallback, &state);
+        assert_eq!(merged.swarm_limit_value("swarm_max_total_tokens"), None);
+    }
+
+    #[test]
+    fn a_limit_field_takes_only_a_number_above_zero_or_nothing() {
+        let memory = &SWARM_LIMITS[0];
+        let tokens = &SWARM_LIMITS[1];
+        assert_eq!(memory.parse(" "), Ok(None));
+        assert_eq!(memory.parse("2.5"), Ok(Some(5 << 29)));
+        assert_eq!(memory.shown(Some(&Value::from(5_u64 << 29))), "2.5");
+        for nonsense in ["0", "-1", "lots", "1e9", "1.2.3", "."] {
+            assert!(memory.parse(nonsense).is_err(), "{nonsense}");
+        }
+        assert!(tokens.parse("1.5").is_err());
+        assert_eq!(tokens.parse("5000"), Ok(Some(5000)));
     }
 
     #[test]
