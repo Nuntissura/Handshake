@@ -31,5 +31,26 @@
       ],
       "close_when": "The check program memory-check/memcheck.rs runs 20 passes over 80 GiB without an error after a repair."
     }
+  ],
+  "open_limits": [
+    {
+      "id": "PC-LIMIT-001",
+      "status": "OPEN",
+      "kind": "Limit of this computer, not a memory fault.",
+      "found": "2026-12-24",
+      "summary": "Drive C: is almost full and waits long for each flush to disk.",
+      "measured": "2026-12-24 22:10, reported by the host lead: a flush takes 270 ms on average on C: and 23 ms on D:. C: has 101 GB of 7451 GB free (98.6% full).",
+      "earlier_measurement": "Same day, in a stopped test: about 71 ms per commit on C:, about 1 ms on D:. The values change with the load.",
+      "not_proven": "That the full drive is the cause.",
+      "work_around": [
+        "Stores for tests belong on D:.",
+        "Measure the flush time of the drive before a timed test."
+      ],
+      "evidence": [
+        "Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-slow-saves-on-a-slow-disk.md",
+        "Handshake_Artifacts/WP-KERNEL-012/after-172/c-disk-20261224.md"
+      ],
+      "close_when": "C: has room again and its flush time is measured again and is close to that of D:."
+    }
   ]
 }
