@@ -41809,7 +41809,7 @@ mod mt033_argus_causality_and_menu_tests {
         };
         assert!(search.drain(crate::quick_switcher::SearchDelivery {
             sequence: stale_sequence,
-            outcome: Ok(vec![mt046_search_hit("current-result")]),
+            outcome: Ok((vec![mt046_search_hit("current-result")], 0)),
         }));
 
         let fresh_sequence = match search.submit(QUERY, true) {
@@ -41831,7 +41831,7 @@ mod mt033_argus_causality_and_menu_tests {
 
         assert!(search.drain(crate::quick_switcher::SearchDelivery {
             sequence: fresh_sequence,
-            outcome: Ok(vec![mt046_search_hit("current-result")]),
+            outcome: Ok((vec![mt046_search_hit("current-result")], 0)),
         }));
         completion.observe_dispatch_and_delivery(true, QUERY, &search, &snapshot);
         assert_eq!(
@@ -41857,7 +41857,7 @@ mod mt033_argus_causality_and_menu_tests {
         };
 
         for outcome in [
-            Ok(Vec::new()),
+            Ok((Vec::new(), 0)),
             Err("backend unavailable for exact search generation".to_owned()),
         ] {
             let mut search = crate::quick_switcher::SearchManager::default();
