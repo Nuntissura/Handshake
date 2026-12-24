@@ -68329,5 +68329,34 @@
       "crdt-1 777e324f",
       "count-1 fef2fc1f"
     ]
+  },
+  "host_lead_20261224_release_proof_build_lanes_1": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "release_to": "a672583dc5aa3fd19",
+    "source": "40d100f1876fd9d4c15c45d6a7cc0ff254e411e2 plus lanes-1 (sha256 2b86d3a3ea14d326916f8d21dd8d4ff5d9a6f68922b755e469b98096436ba2e8) and jail-2 (sha256 10491084ed6582dc0c1a4444a202217d7ed98c5899943aeba0c6555ebf12dff3), in a clone of its own, one detached commit, no branch",
+    "review": "GO for both by ad1ca30f2ac10807d, by reading only",
+    "build": {
+      "slot": "slot-disk-c",
+      "target": "C:/.temp/WP-KERNEL-012/team-b/target",
+      "programs": [
+        "handshake_core library unit tests",
+        "cloud_model_lane_policy_surreal_tests",
+        "model_lane_schema_surreal_tests"
+      ],
+      "features": "app-runtime,surreal-test-support,test-utils",
+      "jobs": "-j 8 at 60 GB or more free commit memory, -j 4 at 30 to 60, else -j 2"
+    },
+    "tests": "the 14 selectors of a672583dc5aa3fd19's report; at most three store tests at once, each with a store of its own; the jail test alone; no other handshake_core.exe running. The jail test is expected to be red and stays a red.",
+    "starts_only_when": [
+      "a672583dc5aa3fd19 has said for every red of the cloud group which error text it shows and that lanes-1 explains it; if one has another cause, it does not start and a new record follows",
+      "a668e1b86ce6575e9 has stopped at a boundary and has copied its 20 fixed-name programs aside with checked hashes"
+    ],
+    "ends_with": "a668e1b86ce6575e9 copies its programs back and compares all hashes before it goes on",
+    "faults_of_this_pc": "CX-VERIFY-007 applies: a build step that crashes without a source error is repeated at most three times; a red test once",
+    "reviewer_notes": [
+      "the new refusal test accepts any error and refuses before the transaction opens; a withdrawal inside the transaction is proven by reading only",
+      "a database error in the local log can repeat a field value of the run or lane record; no path for tokens, prompts or provider text was found"
+    ]
   }
 }
