@@ -663,3 +663,51 @@ fn live_backend_layout_round_trips_through_surrealdb() {
 
 #[path = "backend_proof_support/mod.rs"]
 mod backend_proof_support;
+
+#[test]
+fn going_through_days_stays_in_one_journal_tab_that_keeps_its_day() {
+    use egui_kittest::kittest::NodeT;
+    use handshake_native::rich_editor::daily_notes::date_nav::DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS as DATES;
+
+    let shown_day = |app: &Harness<'_, HandshakeApp>| {
+        app.state().mounted_daily_journal().lock().unwrap().nav.current
+    };
+    let journal_tabs = |app: &Harness<'_, HandshakeApp>| -> Vec<(Option<String>, String)> {
+        app.state().tab_bar_states()[&pid("pane-a")]
+            .tabs
+            .iter()
+            .filter(|tab| tab.pane_type == PaneType::LoomDailyJournal)
+            .map(|tab| (tab.content_id.clone(), tab.label()))
+            .collect()
+    };
+
+    let transport = MemoryTransport::new();
+    let mut h1 = shell(transport.clone());
+    h1.run_steps(2);
+    h1.state_mut()
+        .tab_bar_states_mut()
+        .get_mut(&pid("pane-a"))
+        .expect("the default layout has pane-a")
+        .insert_tab(TabState::new(PaneType::LoomDailyJournal));
+    h1.run_steps(3);
+    let day_before = shown_day(&h1).pred_opt().expect("there is a day before");
+    h1.root()
+        .children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some(DATES.prev_day))
+        .expect("the journal shows the button for the previous day")
+        .click_accesskit();
+    h1.run_steps(3);
+    let expected = vec![(Some(format!("journal:{day_before}")), format!("Journal {day_before}"))];
+    assert_eq!(shown_day(&h1), day_before);
+    assert_eq!(journal_tabs(&h1), expected, "the same tab shows the other day");
+
+    let kept = h1.state().capture_layout_snapshot();
+    let mut h2 = shell(MemoryTransport::new());
+    h2.run_steps(2);
+    h2.state_mut()
+        .apply_layout_snapshot(kept, big_desktop())
+        .expect("the kept layout applies");
+    h2.run_steps(3);
+    assert_eq!(shown_day(&h2), day_before, "the kept tab shows the day it had");
+    assert_eq!(journal_tabs(&h2), expected);
+}

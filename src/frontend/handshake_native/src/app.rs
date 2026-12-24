@@ -29814,30 +29814,16 @@ impl HandshakeApp {
             use crate::graph::daily_journal_panel::DailyJournalEvent;
             match event {
                 DailyJournalEvent::DateNavigated(date) => {
-                    // Keep the MT-019 editing surface on the SAME selected date as the MT-067
-                    // Calendar chrome. Previously this branch only changed the tab content id, so the
-                    // mounted editor and calendar fetch both remained bound to today.
-                    if let Ok(slot) = self.editor_mounts.secondary.journal_slot.lock() {
-                        if let Some(journal) = slot.as_ref() {
-                            if let Ok(mut journal) = journal.lock() {
-                                journal.nav.navigate_to(date);
-                                journal.open_current();
-                            }
-                        }
+                    self.show_journal_day(date, true);
+                    // The journal tabs take the new day first, so that no other one is opened for it.
+                    self.name_journal_tabs();
+                    if !self.is_shown(&PaneType::LoomDailyJournal) {
+                        self.open_content_on_active_pane(
+                            PaneType::LoomDailyJournal,
+                            Some(journal_content_id(date)),
+                        );
+                        self.name_journal_tabs();
                     }
-                    if let Ok(mut state) = self.editor_mounts.secondary.daily_journal.lock() {
-                        state.prepare_date(date);
-                    }
-                    // Supersede any request for the previous day before it can publish a late event,
-                    // span list, or Flight Recorder success receipt.
-                    self.calendar_fetch_key = None;
-                    self.calendar_request_generation
-                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-                    let slug = date.format("%Y-%m-%d").to_string();
-                    self.open_content_on_active_pane(
-                        PaneType::LoomDailyJournal,
-                        Some(format!("journal:{slug}")),
-                    );
                     ctx.request_repaint();
                 }
                 DailyJournalEvent::FocusCalendarEvent(event_id) => {
@@ -30203,6 +30189,7 @@ impl HandshakeApp {
         self.drive_collections_pane(ctx, &workspace);
         self.drive_flight_recorder_pane(ctx);
         self.drive_journal_and_calendar(ctx, &workspace);
+        self.name_journal_tabs();
     }
 
     /// MT-023 REMEDIATION: initial tag-list fetch on first visibility, cell polls, and the
@@ -33439,6 +33426,67 @@ impl HandshakeApp {
             }
         }
         updated
+    }
+
+    /// Keep the MT-019 editing surface on the SAME selected date as the MT-067 Calendar chrome. The
+    /// editor is moved only when `editor` says so: it may still belong to another workspace.
+    fn show_journal_day(&mut self, date: chrono::NaiveDate, editor: bool) {
+        if editor {
+            if let Some(journal) = self.mounted_journal() {
+                let mut journal = journal.lock().unwrap_or_else(|e| e.into_inner());
+                journal.nav.navigate_to(date);
+                journal.open_current();
+            }
+        }
+        if let Ok(mut state) = self.editor_mounts.secondary.daily_journal.lock() {
+            state.prepare_date(date);
+        }
+        // Supersede any request for the previous day before it can publish a late event,
+        // span list, or Flight Recorder success receipt.
+        self.calendar_fetch_key = None;
+        self.calendar_request_generation
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }
+
+    /// The journal tabs name the day that is shown, so that a kept tab shows it again. There is one day for
+    /// all of them, so a pane has one journal tab.
+    fn name_journal_tabs(&mut self) {
+        let Ok(day) = self.editor_mounts.secondary.daily_journal.lock().map(|state| state.nav.current) else {
+            return;
+        };
+        let content = journal_content_id(day);
+        let label = format!("Journal {}", day.format("%Y-%m-%d"));
+        for bar in self.tab_bar_states.values_mut() {
+            let mut renamed = false;
+            for tab in &mut bar.tabs {
+                // A journal tab that shows something else by its id is left as it is.
+                if tab.pane_type == PaneType::LoomDailyJournal
+                    && tab.content_id.as_deref().map_or(true, |id| id.starts_with(JOURNAL_CONTENT))
+                    && (tab.content_id.as_deref() != Some(content.as_str())
+                        || tab.label_override.as_deref() != Some(label.as_str()))
+                {
+                    tab.content_id = Some(content.clone());
+                    tab.label_override = Some(label.clone());
+                    renamed = true;
+                }
+            }
+            if renamed {
+                bar.retype_tabs(page_of);
+            }
+        }
+    }
+
+    /// The day of the journal tab of a restored layout: the one in front counts.
+    fn kept_journal_day(&self) -> Option<chrono::NaiveDate> {
+        let day_of = |tab: &TabState| -> Option<chrono::NaiveDate> {
+            let day = tab.content_id.as_deref()?.strip_prefix(JOURNAL_CONTENT)?;
+            chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()
+                .filter(|_| tab.pane_type == PaneType::LoomDailyJournal)
+        };
+        let in_front = |bar: &TabBarState| bar.tabs.get(bar.active_index).and_then(day_of);
+        self.active_pane.as_ref().and_then(|pane| self.tab_bar_states.get(pane)).and_then(in_front)
+            .or_else(|| self.tab_bar_states.values().find_map(in_front))
+            .or_else(|| self.tab_bar_states.values().flat_map(|bar| &bar.tabs).find_map(day_of))
     }
 
     /// MT-019/067 REMEDIATION: bind the journal EDITING surface (production `JournalStore` +
@@ -38441,6 +38489,10 @@ impl HandshakeApp {
             let mut owner=owner.lock().unwrap_or_else(|error|error.into_inner());
             owner.shutdown();*owner=prepared;
         } else {self.kumihimo_host=Some(Arc::new(Mutex::new(prepared)));}
+        if let Some(day) = self.kept_journal_day() {
+            let bound_here = self.journal_bound_ws.as_deref() == Some(self.active_project_id.as_str());
+            self.show_journal_day(day, bound_here);
+        }
         Ok(())
     }
 
@@ -44317,6 +44369,13 @@ impl eframe::App for HandshakeApp {
             }
         }
     }
+}
+
+/// A journal tab's content id is this and the day it shows.
+const JOURNAL_CONTENT: &str = "journal:";
+
+fn journal_content_id(day: chrono::NaiveDate) -> String {
+    format!("{JOURNAL_CONTENT}{}", day.format("%Y-%m-%d"))
 }
 
 /// The workspaces whose settings, and the editor preferences, that were not stored.
