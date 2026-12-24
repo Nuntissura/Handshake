@@ -19147,11 +19147,12 @@ async fn post_json_with_actor(
     // These work through every picture of a batch.
     let whole_batch = [
         "/facial/analyze",
-        "/facial/review/session",
         "/contact-sheets/export",
         "/classifications",
     ];
-    let request = if whole_batch.iter().any(|path| spec.url.ends_with(path)) {
+    let request = if spec.url.contains("/facial/review/")
+        || whole_batch.iter().any(|path| spec.url.ends_with(path))
+    {
         request.timeout(Duration::from_secs(120))
     } else {
         request

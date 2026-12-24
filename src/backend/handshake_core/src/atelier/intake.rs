@@ -160,8 +160,7 @@ impl From<AtelierError> for FolderPictureError {
     }
 }
 
-/// The picture type the bytes themselves declare, after they have been read as that picture. WebP has
-/// no decoder here, so only its container length is checked.
+/// The picture type the bytes themselves declare, after they have been read as that picture.
 fn folder_picture_mime(bytes: &[u8]) -> Result<&'static str, FolderPictureError> {
     let broken = FolderPictureError::Refused("broken_picture");
     let (mime, format) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -169,12 +168,7 @@ fn folder_picture_mime(bytes: &[u8]) -> Result<&'static str, FolderPictureError>
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         ("image/jpeg", image::ImageFormat::Jpeg)
     } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        let declared = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-        return if (declared as u64) + 8 <= bytes.len() as u64 {
-            Ok("image/webp")
-        } else {
-            Err(broken)
-        };
+        ("image/webp", image::ImageFormat::WebP)
     } else {
         return Err(FolderPictureError::Refused("not_a_picture"));
     };
