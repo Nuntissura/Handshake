@@ -2907,6 +2907,16 @@ pub(crate) async fn with_wrong_current_promotion_operation<T>(operation: impl st
     TEST_PROMOTION_WRONG_CURRENT_OPERATION.scope(true, operation).await
 }
 
+/// Runs one step of a final promotion with the right in `auth`. The rules of a promotion ask for the workspace as subject.
+fn with_final_promotion<T>(
+    storage: &SurrealStorage, auth: &OwnedCanonicalAuthSnapshot, purpose: super::ContextCoordinationPurpose,
+    binding: FinalPromotionBinding, operation: impl std::future::Future<Output = T>,
+) -> impl std::future::Future<Output = T> {
+    let subject = super::ModelLaneOperationSubject { kind: ResourceKind::Workspace, external_id: auth.workspace_id.clone() };
+    storage.with_record_user_scope(auth.record_user_scope(), super::with_model_lane_subject(subject,
+        super::with_model_lane_operation(purpose, FINAL_PROMOTION_BINDING.scope(binding, operation))))
+}
+
 pub(crate) async fn with_promotion_read_custody<T>(
     custody: std::sync::Arc<InitialValidatorIssuance>, operation: impl std::future::Future<Output = T>,
 ) -> T { PROMOTION_READ_CUSTODY.scope(custody, operation).await }
@@ -3032,6 +3042,8 @@ pub(crate) struct InitialValidatorIssuance {
     protected_publication_operation_id: Uuid,
     protected_consumption: std::sync::OnceLock<PublishedProtectedRoleConsumption>,
     owner_read: OwnedCanonicalAuthSnapshot,
+    /// The right with which the Owner stores the protected record of this review.
+    owner_create: OwnedCanonicalAuthSnapshot,
     child_read: OwnedCanonicalAuthSnapshot,
     coordinator: std::sync::Arc<crate::swarm_orchestration::SwarmCoordinator>,
     producer: std::sync::Arc<crate::swarm_orchestration::coordinator::ValidatorProducerKey>,
@@ -3284,19 +3296,25 @@ impl SurrealStorage {
             owner_credentials.clone(), read_request(&owner_credentials)).await?;
         owner_read.requires_workspace_owner = true;
         owner_read.revalidate_for_publication(self, &bootstrap.capability_registry).await?;
+        let create_request = owner_credentials.workspace_creation_request(verdict.scope.workspace_id.as_str());
+        let mut owner_create = capture_owned_canonical_role_auth(self, &bootstrap.capability_registry,
+            owner_credentials, create_request).await?;
+        owner_create.requires_workspace_owner = true;
+        owner_create.revalidate_for_publication(self, &bootstrap.capability_registry).await?;
         let child_credentials = producer.authorization_seal().auth.credentials.clone();
         let child_read = capture_owned_canonical_role_auth(self, &bootstrap.capability_registry,
             child_credentials.clone(), read_request(&child_credentials)).await?;
         if &owner_read.exact != producer.delegating_scope() || &child_read.exact != producer.exact_scope()
-            || owner_read.authority.resource_id != child_read.authority.resource_id {
-            return Err(ResourceAuthorityError::InvalidInput("protected role READ authority differs from registered Owner or child"));
+            || owner_read.authority.resource_id != child_read.authority.resource_id
+            || owner_create.exact != owner_read.exact || owner_create.authority.resource_id != owner_read.authority.resource_id {
+            return Err(ResourceAuthorityError::InvalidInput("protected role authority differs from registered Owner or child"));
         }
         let issuance = std::sync::Arc::new(InitialValidatorIssuance {
             storage: self.clone(),
             issued_receipt: std::sync::OnceLock::new(),
             protected_publication_operation_id: Uuid::now_v7(),
             protected_consumption: std::sync::OnceLock::new(),
-            owner_read, child_read, coordinator, producer, observed, operator, verdict, stage, operation_id,
+            owner_read, owner_create, child_read, coordinator, producer, observed, operator, verdict, stage, operation_id,
         });
         issuance.revalidate(self).await?;
         Ok(issuance)
@@ -3758,8 +3776,17 @@ impl ProtectedRoleEvidenceCreationSeal<'_> {
         if record_id.is_empty() || event_id != format!("evt-{record_id}") || record_sha256.len() != 64 {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
-        with_sealed_role_creation("role_evidence_consumption", record_id, event_id, record_sha256,
-            self.operation_id(), self.current_scope(), Some(self.capture.issuance.child_read.authority.clone()), Some(self.capture.issuance.owner_read.authority.clone()), &self.capture.issuance.owner_read.created_role_rows, future).await
+        let issuance = &self.capture.issuance;
+        let work = with_sealed_role_creation("role_evidence_consumption", record_id, event_id, record_sha256,
+            self.operation_id(), self.current_scope(), Some(issuance.child_read.authority.clone()), Some(issuance.owner_read.authority.clone()), &issuance.owner_read.created_role_rows, future);
+        issuance.storage.with_record_user_scope(issuance.owner_create.record_user_scope(), async {
+            issuance.owner_create.revalidate_in_transaction(self.transaction, &self.capture.registry).await
+                .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+            let result = work.await?;
+            issuance.owner_create.revalidate_in_transaction(self.transaction, &self.capture.registry).await
+                .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+            Ok(result)
+        }).await
     }
     pub(crate) fn body(&self) -> &ProtectedRoleEvidenceConsumptionBody { self.capture.body.get().expect("creation seal follows canonical target capture") }
     pub(crate) fn current_scope(&self) -> &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution { &self.capture.issuance.owner_read.exact }
@@ -4188,9 +4215,8 @@ impl RolePublicationGuard<'_> {
         custody.revalidate(&custody.storage).await?;
         let binding = self.owner.promotion_binding(Some(serde_json::to_string(expected)
             .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?), None, None)?;
-        let result = custody.storage.with_record_user_scope(custody.owner_read.record_user_scope(),
-            super::with_model_lane_operation(super::ContextCoordinationPurpose::FinalPromotionRead,
-                FINAL_PROMOTION_BINDING.scope(binding, operation))).await?;
+        let result = with_final_promotion(&custody.storage, &custody.owner_read,
+            super::ContextCoordinationPurpose::FinalPromotionRead, binding, operation).await?;
         custody.revalidate(&custody.storage).await?;
         Ok(result)
     }
@@ -4234,14 +4260,19 @@ impl RolePublicationGuard<'_> {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
         let work = PROTECTED_ROLE_CREATION_BINDING.scope(binding, future);
-        if let OwnedRoleTransaction::RoutingCapture(capture) = self.owner {
-            capture.source_create.revalidate_for_publication(&capture.storage, &capture.registry).await
-                .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
-            let result = capture.storage.with_record_user_scope(capture.source_create.record_user_scope(), work).await?;
-            capture.source_create.revalidate_for_publication(&capture.storage, &capture.registry).await
-                .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
-            Ok(result)
-        } else { work.await }
+        // The rule of a created row asks for the right that created it.
+        let (create, storage, registry) = match self.owner {
+            OwnedRoleTransaction::RoutingCapture(capture) => (&capture.source_create, &capture.storage, &*capture.registry),
+            OwnedRoleTransaction::ProtectedRoleConsumption(capture) =>
+                (&capture.issuance.owner_create, &capture.issuance.storage, &capture.registry),
+            _ => return work.await,
+        };
+        create.revalidate_for_publication(storage, registry).await
+            .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+        let result = storage.with_record_user_scope(create.record_user_scope(), work).await?;
+        create.revalidate_for_publication(storage, registry).await
+            .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+        Ok(result)
     }
     pub(crate) async fn with_protected_role_evidence_consumption<T, F>(
         &self, evidence_event_id: &str, future: F,
@@ -4378,16 +4409,15 @@ impl CurrentConsumerSeal<'_> {
         binding.current_consumption_body_json = Some(actual_json);
         let custody = self.owner.promotion_read().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let registry = self.owner.consumer_registry().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
-        custody.storage.with_record_user_scope(self.owner.auth().record_user_scope(),
-            super::with_model_lane_operation(super::ContextCoordinationPurpose::FinalPromotionRecord,
-                FINAL_PROMOTION_BINDING.scope(binding, async {
+        with_final_promotion(&custody.storage, self.owner.auth(), super::ContextCoordinationPurpose::FinalPromotionRecord,
+                binding, async {
                     self.owner.auth().revalidate_in_transaction(self.transaction, registry).await
                         .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
                     let result = operation.await?;
                     self.owner.auth().revalidate_in_transaction(self.transaction, registry).await
                         .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
                     Ok(result)
-                }))).await
+                }).await
     }
     pub(crate) fn observe_current_promotion_consumption(&self, body: CurrentPromotionConsumptionBody, event_id: String)
         -> Result<(), SurrealStorageError> {
@@ -4409,9 +4439,8 @@ impl CurrentConsumerSeal<'_> {
         custody.owner_read.require_unexpired()?;
         custody.child_read.require_unexpired()?;
         let binding = self.owner.promotion_binding(None, None, None)?;
-        custody.storage.with_record_user_scope(custody.owner_read.record_user_scope(),
-            super::with_model_lane_operation(super::ContextCoordinationPurpose::FinalPromotionRead,
-                FINAL_PROMOTION_BINDING.scope(binding, async {
+        with_final_promotion(&custody.storage, &custody.owner_read, super::ContextCoordinationPurpose::FinalPromotionRead,
+                binding, async {
                     custody.owner_read.revalidate_in_transaction(self.transaction,
                         self.owner.consumer_registry().ok_or(SurrealStorageError::TransactionAuthorityRequired)?).await?;
                     let value = operation.await?;
@@ -4421,7 +4450,7 @@ impl CurrentConsumerSeal<'_> {
                     custody.owner_read.require_unexpired()?;
                     custody.child_read.require_unexpired()?;
                     Ok(value)
-                }))).await
+                }).await
     }
     pub(crate) fn current_promotion_consumption_reference(&self) -> Result<(&str, Uuid), SurrealStorageError> {
         let current = self.owner.current_promotion_consumption().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
@@ -4460,15 +4489,15 @@ impl CurrentConsumerSeal<'_> {
             binding.operation_id = other.to_string();
             Some(fresh)
         } else { None };
-        self.owner.promotion_read().ok_or(SurrealStorageError::TransactionAuthorityRequired)?.storage.with_record_user_scope(self.owner.auth().record_user_scope(),
-            super::with_model_lane_operation(super::ContextCoordinationPurpose::FinalPromotionRecord,
-                FINAL_PROMOTION_BINDING.scope(binding, async {
+        let custody = self.owner.promotion_read().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        with_final_promotion(&custody.storage, self.owner.auth(), super::ContextCoordinationPurpose::FinalPromotionRecord,
+                binding, async {
                     let registry = self.owner.consumer_registry().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
                     self.owner.auth().revalidate_in_transaction(self.transaction, registry).await?;
                     let value = operation.await?;
                     self.owner.auth().revalidate_in_transaction(self.transaction, registry).await?;
                     Ok(value)
-                }))).await
+                }).await
     }
     pub(crate) fn is_routing_prior(&self, selector: &crate::swarm_orchestration::model_lane::RoleEvidenceConsumeSelector) -> bool {
         self.owner.routing_prior_capture(selector).is_some()

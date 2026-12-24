@@ -9206,13 +9206,29 @@ COMMIT TRANSACTION;
             };
             let target = if matches!(kind, ModelLaneRecordKind::RoleEvidence | ModelLaneRecordKind::ValidatorDesignation) {
                 seal.with_protected_role_evidence_capture(kind.as_str(), event, read).await?
-            } else { read.await? };
+            } else {
+                super::with_model_lane_operation(ContextCoordinationPurpose::SourceRead, read).await?
+            };
             targets.push(target);
         }
+        targets.extend(super::with_model_lane_operation(ContextCoordinationPurpose::SourceRead,
+            self.capture_review_source_targets(transaction, seal, &scope)).await?);
+        Ok(targets)
+    }
+
+    /// The messages, lane and artifact behind a review. They are plain reads of the Owner, so the caller names that purpose.
+    async fn capture_review_source_targets(
+        &self,
+        transaction: &super::SurrealTransactionContext<'_>,
+        seal: &super::resource_authority::ProtectedRoleEvidenceTargetReadSeal<'_>,
+        scope: &ModelLaneScope,
+    ) -> Result<Vec<super::resource_authority::ProtectedRoleEvidenceTarget>, SurrealStorageError> {
+        let issuance = seal.issuance();
         let verdict = issuance.verdict();
+        let mut targets = Vec::new();
         let request_id = verdict.execution.request_message_ref.strip_prefix("model-lane-message://")
             .unwrap_or(&verdict.execution.request_message_ref);
-        let request_record = self.get_in_transaction(transaction, ModelLaneRecordKind::Message, request_id, &scope).await?
+        let request_record = self.get_in_transaction(transaction, ModelLaneRecordKind::Message, request_id, scope).await?
             .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let request = crate::swarm_orchestration::model_lane::surreal_message_record(request_record.clone())
             .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?.inner;
@@ -9220,7 +9236,7 @@ COMMIT TRANSACTION;
             || request.to_lane != crate::swarm_orchestration::model_lane::ModelLaneTarget::Lane(verdict.execution.runner_lane_id.clone()) {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
-        let sender_record = self.get_in_transaction(transaction, ModelLaneRecordKind::Lane, &request.from_lane_id, &scope).await?
+        let sender_record = self.get_in_transaction(transaction, ModelLaneRecordKind::Lane, &request.from_lane_id, scope).await?
             .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let sender: crate::swarm_orchestration::model_lane::NewModelLane = serde_json::from_str(&sender_record.record_json)
             .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
@@ -9230,12 +9246,12 @@ COMMIT TRANSACTION;
         let mut sources = vec![(ModelLaneRecordKind::Message, request_record), (ModelLaneRecordKind::Lane, sender_record)];
         if let Some(stage) = issuance.stage() {
             let waiting_id = &stage.acknowledgement().stage.authority_request_message_ref;
-            let waiting_record = self.get_in_transaction(transaction, ModelLaneRecordKind::Message, waiting_id, &scope).await?
+            let waiting_record = self.get_in_transaction(transaction, ModelLaneRecordKind::Message, waiting_id, scope).await?
                 .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
             let waiting = crate::swarm_orchestration::model_lane::surreal_message_record(waiting_record.clone())
                 .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?.inner;
             let mut candidates = self.find_by_term_in_transaction(transaction, ModelLaneRecordKind::ContextArtifact,
-                &format!("artifact_ref={}", waiting.payload_ref), &scope).await?;
+                &format!("artifact_ref={}", waiting.payload_ref), scope).await?;
             let (Some(candidate), true) = (candidates.pop(), candidates.is_empty()) else {
                 return Err(SurrealStorageError::TransactionAuthorityRequired);
             };
@@ -9246,9 +9262,9 @@ COMMIT TRANSACTION;
             targets.push(role_receipt_target(stage.prior())?);
         }
         for (kind, record) in sources {
-            self.validate_event_link_in_transaction(transaction, kind, &record, &scope).await?;
+            self.validate_event_link_in_transaction(transaction, kind, &record, scope).await?;
             targets.push(super::resource_authority::ProtectedRoleEvidenceTarget {
-                record_kind: kind.as_str().to_owned(), record_id: stable_record_id(kind.as_str(), &record.aggregate_id, &scope),
+                record_kind: kind.as_str().to_owned(), record_id: stable_record_id(kind.as_str(), &record.aggregate_id, scope),
                 event_id: record.event_id.clone(), record_sha256: sha256_hex(record.record_json.as_bytes()),
                 issuer_scope: seal.current_scope().clone(),
             });
@@ -13376,8 +13392,14 @@ fn declared_event_stream(kind: ModelLaneRecordKind, record_json: &str) -> Result
         return Ok(None);
     }
     let value: Value = serde_json::from_str(record_json).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane canonical record JSON is malformed" })?;
-    let record = if kind == ModelLaneRecordKind::Message { value.get("inner") } else { Some(&value) };
-    let stream = record.and_then(|record| record.get("event_ledger_stream_id")).and_then(Value::as_str).filter(|stream| !stream.trim().is_empty()).ok_or(SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane canonical record lacks its declared EventLedger stream" })?;
+    let stream = match kind {
+        ModelLaneRecordKind::Message => value.pointer("/inner/event_ledger_stream_id"),
+        // A role receipt names its stream in its own event; the record of a consumption is in the stream of its run.
+        ModelLaneRecordKind::RoleEvidence => value.pointer("/event/stream_id"),
+        ModelLaneRecordKind::RoleEvidenceConsumption => value.pointer("/run/run_id"),
+        _ => value.get("event_ledger_stream_id"),
+    };
+    let stream = stream.and_then(Value::as_str).filter(|stream| !stream.trim().is_empty()).ok_or(SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane canonical record lacks its declared EventLedger stream" })?;
     Ok(Some(stream.to_owned()))
 }
 
@@ -14379,9 +14401,13 @@ mod routing_provider_contract_tests {
     }
 }
 
+// The select rule of the event shows a new row to its writer only by the operation in `issuance_operation_id`. A promotion
+// has its own rule and no such binding.
 const DESIGNATION_INSERT_QUERY: &str = "LET $existing = (SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM type::record('model_lane_authority', $record_id) WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);\
                  IF array::len($existing) > 0 { RETURN $existing; } ELSE {\
-                   LET $ledger = CREATE type::record('kernel_event_ledger', $event_id) CONTENT { event_id: $event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $run_id, session_run_id: IF $event_ledger_stream_id = NONE { $run_id } ELSE { $event_ledger_stream_id }, aggregate_type: $record_kind, aggregate_id: $aggregate_id, idempotency_key: $event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: NONE, correlation_id: NONE, payload_hash: $event_payload_hash, source_component: 'model_lane', payload: { record_kind: $record_kind, run_id: $run_id, event_stream_version: 1, event_payload_json: $event_payload_json }, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
+                   LET $receipt = { record_kind: $record_kind, run_id: $run_id, event_stream_version: 1, event_payload_json: $event_payload_json };\
+                   LET $payload = IF $wp012_role_evidence_create = NONE { $receipt } ELSE { object::extend($receipt, { issuance_operation_id: $wp012_role_evidence_create.operation_id }) };\
+                   LET $ledger = CREATE type::record('kernel_event_ledger', $event_id) CONTENT { event_id: $event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $run_id, session_run_id: IF $event_ledger_stream_id = NONE { $run_id } ELSE { $event_ledger_stream_id }, aggregate_type: $record_kind, aggregate_id: $aggregate_id, idempotency_key: $event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: NONE, correlation_id: NONE, payload_hash: $event_payload_hash, source_component: 'model_lane', payload: $payload, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
                    LET $seq = $ledger[0].event_sequence;\
                    RETURN CREATE type::record('model_lane_authority', $record_id) CONTENT { record_kind: $record_kind, aggregate_id: $aggregate_id, run_id: $run_id, idempotency_key: $idempotency_key, record_json: $record_json, search_terms: $search_terms, event_id: $event_id, event_ledger_event_id: type::record('kernel_event_ledger', $event_id), event_seq: $seq, event_stream_version: 1, transaction_seq: $seq, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
                  };";
