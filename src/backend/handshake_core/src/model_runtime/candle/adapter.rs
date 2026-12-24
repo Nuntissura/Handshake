@@ -196,7 +196,7 @@ impl CandleRuntime {
                     Some(candle_core::quantized::gguf_file::Value::String(name)) if name == "llama" => "llama_gguf",
                     _ => "qwen3_gguf",
                 };
-                let model = CandleQwen3GgufModel::from_captured_gguf(content, weights.as_ref(),
+                let model = CandleQwen3GgufModel::from_captured_gguf(content, &weights[..],
                     tokenizer.vocab_size, tokenizer.eos_token_ids, &self.native_device)?;
                 let width = model.hidden_dim() as usize;
                 let capabilities = candle_qwen3_gguf_capabilities();
@@ -226,7 +226,7 @@ impl CandleRuntime {
         let architecture = detect_captured_architecture(&captured.config)?;
         let _ = self.native_binding_marker();
         let vb = VarBuilder::from_slice_safetensors(
-            captured.weights.as_ref(),
+            &captured.weights[..],
             DType::F32,
             &self.native_device,
         )
@@ -1509,8 +1509,10 @@ mod tests {
         let captured = capture_candle_artifact(&spec).expect("capture exact bundle");
         let expected_receipt = captured.receipt();
 
-        fs::write(&fixture.weights, b"replacement weights are not safetensors")
-            .expect("replace source weights after capture");
+        // Windows holds the weights file itself, so the replacement is refused; a copy elsewhere lets it through
+        // and keeps the captured bytes. Either way what is loaded stays what was hashed.
+        let replaced = fs::write(&fixture.weights, b"replacement weights are not safetensors");
+        assert_eq!(replaced.is_err(), cfg!(windows));
         fs::write(&fixture.config, br#"{"model_type":"replaced"}"#)
             .expect("replace source config after capture");
         fs::write(&fixture.tokenizer, b"not a tokenizer")

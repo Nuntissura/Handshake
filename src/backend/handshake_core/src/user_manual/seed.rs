@@ -4725,7 +4725,7 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
                  the page says why.\n\
                  - A model split over several files is listed once and no preset opens it. Projector files (mmproj) \
                  are left out.\n\n\
-                 While llama.cpp is loading a model, its file cannot be changed, moved or deleted. A model on a \
+                 While a model is being loaded, its file cannot be changed, moved or deleted. A model on a \
                  network drive, or one that another program is writing to, is first copied into `model-stage` of \
                  the app data folder, which needs as much free room there; the copy is deleted when the model is \
                  loaded.\n\n\
@@ -4884,9 +4884,10 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  queue permit for every configured primary/embedding runtime as an all-or-none set. \
                  Each selected runtime must return exact-byte artifact integrity proof before its \
                  reserved START transition or any READY exposure. \
-                 Candle opens each behavior-bearing source once: weights are copied into an unnamed \
-                 private staging file and loaded from its immutable read-only mapping, while captured \
-                 config and optional tokenizer bytes are parsed directly. The runtime computes a \
+                 Candle opens each behavior-bearing source once: weights are loaded from a read-only mapping \
+                 of bytes that are held against change (on Windows the configured file itself, or a private \
+                 copy when it cannot be held), while captured config and optional tokenizer bytes are parsed \
+                 directly. The runtime computes a \
                  path-independent canonical receipt containing bundle, weights, config, and tokenizer \
                  SHA-256 values plus exact lengths. For llama.cpp, digest, GGUF magic, single-file/split rejection, and \
                  tokenizer metadata are validated on bytes that are held against change until the native \

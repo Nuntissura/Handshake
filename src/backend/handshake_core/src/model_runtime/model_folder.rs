@@ -505,6 +505,11 @@ pub(crate) fn require_memory(path: &Path, copies: u64) -> Result<(), ModelRuntim
     }
 }
 
+fn network_note(path: &Path) -> Option<String> {
+    on_network_share(path)
+        .then(|| "On a network drive: the file is copied to this computer at each load.".to_owned())
+}
+
 fn describe(file: &Found, genie_x_problem: Option<&str>, free: Option<u64>) -> FolderModel {
     let verdict = judge(file);
     let mut detail = vec![if file.safetensors { "safetensors".to_owned() } else { "GGUF".to_owned() }];
@@ -523,11 +528,9 @@ fn describe(file: &Found, genie_x_problem: Option<&str>, free: Option<u64>) -> F
             || "GenieX opens only the models of its own configuration.".to_owned(),
             str::to_owned,
         )),
-        candle_memory: memory_warning(file.bytes, candle_copies(file.safetensors), free),
-        llama_cpp_memory: memory_warning(file.bytes, LLAMA_CPP_COPIES, free).or_else(|| {
-            on_network_share(&file.path)
-                .then(|| "On a network drive: llama.cpp copies the file to this computer at each load.".to_owned())
-        }),
+        candle_memory: memory_warning(file.bytes, candle_copies(file.safetensors), free)
+            .or_else(|| network_note(&file.path)),
+        llama_cpp_memory: memory_warning(file.bytes, LLAMA_CPP_COPIES, free).or_else(|| network_note(&file.path)),
     }
 }
 
