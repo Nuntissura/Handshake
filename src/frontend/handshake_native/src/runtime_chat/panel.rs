@@ -836,6 +836,7 @@ impl RuntimeChatPanel {
             .stroke(egui::Stroke::new(1.0_f32, palette.border))
             .inner_margin(egui::Margin::same(10))
             .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
                 ui.set_min_height(ui.available_height());
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("Runtime Chat").color(palette.text));

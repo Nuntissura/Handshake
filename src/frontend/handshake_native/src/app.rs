@@ -19974,6 +19974,9 @@ impl HandshakeApp {
     ///
     /// `active_pane` remains the fallback so a pane with no published bus owner still routes.
     fn clipboard_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
+        if self.active_pane_is_empty() {
+            return None;
+        }
         self.focused_editor_target(ctx)
             .or_else(|| self.active_editor_target(ctx))
     }
@@ -19981,6 +19984,9 @@ impl HandshakeApp {
     fn active_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
         if self.focused_handpick_note_binding().is_some() {
             return Some(ActiveEditorTarget::Rich);
+        }
+        if self.active_pane_is_empty() {
+            return None;
         }
         // Use the same focus authority as unified undo: the shell's explicit active pane wins, while
         // a genuinely focused detached viewport may supply its own bus owner. Preferring the raw bus
@@ -20569,9 +20575,23 @@ impl HandshakeApp {
             .is_some_and(|(view, _)| view == pane_id.as_ref()) {
             return Some(ActiveEditorTarget::Rich);
         }
+        if self.pane_is_empty(pane_id) {
+            return None;
+        }
         self.pane_type_for(pane_id)
             .as_ref()
             .and_then(Self::editor_target_for_pane_type)
+    }
+
+    /// A pane whose last tab was closed has no editor, whatever its record still says.
+    fn pane_is_empty(&self, pane_id: &PaneId) -> bool {
+        self.tab_bar_states.get(pane_id).is_some_and(|bar| bar.tabs.is_empty())
+    }
+
+    /// The editor commands of an empty active pane must not reach the default editor, which nothing shows.
+    fn active_pane_is_empty(&self) -> bool {
+        self.focused_handpick_note_binding().is_none()
+            && self.active_pane.as_ref().is_some_and(|pane| self.pane_is_empty(pane))
     }
 
     /// WP-KERNEL-012 MT-071: whether the FOCUSED pane this frame is the mounted code editor
@@ -38569,6 +38589,12 @@ impl HandshakeApp {
                 vec.insert(1 + offset, (*face).to_owned());
             }
         }
+        // Inter ends the Monospace chain: it has letters (IPA among them) that no other face there has.
+        fonts
+            .families
+            .entry(FontFamily::Monospace)
+            .or_default()
+            .push(FONT_KEY_INTER.to_owned());
 
         // 3) Bold face: a NAMED family so callers can opt into bold via FontFamily::Name("Inter-Bold")
         //    without disturbing the default proportional rendering (unchanged from MT-004). The CJK

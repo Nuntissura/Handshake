@@ -497,10 +497,20 @@ impl SplitLayoutWidget {
                     .and_then(|bar| bar.active().map(|t| t.label()))
                     .unwrap_or_default();
                 let locked = record.lock_state == LockState::Locked;
+                // The pane list button lies over the top right header: the Lock ends before it.
+                let mut header_end = header_rect.right();
+                if let Some(button) = crate::kumihimo::pane_list_button(ui.ctx()).filter(|b| b.intersects(header_rect)) {
+                    header_end = (button.left() - ui.spacing().item_spacing.x).max(header_rect.left() + 12.0);
+                    let under = egui::Rect::from_min_max(egui::pos2(header_end, header_rect.top()), header_rect.max);
+                    ui.painter().rect_filled(under, 0.0, header_colors.bg);
+                }
                 let mut header_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .id_salt(("pane-header", node_id))
-                        .max_rect(egui::Rect::from_min_max(header_rect.min+egui::vec2(12.0,0.0),header_rect.max))
+                        .max_rect(egui::Rect::from_min_max(
+                            header_rect.min + egui::vec2(12.0, 0.0),
+                            egui::pos2(header_end, header_rect.bottom()),
+                        ))
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
                 header_ui.set_clip_rect(header_rect);

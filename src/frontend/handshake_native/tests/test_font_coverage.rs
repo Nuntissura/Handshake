@@ -7,6 +7,7 @@
 //! then egui's default NotoEmoji) so every target script resolves to a real glyph.
 //!
 //! PROOF MAP (contract proof_targets / acceptance_criteria):
+//!   In the Monospace family egui's fixed-width Hack comes first instead, and Inter last.
 //! - PROOF1 / AC1 + AC4 + AC5: `family_fallback_order` asserts the exact fallback ORDER in the
 //!   Proportional AND Monospace family vecs from the PURE `build_font_definitions()` (no GPU, fully
 //!   deterministic), and `glyph_presence_per_script` drives a real headless `egui::Context` through
@@ -82,14 +83,16 @@ fn family_fallback_order() {
     use handshake_native::app::INTER_BOLD_FAMILY;
     let fonts = HandshakeApp::build_font_definitions();
 
-    // The expected ordered prefix of EACH text family: Inter first, then the four broad-coverage Noto
-    // faces in FALLBACK_FACE_ORDER. egui's default faces (its own Proportional/Monospace + NotoEmoji)
-    // follow AFTER this prefix — we assert the PREFIX (the part MT-075 controls) and that Inter is
-    // strictly index 0 (MC-1 / RISK-2: Inter must win for Latin so the look is unchanged).
-    let mut expected_prefix = vec![FONT_KEY_INTER.to_owned()];
-    expected_prefix.extend(FALLBACK_FACE_ORDER.iter().map(|s| (*s).to_owned()));
-
-    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+    // The expected ordered prefix of EACH text family: its primary face, then the broad-coverage Noto
+    // faces in FALLBACK_FACE_ORDER. The primary face is Inter for Proportional (MC-1 / RISK-2: Inter
+    // must win for Latin so the look is unchanged) and egui's fixed-width Hack for Monospace (the code
+    // editor places its overlays by column). egui's default faces follow AFTER this prefix.
+    for (family, primary) in [
+        (FontFamily::Proportional, FONT_KEY_INTER),
+        (FontFamily::Monospace, "Hack"),
+    ] {
+        let mut expected_prefix = vec![primary.to_owned()];
+        expected_prefix.extend(FALLBACK_FACE_ORDER.iter().map(|s| (*s).to_owned()));
         let vec = fonts
             .families
             .get(&family)
@@ -97,9 +100,8 @@ fn family_fallback_order() {
 
         assert_eq!(
             vec.first().map(String::as_str),
-            Some(FONT_KEY_INTER),
-            "AC1/MC-1: Inter must be index-0 (FIRST) in {family:?} so Latin renders Inter unchanged; \
-             got vec={vec:?}"
+            Some(primary),
+            "AC1/MC-1: '{primary}' must be index-0 (FIRST) in {family:?}; got vec={vec:?}"
         );
         assert!(
             vec.len() >= expected_prefix.len(),
@@ -108,8 +110,7 @@ fn family_fallback_order() {
         assert_eq!(
             &vec[..expected_prefix.len()],
             expected_prefix.as_slice(),
-            "AC1: {family:?} fallback order must be [Inter, SC, KR, Symbols2, Math, <egui defaults>]; \
-             got {vec:?}"
+            "AC1: {family:?} fallback order must be {expected_prefix:?}, <egui defaults>; got {vec:?}"
         );
         // The Noto fallbacks must come BEFORE egui's default text face (which has no CJK), otherwise
         // egui's empty-of-CJK default could shadow them. Assert each Noto face appears and that none
@@ -121,6 +122,13 @@ fn family_fallback_order() {
             );
         }
     }
+
+    // Letters that no other Monospace face has still resolve, through Inter at the end of the chain.
+    assert_eq!(
+        fonts.families[&FontFamily::Monospace].last().map(String::as_str),
+        Some(FONT_KEY_INTER),
+        "AC1: Inter must end the Monospace chain"
+    );
 
     // Bold named family must also carry the CJK fallbacks so bold CJK does not tofu.
     let bold = fonts
@@ -151,8 +159,8 @@ fn family_fallback_order() {
     }
 
     println!(
-        "PROOF1 family order: Proportional+Monospace prefix = [Inter, SC, KR, Symbols2, Math] \
-         (Inter index 0); bold family carries fallbacks; 5 faces registered."
+        "PROOF1 family order: Inter leads Proportional, Hack leads Monospace, the Noto fallbacks \
+         follow; bold family carries fallbacks; 5 faces registered."
     );
 }
 

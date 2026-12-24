@@ -53,6 +53,8 @@ pub(super) struct NewNotes {
     give_up_text: bool,
     /// The empty note whose Save the status line answered, and what the person looked at then.
     nothing_to_save: Option<(String, ShownPlace)>,
+    /// The start note was closed with text that is being stored: the status line says when it is a document.
+    storing_closed_start_note: bool,
 }
 
 /// The active pane and what its active tab shows.
@@ -71,6 +73,7 @@ impl NewNotes {
         self.close_after_save = None;
         self.leaving = None;
         self.give_up_text = false;
+        self.storing_closed_start_note = false;
     }
 
     pub(super) fn holds_a_close(&self) -> bool {
@@ -457,6 +460,10 @@ impl HandshakeApp {
         let clean = owner.accept_created_document(saved, &document_id, document.doc_version)
             .map_err(|error| error.to_string())?;
 
+        if note_id.is_empty() && std::mem::take(&mut self.new_notes.storing_closed_start_note) {
+            self.quick_switcher_nav_status =
+                Some(format!("The note you closed is saved as the document '{}'.", document.title));
+        }
         let mut panes = Vec::new();
         for (pane, bar) in &mut self.tab_bar_states {
             for tab in bar.tabs.iter_mut().filter(|tab| shows_note(tab, note_id)) {
@@ -548,12 +555,13 @@ impl HandshakeApp {
 
     /// The start note's tab closes without a question, because the note keeps its text. An empty pane does
     /// not show it, so unsaved text is stored now as a document.
-    fn store_closed_start_note(&self, tab: &TabState) {
+    fn store_closed_start_note(&mut self, tab: &TabState) {
         let views = self.tab_bar_states.values().flat_map(|bar| &bar.tabs).filter(|tab| shows_note(tab, "")).count();
         if shows_note(tab, "") && views == 1
             && self.local_account.context.as_ref().is_some_and(|account| account.is_active())
             && self.new_note_has_unsaved_text("")
         {
+            self.new_notes.storing_closed_start_note = true;
             self.send_first_save("");
         }
     }

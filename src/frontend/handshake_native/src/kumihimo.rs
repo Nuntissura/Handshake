@@ -515,6 +515,11 @@ impl NativeHost {
             if let Some(frame) = projected.frames.iter().find(|frame| frame.floating && Some(frame.frame) == raise) {
                 ui.ctx().move_to_top(frame.layer());
             }
+            // The asset lays its pane list button over the top right corner; the header under it keeps clear.
+            let button = report.controls.iter().find(|control| control.id == "workspace/panes-menu")
+                .map(|control| kumihimo_egui::to_egui(control.bounds));
+            let key = pane_list_button_id(ui.ctx());
+            ui.ctx().data_mut(|data| data.insert_temp(key, button));
             kumihimo_egui::content::draw(ui.ctx(), &mut controller, &projected, surface, &mut bridge, &mut report);
             if observe_witness {
                 witness_panes.extend(report.slots.iter().filter_map(|slot| {
@@ -891,6 +896,16 @@ fn plan(frames: &[FrameId], weights: SplitWeights) -> Result<core::LayoutPlan> {
     };
     nodes.insert(root,layout);
     Ok(core::LayoutPlan { root:Some(root), nodes })
+}
+
+fn pane_list_button_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::new(("kumihimo-pane-list-button", ctx.viewport_id()))
+}
+
+/// Where the asset's "Panes / reveal (F6)" button lies in this frame of the viewport.
+pub(crate) fn pane_list_button(ctx: &egui::Context) -> Option<egui::Rect> {
+    let key = pane_list_button_id(ctx);
+    ctx.data(|data| data.get_temp::<Option<egui::Rect>>(key)).flatten()
 }
 
 pub fn settings_viewport()->egui::ViewportId {
