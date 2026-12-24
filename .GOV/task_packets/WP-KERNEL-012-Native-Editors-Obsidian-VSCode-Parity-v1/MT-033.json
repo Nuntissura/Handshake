@@ -14,7 +14,7 @@
   "title": "E5-MT-033-CkcEmbedsDragInRouteToStage",
   "group": "E5 Interconnection / melt-together",
   "created_at_utc": "2026-06-19T00:00:00Z",
-  "updated_at_utc": "2026-09-23T23:43:15.504Z",
+  "updated_at_utc": "2026-12-24T20:50:59.711Z",
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-033.json",
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json"
@@ -91,6 +91,7 @@
       "src/frontend/handshake_native/src/lib.rs",
       "src/frontend/handshake_native/src/command_registry.rs",
       "src/frontend/handshake_native/src/atelier_side_panel.rs",
+      "src/frontend/handshake_native/src/atelier_panel.rs (#/host_lead_note_20261224_note_chip_and_canvas_field)",
       "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
       "src/frontend/handshake_native/src/rich_editor/document_model/node.rs",
       "src/frontend/handshake_native/src/graph/canvas_board.rs",
@@ -1831,5 +1832,44 @@
       "No product defect is found in AC-001 to AC-006.",
       "PC-FAULT-001 (memory) is open on this computer. The test programs of this round were not built a second time and compared (CX-VERIFY-007 d)."
     ]
+  },
+  "host_lead_note_20261224_note_chip_and_canvas_field": {
+    "recorded_at_utc": "2026-12-24T20:50:59.711Z",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
+    "source": "Report of ab02a1424580d233b; checked in the code by the papers agent af7b957f013b5deab at R/app-mt033-chip-1 e03016593. Read only: nothing was compiled or run. The review by acf3ee6968cb34ec6 is open.",
+    "ac_003_what_carries_it": {
+      "field": "No code stores or sends a field atelier_item_id. A canvas card (Loom canvas placement) holds placed_block_id, the Loom block it shows, and since 422a07bb4 also atelier_refs, a list of \"{refKind}:{item_id}\". For a media item, atelier_refs holds \"media:\" and the item id.",
+      "route": "The drop is stored with POST /workspaces/{workspace_id}/loom/canvas-boards/{block_id}/placements with placed_block_id, x, y, w, h and atelier_refs. It is read again with GET /workspaces/{workspace_id}/loom/canvas-boards/{block_id}. A media item without a block is imported first and linked with PUT /atelier/intake/items/{item_id}/loom-projection.",
+      "correction": "The route PUT /canvases/{canvas_id} for a whole canvas graph does exist (src/backend/handshake_core/src/api/canvases.rs, update_canvas_graph). It serves the older canvases, whose nodes have id, kind, position and free data and no atelier_item_id. The Atelier drop does not use it; the native app calls it when a deleted older canvas is brought back (app/tree_actions.rs). So \"neither exists\" in validation_v9_20261224/criteria/2 holds for the field, not for the route.",
+      "proof_limit": "validation_v9_20261224 judged 4f02a6b8. That code has placed_block_id but not yet atelier_refs, so its live proof does not cover atelier_refs. The test ac3_character_and_moodboard_cards_keep_and_open_their_atelier_item_live in tests/test_ckc_embed.rs checks atelier_refs after a reload; no result of it is recorded here.",
+      "who_judges": "The text and the status of AC-003 are unchanged. The editor validator a532b3270a00579e8 judges whether the outcome is met."
+    },
+    "of033_1_out_of_date": {
+      "finding": "#/open_findings_20261224/findings/0",
+      "now": "The finding described faf3d965 and no longer fits the code. Since 46a3fc920 the Atelier side panel lists characters and their moodboard documents, each as a drag source with its own kind and with insert and place buttons (atelier_side_panel.rs: show_characters, show_moodboards, draw_item_row). 46a3fc920 is in 4f02a6b8.",
+      "closing": "The finding stays in place as written; the validator closes it."
+    },
+    "sheet_version": {
+      "state": "WAITS FOR THE REDESIGN BY THE OPERATOR. Not passed and not judged.",
+      "fact": "The chip or card of a character sheet opens the character with its current sheet, not the version it names (interop/drag_payload.rs: atelier_open_targets, sheet_character_ref). The version id stays stored in the link.",
+      "source": "Order of the host lead, 2026-12-24."
+    },
+    "write_paths": {
+      "added": [
+        "src/frontend/handshake_native/src/atelier_panel.rs"
+      ],
+      "already_listed": [
+        "src/frontend/handshake_native/src/app.rs",
+        "src/frontend/handshake_native/src/interop/drag_payload.rs",
+        "src/frontend/handshake_native/src/atelier_side_panel.rs",
+        "src/frontend/handshake_native/src/manual_content_editors.rs",
+        "src/frontend/handshake_native/tests/test_ckc_embed.rs"
+      ],
+      "why": "The chip of an Atelier item in a note opens that item; CastKit selects it in atelier_panel.rs.",
+      "writer": "ab02a1424580d233b",
+      "reviewer": "acf3ee6968cb34ec6"
+    },
+    "unchanged": "Status, verdicts, acceptance criteria, proof commands and forbidden paths."
   }
 }
