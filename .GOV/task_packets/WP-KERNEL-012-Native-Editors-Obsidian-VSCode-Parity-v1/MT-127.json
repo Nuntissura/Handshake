@@ -179,35 +179,52 @@
           "failing_test": "mt070_mounted_quick_switcher_localhost_argus_navigates_with_fresh_post_state",
           "owner": "MT-070",
           "class": "CANONICAL_TERMINAL_PREDICATE",
-          "detail": "canonical_argus_driver.rs:1058 - observation.terminal_refreshed is false: a canonical action was dispatched without rebinding to a fresh authoritative terminal snapshot. This is EXACTLY validation_v4 remediation item 2, which names MT-070 in its cohort."
+          "detail": "canonical_argus_driver.rs:1058 - observation.terminal_refreshed is false: a canonical action was dispatched without rebinding to a fresh authoritative terminal snapshot. This is EXACTLY validation_v4 remediation item 2, which names MT-070 in its cohort.",
+          "first_panic_message": "every canonical action must be rebound to an authoritative terminal snapshot",
+          "fires_at": "tests/native_gui_support/canonical_argus_driver.rs:1058",
+          "repaired": "0235db501 (2026-08-13): the tests now rebind to the final snapshot. 15 passed, 0 failed."
         },
         {
           "binary": "test_command_palette",
           "failing_test": "mt108_command_palette_canonical_argus_action",
           "owner": "MT-108",
           "class": "CANONICAL_TERMINAL_PREDICATE",
-          "detail": "Same driver gate at :1058. The test is MT-108-owned, so the capstone carries this one itself rather than routing it upstream."
+          "detail": "Same driver gate at :1058. The test is MT-108-owned, so the capstone carries this one itself rather than routing it upstream.",
+          "first_panic_message": "every canonical action must be rebound to an authoritative terminal snapshot",
+          "fires_at": "tests/native_gui_support/canonical_argus_driver.rs:1058",
+          "repaired": "0235db501 (2026-08-13). 9 passed, 0 failed."
         },
         {
           "binary": "test_properties",
           "failing_test": "mt017_app_load_path_installs_properties_context",
           "owner": "MT-017",
           "class": "PRODUCT_ASSERTION",
-          "detail": "The production load path does not install the properties context."
+          "detail": "The production load path does not install the properties context.",
+          "first_panic_message": "MT-017: production load path installs properties context",
+          "fires_at": "tests/test_properties.rs:652",
+          "repaired": "b736ca3c7 (2026-08-13): the test read the base state and not the document it had loaded. 10 passed, 0 failed."
         },
         {
           "binary": "test_loom_address",
           "failing_test": "backlinks_diagnostics_wire_reaches_internal_panel_and_palmistry_ring",
           "owner": "MT-032",
           "class": "PRODUCT_ASSERTION",
-          "detail": "The MT-032 diagnostics proof must own a fresh process-global recorder. Note current_head_findings already proved the OTHER test in this binary (mounted_backlink_event_retries_when_bus_is_contended) passes; this is a different test."
+          "detail": "The MT-032 diagnostics proof must own a fresh process-global recorder. Note current_head_findings already proved the OTHER test in this binary (mounted_backlink_event_retries_when_bus_is_contended) passes; this is a different test.",
+          "first_panic_message": "the exact MT-032 diagnostics proof must own a fresh process-global recorder",
+          "fires_at": "tests/test_loom_address.rs:344",
+          "repaired": "16 passed, 0 failed on 2026-08-13 with HANDSHAKE_GPU_SCREENSHOT=1 and no code change. 3ea8456db (2026-08-29) runs this test in its own process, so another test can no longer take the recorder first."
         },
         {
           "binary": "test_manual_pane_editors",
           "failing_test": "id_audit_no_documented_author_id_missing_from_live_registry",
-          "owner": "HBR-MAN / manual-vs-registry drift",
+          "owner": "MT-073",
           "class": "PRODUCT_ASSERTION",
-          "detail": "Documented author_id(s) are absent from the live AccessKit registry (ORPHANS). This is manual/registry drift: the manual names a surface the registry does not expose, which is the HBR-MAN-003 self-consistency class."
+          "detail": "Documented author_id(s) are absent from the live AccessKit registry (ORPHANS). This is manual/registry drift: the manual names a surface the registry does not expose, which is the HBR-MAN-003 self-consistency class.",
+          "owner_before_20261224": "HBR-MAN / manual-vs-registry drift",
+          "first_panic_message": "AC-004/MC-001: documented author_id(s) absent from the live AccessKit registry (ORPHANS): [list not kept]",
+          "fires_at": "tests/test_manual_pane_editors.rs:959",
+          "repaired": "c81ad862e (2026-08-13) closed all 26. 10 passed, 0 failed.",
+          "owner_basis": "The test file names WP-KERNEL-012 MT-073 as its microtask and MT-073 lists the file."
         },
         {
           "binary": "test_backend_down_responsive",
@@ -219,98 +236,158 @@
           "resolved_at_utc": "2026-08-13T06:20:00Z",
           "resolution": "The action_required check was performed and the answer is: YES, it was an MT-120 regression, NOT pre-existing. MT-120 as shipped at 3e7ec545 added SESSION_SCOPED_DOC_CLIENT / session_scoped_http_client to backend_client.rs, giving that file a SECOND reqwest ClientBuilder where the MT-088 audit pins it to one. The session-scoped client is now deleted and the credential travels as a per-request x-hsk-session-token header applied in KnowledgeDocumentsClient::send_json_with_conflict_mapping. test_backend_down_responsive: 33 passed / 0 failed / 1 ignored, with no test edit. Full record in MT-120 lifecycle.implementation_result.regression_found_and_fixed_by_kernel_builder.",
           "also_cleared": "app_drop_reclaims_layout_workers_within_bound, the second failure in this binary during the sweep, also passes now. It was never diagnosed separately; it cleared with the binary.",
-          "lesson_for_the_routing_table": "This row was the ONLY one carrying an explicit action_required, and it was right to. Routing a self-inflicted regression to a new owner would have left MT-120 recorded as clean while shipping the break. Every future UNROUTED row should be diff-checked against this session's own changes before an owner is invented."
+          "lesson_for_the_routing_table": "This row was the ONLY one carrying an explicit action_required, and it was right to. Routing a self-inflicted regression to a new owner would have left MT-120 recorded as clean while shipping the break. Every future UNROUTED row should be diff-checked against this session's own changes before an owner is invented.",
+          "first_panic_message": "only the canonical backend builder and the explicitly bounded binary-asset resolver may own a ClientBuilder",
+          "fires_at": "tests/test_backend_down_responsive.rs:2329",
+          "repaired": "e2f012416 (2026-08-13). 33 passed, 0 failed, 1 ignored."
         },
         {
           "binary": "test_slash_commands",
           "failing_test": "no_unnamed_interactive_nodes_with_menu_open",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-131",
           "class": "PRODUCT_ASSERTION",
-          "detail": "An interactive widget with role Unknown has no stable author_id (src/accessibility/registry.rs:705). Not attributable to this session: the only slash-commands edit was a #[cfg(test)] guard in rich_editor/slash_commands/registry.rs, a different file, and no product widget was added."
+          "detail": "An interactive widget with role Unknown has no stable author_id (src/accessibility/registry.rs:705). Not attributable to this session: the only slash-commands edit was a #[cfg(test)] guard in rich_editor/slash_commands/registry.rs, a different file, and no product widget was added.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "AccessKit: interactive widget NodeId(..) role Unknown has no stable author_id",
+          "fires_at": "src/accessibility/registry.rs:705, called from tests/test_slash_commands.rs:453",
+          "repaired": "689976e9a (2026-08-13), guarded by b7089e07c. 24 passed, 0 failed, 1 ignored."
         },
         {
           "binary": "test_folder_tree",
           "failing_test": "failed_recolor_and_failed_refetch_keep_prior_swatch_in_mounted_host",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-022",
           "class": "PRODUCT_ASSERTION",
-          "detail": "requests[2] does not start with GET."
+          "detail": "requests[2] does not start with GET.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "assertion failed: requests[2].starts_with(\"GET \")",
+          "fires_at": "tests/test_folder_tree.rs:1317",
+          "repaired": "No repair commit. 15 passed, 0 failed on 2026-08-13 with no code change. The cause was not found in the records or in the code; the row says so on purpose. The test uses 5-second waits, and MT-022 validation_v5 notes that it is sensitive to timing."
         },
         {
           "binary": "test_menu_wireup",
           "failing_test": "file_export_click_yields_export_bytes_not_save_manager_state (+2 more)",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-069",
           "class": "PRODUCT_ASSERTION",
-          "detail": ".md export contains document text; also file_save_dispatches_editor_save_path and a ctrl+V stale-selection routing failure. THREE failures in this binary."
+          "detail": ".md export contains document text; also file_save_dispatches_editor_save_path and a ctrl+V stale-selection routing failure. THREE failures in this binary.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": ".md export contains document text",
+          "fires_at": "tests/test_menu_wireup.rs:1804 (file_export_click). The lines of the other failures were not kept; those tests start at 264 (file save) and 784 (ctrl+V).",
+          "repaired": "9fe1d89b7 (clipboard follows the caret) and 25276cf8a (exporting a note that was still loading wrote an empty file), both 2026-08-13. 41 passed, 0 failed.",
+          "later": "Red again on 2026-11-28 in MT-212 evaluation 10; fixture work in 098d920aa (2026-12-05).",
+          "owner_basis": "The test file names MT-069. Saving a note also touches MT-099."
         },
         {
           "binary": "test_module_switcher",
           "failing_test": "active_module_survives_project_switch_and_serializes",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-175 (test file; origin WP-KERNEL-011 MT-012)",
           "class": "PRODUCT_ASSERTION",
-          "detail": "Returning to project a does not restore its saved STUDIO module."
+          "detail": "Returning to project a does not restore its saved STUDIO module.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "returning to project a restores its saved STUDIO module",
+          "fires_at": "tests/test_module_switcher.rs:369",
+          "repaired": "No repair commit. 6 passed, 0 failed on 2026-08-13 with no code change. The cause was not found in the records or in the code; the row says so on purpose.",
+          "owner_basis": "The behaviour was built in WP-KERNEL-011. In this work packet MT-175 lists the test file."
         },
         {
           "binary": "test_project_tabs",
           "failing_test": "switching_project_saves_old_and_loads_new_layout",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-175 (test file; origin WP-KERNEL-011 MT-011)",
           "class": "PRODUCT_ASSERTION",
-          "detail": "Project b's previously-stored layout was not loaded on switch. Likely the same persistence surface as test_module_switcher - investigate together."
+          "detail": "Project b's previously-stored layout was not loaded on switch. Likely the same persistence surface as test_module_switcher - investigate together.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "project b's previously-stored layout was loaded on switch",
+          "fires_at": "tests/test_project_tabs.rs, assertion with its message on line 183",
+          "repaired": "No repair commit. 7 passed, 0 failed on 2026-08-13 with no code change. The cause was not found in the records or in the code; the row says so on purpose.",
+          "owner_basis": "The behaviour was built in WP-KERNEL-011. In this work packet MT-175 lists the test file."
         },
         {
           "binary": "test_notes_end_to_end",
           "failing_test": "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open (+2 more)",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-099",
           "class": "PRODUCT_ASSERTION",
-          "detail": "THREE failures including a knowledge-documents round trip and a stale GET generation."
+          "detail": "THREE failures including a knowledge-documents round trip and a stale GET generation.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "timed out waiting for AccessKit node author_id=\"draft-recovery-banner\" in the mounted app tree",
+          "fires_at": "tests/test_notes_end_to_end.rs:1702, called from line 1756",
+          "repaired": "aa22cc603 (2026-08-13): a note that was opened again was never loaded again (product defect since 459cd055). 14 passed, 0 failed.",
+          "later": "Other failures of this binary came up in MT-212 evaluation 10; fixture work in 28507ac15 and 1c817943d, and MT-121 in 494bdf210."
         },
         {
           "binary": "test_parity_knowledge",
           "failing_test": "parity_global_graph_native, parity_local_graph_native",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-044",
           "class": "PRODUCT_ASSERTION",
-          "detail": "E3-24 native graph URL mismatch on both global and local graph."
+          "detail": "E3-24 native graph URL mismatch on both global and local graph.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "E3-24: native global-graph URL (got ..); E3-23: native local-graph URL (got ..)",
+          "fires_at": "tests/test_parity_knowledge.rs:142 and 75",
+          "repaired": "b736ca3c7 (2026-08-13): the test expected routes that MT-021 rules out for these views. 25 passed, 0 failed, 14 ignored."
         },
         {
           "binary": "test_rename_inline_input",
           "failing_test": "rename_accesskit_nodes_present_with_correct_roles",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-133",
           "class": "PRODUCT_ASSERTION",
-          "detail": "AccessKit click on the stable Apply id does not apply the preview."
+          "detail": "AccessKit click on the stable Apply id does not apply the preview.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "AccessKit click on the stable Apply id applies the preview",
+          "fires_at": "tests/test_rename_inline_input.rs:246",
+          "repaired": "689976e9a (2026-08-13), guarded by b7089e07c. 4 passed, 0 failed."
         },
         {
           "binary": "test_resource_counters",
           "failing_test": "live_sampling_is_bounded_and_does_not_stutter",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-086",
           "class": "PRODUCT_ASSERTION",
-          "detail": "The live frame path emitted no new ResourceSample."
+          "detail": "The live frame path emitted no new ResourceSample.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "the live frame path emitted at least one ResourceSample into the global buffer (before=.., after=..)",
+          "fires_at": "tests/test_resource_counters.rs:337",
+          "repaired": "b736ca3c7 (2026-08-13): the test took its starting value after the frame that gave the only sample. 5 passed, 0 failed."
         },
         {
           "binary": "test_sticky_scroll",
           "failing_test": "clicking_sticky_header_scrolls_to_its_line",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-132",
           "class": "PRODUCT_ASSERTION",
-          "detail": "AC-006: clicking the fn sticky header did not scroll the viewport."
+          "detail": "AC-006: clicking the fn sticky header did not scroll the viewport.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "AC-006: clicking the fn sticky header scrolled the viewport to its line 0 (was .., now ..)",
+          "fires_at": "tests/test_sticky_scroll.rs:323",
+          "repaired": "689976e9a (2026-08-13), guarded by b7089e07c. 6 passed, 0 failed."
         },
         {
           "binary": "test_swarm_concurrency",
           "failing_test": "test_swarm_concurrency_n5",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-134",
           "class": "PRODUCT_ASSERTION",
-          "detail": "agent 0 action 0 (click_widget) must enqueue without torn state. HBR-SWARM relevant."
+          "detail": "agent 0 action 0 (click_widget) must enqueue without torn state. HBR-SWARM relevant.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "agent 0 action 0 (click_widget) must enqueue (no torn state / no lost action); got ..",
+          "fires_at": "tests/test_swarm_concurrency.rs:228",
+          "repaired": "cc55b8fd1 (2026-08-16) holds the waiting and retry code. MT-134 records 11 passed, 0 failed."
         },
         {
           "binary": "test_uia_steer_proof",
           "failing_test": "steer_loop_over_socket",
-          "owner": "UNROUTED - needs an owner",
+          "owner": "MT-175 (test file; origin WP-KERNEL-011 MT-029)",
           "class": "PRODUCT_ASSERTION",
-          "detail": "set_value resolves to Focus on a text input."
+          "detail": "set_value resolves to Focus on a text input.",
+          "owner_before_20261224": "UNROUTED - needs an owner",
+          "first_panic_message": "set_value resolves to Focus on a text input",
+          "fires_at": "tests/test_uia_steer_proof.rs:286",
+          "repaired": "aa22cc603 (2026-08-13): the test still expected the old workaround of WP-KERNEL-011 MT-026 and MT-027. 3 passed, 0 failed.",
+          "owner_basis": "The behaviour was built in WP-KERNEL-011. In this work packet MT-175 lists the test file."
         },
         {
           "binary": "test_e7_knowledge_accesskit_argus",
           "failing_test": "mt042_v4_canonical_argus_complete_runtime_proof",
           "owner": "MT-042",
           "class": "PRODUCT_ASSERTION",
-          "detail": "FEMS contaminated proof tree (:225). ONLY VISIBLE with --features integration,wgpu_screenshots - it reported zero tests without it."
+          "detail": "FEMS contaminated proof tree (:225). ONLY VISIBLE with --features integration,wgpu_screenshots - it reported zero tests without it.",
+          "first_panic_message": "FEMS contaminated proof tree",
+          "fires_at": "tests/test_e7_knowledge_accesskit_argus.rs:225",
+          "repaired": "6ed4a2719 (2026-08-13). 12 passed, 0 failed."
         },
         {
           "binary": "test_e7_swarm_edit_proof",
@@ -318,11 +395,85 @@
           "owner": "MT-128",
           "class": "HARNESS_WALL_CLOCK_BUDGET_NOT_PRODUCT",
           "detail": "Panics at :3366 \"complete MT-043 managed-runtime scenario exceeded 30 seconds and was reaped\". The child body measures elapsed_ms=22582 against a hard-coded 24s child_deadline (:3284) - a ~1.4s margin. The SAME binary writes PROOF_PASS with all 54 gates green in 23.03s on a quiet machine. Reds on machine load, not on code.",
-          "do_not_confuse_with": "The pre-MT-120 failure of this same test, which was the document_saved attribution blocker at a DIFFERENT panic site. Both read as \"24 passed / 1 failed\" at the headline. Read the panic site, never the headline."
+          "do_not_confuse_with": "The pre-MT-120 failure of this same test, which was the document_saved attribution blocker at a DIFFERENT panic site. Both read as \"24 passed / 1 failed\" at the headline. Read the panic site, never the headline.",
+          "first_panic_message": "complete MT-043 managed-runtime scenario exceeded 30 seconds and was reaped",
+          "fires_at": "tests/test_e7_swarm_edit_proof.rs:3366",
+          "repaired": "The measured budget of MT-128 (see MT-128.json)."
         }
       ],
       "unrouted_count_note": "Rows marked UNROUTED need an owning microtask assigned before AC-127-1 can close. They are enumerated rather than silently grouped so none is lost. UPDATE 2026-08-13: test_backend_down_responsive is resolved and routed to MT-120. A NEW row is added below for the MT-043 wall-clock budget (MT-128), which was isolated during the same AC-120-3 re-proof.",
-      "highest_priority_check": "test_backend_down_responsive MUST be checked against the MT-120 diff before anything else. MT-120 introduced session_scoped_http_client; if that path does not go through the canonical backend builder, this is a regression THIS SESSION caused and belongs to MT-120."
+      "highest_priority_check": "test_backend_down_responsive MUST be checked against the MT-120 diff before anything else. MT-120 introduced session_scoped_http_client; if that path does not go through the canonical backend builder, this is a regression THIS SESSION caused and belongs to MT-120.",
+      "filled_20261224": {
+        "by": "papers agent af7b957f013b5deab, on order of the host lead",
+        "head_read": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+        "lines": "Paths are relative to src/frontend/handshake_native. Each line number is the place of the quoted assertion at e37449eb7, the last commit before the sweep of 2026-08-13. The logs of the sweep no longer exist, so the number was read in the source and not in a log. '..' marks a value that was not kept.",
+        "results": "Test counts come from the records of 2026-08-13 (MT-108.json, ac_108_3_state_after_remediation_2026_08_13) and from the named MTs. Nothing was run for this record.",
+        "supersedes": "unrouted_count_note and highest_priority_check describe the state of 2026-08-13. No row is without an owner now.",
+        "cause_unknown": [
+          "test_folder_tree",
+          "test_module_switcher",
+          "test_project_tabs"
+        ]
+      }
+    },
+    "ac_127_5_diff_check_20261224": {
+      "schema_id": "hsk.assertion_diff_check@1",
+      "at": "2026-12-24",
+      "by": "papers agent af7b957f013b5deab, on order of the host lead",
+      "question": "Was a failure closed by weakening, deleting or relaxing an assertion?",
+      "method": "Read the test changes in 9fe1d89b7, 25276cf8a, b736ca3c7, aa22cc603, 0235db501, c81ad862e, 6ed4a2719, b7089e07c and 3ea8456db, and compared the assertion and ignore counts at e37449eb7, 2026-08-13 and faf3d9653.",
+      "counts": "The number of ignored tests did not change. The number of assertions fell only where separate checks were joined into one with the same conditions (test_quick_switcher 87 to 84, test_command_palette 30 to 28) and in test_e7_knowledge_accesskit_argus (47 to 46).",
+      "narrower_than_before": [
+        {
+          "binary": "test_e7_knowledge_accesskit_argus",
+          "commit": "6ed4a2719",
+          "fact": "Before, no text with 'fems.' or 'fems-' was allowed anywhere in the tree. Now three exact ids of the FEMS dialog are forbidden, next to the check on dialog role and modal scrim. Another FEMS node in the tree is no longer caught. Reason in the commit: two observers that are always present only mention the name."
+        },
+        {
+          "binary": "test_manual_pane_editors",
+          "commit": "c81ad862e",
+          "fact": "Manual rows with a {placeholder} are now compared by prefix only. The exact comparison could never succeed for such a row. The set of live ids was also extended with parts of the registry that the test had not read."
+        },
+        {
+          "binary": "test_menu_wireup",
+          "commit": "9fe1d89b7",
+          "fact": "The scan for todo!, unimplemented! and panic! skips test modules at top level. Product code is still scanned, and the test checks that the scan does not end inside a test module."
+        }
+      ],
+      "changed_expectation": [
+        {
+          "binary": "test_parity_knowledge",
+          "commit": "b736ca3c7",
+          "fact": "Expects the routes graph/local and graph/global, as MT-021 says, and no longer graph-search and views/all. One assertion was added."
+        },
+        {
+          "binary": "test_uia_steer_proof",
+          "commit": "aa22cc603",
+          "fact": "Expects the action SetValue and no longer Focus. The check on the resulting text did not change."
+        },
+        {
+          "binary": "test_resource_counters",
+          "commit": "b736ca3c7",
+          "fact": "Takes the starting value before the harness is made, so the first frame counts too. The condition itself did not change."
+        },
+        {
+          "binary": "test_properties",
+          "commit": "b736ca3c7",
+          "fact": "Reads the document that was loaded and no longer the base state."
+        },
+        {
+          "binary": "test_menu_wireup",
+          "commit": "25276cf8a",
+          "fact": "The export test loads a document first. The product now refuses to export a note that is still loading."
+        }
+      ],
+      "later_changes": [
+        "test_loom_address: a missing document now gives 403 and no longer an empty result or 404, because the backend hides documents a user may not see (f8fc6e2b2).",
+        "test_module_switcher: follows the new top menu. The test that counted six buttons was removed; the six modules are still tested through the live menu.",
+        "test_swarm_concurrency: the limit of 2 seconds on a refused wait became the request deadline plus 100 ms.",
+        "test_sidebar_panel_argus (3ea8456db): expects 'response_exact' and no longer 'resolved' as receipt lookup, the value the product writes."
+      ],
+      "verdict": "NONE. The validator judges AC-127-5 with these facts."
     }
   },
   "hbr_obligations": {

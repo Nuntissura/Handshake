@@ -108,12 +108,12 @@
       "src/backend/** (reuse via API only)"
     ],
     "acceptance_criteria": [
-      "Dragging an item from the AtelierSidePanel and dropping it onto the rich-text editor inserts an 'atelier_embed' block at the caret position — proven by kittest drag-and-drop simulation.",
-      "The 'atelier_embed' block survives a saveRichDocument + loadRichDocument round-trip with all attrs (item_id, item_kind, label) intact — proven by integration test against real PG.",
+      "Dragging an item from the AtelierSidePanel and dropping it onto the rich-text editor inserts an 'hsLink' atom that points at that Atelier item (refKind = item_kind, refValue = item_id, label) at the caret position — proven by kittest drag-and-drop simulation. A model can do the same without a pointer through the item's Click action or the 'Insert in editor' button.",
+      "The 'hsLink' atom survives a saveRichDocument + loadRichDocument round-trip with refKind (item_kind), refValue (item_id) and label intact — proven by an integration test against the real backend store.",
       "Dragging an item from AtelierSidePanel and dropping onto the canvas creates a new canvas node with atelier_item_id set — proven by integration test: PUT /canvas graph, reload, assert node count and atelier_item_id.",
       "The 'Route to Stage' command, dispatched from the context menu on a rich-text selection, opens the Stage pane and displays the selected text — proven by kittest: dispatch command, assert stage-pane AccessKit node visible with correct content.",
       "AtelierSidePanel loads batches and corpus entries from the real backend on mount (no mocks) — proven by integration test asserting at least one item in the list when a batch exists.",
-      "AccessKit nodes: 'atelier-side-panel' (List), at least one 'atelier-item-{id}' (ListItem with StartDrag action), 'stage-pane' (Region) — proven by AccessKit tree dump.",
+      "AccessKit nodes: 'atelier-side-panel' (List), at least one 'atelier-item-{id}' (ListItem, draggable with the pointer and with a Click action that inserts the same item in the editor), 'stage-pane' (GenericContainer) — proven by AccessKit tree dump.",
       "cargo test -p handshake-native test_ckc_embed -- --nocapture passes with no failures."
     ],
     "proof_targets": [
@@ -1662,5 +1662,73 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "criterion_amendment_20261224": {
+    "schema_id": "hsk.mt_criterion_amendment@1",
+    "at": "2026-12-24",
+    "decided_by": "host lead under the Operator's delegation of 2026-12-24",
+    "delegation_ref": "MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof/operator_verbatim",
+    "condition": "No feature described in the MT, the work packet or the master specification may be dropped.",
+    "proposed_by": "independent validator a532b3270a00579e8",
+    "proposal_source": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+    "checked_by": "papers agent af7b957f013b5deab, against contract, master specification and code",
+    "checked_at_head": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+    "amendments": [
+      {
+        "criterion": "AC-001",
+        "live_ref": "#/scope/acceptance_criteria/0",
+        "old_text": "Dragging an item from the AtelierSidePanel and dropping it onto the rich-text editor inserts an 'atelier_embed' block at the caret position — proven by kittest drag-and-drop simulation.",
+        "new_text": "Dragging an item from the AtelierSidePanel and dropping it onto the rich-text editor inserts an 'hsLink' atom that points at that Atelier item (refKind = item_kind, refValue = item_id, label) at the caret position — proven by kittest drag-and-drop simulation. A model can do the same without a pointer through the item's Click action or the 'Insert in editor' button.",
+        "reason": "The backend document schema has no 'atelier_embed' node. Scope note 6 of this MT already demands the registered 'hsLink' node, so the old text contradicted the MT itself. The user still drags the item into the note.",
+        "checked": [
+          "atelier_side_panel.rs 606-650 (drag source), rich_editor_widget.rs 2440-2447 (drop) and 4746 (insert)",
+          "atelier_side_panel.rs 651-676 and app.rs 36476-36526 (Click and button)",
+          "drag_payload.rs 284-300 (attributes)",
+          "tests/test_ckc_embed.rs 555, 637, 703"
+        ]
+      },
+      {
+        "criterion": "AC-002",
+        "live_ref": "#/scope/acceptance_criteria/1",
+        "old_text": "The 'atelier_embed' block survives a saveRichDocument + loadRichDocument round-trip with all attrs (item_id, item_kind, label) intact — proven by integration test against real PG.",
+        "new_text": "The 'hsLink' atom survives a saveRichDocument + loadRichDocument round-trip with refKind (item_kind), refValue (item_id) and label intact — proven by an integration test against the real backend store.",
+        "reason": "Same node name as AC-001. The three attributes stay required under the names the schema gives them. PostgreSQL was removed from the product, so the test uses the real store that the backend runs.",
+        "checked": [
+          "drag_payload.rs 284-300",
+          "tests/test_ckc_embed.rs 2729 (live round-trip)"
+        ]
+      },
+      {
+        "criterion": "AC-006",
+        "live_ref": "#/scope/acceptance_criteria/5",
+        "old_text": "AccessKit nodes: 'atelier-side-panel' (List), at least one 'atelier-item-{id}' (ListItem with StartDrag action), 'stage-pane' (Region) — proven by AccessKit tree dump.",
+        "new_text": "AccessKit nodes: 'atelier-side-panel' (List), at least one 'atelier-item-{id}' (ListItem, draggable with the pointer and with a Click action that inserts the same item in the editor), 'stage-pane' (GenericContainer) — proven by AccessKit tree dump.",
+        "reason": "AccessKit 0.21.1 has no StartDrag action, so the old text cannot be met. The Click action gives a model the same result as the drag. MT-066 AC-006 requires GenericContainer for 'stage-pane'.",
+        "checked": [
+          "accesskit 0.21.1 Action list",
+          "tests/test_ckc_embed.rs 992 (ac6_accesskit_nodes_present)",
+          "MT-066.json AC-006"
+        ]
+      }
+    ],
+    "not_amended": [
+      {
+        "criterion": "AC-003",
+        "live_ref": "#/scope/acceptance_criteria/2",
+        "proposal": "Judge a canvas placement with placed_block_id instead of a node with atelier_item_id.",
+        "decision": "REFUSED. The criterion text stays as it is.",
+        "reason": "An Atelier item that has no Loom block yet cannot be placed on a canvas in the app of today: dropping it or pressing 'Place on Canvas' ends in an error. The relation is written only by PUT /atelier/intake/items/{item_id}/loom-projection, and no shipped code calls that route. With the proposed text the user would lose something this MT promises.",
+        "evidence": [
+          "canvas_board.rs 2654-2685",
+          "atelier_side_panel.rs 677-684, app.rs 36528",
+          "backend_client.rs 5341-5353 (the error text)",
+          "handshake_core api/atelier.rs 56 and 1112, atelier/intake.rs 2593",
+          "only callers: tests/test_ckc_embed.rs 2842 and the raw API example in manual_content_editors.rs 1831-1833"
+        ],
+        "to_build_first": "When an item is dropped on the canvas or placed with 'Place on Canvas', the app imports its media as a Loom asset block with the existing import route, stores the relation with the existing PUT route, and then places that block. A second drop uses the same block. Scope note 7 of this MT already asks for that order. After that the proposed text can be written."
+      }
+    ],
+    "related_text_left_unchanged": "scope.proof_targets 1 to 3 still use the old node names. Read them with the amended criteria; the target for the canvas belongs to AC-003, which is not amended.",
+    "effect": "Wording of the criterion only. No verdict and no status is given or changed here."
   }
 }

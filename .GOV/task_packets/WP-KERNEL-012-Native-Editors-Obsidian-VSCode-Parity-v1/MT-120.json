@@ -187,7 +187,7 @@
       "AC-120-1: the document-save route authenticates the SAME principal the Flight Recorder derives, OR the derived identity is exposed through a route the frontend can legitimately use. The clause must become SATISFIABLE without being removed.",
       "AC-120-2: THE BINDING IS NOT WEAKENED. A save receipt minted by principal A must still be unclaimable by principal B - prove it with a negative test. Deleting or relaxing the actor comparison is an automatic rejection of this MT.",
       "AC-120-3: test_e7_swarm_edit_proof goes green, closing the MT-115 PT-115-1 blocker (it is currently 24 passed / 1 failed).",
-      "AC-120-4: test_flight_recorder_authz still passes unchanged at 12 tests - the MT-109 negative suite must not regress.",
+      "AC-120-4: test_flight_recorder_authz still passes, with mt111_flight_recorder_authorization_boundary_real_surrealdb run and green - the MT-109 negative suite must not regress.",
       "AC-120-5: a real end-to-end product save emits document_saved and it INGESTS at runtime, proven live rather than in a stub.",
       "AC-120-6: test_event_emitter::event_emitter_native_editor_round_trip goes GREEN with NO edit to the test. It requires three mirrored emissions and currently receives two, because document_saved is rejected at ingestion (confirmed: zero document_saved rows in the ledger against 8 each for canvas_node_placed and undo_fired). If this MT is fixed correctly the third emission lands on its own."
     ],
@@ -1288,5 +1288,31 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "criterion_amendment_20261224": {
+    "schema_id": "hsk.mt_criterion_amendment@1",
+    "at": "2026-12-24",
+    "decided_by": "host lead under the Operator's delegation of 2026-12-24",
+    "delegation_ref": "MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof/operator_verbatim",
+    "condition": "No feature described in the MT, the work packet or the master specification may be dropped.",
+    "proposed_by": "independent validator a532b3270a00579e8",
+    "proposal_source": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+    "checked_by": "papers agent af7b957f013b5deab, against contract, master specification and code",
+    "checked_at_head": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+    "amendments": [
+      {
+        "criterion": "AC-120-4",
+        "live_ref": "#/scope/acceptance_criteria/3",
+        "old_text": "AC-120-4: test_flight_recorder_authz still passes unchanged at 12 tests - the MT-109 negative suite must not regress.",
+        "new_text": "AC-120-4: test_flight_recorder_authz still passes, with mt111_flight_recorder_authorization_boundary_real_surrealdb run and green - the MT-109 negative suite must not regress.",
+        "reason": "The 12 of that time was 1 own test plus 11 tests of the shared support module. That module now has 17 tests, so the count says nothing about this suite. The own test is the same one; its name changed when the store changed.",
+        "checked": [
+          "tests/test_flight_recorder_authz.rs 69",
+          "Comparison with b8b247ae3: no check was removed. The refusal code is now HSK-403-PROTECTED-RESOURCE, the missing-session message is checked exactly, and step 8 was added."
+        ]
+      }
+    ],
+    "related_text_left_unchanged": "PT-120-3 still mentions PostgreSQL, which the product no longer has.",
+    "effect": "Wording of the criterion only. No verdict and no status is given or changed here."
   }
 }

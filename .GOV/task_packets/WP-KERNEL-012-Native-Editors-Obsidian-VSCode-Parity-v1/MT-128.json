@@ -66,7 +66,7 @@
       "AC-128-1": "The child budget is derived from a MEASURED worst case with stated headroom, and the derivation is recorded in the contract. A number changed with no measurement behind it does not satisfy this.",
       "AC-128-2": "A reap must be DISTINGUISHABLE from a product failure without reading source. The reap path must report the observed child elapsed time, the budget it exceeded, and the last gate the child reached, so a future runner can tell a slow machine from a broken product at the headline.",
       "AC-128-3": "The bound still fires. Prove it RED: force the child to exceed the budget (e.g. an injected stall behind a test-only env var) and show the reap path triggers and cleans up. A budget that can no longer fire is a deleted guard, not a widened one.",
-      "AC-128-4": "`cargo test --manifest-path src/frontend/handshake_native/Cargo.toml --test test_e7_swarm_edit_proof -- --test-threads=1` returns 25 passed / 0 failed on a machine carrying concurrent build load, not only on an idle one.",
+      "AC-128-4": "`cargo test --manifest-path src/frontend/handshake_native/Cargo.toml --test test_e7_swarm_edit_proof -- --test-threads=1` returns every test of the binary passed and 0 failed on a machine carrying concurrent build load, not only on an idle one. The tests present must include the 25 that were meant when this was written, or the reason why one is gone is recorded.",
       "AC-128-5": "No product source is touched. git diff HEAD for src/frontend/handshake_native/src/** and src/backend/** is empty for this MT."
     },
     "proof_targets": {
@@ -942,5 +942,33 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "criterion_amendment_20261224": {
+    "schema_id": "hsk.mt_criterion_amendment@1",
+    "at": "2026-12-24",
+    "decided_by": "host lead under the Operator's delegation of 2026-12-24",
+    "delegation_ref": "MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof/operator_verbatim",
+    "condition": "No feature described in the MT, the work packet or the master specification may be dropped.",
+    "proposed_by": "independent validator a532b3270a00579e8",
+    "proposal_source": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+    "checked_by": "papers agent af7b957f013b5deab, against contract, master specification and code",
+    "checked_at_head": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+    "amendments": [
+      {
+        "criterion": "AC-128-4",
+        "live_ref": "#/scope/acceptance_criteria/AC-128-4",
+        "old_text": "`cargo test --manifest-path src/frontend/handshake_native/Cargo.toml --test test_e7_swarm_edit_proof -- --test-threads=1` returns 25 passed / 0 failed on a machine carrying concurrent build load, not only on an idle one.",
+        "new_text": "`cargo test --manifest-path src/frontend/handshake_native/Cargo.toml --test test_e7_swarm_edit_proof -- --test-threads=1` returns every test of the binary passed and 0 failed on a machine carrying concurrent build load, not only on an idle one. The tests present must include the 25 that were meant when this was written, or the reason why one is gone is recorded.",
+        "reason": "The binary has grown from 25 to 31 tests, so the fixed count can no longer be met. The load condition stays.",
+        "checked": [
+          "The 14 own tests are all present; swarm_edit_live_pg_conflict_merge_search_and_receipts is now swarm_edit_live_conflict_merge_search_and_receipts.",
+          "The 11 support tests of that time are present, with one replacement made earlier: post_reap_psql_cleanup_deletes_and_verifies_exact_workspace became post_reap_containment_accepts_owned_store_and_rejects_escaped_data_dir, because PostgreSQL was removed from the product.",
+          "Six support tests were added: accepts_canonical_wp_mt_owner_backend_target, failure_path_workspace_cleanup_with_an_ended_session_keeps_the_original_failure, rejects_binary_outside_declared_target, rejects_repo_local_target, rejects_stale_backend_binary, rejects_target_outside_artifact_root.",
+          "assert and expect lines in the test file: 266 then, 286 now."
+        ]
+      }
+    ],
+    "related_text_left_unchanged": "PT-128-1 still says 25 passed. Read it with the amended AC-128-4.",
+    "effect": "Wording of the criterion only. No verdict and no status is given or changed here."
   }
 }

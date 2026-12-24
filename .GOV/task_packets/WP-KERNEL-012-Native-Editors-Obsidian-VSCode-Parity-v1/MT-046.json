@@ -164,7 +164,7 @@
       "`cargo test -p handshake-native -- interconnect` compiles and reports 18 test functions recognized by the harness.",
       "IC-01 (CKC image into note): passes — saved doc contains hsLink node kind='HS_images' with correct asset_id; GET /assets/{asset_id} returns 200.",
       "IC-04 (CKC character wikilink -> backlink): passes — GET /loom/blocks/{character_block_id}/backlinks contains the note's block ID.",
-      "IC-05 (route note selection to Stage): passes — AccessKit widget 'stage.selection.preview' label matches the selected text after command dispatch.",
+      "IC-05 (route note selection to Stage): passes — the value of AccessKit node 'stage-routed-content' in the Stage pane contains the selected text after command dispatch.",
       "IC-06 (open code block from note): passes — Code editor pane opens to the correct file and line range; AccessKit focus assertion passes.",
       "IC-08 (shared find/replace): passes — results contain at least one code file hit AND at least one note hit for the same query string.",
       "IC-10 (backlink registered on save): passes — GET /loom/blocks/{loom_B}/backlinks contains loom_A after note A is saved.",
@@ -1907,5 +1907,36 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "criterion_amendment_20261224": {
+    "schema_id": "hsk.mt_criterion_amendment@1",
+    "at": "2026-12-24",
+    "decided_by": "host lead under the Operator's delegation of 2026-12-24",
+    "delegation_ref": "MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof/operator_verbatim",
+    "condition": "No feature described in the MT, the work packet or the master specification may be dropped.",
+    "proposed_by": "independent validator a532b3270a00579e8",
+    "proposal_source": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+    "checked_by": "papers agent af7b957f013b5deab, against contract, master specification and code",
+    "checked_at_head": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+    "amendments": [
+      {
+        "criterion": "IC-05",
+        "live_ref": "#/scope/acceptance_criteria/5",
+        "old_text": "IC-05 (route note selection to Stage): passes — AccessKit widget 'stage.selection.preview' label matches the selected text after command dispatch.",
+        "new_text": "IC-05 (route note selection to Stage): passes — the value of AccessKit node 'stage-routed-content' in the Stage pane contains the selected text after command dispatch.",
+        "reason": "'stage.selection.preview' was never an id in the product, only an alias that a test registered. 'stage-routed-content' is the widget in the Stage pane that shows the routed text. The text is in its value; its label is the fixed name 'Routed content'.",
+        "checked": [
+          "stage_pane.rs 700-725",
+          "tests/test_interconnect_ckc_to_note.rs 160-328"
+        ]
+      }
+    ],
+    "open_product_text": {
+      "file": "src/frontend/handshake_native/tests/test_interconnect_manifest.json",
+      "line": 77,
+      "fact": "The line still says that the test-registered alias 'stage.selection.preview' proves the literal id. That alias no longer exists.",
+      "needed": "Take that claim out of the line in a product commit. Not done here, because governance work changes no product file."
+    },
+    "effect": "Wording of the criterion only. No verdict and no status is given or changed here."
   }
 }

@@ -156,10 +156,10 @@
       "AC-043-03: STEP 2 — EDIT CODE. The test opens a code block inside the newly created note by dispatching 'editor.rich.insert-slash-command' with a code-block payload. Then it dispatches a sequence of AccessKit actions to type content into the code block (using the AccessKit 'set-text-selection' + 'custom-insert' or equivalent mechanism provided by the egui AccessKit adapter). After the sequence, the test dispatches 'editor.code.save' and asserts the saved content_json in the backend contains the inserted code string.",
       "AC-043-04: STEP 3 — ADD BACKLINK. The test dispatches 'editor.rich.insert-slash-command' with a wikilink payload referencing the block_id of a second pre-seeded note ('SwarmProofTarget'). After dispatch + save, the test queries the backend backlinks table (SELECT FROM loom_edges WHERE source_block_id=<new_note_id> AND target_block_id=<target_note_id>) and asserts a row exists. The AccessKit tree for the graph pane must show a 'graph.node.<target_note_id>' entry with the backlink surfaced.",
       "AC-043-05: STEP 4 — RUN SEARCH. The test dispatches the Loom Search v2 AccessKit action (author_id: 'search.query', payload: {\"q\":\"SwarmProofNote\"}) OR, if the search AccessKit surface from MT-028 is not yet available, dispatches 'editor.code.find-open' + sets the find query via AccessKit text input. The test asserts that at least one search result AccessKit node ('search.result.<block_id>') appears in the tree referencing the block created in STEP 1.",
-      "AC-043-06: The proof log file src/frontend/handshake_native/tests/fixtures/swarm_edit_proof_log.txt is created or overwritten by the test, contains one line per action dispatched, and ends with the literal string 'PROOF_PASS' on the final line.",
+      "AC-043-06: The proof log file <Handshake_Artifacts>/handshake-test/wp-kernel-012-mt-043/swarm_edit_proof_log.txt (artifact root from HANDSHAKE_ARTIFACTS_ROOT, or found from the crate location) is created or overwritten by the test, contains one line per action dispatched, and ends with the literal string 'PROOF_PASS' on the final line.",
       "AC-043-07: Every action dispatched in the test is from the MT-041 or MT-042 AccessKit action namespace (author_ids starting with 'editor.', 'graph.', 'canvas.', 'collection.', 'search.'). No keyboard simulation (send_key, send_char, write_text) is used in the test body. Assert this constraint in a code comment and CI lint rule.",
       "AC-043-08: The test cleans up all created backend rows after completion (DELETE the created note and its edges) so the test is idempotent and can be run multiple times without accumulating test data.",
-      "AC-043-09: The test must complete within 30 seconds wall-clock time on the CI machine. Assert this with a timeout wrapper. If any step times out, the test fails with the step name in the error message.",
+      "AC-043-09: The test must complete within the wall-clock budget that MT-128 measured and recorded for it: 240000 ms, which is the measured worst case of 109648 ms under concurrent build load plus 130352 ms headroom. Assert this with a timeout wrapper. If any step times out, the test fails with the step name in the error message.",
       "AC-043-10: `cargo build -p handshake-native --tests 2>&1` succeeds with zero errors before running the proof test."
     ],
     "proof_targets": [
@@ -812,5 +812,43 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "criterion_amendment_20261224": {
+    "schema_id": "hsk.mt_criterion_amendment@1",
+    "at": "2026-12-24",
+    "decided_by": "host lead under the Operator's delegation of 2026-12-24",
+    "delegation_ref": "MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof/operator_verbatim",
+    "condition": "No feature described in the MT, the work packet or the master specification may be dropped.",
+    "proposed_by": "independent validator a532b3270a00579e8",
+    "proposal_source": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+    "checked_by": "papers agent af7b957f013b5deab, against contract, master specification and code",
+    "checked_at_head": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+    "amendments": [
+      {
+        "criterion": "AC-043-06",
+        "live_ref": "#/scope/acceptance_criteria/5",
+        "old_text": "AC-043-06: The proof log file src/frontend/handshake_native/tests/fixtures/swarm_edit_proof_log.txt is created or overwritten by the test, contains one line per action dispatched, and ends with the literal string 'PROOF_PASS' on the final line.",
+        "new_text": "AC-043-06: The proof log file <Handshake_Artifacts>/handshake-test/wp-kernel-012-mt-043/swarm_edit_proof_log.txt (artifact root from HANDSHAKE_ARTIFACTS_ROOT, or found from the crate location) is created or overwritten by the test, contains one line per action dispatched, and ends with the literal string 'PROOF_PASS' on the final line.",
+        "reason": "HSK-ART-001 forbids test output inside the repository, and the tracked fixture was removed. Only the place of the file changes; its content and its last line stay required.",
+        "checked": [
+          "tests/test_e7_swarm_edit_proof.rs 152-164",
+          "commits e77c8365 and 456dc63a",
+          "AGENTS.md HSK-ART-001"
+        ]
+      },
+      {
+        "criterion": "AC-043-09",
+        "live_ref": "#/scope/acceptance_criteria/8",
+        "old_text": "AC-043-09: The test must complete within 30 seconds wall-clock time on the CI machine. Assert this with a timeout wrapper. If any step times out, the test fails with the step name in the error message.",
+        "new_text": "AC-043-09: The test must complete within the wall-clock budget that MT-128 measured and recorded for it: 240000 ms, which is the measured worst case of 109648 ms under concurrent build load plus 130352 ms headroom. Assert this with a timeout wrapper. If any step times out, the test fails with the step name in the error message.",
+        "reason": "MT-128 owns this budget: 30 seconds let the test fail on machine load and not on the product. The wrapper and the step name in the message stay required, and the environment variable can only lower the budget.",
+        "checked": [
+          "tests/test_e7_swarm_edit_proof.rs 173-181",
+          "MT-128.json AC-128-1 to AC-128-3"
+        ]
+      }
+    ],
+    "related_text_left_unchanged": "The summary, allowed_paths 1, implementation notes 10, 11 and 14 and proof target PROOF-043-B still name the old path or 30 seconds. Read them with the amended criteria.",
+    "effect": "Wording of the criterion only. No verdict and no status is given or changed here."
   }
 }
