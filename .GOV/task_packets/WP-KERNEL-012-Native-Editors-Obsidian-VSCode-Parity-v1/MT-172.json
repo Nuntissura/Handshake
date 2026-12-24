@@ -68558,7 +68558,33 @@
         "fresh.py": "4971ae09a7f6768d1bec25ec1965cb615707a5d575f075157d67589d9ff2795c",
         "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca"
       }
-    }
+    },
+    "native": {
+      "head": "a4e2ec141f0bca199a9e8513b1c2ea70ba45596e",
+      "tree": "2ce73926a19712bb404949a6445ad62be3071039",
+      "input_sha256": "1e662adf9677029723274c2b47ff66abb321129fc953cb09b6deb1d0a1680764",
+      "scripts": {
+        "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "run.py": "01428f04bb191a4171ba58500052ccd2bb0e279169596b6ed1759e72adbd1ef7",
+        "live.py": "70130bd49ca418ad76c1a9af3ef373dfd9fe1b5e798975733ceda05ead19d4b0",
+        "hidden.py": "f98bbbdd2372873998319ff138bcff0496321b861edadecbc72e7c14204b7ea5",
+        "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca",
+        "run.sh": "d42d68f1cde467c9863776412c21ba4c46f81fdf06444c2ac5ed7781d76f5074"
+      }
+    },
+    "desktop": {
+      "head": "a4e2ec141f0bca199a9e8513b1c2ea70ba45596e",
+      "tree": "2ce73926a19712bb404949a6445ad62be3071039",
+      "input_sha256": "8bd8c9964b767b66e62ad7819132e217a08e19e772fcee184ea5ded95a9bfb17",
+      "scripts": {
+        "build.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "run.py": "89818b919ccdb71d7b1550ecbc0935c87e8a8f92258b26570d59f7bec2bd7f79",
+        "run.sh": "401d2e186c97abcebfa6c14b4dc89024ada2ab872a3ba22f7631287761ed77ed",
+        "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca"
+      }
+    },
+    "start_condition_of_native_and_desktop": "the production build of a4e2ec14 has ended BUILT and slot-disk-d is free; replaces starts_when for these two, because the separate desktop check is dropped (host_lead_20261224_final_head_a4e2ec14_state)",
+    "test_list": "81 native tests in 23 steps and 3 desktop tests; 51 earlier ones that check internal order, layout variants or manual wording are left out as NOT_RUN; the difference stands in the input.json files"
   },
   "host_lead_20261224_final_head_a4e2ec14_state": {
     "date": "2026-12-24",
@@ -68633,5 +68659,13 @@
       "list_by": "a90349c6e7a4bf315, r52/early-compile-7/files18.txt",
       "earlier_approval": "188 files of 40d100f1 by the Operator on 2026-12-24"
     }
+  },
+  "host_lead_20261224_release_pt013_backend_half": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "release_to": "a668e1b86ce6575e9",
+    "build": "program swarm_lane_diagnostics_surreal_tests from r52/c7-core (e049e082) on slot-disk-c, at a boundary between two phases, same features and jobs as the core build",
+    "run": "swarm_lane_diagnostics_backend_projection_matches_eventledger, once, when a672583dc5aa3fd19 asks; its desktop reader starts within 20 minutes",
+    "file": "an earlier projection file in Handshake_Artifacts/handshake-test/wp1-final-audit is copied aside by name and hash before the run and may then be replaced"
   }
 }
