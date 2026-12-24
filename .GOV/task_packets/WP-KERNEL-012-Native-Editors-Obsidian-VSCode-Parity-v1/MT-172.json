@@ -72233,5 +72233,50 @@
     "review": "afe34c560918f0b95: GO by reading for app-chat-1, app-state-1, app-chat-2",
     "why_now": "Later work of this round (app-front-3, app-line-1, app-atelier-1) changes only the native app, so backend results stay valid for the final head.",
     "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work."
+  },
+  "host_lead_20261224_release_front_build_and_round_4f02a6b8": {
+    "recorded_at_utc": "2026-12-24T13:52:17.952607+00:00",
+    "build": {
+      "head": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+      "tree": "61bdb840375381ea347e16288ced94da1800a70a",
+      "what": "handshake-native.exe alone, release build. handshake_core.exe comes from the backend build of 4e540a4b: the backend source is the same in both heads. palmistry.exe stays that of bcd095f4.",
+      "clone": "r52/app-line-1-release, made from r52/app-line-1, detached",
+      "slot": "disk D:, straight after the backend build",
+      "by": "a672583dc5aa3fd19",
+      "trial_copy": "MT-172/trial-4f02a6b8, new folder, own empty store"
+    },
+    "test_round": {
+      "head": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+      "tree": "61bdb840375381ea347e16288ced94da1800a70a",
+      "by": "a668e1b86ce6575e9",
+      "slot": "disk C:, after the backend round",
+      "what": "The native entries of editor-runs.json, each once, plus the tests of the parts that changed since faf3d965; the eight tests of the handshake_rich_formatting 0.1.1 host check are among the library tests.",
+      "list_sha256": "515c312b648d1acd740678590b10632a330420c1539a5c6c92d39cd834dc9893",
+      "left_out": "Release performance run of MT-045 (end of the WP); MT-098 AC-098-3 (needs engine profiles); tests that need a provider account; sign-in tests outside the approved 195.",
+      "rule": "A row counts with exactly 1 passed. Red once: once more alone (CX-VERIFY-007). Nothing is repaired by the runner."
+    },
+    "serves": [
+      "MT-034",
+      "MT-045 without the release run",
+      "MT-065",
+      "MT-070",
+      "MT-074",
+      "MT-079",
+      "MT-116",
+      "MT-117",
+      "MT-121",
+      "MT-122",
+      "MT-124 and MT-125 without the RED runs",
+      "MT-130",
+      "MT-033",
+      "MT-035",
+      "MT-043",
+      "MT-046",
+      "MT-120",
+      "MT-127",
+      "MT-128"
+    ],
+    "review": "afe34c560918f0b95: GO by reading for this head",
+    "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work."
   }
 }
