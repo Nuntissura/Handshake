@@ -1998,6 +1998,15 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "JSON {batch_id, item_id, already_imported}. 422 names the reason: not_a_picture, broken_picture, picture_too_large, folder_full, batch_closed."
     ),
     surface!(
+        "atelier.media_assets.ingest",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/media-assets",
+        "Store one picture or video as a media asset of the caller's account. The route reads no path.",
+        "Body: the file's bytes, at most 4 GiB (HANDSHAKE_MEDIA_INGEST_MAX_BYTES). Content-Type: the media type. Optional x-hsk-source-provenance and x-hsk-filename-hint.",
+        "201 JSON {asset_id, content_hash, byte_len, mime, artifact_ref, dedup_hit}; 200 with dedup_hit when the account already held the bytes. 413 payload_too_large, 400 empty_payload."
+    ),
+    surface!(
         "atelier.intake.item_classification",
         SurfaceGroup::Atelier,
         "POST",
