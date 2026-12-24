@@ -5165,5 +5165,369 @@
     "relates_to": "incoming_finding_20261222_crdt_push_not_atomic",
     "finding": "push_yjs_update recognises a lost number race by the text idx_kernel_crdt_updates_seq, but map_write_error in kernel_crdt_store.rs replaces that text first. The typed answer sequence_slot_race looks unreachable; a lost race would answer 500 instead of 409.",
     "state": "OPEN. By reading only, not reproduced. Status and scope of this MT are not changed by this note."
+  },
+  "path_account_bf58c9ae_20261224": {
+    "recorded_at_utc": "2026-12-24T20:03:40.089666+00:00",
+    "author": "subagent a3828a84685ec3291 (record writer, implementing side); reading only, nothing compiled or run; this is no verdict",
+    "judged_code": "bf58c9ae74fd453e840ab566e7b9959be405413b",
+    "import_checkpoint": "34fb6f344",
+    "depth_key": {
+      "bodies": "source and present items compared",
+      "bodies of the absent items": "the items absent from the file were followed to their replacement",
+      "names and lock guards": "items listed by name and the guards replacing the process mutex followed",
+      "diff": "source-to-present diff lines read",
+      "names": "every item listed by name, bodies not compared line by line",
+      "named behaviours": "only the behaviours named in the line were followed",
+      "import row": "taken from the import row",
+      "not compared": "content not compared"
+    },
+    "counts": {
+      "paths": 132,
+      "equal": 77,
+      "removed": 3,
+      "changed": 50,
+      "replaced": 2
+    },
+    "equal_paths": [
+      "src/backend/handshake_core/migrations/0338_user_manual_wp1_model_lane_origin.down.sql",
+      "src/backend/handshake_core/migrations/0338_user_manual_wp1_model_lane_origin.sql",
+      "src/backend/handshake_core/migrations/0339_model_lane_promotion_decision.down.sql",
+      "src/backend/handshake_core/migrations/0339_model_lane_promotion_decision.sql",
+      "src/backend/handshake_core/migrations/0340_model_lane_context_bundle_handoff.down.sql",
+      "src/backend/handshake_core/migrations/0340_model_lane_context_bundle_handoff.sql",
+      "src/backend/handshake_core/migrations/0341_model_lane_cloud_projection_consent.down.sql",
+      "src/backend/handshake_core/migrations/0341_model_lane_cloud_projection_consent.sql",
+      "src/backend/handshake_core/migrations/0342_model_lane_recovery.down.sql",
+      "src/backend/handshake_core/migrations/0342_model_lane_recovery.sql",
+      "src/backend/handshake_core/migrations/0343_user_manual_wp1_mt013_embedded_model_origin.down.sql",
+      "src/backend/handshake_core/migrations/0343_user_manual_wp1_mt013_embedded_model_origin.sql",
+      "src/backend/handshake_core/migrations/0344_user_manual_wp1_mt012_operator_chat_origin.down.sql",
+      "src/backend/handshake_core/migrations/0344_user_manual_wp1_mt012_operator_chat_origin.sql",
+      "src/backend/handshake_core/migrations/0345_user_manual_wp1_mt016_dedicated_embedding_origin.down.sql",
+      "src/backend/handshake_core/migrations/0345_user_manual_wp1_mt016_dedicated_embedding_origin.sql",
+      "src/backend/handshake_core/migrations/0346_user_manual_wp1_mt015_cloud_access_origin.down.sql",
+      "src/backend/handshake_core/migrations/0346_user_manual_wp1_mt015_cloud_access_origin.sql",
+      "src/backend/handshake_core/migrations/0347_model_lane_diagnostic_tier_not_applicable_state.down.sql",
+      "src/backend/handshake_core/migrations/0347_model_lane_diagnostic_tier_not_applicable_state.sql",
+      "src/backend/handshake_core/migrations/0348_model_runtime_registry.down.sql",
+      "src/backend/handshake_core/migrations/0348_model_runtime_registry.sql",
+      "src/backend/handshake_core/migrations/0349_model_lane_stable_anchor.down.sql",
+      "src/backend/handshake_core/migrations/0349_model_lane_stable_anchor.sql",
+      "src/backend/handshake_core/migrations/0350_model_lane_routing_execution.down.sql",
+      "src/backend/handshake_core/migrations/0350_model_lane_routing_execution.sql",
+      "src/backend/handshake_core/migrations/0351_swarm_session_cleanup_receipts.down.sql",
+      "src/backend/handshake_core/migrations/0351_swarm_session_cleanup_receipts.sql",
+      "src/backend/handshake_core/migrations/0352_model_lane_recovery_order_fence.down.sql",
+      "src/backend/handshake_core/migrations/0352_model_lane_recovery_order_fence.sql",
+      "src/backend/handshake_core/migrations/0353_model_lane_run_scoped_consent.down.sql",
+      "src/backend/handshake_core/migrations/0353_model_lane_run_scoped_consent.sql",
+      "src/backend/handshake_core/migrations/0354_pidless_embedded_reclaim_state.down.sql",
+      "src/backend/handshake_core/migrations/0354_pidless_embedded_reclaim_state.sql",
+      "src/backend/handshake_core/migrations/0355_routing_coordinator_join_artifact.down.sql",
+      "src/backend/handshake_core/migrations/0355_routing_coordinator_join_artifact.sql",
+      "src/backend/handshake_core/migrations/0356_model_runtime_role_authority.down.sql",
+      "src/backend/handshake_core/migrations/0356_model_runtime_role_authority.sql",
+      "src/backend/handshake_core/migrations/0357_model_runtime_active_selection.down.sql",
+      "src/backend/handshake_core/migrations/0357_model_runtime_active_selection.sql",
+      "src/backend/handshake_core/migrations/0358_kernel_crdt_authority_immutability.down.sql",
+      "src/backend/handshake_core/migrations/0358_kernel_crdt_authority_immutability.sql",
+      "src/backend/handshake_core/migrations/0359_process_runtime_owner_identity.down.sql",
+      "src/backend/handshake_core/migrations/0359_process_runtime_owner_identity.sql",
+      "src/backend/handshake_core/migrations/0360_palmistry_durable_verifier.down.sql",
+      "src/backend/handshake_core/migrations/0360_palmistry_durable_verifier.sql",
+      "src/backend/handshake_core/migrations/0361_swarm_terminal_event_outbox.down.sql",
+      "src/backend/handshake_core/migrations/0361_swarm_terminal_event_outbox.sql",
+      "src/backend/handshake_core/migrations/0362_knowledge_crdt_applied_binding_update_identity.down.sql",
+      "src/backend/handshake_core/migrations/0362_knowledge_crdt_applied_binding_update_identity.sql",
+      "src/backend/handshake_core/migrations/0363_model_lane_account_resource_scope.down.sql",
+      "src/backend/handshake_core/migrations/0363_model_lane_account_resource_scope.sql",
+      "src/backend/handshake_core/migrations/0364_model_lane_resource_scope_search_path_repair.down.sql",
+      "src/backend/handshake_core/migrations/0364_model_lane_resource_scope_search_path_repair.sql",
+      "src/backend/handshake_core/migrations/0365_worktree_vm_bindings.down.sql",
+      "src/backend/handshake_core/migrations/0365_worktree_vm_bindings.sql",
+      "src/backend/handshake_core/src/storage/block_view_outbox_surreal.rs",
+      "src/backend/handshake_core/src/storage/calendar.rs",
+      "src/backend/handshake_core/src/storage/surreal/ai_ready_store.rs",
+      "src/backend/handshake_core/src/storage/surreal/governance_check_store.rs",
+      "src/backend/handshake_core/src/storage/surreal/mcp_store.rs",
+      "src/backend/handshake_core/src/storage/surreal/process_ledger_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0340_calendar_activity_spans.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0341_stage_capture_artifacts.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0343_knowledge_rich_document_loom_projection.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0344_atelier_intake_item_loom_projection.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0345_fems_memory_workspace_authority.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0350_fems_memory_commit_authority.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0351_fems_memory_commit_recovery.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0352_fems_memory_lifecycle_outbox.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0353_calendar_lossless_temporal_contract.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0360_preference_records.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0361_loom_block_view_fr_outbox.sql",
+      "src/backend/handshake_core/src/storage/surreal/source_wave/0365_fems_proposal_request_id_canonical_identity.sql",
+      "src/backend/handshake_core/src/storage/surreal/state_recovery_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/substrate_smoke.rs",
+      "src/backend/handshake_core/src/storage/surreal/swarm_outbox_schema.surql"
+    ],
+    "differing_paths": {
+      "src/backend/handshake_core/migrations/0337_model_lane_schema.down.sql": "removed: import row historical_reference_exclude_from_executable_candidate (PostgreSQL migration) [checked: import row] [import: historical_reference_exclude_from_executable_candidate] [commits: none since the import]",
+      "src/backend/handshake_core/migrations/0337_model_lane_schema.sql": "removed: import row historical_reference_exclude_from_executable_candidate (PostgreSQL migration) [checked: import row] [import: historical_reference_exclude_from_executable_candidate] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/block_view_outbox.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: add_add_conflict_not_written] [commits: 1 since the import, latest: ea2b493e5 fix(MT-153): bind saved view and card move recorder events to account ]",
+      "src/backend/handshake_core/src/storage/knowledge.rs": "changed: source trait defaults returned NotImplemented; the present methods are required and implemented in surreal/knowledge.rs, function kept [checked: bodies] [import: conflict_not_written] [commits: 1 since the import, latest: 4dbf0dfdb MT-135 follow-up: KnowledgeStore has no method bodies again]",
+      "src/backend/handshake_core/src/storage/knowledge_crdt.rs": "changed: WP012 version kept; differences are WP012 checks and test setup, function kept [checked: diff] [import: conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/loom.rs": "changed: CKC types added and storage is Surreal only (as_str differs for that reason), function kept [checked: bodies] [import: clean_three_way, conflict_not_written] [commits: 1 since the import, latest: 880dda6d7 fix(core): serialize the canonical Loom edge input]",
+      "src/backend/handshake_core/src/storage/loom_ai.rs": "changed: WP012 version kept; differences are WP012 checks and test setup, function kept [checked: diff] [import: conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/mod.rs": "changed: append_kernel_crdt_update_with_event_atomic never arrived, replaced by append_update_with_event (one transaction; refused update leaves no event; no caller outside storage in the source); storage_capabilities differs for Surreal only, function kept [checked: bodies] [import: clean_three_way, conflict_not_written] [commits: 9 since the import, latest: 328a95f91 MT-227: set up a new store without waiting for the disk at each commit; 43c51d6aa MT-172 repairs from the app trial and new menus]",
+      "src/backend/handshake_core/src/storage/postgres.rs": "removed because of the PostgreSQL abandonment (WP012-P2-BACKEND-TEST-RETIREMENT-20261011) [checked: names] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/retention.rs": "changed: WP012 version kept; differences are WP012 checks and test setup, function kept [checked: diff] [import: conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal.rs": "changed: KV retry constants replaced by guarded_mutation retry; check_indexed_results replaced by check_query_response (surreal.rs:2347, same root-cause selection); for_scoped_store and is_scope_identifier had no product caller in the source; substrate_smoke module is not declared (test never compiled, see not_found_out) [checked: bodies] [import: add_add_conflict_not_written] [commits: 74 since the import, latest: cffb99d30 MT-227: new store: keep a link to a missing disk, wait for held files,; 328a95f91 MT-227: set up a new store without waiting for the disk at each commit]",
+      "src/backend/handshake_core/src/storage/surreal/ai_job_store.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: add_add_conflict_not_written] [commits: 1 since the import, latest: 9044e6fc8 Integrate Core authority and runtime services]",
+      "src/backend/handshake_core/src/storage/surreal/block_view_store.rs": "changed: process mutex replaced by KeyedLockRegistry guarded_mutation and in-transaction guards (979230d6b, MT-152); permission checks of WP012 added, function kept; block_view update is one transaction [checked: bodies] [import: add_add_conflict_not_written] [commits: 2 since the import, latest: 198e36f2c MT-172 let search find a new saved view at once; ea2b493e5 fix(MT-153): bind saved view and card move recorder events to account ]",
+      "src/backend/handshake_core/src/storage/surreal/blocks.rs": "changed: WP012 version kept at import; the source lines not present are replaced by permission-checked forms (MT-154 silent-deny detection), function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/bridge_store.rs": "changed: process mutex replaced by KeyedLockRegistry guarded_mutation and in-transaction guards (979230d6b, MT-152); permission checks of WP012 added, function kept [checked: bodies] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/calendar_store.rs": "changed: WP012 version kept at import; the source lines not present are replaced by permission-checked forms (MT-154 silent-deny detection), function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/canvas_store.rs": "changed: WP012 version kept at import; the source lines not present are replaced by permission-checked forms (MT-154 silent-deny detection), function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/cloud_model_lane.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 6 since the import, latest: 167d08063 MT-172 form the remaining recomputed hashes as the database forms them; 5dcae1bc2 fix(MT-172): cloud schema state readable by the record user; cloud aut]",
+      "src/backend/handshake_core/src/storage/surreal/cloud_model_lane_schema.surql": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 12 since the import, latest: ab77fb9cb MT-172 take a checkpoint of a run with a refused cloud launch; 4286b4496 MT-172 let one consent start several cloud lanes]",
+      "src/backend/handshake_core/src/storage/surreal/database.rs": "changed: same replacement of the atomic CRDT append, function kept [checked: names] [import: add_add_conflict_not_written, manual_conflict_reconciled_preserve_WP012_guards] [commits: 13 since the import, latest: 43c51d6aa MT-172 repairs from the app trial and new menus; bb1d51711 MT-172 name only the sessions of the open workspace in the model list]",
+      "src/backend/handshake_core/src/storage/surreal/documents.rs": "changed: WP012 version kept at import; the source lines not present are replaced by permission-checked forms (MT-154 silent-deny detection), function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/event_ledger.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: add_add_conflict_not_written] [commits: 5 since the import, latest: 83c48f98d fix(MT-172): kernel aggregate reader excludes model_lane source rows a; f18885c12 fix(MT-172): kernel session reader excludes model_lane source rows at ]",
+      "src/backend/handshake_core/src/storage/surreal/kernel_crdt_store.rs": "replaced: atomic append and its lock by append_update_with_event (kernel_crdt_store.rs:282), function kept [checked: bodies] [import: add_add_conflict_not_written, source_delta_destination_unchanged] [commits: 2 since the import, latest: 43c51d6aa MT-172 repairs from the app trial and new menus; c9319f1d2 MT-172 store the event and the update of a Yjs push in one transaction]",
+      "src/backend/handshake_core/src/storage/surreal/kernel_queue_store.rs": "changed: state change conflict now also covers the claim, function kept [checked: diff] [import: add_add_conflict_not_written] [commits: 3 since the import, latest: 0c2aac5aa MT-172 let only the holder of a claim change a run; d46b90cd6 revert(wp012): restore src/backend to b9606fac3 except the MT-172 keep]",
+      "src/backend/handshake_core/src/storage/surreal/knowledge.rs": "changed: process mutex replaced by KeyedLockRegistry guarded_mutation and in-transaction guards (979230d6b, MT-152); permission checks of WP012 added, function kept [checked: names and lock guards] [import: add_add_conflict_not_written] [commits: 10 since the import, latest: f13cb1f3f Deleting a note and indexing code: update the sources by their record,; 4dbf0dfdb MT-135 follow-up: KnowledgeStore has no method bodies again]",
+      "src/backend/handshake_core/src/storage/surreal/locus_store.rs": "changed: process mutex replaced by KeyedLockRegistry guarded_mutation and in-transaction guards (979230d6b, MT-152); permission checks of WP012 added, function kept [checked: bodies] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/loom_canvas_store.rs": "changed: process mutex replaced by KeyedLockRegistry guarded_mutation and in-transaction guards (979230d6b, MT-152); permission checks of WP012 added, function kept [checked: names and lock guards] [import: add_add_conflict_not_written] [commits: 1 since the import, latest: 1617d1b21 MT-172 let search find the document of a Stage card at once]",
+      "src/backend/handshake_core/src/storage/surreal/loom_search.rs": "changed by WP012 search work; every source item present, function kept [checked: names] [import: new_source_path] [commits: 13 since the import, latest: e4b284a9d Search: a hit must be alike enough, and every kind keeps its count; 6df972442 MT-172 ask the rights to the blocks of a search a fixed number of time]",
+      "src/backend/handshake_core/src/storage/surreal/loom_search_schema.surql": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 4 since the import, latest: 6df972442 MT-172 ask the rights to the blocks of a search a fixed number of time; fdf6d13f5 MT-172 store the hits of a signed-in search]",
+      "src/backend/handshake_core/src/storage/surreal/loom_store.rs": "changed: process mutex replaced by KeyedLockRegistry guarded_mutation and in-transaction guards (979230d6b, MT-152); reachable_target replaced by the back-reach check at loom_store.rs:2544 (4da4661f0), function kept [checked: bodies] [import: add_add_conflict_not_written, manual_conflict_reconciled_preserve_WP012_guards] [commits: 11 since the import, latest: f6969b31d WP-012: the pages of the graph search do not overlap or leave rows out; 4da4661f0 Loom search: ask the rights only for rows that the search can return]",
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs": "changed: payload_matches replaced (fe4eb4a4e), run_contains_event_sequence replaced (35e609577, 8decc6956); every other source item present, function kept [checked: names] [import: new_source_path] [commits: 152 since the import, latest: 907b8c0de MT-172 lanes-23: naming a validator compares the same fields; f2f979d5d MT-172 lanes-17: altered checkpoints are refused, a repeated designati]",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 99 since the import, latest: 3c6946af8 MT-172 lanes-36: the ledger entry of an approval is found when a decis; 11f133e62 MT-172 lanes-29: a lookup checks only the run of the row]",
+      "src/backend/handshake_core/src/storage/surreal/model_registry.rs": "changed: TestLifecycleBindings (test support) removed; every other source item present, function kept [checked: names] [import: new_source_path] [commits: 10 since the import, latest: 12ed50c9f MT-172 let the model registry and the diagnostics approval use their i; 52a4870de MT-172 let more reads of a signed-in person use their index]",
+      "src/backend/handshake_core/src/storage/surreal/model_registry_schema.surql": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 10 since the import, latest: b75363d90 MT-172 leave the row of a crash watcher out of the rule for model proc; 2c3ceb5d9 MT-172 let the reads of functions, rules and queries use their index]",
+      "src/backend/handshake_core/src/storage/surreal/palmistry.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 15 since the import, latest: 271b63457 MT-172 connect an adopted crash watcher again after a restart of the b; 2813f3320 MT-172 let the backend register the running crash watcher of the app]",
+      "src/backend/handshake_core/src/storage/surreal/palmistry_schema.surql": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 3 since the import, latest: d9fe5cf45 MT-172 allow the import of the crash report of an own earlier run; ac53a88a6 MT-172 allow the registration of a running crash watcher by the backen]",
+      "src/backend/handshake_core/src/storage/surreal/process_ledger.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 22 since the import, latest: 6daf382a4 MT-172 do not read rows without an owner or a sign-in as one; d243f82d7 MT-172 let the next login end what a dead program left open]",
+      "src/backend/handshake_core/src/storage/surreal/promotion_store.rs": "changed: WP012 version kept at import; the source lines not present are replaced by permission-checked forms (MT-154 silent-deny detection), function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs": "replaced: source-wave migration manifest, lineage and bootstrap_guard_for never arrived, WP012 revisioned schema lineage instead; its source test is absent (see source_tests_not_present) [checked: bodies] [import: add_add_conflict_not_written, conflict_not_written] [commits: 164 since the import, latest: 710bc1240 MT-172 test: four declarations of the revision 172 upgrade are counted; bf86bf9ae MT-164 test: older store revisions are rebuilt from the function texts]",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": "changed by WP012 schema work (import conflict kept the WP012 file); table-by-table comparison of the source file not done [checked: not compared] [import: add_add_conflict_not_written, conflict_not_written] [commits: 75 since the import, latest: f2f979d5d MT-172 lanes-17: altered checkpoints are refused, a repeated designati; 8d2ef09b5 MT-172 lanes-10: the login of a validator can read]",
+      "src/backend/handshake_core/src/storage/surreal/search_store.rs": "changed: e4b284a9d; scoring thresholds, ledger event and filters present, function kept [checked: diff] [import: add_add_conflict_not_written] [commits: 1 since the import, latest: e4b284a9d Search: a hit must be alike enough, and every kind keeps its count]",
+      "src/backend/handshake_core/src/storage/surreal/session_store.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: add_add_conflict_not_written] [commits: 1 since the import, latest: 3fca9514e Checkpoint Phase2 source repairs and native diagnostics]",
+      "src/backend/handshake_core/src/storage/surreal/state_store.rs": "changed: set_debug_breakpoints and the other writes keep their ledger event and add workspace and permission guards, function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/structured_collab_store.rs": "changed: WP012 version kept at import; the source lines not present are replaced by permission-checked forms (MT-154 silent-deny detection), function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/swarm_outbox.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 6 since the import, latest: 7df49aacd MT-172 deliver the end events of an earlier login after a new login; d46b90cd6 revert(wp012): restore src/backend to b9606fac3 except the MT-172 keep]",
+      "src/backend/handshake_core/src/storage/surreal/test_inspector.rs": "changed: catalog fingerprint helpers (test support) removed, function kept [checked: names] [import: add_add_conflict_not_written] [commits: 1 since the import, latest: 4dcc43abc test(storage): verify inspector catalog against the current receipt]",
+      "src/backend/handshake_core/src/storage/surreal/user_manual_knowledge.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 5 since the import, latest: c993662d0 fix(storage): redact UserManual identity collision details; ab76fb1ef fix(wp012): TRQ-01 (G01) user_manual_knowledge.rs record::id given NON]",
+      "src/backend/handshake_core/src/storage/surreal/user_manual_knowledge_schema.surql": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 1 since the import, latest: e46d017c4 Stage revision 172 schema and migration for INFO measurement]",
+      "src/backend/handshake_core/src/storage/surreal/visual_debug_store.rs": "changed: one line removed, function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/wiki_store.rs": "changed: process mutex replaced by KeyedLockRegistry guarded_mutation and in-transaction guards (979230d6b, MT-152); permission checks of WP012 added, function kept [checked: names and lock guards] [import: add_add_conflict_not_written] [commits: 1 since the import, latest: 52a4870de MT-172 let more reads of a signed-in person use their index]",
+      "src/backend/handshake_core/src/storage/surreal/workflow_store.rs": "changed: one line removed, function kept [checked: diff] [import: add_add_conflict_not_written] [commits: none since the import]",
+      "src/backend/handshake_core/src/storage/surreal/workspace_settings.rs": "changed: READ_EXACT_SCOPE changed (b6947ea22), every other source item present, function kept [checked: names] [import: new_source_path] [commits: 4 since the import, latest: b6947ea22 MT-172 continue the workspace settings of an earlier login; ecde19da6 fix(MT-172): workspace_settings_authority record-user tuple permission]",
+      "src/backend/handshake_core/src/storage/surreal/workspace_settings_schema.surql": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 3 since the import, latest: b6947ea22 MT-172 continue the workspace settings of an earlier login; 36df2cbd9 fix(MT-172): union-08 schema regressions from the batch-04 settings an]",
+      "src/backend/handshake_core/src/storage/surreal/workspaces.rs": "changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: add_add_conflict_not_written] [commits: 28 since the import, latest: 12ed50c9f MT-172 let the model registry and the diagnostics approval use their i; 26dcdf2e2 MT-172 let the guard test of the workspace delete follow the schema ag]",
+      "src/backend/handshake_core/src/storage/tests.rs": "test conformance file changed by WP012 work; no source test function missing [checked: names] [import: conflict_not_written] [commits: 7 since the import, latest: 4e5598d36 Merge MT-227 first start of a new store into MT-196; 328a95f91 MT-227: set up a new store without waiting for the disk at each commit]"
+    },
+    "lost": [],
+    "not_found_out": [
+      "storage/surreal/substrate_smoke.rs equals the source but storage/surreal.rs has no \"mod substrate_smoke;\" so the test surreal_substrate_smoke is never compiled (1-line repair)",
+      "storage/surreal/schema.surql not compared table by table with the source file",
+      "state_recovery_schema.surql is included by no code at bf58c9ae (see MT-174 LOST 3)"
+    ],
+    "source_tests_not_present": {
+      "meaning": "test functions the source added whose name exists nowhere under src/ at bf58c9ae (git-pinned crates not searched); a renamed successor was not searched per test",
+      "by_file": {
+        "src/backend/handshake_core/src/storage/surreal/schema.rs": [
+          "source_manifest_is_order_and_content_sensitive"
+        ]
+      }
+    },
+    "criterion_2": {
+      "entries": [
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-043",
+          "acceptance": "/original_contract_records/216/acceptance_and_requirement_map",
+          "requirements": 5,
+          "owner": "WP-KERNEL-012 MT-173",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "note": "the source names no check command; the validator must name the proof per requirement",
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-050",
+          "acceptance": "/original_contract_records/223/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-173 (files also under MT-171, MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 1,
+          "named_runs": [
+            "test_manual_pane_editors"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-057",
+          "acceptance": "/original_contract_records/230/acceptance_and_requirement_map",
+          "requirements": 3,
+          "owner": "WP-KERNEL-012 MT-173",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "atelier_media_bytes_api_tests"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-058",
+          "acceptance": "/original_contract_records/231/acceptance_and_requirement_map",
+          "requirements": 0,
+          "owner": "WP-KERNEL-012 MT-173",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "whole_suite:src/backend/handshake_core"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-064",
+          "acceptance": "/original_contract_records/237/acceptance_and_requirement_map",
+          "requirements": 0,
+          "owner": "WP-KERNEL-012 MT-173",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "note": "the source names no check command; the validator must name the proof per requirement",
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-068",
+          "acceptance": "/original_contract_records/241/acceptance_and_requirement_map",
+          "requirements": 6,
+          "owner": "WP-KERNEL-012 MT-173",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "loom_artifact_migration_tests",
+            "loom_media_tiers_tests",
+            "whole_suite:src/backend/handshake_core"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 MT-003",
+          "acceptance": "/original_contract_records/246/acceptance_and_requirement_map",
+          "requirements": 35,
+          "owner": "WP-KERNEL-012 MT-173",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "cloud_model_lane_policy_surreal_tests",
+            "cloud_official_cli_bridge_tests",
+            "lib_filter:commands::swarm_runtime::tests::configured_cloud_lane_builds_a_live_cloud_session",
+            "lib_filter:dexterity_contract",
+            "lib_filter:swarm_orchestration::tests::duplicate_spawn_compensation_never_commits_ready_hook_for_loser",
+            "lib_filter:swarm_orchestration::tests::failed_orphan_cleanup_retains_checkout_lease_until_retry_teardown_and_stop",
+            "lib_filter:swarm_orchestration::tests::terminal_cleanup_waits_for_in_progress_ready_hook_publication_fence",
+            "llama_cpp_e2e_smoke",
+            "llm_client_local_routing_tests",
+            "llm_default_boot_resolution_tests",
+            "model_lane_cloud_consent_scope_surreal_tests",
+            "model_lane_launch_surreal_tests",
+            "model_lane_launch_tests",
+            "model_lane_schema_pg_tests",
+            "process_ledger_writer_tests",
+            "user_manual_api_tests"
+          ],
+          "named_checks_not_present": [
+            "embedded_model_ledger_tests",
+            "lib_filter:production_runtime_without_model_lane_store_fails_closed_for_dexterity_command_spawn",
+            "mt003_candle_default_surreal_tests"
+          ],
+          "other_cargo_commands": 4,
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 MT-019",
+          "acceptance": "/original_contract_records/262/acceptance_and_requirement_map",
+          "requirements": 13,
+          "owner": "WP-KERNEL-012 MT-173",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "process_ledger_surreal_tests",
+            "process_reclaim_real_lifecycle_surreal_tests",
+            "process_runtime_owner_identity_surreal_tests",
+            "restart_resume_boot_bound_surreal_tests",
+            "restart_resume_surreal_tests"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 MT-022",
+          "acceptance": "/original_contract_records/265/acceptance_and_requirement_map",
+          "requirements": 10,
+          "owner": "WP-KERNEL-012 MT-173",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "user_manual_api_tests",
+            "user_manual_behavior_coverage_tests",
+            "user_manual_content_tests",
+            "user_manual_freshness_fixture_tests",
+            "user_manual_storage_tests"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        }
+      ],
+      "run_commands": {
+        "src/frontend/handshake_native": "cargo test --manifest-path src/frontend/handshake_native/Cargo.toml then per name: --test <target>, or --lib <filter> for lib_filter:",
+        "src/backend/handshake_core": "cargo test --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,surreal-test-support,test-utils then per name: --test <target>, or --lib <filter> for lib_filter:",
+        "app/src-tauri": "cargo test --manifest-path app/src-tauri/Cargo.toml then per name: --test <target>, or --lib <filter> for lib_filter:"
+      },
+      "runs_needed": {
+        "src/frontend/handshake_native": [
+          "test_manual_pane_editors"
+        ],
+        "src/backend/handshake_core": [
+          "atelier_media_bytes_api_tests",
+          "cloud_model_lane_policy_surreal_tests",
+          "cloud_official_cli_bridge_tests",
+          "lib_filter:swarm_orchestration::tests::duplicate_spawn_compensation_never_commits_ready_hook_for_loser",
+          "lib_filter:swarm_orchestration::tests::failed_orphan_cleanup_retains_checkout_lease_until_retry_teardown_and_stop",
+          "lib_filter:swarm_orchestration::tests::terminal_cleanup_waits_for_in_progress_ready_hook_publication_fence",
+          "llama_cpp_e2e_smoke",
+          "llm_client_local_routing_tests",
+          "llm_default_boot_resolution_tests",
+          "loom_artifact_migration_tests",
+          "loom_media_tiers_tests",
+          "model_lane_cloud_consent_scope_surreal_tests",
+          "model_lane_launch_surreal_tests",
+          "model_lane_launch_tests",
+          "model_lane_schema_pg_tests",
+          "process_ledger_surreal_tests",
+          "process_ledger_writer_tests",
+          "process_reclaim_real_lifecycle_surreal_tests",
+          "process_runtime_owner_identity_surreal_tests",
+          "restart_resume_boot_bound_surreal_tests",
+          "restart_resume_surreal_tests",
+          "user_manual_api_tests",
+          "user_manual_behavior_coverage_tests",
+          "user_manual_content_tests",
+          "user_manual_freshness_fixture_tests",
+          "user_manual_storage_tests",
+          "whole_suite:src/backend/handshake_core"
+        ],
+        "app/src-tauri": [
+          "lib_filter:commands::swarm_runtime::tests::configured_cloud_lane_builds_a_live_cloud_session",
+          "lib_filter:dexterity_contract"
+        ]
+      },
+      "named_checks_not_present": {
+        "src/backend/handshake_core": [
+          "embedded_model_ledger_tests",
+          "mt003_candle_default_surreal_tests"
+        ],
+        "app/src-tauri": [
+          "lib_filter:production_runtime_without_model_lane_store_fails_closed_for_dexterity_command_spawn"
+        ]
+      },
+      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08"
+    }
   }
 }
