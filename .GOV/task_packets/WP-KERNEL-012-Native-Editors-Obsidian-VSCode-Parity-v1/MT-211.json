@@ -10,7 +10,7 @@
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Pinned host adoption of shared schema declaration inventory",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "operator_authority": {
     "decision": "Master-bound remediation under existing full-control delegation; Codeleader supplied exact retained actors, API and source/host file allocation.",
@@ -228,6 +228,14 @@
         "MT-210.json"
       ],
       "canonical_repository_url": "https://github.com/Nuntissura/assets.git",
+      "canonical_repository_url_note_20261224": {
+        "recorded_at_utc": "2026-12-24T20:11:50.584560+00:00",
+        "recorded_on": "Order of the host lead (coordinator session)",
+        "corrects": "canonical_repository_url is out of date and stays above as history. Do not adopt from it.",
+        "applies": "MT-210.json#/host_lead_20261221_recovery/decision: Portal Work / Software Assets with private Handforge source storage; GitHub is read-only for recovery.",
+        "source_to_use": "The revision that MT-210 publishes in the Library, after the independent re-read. There is none yet, so source_revision and source_tree stay null.",
+        "unchanged": "Status, dependency on MT-210 and acceptance criteria."
+      },
       "source_subdirectory": "assets/hskernel/compiled_schema_catalog_entries",
       "source_revision": null,
       "source_tree": null,

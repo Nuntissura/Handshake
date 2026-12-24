@@ -10,7 +10,7 @@
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Standalone shared schema declaration inventory",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "operator_authority": {
     "decision": "Master-bound remediation under existing full-control delegation; Codeleader supplied exact retained actors, API and source/host file allocation.",
@@ -56,6 +56,25 @@
     "claimed_by": null,
     "validator_verdict": "FAIL_V1",
     "blocked_on": "repair r04 with the changed approach in source_review_r03_20261217; then independent re-check; then the Operator's publication destination decision",
+    "blocked_on_note_20261224": {
+      "recorded_at_utc": "2026-12-24T20:11:50.584560+00:00",
+      "recorded_on": "Order of the host lead (coordinator session)",
+      "corrects": "blocked_on is out of date and stays above as history.",
+      "done_since": [
+        "Destination decided: Portal Work / Software Assets with private Handforge source storage; GitHub is read-only (#/host_lead_20261221_recovery/decision).",
+        "Candidate 103a87945db08d7deab41258f7032eba6d336214: contract tests 37/37 (#/host_lead_20261221_p1_result) and independent recheck 3/3 (#/host_lead_20261221_recheck_result).",
+        "Staged as aa63b208186b20957281c216ba30f3c0696ab629 with the same asset subtree 6c22c93650e549eea74201155048629cc2688ac0; state CHECKS_REQUIRED (#/host_lead_20261221_stage_result)."
+      ],
+      "open": [
+        "Consumer compatibility and rollback check against 44510a11.",
+        "Independent review.",
+        "Publication in the Library.",
+        "Independent re-read of the published source."
+      ],
+      "owner": "a5a91c24c4ca84445, named by the host lead. #/host_lead_20261221_stage_result/next named /root/csce_host_validation for the consumer check.",
+      "also_superseded": "execution/product_worktree names a Nuntissura/assets checkout; the destination decision above applies.",
+      "unchanged": "Status FAIL_V1 stays until an independent validator says otherwise."
+    },
     "blocks": [
       "MT-211"
     ]
