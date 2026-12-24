@@ -300,7 +300,7 @@ impl McpDispatcher for GateDispatcher {
             let Some(params) = &notification.params else {
                 return;
             };
-            let token_value = params.get("token").cloned().unwrap_or(Value::Null);
+            let token_value = params.get("progressToken").cloned().unwrap_or(Value::Null);
             let token = match token_value {
                 Value::String(s) => s,
                 Value::Number(n) => n.to_string(),
@@ -1782,12 +1782,6 @@ impl GatedMcpClient {
 
         let mut params = json!({ "name": mcp_tool_name.as_str(), "arguments": arguments });
         if let Value::Object(map) = &mut params {
-            if let Some(token) = progress_token.as_deref() {
-                map.insert(
-                    "progress_token".to_string(),
-                    Value::String(token.to_string()),
-                );
-            }
             if let Some(job_id) = mcp_job_id.as_deref() {
                 map.insert("job_id".to_string(), Value::String(job_id.to_string()));
             }
@@ -1814,6 +1808,9 @@ impl GatedMcpClient {
                     }
                 }),
             );
+            if let Some(token) = progress_token.as_deref() {
+                map["_meta"]["progressToken"] = Value::String(token.to_string());
+            }
         }
 
         let request_id = request_id.unwrap_or_else(|| self.inner.next_request_id());

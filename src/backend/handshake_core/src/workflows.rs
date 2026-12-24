@@ -7735,11 +7735,10 @@ async fn run_mcp_tool_call_job(
     let refused = || WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into());
     let scope = crate::storage::surreal::current_record_user_scope().ok_or_else(refused)?;
     let session = session_of_the_request(state, &scope).await?;
-    let recheck = crate::mcp::host::session_recheck(
+    let recheck = crate::mcp::host::grant_recheck(
         state.surreal.clone(),
-        scope.session_token.clone(),
-        scope.channel_binding_hash.clone().ok_or_else(refused)?,
-        scope.session_id.clone(),
+        state.capability_registry.clone(),
+        scope.clone(),
     );
     let caller = crate::mcp::host::McpCaller {
         account_id: session.identity.account_id,

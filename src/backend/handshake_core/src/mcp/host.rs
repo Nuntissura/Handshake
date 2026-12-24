@@ -43,6 +43,9 @@ use crate::diagnostics::{
 use crate::flight_recorder::FlightRecorder;
 use crate::process_ledger::{LedgerBatcher, ProcessReclaimRuntime, ReclaimResourceScope};
 use crate::sandbox::{AdapterId, SandboxAdapter, HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID};
+use crate::storage::surreal::resource_authority::{
+    AuthorizationRequest, RecordUserScope, ResourceKind,
+};
 use crate::storage::surreal::SurrealStorage;
 use crate::storage::{AiJob, JobState};
 use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
@@ -97,23 +100,46 @@ pub(crate) struct McpCaller {
     pub(crate) recheck: DispatchCheck,
 }
 
-/// Refuses a call whose account session ended while it waited to be sent.
-pub(crate) fn session_recheck(
+/// Refuses a call when, while it waited to be sent, the login ended or the grant that the job was
+/// started under stopped allowing the same action on the same workspace.
+pub(crate) fn grant_recheck(
     surreal: SurrealStorage,
-    token: String,
-    channel: String,
-    session_id: String,
+    registry: Arc<CapabilityRegistry>,
+    scope: RecordUserScope,
 ) -> DispatchCheck {
     Arc::new(
         move || -> Pin<Box<dyn Future<Output = McpResult<()>> + Send>> {
             let surreal = surreal.clone();
-            let (token, channel, session_id) = (token.clone(), channel.clone(), session_id.clone());
+            let registry = Arc::clone(&registry);
+            let scope = scope.clone();
             Box::pin(async move {
-                match surreal.authenticate_local_session(&token, &channel).await {
-                    Ok(session) if session.session_id == session_id => Ok(()),
-                    _ => Err(McpError::CapabilityDenied(
-                        "the account session is no longer valid".to_string(),
-                    )),
+                let denied = || {
+                    McpError::CapabilityDenied(
+                        "the grant of this job no longer allows the call".to_string(),
+                    )
+                };
+                let decision = surreal
+                    .authorize_profiled_resource(
+                        &registry,
+                        AuthorizationRequest {
+                            session_token: scope.session_token.clone(),
+                            channel_binding_hash: scope.channel_binding_hash.clone(),
+                            capability_id: scope.capability_id.clone(),
+                            resource_kind: ResourceKind::Workspace,
+                            external_resource_id: scope.workspace_id.clone().ok_or_else(denied)?,
+                            action: scope.action,
+                        },
+                    )
+                    .await
+                    .map_err(|_| denied())?;
+                // The job stays bound to the grant it was started under.
+                if decision.session_id == scope.session_id
+                    && decision.resource_id == scope.resource_id
+                    && scope.grant_id.as_ref() == Some(&decision.grant_id)
+                {
+                    Ok(())
+                } else {
+                    Err(denied())
                 }
             })
         },

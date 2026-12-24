@@ -107,7 +107,7 @@ async fn stub_server_e2e(
                     let progress_token = req
                         .params
                         .as_ref()
-                        .and_then(|v| v.get("progress_token"))
+                        .and_then(|v| v.pointer("/_meta/progressToken"))
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
                     if progress_token != token.as_str() {
@@ -173,7 +173,7 @@ async fn stub_server_e2e(
                     let progress = JsonRpcNotification::new(
                         "notifications/progress",
                         Some(json!({
-                            "token": token,
+                            "progressToken": token,
                             "progress": 45,
                             "message": "working..."
                         })),
