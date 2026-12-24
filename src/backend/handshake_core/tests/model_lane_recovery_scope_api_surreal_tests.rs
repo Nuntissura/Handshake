@@ -510,6 +510,8 @@ impl Harness {
             .await
             .expect("allocate recovery scope");
         let storage = isolated.storage().clone();
+        // As the app does at its start: a document needs the fields that the search schema adds.
+        handshake_core::storage::surreal::bootstrap_production_schemas(&storage).await.expect("the schemas of the app");
         let password = format!("recovery-password-{}", uuid::Uuid::now_v7());
         let verifier_password = password.clone();
         let verifier = tokio::task::spawn_blocking(move || password_verifier(&verifier_password))
