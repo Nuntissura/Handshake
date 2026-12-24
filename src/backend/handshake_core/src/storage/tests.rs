@@ -3267,6 +3267,33 @@ async fn test_datastore_sync_never_reaches_the_engine_endpoint(
     Ok(())
 }
 
+/// A store that exists is never set up again; a set-up that was cut off leaves nothing in the next one.
+#[tokio::test]
+async fn only_a_missing_store_is_set_up_and_a_cut_off_set_up_starts_again(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use super::surreal::{bootstrap_production_schemas, set_up_new_store, SchemaBootstrapOutcome};
+    let root = test_store_root()?.join(format!("new-store-{}", Uuid::now_v7().simple()));
+    let (used, new) = (root.join("used"), root.join("new"));
+    let cut_off = root.join("new-setup");
+    std::fs::create_dir_all(&used)?;
+    std::fs::create_dir_all(&cut_off)?;
+    std::fs::write(used.join("kept"), "x")?;
+    std::fs::write(cut_off.join("rest"), "x")?;
+
+    assert!(!set_up_new_store(&SurrealStorageConfig::with_path(&used)?, |_| async {}).await?);
+    assert_eq!(std::fs::read_dir(&used)?.count(), 1);
+
+    let config = SurrealStorageConfig::with_path(&new)?;
+    assert!(Box::pin(set_up_new_store(&config, |_| async {})).await?);
+    assert!(!cut_off.exists() && !new.join("rest").exists());
+    let storage = SurrealStorage::open(config).await?;
+    let report = bootstrap_production_schemas(&storage).await?;
+    assert_eq!(report.outcome, SchemaBootstrapOutcome::ReusedExactCurrent);
+    storage.shutdown().await?;
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
 #[tokio::test]
 async fn guard_blocks_ai_without_context() {
     let guard = DefaultStorageGuard;
