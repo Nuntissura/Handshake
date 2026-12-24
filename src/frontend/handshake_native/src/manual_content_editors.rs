@@ -1701,7 +1701,12 @@ saved last; when another program changed it, nothing is written and the window c
 Changed outside Handshake. Open files are looked at once a second. A tab without unsaved text takes the new \
 content by itself (Undo takes it back). With unsaved text code-conflict.dialog offers code-conflict.keep-mine \
 (write my text over the file), code-conflict.take-file (replace my text; Undo brings it back), \
-code-conflict.compare (file on the left, my text on the right) and code-conflict.later.\n\n"
+code-conflict.compare (file on the left, my text on the right) and code-conflict.later.\n\n\
+Unsaved code survives. Typed and unsaved code is written within about a second to the account's own data \
+folder (handshake/unsaved-code under the local application data; HANDSHAKE_UNSAVED_CODE_DIR moves it), never \
+into a project folder, and removed after saving. Closing Handshake asks first: code-leaving.save, \
+code-leaving.discard or code-leaving.cancel. After a crash or forced end the text comes back into its tab \
+(\"Recovered text\" for text without a file) as unsaved text.\n\n"
         .to_owned()
 }
 

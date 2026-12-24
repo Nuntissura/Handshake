@@ -17,6 +17,7 @@ pub(super) struct CodeFiles {
     looking: bool,
     looked: Arc<Mutex<Option<Looked>>>,
     last_look: Option<std::time::Instant>,
+    pub(super) unsaved: super::code_recovery_view::UnsavedCode,
 }
 
 impl CodeFiles {
@@ -45,13 +46,13 @@ pub(super) fn named_button(ui: &mut egui::Ui, enabled: bool, label: &str, author
     button
 }
 
-fn is_dirty(panel: &CodeEditorPanel) -> bool {
+pub(super) fn is_dirty(panel: &CodeEditorPanel) -> bool {
     panel.saved_buffer_version() != panel.buffer_version_for_test()
 }
 
 impl HandshakeApp {
     /// The code document with this key, and the content id its tabs carry.
-    fn code_panel_for_key(&self, key: &str) -> Option<(String, Arc<CodeEditorPanel>)> {
+    pub(super) fn code_panel_for_key(&self, key: &str) -> Option<(String, Arc<CodeEditorPanel>)> {
         let store = &self.editor_mounts.code_documents;
         if store.contains(key) {
             return Some((key.to_owned(), store.panel_for_content_id(Some(key))));
@@ -66,9 +67,11 @@ impl HandshakeApp {
         if self.capturing_snapshot {
             return;
         }
+        self.restore_unsaved_code(ctx);
         self.apply_looked(ctx);
         self.look_at_open_files(ctx);
         self.drive_conflict_dialog(ctx);
+        self.keep_unsaved_code(Some(ctx), false);
     }
 
     /// Look once a second whether another program changed an open file.

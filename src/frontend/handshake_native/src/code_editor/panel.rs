@@ -2561,6 +2561,11 @@ impl CodeEditorPanel {
         self.set_buffer_snapshot(TextBuffer::new(text))
     }
 
+    /// The line ending this document is saved with, when its text alone does not tell it.
+    pub(crate) fn set_eol(&self, eol: super::file_meta::Eol) {
+        *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = eol;
+    }
+
     /// Take the content of the file as the text of this tab, as one step that Undo takes back.
     pub fn replace_text_from_disk(&self, text: &str) {
         *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = super::file_meta::Eol::detect(text);

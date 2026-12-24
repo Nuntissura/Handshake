@@ -2,14 +2,14 @@
 //! what changed outside the app. A save compares the content of the file with what was opened or saved
 //! last, never only the time.
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
 
-use crate::code_editor::Eol;
+use crate::code_editor::{Eol, TextBuffer};
 
 /// Larger files are refused: the editor holds and highlights the whole text.
 pub(super) const MAX_CODE_FILE_BYTES: u64 = 10 * 1024 * 1024;
@@ -312,6 +312,165 @@ impl Watch {
     }
 }
 
+/// Unsaved code, kept in the account's own data folder (never in a project folder) until it is saved or
+/// given up.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Unsaved {
+    pub(super) key: String,
+    /// Empty for text that has no file.
+    pub(super) path: String,
+    pub(super) workspace_id: String,
+    /// The file the text was edited from, as in [`Baseline`].
+    pub(super) hash: Option<Hash>,
+    pub(super) bom: bool,
+    pub(super) mixed_new_lines: bool,
+    /// The line ending the document is saved with. The text alone does not always tell it.
+    pub(super) crlf: bool,
+    pub(super) text: String,
+}
+
+/// The folder of one account. `HANDSHAKE_UNSAVED_CODE_DIR` moves the root (tests, portable setups).
+pub(super) fn recovery_dir(account_id: &str) -> Option<PathBuf> {
+    let root = match std::env::var_os("HANDSHAKE_UNSAVED_CODE_DIR") {
+        Some(root) => PathBuf::from(root),
+        None => dirs::data_local_dir()?.join("handshake").join("unsaved-code"),
+    };
+    let account: String = account_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    (!account.is_empty()).then(|| root.join(account))
+}
+
+pub(super) fn short_name(key: &str) -> String {
+    hash(key.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// One file for each workspace and document, so a copy of one workspace never replaces that of another.
+fn record_file(dir: &Path, workspace_id: &str, key: &str) -> PathBuf {
+    dir.join(format!("{}.json", short_name(&format!("{workspace_id}\n{key}"))))
+}
+
+/// Written beside and renamed, so a forced end leaves the old record or the new one, never half of one.
+fn write_record(dir: &Path, record: &Unsaved) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let target = record_file(dir, &record.workspace_id, &record.key);
+    let temporary = target.with_extension("tmp");
+    let mut file = std::fs::File::create(&temporary)?;
+    file.write_all(&serde_json::to_vec(record)?)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temporary, &target)
+}
+
+fn remove_record(dir: &Path, workspace_id: &str, key: &str) {
+    let target = record_file(dir, workspace_id, key);
+    let _ = std::fs::remove_file(target.with_extension("tmp"));
+    let _ = std::fs::remove_file(target);
+}
+
+/// The records of a workspace that still differ from their files.
+/// A record that says what its file says was saved; it is removed. An unreadable record stays on disk.
+pub(super) fn records_to_restore(dir: &Path, workspace_id: &str) -> Vec<Unsaved> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut found = Vec::new();
+    for file in entries.flatten().map(|entry| entry.path()) {
+        if file.extension().and_then(|value| value.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(record) = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Unsaved>(&bytes).ok())
+        else {
+            continue;
+        };
+        if !record.workspace_id.is_empty() && record.workspace_id != workspace_id {
+            continue;
+        }
+        let disk = (!record.path.is_empty()).then(|| read_text_file(Path::new(&record.path)).ok()).flatten();
+        // Equal text is not enough: a changed line ending is unsaved work too.
+        let saved = disk.is_some_and(|disk| {
+            // Mixed line endings are written as they are, so only the very same text is saved.
+            if record.mixed_new_lines {
+                return disk.text == record.text;
+            }
+            let same_endings =
+                !disk.text.contains('\n') || (Eol::detect(&disk.text) == Eol::Crlf) == record.crlf;
+            same_endings && disk.text.replace("\r\n", "\n") == record.text.replace("\r\n", "\n")
+        });
+        if saved {
+            remove_record(dir, &record.workspace_id, &record.key);
+            continue;
+        }
+        found.push(record);
+    }
+    found.sort_by(|a, b| a.key.cmp(&b.key));
+    found
+}
+
+enum Job {
+    Write(PathBuf, Unsaved, TextBuffer),
+    Remove(PathBuf, String, String),
+    Done(mpsc::Sender<()>),
+}
+
+/// Writes and removes the records on its own thread, in the order asked.
+#[derive(Default)]
+pub(super) struct Keeper {
+    jobs: Option<mpsc::Sender<Job>>,
+    failed: Arc<Mutex<Option<String>>>,
+}
+
+impl Keeper {
+    fn send(&mut self, job: Job) {
+        if self.jobs.is_none() {
+            let (sender, receiver) = mpsc::channel::<Job>();
+            let failed = Arc::clone(&self.failed);
+            let worker = std::thread::Builder::new().name("unsaved-code".to_owned()).spawn(move || {
+                for job in receiver {
+                    match job {
+                        Job::Write(dir, mut record, text) => {
+                            record.text = text.to_string();
+                            if let Err(error) = write_record(&dir, &record) {
+                                *failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
+                            }
+                        }
+                        Job::Remove(dir, workspace_id, key) => remove_record(&dir, &workspace_id, &key),
+                        Job::Done(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            });
+            self.jobs = worker.is_ok().then_some(sender);
+        }
+        let sent = self.jobs.as_ref().is_some_and(|jobs| jobs.send(job).is_ok());
+        if !sent {
+            *self.failed.lock().unwrap_or_else(|e| e.into_inner()) = Some("the writer is not running".to_owned());
+        }
+    }
+
+    pub(super) fn write(&mut self, dir: &Path, record: Unsaved, text: TextBuffer) {
+        self.send(Job::Write(dir.to_owned(), record, text));
+    }
+
+    pub(super) fn remove(&mut self, dir: &Path, workspace_id: &str, key: &str) {
+        self.send(Job::Remove(dir.to_owned(), workspace_id.to_owned(), key.to_owned()));
+    }
+
+    /// Wait until everything asked for is on disk.
+    pub(super) fn flush(&mut self, wait: Duration) -> bool {
+        if self.jobs.is_none() {
+            return true;
+        }
+        let (done, finished) = mpsc::channel();
+        self.send(Job::Done(done));
+        finished.recv_timeout(wait).is_ok()
+    }
+
+    pub(super) fn take_failure(&self) -> Option<String> {
+        self.failed.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,5 +537,59 @@ mod tests {
         let large = folder.path().join("large.txt");
         std::fs::File::create(&large).unwrap().set_len(MAX_CODE_FILE_BYTES + 1).unwrap();
         assert!(read_text_file(&large).unwrap_err().contains("too large"));
+    }
+
+    fn record(path: &Path) -> Unsaved {
+        Unsaved {
+            key: "a".to_owned(),
+            path: path.to_string_lossy().into_owned(),
+            workspace_id: "w".to_owned(),
+            hash: disk_hash(path).unwrap(),
+            bom: false,
+            mixed_new_lines: false,
+            crlf: false,
+            text: String::new(),
+        }
+    }
+
+    #[test]
+    fn unsaved_text_is_on_disk_outside_the_project_until_it_is_removed() {
+        let (project, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let path = project.path().join("a.rs");
+        std::fs::write(&path, "saved\n").unwrap();
+        let mut keeper = Keeper::default();
+        keeper.write(data.path(), record(&path), TextBuffer::new("saved\ntyped\n"));
+        // The same document key in another workspace gets a file of its own.
+        let elsewhere = Unsaved { workspace_id: "x".to_owned(), ..record(&path) };
+        keeper.write(data.path(), elsewhere, TextBuffer::new("other\n"));
+        assert!(keeper.flush(Duration::from_secs(10)));
+        drop(keeper); // a forced end: nothing else runs
+
+        let found = records_to_restore(data.path(), "w");
+        assert_eq!(found[0].text, "saved\ntyped\n");
+        assert_eq!(records_to_restore(data.path(), "x")[0].text, "other\n");
+        assert!(records_to_restore(data.path(), "another").is_empty());
+        assert_eq!(std::fs::read_dir(project.path()).unwrap().count(), 1);
+        assert_eq!(std::fs::read(&path).unwrap(), b"saved\n");
+
+        let mut keeper = Keeper::default();
+        keeper.remove(data.path(), "w", "a");
+        keeper.remove(data.path(), "x", "a");
+        assert!(keeper.flush(Duration::from_secs(10)));
+        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_record_that_the_file_already_says_is_not_restored() {
+        let (project, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let path = project.path().join("a.rs");
+        std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
+        let typed = Unsaved { text: "one\r\ntwo\n".to_owned(), crlf: true, ..record(&path) };
+        // Turned to other line endings and not saved: that is restored.
+        write_record(data.path(), &Unsaved { crlf: false, ..typed.clone() }).unwrap();
+        assert!(!records_to_restore(data.path(), "w")[0].crlf);
+        write_record(data.path(), &typed).unwrap();
+        assert!(records_to_restore(data.path(), "w").is_empty());
+        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
     }
 }

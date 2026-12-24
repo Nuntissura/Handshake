@@ -5,6 +5,7 @@
 
 mod code_documents;
 mod code_files_view;
+mod code_recovery_view;
 mod journal_editor;
 mod layout_restore;
 mod new_note;
@@ -25198,7 +25199,7 @@ impl HandshakeApp {
             self.code_document_saved_versions.remove(&document_key);
             // A save that was still waiting goes with the tab: the person gave the text up.
             self.code_document_saves_queued.remove(&document_key);
-            self.code_files.forget(&document_key);
+            self.close_code_document(&document_key);
             self.code_document_source_ids
                 .retain(|(_, content_id), _| content_id != &document_key);
         }
@@ -39693,6 +39694,7 @@ impl HandshakeApp {
     }
 
     fn reset_account_workspace(&mut self, ctx: &egui::Context) {
+        self.finish_unsaved_code();
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).retire_capture_context();
         self.rebind_atelier_client(None);
         self.workspace_activation.invalidate();
@@ -39916,7 +39918,9 @@ impl HandshakeApp {
         if self.local_account.take_workspace_created() {
             self.refetch_workspaces();
         }
-        self.drive_leaving(ctx);
+        if !self.drive_code_quit(ctx) {
+            self.drive_leaving(ctx);
+        }
 
         if self.account_has_private_state
             && !self
@@ -44312,6 +44316,7 @@ impl eframe::App for HandshakeApp {
     /// before their runtime is dropped, avoiding shutdown-time background panics in headless and GUI
     /// teardown paths.
     fn on_exit(&mut self) {
+        self.finish_unsaved_code();
         self.store_unsaved_text_before_exit();
         self.store_layout_before_exit();
         self.shutdown_kumihimo();

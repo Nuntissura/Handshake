@@ -316,7 +316,10 @@ impl HandshakeApp {
                     self.new_notes.give_up_text = true;
                     go = true;
                 }
-                Some(LeavingChoice::Stay) => self.new_notes.leaving = None,
+                Some(LeavingChoice::Stay) => {
+                    self.new_notes.leaving = None;
+                    self.code_files.unsaved.keep_after_all();
+                }
                 None => {}
             }
         }
