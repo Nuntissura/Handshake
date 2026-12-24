@@ -69233,5 +69233,21 @@
     "why": "one build shows whether the repair works and where the test stops after it, and measures the new checksum",
     "if_the_checksum_is_wrong": "the measured value goes to a30b50cee0b16c332; the same build is repeated once with it",
     "unchanged": "diagnosis only, never a head, counts neither green nor red; lanes-23 needs its own GO of afe34c560918f0b95 for a head"
+  },
+  "host_lead_20261224_release_head_9": {
+    "by": "host lead",
+    "at": "2026-12-24T09:16+local",
+    "head": "the commit of R/last-head-9 with tree dfab43d7e1900963a8f1688f0cbbe6134d2c6e73, parent 907b8c0debd4db13e8397919ffad8b2038aa0701 (149c8663 + lanes-24,25,26,27,28,23-2,29-2). Host lead rebuilt this tree from the patches: identical. The builder checks the tree before the build.",
+    "not_final": "0830 stays red here (naming a validator stops at a later save). Its repair goes into a head 10; only that head can be final.",
+    "builds_slot_c": [
+      "1: the programs with repaired or open tests (0920, 0822, 0800, 0815, 0951, 0953, 0938/0866/0865, promotion program), in the grouping the builder finds fastest",
+      "2: the library, 0784 first, then 0816",
+      "3: the other released programs of host_lead_20261224_release_last_head_149c8663"
+    ],
+    "first_run": "one short store test before all others: the schema pin 07b2499b... is calculated, not measured. If it is wrong: stop, measured value to a30b50cee0b16c332.",
+    "before_step_1": "a second trace build for 0830 on request of a30b50cee0b16c332 (patches and hashes named by the builder, never in a head, counts as neither green nor red)",
+    "rules": "unchanged from host_lead_20261224_release_last_head_149c8663 and its amendment: one build per disk, name check, fresh=false for handshake_core, crash at most three repeats, red once more alone, 0864 stays red, only '1 passed' counts",
+    "held": "0830, 0973, 0984 until head 10; production build and everything on slot D until the final head",
+    "replaces": "the library of 149c8663 (not to be started)"
   }
 }
