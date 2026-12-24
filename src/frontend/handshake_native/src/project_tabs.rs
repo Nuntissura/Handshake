@@ -33,6 +33,9 @@
 //! the MT-007 per-tab nodes use (dynamic count -> hashed string id) and the fresh-band convention the
 //! MT-010 scrollbar rails use (40..43) and merge-back buttons use (64..67).
 
+use std::fmt;
+use std::path::{Path, PathBuf};
+
 use egui::accesskit;
 
 use crate::context_menu::ContextMenu;
@@ -65,15 +68,152 @@ pub const PROJECT_TAB_BAR_HEIGHT: f32 = 26.0;
 /// at 120px).
 const MAX_TAB_LABEL_WIDTH: f32 = 120.0;
 
-/// One open project (workspace), mirroring the React `ProjectItem` (`app/src/App.tsx`). Mapped from a
-/// backend `Workspace { id, name, created_at, updated_at }` row, keeping only the two fields the tab
-/// strip needs.
+/// A canonical, existing filesystem directory explicitly bound to a workspace.
+///
+/// The path is canonicalized when it is bound, so launch-time consumers never need the process cwd to
+/// interpret a relative path. It stays private so callers cannot construct an unchecked root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceRoot(PathBuf);
+
+impl WorkspaceRoot {
+    fn resolve(
+        workspace_id: &str,
+        supplied_root: impl AsRef<Path>,
+    ) -> Result<Self, WorkspaceRootError> {
+        let supplied_root = supplied_root.as_ref();
+        let supplied_text = supplied_root.display().to_string();
+        if supplied_root.as_os_str().is_empty() {
+            return Err(WorkspaceRootError::Missing {
+                workspace_id: workspace_id.to_owned(),
+            });
+        }
+        if !supplied_root.is_absolute() {
+            return Err(WorkspaceRootError::NotAbsolute {
+                workspace_id: workspace_id.to_owned(),
+                supplied_root: supplied_text,
+            });
+        }
+        let canonical = std::fs::canonicalize(supplied_root).map_err(|error| {
+            WorkspaceRootError::Unresolvable {
+                workspace_id: workspace_id.to_owned(),
+                supplied_root: supplied_text.clone(),
+                reason: error.to_string(),
+            }
+        })?;
+        if !canonical.is_dir() {
+            return Err(WorkspaceRootError::NotDirectory {
+                workspace_id: workspace_id.to_owned(),
+                supplied_root: canonical.display().to_string(),
+            });
+        }
+        Ok(Self(canonical))
+    }
+
+    pub fn as_path(&self) -> &Path {
+        &self.0
+    }
+}
+
+/// Typed failures for workspace-root binding and launch-time resolution.
+///
+/// Every variant has a stable operator-facing code in its [`fmt::Display`] representation. In
+/// particular, `Missing` is deliberately not recoverable through `std::env::current_dir()`; that
+/// fallback is the MT-125 defect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceRootError {
+    WorkspaceNotOpen {
+        workspace_id: String,
+    },
+    Missing {
+        workspace_id: String,
+    },
+    NotAbsolute {
+        workspace_id: String,
+        supplied_root: String,
+    },
+    Unresolvable {
+        workspace_id: String,
+        supplied_root: String,
+        reason: String,
+    },
+    NotDirectory {
+        workspace_id: String,
+        supplied_root: String,
+    },
+    NonUnicode {
+        workspace_id: String,
+        supplied_root: String,
+    },
+}
+
+impl fmt::Display for WorkspaceRootError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WorkspaceNotOpen { workspace_id } => write!(
+                f,
+                "WorkspaceNotOpen workspace_id={workspace_id}; select an open workspace before launching"
+            ),
+            Self::Missing { workspace_id } => write!(
+                f,
+                "WorkspaceRootMissing workspace_id={workspace_id}; use FILE > Open Workspace… to bind an existing absolute folder before launching"
+            ),
+            Self::NotAbsolute {
+                workspace_id,
+                supplied_root,
+            } => write!(
+                f,
+                "WorkspaceRootNotAbsolute workspace_id={workspace_id} root={supplied_root}; bind an absolute workspace folder"
+            ),
+            Self::Unresolvable {
+                workspace_id,
+                supplied_root,
+                reason,
+            } => write!(
+                f,
+                "WorkspaceRootUnresolvable workspace_id={workspace_id} root={supplied_root}: {reason}"
+            ),
+            Self::NotDirectory {
+                workspace_id,
+                supplied_root,
+            } => write!(
+                f,
+                "WorkspaceRootNotDirectory workspace_id={workspace_id} root={supplied_root}"
+            ),
+            Self::NonUnicode {
+                workspace_id,
+                supplied_root,
+            } => write!(
+                f,
+                "WorkspaceRootNonUnicode workspace_id={workspace_id} root={supplied_root}; terminal and model-session requests require Unicode paths"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for WorkspaceRootError {}
+
+fn request_path_text(workspace_id: &str, path: &Path) -> Result<String, WorkspaceRootError> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| WorkspaceRootError::NonUnicode {
+            workspace_id: workspace_id.to_owned(),
+            supplied_root: path.display().to_string(),
+        })
+}
+
+/// One open project (workspace), mirroring the React `ProjectItem` (`app/src/App.tsx`). The backend
+/// `Workspace { id, name, created_at, updated_at }` row supplies identity/display data; the native
+/// workspace-opening flow binds the canonical filesystem root separately because the backend row has
+/// no filesystem-root field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectItem {
     /// Stable workspace id (the `active_project_id` value and the `/workspaces/:id/...` path segment).
     pub id: String,
     /// Display name shown on the tab.
     pub name: String,
+    /// Canonical existing directory chosen for this workspace. `None` is a valid loaded state, but
+    /// terminal/model-folder launch must surface [`WorkspaceRootError::Missing`] rather than fall back.
+    filesystem_root: Option<WorkspaceRoot>,
 }
 
 impl ProjectItem {
@@ -81,7 +221,21 @@ impl ProjectItem {
         Self {
             id: id.into(),
             name: name.into(),
+            filesystem_root: None,
         }
+    }
+
+    /// Bind an existing absolute directory as this workspace's canonical filesystem root.
+    pub fn try_with_filesystem_root(
+        mut self,
+        root: impl AsRef<Path>,
+    ) -> Result<Self, WorkspaceRootError> {
+        self.filesystem_root = Some(WorkspaceRoot::resolve(&self.id, root)?);
+        Ok(self)
+    }
+
+    pub fn filesystem_root(&self) -> Option<&Path> {
+        self.filesystem_root.as_ref().map(WorkspaceRoot::as_path)
     }
 }
 
@@ -144,6 +298,61 @@ impl ProjectTabBar {
         &self.active_id
     }
 
+    /// Bind the canonical filesystem root for an already-open workspace.
+    ///
+    /// This is the single frontend plumbing seam for an operator-facing workspace chooser. It rejects
+    /// relative, missing, and non-directory paths without consulting the process cwd.
+    pub fn bind_workspace_root(
+        &mut self,
+        workspace_id: &str,
+        root: impl AsRef<Path>,
+    ) -> Result<(), WorkspaceRootError> {
+        let project = self
+            .projects
+            .iter_mut()
+            .find(|project| project.id == workspace_id)
+            .ok_or_else(|| WorkspaceRootError::WorkspaceNotOpen {
+                workspace_id: workspace_id.to_owned(),
+            })?;
+        project.filesystem_root = Some(WorkspaceRoot::resolve(workspace_id, root)?);
+        Ok(())
+    }
+
+    /// Resolve an open workspace's canonical root as request-safe Unicode text.
+    ///
+    /// The stored root was canonicalized at bind time. Metadata is checked again here so a directory
+    /// deleted or disconnected after binding fails typed instead of launching against stale state.
+    pub fn workspace_root_text(&self, workspace_id: &str) -> Result<String, WorkspaceRootError> {
+        let project = self
+            .projects
+            .iter()
+            .find(|project| project.id == workspace_id)
+            .ok_or_else(|| WorkspaceRootError::WorkspaceNotOpen {
+                workspace_id: workspace_id.to_owned(),
+            })?;
+        let root = project
+            .filesystem_root
+            .as_ref()
+            .ok_or_else(|| WorkspaceRootError::Missing {
+                workspace_id: workspace_id.to_owned(),
+            })?;
+        let path = root.as_path();
+        let request_text = request_path_text(workspace_id, path)?;
+        let metadata =
+            std::fs::metadata(path).map_err(|error| WorkspaceRootError::Unresolvable {
+                workspace_id: workspace_id.to_owned(),
+                supplied_root: path.display().to_string(),
+                reason: error.to_string(),
+            })?;
+        if !metadata.is_dir() {
+            return Err(WorkspaceRootError::NotDirectory {
+                workspace_id: workspace_id.to_owned(),
+                supplied_root: path.display().to_string(),
+            });
+        }
+        Ok(request_text)
+    }
+
     /// Set the active project id (called by the app after a successful switch so the highlight tracks
     /// the shell's `active_project_id`).
     pub fn set_active_id(&mut self, id: impl Into<String>) {
@@ -164,7 +373,19 @@ impl ProjectTabBar {
     /// by an empty list so the strip renders the "No projects" placeholder. The active id is preserved
     /// if it still exists in the new list, otherwise it falls back to the first project (so the
     /// highlight is never orphaned).
-    pub fn apply_fetched(&mut self, projects: Vec<ProjectItem>) {
+    pub fn apply_fetched(&mut self, mut projects: Vec<ProjectItem>) {
+        // GET /workspaces currently returns identity/display metadata only. Preserve any canonical root
+        // already chosen for the same workspace id so a background refresh cannot silently discard the
+        // launch boundary. New backend rows remain explicitly unbound and therefore fail typed.
+        for incoming in &mut projects {
+            if incoming.filesystem_root.is_none() {
+                incoming.filesystem_root = self
+                    .projects
+                    .iter()
+                    .find(|existing| existing.id == incoming.id)
+                    .and_then(|existing| existing.filesystem_root.clone());
+            }
+        }
         let active_still_present = projects.iter().any(|p| p.id == self.active_id);
         self.projects = projects;
         if !active_still_present {
@@ -234,7 +455,11 @@ impl ProjectTabBar {
         // Register the container id on its rect first so the node attaches under the correct parent,
         // then enrich it (Role::TabList + author_id). Sense::focusable so keyboard nav can land on it.
         let container_id = unsafe { egui::Id::from_high_entropy_bits(PROJECT_TABS_NODE_ID) };
-        ui.interact(bar_rect, container_id, egui::Sense::focusable_noninteractive());
+        ui.interact(
+            bar_rect,
+            container_id,
+            egui::Sense::focusable_noninteractive(),
+        );
         ui.ctx().accesskit_node_builder(container_id, |node| {
             node.set_role(accesskit::Role::TabList);
             node.set_author_id(PROJECT_TABS_AUTHOR_ID.to_owned());
@@ -297,10 +522,7 @@ impl ProjectTabBar {
                 colors.inactive_bg
             };
             ui.painter().rect_filled(rect, 3.0, bg);
-            let text_pos = egui::pos2(
-                rect.left() + pad,
-                rect.center().y - galley.size().y * 0.5,
-            );
+            let text_pos = egui::pos2(rect.left() + pad, rect.center().y - galley.size().y * 0.5);
             ui.painter().galley(text_pos, galley, colors.text);
             // Active-tab underline accent (paper-strip aesthetic): a thin accent bar along the bottom.
             if is_active {
@@ -334,15 +556,16 @@ impl ProjectTabBar {
 
         // MT-020 right-click context menu (CLOSED by default, so the default snapshot is unchanged).
         let mut menu_switch = false;
-        let menu = ContextMenu::new("project")
-            .items(project_tab_context_items(is_active, project_count));
+        let menu =
+            ContextMenu::new("project").items(project_tab_context_items(is_active, project_count));
         if let Some(confirmed_id) = menu.show_on(&response) {
             if let Some(ProjectTabMenuAction::Activate) = project_tab_action_for_id(confirmed_id) {
                 menu_switch = true;
             }
         }
         // Shift+F10 opens the project-tab menu when focused (keyboard parity; gated on focus).
-        if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::F10) && i.modifiers.shift) {
+        if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::F10) && i.modifiers.shift)
+        {
             crate::context_menu::request_open(ui.ctx(), response.id, response.rect.left_bottom());
         }
 
@@ -368,8 +591,7 @@ impl ProjectTabBar {
         // NOT an interactive control (the gate only flags clickable/focusable nodes without an id).
         ui.interact(rect, id, egui::Sense::hover());
         if ui.is_rect_visible(rect) {
-            let text_pos =
-                egui::pos2(rect.left() + pad, rect.center().y - galley.size().y * 0.5);
+            let text_pos = egui::pos2(rect.left() + pad, rect.center().y - galley.size().y * 0.5);
             ui.painter().galley(text_pos, galley, colors.disabled_text);
         }
         ui.ctx().accesskit_node_builder(id, |node| {
@@ -412,21 +634,37 @@ pub struct ProjectTabColors {
 /// Spawned to a background task by the app (NOT called on the egui UI thread) so a slow/absent backend
 /// never stalls the render loop (red-team: a `/workspaces` timeout must not block the shell).
 pub async fn fetch_workspaces(base_url: &str) -> Result<Vec<ProjectItem>, AppError> {
+    fetch_workspaces_authenticated(base_url, None).await
+}
+
+pub async fn fetch_workspaces_authenticated(
+    base_url: &str,
+    context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
+) -> Result<Vec<ProjectItem>, AppError> {
+    let context = context.ok_or_else(|| AppError::Http("Account login required".into()))?;
     let url = format!("{base_url}/workspaces");
-    let client = reqwest::Client::new();
+    let client = crate::backend_client::shared_http_client();
+    let request = context
+        .authorize(client.get(&url).timeout(std::time::Duration::from_secs(5)))
+        .map_err(AppError::Http)?;
     let resp = client
-        .get(&url)
-        .timeout(std::time::Duration::from_secs(5))
-        .send()
+        .execute(request)
         .await
         .map_err(|e| AppError::Http(e.to_string()))?;
+    context.observe_status(resp.status());
     if !resp.status().is_success() {
-        return Err(AppError::Http(format!("non-success status {}", resp.status())));
+        return Err(AppError::Http(format!(
+            "non-success status {}",
+            resp.status()
+        )));
     }
     let v: serde_json::Value = resp
         .json()
         .await
         .map_err(|e| AppError::Parse(e.to_string()))?;
+    if !context.is_active() {
+        return Err(AppError::Http("Account session is no longer active".into()));
+    }
     // The endpoint returns a JSON array of workspace objects. Map each to a ProjectItem, skipping any
     // row missing an id (a malformed row must not panic the parse).
     let arr = v
@@ -452,7 +690,10 @@ mod tests {
     use super::*;
 
     fn projects() -> Vec<ProjectItem> {
-        vec![ProjectItem::new("a", "Alpha"), ProjectItem::new("b", "Beta")]
+        vec![
+            ProjectItem::new("a", "Alpha"),
+            ProjectItem::new("b", "Beta"),
+        ]
     }
 
     #[test]
@@ -465,22 +706,36 @@ mod tests {
     fn apply_fetched_empty_clears_list_for_placeholder() {
         let mut bar = ProjectTabBar::new(projects(), "a");
         bar.apply_fetched(Vec::new());
-        assert!(bar.projects().is_empty(), "empty fetch -> placeholder state");
+        assert!(
+            bar.projects().is_empty(),
+            "empty fetch -> placeholder state"
+        );
         assert_eq!(bar.fetch_state(), &FetchState::Idle);
     }
 
     #[test]
     fn apply_fetched_preserves_active_when_present() {
         let mut bar = ProjectTabBar::new(projects(), "b");
-        bar.apply_fetched(vec![ProjectItem::new("b", "Beta"), ProjectItem::new("c", "Gamma")]);
-        assert_eq!(bar.active_id(), "b", "active id preserved when still present");
+        bar.apply_fetched(vec![
+            ProjectItem::new("b", "Beta"),
+            ProjectItem::new("c", "Gamma"),
+        ]);
+        assert_eq!(
+            bar.active_id(),
+            "b",
+            "active id preserved when still present"
+        );
     }
 
     #[test]
     fn apply_fetched_falls_back_to_first_when_active_gone() {
         let mut bar = ProjectTabBar::new(projects(), "a");
         bar.apply_fetched(vec![ProjectItem::new("c", "Gamma")]);
-        assert_eq!(bar.active_id(), "c", "orphaned active id falls back to first project");
+        assert_eq!(
+            bar.active_id(),
+            "c",
+            "orphaned active id falls back to first project"
+        );
     }
 
     #[test]
@@ -492,6 +747,56 @@ mod tests {
     }
 
     #[test]
+    fn existing_file_is_rejected_as_workspace_root() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let error = ProjectItem::new("workspace-file", "Workspace File")
+            .try_with_filesystem_root(&manifest)
+            .expect_err("an existing file is not a workspace directory");
+        assert!(matches!(
+            error,
+            WorkspaceRootError::NotDirectory { ref workspace_id, .. }
+                if workspace_id == "workspace-file"
+        ));
+    }
+
+    #[test]
+    fn deleted_bound_root_fails_typed_instead_of_using_process_cwd() {
+        let root =
+            std::env::temp_dir().join(format!("handshake-mt125-stale-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create isolated stale-root fixture");
+        let mut bar = ProjectTabBar::new(vec![ProjectItem::new("stale", "Stale")], "stale");
+        bar.bind_workspace_root("stale", &root)
+            .expect("bind existing fixture root");
+        std::fs::remove_dir(&root).expect("delete isolated empty fixture root");
+
+        let error = bar
+            .workspace_root_text("stale")
+            .expect_err("deleted root must not resolve through process cwd");
+        assert!(matches!(
+            error,
+            WorkspaceRootError::Unresolvable { ref workspace_id, .. }
+                if workspace_id == "stale"
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn non_unicode_root_is_rejected_before_request_serialization() {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::OsStringExt;
+
+        let path = PathBuf::from(OsString::from_wide(&[0xD800]));
+        let error = request_path_text("non-unicode", &path)
+            .expect_err("a lone surrogate cannot enter terminal/model JSON requests");
+        assert!(matches!(
+            error,
+            WorkspaceRootError::NonUnicode { ref workspace_id, .. }
+                if workspace_id == "non-unicode"
+        ));
+    }
+
+    #[test]
     fn project_tabs_node_id_is_in_fresh_band() {
         // The container id (50) sits in the fresh 50..59 band: above scrollbars (40..43), below the
         // tab-bar containers (60..63), and strictly below the pane id base (100). Disjoint from every
@@ -499,7 +804,10 @@ mod tests {
         assert_eq!(PROJECT_TABS_NODE_ID, 50);
         const { assert!(PROJECT_TABS_NODE_ID < crate::accessibility::PANE_NODE_ID_BASE) };
         for fixed in [10_u64, 20, 21, 30, 31, 40, 41, 42, 43, 60, 61, 62, 63] {
-            assert_ne!(PROJECT_TABS_NODE_ID, fixed, "container id collides with {fixed}");
+            assert_ne!(
+                PROJECT_TABS_NODE_ID, fixed,
+                "container id collides with {fixed}"
+            );
         }
     }
 }

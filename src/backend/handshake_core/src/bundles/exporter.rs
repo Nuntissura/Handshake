@@ -35,7 +35,7 @@ use crate::governance_pack::{
 };
 use crate::storage::artifacts::{
     artifact_root_rel, bundle_index_content_hash, bundle_index_json, compute_entries_index,
-    materialize_local_dir, resolve_workspace_root, write_dir_artifact, ArtifactClassification,
+    materialize_local_dir_published, resolve_workspace_root, write_dir_artifact, ArtifactClassification,
     ArtifactError, ArtifactLayer, ArtifactManifest, ArtifactPayloadKind, ArtifactWriteEntry,
     BundleIndexEntry,
 };
@@ -85,6 +85,19 @@ impl ExportProvenance {
             export_job_id: None,
         }
     }
+}
+
+/// MT-156: the directory a bundle is written to. It follows the configured workspace root
+/// (`HANDSHAKE_WORKSPACE_ROOT`) when set, so exports never land in the process working directory
+/// (Codex CX-109 portability; test runs keep output under their own runtime root).
+pub fn default_bundle_dir(bundle_id: &str) -> PathBuf {
+    let root = std::env::var_os("HANDSHAKE_WORKSPACE_ROOT")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    root.join("data")
+        .join("bundles")
+        .join(format!("bundle-{}", bundle_id))
 }
 
 pub fn bundle_path(bundle_id: &str) -> Option<PathBuf> {
@@ -278,9 +291,7 @@ impl DefaultDebugBundleExporter {
     }
 
     fn default_output_path(bundle_id: &str) -> PathBuf {
-        PathBuf::from("data")
-            .join("bundles")
-            .join(format!("bundle-{}", bundle_id))
+        default_bundle_dir(bundle_id)
     }
 
     fn store_bundle_location(&self, bundle_id: &str, path: PathBuf) {
@@ -1141,11 +1152,26 @@ impl DefaultDebugBundleExporter {
             event = event.with_wsids(vec![wsid]);
         }
 
-        let recorder = self.state.flight_recorder.clone();
-        tokio::spawn(async move {
-            let _ = recorder.record_event(event).await;
-        });
+        record_in_background(&self.state, event);
     }
+}
+
+/// Records one event without delaying the export. A new task does not inherit the login of the
+/// request, so it is carried on for exactly this event, which then belongs to that person.
+fn record_in_background(state: &AppState, event: FlightRecorderEvent) {
+    let scope = crate::storage::surreal::current_record_user_scope();
+    let surreal = state.surreal.clone();
+    let recorder = state.flight_recorder.clone();
+    tokio::spawn(async move {
+        let _ = match scope {
+            Some(scope) => {
+                surreal
+                    .with_record_user_scope(scope, recorder.record_event(event))
+                    .await
+            }
+            None => recorder.record_event(event).await,
+        };
+    });
 }
 
 async fn export_impl(
@@ -1175,8 +1201,21 @@ async fn export_impl(
         }
         None => workspace_root.join(DefaultDebugBundleExporter::default_output_path(&bundle_id)),
     };
-    fs::create_dir_all(&output_dir)?;
-    let output_dir = fs::canonicalize(&output_dir)?;
+    // The export directory itself is created only by the one whole-directory publication
+    // (materialize_local_dir_published); resolve it through its canonical parent.
+    let output_name = match output_dir.file_name() {
+        Some(name) => name.to_os_string(),
+        None => {
+            return Err(BundleExportError::Validation(
+                "output_path must name a directory below an existing or creatable parent".to_string(),
+            ))
+        }
+    };
+    let output_parent = output_dir.parent().ok_or_else(|| {
+        BundleExportError::Validation("output_path must have a parent directory".to_string())
+    })?;
+    fs::create_dir_all(output_parent)?;
+    let output_dir = fs::canonicalize(output_parent)?.join(output_name);
 
     let mut scope = exporter.build_manifest_scope(&request.scope);
     let redactor = SecretRedactor::new();
@@ -1737,24 +1776,19 @@ async fn export_impl(
     write_dir_artifact(&workspace_root, &artifact_manifest, &artifact_entries)
         .map_err(map_artifact_error)?;
 
-    // Materialize payload to the LocalFile export target directory.
-    let mut materialized_paths =
-        materialize_local_dir(&output_dir, &artifact_entries, true).map_err(map_artifact_error)?;
-
     // Build zip
     let zip_name = format!("{}.zip", bundle_id);
     let zip_bytes = deterministic_zip_bytes(&all_files)?;
-    materialize_local_dir(
-        &output_dir,
-        &[ArtifactWriteEntry {
-            rel_path: zip_name.clone(),
-            bytes: zip_bytes,
-        }],
-        true,
-    )
-    .map_err(map_artifact_error)?;
-    materialized_paths.push(zip_name);
-    materialized_paths.sort();
+
+    // Materialize payload + zip to the LocalFile export target directory as ONE
+    // whole-directory publication (Master Spec 2.3.10.10 temp + fsync + rename).
+    let mut materialize_entries = artifact_entries;
+    materialize_entries.push(ArtifactWriteEntry {
+        rel_path: zip_name,
+        bytes: zip_bytes,
+    });
+    let materialized_paths = materialize_local_dir_published(&output_dir, &materialize_entries)
+        .map_err(map_artifact_error)?;
 
     // emit FR event
     exporter.emit_fr_event(
@@ -1804,6 +1838,12 @@ fn map_artifact_error(err: ArtifactError) -> BundleExportError {
         ArtifactError::ContentHashMismatch => {
             BundleExportError::Validation("content hash mismatch".to_string())
         }
+        ArtifactError::ManifestBindingMismatch => {
+            BundleExportError::Validation("persisted artifact manifest binding mismatch".to_string())
+        }
+        ArtifactError::PublicationCustody(message) => {
+            BundleExportError::ExportFailed(format!("artifact publication custody unavailable: {message}"))
+        }
         ArtifactError::InvalidSha256Hex { field } => {
             BundleExportError::Validation(format!("invalid sha256 hex: {field}"))
         }
@@ -1812,6 +1852,14 @@ fn map_artifact_error(err: ArtifactError) -> BundleExportError {
         }
         ArtifactError::WorkspaceRootResolve(message) => {
             BundleExportError::ExportFailed(format!("workspace root resolve failed: {message}"))
+        }
+        ArtifactError::SizeLimitExceeded { limit_bytes, observed_bytes } => {
+            BundleExportError::Validation(format!(
+                "payload exceeds the ingest size limit: limit={limit_bytes} observed>={observed_bytes}"
+            ))
+        }
+        ArtifactError::Stream(message) => {
+            BundleExportError::ExportFailed(format!("payload stream failed: {message}"))
         }
         ArtifactError::Serialization(source) => {
             BundleExportError::ExportFailed(format!("serialization error: {source}"))
@@ -1929,10 +1977,7 @@ fn record_export_record(
         event = event.with_wsids(vec![wsid]);
     }
 
-    let recorder = exporter.state.flight_recorder.clone();
-    tokio::spawn(async move {
-        let _ = recorder.record_event(event).await;
-    });
+    record_in_background(&exporter.state, event);
 }
 
 fn validate_bundle_path(
@@ -2423,10 +2468,10 @@ mod tests {
     use super::*;
     use crate::capabilities::CapabilityRegistry;
     use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
-    use crate::llm::ollama::InMemoryLlmClient;
+    use crate::llm::InMemoryLlmClient;
     use crate::storage::{
-        tests::optional_postgres_backend_with_pool_from_env, AccessMode, Database, EntityRef, JobMetrics,
-        JobStatusUpdate, NewAiJob, NewNodeExecution, SafetyMode, WorkflowRun,
+        tests::embedded_test_backend, AccessMode, Database, EntityRef, JobMetrics, JobStatusUpdate,
+        NewAiJob, NewNodeExecution, SafetyMode, WorkflowRun,
     };
     use crate::workflows::{SessionRegistry, SessionSchedulerConfig};
     use once_cell::sync::Lazy;
@@ -2475,22 +2520,25 @@ mod tests {
         sibling_node: WorkflowNodeExecution,
     }
 
-    async fn setup_state() -> Result<Option<AppState>, Box<dyn std::error::Error>> {
-        let Some(backend) = optional_postgres_backend_with_pool_from_env().await? else {
-            return Ok(None);
-        };
+    /// WP-KERNEL-012 MT-144: see the equivalent helper in `api::jobs`. The state is now created
+    /// unconditionally from an isolated authoritative store, so there is no skip branch.
+    async fn setup_state(
+    ) -> Result<(AppState, crate::storage::tests::EmbeddedTestBackend), Box<dyn std::error::Error>>
+    {
+        let backend = embedded_test_backend().await?;
 
         let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
 
-        Ok(Some(AppState {
-            storage: backend.database,
-            postgres_pool: backend.postgres_pool,
+        let state = AppState {
+            storage: backend.database.clone(),
+            surreal: backend.storage.clone(),
             flight_recorder: flight_recorder.clone(),
             diagnostics: flight_recorder,
             llm_client: Arc::new(InMemoryLlmClient::new("ok".into())),
             capability_registry: Arc::new(CapabilityRegistry::new()),
             session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        }))
+        };
+        Ok((state, backend))
     }
 
     async fn create_job(
@@ -2684,13 +2732,92 @@ mod tests {
             .collect()
     }
 
+    /// Both export events are recorded by a task of their own, which does not inherit the login.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn export_events_belong_to_the_login_that_exported(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
+        let (state, _store) = setup_state().await?;
+        let exporter = DefaultDebugBundleExporter::new(state.clone());
+        let session_id = Uuid::now_v7().to_string();
+        // Recording an event reads nothing with this token.
+        let login = RecordUserScope {
+            grant_id: None,
+            workspace_id: Some("ws-export".to_string()),
+            session_token: "0".repeat(64),
+            channel_binding_hash: None,
+            resource_id: Uuid::now_v7().to_string(),
+            session_id: session_id.clone(),
+            capability_id: "fr.read".to_string(),
+            action: ResourceAction::Read,
+        };
+        let emit = |bundle: &'static str| {
+            let scope = exporter.build_manifest_scope(&BundleScope::Workspace {
+                wsid: "ws-export".to_string(),
+            });
+            let mode = RedactionMode::SafeDefault;
+            let trace_id = Uuid::now_v7();
+            exporter.emit_fr_event(trace_id, bundle, &scope, mode, &[], &[], 0, &[]);
+            record_export_record(
+                &exporter,
+                trace_id,
+                None,
+                bundle,
+                &scope,
+                mode,
+                false,
+                &"a".repeat(64),
+                Uuid::now_v7(),
+                &["bundle.zip".to_string()],
+                Path::new("bundle"),
+            );
+        };
+        state
+            .surreal
+            .with_record_user_scope(login, async { emit("own") })
+            .await;
+        emit("no-login");
+
+        let connection = state
+            .flight_recorder
+            .duckdb_connection()
+            .ok_or("the DuckDB recorder has a connection")?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let stored: Vec<(String, String, Option<String>)> = loop {
+            let rows = {
+                let connection = connection.lock().map_err(|_| "recorder lock")?;
+                let mut statement = connection.prepare(
+                    "SELECT e.job_id, e.event_type, o.session_id FROM events e \
+                     LEFT JOIN event_owners o ON o.event_id = e.event_id \
+                     ORDER BY e.job_id, e.event_type",
+                )?;
+                let rows = statement
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                rows
+            };
+            if rows.len() == 4 || std::time::Instant::now() > deadline {
+                break rows;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        };
+        let expected: Vec<_> = [("no-login", None), ("own", Some(session_id))]
+            .into_iter()
+            .flat_map(|(bundle, owner)| {
+                ["debug_bundle_export", "governance_pack_export"]
+                    .map(|kind| (bundle.to_string(), kind.to_string(), owner.clone()))
+            })
+            .collect();
+        assert_eq!(stored, expected);
+        Ok(())
+    }
+
     #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "current_thread")]
     async fn workflow_run_scope_exports_only_bound_jobs_and_nodes(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let seeded = seed_workflow(&state, "ws-run", "node-target", "node-sibling").await?;
         let unrelated = seed_workflow(&state, "ws-other", "other-target", "other-sibling").await?;
         let out_of_window = seeded
@@ -2780,9 +2907,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn workflow_node_execution_scope_exports_single_node_lineage(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let seeded = seed_workflow(&state, "ws-node", "node-target", "node-sibling").await?;
         let unrelated = seed_workflow(&state, "ws-other", "other-target", "other-sibling").await?;
         let out_of_window = seeded
@@ -2877,9 +3002,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn list_exportable_includes_workflow_correlation_anchors(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let seeded = seed_workflow(&state, "ws-anchor", "node-target", "node-sibling").await?;
         let unrelated = seed_workflow(&state, "ws-other", "other-target", "other-sibling").await?;
         let exporter = DefaultDebugBundleExporter::new(state.clone());
@@ -2928,9 +3051,7 @@ mod tests {
     #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "current_thread")]
     async fn workflow_run_scope_rejects_invalid_uuid() -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let exporter = DefaultDebugBundleExporter::new(state.clone());
         let workspace = tempdir()?;
         let output_dir = workspace.path().join("bundle");
@@ -2964,9 +3085,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn workflow_node_execution_scope_rejects_invalid_node_uuid(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let exporter = DefaultDebugBundleExporter::new(state.clone());
         let workspace = tempdir()?;
         let output_dir = workspace.path().join("bundle");
@@ -2994,6 +3113,53 @@ mod tests {
             ),
         }
 
+        Ok(())
+    }
+
+    /// MT-172 exporter fence: while the export holds the gate on the output directory's parent,
+    /// a writer without custody is refused (ERROR_SHARING_VIOLATION) for rename-into, replace,
+    /// and directory rename at every phase: entries written, just before the one publication
+    /// rename, and after publication until the gate is released.
+    #[cfg(all(windows, feature = "duckdb-flight-recorder"))]
+    #[tokio::test(flavor = "current_thread")]
+    async fn export_refuses_outside_writers_until_whole_directory_publication(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::artifacts::whole_directory_publication_tests::{
+            assert_outside_writer_refused, outside_writer, Observed,
+        };
+
+        let (state, _store) = setup_state().await?;
+        let seeded = seed_workflow(&state, "ws-fence", "node-target", "node-sibling").await?;
+        let exporter = DefaultDebugBundleExporter::new(state.clone());
+        let workspace = tempdir()?;
+        let outside = tempdir()?;
+        let output_dir = workspace.path().join("bundle");
+        let _workspace_root = WorkspaceRootGuard::enter(workspace.path()).await;
+
+        let observed: Observed = Default::default();
+        let hook = outside_writer(&observed, outside.path().to_path_buf());
+        let manifest = exporter
+            .export(DebugBundleRequest {
+                scope: BundleScope::WorkflowRun {
+                    workflow_run_id: seeded.workflow_run.id.to_string(),
+                },
+                redaction_mode: RedactionMode::SafeDefault,
+                output_path: Some(output_dir.clone()),
+                include_artifacts: false,
+            })
+            .await?;
+        drop(hook);
+
+        assert_outside_writer_refused(&observed);
+        assert!(output_dir.join("bundle_manifest.json").is_file());
+        assert!(output_dir.join(format!("{}.zip", manifest.bundle_id)).is_file());
+        assert!(!output_dir.join("outside.json").exists());
+        assert!(!workspace.path().join("outside.json").exists());
+        let leftovers: Vec<_> = std::fs::read_dir(workspace.path())?
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(".hsk_export_tmp_"))
+            .collect();
+        assert!(leftovers.is_empty(), "publication temp directory left behind");
         Ok(())
     }
 }

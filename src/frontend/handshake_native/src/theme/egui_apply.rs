@@ -7,6 +7,7 @@
 //!   Visuals: window_fill, panel_fill, faint_bg_color, extreme_bg_color, hyperlink_color,
 //!            selection.bg_fill, override_text_color
 //!   Widgets (noninteractive/inactive/active/hovered): bg_fill, fg_stroke
+//!   Widgets (inactive): bg_stroke
 
 use crate::theme::palette::HsPalette;
 use egui::{Color32, Context, Stroke, Visuals};
@@ -29,7 +30,7 @@ pub fn apply_to_ctx(palette: &HsPalette, ctx: &Context) {
     visuals.extreme_bg_color = palette.bg;
     visuals.hyperlink_color = palette.accent;
     visuals.selection.bg_fill = palette.accent_soft;
-    visuals.override_text_color = Some(palette.text);
+    visuals.override_text_color = None;
 
     set_widget_colors(&mut visuals, palette);
 
@@ -40,16 +41,19 @@ fn set_widget_colors(visuals: &mut Visuals, palette: &HsPalette) {
     let w = &mut visuals.widgets;
 
     w.noninteractive.bg_fill = palette.bg;
-    w.noninteractive.fg_stroke = Stroke::new(1.0, palette.text);
+    w.noninteractive.fg_stroke = Stroke::new(1.0_f32, palette.text);
 
     w.inactive.bg_fill = palette.surface;
-    w.inactive.fg_stroke = Stroke::new(1.0, palette.text);
+    w.inactive.fg_stroke = Stroke::new(1.0_f32, palette.text);
+    // The fill of a text field is the panel's own, so without an outline nobody sees where to type.
+    w.inactive.bg_stroke = Stroke::new(1.0_f32, palette.border);
 
     w.active.bg_fill = palette.accent;
-    w.active.fg_stroke = Stroke::new(1.0, palette.surface);
+    // egui also takes this one as the colour of every strong text (`Visuals::strong_text_color`).
+    w.active.fg_stroke = Stroke::new(1.0_f32, palette.text);
 
     w.hovered.bg_fill = palette.accent_soft;
-    w.hovered.fg_stroke = Stroke::new(1.5, palette.accent);
+    w.hovered.fg_stroke = Stroke::new(1.5_f32, palette.accent);
 }
 
 /// Equality probe used by the theme tests: does `ctx`'s installed visuals' `panel_fill`
@@ -58,3 +62,4 @@ fn set_widget_colors(visuals: &mut Visuals, palette: &HsPalette) {
 pub fn installed_panel_fill(ctx: &Context) -> Color32 {
     ctx.style().visuals.panel_fill
 }
+

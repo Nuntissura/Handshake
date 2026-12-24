@@ -16,12 +16,12 @@ use handshake_native::app::{HandshakeApp, HealthDisplayState};
 use handshake_native::backend_client::HealthInfo;
 use handshake_native::event_bus::ShellEvent;
 use handshake_native::left_rail::{LeftRail, LeftRailColors, LeftRailEvent, LeftRailState};
+use handshake_native::pane_registry::PaneType;
 use handshake_native::project_tree::{
     BookmarkSummary, CanvasSummary, DocumentSummary, ProjectTree, ProjectTreeColors,
     ProjectTreeEvent,
 };
 use handshake_native::quick_links::{ActiveWindowQuickLinks, QuickLinkColors, QuickLinkEntry};
-use handshake_native::pane_registry::PaneType;
 use std::sync::{Arc, Mutex};
 
 fn ok_app() -> HandshakeApp {
@@ -78,7 +78,10 @@ fn rail_colors() -> LeftRailColors {
 fn project_tree_click_foo_returns_open_document_d1() {
     let mut tree = ProjectTree::new();
     tree.set_content(
-        vec![DocumentSummary::new("d1", "Foo"), DocumentSummary::new("d2", "Bar")],
+        vec![
+            DocumentSummary::new("d1", "Foo"),
+            DocumentSummary::new("d2", "Bar"),
+        ],
         vec![],
     );
     let result: Arc<Mutex<Option<ProjectTreeEvent>>> = Arc::new(Mutex::new(None));
@@ -201,18 +204,23 @@ fn left_rail_open_state_round_trips_through_drawers_project() {
 /// by a real kittest click on the rail's collapse-toggle node, then asserting `left_rail_open()`.
 #[test]
 fn clicking_collapse_toggle_flips_rail_open() {
-    let mut harness = Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), ok_app());
+    let mut harness =
+        Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), ok_app());
     harness.run();
     assert!(harness.state().left_rail_open(), "rail open at start");
     harness.get_by_label("Collapse rail").click();
     harness.run();
-    assert!(!harness.state().left_rail_open(), "collapse toggle closed the rail");
+    assert!(
+        !harness.state().left_rail_open(),
+        "collapse toggle closed the rail"
+    );
 }
 
 // ── proof_target #4: egui_kittest visual harness — row counts + activity icons ──────────────────────
 
-/// Render the rail with 3 documents + 2 canvases and four panes (the seeded shell). Assert the project
-/// tree renders three document rows + two canvas rows, the quick-links renders four active rows (one per
+/// Render the rail with 3 documents + 2 canvases and the current three-pane editor/chat seed. Assert the
+/// project tree renders three document rows + two canvas rows, the quick-links renders three active rows
+/// (one per
 /// pane), and the activity icon strip renders the four activity buttons — all findable by label in the
 /// live tree (the out-of-process locate path).
 #[test]
@@ -224,7 +232,10 @@ fn rail_renders_tree_quick_links_and_activity_icons() {
             DocumentSummary::new("d2", "Beta Doc"),
             DocumentSummary::new("d3", "Gamma Doc"),
         ],
-        vec![CanvasSummary::new("c1", "Sketch One"), CanvasSummary::new("c2", "Sketch Two")],
+        vec![
+            CanvasSummary::new("c1", "Sketch One"),
+            CanvasSummary::new("c2", "Sketch Two"),
+        ],
     );
     let mut harness = Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), app);
     harness.run();
@@ -236,15 +247,21 @@ fn rail_renders_tree_quick_links_and_activity_icons() {
     for canvas in ["Sketch One", "Sketch Two"] {
         let _ = harness.get_by_label(canvas);
     }
-    // The four activity icons are present by their tooltip labels.
-    for icon in ["Files", "Agenda", "Mail", "Notes"] {
+    // The activity icons are present by their tooltip labels.
+    for icon in ["Files", "Notes"] {
         let _ = harness.get_by_label(icon);
     }
 
-    // Quick-links: one active-tab row per pane (the four seeded panes), confirmed via the live tree.
+    // Quick-links: one active-tab row per pane (the three seeded panes), confirmed via the live tree.
     let ids = live_author_ids(&harness);
-    let quick_rows = ids.iter().filter(|a| a.starts_with("quick-links.pane-")).count();
-    assert_eq!(quick_rows, 4, "one active quick-link row per seeded pane; got {ids:?}");
+    let quick_rows = ids
+        .iter()
+        .filter(|a| a.starts_with("quick-links.pane-"))
+        .count();
+    assert_eq!(
+        quick_rows, 3,
+        "one active quick-link row per seeded pane; got {ids:?}"
+    );
     // Three document tree rows + two canvas rows are in the live tree by stable author_id.
     for doc_slug in ["d1", "d2", "d3"] {
         let aid = format!("project-tree.doc.{doc_slug}");
@@ -260,21 +277,18 @@ fn rail_renders_tree_quick_links_and_activity_icons() {
 
 /// The eight stable author_ids the MT-014 acceptance criteria enumerate are all present in the LIVE
 /// AccessKit tree with Role::Button: the four activity icons, the stash toggle, and the three
-/// agenda/mail/notes bottom affordances. This is the out-of-process steering contract.
+/// notes bottom affordance. This is the out-of-process steering contract.
 #[test]
 fn contract_author_ids_present_with_button_role() {
-    let mut harness = Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), ok_app());
+    let mut harness =
+        Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), ok_app());
     harness.run();
 
     let nodes = live_author_nodes(&harness);
     let expected = [
         "left-rail.activity.files",
-        "left-rail.activity.agenda",
-        "left-rail.activity.mail",
         "left-rail.activity.notes",
         "left-rail.stash-toggle",
-        "left-rail.agenda",
-        "left-rail.mail",
         "left-rail.notes",
     ];
     for id in expected {
@@ -285,9 +299,15 @@ fn contract_author_ids_present_with_button_role() {
         assert_eq!(node.1, "Button", "{id} must be Role::Button");
     }
     // The project-tree container is a Tree and the quick-links container is a List.
-    let tree = nodes.iter().find(|(a, _, _)| a == "project-tree").expect("project-tree node");
+    let tree = nodes
+        .iter()
+        .find(|(a, _, _)| a == "project-tree")
+        .expect("project-tree node");
     assert_eq!(tree.1, "Tree", "project-tree container is Role::Tree");
-    let list = nodes.iter().find(|(a, _, _)| a == "quick-links").expect("quick-links node");
+    let list = nodes
+        .iter()
+        .find(|(a, _, _)| a == "quick-links")
+        .expect("quick-links node");
     assert_eq!(list.1, "List", "quick-links container is Role::List");
 }
 
@@ -310,10 +330,13 @@ fn project_tree_error_shows_clickable_retry_button() {
         }
     });
     harness.run(); // renders the inline error + Retry button without crashing
-    // The Retry button is a live Role::Button addressable by label; clicking it sets the retry request.
+                   // The Retry button is a live Role::Button addressable by label; clicking it sets the retry request.
     harness.get_by_label("Retry").click();
     harness.run();
-    assert!(*retried.lock().unwrap(), "clicking Retry records a retry request");
+    assert!(
+        *retried.lock().unwrap(),
+        "clicking Retry records a retry request"
+    );
 }
 
 // ── FIX-A: Bookmarks/pins group (the silently-omitted contract sub-section) ──────────────────────────
@@ -391,7 +414,10 @@ fn bookmarks_group_present_in_live_tree_with_rows() {
 fn document_deleted_event_removes_row_from_live_tree() {
     let mut app = ok_app();
     app.left_rail_mut().project_tree.set_content(
-        vec![DocumentSummary::new("d1", "Keep Me"), DocumentSummary::new("d2", "Delete Me")],
+        vec![
+            DocumentSummary::new("d1", "Keep Me"),
+            DocumentSummary::new("d2", "Delete Me"),
+        ],
         vec![],
     );
     // A producer (the future delete-performing surface) publishes onto the bus.
@@ -401,11 +427,19 @@ fn document_deleted_event_removes_row_from_live_tree() {
     harness.run();
     // Both rows present before the delete.
     let before = live_author_ids(&harness);
-    assert!(before.contains(&"project-tree.doc.d1".to_string()), "d1 present before: {before:?}");
-    assert!(before.contains(&"project-tree.doc.d2".to_string()), "d2 present before: {before:?}");
+    assert!(
+        before.contains(&"project-tree.doc.d1".to_string()),
+        "d1 present before: {before:?}"
+    );
+    assert!(
+        before.contains(&"project-tree.doc.d2".to_string()),
+        "d2 present before: {before:?}"
+    );
 
     // Publish the delete and run a frame; the bus drain at the top of ui() removes the row.
-    assert!(sender.send(ShellEvent::DocumentDeleted { document_id: "d2".to_string() }));
+    assert!(sender.send(ShellEvent::DocumentDeleted {
+        document_id: "d2".to_string()
+    }));
     harness.run();
 
     let after = live_author_ids(&harness);
@@ -418,8 +452,14 @@ fn document_deleted_event_removes_row_from_live_tree() {
         "the surviving document row must remain: {after:?}"
     );
     // The backing model agrees: exactly one document remains.
-    assert_eq!(harness.state().left_rail().project_tree.documents().len(), 1);
-    assert_eq!(harness.state().left_rail().project_tree.documents()[0].id, "d1");
+    assert_eq!(
+        harness.state().left_rail().project_tree.documents().len(),
+        1
+    );
+    assert_eq!(
+        harness.state().left_rail().project_tree.documents()[0].id,
+        "d1"
+    );
 }
 
 /// Canvas + bookmark deletes route through the same bus (drain returns the removal count).
@@ -432,30 +472,34 @@ fn canvas_and_bookmark_deleted_events_remove_rows() {
         vec![BookmarkSummary::new("b1", "A Pin", "block", None)],
     );
     let sender = app.event_bus_sender();
-    sender.send(ShellEvent::CanvasDeleted { canvas_id: "c1".to_string() });
-    sender.send(ShellEvent::BookmarkRemoved { block_id: "b1".to_string() });
+    sender.send(ShellEvent::CanvasDeleted {
+        canvas_id: "c1".to_string(),
+    });
+    sender.send(ShellEvent::BookmarkRemoved {
+        block_id: "b1".to_string(),
+    });
     let removed = app.drain_shell_events();
     assert_eq!(removed, 2, "both the canvas and the bookmark were removed");
     assert!(app.left_rail().project_tree.canvases().is_empty());
     assert!(app.left_rail().project_tree.bookmarks().is_empty());
 }
 
-// ── FIX-C: live-PostgreSQL integration test (proof_target #6) ────────────────────────────────────────
+// ── FIX-C: live-SurrealDB integration test (proof_target #6) ────────────────────────────────────────
 //
-// Mirrors the MT-009 `live_backend_layout_round_trips_through_postgres` pattern. Loads the rail's
+// Mirrors the MT-009 `live_backend_layout_round_trips_through_surrealdb` pattern. Loads the rail's
 // project content (documents + canvases + bookmarks) against a RUNNING handshake_core + managed
-// PostgreSQL on 127.0.0.1:37501 and asserts the fetched document titles match the backend response,
+// SurrealDB on 127.0.0.1:37501 and asserts the fetched document titles match the backend response,
 // then asserts clicking a document row opens a tab carrying the expected content_id on the active pane.
 //
 // Gated behind the `integration_tests` feature (NOT part of the default `cargo test`) because it needs
 // out-of-process infrastructure. Run with:
 //   cargo test --features integration_tests --test test_left_rail live_backend_ -- --ignored --nocapture
 //
-// Prerequisites: handshake_core started with managed PostgreSQL listening on 127.0.0.1:37501, and the
+// Prerequisites: handshake_core started with managed SurrealDB listening on 127.0.0.1:37501, and the
 // workspace id in HSK_LIVE_WORKSPACE_ID having at least one document.
 #[cfg(feature = "integration_tests")]
 #[test]
-#[ignore = "needs managed-postgres + handshake_core on 127.0.0.1:37501 and HSK_LIVE_WORKSPACE_ID"]
+#[ignore = "needs managed-surrealdb + handshake_core on 127.0.0.1:37501 and HSK_LIVE_WORKSPACE_ID"]
 fn live_backend_project_tree_loads_and_opens_document() {
     use handshake_native::backend_client::BACKEND_BASE_URL;
     use handshake_native::project_tree::load_project_content;
@@ -470,7 +514,7 @@ fn live_backend_project_tree_loads_and_opens_document() {
         .build()
         .expect("runtime");
 
-    // 1) Load the real project content over the live HTTP API + PostgreSQL.
+    // 1) Load the real project content over the live HTTP API + SurrealDB.
     let (documents, _canvases, _bookmarks) = rt
         .block_on(load_project_content(BACKEND_BASE_URL, &workspace_id))
         .expect("load project content from the live backend");
@@ -523,7 +567,10 @@ fn live_author_nodes(harness: &Harness<'_, HandshakeApp>) -> Vec<(String, String
 }
 
 fn live_author_ids(harness: &Harness<'_, HandshakeApp>) -> Vec<String> {
-    live_author_nodes(harness).into_iter().map(|(a, _, _)| a).collect()
+    live_author_nodes(harness)
+        .into_iter()
+        .map(|(a, _, _)| a)
+        .collect()
 }
 
 // ── widget-level unit tests for the LeftRail orchestration (no shell) ───────────────────────────────
@@ -532,7 +579,7 @@ fn live_author_ids(harness: &Harness<'_, HandshakeApp>) -> Vec<String> {
 #[test]
 fn default_state_and_toggle() {
     let mut state = LeftRailState::default();
-    assert!(state.files_open && !state.agenda_open && !state.mail_open && !state.notes_open);
+    assert!(state.files_open && !state.notes_open);
     state.toggle(handshake_native::left_rail::ActivitySection::Notes);
     assert!(state.notes_open);
 }

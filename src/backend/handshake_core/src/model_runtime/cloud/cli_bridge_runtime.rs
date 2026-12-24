@@ -34,6 +34,7 @@
 //!   techniques work through a CLI subprocess (the bridge is a
 //!   usability-not-feature lane; capabilities are all-false).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -41,9 +42,10 @@ use async_trait::async_trait;
 use futures::stream;
 use uuid::Uuid;
 
-use super::agent_activity::parse_line as parse_agent_line;
+use super::agent_activity::{parse_line as parse_agent_line, AgentActivity};
 use super::official_cli_bridge::{
-    CliBridgeConfig, CliKind, CliOutputFormat, CliSubprocessSpawner, OfficialCliBridgeRuntime,
+    CliBridgeConfig, CliCancellationContext, CliInvocationContext, CliKind, CliOutputFormat,
+    CliSubprocessSpawner, OfficialCliBridgeRuntime,
 };
 use super::CloudLaneObservability;
 use crate::flight_recorder::events_agent_activity::agent_activity_event;
@@ -65,6 +67,94 @@ use crate::terminal::redaction::{PatternRedactor, SecretRedactor};
 /// (which the defensive parser turns into an `Other` activity — never dropped,
 /// never OOM). 1 MiB comfortably exceeds any real JSONL event line.
 const AGENT_ACTIVITY_MAX_LINE_BYTES: usize = 1024 * 1024;
+
+/// Reserved composition metadata used by the durable Tauri CLI-bridge store to
+/// carry its operator-approved model allowlist through the legacy
+/// `CliBridgeConfig` boundary. `CliBridgeModelRuntime::new` consumes and removes
+/// this entry before the config reaches executable registration or child env
+/// projection, so it is never exposed to the spawned CLI process.
+pub const CLI_BRIDGE_MODEL_ALLOWLIST_METADATA_ENV: &str =
+    "HANDSHAKE_INTERNAL_CLI_MODEL_ALLOWLIST_V1";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CliModelAllowlist {
+    allowed: BTreeSet<String>,
+}
+
+impl CliModelAllowlist {
+    pub fn new(models: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let allowed = models
+            .into_iter()
+            .map(|model| model.trim().to_string())
+            .filter(|model| !model.is_empty())
+            .collect::<BTreeSet<_>>();
+        if allowed.is_empty() {
+            Err("official CLI model allowlist must not be empty".to_string())
+        } else {
+            Ok(Self { allowed })
+        }
+    }
+
+    pub fn contains(&self, model_name: &str) -> bool {
+        self.allowed.contains(model_name)
+    }
+
+    fn validate(&self, model_name: &str) -> Result<(), ModelRuntimeError> {
+        if self.contains(model_name) {
+            Ok(())
+        } else {
+            Err(ModelRuntimeError::LoadError(format!(
+                "official CLI model '{model_name}' is not in the operator allowlist [{}]",
+                self.allowed.iter().cloned().collect::<Vec<_>>().join(", ")
+            )))
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct AllowlistedCliBridgeConfig {
+    config: CliBridgeConfig,
+    model_allowlist: CliModelAllowlist,
+}
+
+impl AllowlistedCliBridgeConfig {
+    pub fn new(mut config: CliBridgeConfig, model_allowlist: CliModelAllowlist) -> Self {
+        config
+            .env_vars
+            .remove(CLI_BRIDGE_MODEL_ALLOWLIST_METADATA_ENV);
+        Self {
+            config,
+            model_allowlist,
+        }
+    }
+
+    pub fn from_config_metadata(mut config: CliBridgeConfig) -> Result<Self, String> {
+        let encoded = config
+            .env_vars
+            .remove(CLI_BRIDGE_MODEL_ALLOWLIST_METADATA_ENV)
+            .ok_or_else(|| {
+                "official CLI model allowlist metadata is required; refusing unrestricted runtime construction"
+                    .to_string()
+            })?;
+        let decoded = serde_json::from_str::<Vec<String>>(&encoded).map_err(|error| {
+            format!("stored official CLI model allowlist metadata is invalid: {error}")
+        })?;
+        let model_allowlist = CliModelAllowlist::new(decoded)
+            .map_err(|_| "stored official CLI model allowlist is empty".to_string())?;
+        Ok(Self::new(config, model_allowlist))
+    }
+
+    pub fn into_parts(self) -> (CliBridgeConfig, CliModelAllowlist) {
+        (self.config, self.model_allowlist)
+    }
+
+    /// Borrow the exact launch configuration that was paired with the model
+    /// allowlist. Auxiliary provider-owned probes use this accessor so they
+    /// cannot rediscover and execute an independent PATH candidate.
+    pub fn launch_config(&self) -> &CliBridgeConfig {
+        &self.config
+    }
+}
 
 /// Accumulates decoded stdout text and splits it into complete lines on `\n`,
 /// so the structured agent-activity parser sees one JSON event per line even
@@ -135,6 +225,68 @@ async fn emit_infer(recorder: &Option<Arc<dyn FlightRecorder>>, event: FlightRec
     }
 }
 
+type InferEmitMessage = (
+    FlightRecorderEvent,
+    Option<tokio::sync::oneshot::Sender<()>>,
+);
+
+struct InferEventEmitter {
+    tx: Option<tokio::sync::mpsc::UnboundedSender<InferEmitMessage>>,
+}
+
+impl InferEventEmitter {
+    /// The worker runs beside the request that generates, so it takes the login of that request along:
+    /// only inside it does the recorder store an owner, and only for an event of the workspace the
+    /// request is authorized for. A generation without a signed-in request stays without an owner.
+    fn new(recorder: Option<Arc<dyn FlightRecorder>>) -> Self {
+        let Some(recorder) = recorder else {
+            return Self { tx: None };
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<InferEmitMessage>();
+        let caller = crate::storage::surreal::current_record_user_scope();
+        let wsids: Vec<String> = caller.iter().filter_map(|scope| scope.workspace_id.clone()).collect();
+        let events = async move {
+            while let Some((event, acknowledgement)) = rx.recv().await {
+                let event = event.with_wsids(wsids.clone());
+                emit_infer(&Some(recorder.clone()), event).await;
+                if let Some(acknowledgement) = acknowledgement {
+                    let _ = acknowledgement.send(());
+                }
+            }
+        };
+        let worker = async move {
+            match caller {
+                Some(scope) => {
+                    crate::storage::surreal::with_current_record_user_scope(scope, events).await
+                }
+                None => events.await,
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn(worker);
+            }
+            Err(_) => {
+                std::thread::spawn(move || futures::executor::block_on(worker));
+            }
+        }
+        Self { tx: Some(tx) }
+    }
+
+    fn emit(&self, event: FlightRecorderEvent) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        let tx = self.tx.as_ref()?;
+        let (acknowledgement, received) = tokio::sync::oneshot::channel();
+        tx.send((event, Some(acknowledgement))).ok()?;
+        Some(received)
+    }
+
+    async fn emit_and_wait(&self, event: FlightRecorderEvent) {
+        if let Some(received) = self.emit(event) {
+            let _ = received.await;
+        }
+    }
+}
+
 /// Best-effort emit of an `FR-EVT-AGENT-*` event. Same posture as
 /// [`emit_infer`]: a `None` recorder is a no-op, a recorder error is logged and
 /// ignored — structured agent-activity capture NEVER affects generation.
@@ -154,6 +306,92 @@ async fn emit_agent(recorder: &Option<Arc<dyn FlightRecorder>>, event: FlightRec
 /// run on. `RawText` => no structured capture (unchanged behaviour).
 fn is_json_stream_mode(format: CliOutputFormat) -> bool {
     matches!(format, CliOutputFormat::Json | CliOutputFormat::JsonStream)
+}
+
+/// The answer of the tool in its complete stdout: in a JSON mode its last message, in raw text mode
+/// the text itself. Tool results, thoughts, messages of subagents and the partial pieces that the full
+/// message repeats are no answer. Without an answer this is an error that does not contain the log.
+/// The Gemini CLI: `packages/core/src/output/types.ts` of its v0.74.1.
+fn cli_answer(
+    kind: CliKind,
+    format: CliOutputFormat,
+    stdout: String,
+) -> Result<String, ModelRuntimeError> {
+    if !is_json_stream_mode(format) {
+        return Ok(stdout);
+    }
+    let no_answer = |reason: &str| {
+        ModelRuntimeError::GenerateError(format!("the official CLI gave no answer: {reason}"))
+    };
+    if (kind, format) == (CliKind::GeminiCli, CliOutputFormat::Json) {
+        // One object over several lines.
+        let output: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_default();
+        return match output["response"].as_str() {
+            Some(response) if output["error"].is_null() && !response.trim().is_empty() => {
+                Ok(response.to_owned())
+            }
+            _ => Err(no_answer("its JSON output has no response or an error")),
+        };
+    }
+    let mut answer = String::new();
+    for line in stdout.lines() {
+        let event: serde_json::Value = serde_json::from_str(line).unwrap_or_default();
+        let text: String = parse_agent_line(kind, line)
+            .into_iter()
+            .filter_map(|activity| match activity {
+                AgentActivity::Text { text } => Some(text),
+                _ => None,
+            })
+            .collect();
+        let message = match (kind, event["type"].as_str()) {
+            // The parser leaves this event out, but it repeats the last message, and with the output
+            // format `json` it is the only event.
+            (CliKind::ClaudeCode, Some("result")) => match event["result"].as_str() {
+                Some(result) if event["is_error"] != true && !result.trim().is_empty() => {
+                    result.to_owned()
+                }
+                _ => return Err(no_answer("its result is empty or an error")),
+            },
+            (CliKind::ClaudeCode, Some("assistant")) if event["parent_tool_use_id"].is_null() => {
+                text
+            }
+            (CliKind::ClaudeCode, _) => continue,
+            (CliKind::CodexCli, Some("turn.failed")) => {
+                return Err(no_answer("its turn failed"));
+            }
+            (CliKind::CodexCli, _) => text,
+            (CliKind::GeminiCli, Some("result")) if event["status"] == "error" => {
+                return Err(no_answer("its result is an error"));
+            }
+            // It sends the message only in pieces. A tool call ends a message, as in the format `json`.
+            (CliKind::GeminiCli, Some("message")) if event["role"] == "assistant" => {
+                answer.push_str(event["content"].as_str().unwrap_or_default());
+                continue;
+            }
+            (CliKind::GeminiCli, Some("tool_use")) => {
+                answer.clear();
+                continue;
+            }
+            (CliKind::GeminiCli, _) => continue,
+            // It is not known whether the program sends pieces or whole messages, so nothing is left out.
+            (CliKind::Other, _) => {
+                answer.push_str(&text);
+                continue;
+            }
+        };
+        if !message.trim().is_empty() {
+            answer = message;
+        }
+    }
+    if answer.trim().is_empty() {
+        return Err(no_answer(match kind {
+            CliKind::Other => {
+                "the form of the JSON output of this program is not known; set its output format to raw text"
+            }
+            _ => "its JSON output has no message",
+        }));
+    }
+    Ok(answer)
 }
 
 /// Parse a complete stdout line and emit one `FR-EVT-AGENT-*` event per parsed
@@ -199,6 +437,7 @@ async fn emit_agent_line(
 struct InferEmitStreamState {
     rx: tokio::sync::mpsc::UnboundedReceiver<Result<GeneratedToken, ModelRuntimeError>>,
     recorder: Option<Arc<dyn FlightRecorder>>,
+    infer_emitter: InferEventEmitter,
     model_id: ModelId,
     request_id: Uuid,
     start: Instant,
@@ -207,11 +446,48 @@ struct InferEmitStreamState {
     generated: u32,
     finish: FinishReason,
     ended: bool,
+    /// Per-generation cancellation owned by the returned stream. Dropping an
+    /// unpolled or silent stream cancels the blocking CLI invocation instead of
+    /// leaving it alive until its configured timeout.
+    stream_cancel: CancellationToken,
     /// Structured agent-activity capture (JSON-stream modes only). When
     /// `agent_capture` is `Some`, each streamed token's text is fed through the
     /// line buffer and complete lines are parsed into `FR-EVT-AGENT-*` events.
     /// `None` in `RawText` mode => zero structured behaviour, unchanged output.
     agent_capture: Option<AgentCaptureState>,
+}
+
+impl Drop for InferEmitStreamState {
+    fn drop(&mut self) {
+        if !self.ended {
+            self.stream_cancel.cancel();
+            let _ = self.claim_terminal_emit(FinishReason::Cancelled);
+        }
+    }
+}
+
+impl InferEmitStreamState {
+    fn claim_terminal_emit(
+        &mut self,
+        finish: FinishReason,
+    ) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        if !self.started || self.ended {
+            return None;
+        }
+        self.ended = true;
+        let total = self.start.elapsed().as_millis() as u64;
+        self.infer_emitter.emit(infer_end_event(
+            self.model_id,
+            self.request_id,
+            self.prompt_tokens,
+            self.generated,
+            total,
+            0,
+            total,
+            finish,
+            CLI_BRIDGE_ADAPTER,
+        ))
+    }
 }
 
 /// Per-request structured agent-activity capture state, carried on the async
@@ -315,6 +591,11 @@ pub struct CliBridgeModelRuntime {
     /// The operator CLI config registered on every `load()` (exe path, args
     /// template, env, timeout). One runtime serves one configured CLI.
     config_template: CliBridgeConfig,
+    model_allowlist: CliModelAllowlist,
+    /// Governance and correlation captured at the production spawn boundary.
+    /// Generation clones this template and adds only request-scoped identifiers;
+    /// it never invents an owner, role, work packet, or parent session.
+    invocation_context: Option<CliInvocationContext>,
     /// Runtime-wide cancellation flag, set by `cancel()`; mirrors the BYOK
     /// `runtime_cancel`. Polled by `generate()`'s cancel hook so a runtime-level
     /// cancel kills in-flight CLI subprocesses.
@@ -342,6 +623,13 @@ pub struct CliBridgeModelRuntime {
     /// leakier than the raw terminal capture. Defaults to [`PatternRedactor`]
     /// (the same default the capture lane uses).
     redactor: Arc<dyn SecretRedactor>,
+    /// Whether JSON-stream output should also be converted into structured
+    /// `FR-EVT-AGENT-*` events by this runtime. Defaults to true for direct
+    /// CLI-lane usage. Operator Chat disables this because it already replays
+    /// the same stdout into canonical lane messages and emits its own
+    /// `FR-EVT-AGENT-*` evidence there; infer telemetry remains separately
+    /// controlled by `lane_obs`.
+    emit_agent_activity_events: bool,
 }
 
 impl std::fmt::Debug for CliBridgeModelRuntime {
@@ -358,17 +646,30 @@ impl CliBridgeModelRuntime {
     /// Construct a CLI-bridge swarm runtime from a live byte-source spawner
     /// (`LiveCliSpawner` in production, a mock in tests) and the operator CLI
     /// config that every `load()` registers.
-    pub fn new(spawner: Arc<dyn CliSubprocessSpawner>, config_template: CliBridgeConfig) -> Self {
+    pub fn new(spawner: Arc<dyn CliSubprocessSpawner>, config: AllowlistedCliBridgeConfig) -> Self {
+        let (config_template, model_allowlist) = config.into_parts();
         Self {
             inner: OfficialCliBridgeRuntime::new(spawner.clone()),
             spawner,
             config_template,
+            model_allowlist,
+            invocation_context: None,
             runtime_cancel: CancellationToken::new(),
             declared_capabilities: OfficialCliBridgeRuntime::cli_bridge_capabilities(),
             lane_obs: None,
             session_instance_id: None,
             redactor: Arc::new(PatternRedactor),
+            emit_agent_activity_events: true,
         }
+    }
+
+    /// Attach the authoritative invocation context composed from the swarm
+    /// [`SpawnRequest`](crate::swarm_orchestration::SpawnRequest). A runtime
+    /// without this context fails generation closed before spawning a child.
+    pub fn with_invocation_context(mut self, context: CliInvocationContext) -> Self {
+        self.session_instance_id = context.session_id.clone();
+        self.invocation_context = Some(context);
+        self
     }
 
     /// Thread a [`CloudLaneObservability`] bundle so `generate()` emits
@@ -391,7 +692,11 @@ impl CliBridgeModelRuntime {
     /// seam, only the composite session-id seams. Never dropped, but invisible to
     /// the per-session timeline until correlation is threaded.
     pub fn with_session_correlation(mut self, instance_id: impl Into<String>) -> Self {
-        self.session_instance_id = Some(instance_id.into());
+        let instance_id = instance_id.into();
+        self.session_instance_id = Some(instance_id.clone());
+        if let Some(context) = self.invocation_context.as_mut() {
+            context.session_id = Some(instance_id);
+        }
         self
     }
 
@@ -399,6 +704,15 @@ impl CliBridgeModelRuntime {
     /// [`PatternRedactor`], the same default the terminal capture lane uses).
     pub fn with_redactor(mut self, redactor: Arc<dyn SecretRedactor>) -> Self {
         self.redactor = redactor;
+        self
+    }
+
+    /// Suppress runtime-level structured `FR-EVT-AGENT-*` emission while
+    /// leaving raw token streaming and `FR-EVT-LLM-INFER-*` observability
+    /// unchanged. Used by replay-captured lanes such as Operator Chat to avoid
+    /// duplicate agent evidence for the same official-CLI JSONL stream.
+    pub fn without_agent_activity_events(mut self) -> Self {
+        self.emit_agent_activity_events = false;
         self
     }
 
@@ -438,25 +752,49 @@ impl CliBridgeModelRuntime {
         let prompt = req.prompt.text.clone();
         let req_cancel = req.cancel.clone();
         let runtime_cancel = self.runtime_cancel.clone();
+        let stream_cancel = CancellationToken::new();
+        let worker_stream_cancel = stream_cancel.clone();
+        let request_correlation = request_id.to_string();
+        let mut invocation = match self.invocation_context.clone() {
+            Some(context) => context,
+            None => {
+                return single_error_stream(ModelRuntimeError::GenerateError(
+                    "official CLI bridge generate: missing authoritative invocation context"
+                        .to_string(),
+                ));
+            }
+        };
+        invocation.registered_model_id = Some(req.id);
+        invocation.model_identity = model_name.clone();
+        let session_id = invocation.session_id.clone();
+        if invocation.trace_id.is_none() {
+            invocation.trace_id = Some(
+                invocation
+                    .parent_session_id
+                    .clone()
+                    .or_else(|| session_id.clone())
+                    .unwrap_or_else(|| request_correlation.clone()),
+            );
+        }
+        invocation.span_id = Some(request_correlation.clone());
+        invocation.cancellation_id = Some(format!("cli-cancel-{request_correlation}"));
+        invocation.reclaim_key = Some(format!("cli-reclaim-{request_correlation}"));
 
-        // The blocking, poll-based spawn must NOT run on a tokio worker thread:
-        // run it on a dedicated OS thread that owns the (non-Send-friendly)
-        // `on_chunk` closure and sends each decoded chunk onto the tokio channel.
+        // The blocking, poll-based spawn must NOT run on a tokio worker thread.
+        // A separate owned decoder worker consumes a bounded chunk queue; the
+        // subprocess timeout/cancel loop never executes decoding or callbacks.
         std::thread::spawn(move || {
-            let mut token_index: u32 = 0;
-            let mut decoder = Utf8ChunkDecoder::new();
-            let mut send_failed = false;
-
-            {
-                let tx_chunks = &tx;
-                let mut on_chunk = |bytes: &[u8]| {
-                    if send_failed {
-                        return;
-                    }
-                    let text = decoder.push(bytes);
+            let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
+            let token_tx = tx.clone();
+            let decoder_worker = std::thread::spawn(move || {
+                let mut token_index: u32 = 0;
+                let mut decoder = Utf8ChunkDecoder::new();
+                let mut send_failed = false;
+                while let Some(bytes) = chunk_rx.blocking_recv() {
+                    let text = decoder.push(&bytes);
                     if !text.is_empty() {
                         token_index = token_index.saturating_add(1);
-                        if tx_chunks
+                        if token_tx
                             .send(Ok(GeneratedToken {
                                 token_id: token_index,
                                 text,
@@ -465,55 +803,53 @@ impl CliBridgeModelRuntime {
                             }))
                             .is_err()
                         {
-                            // Receiver dropped: caller no longer cares. Stop
-                            // forwarding; the spawn loop still drains the pipe.
                             send_failed = true;
+                            break;
                         }
                     }
-                };
-                let should_cancel = || req_cancel.is_cancelled() || runtime_cancel.is_cancelled();
-
-                let result = spawner.spawn_streaming_cancellable(
-                    &config,
-                    &model_name,
-                    &prompt,
-                    &mut on_chunk,
-                    &should_cancel,
-                );
-
-                // Flush any trailing bytes left in the decoder as a final token.
+                }
                 let tail = decoder.finish();
                 if !send_failed && !tail.is_empty() {
                     token_index = token_index.saturating_add(1);
-                    if tx
+                    send_failed = token_tx
                         .send(Ok(GeneratedToken {
                             token_id: token_index,
                             text: tail,
                             logprob: None,
                             finish_reason: None,
                         }))
-                        .is_err()
-                    {
-                        send_failed = true;
-                    }
+                        .is_err();
                 }
+                send_failed
+            });
 
-                if !send_failed {
-                    match result {
-                        Ok(receipt) => {
-                            let finish = if receipt.cancelled {
-                                FinishReason::Cancelled
-                            } else {
-                                FinishReason::Stop
-                            };
-                            let _ = tx.send(Ok(terminal_token(finish)));
-                        }
-                        Err(err) => {
-                            // HONEST error item — not a silent empty stream.
-                            let _ = tx.send(Err(ModelRuntimeError::GenerateError(format!(
-                                "official CLI bridge generate failed: {err}"
-                            ))));
-                        }
+            let cancellation =
+                CliCancellationContext::new(vec![req_cancel, runtime_cancel, worker_stream_cancel]);
+            let result = spawner.spawn_streaming_cancellable(
+                &config,
+                &invocation,
+                &model_name,
+                &prompt,
+                &chunk_tx,
+                &cancellation,
+            );
+            drop(chunk_tx);
+            let send_failed = decoder_worker.join().unwrap_or(true);
+
+            if !send_failed {
+                match result {
+                    Ok(receipt) => {
+                        let finish = if receipt.cancelled {
+                            FinishReason::Cancelled
+                        } else {
+                            FinishReason::Stop
+                        };
+                        let _ = tx.send(Ok(terminal_token(finish)));
+                    }
+                    Err(err) => {
+                        let _ = tx.send(Err(ModelRuntimeError::GenerateError(format!(
+                            "official CLI bridge generate failed: {err}"
+                        ))));
                     }
                 }
             }
@@ -523,7 +859,9 @@ impl CliBridgeModelRuntime {
         // Structured agent-activity capture is built ONLY in a JSON-stream output
         // mode. In RawText mode the line buffer is never constructed and there is
         // zero behaviour change (the raw GeneratedToken text streams as before).
-        let agent_capture = if is_json_stream_mode(self.config_template.output_format) {
+        let agent_capture = if self.emit_agent_activity_events
+            && is_json_stream_mode(self.config_template.output_format)
+        {
             Some(AgentCaptureState {
                 cli_kind: self.config_template.cli_kind,
                 instance_id: self.session_instance_id.clone(),
@@ -537,6 +875,7 @@ impl CliBridgeModelRuntime {
 
         let state = InferEmitStreamState {
             rx,
+            infer_emitter: InferEventEmitter::new(recorder.clone()),
             recorder,
             model_id: infer_model_id,
             request_id,
@@ -546,6 +885,7 @@ impl CliBridgeModelRuntime {
             generated: 0,
             finish: FinishReason::Stop,
             ended: false,
+            stream_cancel,
             agent_capture,
         };
 
@@ -554,17 +894,15 @@ impl CliBridgeModelRuntime {
             // so START/END are paired even for an empty/immediately-failing run.
             if !st.started {
                 st.started = true;
-                emit_infer(
-                    &st.recorder,
-                    infer_start_event(
+                st.infer_emitter
+                    .emit_and_wait(infer_start_event(
                         st.model_id,
                         st.request_id,
                         st.prompt_tokens,
                         "",
                         CLI_BRIDGE_ADAPTER,
-                    ),
-                )
-                .await;
+                    ))
+                    .await;
             }
             match st.rx.recv().await {
                 Some(item) => {
@@ -579,9 +917,8 @@ impl CliBridgeModelRuntime {
                                 // long generation does not flood the recorder.
                                 if should_emit_token_event(st.generated) {
                                     let latency = st.start.elapsed().as_millis() as u64;
-                                    emit_infer(
-                                        &st.recorder,
-                                        infer_token_event(
+                                    st.infer_emitter
+                                        .emit_and_wait(infer_token_event(
                                             st.model_id,
                                             st.request_id,
                                             st.generated,
@@ -589,9 +926,8 @@ impl CliBridgeModelRuntime {
                                             &token.text,
                                             latency,
                                             CLI_BRIDGE_ADAPTER,
-                                        ),
-                                    )
-                                    .await;
+                                        ))
+                                        .await;
                                 }
                                 // STRUCTURED: in a JSON-stream mode, feed the raw
                                 // token text through the line buffer and emit an
@@ -659,24 +995,9 @@ impl CliBridgeModelRuntime {
                             }
                         }
                     }
-                    if !st.ended {
-                        st.ended = true;
-                        let total = st.start.elapsed().as_millis() as u64;
-                        emit_infer(
-                            &st.recorder,
-                            infer_end_event(
-                                st.model_id,
-                                st.request_id,
-                                st.prompt_tokens,
-                                st.generated,
-                                total,
-                                0,
-                                total,
-                                st.finish,
-                                CLI_BRIDGE_ADAPTER,
-                            ),
-                        )
-                        .await;
+                    let finish = st.finish;
+                    if let Some(received) = st.claim_terminal_emit(finish) {
+                        let _ = received.await;
                     }
                     None
                 }
@@ -721,6 +1042,7 @@ impl ModelRuntime for CliBridgeModelRuntime {
                     .to_string(),
             )
         })?;
+        self.model_allowlist.validate(model_name)?;
         let now_utc = chrono::Utc::now().to_rfc3339();
         // register_bridge validates exe-exists / {prompt}-placeholder / timeout
         // and mints the runtime-keyed ModelId v7 — the existing tested path.
@@ -740,6 +1062,14 @@ impl ModelRuntime for CliBridgeModelRuntime {
 
     fn generate(&self, req: GenerateRequest) -> TokenStream {
         self.streaming_generate(req)
+    }
+
+    fn answer_from_output(&self, output: String) -> Result<String, ModelRuntimeError> {
+        cli_answer(
+            self.config_template.cli_kind,
+            self.config_template.output_format,
+            output,
+        )
     }
 
     async fn score(&self, _id: ModelId, _sequence: Vec<u32>) -> Result<Score, ModelRuntimeError> {
@@ -815,11 +1145,18 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")
     }
 
-    fn good_config() -> CliBridgeConfig {
+    fn raw_good_config() -> CliBridgeConfig {
         CliBridgeConfig {
             cli_kind: CliKind::ClaudeCode,
             executable_path: temp_exe(),
-            args_template: vec!["--prompt".to_string(), "{prompt}".to_string()],
+            // validate_model_binding (official_cli_bridge.rs) requires exactly one standalone
+            // `{model}` bound through `--model` for Claude-dialect bridges.
+            args_template: vec![
+                "--model".to_string(),
+                "{model}".to_string(),
+                "--prompt".to_string(),
+                "{prompt}".to_string(),
+            ],
             output_format: CliOutputFormat::RawText,
             env_vars: HashMap::new(),
             working_dir: None,
@@ -827,12 +1164,47 @@ mod tests {
         }
     }
 
+    fn allowlisted_config(config: CliBridgeConfig, models: &[&str]) -> AllowlistedCliBridgeConfig {
+        AllowlistedCliBridgeConfig::new(
+            config,
+            CliModelAllowlist::new(models.iter().map(|model| (*model).to_string()))
+                .expect("test allowlist"),
+        )
+    }
+
+    fn good_config() -> AllowlistedCliBridgeConfig {
+        allowlisted_config(raw_good_config(), &["claude-sonnet"])
+    }
+
     /// A Claude-dialect config in JSON-stream mode (structured agent-activity
     /// capture ON).
-    fn good_config_json() -> CliBridgeConfig {
-        CliBridgeConfig {
-            output_format: CliOutputFormat::JsonStream,
-            ..good_config()
+    fn good_config_json() -> AllowlistedCliBridgeConfig {
+        let mut config = raw_good_config();
+        config.output_format = CliOutputFormat::JsonStream;
+        allowlisted_config(config, &["claude-sonnet"])
+    }
+
+    fn config_with_model_allowlist(models: &[&str]) -> AllowlistedCliBridgeConfig {
+        let mut config = raw_good_config();
+        config.env_vars.insert(
+            CLI_BRIDGE_MODEL_ALLOWLIST_METADATA_ENV.to_string(),
+            serde_json::to_string(models).expect("encode model allowlist fixture"),
+        );
+        AllowlistedCliBridgeConfig::from_config_metadata(config)
+            .expect("decode model allowlist fixture")
+    }
+
+    fn official_cli_load_spec(model_name: &str) -> LoadSpec {
+        LoadSpec {
+            artifact_path: PathBuf::new(),
+            sha256_expected: String::new(),
+            runtime_kind: crate::model_runtime::RuntimeKind::Candle,
+            sampling_defaults: SamplingParams::default(),
+            kv_cache_policy: crate::model_runtime::KvCachePolicy::default(),
+            declared_capabilities: ModelCapabilities::default(),
+            provider: ProviderKind::OfficialCli,
+            engine_origin: Some(model_name.to_string()),
+            external_engine_import: None,
         }
     }
 
@@ -858,10 +1230,36 @@ mod tests {
     struct ChunkSpawner {
         chunks: Vec<Vec<u8>>,
     }
+
+    #[derive(Default)]
+    struct PinCapturingSpawner {
+        pinned: Mutex<Vec<CliBridgeConfig>>,
+    }
+
+    impl CliSubprocessSpawner for PinCapturingSpawner {
+        fn pin_config(&self, config: &CliBridgeConfig) -> Result<(), OfficialCliBridgeError> {
+            self.pinned
+                .lock()
+                .expect("pin capture")
+                .push(config.clone());
+            Ok(())
+        }
+
+        fn spawn(
+            &self,
+            _config: &CliBridgeConfig,
+            _invocation: &CliInvocationContext,
+            _model_name: &str,
+            _prompt: &str,
+        ) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
+            unreachable!("model allowlist tests do not spawn")
+        }
+    }
     impl CliSubprocessSpawner for ChunkSpawner {
         fn spawn(
             &self,
             _config: &CliBridgeConfig,
+            _invocation: &CliInvocationContext,
             _model_name: &str,
             _prompt: &str,
         ) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
@@ -881,13 +1279,19 @@ mod tests {
         fn spawn_streaming(
             &self,
             _config: &CliBridgeConfig,
+            _invocation: &CliInvocationContext,
             _model_name: &str,
             _prompt: &str,
-            on_chunk: &mut dyn FnMut(&[u8]),
+            chunk_sender: &tokio::sync::mpsc::Sender<Vec<u8>>,
         ) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
             let mut full = Vec::new();
             for chunk in &self.chunks {
-                on_chunk(chunk);
+                chunk_sender.try_send(chunk.clone()).map_err(|failure| {
+                    OfficialCliBridgeError::SpawnFailed {
+                        reason: failure.to_string(),
+                        exit_code: None,
+                    }
+                })?;
                 full.extend_from_slice(chunk);
             }
             Ok(CliInvocationReceipt {
@@ -905,6 +1309,7 @@ mod tests {
         fn spawn(
             &self,
             _config: &CliBridgeConfig,
+            _invocation: &CliInvocationContext,
             _model_name: &str,
             _prompt: &str,
         ) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
@@ -915,16 +1320,19 @@ mod tests {
         }
     }
 
-    /// Spawner that loops emitting chunks until `should_cancel()` is observed,
+    /// Spawner that loops emitting chunks until cancellation is observed,
     /// then kills (simulated) and returns a cancelled receipt. Records that the
     /// cancel hook fired so the test can assert the kill path was driven.
     struct CancelAwareSpawner {
         observed_cancel: Arc<AtomicBool>,
+        finished: Arc<AtomicBool>,
+        emit_initial_chunk: bool,
     }
     impl CliSubprocessSpawner for CancelAwareSpawner {
         fn spawn(
             &self,
             _config: &CliBridgeConfig,
+            _invocation: &CliInvocationContext,
             _model_name: &str,
             _prompt: &str,
         ) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
@@ -939,17 +1347,27 @@ mod tests {
         fn spawn_streaming_cancellable(
             &self,
             _config: &CliBridgeConfig,
+            _invocation: &CliInvocationContext,
             _model_name: &str,
             _prompt: &str,
-            on_chunk: &mut dyn FnMut(&[u8]),
-            should_cancel: &dyn Fn() -> bool,
+            chunk_sender: &tokio::sync::mpsc::Sender<Vec<u8>>,
+            cancellation: &CliCancellationContext,
         ) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
-            // Emit a first chunk, then spin until cancellation is observed.
-            on_chunk(b"first ");
+            // Optionally remain completely silent so drop-cancellation does not
+            // depend on receiver-loss being discovered through token delivery.
+            if self.emit_initial_chunk {
+                chunk_sender
+                    .try_send(b"first ".to_vec())
+                    .map_err(|failure| OfficialCliBridgeError::SpawnFailed {
+                        reason: failure.to_string(),
+                        exit_code: None,
+                    })?;
+            }
             let mut spins = 0u32;
             loop {
-                if should_cancel() {
+                if cancellation.is_cancelled() {
                     self.observed_cancel.store(true, Ordering::SeqCst);
+                    self.finished.store(true, Ordering::SeqCst);
                     return Ok(CliInvocationReceipt {
                         model_id: ModelId::new_v7(),
                         stdout: "first ".to_string(),
@@ -962,6 +1380,7 @@ mod tests {
                 spins += 1;
                 if spins > 2000 {
                     // Safety valve so a broken test never hangs CI.
+                    self.finished.store(true, Ordering::SeqCst);
                     return Ok(CliInvocationReceipt {
                         model_id: ModelId::new_v7(),
                         stdout: "first ".to_string(),
@@ -974,10 +1393,33 @@ mod tests {
         }
     }
 
+    fn test_invocation_context() -> CliInvocationContext {
+        let mut context = CliInvocationContext::new("TEST_ROLE", "claude-sonnet");
+        context.owner_wp = Some("WP-TEST".to_string());
+        context.role_id = Some("TEST_ROLE".to_string());
+        context.wp_id = Some("WP-TEST".to_string());
+        context.mt_id = Some("MT-003".to_string());
+        context.session_id = Some("mid#0".to_string());
+        context.parent_session_id = Some("parent-test".to_string());
+        context.trace_id = Some("trace-test".to_string());
+        context.requested_trust_class = Some(crate::sandbox::TrustClass::Trusted);
+        context.requested_isolation_tier = Some(crate::sandbox::IsolationTier::Tier1Container);
+        context.requested_sandbox_capabilities = Some(std::collections::BTreeSet::from([
+            crate::sandbox::RequiredCapability::HighStdioThroughput,
+        ]));
+        context.requested_net_policy = Some(crate::sandbox::NetPolicy::HostInherited);
+        context.requested_execution_policy_ref =
+            Some("execution-policy://test/cli-runtime".to_string());
+        context.swarm_id = Some("runtime-test-swarm".to_string());
+        context.worktree_id = Some("runtime-test-worktree".to_string());
+        context
+    }
+
     async fn loaded_runtime(
         spawner: Arc<dyn CliSubprocessSpawner>,
     ) -> (CliBridgeModelRuntime, ModelId) {
-        let mut rt = CliBridgeModelRuntime::new(spawner, good_config());
+        let mut rt = CliBridgeModelRuntime::new(spawner, good_config())
+            .with_invocation_context(test_invocation_context());
         let spec = crate::model_runtime::LoadSpec {
             artifact_path: PathBuf::new(),
             sha256_expected: String::new(),
@@ -991,6 +1433,62 @@ mod tests {
         };
         let id = rt.load(spec).await.expect("load registers the bridge");
         (rt, id)
+    }
+
+    #[tokio::test]
+    async fn stored_model_allowlist_accepts_only_declared_model_and_is_not_child_env() {
+        let spawner = Arc::new(PinCapturingSpawner::default());
+        let mut runtime = CliBridgeModelRuntime::new(
+            spawner.clone(),
+            config_with_model_allowlist(&["gpt-5.4", "gpt-5.3-codex"]),
+        );
+
+        runtime
+            .load(official_cli_load_spec("gpt-5.4"))
+            .await
+            .expect("allowlisted official CLI model loads");
+
+        let pinned = spawner.pinned.lock().expect("pin capture");
+        assert_eq!(pinned.len(), 1);
+        assert!(
+            !pinned[0]
+                .env_vars
+                .contains_key(CLI_BRIDGE_MODEL_ALLOWLIST_METADATA_ENV),
+            "internal allowlist metadata must be consumed before executable config pinning or child env projection"
+        );
+    }
+
+    #[tokio::test]
+    async fn stored_model_allowlist_rejects_undeclared_model_before_registration() {
+        let spawner = Arc::new(PinCapturingSpawner::default());
+        let mut runtime =
+            CliBridgeModelRuntime::new(spawner.clone(), config_with_model_allowlist(&["gpt-5.4"]));
+
+        let error = runtime
+            .load(official_cli_load_spec("gpt-5.3-codex"))
+            .await
+            .expect_err("undeclared official CLI model must fail closed");
+
+        assert!(error.to_string().contains("not in the operator allowlist"));
+        assert!(
+            spawner.pinned.lock().expect("pin capture").is_empty(),
+            "rejected model must fail before executable registration"
+        );
+    }
+
+    #[tokio::test]
+    async fn malformed_stored_model_allowlist_fails_closed_before_registration() {
+        let spawner = Arc::new(PinCapturingSpawner::default());
+        let mut config = raw_good_config();
+        config.env_vars.insert(
+            CLI_BRIDGE_MODEL_ALLOWLIST_METADATA_ENV.to_string(),
+            "not-json".to_string(),
+        );
+        let error = AllowlistedCliBridgeConfig::from_config_metadata(config)
+            .expect_err("malformed stored allowlist must fail closed at construction");
+
+        assert!(error.contains("allowlist metadata is invalid"));
+        assert!(spawner.pinned.lock().expect("pin capture").is_empty());
     }
 
     /// Test 1: generate streams stdout AS TOKENS live (>=3 tokens, in order,
@@ -1055,8 +1553,11 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn generate_cancellation_kills_child_and_ends_stream() {
         let observed = Arc::new(AtomicBool::new(false));
+        let finished = Arc::new(AtomicBool::new(false));
         let spawner = Arc::new(CancelAwareSpawner {
             observed_cancel: observed.clone(),
+            finished: finished.clone(),
+            emit_initial_chunk: true,
         });
         let (rt, id) = loaded_runtime(spawner).await;
         let mut req = gen_req(id);
@@ -1085,6 +1586,34 @@ mod tests {
         assert!(
             observed.load(Ordering::SeqCst),
             "the spawner must have observed the cancel hook (kill path driven)"
+        );
+        assert!(finished.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn dropping_unpolled_silent_stream_cancels_and_finishes_spawner() {
+        let observed = Arc::new(AtomicBool::new(false));
+        let finished = Arc::new(AtomicBool::new(false));
+        let spawner = Arc::new(CancelAwareSpawner {
+            observed_cancel: observed.clone(),
+            finished: finished.clone(),
+            emit_initial_chunk: false,
+        });
+        let (rt, id) = loaded_runtime(spawner).await;
+
+        let stream = rt.generate(gen_req(id));
+        drop(stream);
+
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while !finished.load(Ordering::SeqCst) {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("silent spawner must finish after its unpolled stream is dropped");
+        assert!(
+            observed.load(Ordering::SeqCst),
+            "stream drop must reach the spawner cancellation context"
         );
     }
 
@@ -1202,6 +1731,7 @@ mod tests {
         // sampled TOKEN event (LLM_INFER_TOKEN_SAMPLE_INTERVAL = 16).
         let chunks: Vec<Vec<u8>> = (0..20).map(|_| b"x".to_vec()).collect();
         let mut rt = CliBridgeModelRuntime::new(Arc::new(ChunkSpawner { chunks }), good_config())
+            .with_invocation_context(test_invocation_context())
             .with_lane_observability(obs);
         let spec = crate::model_runtime::LoadSpec {
             artifact_path: PathBuf::new(),
@@ -1273,6 +1803,74 @@ mod tests {
             end.get("tokens_generated").and_then(|v| v.as_u64()),
             Some(20)
         );
+    }
+
+    /// The inference events belong to the login whose request generates: its session finds them in its
+    /// own workspace, another session does not, and without a signed-in request they have no owner.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn infer_events_belong_to_the_login_that_generates() {
+        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter};
+        use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
+
+        const WORKSPACE: &str = "ws-infer-owner";
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let mut rt = CliBridgeModelRuntime::new(
+            Arc::new(ChunkSpawner { chunks: vec![b"x".to_vec()] }),
+            good_config(),
+        )
+        .with_invocation_context(test_invocation_context())
+        .with_lane_observability(Arc::new(CloudLaneObservability {
+            flight_recorder: recorder.clone(),
+            consent: None,
+        }));
+        let id = rt.load(official_cli_load_spec("claude-sonnet")).await.expect("load");
+        let owned_by = |session: &str| {
+            DuckDbFlightRecorder::events_of_sessions(
+                &recorder.connection(),
+                EventFilter { wsid: Some(WORKSPACE.to_owned()), ..Default::default() },
+                &[session.to_owned()],
+            )
+            .expect("read the events of a session")
+        };
+
+        // No signed-in request: both events are stored, neither has an owner.
+        rt.generate(gen_req(id)).collect::<Vec<_>>().await;
+        let stored = recorder.list_events(EventFilter::default()).await.expect("list the events");
+        assert_eq!(stored.len(), 2);
+        assert!(stored.iter().all(|event| event.wsids.is_empty()));
+
+        let session = Uuid::now_v7().to_string();
+        let caller = RecordUserScope {
+            grant_id: None,
+            workspace_id: Some(WORKSPACE.to_owned()),
+            session_token: "0".repeat(64),
+            channel_binding_hash: None,
+            resource_id: Uuid::now_v7().to_string(),
+            session_id: session.clone(),
+            capability_id: "fs.write".to_owned(),
+            action: ResourceAction::Create,
+        };
+        // The request ends before the stream is read, as at a launch.
+        let stream = crate::storage::surreal::with_current_record_user_scope(caller, async {
+            rt.generate(gen_req(id))
+        })
+        .await;
+        assert_eq!(stream.collect::<Vec<_>>().await.len(), 2, "one text and the end");
+        let stored = recorder.list_events(EventFilter::default()).await.expect("list the events");
+        assert_eq!(stored.len(), 4);
+        let mut own = stored
+            .iter()
+            .filter(|event| event.wsids == [WORKSPACE])
+            .map(|event| event.event_id)
+            .collect::<Vec<_>>();
+        own.sort();
+        assert_eq!(own.len(), 2);
+        let mut owned = owned_by(&session);
+        owned.sort();
+        assert_eq!(owned, own);
+        assert!(owned_by(&Uuid::now_v7().to_string()).is_empty());
+        assert!(stored.iter().all(|event| !event.payload.to_string().contains(&"0".repeat(64))));
     }
 
     /// Without observability, generate() emits NO FR events but produces the
@@ -1360,6 +1958,7 @@ mod tests {
 
         let mut rt =
             CliBridgeModelRuntime::new(Arc::new(ChunkSpawner { chunks }), good_config_json())
+                .with_invocation_context(test_invocation_context())
                 .with_lane_observability(obs_with(recorder.clone()))
                 .with_session_correlation("mid#0");
         let id = rt.load(cli_spec()).await.expect("load");
@@ -1414,6 +2013,260 @@ mod tests {
         );
     }
 
+    /// What a routed stage stores for `events` of the tool.
+    fn answer_of(
+        cli_kind: CliKind,
+        output_format: CliOutputFormat,
+        events: &[serde_json::Value],
+    ) -> Result<String, String> {
+        let mut config = raw_good_config();
+        config.cli_kind = cli_kind;
+        config.output_format = output_format;
+        let runtime = CliBridgeModelRuntime::new(
+            Arc::new(FailingSpawner),
+            allowlisted_config(config, &["claude-sonnet"]),
+        );
+        let log: String = events.iter().map(|event| format!("{event}\n")).collect();
+        runtime
+            .answer_from_output(log)
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn mt172_the_answer_of_codex_is_its_last_message() {
+        let item = |id: &str, item: serde_json::Value| {
+            let mut event = serde_json::json!({"type": "item.completed", "item": item});
+            event["item"]["id"] = id.into();
+            event
+        };
+        let log = [
+            serde_json::json!({"type": "thread.started", "thread_id": "t"}),
+            serde_json::json!({"type": "turn.started"}),
+            item("0", serde_json::json!({"type": "reasoning", "text": "a thought"})),
+            item("1", serde_json::json!({"type": "agent_message", "text": "I read the file first."})),
+            item(
+                "2",
+                serde_json::json!({"type": "command_execution", "command": "type a.txt",
+                    "aggregated_output": "text of the file", "status": "completed"}),
+            ),
+            item("3", serde_json::json!({"type": "agent_message", "text": "line one\nline two"})),
+            serde_json::json!({"type": "turn.completed", "usage": {"input_tokens": 1}}),
+        ];
+        assert_eq!(
+            answer_of(CliKind::CodexCli, CliOutputFormat::JsonStream, &log),
+            Ok("line one\nline two".to_owned())
+        );
+        // The turn can still fail after a message.
+        let mut failed = log.to_vec();
+        *failed.last_mut().expect("the last event") =
+            serde_json::json!({"type": "turn.failed", "error": {"message": "limit"}});
+        let error = answer_of(CliKind::CodexCli, CliOutputFormat::JsonStream, &failed)
+            .expect_err("a failed turn has no answer");
+        assert!(error.contains("its turn failed"), "{error}");
+    }
+
+    /// A tool result, a subagent and the pieces of the message come before the answer.
+    #[test]
+    fn mt172_the_answer_of_claude_is_its_last_message() {
+        let assistant = |parent: serde_json::Value, block: serde_json::Value| {
+            serde_json::json!({"type": "assistant", "parent_tool_use_id": parent,
+                "message": {"content": [block]}})
+        };
+        let text = |text: &str| serde_json::json!({"type": "text", "text": text});
+        let piece = |text: &str| {
+            serde_json::json!({"type": "stream_event", "event": {"type": "content_block_delta",
+                "delta": {"type": "text_delta", "text": text}}})
+        };
+        let result = serde_json::json!({"type": "result", "subtype": "success", "is_error": false,
+            "result": "the answer"});
+        let mut log = vec![
+            serde_json::json!({"type": "system", "subtype": "init", "session_id": "s"}),
+            assistant(
+                serde_json::Value::Null,
+                serde_json::json!({"type": "tool_use", "id": "toolu_1", "name": "Task", "input": {}}),
+            ),
+            serde_json::json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "toolu_1", "content": "text of the tool"}]}}),
+            piece("the "),
+            piece("answer"),
+            assistant(serde_json::Value::Null, text("the answer")),
+            assistant("toolu_1".into(), text("text of a subagent")),
+        ];
+        let answer = Ok("the answer".to_owned());
+        assert_eq!(
+            answer_of(CliKind::ClaudeCode, CliOutputFormat::JsonStream, &log),
+            answer,
+            "without a result event"
+        );
+        log.push(result.clone());
+        assert_eq!(
+            answer_of(CliKind::ClaudeCode, CliOutputFormat::JsonStream, &log),
+            answer
+        );
+        assert_eq!(
+            answer_of(CliKind::ClaudeCode, CliOutputFormat::Json, &[result]),
+            answer,
+            "the only event of the format json"
+        );
+        // A run that reached its limit, or whose result is empty, has a message, but no answer.
+        for result in [
+            serde_json::json!({"type": "result", "subtype": "error_max_turns", "is_error": false}),
+            serde_json::json!({"type": "result", "subtype": "success", "is_error": false, "result": ""}),
+            serde_json::json!({"type": "result", "subtype": "success", "is_error": true, "result": "limit"}),
+        ] {
+            *log.last_mut().expect("the last event") = result;
+            let error = answer_of(CliKind::ClaudeCode, CliOutputFormat::JsonStream, &log)
+                .expect_err("the earlier message is no answer");
+            assert!(error.contains("its result is empty or an error"), "{error}");
+        }
+    }
+
+    /// The samples follow `packages/core/src/output/types.ts` and `json-formatter.ts` of the Gemini CLI v0.74.1.
+    #[test]
+    fn mt172_the_answer_of_gemini_json_is_its_response() {
+        let answer_of_json = |output: serde_json::Value| {
+            let mut config = raw_good_config();
+            config.cli_kind = CliKind::GeminiCli;
+            config.output_format = CliOutputFormat::Json;
+            let runtime = CliBridgeModelRuntime::new(
+                Arc::new(FailingSpawner),
+                allowlisted_config(config, &["claude-sonnet"]),
+            );
+            // The CLI writes the object over several lines.
+            let output = serde_json::to_string_pretty(&output).expect("write the sample");
+            runtime.answer_from_output(output).map_err(|error| error.to_string())
+        };
+        let stats = serde_json::json!({"models": {}, "tools": {"totalCalls": 1}});
+        assert_eq!(
+            answer_of_json(serde_json::json!({
+                "session_id": "s", "response": "line one\nline two", "stats": stats.clone()})),
+            Ok("line one\nline two".to_owned())
+        );
+        let failure = serde_json::json!({"type": "FatalTurnLimitedError", "message": "LOG", "code": 53});
+        for output in [
+            serde_json::json!({"session_id": "s", "error": failure.clone()}),
+            serde_json::json!({"session_id": "s", "response": "cut off", "stats": stats, "error": failure}),
+            serde_json::json!({"session_id": "s", "response": ""}),
+        ] {
+            let error = answer_of_json(output).expect_err("no response, no answer");
+            assert!(error.contains("no response or an error"), "{error}");
+            assert!(!error.contains("LOG"), "{error}");
+        }
+    }
+
+    #[test]
+    fn mt172_the_answer_of_a_gemini_stream_is_its_last_message() {
+        let event = |mut event: serde_json::Value| {
+            event["timestamp"] = "2026-12-23T00:00:00.000Z".into();
+            event
+        };
+        let piece = |text: &str| {
+            event(serde_json::json!({
+                "type": "message", "role": "assistant", "content": text, "delta": true}))
+        };
+        let mut log = vec![
+            event(serde_json::json!({"type": "init", "session_id": "s", "model": "gemini"})),
+            event(serde_json::json!({"type": "message", "role": "user", "content": "the prompt"})),
+            piece("I read the file first."),
+            event(serde_json::json!({"type": "tool_use", "tool_name": "read_file", "tool_id": "1",
+                "parameters": {"path": "a.txt"}})),
+            event(serde_json::json!({"type": "tool_result", "tool_id": "1", "status": "success",
+                "output": "text of the file"})),
+            piece("the "),
+            piece("answer"),
+            event(serde_json::json!({"type": "result", "status": "success", "stats": {}})),
+        ];
+        assert_eq!(
+            answer_of(CliKind::GeminiCli, CliOutputFormat::JsonStream, &log),
+            Ok("the answer".to_owned())
+        );
+        *log.last_mut().expect("the last event") = event(serde_json::json!({
+            "type": "result", "status": "error", "error": {"type": "Error", "message": "LOG"}}));
+        let error = answer_of(CliKind::GeminiCli, CliOutputFormat::JsonStream, &log)
+            .expect_err("a failed run has no answer");
+        assert!(error.contains("its result is an error") && !error.contains("LOG"), "{error}");
+    }
+
+    #[test]
+    fn mt172_json_output_without_an_answer_is_an_error_without_the_log() {
+        let tool_result = serde_json::json!({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t", "content": "SECRET-LOG"}]}});
+        let command = serde_json::json!({"type": "item.completed", "item": {"id": "1",
+            "type": "command_execution", "command": "SECRET-LOG", "status": "completed"}});
+        for (kind, events) in [
+            (CliKind::ClaudeCode, vec![tool_result]),
+            (CliKind::CodexCli, vec![command]),
+            (CliKind::CodexCli, vec!["SECRET-LOG".into()]),
+            (CliKind::GeminiCli, vec![serde_json::json!({"text": "SECRET-LOG"})]),
+            (CliKind::Other, vec![serde_json::json!({"unknown": "SECRET-LOG"})]),
+            (CliKind::CodexCli, Vec::new()),
+        ] {
+            let error = answer_of(kind, CliOutputFormat::JsonStream, &events)
+                .expect_err("no message, no answer");
+            assert!(error.contains("gave no answer"), "{kind:?}: {error}");
+            let names_the_way_out = error.contains("set its output format to raw text");
+            assert_eq!(names_the_way_out, kind == CliKind::Other, "{kind:?}: {error}");
+            assert!(!error.contains("SECRET-LOG"), "{kind:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn mt172_raw_text_is_the_answer_unchanged() {
+        let runtime = CliBridgeModelRuntime::new(Arc::new(FailingSpawner), good_config());
+        for text in [" {\"type\":\"result\"}\n", ""] {
+            assert_eq!(
+                runtime.answer_from_output(text.to_owned()).expect("raw text"),
+                text
+            );
+        }
+    }
+
+    /// Operator Chat replays launched stdout into ModelLaneMessage rows and emits
+    /// its own FR-EVT-AGENT-* evidence there. The runtime can keep infer
+    /// observability while suppressing its duplicate agent-activity producer.
+    #[tokio::test]
+    async fn json_stream_mode_can_suppress_agent_events_without_suppressing_infer_events() {
+        use crate::flight_recorder::events_llm_infer::{
+            FR_EVT_LLM_INFER_END, FR_EVT_LLM_INFER_START,
+        };
+
+        let recorder = Arc::new(CollectingRecorder::default());
+        let line = serde_json::json!({
+            "type":"assistant",
+            "message":{"content":[{"type":"text","text":"hi"}]}
+        })
+        .to_string();
+        let chunks: Vec<Vec<u8>> = vec![format!("{line}\n").into_bytes()];
+
+        let mut rt =
+            CliBridgeModelRuntime::new(Arc::new(ChunkSpawner { chunks }), good_config_json())
+                .with_invocation_context(test_invocation_context())
+                .with_lane_observability(obs_with(recorder.clone()))
+                .without_agent_activity_events();
+        let id = rt.load(cli_spec()).await.expect("load");
+
+        let _ = drain_text(rt.generate(gen_req(id))).await;
+
+        let payloads = recorder.payloads.lock().unwrap().clone();
+        let ids: Vec<String> = payloads
+            .iter()
+            .filter_map(|p| p.get("event_id").and_then(|v| v.as_str()).map(String::from))
+            .collect();
+        assert!(
+            ids.contains(&FR_EVT_LLM_INFER_START.to_string())
+                && ids.contains(&FR_EVT_LLM_INFER_END.to_string()),
+            "infer observability remains wired: {ids:?}"
+        );
+        let agent_ids: Vec<String> = ids
+            .into_iter()
+            .filter(|id| id.starts_with("FR-EVT-AGENT-"))
+            .collect();
+        assert!(
+            agent_ids.is_empty(),
+            "runtime-level FR-EVT-AGENT-* events are suppressed for replay-captured lanes: {agent_ids:?}"
+        );
+    }
+
     /// RawText mode: NO agent events, and byte-identical token output (the
     /// honesty / no-regression gate).
     #[tokio::test]
@@ -1425,6 +2278,7 @@ mod tests {
             Arc::new(ChunkSpawner { chunks }),
             good_config(), // RawText
         )
+        .with_invocation_context(test_invocation_context())
         .with_lane_observability(obs_with(recorder.clone()))
         .with_session_correlation("mid#0");
         let id = rt.load(cli_spec()).await.expect("load");
@@ -1450,6 +2304,7 @@ mod tests {
         let chunks: Vec<Vec<u8>> = vec![line.as_bytes().to_vec()];
         let mut rt =
             CliBridgeModelRuntime::new(Arc::new(ChunkSpawner { chunks }), good_config_json())
+                .with_invocation_context(test_invocation_context())
                 .with_lane_observability(obs_with(recorder.clone()))
                 .with_session_correlation("mid#0");
         let id = rt.load(cli_spec()).await.expect("load");
@@ -1478,6 +2333,7 @@ mod tests {
         let chunks: Vec<Vec<u8>> = vec![line.into_bytes()];
         let mut rt =
             CliBridgeModelRuntime::new(Arc::new(ChunkSpawner { chunks }), good_config_json())
+                .with_invocation_context(test_invocation_context())
                 .with_lane_observability(obs_with(recorder.clone()));
         let id = rt.load(cli_spec()).await.expect("load");
         let _ = drain_text(rt.generate(gen_req(id))).await;
@@ -1635,8 +2491,11 @@ mod tests {
         // model id — or they never match the transcript's session scope.
         const INSTANCE: u32 = 3;
         let coordinator_session = format!("{}#{INSTANCE}", ModelId::new_v7());
+        let mut invocation_context = test_invocation_context();
+        invocation_context.session_id = Some(coordinator_session.clone());
+        invocation_context.parent_session_id = Some("parent-production-test".to_string());
         let live = builder
-            .build_loaded("claude-sonnet", Some(coordinator_session.clone()))
+            .build_loaded("claude-sonnet", Some(invocation_context), None)
             .await
             .expect("production builder build_loaded");
         let model_id = live.model_id;

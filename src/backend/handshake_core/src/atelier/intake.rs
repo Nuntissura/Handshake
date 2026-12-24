@@ -6,7 +6,8 @@
 //! `listIntakeBatches`, `getIntakeBatch`, `updateIntakeBatchItem`,
 //! `classifyIntakeBatch`, `_normalizeIntakeStatus`) and `app/backend/db.js`
 //! (`IntakeBatch` / `IntakeBatchItem` tables). Schema/behavior INTENT only;
-//! the SQLite originals are not copied. Storage authority is PostgreSQL.
+//! the SQLite originals are not copied. Storage authority is the single
+//! embedded SurrealDB Handshake store, with no legacy database fallback.
 //!
 //! Translated contract (the load-bearing invariants from legacy source):
 //!   * Persistent batches: a scan produces a durable `atelier_intake_batch`
@@ -24,17 +25,47 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use surrealdb::types::{RecordId, SurrealValue, Uuid as SurrealUuid};
 use uuid::Uuid;
 
 use super::{
-    collections::collections_event_family, event_ref_for_text,
-    media::MEDIA_ORIGINAL_RETENTION_CLASS, reject_legacy_runtime_ref, AtelierError, AtelierResult,
-    AtelierStore,
+    atelier_event_sql, collections::collections_event_family, event_ref_for_text,
+    media::MEDIA_ORIGINAL_RETENTION_CLASS, reject_legacy_runtime_ref, search::normalize_tag,
+    AtelierError, AtelierResult, AtelierStore, PreparedAtelierEvent, RecordEventBindings,
 };
+use crate::storage::artifacts::sha256_hex;
+use crate::storage::surreal::keyed_lock::LockKey;
+
+struct IntakeRow(serde_json::Map<String, serde_json::Value>);
+
+impl IntakeRow {
+    fn get<T, I>(&self, field: I) -> T
+    where
+        T: serde::de::DeserializeOwned,
+        I: AsRef<str>,
+    {
+        let field = field.as_ref();
+        serde_json::from_value(
+            self.0
+                .get(field)
+                .unwrap_or_else(|| panic!("missing persisted intake field {field}"))
+                .clone(),
+        )
+        .unwrap_or_else(|err| panic!("invalid persisted intake field {field}: {err}"))
+    }
+}
+
+fn intake_row(value: serde_json::Value) -> AtelierResult<IntakeRow> {
+    value
+        .as_object()
+        .cloned()
+        .map(IntakeRow)
+        .ok_or_else(|| AtelierError::Internal("intake query returned a non-object row".to_owned()))
+}
 
 pub const ORPHAN_MANIFEST_SCHEMA_ID: &str = "hsk.atelier.orphan_manifest@1";
 
@@ -45,6 +76,9 @@ pub mod intake_event_family {
     pub const INTAKE_BATCH_CREATED: &str = "atelier.intake.batch_created";
     /// A source file was registered as an item in a batch.
     pub const INTAKE_ITEM_ADDED: &str = "atelier.intake.item_added";
+    /// An intake item acquired its immutable canonical Loom projection.
+    pub const INTAKE_ITEM_LOOM_PROJECTION_LINKED: &str =
+        "atelier.intake.item_loom_projection_linked";
     /// An item moved into a lifecycle state.
     pub const INTAKE_ITEM_CLASSIFIED: &str = "atelier.intake.item_classified";
     /// A negative item state wrote a durable rejection audit row.
@@ -66,6 +100,7 @@ pub mod intake_event_family {
     pub const ALL: &[&str] = &[
         INTAKE_BATCH_CREATED,
         INTAKE_ITEM_ADDED,
+        INTAKE_ITEM_LOOM_PROJECTION_LINKED,
         INTAKE_ITEM_CLASSIFIED,
         INTAKE_ITEM_REJECTION_AUDITED,
         INTAKE_BATCH_CLOSED,
@@ -256,6 +291,18 @@ pub struct IntakeItem {
     pub updated_at_utc: DateTime<Utc>,
 }
 
+/// Durable identity bridge consumed by native editor/canvas drag payloads.
+/// The relation is immutable: an Atelier item cannot silently move to a
+/// different Loom block after a document or canvas has stored the reference.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IntakeItemLoomProjection {
+    pub item_id: Uuid,
+    pub loom_block_id: String,
+    pub workspace_id: String,
+    pub linked_by: String,
+    pub linked_at_utc: DateTime<Utc>,
+}
+
 /// Durable audit row for negative intake lifecycle outcomes. Rejected,
 /// skipped, and failed states are auditable and idempotent by
 /// `(item_id, lane, reason)`.
@@ -298,11 +345,59 @@ pub struct NewIntakeItem {
 /// change into the media-facing workflow: accepted items resolve their media
 /// asset by `content_hash` and are attached to the batch target collection when
 /// one exists.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IntakeClassificationContactSheetMetadata {
+    pub rows: Option<i64>,
+    pub columns: Option<i64>,
+    pub dpi: Option<i64>,
+    pub cells: Option<i64>,
+}
+
+/// Dataset-mining metadata attached to an intake decision (CKC MT-017). The
+/// durable copy lives on `atelier_intake_item_metadata`, keyed by the item.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IntakeClassificationMetadata {
+    pub request_id: Option<String>,
+    pub batch_id: Option<String>,
+    pub dataset_ref: Option<String>,
+    pub character_ref: Option<String>,
+    #[serde(default)]
+    pub link_passed: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub note: Option<String>,
+    pub event: Option<String>,
+    pub date: Option<String>,
+    pub location: Option<String>,
+    pub facial_profile: Option<String>,
+    pub loaded_item_count: Option<i64>,
+    pub contact_sheet: Option<IntakeClassificationContactSheetMetadata>,
+}
+
 #[derive(Clone, Debug)]
 pub struct ApplyIntakeClassificationRequest {
     pub item_id: Uuid,
     pub lane: IntakeLane,
     pub reason: Option<String>,
+    pub requested_by: Option<String>,
+    pub metadata: Option<IntakeClassificationMetadata>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ApplyIntakeBatchClassificationOverride {
+    pub item_id: Uuid,
+    pub lane: IntakeLane,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ApplyIntakeBatchClassificationsRequest {
+    pub batch_id: Uuid,
+    pub default_lane: IntakeLane,
+    pub default_reason: Option<String>,
+    pub requested_by: String,
+    pub metadata: Option<IntakeClassificationMetadata>,
+    pub overrides: Vec<ApplyIntakeBatchClassificationOverride>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -311,6 +406,45 @@ pub struct IntakeClassificationApplyResult {
     pub asset_id: Option<Uuid>,
     pub collection_id: Option<Uuid>,
     pub collection_inserted: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IntakeBatchClassificationFailure {
+    pub item_id: Uuid,
+    pub index: usize,
+    pub error: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IntakeBatchClassificationApplyResult {
+    pub batch_id: Uuid,
+    pub total_item_count: usize,
+    pub applied: Vec<IntakeClassificationApplyResult>,
+    pub failed: Option<IntakeBatchClassificationFailure>,
+}
+
+/// The durable per-item dataset-mining metadata row
+/// (`atelier_intake_item_metadata`), read back for proofs and recovery.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IntakeItemMetadata {
+    pub item_id: Uuid,
+    pub batch_id: Uuid,
+    pub asset_id: Option<Uuid>,
+    pub request_id: String,
+    pub dataset_ref: Option<String>,
+    pub character_ref: Option<String>,
+    pub link_passed: bool,
+    pub tags: Vec<String>,
+    pub note: Option<String>,
+    pub event_label: Option<String>,
+    pub event_date: Option<String>,
+    pub location: Option<String>,
+    pub facial_profile: Option<String>,
+    pub loaded_item_count: Option<i64>,
+    pub contact_sheet: Option<IntakeClassificationContactSheetMetadata>,
+    pub requested_by: String,
+    pub created_at_utc: DateTime<Utc>,
+    pub updated_at_utc: DateTime<Utc>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -504,17 +638,6 @@ fn image_mime_for_path(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
-fn advisory_lock_key(scope: &str) -> i64 {
-    let digest = Sha256::digest(scope.as_bytes());
-    let mut bytes = [0_u8; 8];
-    bytes.copy_from_slice(&digest[..8]);
-    i64::from_be_bytes(bytes)
-}
-
 fn checked_usize_to_i64(field: &str, value: usize) -> AtelierResult<i64> {
     i64::try_from(value).map_err(|_| AtelierError::Validation(format!("{field} exceeds i64 range")))
 }
@@ -676,6 +799,47 @@ fn validate_intake_batch_reopen_contract(
     )))
 }
 
+fn is_surreal_unique_index_conflict(error: &AtelierError, index_name: &str) -> bool {
+    let text = error.to_string();
+    text.contains("Database index")
+        && text.contains(index_name)
+        && text.contains("already contains")
+}
+
+const SURREAL_TRANSACTION_MAX_ATTEMPTS: usize = 10;
+const SURREAL_TRANSACTION_BACKOFF_CAP_MS: u64 = 32;
+
+fn is_surreal_retryable_transaction_conflict(error: &AtelierError) -> bool {
+    matches!(
+        error,
+        AtelierError::Database(crate::storage::surreal::SurrealStorageError::Database(source))
+            if source
+                .to_string()
+                .contains("Transaction conflict: Resource busy. This transaction can be retried")
+    )
+}
+
+fn surreal_transaction_retry_delay(seed: Uuid, failed_attempt: usize) -> Duration {
+    let exponential_cap = 1_u64
+        .checked_shl(failed_attempt.min(5) as u32)
+        .unwrap_or(SURREAL_TRANSACTION_BACKOFF_CAP_MS)
+        .min(SURREAL_TRANSACTION_BACKOFF_CAP_MS);
+    let seed = seed.as_u128();
+    let mut mixed = (seed as u64)
+        ^ ((seed >> 64) as u64)
+        ^ (failed_attempt as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    mixed ^= mixed >> 30;
+    mixed = mixed.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    mixed ^= mixed >> 27;
+    mixed = mixed.wrapping_mul(0x94d0_49bb_1331_11eb);
+    mixed ^= mixed >> 31;
+    Duration::from_millis(mixed % (exponential_cap + 1))
+}
+
+pub(super) async fn wait_before_surreal_transaction_retry(seed: Uuid, failed_attempt: usize) {
+    tokio::time::sleep(surreal_transaction_retry_delay(seed, failed_attempt)).await;
+}
+
 fn enumerate_inbox_folder(
     request: &InboxFolderScanRequest,
     effective_max_files: usize,
@@ -772,7 +936,7 @@ fn enumerate_inbox_folder(
     })
 }
 
-fn batch_from_row(row: &sqlx::postgres::PgRow) -> IntakeBatch {
+fn batch_from_row(row: &IntakeRow) -> IntakeBatch {
     let status: String = row.get("status");
     let mode: String = row.get("mode");
     let profile_mode: String = row.get("profile_mode");
@@ -795,7 +959,7 @@ fn batch_from_row(row: &sqlx::postgres::PgRow) -> IntakeBatch {
     }
 }
 
-fn item_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<IntakeItem> {
+fn item_from_row(row: &IntakeRow) -> AtelierResult<IntakeItem> {
     let lane: String = row.get("lane");
     Ok(IntakeItem {
         item_id: row.get("item_id"),
@@ -811,9 +975,7 @@ fn item_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<IntakeItem> {
     })
 }
 
-fn rejection_audit_from_row(
-    row: &sqlx::postgres::PgRow,
-) -> AtelierResult<IntakeItemRejectionAudit> {
+fn rejection_audit_from_row(row: &IntakeRow) -> AtelierResult<IntakeItemRejectionAudit> {
     let lane: String = row.get("lane");
     Ok(IntakeItemRejectionAudit {
         audit_id: row.get("audit_id"),
@@ -826,7 +988,7 @@ fn rejection_audit_from_row(
     })
 }
 
-fn reset_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<AtelierResetRecord> {
+fn reset_from_row(row: &IntakeRow) -> AtelierResult<AtelierResetRecord> {
     let mode: String = row.get("mode");
     Ok(AtelierResetRecord {
         reset_id: row.get("reset_id"),
@@ -840,7 +1002,7 @@ fn reset_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<AtelierResetReco
     })
 }
 
-fn orphan_manifest_item_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<OrphanManifestItem> {
+fn orphan_manifest_item_from_row(row: &IntakeRow) -> AtelierResult<OrphanManifestItem> {
     let adoption_status: String = row.get("adoption_status");
     Ok(OrphanManifestItem {
         manifest_item_id: row.get("manifest_item_id"),
@@ -871,7 +1033,1705 @@ fn orphan_intake_file_name(content_hash: &str, mime: &str) -> String {
     format!("orphan-original-{short_hash}.{extension}")
 }
 
+#[derive(SurrealValue)]
+struct NoBindings {}
+
+#[derive(SurrealValue)]
+struct IdempotencyKeyBinding {
+    idempotency_key: String,
+}
+
+#[derive(SurrealValue)]
+struct BatchRefBinding {
+    batch_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct BatchListBinding {
+    batch_ref: RecordId,
+    lane: Option<String>,
+    limit: i64,
+}
+
+#[derive(SurrealValue)]
+struct ItemRefBinding {
+    item_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct ItemLookupBinding {
+    batch_ref: RecordId,
+    source_path: String,
+}
+
+#[derive(SurrealValue)]
+struct ManifestRefBinding {
+    manifest_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct OrphanItemRefBinding {
+    manifest_item_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct ContentHashBinding {
+    content_hash: String,
+}
+
+#[derive(SurrealValue)]
+struct LoomBlockBinding {
+    loom_block_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct ProjectionRefBinding {
+    projection_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct AuditLookupBinding {
+    item_ref: RecordId,
+    lane: String,
+    reason: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct LoomProjectionBindings {
+    projection_ref: RecordId,
+    item_ref: RecordId,
+    loom_block_ref: RecordId,
+    workspace_ref: RecordId,
+    linked_by: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct BatchWriteBindings {
+    batch_ref: RecordId,
+    batch_id: SurrealUuid,
+    idempotency_key: String,
+    source_label: String,
+    source_ref: String,
+    mode: String,
+    profile_mode: String,
+    character_internal_id: Option<RecordId>,
+    target_character_id: Option<RecordId>,
+    target_sheet_version_id: Option<RecordId>,
+    target_collection_id: Option<RecordId>,
+    resume_cursor: Option<String>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct BatchResumeBindings {
+    batch_ref: RecordId,
+    resume_cursor: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ItemWriteBindings {
+    item_ref: RecordId,
+    item_id: SurrealUuid,
+    batch_ref: RecordId,
+    source_path: String,
+    file_name: String,
+    byte_len: i64,
+    content_hash: Option<String>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ItemClassificationBindings {
+    item_ref: RecordId,
+    batch_ref: RecordId,
+    lane: String,
+    lane_reason: Option<String>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct RejectionAuditBindings {
+    audit_ref: RecordId,
+    audit_id: SurrealUuid,
+    item_ref: RecordId,
+    batch_ref: RecordId,
+    lane: String,
+    reason: String,
+    source_path_ref: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct OrphanAdoptionBindings {
+    manifest_item_ref: RecordId,
+    batch_ref: RecordId,
+    item_ref: RecordId,
+    adopted_by: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ResetBindings {
+    reset_ref: RecordId,
+    reset_id: SurrealUuid,
+    mode: String,
+    requested_by: String,
+    reason: String,
+    preserve_original_media: bool,
+    manifest_ref: RecordId,
+    manifest_id: SurrealUuid,
+    manifest_json: serde_json::Value,
+    preferences_deleted_count: i64,
+    original_media_preserved_count: i64,
+    media_items: Vec<ResetMediaInput>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ResetMediaInput {
+    manifest_item_ref: RecordId,
+    manifest_item_id: SurrealUuid,
+    asset_ref: RecordId,
+    content_hash: String,
+    artifact_ref: String,
+    mime: String,
+    byte_len: i64,
+    retention_class: String,
+}
+
+macro_rules! batch_columns {
+    () => {
+        "batch_id, idempotency_key, source_label, source_ref, mode, profile_mode, \
+         IF character_internal_id = NONE { NONE } ELSE { record::id(character_internal_id) } AS character_internal_id, \
+         IF target_character_id = NONE { NONE } ELSE { record::id(target_character_id) } AS target_character_id, \
+         IF target_sheet_version_id = NONE { NONE } ELSE { record::id(target_sheet_version_id) } AS target_sheet_version_id, \
+         IF target_collection_id = NONE { NONE } ELSE { record::id(target_collection_id) } AS target_collection_id, status, resume_cursor, \
+         resumed_at_utc, created_at_utc, updated_at_utc"
+    };
+}
+
+macro_rules! item_columns {
+    () => {
+        "item_id, record::id(batch_id) AS batch_id, source_path, file_name, byte_len, \
+         content_hash, lane, lane_reason, created_at_utc, updated_at_utc"
+    };
+}
+
+macro_rules! audit_columns {
+    () => {
+        "audit_id, record::id(item_id) AS item_id, record::id(batch_id) AS batch_id, lane, \
+         reason, source_path_ref, created_at_utc"
+    };
+}
+
+macro_rules! orphan_item_columns {
+    () => {
+        "manifest_item_id, record::id(manifest_id) AS manifest_id, record::id(asset_id) AS asset_id, \
+         content_hash, artifact_ref, mime, byte_len, retention_class, adoption_status, \
+         IF adopted_batch_id = NONE { NONE } ELSE { record::id(adopted_batch_id) } AS adopted_batch_id, \
+         IF adopted_item_id = NONE { NONE } ELSE { record::id(adopted_item_id) } AS adopted_item_id, \
+         adopted_by, adopted_at_utc, created_at_utc"
+    };
+}
+
+const GET_BATCH_BY_KEY_STATEMENT: &str = concat!(
+    "SELECT ",
+    batch_columns!(),
+    " FROM atelier_intake_batch WHERE idempotency_key = $idempotency_key LIMIT 1;"
+);
+const GET_BATCH_STATEMENT: &str = concat!("SELECT ", batch_columns!(), " FROM $batch_ref LIMIT 1;");
+const LIST_BATCHES_STATEMENT: &str = concat!(
+    "SELECT ",
+    batch_columns!(),
+    " FROM atelier_intake_batch ORDER BY updated_at_utc DESC;"
+);
+const WRITE_BATCH_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.batch_ref; \
+       CREATE $rid CONTENT { batch_id: $domain.batch_id, idempotency_key: $domain.idempotency_key, \
+         source_label: $domain.source_label, source_ref: $domain.source_ref, mode: $domain.mode, \
+         profile_mode: $domain.profile_mode, character_internal_id: $domain.character_internal_id, \
+         target_character_id: $domain.target_character_id, \
+         target_sheet_version_id: $domain.target_sheet_version_id, \
+         target_collection_id: $domain.target_collection_id, status: 'open', \
+         resume_cursor: $domain.resume_cursor }; ",
+    atelier_event_sql!(),
+    " RETURN (SELECT ",
+    batch_columns!(),
+    " FROM $rid)[0]; };"
+);
+const RESUME_BATCH_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.batch_ref; \
+       IF (SELECT VALUE status FROM $rid LIMIT 1)[0] IN [NONE, 'closed'] { \
+         THROW 'open intake batch not found'; }; \
+       UPDATE $rid SET status = 'in_progress', resume_cursor = $domain.resume_cursor, \
+         resumed_at_utc = time::now(), updated_at_utc = time::now(); ",
+    atelier_event_sql!(),
+    " RETURN (SELECT ",
+    batch_columns!(),
+    " FROM $rid)[0]; };"
+);
+const CLOSE_BATCH_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.batch_ref; \
+       IF !record::exists($rid) { THROW 'intake batch not found'; }; \
+       UPDATE $rid SET status = 'closed', updated_at_utc = time::now(); ",
+    atelier_event_sql!(),
+    " RETURN (SELECT ",
+    batch_columns!(),
+    " FROM $rid)[0]; };"
+);
+
+const GET_ITEM_STATEMENT: &str = concat!(
+    "SELECT ",
+    item_columns!(),
+    " FROM atelier_intake_item WHERE batch_id = $batch_ref AND source_path = $source_path LIMIT 1;"
+);
+const GET_ITEM_BY_REF_STATEMENT: &str =
+    concat!("SELECT ", item_columns!(), " FROM $item_ref LIMIT 1;");
+const LIST_ITEMS_STATEMENT: &str = concat!(
+    "SELECT ",
+    item_columns!(),
+    " FROM atelier_intake_item WHERE batch_id = $batch_ref ORDER BY created_at_utc ASC, item_id ASC;"
+);
+const LIST_ITEMS_LIMITED_STATEMENT: &str = concat!(
+    "SELECT ",
+    item_columns!(),
+    " FROM atelier_intake_item WHERE batch_id = $batch_ref \
+     AND ($lane = NONE OR lane = $lane) \
+     ORDER BY created_at_utc ASC LIMIT $limit;"
+);
+const WRITE_ITEM_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.item_ref; \
+       IF !record::exists($domain.batch_ref) { THROW 'intake batch not found'; }; \
+       CREATE $rid CONTENT { item_id: $domain.item_id, batch_id: $domain.batch_ref, \
+         source_path: $domain.source_path, file_name: $domain.file_name, byte_len: $domain.byte_len, \
+         content_hash: $domain.content_hash, lane: 'pending' }; \
+       UPDATE $domain.batch_ref SET updated_at_utc = time::now(); ",
+    atelier_event_sql!(),
+    " RETURN (SELECT ",
+    item_columns!(),
+    " FROM $rid)[0]; };"
+);
+const CLASSIFY_ITEM_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.item_ref; \
+       IF !record::exists($rid) { THROW 'intake item not found'; }; \
+       UPDATE $rid SET lane = $domain.lane, lane_reason = $domain.lane_reason, \
+         updated_at_utc = time::now(); \
+       UPDATE $domain.batch_ref SET updated_at_utc = time::now(); ",
+    atelier_event_sql!(),
+    " RETURN (SELECT ",
+    item_columns!(),
+    " FROM $rid)[0]; };"
+);
+
+const LIST_AUDITS_STATEMENT: &str = concat!(
+    "SELECT ",
+    audit_columns!(),
+    " FROM atelier_intake_item_rejection_audit WHERE batch_id = $batch_ref \
+       ORDER BY created_at_utc ASC, audit_id ASC;"
+);
+const FIND_AUDIT_STATEMENT: &str = concat!(
+    "SELECT ",
+    audit_columns!(),
+    " FROM atelier_intake_item_rejection_audit WHERE item_id = $item_ref \
+       AND lane = $lane AND reason = $reason LIMIT 1;"
+);
+const WRITE_AUDIT_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.audit_ref; \
+       CREATE $rid CONTENT { audit_id: $domain.audit_id, item_id: $domain.item_ref, \
+         batch_id: $domain.batch_ref, lane: $domain.lane, reason: $domain.reason, \
+         source_path_ref: $domain.source_path_ref }; ",
+    atelier_event_sql!(),
+    " RETURN (SELECT ",
+    audit_columns!(),
+    " FROM $rid)[0]; };"
+);
+
+const GET_ORPHAN_ITEM_STATEMENT: &str = concat!(
+    "SELECT ",
+    orphan_item_columns!(),
+    " FROM $manifest_item_ref LIMIT 1;"
+);
+const LIST_ORPHAN_ITEMS_STATEMENT: &str = concat!(
+    "SELECT ",
+    orphan_item_columns!(),
+    " FROM atelier_orphan_manifest_item WHERE manifest_id = $manifest_ref \
+       ORDER BY created_at_utc ASC, manifest_item_id ASC;"
+);
+const ADOPT_ORPHAN_ITEM_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.manifest_item_ref; \
+       IF (SELECT VALUE adoption_status FROM $rid LIMIT 1)[0] != 'orphaned' { \
+         THROW 'orphan manifest item is no longer orphaned'; }; \
+       UPDATE $rid SET adoption_status = 'adopted', adopted_batch_id = $domain.batch_ref, \
+         adopted_item_id = $domain.item_ref, adopted_by = $domain.adopted_by, \
+         adopted_at_utc = time::now(); ",
+    atelier_event_sql!(),
+    " RETURN (SELECT ",
+    orphan_item_columns!(),
+    " FROM $rid)[0]; };"
+);
+
+const GET_LOOM_BLOCK_STATEMENT: &str = "SELECT record::id(workspace_id) AS workspace_id, \
+            (document_id != NONE OR asset_id != NONE) AS has_source \
+     FROM $loom_block_ref LIMIT 1;";
+const GET_LOOM_PROJECTION_STATEMENT: &str =
+    "SELECT record::id(item_id) AS item_id, record::id(loom_block_id) AS loom_block_id, \
+            record::id(workspace_id) AS workspace_id, linked_by, linked_at_utc \
+     FROM $projection_ref LIMIT 1;";
+const FIND_LOOM_PROJECTION_BY_BLOCK_STATEMENT: &str =
+    "SELECT record::id(item_id) AS item_id FROM atelier_intake_item_loom_projection \
+     WHERE loom_block_id = $loom_block_ref LIMIT 1;";
+const WRITE_LOOM_PROJECTION_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.projection_ref; \
+       CREATE $rid CONTENT { item_id: $domain.item_ref, loom_block_id: $domain.loom_block_ref, \
+         workspace_id: $domain.workspace_ref, linked_by: $domain.linked_by }; ",
+    atelier_event_sql!(),
+    " RETURN (SELECT record::id(item_id) AS item_id, \
+       record::id(loom_block_id) AS loom_block_id, record::id(workspace_id) AS workspace_id, \
+       linked_by, linked_at_utc FROM $rid)[0]; };"
+);
+
+const COUNT_PREFERENCES_STATEMENT: &str =
+    "RETURN array::len((SELECT VALUE id FROM atelier_preference));";
+const LIST_ORIGINAL_MEDIA_STATEMENT: &str =
+    "SELECT asset_id, content_hash, artifact_ref, mime, byte_len, retention_class, \
+       created_at_utc \
+     FROM atelier_media_asset WHERE retention_class = $retention_class \
+       AND string::trim(content_hash) = content_hash AND content_hash != '' \
+       AND string::trim(artifact_ref) = artifact_ref AND artifact_ref != '' \
+       AND string::trim(mime) = mime AND mime != '' AND byte_len > 0 \
+       AND string::trim(retention_class) = retention_class AND retention_class != '' \
+     ORDER BY created_at_utc ASC, asset_id ASC;";
+
+#[derive(SurrealValue)]
+struct RetentionClassBinding {
+    retention_class: String,
+}
+
+macro_rules! reset_columns {
+    () => {
+        "reset_id, mode, requested_by, reason, preferences_deleted_count, \
+         original_media_preserved_count, orphan_manifest_id, created_at_utc"
+    };
+}
+
+const WRITE_RESET_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.reset_ref; \
+       DELETE atelier_preference; \
+       CREATE $rid CONTENT { reset_id: $domain.reset_id, mode: $domain.mode, \
+         requested_by: $domain.requested_by, reason: $domain.reason, \
+         preferences_deleted_count: $domain.preferences_deleted_count, \
+         original_media_preserved_count: $domain.original_media_preserved_count, \
+         orphan_manifest_id: IF $domain.preserve_original_media { $domain.manifest_id } \
+           ELSE { NONE } }; \
+       IF $domain.preserve_original_media { \
+         CREATE $domain.manifest_ref CONTENT { manifest_id: $domain.manifest_id, reset_id: $rid, \
+           manifest_json: $domain.manifest_json, item_count: $domain.original_media_preserved_count }; \
+         FOR $item IN $domain.media_items { \
+           CREATE $item.manifest_item_ref CONTENT { manifest_item_id: $item.manifest_item_id, \
+             manifest_id: $domain.manifest_ref, asset_id: $item.asset_ref, \
+             content_hash: $item.content_hash, artifact_ref: $item.artifact_ref, mime: $item.mime, \
+             byte_len: $item.byte_len, retention_class: $item.retention_class }; \
+         }; \
+       }; ",
+    atelier_event_sql!(),
+    " RETURN (SELECT ", reset_columns!(), " FROM $rid)[0]; };"
+);
+
+// ---------------------------------------------------------------------------
+// CKC MT-017 / MT-031: classification apply with dataset-mining metadata.
+//
+// PostgreSQL ran every item of a batch inside one `BEGIN ... COMMIT` with
+// `FOR UPDATE` row locks and two advisory locks. On the embedded store the
+// whole plan (lane changes, collection membership, rejection audits, metadata
+// upserts and every event they emit) is ONE statement, so a batch commits
+// together or not at all; the optimistic write-write conflict SurrealDB raises
+// instead of a PG deadlock is retried a bounded number of times
+// (MT-056 INTAKE_DEADLOCK_RETRY).
+// ---------------------------------------------------------------------------
+
+/// Upper bound on attempts for one classification apply when the embedded
+/// store reports an optimistic write-write conflict. The first attempt counts,
+/// so at most two retries follow it.
+const INTAKE_WRITE_CONFLICT_MAX_ATTEMPTS: u32 = 3;
+
+/// Bounded backoff between conflict retries: 25 ms, then 50 ms.
+fn intake_write_conflict_backoff(attempt: u32) -> Duration {
+    Duration::from_millis(25 * u64::from(attempt.max(1)))
+}
+
+/// SurrealDB surfaces a serialisation failure between two concurrent writers as
+/// a retryable transaction error rather than a PostgreSQL deadlock. Only that
+/// family is retried; validation, not-found and invariant errors are final.
+fn is_retryable_write_conflict(err: &AtelierError) -> bool {
+    let AtelierError::Database(storage_err) = err else {
+        return false;
+    };
+    let text = storage_err.to_string().to_ascii_lowercase();
+    text.contains("read or write conflict")
+        || text.contains("hsk-intake-stale-plan")
+        || text.contains("can be retried")
+        || text.contains("transaction conflict")
+        || text.contains("resource busy")
+}
+
+fn normalize_metadata_text(
+    field: &str,
+    value: &Option<String>,
+    reject_runtime_ref: bool,
+) -> AtelierResult<Option<String>> {
+    match value.as_deref() {
+        None => Ok(None),
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed != raw {
+                return Err(AtelierError::Validation(format!(
+                    "metadata.{field} must not be empty or padded"
+                )));
+            }
+            if reject_runtime_ref {
+                reject_legacy_runtime_ref(&format!("metadata.{field}"), raw)?;
+            }
+            Ok(Some(raw.to_string()))
+        }
+    }
+}
+
+fn normalize_metadata_request_id(
+    metadata: &IntakeClassificationMetadata,
+    required: bool,
+) -> AtelierResult<Option<String>> {
+    let normalized = normalize_metadata_text("request_id", &metadata.request_id, true)?;
+    if required && normalized.is_none() {
+        return Err(AtelierError::Validation(
+            "metadata.request_id is required for batch intake classification".into(),
+        ));
+    }
+    Ok(normalized)
+}
+
+fn normalize_metadata_loaded_count(value: Option<i64>) -> AtelierResult<Option<i64>> {
+    if let Some(count) = value {
+        if count < 0 {
+            return Err(AtelierError::Validation(
+                "metadata.loaded_item_count must not be negative".into(),
+            ));
+        }
+    }
+    Ok(value)
+}
+
+fn normalize_contact_sheet_metadata(
+    value: &Option<IntakeClassificationContactSheetMetadata>,
+) -> AtelierResult<Option<IntakeClassificationContactSheetMetadata>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    for (field, candidate) in [
+        ("rows", value.rows),
+        ("columns", value.columns),
+        ("dpi", value.dpi),
+        ("cells", value.cells),
+    ] {
+        if let Some(candidate) = candidate {
+            if candidate <= 0 {
+                return Err(AtelierError::Validation(format!(
+                    "metadata.contact_sheet.{field} must be positive"
+                )));
+            }
+        }
+    }
+    Ok(Some(value.clone()))
+}
+
+fn normalize_classification_metadata(
+    metadata: Option<&IntakeClassificationMetadata>,
+    expected_batch_id: Option<Uuid>,
+    canonical_item_count: Option<i64>,
+    require_request_id: bool,
+) -> AtelierResult<(Option<IntakeClassificationMetadata>, Option<String>)> {
+    let Some(metadata) = metadata else {
+        if require_request_id {
+            return Err(AtelierError::Validation(
+                "metadata with request_id is required for batch intake classification".into(),
+            ));
+        }
+        return Ok((None, None));
+    };
+
+    let request_id = normalize_metadata_request_id(metadata, require_request_id)?;
+    let mut batch_id = normalize_metadata_text("batch_id", &metadata.batch_id, true)?;
+    if let Some(expected_batch_id) = expected_batch_id {
+        let expected = expected_batch_id.to_string();
+        if let Some(actual) = batch_id.as_deref() {
+            if actual != expected {
+                return Err(AtelierError::Validation(format!(
+                    "metadata.batch_id {actual} does not match intake batch {expected}"
+                )));
+            }
+        } else {
+            batch_id = Some(expected);
+        }
+    }
+
+    let mut tags = Vec::new();
+    let mut seen_tags = BTreeSet::new();
+    for raw_tag in &metadata.tags {
+        let normalized = normalize_tag(raw_tag);
+        if normalized.is_empty() {
+            continue;
+        }
+        if seen_tags.insert(normalized.clone()) {
+            tags.push(normalized);
+        }
+    }
+
+    let loaded_item_count = match canonical_item_count {
+        Some(count) => Some(count),
+        None => normalize_metadata_loaded_count(metadata.loaded_item_count)?,
+    };
+
+    Ok((
+        Some(IntakeClassificationMetadata {
+            request_id: request_id.clone(),
+            batch_id,
+            dataset_ref: normalize_metadata_text("dataset_ref", &metadata.dataset_ref, true)?,
+            character_ref: normalize_metadata_text("character_ref", &metadata.character_ref, true)?,
+            link_passed: metadata.link_passed,
+            tags,
+            note: normalize_metadata_text("note", &metadata.note, false)?,
+            event: normalize_metadata_text("event", &metadata.event, false)?,
+            date: normalize_metadata_text("date", &metadata.date, false)?,
+            location: normalize_metadata_text("location", &metadata.location, false)?,
+            facial_profile: normalize_metadata_text(
+                "facial_profile",
+                &metadata.facial_profile,
+                false,
+            )?,
+            loaded_item_count,
+            contact_sheet: normalize_contact_sheet_metadata(&metadata.contact_sheet)?,
+        }),
+        request_id,
+    ))
+}
+
+fn normalize_requested_by(value: Option<&str>) -> AtelierResult<Option<String>> {
+    match value {
+        None => Ok(None),
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed != raw {
+                return Err(AtelierError::Validation(
+                    "requested_by must not be empty or padded".into(),
+                ));
+            }
+            reject_legacy_runtime_ref("requested_by", raw)?;
+            Some(raw.to_string()).map(Ok).transpose()
+        }
+    }
+}
+
+fn metadata_tags_from_json(value: Option<serde_json::Value>) -> Vec<String> {
+    let Some(serde_json::Value::Array(values)) = value else {
+        return Vec::new();
+    };
+    values
+        .into_iter()
+        .filter_map(|value| match value {
+            serde_json::Value::String(text) => Some(normalize_tag(&text)),
+            _ => None,
+        })
+        .filter(|tag| !tag.is_empty())
+        .collect()
+}
+
+fn intake_item_metadata_from_row(row: &IntakeRow) -> AtelierResult<IntakeItemMetadata> {
+    let tags_json: Option<serde_json::Value> = row.get("tags_json");
+    let contact_sheet_json: Option<serde_json::Value> = row.get("contact_sheet_json");
+    let contact_sheet = contact_sheet_json
+        .filter(|value| !value.is_null())
+        .map(serde_json::from_value::<IntakeClassificationContactSheetMetadata>)
+        .transpose()
+        .map_err(|err| {
+            AtelierError::Internal(format!(
+                "persisted intake item metadata contact_sheet_json is malformed: {err}"
+            ))
+        })?;
+    Ok(IntakeItemMetadata {
+        item_id: row.get("item_id"),
+        batch_id: row.get("batch_id"),
+        asset_id: row.get("asset_id"),
+        request_id: row.get("request_id"),
+        dataset_ref: row.get("dataset_ref"),
+        character_ref: row.get("character_ref"),
+        link_passed: row.get("link_passed"),
+        tags: metadata_tags_from_json(tags_json),
+        note: row.get("note"),
+        event_label: row.get("event_label"),
+        event_date: row.get("event_date"),
+        location: row.get("location"),
+        facial_profile: row.get("facial_profile"),
+        loaded_item_count: row.get("loaded_item_count"),
+        contact_sheet,
+        requested_by: row.get("requested_by"),
+        created_at_utc: row.get("created_at_utc"),
+        updated_at_utc: row.get("updated_at_utc"),
+    })
+}
+
+#[derive(SurrealValue)]
+struct MetadataRefBinding {
+    metadata_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct RequestBatchConflictBinding {
+    request_id: String,
+    batch_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct RecordedRequestBinding {
+    event_family: String,
+    aggregate_id: String,
+    request_id: String,
+}
+
+#[derive(SurrealValue)]
+struct CollectionRefBinding {
+    collection_ref: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct CollectionMemberLookupBinding {
+    pair_key: Vec<SurrealUuid>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ClassificationMemberInput {
+    collection_ref: RecordId,
+    asset_ref: RecordId,
+    pair_key: Vec<SurrealUuid>,
+    source_path_ref: String,
+    actor: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ClassificationAuditInput {
+    audit_ref: RecordId,
+    audit_id: SurrealUuid,
+    reason: String,
+    source_path_ref: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ClassificationMetadataInput {
+    metadata_ref: RecordId,
+    asset_ref: Option<RecordId>,
+    request_id: String,
+    dataset_ref: Option<String>,
+    character_ref: Option<String>,
+    link_passed: bool,
+    tags_json: Vec<String>,
+    note: Option<String>,
+    event_label: Option<String>,
+    event_date: Option<String>,
+    location: Option<String>,
+    facial_profile: Option<String>,
+    loaded_item_count: Option<i64>,
+    contact_sheet_json: Option<serde_json::Value>,
+    requested_by: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ClassificationItemInput {
+    item_ref: RecordId,
+    batch_ref: RecordId,
+    expected_lane: String,
+    expected_lane_reason: Option<String>,
+    expected_updated_at: surrealdb::types::Datetime,
+    metadata_ref: RecordId,
+    expected_metadata: Option<surrealdb::types::Value>,
+    request_id: Option<String>,
+    changed: bool,
+    touch_batch: bool,
+    lane: String,
+    lane_reason: Option<String>,
+    member: Option<ClassificationMemberInput>,
+    audit: Option<ClassificationAuditInput>,
+    metadata: Option<ClassificationMetadataInput>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ClassificationApplyBindings {
+    items: Vec<ClassificationItemInput>,
+    item_refs: Vec<RecordId>,
+    events: Vec<RecordEventBindings>,
+}
+
+const GET_ITEM_METADATA_STATEMENT: &str = "SELECT record::id(item_id) AS item_id, \
+     record::id(batch_id) AS batch_id, \
+     IF asset_id = NONE { NONE } ELSE { record::id(asset_id) } AS asset_id, request_id, \
+     dataset_ref, character_ref, link_passed, tags_json, note, event_label, event_date, location, \
+     facial_profile, loaded_item_count, contact_sheet_json, requested_by, created_at_utc, \
+     updated_at_utc FROM $metadata_ref LIMIT 1;";
+const FIND_CONFLICTING_REQUEST_BATCH_STATEMENT: &str =
+    "SELECT VALUE record::id(batch_id) FROM atelier_intake_item_metadata \
+     WHERE request_id = $request_id AND batch_id != $batch_ref LIMIT 1;";
+const RECORDED_REQUEST_PAYLOAD_STATEMENT: &str = "SELECT VALUE payload FROM atelier_event \
+     WHERE event_family = $event_family AND aggregate_type = 'atelier_intake_item' \
+       AND aggregate_id = $aggregate_id AND payload.metadata.request_id = $request_id \
+     ORDER BY created_at_utc ASC LIMIT 1;";
+const GET_COLLECTION_TARGET_STATEMENT: &str = "SELECT collection_id, \
+     IF character_internal_id = NONE { NONE } ELSE { record::id(character_internal_id) } AS character_internal_id, \
+     IF sheet_version_id = NONE { NONE } ELSE { record::id(sheet_version_id) } AS sheet_version_id \
+     FROM $collection_ref LIMIT 1;";
+const GET_COLLECTION_MEMBER_STATEMENT: &str = "RETURN { \
+       LET $rid = type::record('atelier_collection_item', $pair_key); \
+       RETURN { exists: record::exists($rid), \
+                source_path_ref: (SELECT VALUE source_path_ref FROM $rid)[0] }; };";
+
+/// One atomic statement for a whole classification plan. Every domain write
+/// and every event it emits commits together; the kernel ledger + atelier
+/// projection rows are written per element of `$events` with the same
+/// idempotent shape and authority fields `atelier_event_sql!` uses for a
+/// single event. In a login the database drops a refused row without an error,
+/// so a missing ledger or projection row stops the whole transaction here too.
+const APPLY_CLASSIFICATIONS_STATEMENT: &str = concat!(
+    "BEGIN TRANSACTION; RETURN { \
+       FOR $it IN $items { \
+         IF $it.request_id != NONE { \
+           LET $guard = type::record('atelier_intake_request_guard', $it.request_id); \
+           UPSERT $guard SET request_id = $it.request_id, revision = (revision ?? 0) + 1; \
+           IF count(SELECT id FROM atelier_intake_item_metadata \
+                    WHERE request_id = $it.request_id AND batch_id != $it.batch_ref) != 0 { \
+             THROW 'metadata.request_id is already bound to another intake batch'; \
+           }; \
+         }; \
+         LET $current = (SELECT * FROM $it.item_ref)[0]; \
+         LET $metadata = (SELECT * FROM $it.metadata_ref)[0]; \
+         IF $current.lane != $it.expected_lane \
+            OR $current.lane_reason != $it.expected_lane_reason \
+            OR $current.updated_at_utc != $it.expected_updated_at \
+            OR $metadata != $it.expected_metadata { THROW 'HSK-INTAKE-STALE-PLAN'; }; \
+       }; \
+       FOR $it IN $items { \
+         IF !record::exists($it.item_ref) { THROW 'intake item not found'; }; \
+         IF $it.changed { \
+           UPDATE $it.item_ref SET lane = $it.lane, lane_reason = $it.lane_reason, \
+             updated_at_utc = time::now(); \
+         }; \
+         IF $it.touch_batch { UPDATE $it.batch_ref SET updated_at_utc = time::now(); }; \
+         IF $it.member != NONE { \
+           LET $member_rid = type::record('atelier_collection_item', $it.member.pair_key); \
+           IF !record::exists($member_rid) { \
+             LET $member_collection = $it.member.collection_ref; \
+             LET $next_order = (array::max((SELECT VALUE sort_order FROM atelier_collection_item \
+                                 WHERE collection_id = $member_collection)) ?? -1) + 1; \
+             CREATE $member_rid CONTENT { collection_id: $it.member.collection_ref, \
+               asset_id: $it.member.asset_ref, sort_order: $next_order, \
+               source_path_ref: $it.member.source_path_ref, linked_by: $it.member.actor, \
+               updated_by: $it.member.actor }; \
+             UPDATE $it.member.collection_ref SET updated_at_utc = time::now(); \
+           } ELSE { \
+             IF (SELECT VALUE source_path_ref FROM $member_rid)[0] != $it.member.source_path_ref { \
+               UPDATE $member_rid SET source_path_ref = $it.member.source_path_ref, \
+                 updated_by = $it.member.actor, updated_at_utc = time::now(); \
+               UPDATE $it.member.collection_ref SET updated_at_utc = time::now(); \
+             }; \
+           }; \
+         }; \
+         IF $it.audit != NONE { \
+           LET $audited_item = $it.item_ref; LET $audited_lane = $it.lane; \
+           LET $audited_reason = $it.audit.reason; \
+           IF count(SELECT id FROM atelier_intake_item_rejection_audit \
+                    WHERE item_id = $audited_item AND lane = $audited_lane \
+                      AND reason = $audited_reason) = 0 { \
+             CREATE $it.audit.audit_ref CONTENT { audit_id: $it.audit.audit_id, \
+               item_id: $it.item_ref, batch_id: $it.batch_ref, lane: $it.lane, \
+               reason: $it.audit.reason, source_path_ref: $it.audit.source_path_ref }; \
+           }; \
+         }; \
+         IF $it.metadata != NONE { \
+           UPSERT $it.metadata.metadata_ref SET item_id = $it.item_ref, batch_id = $it.batch_ref, \
+             asset_id = $it.metadata.asset_ref, request_id = $it.metadata.request_id, \
+             dataset_ref = $it.metadata.dataset_ref, character_ref = $it.metadata.character_ref, \
+             link_passed = $it.metadata.link_passed, tags_json = $it.metadata.tags_json, \
+             note = $it.metadata.note, event_label = $it.metadata.event_label, \
+             event_date = $it.metadata.event_date, location = $it.metadata.location, \
+             facial_profile = $it.metadata.facial_profile, \
+             loaded_item_count = $it.metadata.loaded_item_count, \
+             contact_sheet_json = $it.metadata.contact_sheet_json, \
+             requested_by = $it.metadata.requested_by, updated_at_utc = time::now(); \
+         }; \
+       }; \
+       FOR $e IN $events { \
+         LET $classification_event_key = $e.idempotency_key; \
+         LET $existing = (SELECT VALUE id FROM kernel_event_ledger \
+           WHERE idempotency_key = $classification_event_key LIMIT 1)[0]; \
+         IF $existing IS NONE { \
+           CREATE $e.ledger_id CONTENT { \
+             event_id: $e.kernel_event_id, event_version: $e.event_version, \
+             kernel_task_run_id: $e.kernel_task_run_id, session_run_id: $e.session_run_id, \
+             aggregate_type: $e.kernel_aggregate_type, aggregate_id: $e.kernel_aggregate_id, \
+             idempotency_key: $e.idempotency_key, event_type: $e.event_type, \
+             actor_kind: $e.actor_kind, actor_id: $e.actor_id, causation_id: $e.causation_id, \
+             correlation_id: $e.correlation_id, payload_hash: $e.payload_hash, \
+             source_component: $e.source_component, payload: $e.ledger_payload, wsids: $e.wsids, \
+             authority_resource_id: $e.authority_resource_id, \
+             authority_session_id: $e.authority_session_id, \
+             authority_capability_id: $e.authority_capability_id, \
+             authority_action: $e.authority_action, \
+             created_at: $e.created_at }; \
+         }; \
+         LET $ledger_row = (SELECT event_id, event_sequence FROM kernel_event_ledger \
+           WHERE idempotency_key = $classification_event_key LIMIT 1)[0]; \
+         IF $ledger_row IS NONE { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+         IF array::len((CREATE $e.atelier_id CONTENT { event_id: $e.atelier_event_uuid, \
+           event_family: $e.event_family, aggregate_type: $e.kernel_aggregate_type, \
+           aggregate_id: $e.kernel_aggregate_id, kernel_event_id: $ledger_row.event_id, \
+           kernel_event_sequence: $ledger_row.event_sequence, payload: $e.atelier_payload } \
+           RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+       }; \
+       RETURN (SELECT ",
+    item_columns!(),
+    " FROM $item_refs ORDER BY created_at_utc ASC, item_id ASC); }; COMMIT TRANSACTION;"
+);
+
+#[derive(SurrealValue)]
+struct LedgerIdempotencyBinding {
+    idempotency_key: String,
+}
+
+#[derive(SurrealValue)]
+struct LedgerReceiptRow {
+    event_id: String,
+    event_sequence: i64,
+}
+
+/// The fully resolved write plan for one intake item.
+struct ClassificationPlan {
+    item_id: Uuid,
+    asset_id: Option<Uuid>,
+    collection_id: Option<Uuid>,
+    collection_inserted: bool,
+    input: ClassificationItemInput,
+    events: Vec<PreparedAtelierEvent>,
+}
+
+/// Per-plan bookkeeping so two items in one batch that resolve to the same
+/// `(collection, asset)` pair predict membership the way the statement will
+/// observe it.
+#[derive(Default)]
+struct BatchPlanState {
+    planned_members: BTreeMap<(Uuid, Uuid), String>,
+}
+
 impl AtelierStore {
+    /// Read the durable dataset-mining metadata row for an intake item.
+    pub async fn get_intake_item_metadata(
+        &self,
+        item_id: Uuid,
+    ) -> AtelierResult<Option<IntakeItemMetadata>> {
+        let binding = MetadataRefBinding {
+            metadata_ref: RecordId::new("atelier_intake_item_metadata", SurrealUuid::from(item_id)),
+        };
+        let row: Option<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(GET_ITEM_METADATA_STATEMENT, binding).await })
+            })
+            .await?;
+        row.map(intake_row)
+            .transpose()?
+            .map(|row| intake_item_metadata_from_row(&row))
+            .transpose()
+    }
+
+    async fn recorded_request_payload(
+        &self,
+        item_id: Uuid,
+        request_id: Option<&str>,
+    ) -> AtelierResult<Option<serde_json::Value>> {
+        let Some(request_id) = request_id.map(str::trim).filter(|value| !value.is_empty()) else {
+            return Ok(None);
+        };
+        let binding = RecordedRequestBinding {
+            event_family: intake_event_family::INTAKE_ITEM_CLASSIFIED.to_owned(),
+            aggregate_id: item_id.to_string(),
+            request_id: request_id.to_owned(),
+        };
+        self.with_data(move |ctx| {
+            Box::pin(async move {
+                ctx.query_first(RECORDED_REQUEST_PAYLOAD_STATEMENT, binding)
+                    .await
+            })
+        })
+        .await
+    }
+
+    async fn resolve_asset_id_by_content_hash(
+        &self,
+        content_hash: &str,
+    ) -> AtelierResult<Option<Uuid>> {
+        let content_hash = content_hash.to_owned();
+        self.with_data(move |ctx| {
+            Box::pin(async move {
+                ctx.query_first(
+                    "SELECT VALUE asset_id FROM atelier_media_asset \
+                     WHERE content_hash = $content_hash LIMIT 1;",
+                    ContentHashBinding { content_hash },
+                )
+                .await
+            })
+        })
+        .await
+    }
+
+    /// Build the write plan for one item. Every validation the PostgreSQL
+    /// transaction performed under `FOR UPDATE` happens here, before anything
+    /// is written, so a failing item aborts the whole plan with nothing
+    /// persisted.
+    async fn plan_intake_classification(
+        &self,
+        existing: &IntakeItem,
+        batch: &IntakeBatch,
+        lane: IntakeLane,
+        reason: Option<&str>,
+        requested_by: Option<&str>,
+        metadata: Option<&IntakeClassificationMetadata>,
+        state: &mut BatchPlanState,
+    ) -> AtelierResult<ClassificationPlan> {
+        // Snapshot before reading plan inputs; compare the complete typed row
+        // in the write transaction so retries rebuild rather than lose merges.
+        let metadata_ref = RecordId::new(
+            "atelier_intake_item_metadata",
+            SurrealUuid::from(existing.item_id),
+        );
+        let expected_metadata: Option<surrealdb::types::Value> = self
+            .with_data({
+                let binding = MetadataRefBinding {
+                    metadata_ref: metadata_ref.clone(),
+                };
+                move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first("SELECT * FROM $metadata_ref LIMIT 1;", binding)
+                            .await
+                    })
+                }
+            })
+            .await?;
+        let normalized_reason = normalize_lane_reason(lane, reason)?;
+        let (metadata, request_id) =
+            normalize_classification_metadata(metadata, Some(existing.batch_id), None, false)?;
+        let requested_by = normalize_requested_by(requested_by)?;
+        let changed = existing.lane != lane || existing.lane_reason != normalized_reason;
+        let has_request_context = requested_by.is_some() || metadata.is_some();
+        let recorded_request_payload = self
+            .recorded_request_payload(existing.item_id, request_id.as_deref())
+            .await?;
+        let duplicate_request_id = recorded_request_payload.is_some();
+        if let Some(recorded_payload) = recorded_request_payload.as_ref() {
+            let recorded_lane = recorded_payload
+                .get("lane")
+                .and_then(|value| value.as_str());
+            let recorded_reason = recorded_payload
+                .get("reason")
+                .and_then(|value| value.as_str())
+                .map(ToOwned::to_owned);
+            if recorded_lane != Some(lane.as_str()) || recorded_reason != normalized_reason {
+                return Err(AtelierError::Validation(
+                    "duplicate intake classification request_id conflicts with recorded lane/reason"
+                        .into(),
+                ));
+            }
+        }
+        if duplicate_request_id && changed {
+            return Err(AtelierError::Validation(
+                "duplicate intake classification request_id is stale against current lane/reason"
+                    .into(),
+            ));
+        }
+
+        let item_ref = RecordId::new("atelier_intake_item", SurrealUuid::from(existing.item_id));
+        let batch_ref = RecordId::new("atelier_intake_batch", SurrealUuid::from(existing.batch_id));
+        let source_path_ref = event_ref_for_text(&existing.source_path);
+        let mut events = Vec::new();
+        let mut asset_id = None;
+        let mut collection_id = None;
+        let mut collection_inserted = false;
+        let mut member = None;
+
+        if lane == IntakeLane::Accepted {
+            let content_hash = existing.content_hash.as_deref().ok_or_else(|| {
+                AtelierError::Validation(
+                    "accepted intake item requires target media asset content_hash".into(),
+                )
+            })?;
+            let resolved_asset_id = self
+                .resolve_asset_id_by_content_hash(content_hash)
+                .await?
+                .ok_or_else(|| {
+                    AtelierError::NotFound(format!(
+                        "target media asset for intake item {}",
+                        existing.item_id
+                    ))
+                })?;
+            asset_id = Some(resolved_asset_id);
+
+            if let Some(target_collection_id) = batch.target_collection_id {
+                let collection_ref = RecordId::new(
+                    "atelier_collection",
+                    SurrealUuid::from(target_collection_id),
+                );
+                let collection_row: Option<serde_json::Value> = self
+                    .with_data({
+                        let collection_ref = collection_ref.clone();
+                        move |ctx| {
+                            Box::pin(async move {
+                                ctx.query_first(
+                                    GET_COLLECTION_TARGET_STATEMENT,
+                                    CollectionRefBinding { collection_ref },
+                                )
+                                .await
+                            })
+                        }
+                    })
+                    .await?;
+                let collection_row = intake_row(collection_row.ok_or_else(|| {
+                    AtelierError::NotFound(format!("target collection {target_collection_id}"))
+                })?)?;
+                let collection_character_id: Option<Uuid> =
+                    collection_row.get("character_internal_id");
+                let collection_sheet_version_id: Option<Uuid> =
+                    collection_row.get("sheet_version_id");
+                if let Some(target_character_id) = batch.target_character_id {
+                    if collection_character_id != Some(target_character_id) {
+                        return Err(AtelierError::Validation(format!(
+                            "target collection {target_collection_id} does not belong to intake batch target_character_id {target_character_id}"
+                        )));
+                    }
+                }
+                if let Some(target_sheet_version_id) = batch.target_sheet_version_id {
+                    if collection_sheet_version_id != Some(target_sheet_version_id) {
+                        return Err(AtelierError::Validation(format!(
+                            "target collection {target_collection_id} does not belong to intake batch target_sheet_version_id {target_sheet_version_id}"
+                        )));
+                    }
+                }
+
+                let pair_key = vec![
+                    SurrealUuid::from(target_collection_id),
+                    SurrealUuid::from(resolved_asset_id),
+                ];
+                let (member_exists, existing_source_path_ref): (bool, Option<String>) = match state
+                    .planned_members
+                    .get(&(target_collection_id, resolved_asset_id))
+                {
+                    Some(planned_ref) => (true, Some(planned_ref.clone())),
+                    None => {
+                        let lookup: Option<serde_json::Value> = self
+                            .with_data({
+                                let pair_key = pair_key.clone();
+                                move |ctx| {
+                                    Box::pin(async move {
+                                        ctx.query_first(
+                                            GET_COLLECTION_MEMBER_STATEMENT,
+                                            CollectionMemberLookupBinding { pair_key },
+                                        )
+                                        .await
+                                    })
+                                }
+                            })
+                            .await?;
+                        let lookup = intake_row(lookup.ok_or_else(|| {
+                            AtelierError::Internal(
+                                "collection membership lookup returned no row".to_owned(),
+                            )
+                        })?)?;
+                        (lookup.get("exists"), lookup.get("source_path_ref"))
+                    }
+                };
+                let inserted = !member_exists;
+                let updated_refs = member_exists
+                    && existing_source_path_ref.as_deref() != Some(source_path_ref.as_str());
+                collection_id = Some(target_collection_id);
+                collection_inserted = inserted;
+                state.planned_members.insert(
+                    (target_collection_id, resolved_asset_id),
+                    source_path_ref.clone(),
+                );
+                if inserted || updated_refs {
+                    member = Some(ClassificationMemberInput {
+                        collection_ref,
+                        asset_ref: RecordId::new(
+                            "atelier_media_asset",
+                            SurrealUuid::from(resolved_asset_id),
+                        ),
+                        pair_key,
+                        source_path_ref: source_path_ref.clone(),
+                        actor: requested_by.clone().unwrap_or_else(|| "system".to_owned()),
+                    });
+                    events.push(self.prepare_event(
+                        collections_event_family::COLLECTION_IMAGES_ADDED,
+                        "atelier_collection",
+                        &target_collection_id.to_string(),
+                        serde_json::json!({
+                            "requested": 1,
+                            "inserted": if inserted { 1 } else { 0 },
+                            "updated_refs": if updated_refs { 1 } else { 0 },
+                            "asset_id": resolved_asset_id,
+                            "intake_item_id": existing.item_id,
+                            "source_path_ref": source_path_ref,
+                            "requested_by": requested_by.as_deref(),
+                            "request_id": request_id.as_deref(),
+                        }),
+                    )?);
+                }
+            }
+        }
+
+        let mut audit = None;
+        if changed && lane.requires_rejection_audit() {
+            let audit_reason = normalized_reason.clone().ok_or_else(|| {
+                AtelierError::Validation(format!(
+                    "{} intake items require a rejection audit reason",
+                    lane.as_str()
+                ))
+            })?;
+            let lookup = AuditLookupBinding {
+                item_ref: item_ref.clone(),
+                lane: lane.as_str().to_owned(),
+                reason: audit_reason.clone(),
+            };
+            let existing_audit: Option<serde_json::Value> = self
+                .with_data(move |ctx| {
+                    Box::pin(async move { ctx.query_first(FIND_AUDIT_STATEMENT, lookup).await })
+                })
+                .await?;
+            if existing_audit.is_none() {
+                let audit_id = Uuid::now_v7();
+                audit = Some(ClassificationAuditInput {
+                    audit_ref: RecordId::new(
+                        "atelier_intake_item_rejection_audit",
+                        SurrealUuid::from(audit_id),
+                    ),
+                    audit_id: SurrealUuid::from(audit_id),
+                    reason: audit_reason.clone(),
+                    source_path_ref: source_path_ref.clone(),
+                });
+                events.push(self.prepare_event(
+                    intake_event_family::INTAKE_ITEM_REJECTION_AUDITED,
+                    "atelier_intake_item",
+                    &existing.item_id.to_string(),
+                    serde_json::json!({
+                        "audit_id": audit_id,
+                        "batch_id": existing.batch_id,
+                        "lane": lane,
+                        "reason_ref": event_ref_for_text(&audit_reason),
+                        "source_path_ref": source_path_ref,
+                    }),
+                )?);
+            }
+        }
+
+        let emit_classified = (changed || has_request_context) && !duplicate_request_id;
+        if emit_classified {
+            events.push(self.prepare_event(
+                intake_event_family::INTAKE_ITEM_CLASSIFIED,
+                "atelier_intake_item",
+                &existing.item_id.to_string(),
+                serde_json::json!({
+                    "batch_id": existing.batch_id,
+                    "lane": lane,
+                    "reason": normalized_reason,
+                    "source_path_ref": source_path_ref,
+                    "asset_id": asset_id,
+                    "collection_id": collection_id,
+                    "apply_workflow": true,
+                    "changed": changed,
+                    "requested_by": requested_by.as_deref(),
+                    "metadata": metadata.as_ref(),
+                }),
+            )?);
+        }
+
+        let mut metadata_input = None;
+        if let (Some(requested_by), Some(metadata), Some(request_id)) = (
+            requested_by.as_deref(),
+            metadata.as_ref(),
+            metadata
+                .as_ref()
+                .and_then(|value| value.request_id.as_deref()),
+        ) {
+            let previous = self.get_intake_item_metadata(existing.item_id).await?;
+            let mut merged_tags = Vec::new();
+            let mut seen_tags = BTreeSet::new();
+            if let Some(previous) = previous.as_ref() {
+                for tag in &previous.tags {
+                    if seen_tags.insert(tag.clone()) {
+                        merged_tags.push(tag.clone());
+                    }
+                }
+            }
+            for tag in &metadata.tags {
+                let normalized = normalize_tag(tag);
+                if normalized.is_empty() {
+                    continue;
+                }
+                if seen_tags.insert(normalized.clone()) {
+                    merged_tags.push(normalized);
+                }
+            }
+            let coalesce = |incoming: &Option<String>, prior: Option<&Option<String>>| {
+                incoming
+                    .clone()
+                    .or_else(|| prior.and_then(|value| value.clone()))
+            };
+            let contact_sheet = metadata
+                .contact_sheet
+                .clone()
+                .or_else(|| previous.as_ref().and_then(|row| row.contact_sheet.clone()));
+            let contact_sheet_json = contact_sheet
+                .map(|value| serde_json::to_value(value).unwrap_or_else(|_| serde_json::json!({})));
+            metadata_input = Some(ClassificationMetadataInput {
+                metadata_ref: RecordId::new(
+                    "atelier_intake_item_metadata",
+                    SurrealUuid::from(existing.item_id),
+                ),
+                asset_ref: asset_id
+                    .or_else(|| previous.as_ref().and_then(|row| row.asset_id))
+                    .map(|id| RecordId::new("atelier_media_asset", SurrealUuid::from(id))),
+                request_id: request_id.to_owned(),
+                dataset_ref: coalesce(
+                    &metadata.dataset_ref,
+                    previous.as_ref().map(|row| &row.dataset_ref),
+                ),
+                character_ref: coalesce(
+                    &metadata.character_ref,
+                    previous.as_ref().map(|row| &row.character_ref),
+                ),
+                link_passed: metadata.link_passed,
+                tags_json: merged_tags,
+                note: previous
+                    .as_ref()
+                    .and_then(|row| row.note.clone())
+                    .or_else(|| metadata.note.clone()),
+                event_label: coalesce(
+                    &metadata.event,
+                    previous.as_ref().map(|row| &row.event_label),
+                ),
+                event_date: coalesce(&metadata.date, previous.as_ref().map(|row| &row.event_date)),
+                location: coalesce(
+                    &metadata.location,
+                    previous.as_ref().map(|row| &row.location),
+                ),
+                facial_profile: coalesce(
+                    &metadata.facial_profile,
+                    previous.as_ref().map(|row| &row.facial_profile),
+                ),
+                loaded_item_count: metadata
+                    .loaded_item_count
+                    .or_else(|| previous.as_ref().and_then(|row| row.loaded_item_count)),
+                contact_sheet_json,
+                requested_by: requested_by.to_owned(),
+            });
+        }
+
+        Ok(ClassificationPlan {
+            item_id: existing.item_id,
+            asset_id,
+            collection_id,
+            collection_inserted,
+            input: ClassificationItemInput {
+                item_ref,
+                batch_ref,
+                expected_lane: existing.lane.as_str().to_owned(),
+                expected_lane_reason: existing.lane_reason.clone(),
+                expected_updated_at: existing.updated_at_utc.into(),
+                metadata_ref,
+                expected_metadata,
+                request_id,
+                changed,
+                touch_batch: emit_classified,
+                lane: lane.as_str().to_owned(),
+                lane_reason: normalized_reason,
+                member,
+                audit,
+                metadata: metadata_input,
+            },
+            events,
+        })
+    }
+
+    /// Commit a set of plans in one statement, then mirror their events onto
+    /// the Flight Recorder exactly as `write_with_event` does.
+    async fn execute_classification_plans(
+        &self,
+        plans: Vec<ClassificationPlan>,
+    ) -> AtelierResult<Vec<IntakeClassificationApplyResult>> {
+        let mut inputs = Vec::with_capacity(plans.len());
+        let mut item_refs = Vec::with_capacity(plans.len());
+        let mut prepared_events = Vec::new();
+        let mut event_bindings = Vec::new();
+        for plan in &plans {
+            inputs.push(plan.input.clone());
+            item_refs.push(plan.input.item_ref.clone());
+        }
+        let mut summaries = Vec::with_capacity(plans.len());
+        for plan in plans {
+            summaries.push((
+                plan.item_id,
+                plan.asset_id,
+                plan.collection_id,
+                plan.collection_inserted,
+            ));
+            for event in plan.events {
+                event_bindings.push(event.bindings.clone());
+                prepared_events.push(event);
+            }
+        }
+
+        let rows: Vec<serde_json::Value> = {
+            let bindings = ClassificationApplyBindings {
+                items: inputs,
+                item_refs,
+                events: event_bindings,
+            };
+            self.with_data(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_values_at(APPLY_CLASSIFICATIONS_STATEMENT, bindings, 1)
+                        .await
+                })
+            })
+            .await
+            .map_err(|err| {
+                if err
+                    .to_string()
+                    .contains("metadata.request_id is already bound to another intake batch")
+                {
+                    AtelierError::Validation(
+                        "metadata.request_id is already bound to another intake batch".into(),
+                    )
+                } else {
+                    err
+                }
+            })?
+        };
+
+        for prepared in prepared_events {
+            let key = prepared.bindings.idempotency_key.clone();
+            let recorded: Option<LedgerReceiptRow> = self
+                .with_data(move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first(
+                            "SELECT event_id, event_sequence FROM kernel_event_ledger \
+                             WHERE idempotency_key = $idempotency_key LIMIT 1;",
+                            LedgerIdempotencyBinding {
+                                idempotency_key: key,
+                            },
+                        )
+                        .await
+                    })
+                })
+                .await?;
+            self.finish_event(
+                prepared,
+                recorded.map(|row| super::RecordedLedgerRow {
+                    event_id: row.event_id,
+                    event_sequence: row.event_sequence,
+                }),
+            )
+            .await?;
+        }
+
+        let mut items_by_id = BTreeMap::new();
+        for row in rows {
+            let item = item_from_row(&intake_row(row)?)?;
+            items_by_id.insert(item.item_id, item);
+        }
+        summaries
+            .into_iter()
+            .map(|(item_id, asset_id, collection_id, collection_inserted)| {
+                let item = items_by_id.remove(&item_id).ok_or_else(|| {
+                    AtelierError::Internal(format!(
+                        "applying intake classification returned no row for item {item_id}"
+                    ))
+                })?;
+                Ok(IntakeClassificationApplyResult {
+                    item,
+                    asset_id,
+                    collection_id,
+                    collection_inserted,
+                })
+            })
+            .collect()
+    }
+
+    async fn prepare_intake_classification(
+        &self,
+        request: &ApplyIntakeClassificationRequest,
+    ) -> AtelierResult<ClassificationPlan> {
+        let existing = self
+            .get_intake_item_by_id(request.item_id)
+            .await?
+            .ok_or_else(|| AtelierError::NotFound(format!("intake item {}", request.item_id)))?;
+        let batch = self
+            .get_intake_batch_by_id(existing.batch_id)
+            .await?
+            .ok_or_else(|| AtelierError::NotFound(format!("intake batch {}", existing.batch_id)))?;
+        let mut state = BatchPlanState::default();
+        let plan = self
+            .plan_intake_classification(
+                &existing,
+                &batch,
+                request.lane,
+                request.reason.as_deref(),
+                request.requested_by.as_deref(),
+                request.metadata.as_ref(),
+                &mut state,
+            )
+            .await?;
+        Ok(plan)
+    }
+
+    async fn apply_intake_batch_classifications_once(
+        &self,
+        request: &ApplyIntakeBatchClassificationsRequest,
+        requested_by: &str,
+    ) -> AtelierResult<IntakeBatchClassificationApplyResult> {
+        let batch = self
+            .get_intake_batch_by_id(request.batch_id)
+            .await?
+            .ok_or_else(|| AtelierError::NotFound(format!("intake batch {}", request.batch_id)))?;
+        let items = self.list_intake_items(request.batch_id, None).await?;
+        let canonical_item_count = checked_usize_to_i64("intake batch item count", items.len())?;
+        let (metadata, request_id) = normalize_classification_metadata(
+            request.metadata.as_ref(),
+            Some(request.batch_id),
+            Some(canonical_item_count),
+            true,
+        )?;
+        let request_id = request_id.ok_or_else(|| {
+            AtelierError::Validation(
+                "metadata.request_id is required for batch intake classification".into(),
+            )
+        })?;
+        let conflict_binding = RequestBatchConflictBinding {
+            request_id: request_id.clone(),
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(request.batch_id)),
+        };
+        let conflicting_batch_id: Option<Uuid> = self
+            .with_data(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_first(FIND_CONFLICTING_REQUEST_BATCH_STATEMENT, conflict_binding)
+                        .await
+                })
+            })
+            .await?;
+        if let Some(conflicting_batch_id) = conflicting_batch_id {
+            return Err(AtelierError::Validation(format!(
+                "metadata.request_id {request_id} is already bound to intake batch {conflicting_batch_id}"
+            )));
+        }
+
+        let item_ids: BTreeSet<Uuid> = items.iter().map(|item| item.item_id).collect();
+        let mut overrides = BTreeMap::new();
+        for override_row in &request.overrides {
+            if !item_ids.contains(&override_row.item_id) {
+                return Err(AtelierError::Validation(format!(
+                    "intake batch override item_id {} does not belong to batch {}",
+                    override_row.item_id, request.batch_id
+                )));
+            }
+            if overrides
+                .insert(
+                    override_row.item_id,
+                    (override_row.lane, override_row.reason.clone()),
+                )
+                .is_some()
+            {
+                return Err(AtelierError::Validation(format!(
+                    "duplicate intake batch override item_id {}",
+                    override_row.item_id
+                )));
+            }
+        }
+
+        let mut planned = Vec::with_capacity(items.len());
+        for item in &items {
+            let (lane, reason) = overrides
+                .get(&item.item_id)
+                .cloned()
+                .unwrap_or((request.default_lane, request.default_reason.clone()));
+            let normalized_reason = normalize_lane_reason(lane, reason.as_deref())?;
+            planned.push((item, lane, normalized_reason));
+        }
+
+        let mut state = BatchPlanState::default();
+        let mut plans = Vec::with_capacity(planned.len());
+        for (item, lane, reason) in planned {
+            plans.push(
+                self.plan_intake_classification(
+                    item,
+                    &batch,
+                    lane,
+                    reason.as_deref(),
+                    Some(requested_by),
+                    metadata.as_ref(),
+                    &mut state,
+                )
+                .await?,
+            );
+        }
+        let applied = self.execute_classification_plans(plans).await?;
+        Ok(IntakeBatchClassificationApplyResult {
+            batch_id: request.batch_id,
+            total_item_count: items.len(),
+            applied,
+            failed: None,
+        })
+    }
+
+    /// Persist the authoritative Atelier item -> Loom block relation.
+    ///
+    /// The target block must already be a real Loom authority row carrying a
+    /// source document or asset. Repeating the same link is idempotent; trying
+    /// to repoint an already-linked item fails closed.
+    pub async fn link_intake_item_loom_projection(
+        &self,
+        item_id: Uuid,
+        loom_block_id: &str,
+        linked_by: &str,
+    ) -> AtelierResult<IntakeItemLoomProjection> {
+        let loom_block_id = require_scan_text("loom_block_id", loom_block_id)?;
+        let linked_by = require_scan_text("linked_by", linked_by)?;
+        reject_legacy_runtime_ref("loom_block_id", loom_block_id)?;
+        reject_legacy_runtime_ref("linked_by", linked_by)?;
+
+        let item_ref = RecordId::new("atelier_intake_item", SurrealUuid::from(item_id));
+        let item: Option<serde_json::Value> = self
+            .with_data({
+                let item_ref = item_ref.clone();
+                move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first(GET_ITEM_BY_REF_STATEMENT, ItemRefBinding { item_ref })
+                            .await
+                    })
+                }
+            })
+            .await?;
+        if item.is_none() {
+            return Err(AtelierError::NotFound(format!("intake item {item_id}")));
+        }
+
+        let loom_block_ref = RecordId::new("loom_blocks", loom_block_id.to_owned());
+        let block: Option<serde_json::Value> = self
+            .with_data({
+                let loom_block_ref = loom_block_ref.clone();
+                move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first(
+                            GET_LOOM_BLOCK_STATEMENT,
+                            LoomBlockBinding { loom_block_ref },
+                        )
+                        .await
+                    })
+                }
+            })
+            .await?;
+        let block = intake_row(
+            block.ok_or_else(|| AtelierError::NotFound(format!("Loom block {loom_block_id}")))?,
+        )?;
+        if !block.get::<bool, _>("has_source") {
+            return Err(AtelierError::Validation(format!(
+                "Loom block {loom_block_id} has no source document or asset"
+            )));
+        }
+        let workspace_id: String = block.get("workspace_id");
+        // `query_first` crosses the store boundary through `serde_json::Value`, where a Surreal
+        // RecordId is represented as its display string and cannot be deserialized back into the
+        // SDK's typed `RecordId`. Keep the public UUID projection and rebuild the schema-constrained
+        // workspaces relation instead of asking the JSON row mapper to recover the lost type tag.
+        let workspace_ref = RecordId::new("workspaces", workspace_id.clone());
+        let projection_ref = RecordId::new(
+            "atelier_intake_item_loom_projection",
+            SurrealUuid::from(item_id),
+        );
+        let existing: Option<serde_json::Value> = self
+            .with_data({
+                let projection_ref = projection_ref.clone();
+                move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first(
+                            GET_LOOM_PROJECTION_STATEMENT,
+                            ProjectionRefBinding { projection_ref },
+                        )
+                        .await
+                    })
+                }
+            })
+            .await?;
+        if let Some(existing) = existing {
+            let row = intake_row(existing)?;
+            let existing_block_id: String = row.get("loom_block_id");
+            if existing_block_id != loom_block_id {
+                return Err(AtelierError::Conflict(format!(
+                    "intake item {item_id} is already linked to Loom block {existing_block_id}"
+                )));
+            }
+            return Ok(IntakeItemLoomProjection {
+                item_id: row.get("item_id"),
+                loom_block_id: existing_block_id,
+                workspace_id: row.get("workspace_id"),
+                linked_by: row.get("linked_by"),
+                linked_at_utc: row.get("linked_at_utc"),
+            });
+        }
+        let occupied: Option<serde_json::Value> = self
+            .with_data({
+                let loom_block_ref = loom_block_ref.clone();
+                move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first(
+                            FIND_LOOM_PROJECTION_BY_BLOCK_STATEMENT,
+                            LoomBlockBinding { loom_block_ref },
+                        )
+                        .await
+                    })
+                }
+            })
+            .await?;
+        if occupied.is_some() {
+            return Err(AtelierError::Conflict(format!(
+                "Loom block {loom_block_id} already has a canonical Atelier intake item"
+            )));
+        }
+        let bindings = LoomProjectionBindings {
+            projection_ref,
+            item_ref,
+            loom_block_ref,
+            workspace_ref,
+            linked_by: linked_by.to_owned(),
+        };
+        let row: Option<serde_json::Value> = self
+            .write_with_event(
+                WRITE_LOOM_PROJECTION_STATEMENT,
+                bindings,
+                intake_event_family::INTAKE_ITEM_LOOM_PROJECTION_LINKED,
+                "atelier_intake_item",
+                &item_id.to_string(),
+                serde_json::json!({
+                    "loom_block_id": loom_block_id,
+                    "workspace_id": workspace_id,
+                    "linked_by": linked_by,
+                }),
+            )
+            .await?;
+        let row = intake_row(row.ok_or_else(|| {
+            AtelierError::Internal("linking an intake Loom projection returned no row".to_owned())
+        })?)?;
+        Ok(IntakeItemLoomProjection {
+            item_id: row.get("item_id"),
+            loom_block_id: row.get("loom_block_id"),
+            workspace_id: row.get("workspace_id"),
+            linked_by: row.get("linked_by"),
+            linked_at_utc: row.get("linked_at_utc"),
+        })
+    }
+
     /// Scan a configured inbox directory and register direct child image files
     /// as pending intake items. The scan is read-only with respect to
     /// `inbox_root`: it reads directory entries and file bytes for hashing but
@@ -900,41 +2760,22 @@ impl AtelierStore {
         let effective_max_files = request.max_files;
         let effective_max_files_i64 = checked_usize_to_i64("max_files", effective_max_files)?;
         let enumeration = enumerate_inbox_folder(request, effective_max_files)?;
-        let mut tx = self.pool().begin().await?;
-        let result = self
-            .scan_inbox_folder_import_in_tx(
-                request,
-                enumeration,
-                requested_max_files,
-                effective_max_files_i64,
-                &mut tx,
-            )
-            .await;
-        match result {
-            Ok(result) => {
-                tx.commit().await?;
-                Ok(result)
-            }
-            Err(err) => {
-                tx.rollback().await?;
-                Err(err)
-            }
-        }
+        self.scan_inbox_folder_import_embedded(
+            request,
+            enumeration,
+            requested_max_files,
+            effective_max_files_i64,
+        )
+        .await
     }
 
-    async fn scan_inbox_folder_import_in_tx(
+    async fn scan_inbox_folder_import_embedded(
         &self,
         request: &InboxFolderScanRequest,
         enumeration: InboxFolderEnumeration,
         requested_max_files: i64,
         effective_max_files: i64,
-        tx: &mut Transaction<'_, Postgres>,
     ) -> AtelierResult<InboxFolderScanResult> {
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(advisory_lock_key(&request.idempotency_key))
-            .execute(&mut **tx)
-            .await?;
-
         let scan_profile_mode = if request.character_internal_id.is_some() {
             IntakeProfileMode::CharacterLinked
         } else {
@@ -945,21 +2786,18 @@ impl AtelierStore {
             sha256_hex(request.idempotency_key.as_bytes())
         );
         let (batch, batch_inserted) = self
-            .open_intake_batch_in_tx(
-                tx,
-                &NewIntakeBatch {
-                    idempotency_key: request.idempotency_key.clone(),
-                    source_label: request.source_label.clone(),
-                    source_ref: Some(enumeration.root_path_ref.clone()),
-                    mode: IntakeBatchMode::FolderScan,
-                    profile_mode: scan_profile_mode,
-                    character_internal_id: request.character_internal_id,
-                    target_character_id: request.character_internal_id,
-                    target_sheet_version_id: None,
-                    target_collection_id: None,
-                    resume_cursor: Some(scan_resume_cursor),
-                },
-            )
+            .open_intake_batch_inner(&NewIntakeBatch {
+                idempotency_key: request.idempotency_key.clone(),
+                source_label: request.source_label.clone(),
+                source_ref: Some(enumeration.root_path_ref.clone()),
+                mode: IntakeBatchMode::FolderScan,
+                profile_mode: scan_profile_mode,
+                character_internal_id: request.character_internal_id,
+                target_character_id: request.character_internal_id,
+                target_sheet_version_id: None,
+                target_collection_id: None,
+                resume_cursor: Some(scan_resume_cursor),
+            })
             .await?;
         if !batch_inserted {
             if batch.source_ref != enumeration.root_path_ref
@@ -990,54 +2828,12 @@ impl AtelierStore {
             }
         }
 
-        let previous_root_ref: Option<String> = sqlx::query_scalar(
-            r#"SELECT payload->>'root_path_ref'
-               FROM atelier_event
-               WHERE event_family = $1
-                 AND aggregate_type = 'atelier_intake_batch'
-                 AND aggregate_id = $2
-               ORDER BY created_at_utc ASC
-               LIMIT 1"#,
-        )
-        .bind(intake_event_family::INTAKE_FOLDER_SCAN_COMPLETED)
-        .bind(batch.batch_id.to_string())
-        .fetch_optional(&mut **tx)
-        .await?;
-        if let Some(previous_root_ref) = previous_root_ref {
-            if previous_root_ref != enumeration.root_path_ref {
-                return Err(AtelierError::Validation(
-                    "inbox_root does not match the previous folder scan for this idempotency_key"
-                        .into(),
-                ));
-            }
-        }
-
-        if batch_inserted {
-            self.record_event_in_tx(
-                tx,
-                intake_event_family::INTAKE_BATCH_CREATED,
-                "atelier_intake_batch",
-                &batch.batch_id.to_string(),
-                serde_json::json!({
-                    "batch_id": batch.batch_id,
-                    "idempotency_key": batch.idempotency_key,
-                    "source_label": batch.source_label,
-                    "source_ref": batch.source_ref,
-                    "mode": batch.mode,
-                    "resume_cursor": batch.resume_cursor,
-                    "character_scoped": batch.character_internal_id.is_some(),
-                }),
-            )
-            .await?;
-        }
-
         let mut imported_count = 0_i64;
         let mut duplicate_skipped_count = 0_i64;
         let mut items = Vec::new();
         for file in enumeration.files {
             let (item, inserted) = self
-                .insert_intake_item_in_tx(
-                    tx,
+                .insert_intake_item_inner(
                     batch.batch_id,
                     &NewIntakeItem {
                         source_path: file.source_path,
@@ -1049,19 +2845,6 @@ impl AtelierStore {
                 .await?;
             if inserted {
                 imported_count += 1;
-                self.record_event_in_tx(
-                    tx,
-                    intake_event_family::INTAKE_ITEM_ADDED,
-                    "atelier_intake_item",
-                    &item.item_id.to_string(),
-                    serde_json::json!({
-                        "batch_id": item.batch_id,
-                        "source_path_ref": event_ref_for_text(&item.source_path),
-                        "file_name_ref": event_ref_for_text(&item.file_name),
-                        "byte_len": item.byte_len,
-                    }),
-                )
-                .await?;
             } else {
                 duplicate_skipped_count += 1;
             }
@@ -1085,8 +2868,7 @@ impl AtelierStore {
             skipped_special_count: enumeration.skipped_special_count,
         };
 
-        self.record_event_in_tx(
-            tx,
+        self.record_event(
             intake_event_family::INTAKE_FOLDER_SCAN_COMPLETED,
             "atelier_intake_batch",
             &result.batch.batch_id.to_string(),
@@ -1111,141 +2893,183 @@ impl AtelierStore {
         Ok(result)
     }
 
-    async fn open_intake_batch_in_tx(
+    async fn open_intake_batch_inner(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
         new: &NewIntakeBatch,
     ) -> AtelierResult<(IntakeBatch, bool)> {
         let (explicit_source_ref, source_ref) = normalize_batch_source_refs(new)?;
         let resume_cursor = normalize_optional_batch_ref("resume_cursor", &new.resume_cursor)?;
         let targets = normalize_batch_targets(new)?;
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(advisory_lock_key(&format!(
-                "atelier-intake-batch:{}",
-                new.idempotency_key
-            )))
-            .execute(&mut **tx)
-            .await?;
-
-        let row = sqlx::query(
-            r#"WITH inserted AS (
-                 INSERT INTO atelier_intake_batch
-                   (idempotency_key, source_label, source_ref, mode,
-                    profile_mode, character_internal_id, target_character_id,
-                    target_sheet_version_id, target_collection_id, status, resume_cursor)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'open', $10)
-                 ON CONFLICT (idempotency_key) DO NOTHING
-                 RETURNING batch_id, idempotency_key, source_label,
-                           source_ref, mode, profile_mode, character_internal_id,
-                           target_character_id, target_sheet_version_id,
-                           target_collection_id, status, resume_cursor,
-                           resumed_at_utc, created_at_utc, updated_at_utc
-               )
-               SELECT TRUE AS inserted, batch_id, idempotency_key, source_label,
-                      source_ref, mode, profile_mode, character_internal_id,
-                      target_character_id, target_sheet_version_id,
-                      target_collection_id, status, resume_cursor,
-                      resumed_at_utc, created_at_utc, updated_at_utc
-               FROM inserted
-               UNION ALL
-               SELECT FALSE AS inserted, batch_id, idempotency_key, source_label,
-                      source_ref, mode, profile_mode, character_internal_id,
-                      target_character_id, target_sheet_version_id,
-                      target_collection_id, status, resume_cursor,
-                      resumed_at_utc, created_at_utc, updated_at_utc
-               FROM atelier_intake_batch
-               WHERE idempotency_key = $1
-               LIMIT 1"#,
-        )
-        .bind(&new.idempotency_key)
-        .bind(&new.source_label)
-        .bind(&source_ref)
-        .bind(new.mode.as_str())
-        .bind(new.profile_mode.as_str())
-        .bind(targets.character_internal_id)
-        .bind(targets.target_character_id)
-        .bind(targets.target_sheet_version_id)
-        .bind(targets.target_collection_id)
-        .bind(&resume_cursor)
-        .fetch_one(&mut **tx)
-        .await?;
-        let inserted: bool = row.get("inserted");
-        let batch = batch_from_row(&row);
-        if !inserted {
+        if let Some(batch) = self.get_intake_batch_by_key(&new.idempotency_key).await? {
             validate_intake_batch_reopen_contract(
                 &batch,
                 new,
                 explicit_source_ref.as_deref(),
                 targets,
             )?;
+            return Ok((batch, false));
         }
-        Ok((batch, inserted))
+        let batch_id = Uuid::now_v7();
+        let record_ref = |table: &'static str, value: Option<Uuid>| {
+            value.map(|id| RecordId::new(table, SurrealUuid::from(id)))
+        };
+        let bindings = BatchWriteBindings {
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+            batch_id: SurrealUuid::from(batch_id),
+            idempotency_key: new.idempotency_key.clone(),
+            source_label: new.source_label.clone(),
+            source_ref: source_ref.clone(),
+            mode: new.mode.as_str().to_owned(),
+            profile_mode: new.profile_mode.as_str().to_owned(),
+            character_internal_id: record_ref("atelier_character", targets.character_internal_id),
+            target_character_id: record_ref("atelier_character", targets.target_character_id),
+            target_sheet_version_id: record_ref(
+                "atelier_sheet_version",
+                targets.target_sheet_version_id,
+            ),
+            target_collection_id: record_ref("atelier_collection", targets.target_collection_id),
+            resume_cursor: resume_cursor.clone(),
+        };
+        let payload = serde_json::json!({
+            "batch_id": batch_id,
+            "idempotency_key": new.idempotency_key,
+            "source_label": new.source_label,
+            "source_ref": source_ref,
+            "mode": new.mode,
+            "profile_mode": new.profile_mode,
+            "resume_cursor": resume_cursor,
+            "character_scoped": targets.character_internal_id.is_some(),
+        });
+        let aggregate_id = batch_id.to_string();
+        let mut attempt = 1;
+        let row = loop {
+            let row_result: AtelierResult<Option<serde_json::Value>> = self
+                .write_with_event(
+                    WRITE_BATCH_STATEMENT,
+                    bindings.clone(),
+                    intake_event_family::INTAKE_BATCH_CREATED,
+                    "atelier_intake_batch",
+                    &aggregate_id,
+                    payload.clone(),
+                )
+                .await;
+            match row_result {
+                Ok(Some(row)) => break row,
+                Ok(None) => {
+                    return Err(AtelierError::Internal(
+                        "opening an intake batch returned no row".to_owned(),
+                    ));
+                }
+                Err(error)
+                    if is_surreal_unique_index_conflict(&error, "uq_atelier_intake_batch_1")
+                        || is_surreal_retryable_transaction_conflict(&error) =>
+                {
+                    match self.get_intake_batch_by_key(&new.idempotency_key).await {
+                        Ok(Some(batch)) => {
+                            validate_intake_batch_reopen_contract(
+                                &batch,
+                                new,
+                                explicit_source_ref.as_deref(),
+                                targets,
+                            )?;
+                            return Ok((batch, false));
+                        }
+                        Ok(None) => {}
+                        Err(read_error)
+                            if is_surreal_retryable_transaction_conflict(&read_error) => {}
+                        Err(read_error) => {
+                            return Err(AtelierError::Internal(format!(
+                                "opening an intake batch failed: {error}; canonical idempotency reread also failed: {read_error}"
+                            )));
+                        }
+                    }
+                    if attempt >= SURREAL_TRANSACTION_MAX_ATTEMPTS {
+                        return Err(error);
+                    }
+                    wait_before_surreal_transaction_retry(batch_id, attempt).await;
+                    attempt += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let row = intake_row(row)?;
+        Ok((batch_from_row(&row), true))
     }
 
-    async fn insert_intake_item_in_tx(
+    async fn insert_intake_item_inner(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
         batch_id: Uuid,
         new: &NewIntakeItem,
     ) -> AtelierResult<(IntakeItem, bool)> {
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(advisory_lock_key(&format!(
-                "atelier-intake-item:{batch_id}:{}",
-                new.source_path
-            )))
-            .execute(&mut **tx)
-            .await?;
-
-        let batch_exists: Option<Uuid> =
-            sqlx::query_scalar("SELECT batch_id FROM atelier_intake_batch WHERE batch_id = $1")
-                .bind(batch_id)
-                .fetch_optional(&mut **tx)
-                .await?;
-        if batch_exists.is_none() {
-            return Err(AtelierError::NotFound(format!("intake batch {batch_id}")));
+        if let Some(existing) = self.get_intake_item(batch_id, &new.source_path).await? {
+            return Ok((existing, false));
         }
-
-        let row = sqlx::query(
-            r#"WITH inserted AS (
-                 INSERT INTO atelier_intake_item
-                   (batch_id, source_path, file_name, byte_len, content_hash, lane)
-                 VALUES ($1, $2, $3, $4, $5, 'pending')
-                 ON CONFLICT (batch_id, source_path) DO NOTHING
-                 RETURNING item_id, batch_id, source_path, file_name, byte_len,
-                           content_hash, lane, lane_reason, created_at_utc, updated_at_utc
-               )
-               SELECT TRUE AS inserted, item_id, batch_id, source_path, file_name, byte_len,
-                      content_hash, lane, lane_reason, created_at_utc, updated_at_utc
-               FROM inserted
-               UNION ALL
-               SELECT FALSE AS inserted, item_id, batch_id, source_path, file_name, byte_len,
-                      content_hash, lane, lane_reason, created_at_utc, updated_at_utc
-               FROM atelier_intake_item
-               WHERE batch_id = $1 AND source_path = $2
-               LIMIT 1"#,
-        )
-        .bind(batch_id)
-        .bind(&new.source_path)
-        .bind(&new.file_name)
-        .bind(new.byte_len)
-        .bind(&new.content_hash)
-        .fetch_one(&mut **tx)
-        .await?;
-        let inserted: bool = row.get("inserted");
-        if inserted {
-            sqlx::query(
-                "UPDATE atelier_intake_batch SET updated_at_utc = NOW() WHERE batch_id = $1",
-            )
-            .bind(batch_id)
-            .execute(&mut **tx)
-            .await?;
-        }
-        Ok((item_from_row(&row)?, inserted))
+        let item_id = Uuid::now_v7();
+        let bindings = ItemWriteBindings {
+            item_ref: RecordId::new("atelier_intake_item", SurrealUuid::from(item_id)),
+            item_id: SurrealUuid::from(item_id),
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+            source_path: new.source_path.clone(),
+            file_name: new.file_name.clone(),
+            byte_len: new.byte_len,
+            content_hash: new.content_hash.clone(),
+        };
+        let payload = serde_json::json!({
+            "batch_id": batch_id,
+            "source_path_ref": event_ref_for_text(&new.source_path),
+            "file_name_ref": event_ref_for_text(&new.file_name),
+            "byte_len": new.byte_len,
+        });
+        let aggregate_id = item_id.to_string();
+        let mut attempt = 1;
+        let row = loop {
+            let row_result: AtelierResult<Option<serde_json::Value>> = self
+                .write_with_event(
+                    WRITE_ITEM_STATEMENT,
+                    bindings.clone(),
+                    intake_event_family::INTAKE_ITEM_ADDED,
+                    "atelier_intake_item",
+                    &aggregate_id,
+                    payload.clone(),
+                )
+                .await;
+            match row_result {
+                Ok(Some(row)) => break row,
+                Ok(None) => {
+                    return Err(AtelierError::Internal(
+                        "adding an intake item returned no row".to_owned(),
+                    ));
+                }
+                Err(error)
+                    if is_surreal_unique_index_conflict(&error, "uq_atelier_intake_item_1")
+                        || is_surreal_retryable_transaction_conflict(&error) =>
+                {
+                    match self.get_intake_item(batch_id, &new.source_path).await {
+                        Ok(Some(existing)) => return Ok((existing, false)),
+                        Ok(None) => {}
+                        Err(read_error)
+                            if is_surreal_retryable_transaction_conflict(&read_error) => {}
+                        Err(read_error) => {
+                            return Err(AtelierError::Internal(format!(
+                                "adding an intake item failed: {error}; canonical idempotency reread also failed: {read_error}"
+                            )));
+                        }
+                    }
+                    if attempt >= SURREAL_TRANSACTION_MAX_ATTEMPTS {
+                        return Err(error);
+                    }
+                    wait_before_surreal_transaction_retry(item_id, attempt).await;
+                    attempt += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let row = intake_row(row)?;
+        Ok((item_from_row(&row)?, true))
     }
 
-    async fn insert_rejection_audit_in_tx(
+    async fn insert_rejection_audit(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
         item: &IntakeItem,
     ) -> AtelierResult<Option<(IntakeItemRejectionAudit, bool)>> {
         if !item.lane.requires_rejection_audit() {
@@ -1258,34 +3082,119 @@ impl AtelierStore {
             ))
         })?;
         let source_path_ref = event_ref_for_text(&item.source_path);
-        let row = sqlx::query(
-            r#"WITH inserted AS (
-                 INSERT INTO atelier_intake_item_rejection_audit
-                   (item_id, batch_id, lane, reason, source_path_ref)
-                 VALUES ($1, $2, $3, $4, $5)
-                 ON CONFLICT (item_id, lane, reason) DO NOTHING
-                 RETURNING audit_id, item_id, batch_id, lane, reason,
-                           source_path_ref, created_at_utc
-               )
-               SELECT TRUE AS inserted, audit_id, item_id, batch_id, lane, reason,
-                      source_path_ref, created_at_utc
-               FROM inserted
-               UNION ALL
-               SELECT FALSE AS inserted, audit_id, item_id, batch_id, lane, reason,
-                      source_path_ref, created_at_utc
-               FROM atelier_intake_item_rejection_audit
-               WHERE item_id = $1 AND lane = $3 AND reason = $4
-               LIMIT 1"#,
-        )
-        .bind(item.item_id)
-        .bind(item.batch_id)
-        .bind(item.lane.as_str())
-        .bind(reason)
-        .bind(&source_path_ref)
-        .fetch_one(&mut **tx)
-        .await?;
-        let inserted: bool = row.get("inserted");
-        Ok(Some((rejection_audit_from_row(&row)?, inserted)))
+        let item_ref = RecordId::new("atelier_intake_item", SurrealUuid::from(item.item_id));
+        let lookup = AuditLookupBinding {
+            item_ref: item_ref.clone(),
+            lane: item.lane.as_str().to_owned(),
+            reason: reason.to_owned(),
+        };
+        let existing: Option<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(FIND_AUDIT_STATEMENT, lookup).await })
+            })
+            .await?;
+        if let Some(existing) = existing {
+            return Ok(Some((
+                rejection_audit_from_row(&intake_row(existing)?)?,
+                false,
+            )));
+        }
+        let audit_id = Uuid::now_v7();
+        let bindings = RejectionAuditBindings {
+            audit_ref: RecordId::new(
+                "atelier_intake_item_rejection_audit",
+                SurrealUuid::from(audit_id),
+            ),
+            audit_id: SurrealUuid::from(audit_id),
+            item_ref,
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(item.batch_id)),
+            lane: item.lane.as_str().to_owned(),
+            reason: reason.to_owned(),
+            source_path_ref: source_path_ref.clone(),
+        };
+        let payload = serde_json::json!({
+            "audit_id": audit_id,
+            "batch_id": item.batch_id,
+            "lane": item.lane,
+            "reason_ref": event_ref_for_text(reason),
+            "source_path_ref": source_path_ref,
+        });
+        let aggregate_id = item.item_id.to_string();
+        let mut attempt = 1;
+        let row = loop {
+            let row_result: AtelierResult<Option<serde_json::Value>> = self
+                .write_with_event(
+                    WRITE_AUDIT_STATEMENT,
+                    bindings.clone(),
+                    intake_event_family::INTAKE_ITEM_REJECTION_AUDITED,
+                    "atelier_intake_item",
+                    &aggregate_id,
+                    payload.clone(),
+                )
+                .await;
+            match row_result {
+                Ok(Some(row)) => break row,
+                Ok(None) => {
+                    return Err(AtelierError::Internal(
+                        "recording an intake rejection audit returned no row".to_owned(),
+                    ));
+                }
+                Err(error)
+                    if is_surreal_unique_index_conflict(
+                        &error,
+                        "uq_atelier_intake_item_rejection_audit_1",
+                    ) || is_surreal_retryable_transaction_conflict(&error) =>
+                {
+                    let lookup = AuditLookupBinding {
+                        item_ref: RecordId::new(
+                            "atelier_intake_item",
+                            SurrealUuid::from(item.item_id),
+                        ),
+                        lane: item.lane.as_str().to_owned(),
+                        reason: reason.to_owned(),
+                    };
+                    let existing: AtelierResult<Option<serde_json::Value>> = self
+                        .with_data(move |ctx| {
+                            Box::pin(
+                                async move { ctx.query_first(FIND_AUDIT_STATEMENT, lookup).await },
+                            )
+                        })
+                        .await;
+                    match existing {
+                        Ok(Some(existing)) => {
+                            return Ok(Some((
+                                rejection_audit_from_row(&intake_row(existing)?)?,
+                                false,
+                            )));
+                        }
+                        Ok(None) => {}
+                        Err(read_error)
+                            if is_surreal_retryable_transaction_conflict(&read_error) => {}
+                        Err(read_error) => {
+                            return Err(AtelierError::Internal(format!(
+                                "recording an intake rejection audit failed: {error}; canonical idempotency reread also failed: {read_error}"
+                            )));
+                        }
+                    }
+                    if attempt >= SURREAL_TRANSACTION_MAX_ATTEMPTS {
+                        return Err(error);
+                    }
+                    wait_before_surreal_transaction_retry(audit_id, attempt).await;
+                    attempt += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let row = intake_row(row)?;
+        Ok(Some((rejection_audit_from_row(&row)?, true)))
+    }
+
+    #[cfg(any(test, feature = "surreal-test-support"))]
+    pub(crate) async fn mt136_insert_rejection_audit_for_proof(
+        &self,
+        item: &IntakeItem,
+    ) -> AtelierResult<Option<(IntakeItemRejectionAudit, bool)>> {
+        self.insert_rejection_audit(item).await
     }
 
     /// Open a persistent intake batch, or return the existing one for the same
@@ -1301,65 +3210,9 @@ impl AtelierStore {
         }
         require_scan_text("source_label", &new.source_label)?;
         reject_legacy_runtime_ref("source_label", &new.source_label)?;
-        let (explicit_source_ref, source_ref) = normalize_batch_source_refs(new)?;
-        let resume_cursor = normalize_optional_batch_ref("resume_cursor", &new.resume_cursor)?;
-        let targets = normalize_batch_targets(new)?;
-
-        // Idempotent fast path: an existing batch with this key wins.
-        if let Some(existing) = self.get_intake_batch_by_key(&new.idempotency_key).await? {
-            validate_intake_batch_reopen_contract(
-                &existing,
-                new,
-                explicit_source_ref.as_deref(),
-                targets,
-            )?;
-            return Ok(existing);
-        }
-
-        let mut tx = self.pool().begin().await?;
-        let result = async {
-            let (batch, inserted) = self.open_intake_batch_in_tx(&mut tx, new).await?;
-            if inserted {
-                self.record_event_in_tx(
-                    &mut tx,
-                    intake_event_family::INTAKE_BATCH_CREATED,
-                    "atelier_intake_batch",
-                    &batch.batch_id.to_string(),
-                    serde_json::json!({
-                        "batch_id": batch.batch_id,
-                        "idempotency_key": batch.idempotency_key,
-                        "source_label": batch.source_label,
-                        "source_ref": source_ref,
-                        "mode": batch.mode,
-                        "profile_mode": batch.profile_mode,
-                        "resume_cursor": resume_cursor,
-                        "character_scoped": batch.character_internal_id.is_some(),
-                        "target_character_ref": batch
-                            .target_character_id
-                            .map(|id| event_ref_for_text(&id.to_string())),
-                        "target_sheet_version_ref": batch
-                            .target_sheet_version_id
-                            .map(|id| event_ref_for_text(&id.to_string())),
-                        "target_collection_ref": batch
-                            .target_collection_id
-                            .map(|id| event_ref_for_text(&id.to_string())),
-                    }),
-                )
-                .await?;
-            }
-            Ok(batch)
-        }
-        .await;
-        match result {
-            Ok(batch) => {
-                tx.commit().await?;
-                Ok(batch)
-            }
-            Err(err) => {
-                tx.rollback().await?;
-                Err(err)
-            }
-        }
+        self.open_intake_batch_inner(new)
+            .await
+            .map(|(batch, _)| batch)
     }
 
     /// Fetch a batch by its stable idempotency key.
@@ -1367,18 +3220,35 @@ impl AtelierStore {
         &self,
         idempotency_key: &str,
     ) -> AtelierResult<Option<IntakeBatch>> {
-        let row = sqlx::query(
-            r#"SELECT batch_id, idempotency_key, source_label, character_internal_id,
-                      source_ref, mode, profile_mode, target_character_id,
-                      target_sheet_version_id, target_collection_id,
-                      status, resume_cursor, resumed_at_utc,
-                      created_at_utc, updated_at_utc
-               FROM atelier_intake_batch WHERE idempotency_key = $1"#,
-        )
-        .bind(idempotency_key)
-        .fetch_optional(self.pool())
-        .await?;
-        Ok(row.as_ref().map(batch_from_row))
+        let binding = IdempotencyKeyBinding {
+            idempotency_key: idempotency_key.to_owned(),
+        };
+        let row: Option<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(GET_BATCH_BY_KEY_STATEMENT, binding).await })
+            })
+            .await?;
+        row.map(intake_row)
+            .transpose()
+            .map(|row| row.as_ref().map(batch_from_row))
+    }
+
+    /// Fetch a single batch by its id.
+    pub async fn get_intake_batch_by_id(
+        &self,
+        batch_id: Uuid,
+    ) -> AtelierResult<Option<IntakeBatch>> {
+        let binding = BatchRefBinding {
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+        };
+        let row: Option<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(GET_BATCH_STATEMENT, binding).await })
+            })
+            .await?;
+        row.map(intake_row)
+            .transpose()
+            .map(|row| row.as_ref().map(batch_from_row))
     }
 
     /// List batches, newest first, optionally filtered by status.
@@ -1388,22 +3258,25 @@ impl AtelierStore {
         limit: i64,
     ) -> AtelierResult<Vec<IntakeBatch>> {
         let capped = limit.clamp(1, 1000);
-        let rows = sqlx::query(
-            r#"SELECT batch_id, idempotency_key, source_label, character_internal_id,
-                      source_ref, mode, profile_mode, target_character_id,
-                      target_sheet_version_id, target_collection_id,
-                      status, resume_cursor, resumed_at_utc,
-                      created_at_utc, updated_at_utc
-               FROM atelier_intake_batch
-               WHERE ($1::TEXT IS NULL OR status = $1)
-               ORDER BY updated_at_utc DESC
-               LIMIT $2"#,
-        )
-        .bind(status.map(|s| s.as_str()))
-        .bind(capped)
-        .fetch_all(self.pool())
-        .await?;
-        Ok(rows.iter().map(batch_from_row).collect())
+        let rows: Vec<serde_json::Value> = self
+            .with_data(|ctx| {
+                Box::pin(async move {
+                    ctx.query_values(LIST_BATCHES_STATEMENT, NoBindings {})
+                        .await
+                })
+            })
+            .await?;
+        rows.into_iter()
+            .map(intake_row)
+            .map(|row| row.map(|row| batch_from_row(&row)))
+            .filter(|result| {
+                result
+                    .as_ref()
+                    .map(|batch| status.map(|wanted| batch.status == wanted).unwrap_or(true))
+                    .unwrap_or(true)
+            })
+            .take(capped as usize)
+            .collect()
     }
 
     /// List batches by profile linkage mode, newest first. `None` returns all
@@ -1414,22 +3287,29 @@ impl AtelierStore {
         limit: i64,
     ) -> AtelierResult<Vec<IntakeBatch>> {
         let capped = limit.clamp(1, 1000);
-        let rows = sqlx::query(
-            r#"SELECT batch_id, idempotency_key, source_label, character_internal_id,
-                      source_ref, mode, profile_mode, target_character_id,
-                      target_sheet_version_id, target_collection_id,
-                      status, resume_cursor, resumed_at_utc,
-                      created_at_utc, updated_at_utc
-               FROM atelier_intake_batch
-               WHERE ($1::TEXT IS NULL OR profile_mode = $1)
-               ORDER BY updated_at_utc DESC
-               LIMIT $2"#,
-        )
-        .bind(profile_mode.map(|mode| mode.as_str()))
-        .bind(capped)
-        .fetch_all(self.pool())
-        .await?;
-        Ok(rows.iter().map(batch_from_row).collect())
+        let rows: Vec<serde_json::Value> = self
+            .with_data(|ctx| {
+                Box::pin(async move {
+                    ctx.query_values(LIST_BATCHES_STATEMENT, NoBindings {})
+                        .await
+                })
+            })
+            .await?;
+        rows.into_iter()
+            .map(intake_row)
+            .map(|row| row.map(|row| batch_from_row(&row)))
+            .filter(|result| {
+                result
+                    .as_ref()
+                    .map(|batch| {
+                        profile_mode
+                            .map(|wanted| batch.profile_mode == wanted)
+                            .unwrap_or(true)
+                    })
+                    .unwrap_or(true)
+            })
+            .take(capped as usize)
+            .collect()
     }
 
     /// Mark a persistent intake batch as actively resumed and store the cursor
@@ -1446,42 +3326,41 @@ impl AtelierStore {
         let requested_by = require_scan_text("requested_by", requested_by)?;
         reject_legacy_runtime_ref("requested_by", requested_by)?;
 
-        let row = sqlx::query(
-            r#"UPDATE atelier_intake_batch
-               SET status = 'in_progress',
-                   resume_cursor = $2,
-                   resumed_at_utc = NOW(),
-                   updated_at_utc = NOW()
-               WHERE batch_id = $1
-                 AND status <> 'closed'
-               RETURNING batch_id, idempotency_key, source_label, source_ref,
-                         mode, profile_mode, character_internal_id,
-                         target_character_id, target_sheet_version_id,
-                         target_collection_id, status, resume_cursor,
-                         resumed_at_utc, created_at_utc, updated_at_utc"#,
-        )
-        .bind(batch_id)
-        .bind(&cursor)
-        .fetch_optional(self.pool())
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("open intake batch {batch_id}")))?;
-        let batch = batch_from_row(&row);
-
-        self.record_event(
-            intake_event_family::INTAKE_BATCH_RESUMED,
-            "atelier_intake_batch",
-            &batch.batch_id.to_string(),
-            serde_json::json!({
-                "batch_id": batch.batch_id,
-                "source_ref": batch.source_ref,
-                "mode": batch.mode,
-                "status": batch.status,
-                "resume_cursor": batch.resume_cursor,
-                "requested_by": requested_by,
-            }),
-        )
-        .await?;
-        Ok(batch)
+        let existing = self.get_intake_batch_by_id(batch_id).await?;
+        if existing
+            .as_ref()
+            .map(|batch| batch.status == BatchStatus::Closed)
+            .unwrap_or(true)
+        {
+            return Err(AtelierError::NotFound(format!(
+                "open intake batch {batch_id}"
+            )));
+        }
+        let bindings = BatchResumeBindings {
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+            resume_cursor: cursor.clone(),
+        };
+        let row: Option<serde_json::Value> = self
+            .write_with_event(
+                RESUME_BATCH_STATEMENT,
+                bindings,
+                intake_event_family::INTAKE_BATCH_RESUMED,
+                "atelier_intake_batch",
+                &batch_id.to_string(),
+                serde_json::json!({
+                    "batch_id": batch_id,
+                    "source_ref": existing.as_ref().map(|batch| &batch.source_ref),
+                    "mode": existing.as_ref().map(|batch| batch.mode),
+                    "status": BatchStatus::InProgress,
+                    "resume_cursor": cursor,
+                    "requested_by": requested_by,
+                }),
+            )
+            .await?;
+        let row = intake_row(row.ok_or_else(|| {
+            AtelierError::Internal("resuming an intake batch returned no row".to_owned())
+        })?)?;
+        Ok(batch_from_row(&row))
     }
 
     /// Register a source file in a batch, idempotently. Re-adding the same
@@ -1493,50 +3372,43 @@ impl AtelierStore {
         batch_id: Uuid,
         new: &NewIntakeItem,
     ) -> AtelierResult<IntakeItem> {
+        if self.get_intake_batch_by_id(batch_id).await?.is_none() {
+            return Err(AtelierError::NotFound(format!("intake batch {batch_id}")));
+        }
         if new.source_path.trim().is_empty() {
             return Err(AtelierError::Validation(
                 "source_path must not be empty".into(),
             ));
         }
+        if new.file_name.trim().is_empty() {
+            return Err(AtelierError::Validation(
+                "file_name must not be empty".into(),
+            ));
+        }
+        if new.byte_len < 0 {
+            return Err(AtelierError::Validation(
+                "byte_len must not be negative".into(),
+            ));
+        }
         reject_legacy_runtime_ref("source_path", &new.source_path)?;
-        // Idempotent fast path: existing item for this source in this batch.
-        if let Some(existing) = self.get_intake_item(batch_id, &new.source_path).await? {
-            return Ok(existing);
-        }
-
-        let mut tx = self.pool().begin().await?;
-        let result = async {
-            let (item, inserted) = self
-                .insert_intake_item_in_tx(&mut tx, batch_id, new)
-                .await?;
-            if inserted {
-                self.record_event_in_tx(
-                    &mut tx,
-                    intake_event_family::INTAKE_ITEM_ADDED,
-                    "atelier_intake_item",
-                    &item.item_id.to_string(),
-                    serde_json::json!({
-                        "batch_id": item.batch_id,
-                        "source_path_ref": event_ref_for_text(&item.source_path),
-                        "file_name_ref": event_ref_for_text(&item.file_name),
-                        "byte_len": item.byte_len,
-                    }),
-                )
-                .await?;
-            }
-            Ok(item)
-        }
-        .await;
-        match result {
-            Ok(item) => {
-                tx.commit().await?;
-                Ok(item)
-            }
-            Err(err) => {
-                tx.rollback().await?;
-                Err(err)
-            }
-        }
+        // MT-141 V2-R3: mass concurrent intake into ONE batch collides at commit
+        // (every item append shares the batch row and the ledger sequence), and
+        // the bounded conflict retry below alone was exhausted under an 8-worker
+        // swarm on a saturated disk. Same-batch writers are serialised on the
+        // process-local keyed lock (MT-142 registry pattern, as MT-141 R8 did for
+        // story-card seq allocation); the retry loop stays as the cross-batch
+        // backstop and correctness stays with the committing transaction.
+        let _batch_guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                batch_id.to_string(),
+                "atelier_intake_item",
+                "add",
+            ))
+            .await;
+        self.insert_intake_item_inner(batch_id, new)
+            .await
+            .map(|(item, _)| item)
     }
 
     /// Fetch a single item by its preserved source path within a batch.
@@ -1545,20 +3417,35 @@ impl AtelierStore {
         batch_id: Uuid,
         source_path: &str,
     ) -> AtelierResult<Option<IntakeItem>> {
-        let row = sqlx::query(
-            r#"SELECT item_id, batch_id, source_path, file_name, byte_len,
-                      content_hash, lane, lane_reason, created_at_utc, updated_at_utc
-               FROM atelier_intake_item
-               WHERE batch_id = $1 AND source_path = $2"#,
-        )
-        .bind(batch_id)
-        .bind(source_path)
-        .fetch_optional(self.pool())
-        .await?;
-        match row {
-            Some(r) => Ok(Some(item_from_row(&r)?)),
-            None => Ok(None),
-        }
+        let binding = ItemLookupBinding {
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+            source_path: source_path.to_owned(),
+        };
+        let row: Option<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(GET_ITEM_STATEMENT, binding).await })
+            })
+            .await?;
+        row.map(intake_row)
+            .transpose()?
+            .map(|row| item_from_row(&row))
+            .transpose()
+    }
+
+    /// Fetch a single item by its id.
+    pub async fn get_intake_item_by_id(&self, item_id: Uuid) -> AtelierResult<Option<IntakeItem>> {
+        let binding = ItemRefBinding {
+            item_ref: RecordId::new("atelier_intake_item", SurrealUuid::from(item_id)),
+        };
+        let row: Option<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(GET_ITEM_BY_REF_STATEMENT, binding).await })
+            })
+            .await?;
+        row.map(intake_row)
+            .transpose()?
+            .map(|row| item_from_row(&row))
+            .transpose()
     }
 
     /// List the items in a batch (creation order), optionally filtered to a lane.
@@ -1567,18 +3454,54 @@ impl AtelierStore {
         batch_id: Uuid,
         lane: Option<IntakeLane>,
     ) -> AtelierResult<Vec<IntakeItem>> {
-        let rows = sqlx::query(
-            r#"SELECT item_id, batch_id, source_path, file_name, byte_len,
-                      content_hash, lane, lane_reason, created_at_utc, updated_at_utc
-               FROM atelier_intake_item
-               WHERE batch_id = $1 AND ($2::TEXT IS NULL OR lane = $2)
-               ORDER BY created_at_utc ASC"#,
-        )
-        .bind(batch_id)
-        .bind(lane.map(|l| l.as_str()))
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter().map(item_from_row).collect()
+        let binding = BatchRefBinding {
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+        };
+        let rows: Vec<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_values(LIST_ITEMS_STATEMENT, binding).await })
+            })
+            .await?;
+        rows.into_iter()
+            .map(intake_row)
+            .map(|row| row.and_then(|row| item_from_row(&row)))
+            .filter(|result| {
+                result
+                    .as_ref()
+                    .map(|item| lane.map(|wanted| item.lane == wanted).unwrap_or(true))
+                    .unwrap_or(true)
+            })
+            .collect()
+    }
+
+    /// List at most `limit` items without materializing the rest of the batch.
+    /// The lane predicate and cap both execute inside SurrealDB.
+    pub async fn list_intake_items_limited(
+        &self,
+        batch_id: Uuid,
+        lane: Option<IntakeLane>,
+        limit: i64,
+    ) -> AtelierResult<Vec<IntakeItem>> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        let binding = BatchListBinding {
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+            lane: lane.map(|value| value.as_str().to_owned()),
+            limit,
+        };
+        let rows: Vec<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_values(LIST_ITEMS_LIMITED_STATEMENT, binding)
+                        .await
+                })
+            })
+            .await?;
+        rows.into_iter()
+            .map(intake_row)
+            .map(|row| row.and_then(|row| item_from_row(&row)))
+            .collect()
     }
 
     /// List durable negative-lifecycle audit rows for a batch.
@@ -1586,17 +3509,18 @@ impl AtelierStore {
         &self,
         batch_id: Uuid,
     ) -> AtelierResult<Vec<IntakeItemRejectionAudit>> {
-        let rows = sqlx::query(
-            r#"SELECT audit_id, item_id, batch_id, lane, reason,
-                      source_path_ref, created_at_utc
-               FROM atelier_intake_item_rejection_audit
-               WHERE batch_id = $1
-               ORDER BY created_at_utc ASC, audit_id ASC"#,
-        )
-        .bind(batch_id)
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter().map(rejection_audit_from_row).collect()
+        let binding = BatchRefBinding {
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+        };
+        let rows: Vec<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_values(LIST_AUDITS_STATEMENT, binding).await })
+            })
+            .await?;
+        rows.into_iter()
+            .map(intake_row)
+            .map(|row| row.and_then(|row| rejection_audit_from_row(&row)))
+            .collect()
     }
 
     pub async fn record_atelier_reset(
@@ -1609,172 +3533,134 @@ impl AtelierStore {
         reject_legacy_runtime_ref("reason", reason)?;
 
         let reset_id = Uuid::now_v7();
-        let mut tx = self.pool().begin().await?;
-        let result = async {
-            sqlx::query(
-                r#"INSERT INTO atelier_reset_operation
-                   (reset_id, mode, requested_by, reason)
-                   VALUES ($1, $2, $3, $4)"#,
-            )
-            .bind(reset_id)
-            .bind(request.mode.as_str())
-            .bind(requested_by)
-            .bind(reason)
-            .execute(&mut *tx)
+        let preferences_deleted_count: Option<i64> = self
+            .with_data(|ctx| {
+                Box::pin(async move {
+                    ctx.query_first(COUNT_PREFERENCES_STATEMENT, NoBindings {})
+                        .await
+                })
+            })
             .await?;
-
-            let preference_rows =
-                sqlx::query("DELETE FROM atelier_preference RETURNING preference_id")
-                    .fetch_all(&mut *tx)
-                    .await?;
-            let preferences_deleted_count =
-                checked_usize_to_i64("preferences_deleted_count", preference_rows.len())?;
-
-            let mut original_media_preserved_count = 0_i64;
-            let mut orphan_manifest_id = None;
-            if request.mode == AtelierResetMode::FullPreserveOriginalMedia {
-                let manifest_id = Uuid::now_v7();
-                let media_rows = sqlx::query(
-                    r#"SELECT asset_id, content_hash, artifact_ref, mime, byte_len, retention_class
-                       FROM atelier_media_asset
-                       WHERE retention_class = $1
-                         AND btrim(content_hash) = content_hash
-                         AND btrim(content_hash) <> ''
-                         AND btrim(artifact_ref) = artifact_ref
-                         AND btrim(artifact_ref) <> ''
-                         AND btrim(mime) = mime
-                         AND btrim(mime) <> ''
-                         AND byte_len > 0
-                         AND btrim(retention_class) = retention_class
-                         AND btrim(retention_class) <> ''
-                       ORDER BY created_at_utc ASC, asset_id ASC"#,
-                )
-                .bind(MEDIA_ORIGINAL_RETENTION_CLASS)
-                .fetch_all(&mut *tx)
-                .await?;
-                original_media_preserved_count =
-                    checked_usize_to_i64("original_media_preserved_count", media_rows.len())?;
-                let manifest_json = serde_json::json!({
-                    "schema_id": ORPHAN_MANIFEST_SCHEMA_ID,
-                    "reset_id": reset_id,
-                    "reset_mode": request.mode.as_str(),
-                    "item_count": original_media_preserved_count,
-                    "retention_class": MEDIA_ORIGINAL_RETENTION_CLASS,
-                });
-                sqlx::query(
-                    r#"INSERT INTO atelier_orphan_manifest
-                       (manifest_id, reset_id, manifest_json, item_count)
-                       VALUES ($1, $2, $3, $4)"#,
-                )
-                .bind(manifest_id)
-                .bind(reset_id)
-                .bind(manifest_json)
-                .bind(original_media_preserved_count)
-                .execute(&mut *tx)
-                .await?;
-
-                for row in &media_rows {
-                    sqlx::query(
-                        r#"INSERT INTO atelier_orphan_manifest_item
-                           (manifest_item_id, manifest_id, asset_id, content_hash,
-                            artifact_ref, mime, byte_len, retention_class)
-                           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                           ON CONFLICT (manifest_id, asset_id) DO NOTHING"#,
+        let preferences_deleted_count = preferences_deleted_count.unwrap_or(0);
+        let preserve_original_media = request.mode == AtelierResetMode::FullPreserveOriginalMedia;
+        let media_rows: Vec<serde_json::Value> = if preserve_original_media {
+            self.with_data(|ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        LIST_ORIGINAL_MEDIA_STATEMENT,
+                        RetentionClassBinding {
+                            retention_class: MEDIA_ORIGINAL_RETENTION_CLASS.to_owned(),
+                        },
                     )
-                    .bind(Uuid::now_v7())
-                    .bind(manifest_id)
-                    .bind(row.get::<Uuid, _>("asset_id"))
-                    .bind(row.get::<String, _>("content_hash"))
-                    .bind(row.get::<String, _>("artifact_ref"))
-                    .bind(row.get::<String, _>("mime"))
-                    .bind(row.get::<i64, _>("byte_len"))
-                    .bind(row.get::<String, _>("retention_class"))
-                    .execute(&mut *tx)
-                    .await?;
-                }
-
-                self.record_event_in_tx(
-                    &mut tx,
-                    intake_event_family::ORPHAN_MANIFEST_RECORDED,
-                    "atelier_orphan_manifest",
-                    &manifest_id.to_string(),
-                    serde_json::json!({
-                        "reset_id": reset_id,
-                        "schema_id": ORPHAN_MANIFEST_SCHEMA_ID,
-                        "item_count": original_media_preserved_count,
-                        "retention_class": MEDIA_ORIGINAL_RETENTION_CLASS,
-                    }),
-                )
-                .await?;
-                orphan_manifest_id = Some(manifest_id);
-            }
-
-            let row = sqlx::query(
-                r#"UPDATE atelier_reset_operation
-                   SET preferences_deleted_count = $2,
-                       original_media_preserved_count = $3,
-                       orphan_manifest_id = $4
-                   WHERE reset_id = $1
-                   RETURNING reset_id, mode, requested_by, reason,
-                             preferences_deleted_count,
-                             original_media_preserved_count,
-                             orphan_manifest_id, created_at_utc"#,
-            )
-            .bind(reset_id)
-            .bind(preferences_deleted_count)
-            .bind(original_media_preserved_count)
-            .bind(orphan_manifest_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let reset = reset_from_row(&row)?;
-
-            self.record_event_in_tx(
-                &mut tx,
+                    .await
+                })
+            })
+            .await?
+        } else {
+            Vec::new()
+        };
+        let original_media_preserved_count =
+            checked_usize_to_i64("original_media_preserved_count", media_rows.len())?;
+        let manifest_id = Uuid::now_v7();
+        let mut media_items = Vec::with_capacity(media_rows.len());
+        for row in media_rows {
+            let row = intake_row(row)?;
+            let manifest_item_id = Uuid::now_v7();
+            media_items.push(ResetMediaInput {
+                manifest_item_ref: RecordId::new(
+                    "atelier_orphan_manifest_item",
+                    SurrealUuid::from(manifest_item_id),
+                ),
+                manifest_item_id: SurrealUuid::from(manifest_item_id),
+                asset_ref: RecordId::new(
+                    "atelier_media_asset",
+                    SurrealUuid::from(row.get::<Uuid, _>("asset_id")),
+                ),
+                content_hash: row.get("content_hash"),
+                artifact_ref: row.get("artifact_ref"),
+                mime: row.get("mime"),
+                byte_len: row.get("byte_len"),
+                retention_class: row.get("retention_class"),
+            });
+        }
+        let orphan_manifest_id = preserve_original_media.then_some(manifest_id);
+        let manifest_json = serde_json::json!({
+            "schema_id": ORPHAN_MANIFEST_SCHEMA_ID,
+            "reset_id": reset_id,
+            "reset_mode": request.mode.as_str(),
+            "item_count": original_media_preserved_count,
+            "retention_class": MEDIA_ORIGINAL_RETENTION_CLASS,
+        });
+        let bindings = ResetBindings {
+            reset_ref: RecordId::new("atelier_reset_operation", SurrealUuid::from(reset_id)),
+            reset_id: SurrealUuid::from(reset_id),
+            mode: request.mode.as_str().to_owned(),
+            requested_by: requested_by.to_owned(),
+            reason: reason.to_owned(),
+            preserve_original_media,
+            manifest_ref: RecordId::new("atelier_orphan_manifest", SurrealUuid::from(manifest_id)),
+            manifest_id: SurrealUuid::from(manifest_id),
+            manifest_json,
+            preferences_deleted_count,
+            original_media_preserved_count,
+            media_items,
+        };
+        let row: Option<serde_json::Value> = self
+            .write_with_event(
+                WRITE_RESET_STATEMENT,
+                bindings,
                 intake_event_family::RESET_RECORDED,
                 "atelier_reset_operation",
-                &reset.reset_id.to_string(),
+                &reset_id.to_string(),
                 serde_json::json!({
-                    "mode": reset.mode.as_str(),
-                    "requested_by": reset.requested_by,
-                    "reason_ref": event_ref_for_text(&reset.reason),
-                    "preferences_deleted_count": reset.preferences_deleted_count,
-                    "original_media_preserved_count": reset.original_media_preserved_count,
-                    "orphan_manifest_id": reset.orphan_manifest_id,
+                    "mode": request.mode.as_str(),
+                    "requested_by": requested_by,
+                    "reason_ref": event_ref_for_text(reason),
+                    "preferences_deleted_count": preferences_deleted_count,
+                    "original_media_preserved_count": original_media_preserved_count,
+                    "orphan_manifest_id": orphan_manifest_id,
                 }),
             )
             .await?;
-            Ok(reset)
+        let row = intake_row(row.ok_or_else(|| {
+            AtelierError::Internal("recording an Atelier reset returned no row".to_owned())
+        })?)?;
+        let reset = reset_from_row(&row)?;
+        if preserve_original_media {
+            self.record_event(
+                intake_event_family::ORPHAN_MANIFEST_RECORDED,
+                "atelier_orphan_manifest",
+                &manifest_id.to_string(),
+                serde_json::json!({
+                    "reset_id": reset_id,
+                    "schema_id": ORPHAN_MANIFEST_SCHEMA_ID,
+                    "item_count": original_media_preserved_count,
+                    "retention_class": MEDIA_ORIGINAL_RETENTION_CLASS,
+                }),
+            )
+            .await?;
         }
-        .await;
-        match result {
-            Ok(reset) => {
-                tx.commit().await?;
-                Ok(reset)
-            }
-            Err(err) => {
-                tx.rollback().await?;
-                Err(err)
-            }
-        }
+        Ok(reset)
     }
 
     pub async fn list_orphan_manifest_items(
         &self,
         manifest_id: Uuid,
     ) -> AtelierResult<Vec<OrphanManifestItem>> {
-        let rows = sqlx::query(
-            r#"SELECT manifest_item_id, manifest_id, asset_id, content_hash,
-                      artifact_ref, mime, byte_len, retention_class,
-                      adoption_status, adopted_batch_id, adopted_item_id,
-                      adopted_by, adopted_at_utc, created_at_utc
-               FROM atelier_orphan_manifest_item
-               WHERE manifest_id = $1
-               ORDER BY created_at_utc ASC, manifest_item_id ASC"#,
-        )
-        .bind(manifest_id)
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter().map(orphan_manifest_item_from_row).collect()
+        let binding = ManifestRefBinding {
+            manifest_ref: RecordId::new("atelier_orphan_manifest", SurrealUuid::from(manifest_id)),
+        };
+        let rows: Vec<serde_json::Value> = self
+            .with_data(move |ctx| {
+                Box::pin(
+                    async move { ctx.query_values(LIST_ORPHAN_ITEMS_STATEMENT, binding).await },
+                )
+            })
+            .await?;
+        rows.into_iter()
+            .map(intake_row)
+            .map(|row| row.and_then(|row| orphan_manifest_item_from_row(&row)))
+            .collect()
     }
 
     pub async fn adopt_orphan_manifest_item(
@@ -1783,184 +3669,108 @@ impl AtelierStore {
     ) -> AtelierResult<OrphanAdoptionResult> {
         let requested_by = require_scan_text("requested_by", &request.requested_by)?;
         reject_legacy_runtime_ref("requested_by", requested_by)?;
-
-        let mut tx = self.pool().begin().await?;
-        let result = async {
-            let row = sqlx::query(
-                r#"SELECT manifest_item_id, manifest_id, asset_id, content_hash,
-                          artifact_ref, mime, byte_len, retention_class,
-                          adoption_status, adopted_batch_id, adopted_item_id,
-                          adopted_by, adopted_at_utc, created_at_utc
-                   FROM atelier_orphan_manifest_item
-                   WHERE manifest_item_id = $1
-                   FOR UPDATE"#,
-            )
-            .bind(request.manifest_item_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| {
-                AtelierError::NotFound(format!("orphan manifest item {}", request.manifest_item_id))
-            })?;
-            let manifest_item = orphan_manifest_item_from_row(&row)?;
-
-            if manifest_item.adoption_status == OrphanAdoptionStatus::Adopted {
-                let batch_id = manifest_item.adopted_batch_id.ok_or_else(|| {
-                    AtelierError::Validation(
-                        "adopted orphan manifest item is missing adopted_batch_id".into(),
-                    )
-                })?;
-                let item_id = manifest_item.adopted_item_id.ok_or_else(|| {
-                    AtelierError::Validation(
-                        "adopted orphan manifest item is missing adopted_item_id".into(),
-                    )
-                })?;
-                let batch_row = sqlx::query(
-                    r#"SELECT batch_id, idempotency_key, source_label, source_ref,
-                              mode, profile_mode, character_internal_id,
-                              target_character_id, target_sheet_version_id,
-                              target_collection_id, status, resume_cursor,
-                              resumed_at_utc, created_at_utc, updated_at_utc
-                       FROM atelier_intake_batch
-                       WHERE batch_id = $1"#,
-                )
-                .bind(batch_id)
-                .fetch_one(&mut *tx)
-                .await?;
-                let item_row = sqlx::query(
-                    r#"SELECT item_id, batch_id, source_path, file_name, byte_len,
-                              content_hash, lane, lane_reason, created_at_utc, updated_at_utc
-                       FROM atelier_intake_item
-                       WHERE item_id = $1"#,
-                )
-                .bind(item_id)
-                .fetch_one(&mut *tx)
-                .await?;
-                return Ok(OrphanAdoptionResult {
-                    manifest_item,
-                    batch: batch_from_row(&batch_row),
-                    item: item_from_row(&item_row)?,
-                });
-            }
-
-            reject_legacy_runtime_ref("artifact_ref", &manifest_item.artifact_ref)?;
-            let batch_request = NewIntakeBatch {
-                idempotency_key: format!("orphan-adoption:{}", manifest_item.manifest_id),
-                source_label: format!("orphan-adoption:{}", manifest_item.manifest_id),
-                source_ref: Some(format!("orphan-manifest://{}", manifest_item.manifest_id)),
-                mode: IntakeBatchMode::Manual,
-                profile_mode: IntakeProfileMode::LooseProfile,
-                character_internal_id: None,
-                target_character_id: None,
-                target_sheet_version_id: None,
-                target_collection_id: None,
-                resume_cursor: None,
-            };
-            let (batch, batch_inserted) = self
-                .open_intake_batch_in_tx(&mut tx, &batch_request)
-                .await?;
-            if batch_inserted {
-                self.record_event_in_tx(
-                    &mut tx,
-                    intake_event_family::INTAKE_BATCH_CREATED,
-                    "atelier_intake_batch",
-                    &batch.batch_id.to_string(),
-                    serde_json::json!({
-                        "batch_id": batch.batch_id,
-                        "idempotency_key": batch.idempotency_key,
-                        "source_label": batch.source_label,
-                        "source_ref": batch.source_ref,
-                        "mode": batch.mode,
-                        "profile_mode": batch.profile_mode,
-                        "orphan_manifest_id": manifest_item.manifest_id,
-                    }),
-                )
-                .await?;
-            }
-
-            let item_request = NewIntakeItem {
-                source_path: manifest_item.artifact_ref.clone(),
-                file_name: orphan_intake_file_name(
-                    &manifest_item.content_hash,
-                    &manifest_item.mime,
-                ),
-                byte_len: manifest_item.byte_len,
-                content_hash: Some(manifest_item.content_hash.clone()),
-            };
-            let (item, item_inserted) = self
-                .insert_intake_item_in_tx(&mut tx, batch.batch_id, &item_request)
-                .await?;
-            if item_inserted {
-                self.record_event_in_tx(
-                    &mut tx,
-                    intake_event_family::INTAKE_ITEM_ADDED,
-                    "atelier_intake_item",
-                    &item.item_id.to_string(),
-                    serde_json::json!({
-                        "batch_id": item.batch_id,
-                        "source_path_ref": event_ref_for_text(&item.source_path),
-                        "file_name_ref": event_ref_for_text(&item.file_name),
-                        "byte_len": item.byte_len,
-                        "orphan_manifest_item_id": manifest_item.manifest_item_id,
-                    }),
-                )
-                .await?;
-            }
-
-            let updated_row = sqlx::query(
-                r#"UPDATE atelier_orphan_manifest_item
-                   SET adoption_status = $2,
-                       adopted_batch_id = $3,
-                       adopted_item_id = $4,
-                       adopted_by = $5,
-                       adopted_at_utc = NOW()
-                   WHERE manifest_item_id = $1
-                   RETURNING manifest_item_id, manifest_id, asset_id, content_hash,
-                             artifact_ref, mime, byte_len, retention_class,
-                             adoption_status, adopted_batch_id, adopted_item_id,
-                             adopted_by, adopted_at_utc, created_at_utc"#,
-            )
-            .bind(manifest_item.manifest_item_id)
-            .bind(OrphanAdoptionStatus::Adopted.as_str())
-            .bind(batch.batch_id)
-            .bind(item.item_id)
-            .bind(requested_by)
-            .fetch_one(&mut *tx)
+        let manifest_item_ref = RecordId::new(
+            "atelier_orphan_manifest_item",
+            SurrealUuid::from(request.manifest_item_id),
+        );
+        let row: Option<serde_json::Value> = self
+            .with_data({
+                let manifest_item_ref = manifest_item_ref.clone();
+                move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first(
+                            GET_ORPHAN_ITEM_STATEMENT,
+                            OrphanItemRefBinding { manifest_item_ref },
+                        )
+                        .await
+                    })
+                }
+            })
             .await?;
-            let updated_manifest_item = orphan_manifest_item_from_row(&updated_row)?;
+        let manifest_item = orphan_manifest_item_from_row(&intake_row(row.ok_or_else(|| {
+            AtelierError::NotFound(format!("orphan manifest item {}", request.manifest_item_id))
+        })?)?)?;
+        if manifest_item.adoption_status == OrphanAdoptionStatus::Adopted {
+            let batch_id = manifest_item.adopted_batch_id.ok_or_else(|| {
+                AtelierError::Validation(
+                    "adopted orphan manifest item is missing adopted_batch_id".into(),
+                )
+            })?;
+            let item_id = manifest_item.adopted_item_id.ok_or_else(|| {
+                AtelierError::Validation(
+                    "adopted orphan manifest item is missing adopted_item_id".into(),
+                )
+            })?;
+            let batch = self
+                .get_intake_batch_by_id(batch_id)
+                .await?
+                .ok_or_else(|| AtelierError::NotFound(format!("intake batch {batch_id}")))?;
+            let item = self
+                .get_intake_item_by_id(item_id)
+                .await?
+                .ok_or_else(|| AtelierError::NotFound(format!("intake item {item_id}")))?;
+            return Ok(OrphanAdoptionResult {
+                manifest_item,
+                batch,
+                item,
+            });
+        }
 
-            self.record_event_in_tx(
-                &mut tx,
+        reject_legacy_runtime_ref("artifact_ref", &manifest_item.artifact_ref)?;
+        let batch_request = NewIntakeBatch {
+            idempotency_key: format!("orphan-adoption:{}", manifest_item.manifest_id),
+            source_label: format!("orphan-adoption:{}", manifest_item.manifest_id),
+            source_ref: Some(format!("orphan-manifest://{}", manifest_item.manifest_id)),
+            mode: IntakeBatchMode::Manual,
+            profile_mode: IntakeProfileMode::LooseProfile,
+            character_internal_id: None,
+            target_character_id: None,
+            target_sheet_version_id: None,
+            target_collection_id: None,
+            resume_cursor: None,
+        };
+        let (batch, _) = self.open_intake_batch_inner(&batch_request).await?;
+        let item_request = NewIntakeItem {
+            source_path: manifest_item.artifact_ref.clone(),
+            file_name: orphan_intake_file_name(&manifest_item.content_hash, &manifest_item.mime),
+            byte_len: manifest_item.byte_len,
+            content_hash: Some(manifest_item.content_hash.clone()),
+        };
+        let (item, _) = self
+            .insert_intake_item_inner(batch.batch_id, &item_request)
+            .await?;
+        let bindings = OrphanAdoptionBindings {
+            manifest_item_ref,
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch.batch_id)),
+            item_ref: RecordId::new("atelier_intake_item", SurrealUuid::from(item.item_id)),
+            adopted_by: requested_by.to_owned(),
+        };
+        let row: Option<serde_json::Value> = self
+            .write_with_event(
+                ADOPT_ORPHAN_ITEM_STATEMENT,
+                bindings,
                 intake_event_family::ORPHAN_MANIFEST_ITEM_ADOPTED,
                 "atelier_orphan_manifest_item",
-                &updated_manifest_item.manifest_item_id.to_string(),
+                &manifest_item.manifest_item_id.to_string(),
                 serde_json::json!({
-                    "manifest_id": updated_manifest_item.manifest_id,
-                    "asset_id": updated_manifest_item.asset_id,
-                    "content_hash": updated_manifest_item.content_hash,
+                    "manifest_id": manifest_item.manifest_id,
+                    "asset_id": manifest_item.asset_id,
+                    "content_hash": manifest_item.content_hash,
                     "adopted_batch_id": batch.batch_id,
                     "adopted_item_id": item.item_id,
                     "requested_by": requested_by,
                 }),
             )
             .await?;
-
-            Ok(OrphanAdoptionResult {
-                manifest_item: updated_manifest_item,
-                batch,
-                item,
-            })
-        }
-        .await;
-        match result {
-            Ok(adoption) => {
-                tx.commit().await?;
-                Ok(adoption)
-            }
-            Err(err) => {
-                tx.rollback().await?;
-                Err(err)
-            }
-        }
+        let updated_manifest_item =
+            orphan_manifest_item_from_row(&intake_row(row.ok_or_else(|| {
+                AtelierError::Internal("adopting an orphan item returned no row".to_owned())
+            })?)?)?;
+        Ok(OrphanAdoptionResult {
+            manifest_item: updated_manifest_item,
+            batch,
+            item,
+        })
     }
 
     /// Move an item into a lifecycle lane. This is the only state change
@@ -1974,295 +3784,177 @@ impl AtelierStore {
         reason: Option<&str>,
     ) -> AtelierResult<IntakeItem> {
         let normalized_reason = normalize_lane_reason(lane, reason)?;
-        let mut tx = self.pool().begin().await?;
-
-        let existing_row = sqlx::query(
-            r#"SELECT item_id, batch_id, source_path, file_name, byte_len,
-                      content_hash, lane, lane_reason, created_at_utc, updated_at_utc
-               FROM atelier_intake_item
-               WHERE item_id = $1
-               FOR UPDATE"#,
-        )
-        .bind(item_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("intake item {item_id}")))?;
-        let existing = item_from_row(&existing_row)?;
+        let existing = self
+            .get_intake_item_by_id(item_id)
+            .await?
+            .ok_or_else(|| AtelierError::NotFound(format!("intake item {item_id}")))?;
         if existing.lane == lane && existing.lane_reason == normalized_reason {
-            tx.commit().await?;
             return Ok(existing);
         }
-
-        let row = sqlx::query(
-            r#"UPDATE atelier_intake_item
-               SET lane = $2, lane_reason = $3, updated_at_utc = NOW()
-               WHERE item_id = $1
-               RETURNING item_id, batch_id, source_path, file_name, byte_len,
-                         content_hash, lane, lane_reason, created_at_utc, updated_at_utc"#,
-        )
-        .bind(item_id)
-        .bind(lane.as_str())
-        .bind(normalized_reason.as_deref())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("intake item {item_id}")))?;
-
-        let item = item_from_row(&row)?;
-        let audit = self.insert_rejection_audit_in_tx(&mut tx, &item).await?;
-
-        sqlx::query("UPDATE atelier_intake_batch SET updated_at_utc = NOW() WHERE batch_id = $1")
-            .bind(item.batch_id)
-            .execute(&mut *tx)
+        let bindings = ItemClassificationBindings {
+            item_ref: RecordId::new("atelier_intake_item", SurrealUuid::from(item_id)),
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(existing.batch_id)),
+            lane: lane.as_str().to_owned(),
+            lane_reason: normalized_reason.clone(),
+        };
+        let row: Option<serde_json::Value> = self
+            .write_with_event(
+                CLASSIFY_ITEM_STATEMENT,
+                bindings,
+                intake_event_family::INTAKE_ITEM_CLASSIFIED,
+                "atelier_intake_item",
+                &item_id.to_string(),
+                serde_json::json!({
+                    "batch_id": existing.batch_id,
+                    "lane": lane,
+                    "reason": normalized_reason,
+                    "source_path_ref": event_ref_for_text(&existing.source_path),
+                }),
+            )
             .await?;
-
-        self.record_event_in_tx(
-            &mut tx,
-            intake_event_family::INTAKE_ITEM_CLASSIFIED,
-            "atelier_intake_item",
-            &item.item_id.to_string(),
-            serde_json::json!({
-                "batch_id": item.batch_id,
-                "lane": item.lane,
-                "reason": item.lane_reason,
-                "source_path_ref": event_ref_for_text(&item.source_path),
-            }),
-        )
-        .await?;
-
-        if let Some((audit, inserted)) = audit {
-            if inserted {
-                self.record_event_in_tx(
-                    &mut tx,
-                    intake_event_family::INTAKE_ITEM_REJECTION_AUDITED,
-                    "atelier_intake_item",
-                    &item.item_id.to_string(),
-                    serde_json::json!({
-                        "audit_id": audit.audit_id,
-                        "batch_id": audit.batch_id,
-                        "lane": audit.lane,
-                        "reason_ref": event_ref_for_text(&audit.reason),
-                        "source_path_ref": audit.source_path_ref,
-                    }),
-                )
-                .await?;
-            }
-        }
-
-        tx.commit().await?;
+        let item = item_from_row(&intake_row(row.ok_or_else(|| {
+            AtelierError::Internal("classifying an intake item returned no row".to_owned())
+        })?)?)?;
+        self.insert_rejection_audit(&item).await?;
         Ok(item)
     }
 
     /// Apply an intake lane decision to the media workflow. Accepted decisions
     /// resolve the item's `content_hash` to an existing media asset and attach
-    /// that asset to the batch target collection when configured. All writes
-    /// happen in one transaction so invalid targets roll back the lane change.
+    /// that asset to the batch target collection when configured. Every write
+    /// (lane change, collection membership, rejection audit, dataset-mining
+    /// metadata) and every event it emits land in ONE statement, so invalid
+    /// targets leave nothing behind. A SurrealDB write-write conflict raised by a
+    /// concurrent writer is retried a bounded number of times (MT-056
+    /// INTAKE_DEADLOCK_RETRY: the PostgreSQL deadlock retry, re-expressed for an
+    /// optimistic embedded store).
     pub async fn apply_intake_classification(
         &self,
         request: &ApplyIntakeClassificationRequest,
     ) -> AtelierResult<IntakeClassificationApplyResult> {
-        let normalized_reason = normalize_lane_reason(request.lane, request.reason.as_deref())?;
-        let mut tx = self.pool().begin().await?;
+        self.apply_intake_classification_from_plan(request, None)
+            .await
+    }
 
-        let existing_row = sqlx::query(
-            r#"SELECT item_id, batch_id, source_path, file_name, byte_len,
-                      content_hash, lane, lane_reason, created_at_utc, updated_at_utc
-               FROM atelier_intake_item
-               WHERE item_id = $1
-               FOR UPDATE"#,
-        )
-        .bind(request.item_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("intake item {}", request.item_id)))?;
-        let existing = item_from_row(&existing_row)?;
-
-        let batch_row = sqlx::query(
-            r#"SELECT batch_id, target_collection_id
-               FROM atelier_intake_batch
-               WHERE batch_id = $1
-               FOR UPDATE"#,
-        )
-        .bind(existing.batch_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("intake batch {}", existing.batch_id)))?;
-        let target_collection_id: Option<Uuid> = batch_row.get("target_collection_id");
-
-        let mut asset_id = None;
-        let mut collection_id = None;
-        let mut collection_inserted = false;
-        if request.lane == IntakeLane::Accepted {
-            let content_hash = existing.content_hash.as_deref().ok_or_else(|| {
-                AtelierError::Validation(
-                    "accepted intake item requires target media asset content_hash".into(),
-                )
-            })?;
-            let resolved_asset_id: Uuid = sqlx::query_scalar(
-                "SELECT asset_id FROM atelier_media_asset WHERE content_hash = $1",
-            )
-            .bind(content_hash)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| {
-                AtelierError::NotFound(format!(
-                    "target media asset for intake item {}",
-                    existing.item_id
-                ))
-            })?;
-            asset_id = Some(resolved_asset_id);
-
-            if let Some(target_collection_id) = target_collection_id {
-                let collection_exists: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM atelier_collection WHERE collection_id = $1)",
-                )
-                .bind(target_collection_id)
-                .fetch_one(&mut *tx)
-                .await?;
-                if !collection_exists {
-                    return Err(AtelierError::NotFound(format!(
-                        "target collection {target_collection_id}"
-                    )));
+    async fn apply_intake_classification_from_plan(
+        &self,
+        request: &ApplyIntakeClassificationRequest,
+        mut initial_plan: Option<ClassificationPlan>,
+    ) -> AtelierResult<IntakeClassificationApplyResult> {
+        let mut attempt = 0u32;
+        loop {
+            attempt += 1;
+            let outcome = async {
+                let plan = match initial_plan.take() {
+                    Some(plan) => plan,
+                    None => self.prepare_intake_classification(request).await?,
+                };
+                self.execute_classification_plans(vec![plan])
+                    .await?
+                    .pop()
+                    .ok_or_else(|| {
+                        AtelierError::Internal(
+                            "applying intake classification returned no result".into(),
+                        )
+                    })
+            }
+            .await;
+            match outcome {
+                Err(err)
+                    if attempt < INTAKE_WRITE_CONFLICT_MAX_ATTEMPTS
+                        && is_retryable_write_conflict(&err) =>
+                {
+                    tracing::warn!(
+                        target: "handshake_core::atelier",
+                        item_id = %request.item_id,
+                        attempt,
+                        error = %err,
+                        "intake classification hit a write conflict; retrying"
+                    );
+                    tokio::time::sleep(intake_write_conflict_backoff(attempt)).await;
                 }
-
-                let next_order: i64 = sqlx::query_scalar(
-                    "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM atelier_collection_item WHERE collection_id = $1",
-                )
-                .bind(target_collection_id)
-                .fetch_one(&mut *tx)
-                .await?;
-                let inserted = sqlx::query(
-                    r#"INSERT INTO atelier_collection_item (collection_id, asset_id, sort_order)
-                       VALUES ($1, $2, $3)
-                       ON CONFLICT (collection_id, asset_id) DO NOTHING"#,
-                )
-                .bind(target_collection_id)
-                .bind(resolved_asset_id)
-                .bind(next_order)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected()
-                    > 0;
-                collection_id = Some(target_collection_id);
-                collection_inserted = inserted;
-                if inserted {
-                    sqlx::query(
-                        "UPDATE atelier_collection SET updated_at_utc = NOW() WHERE collection_id = $1",
-                    )
-                    .bind(target_collection_id)
-                    .execute(&mut *tx)
-                    .await?;
-                    self.record_event_in_tx(
-                        &mut tx,
-                        collections_event_family::COLLECTION_IMAGES_ADDED,
-                        "atelier_collection",
-                        &target_collection_id.to_string(),
-                        serde_json::json!({
-                            "requested": 1,
-                            "inserted": 1,
-                            "asset_id": resolved_asset_id,
-                            "intake_item_id": existing.item_id,
-                        }),
-                    )
-                    .await?;
-                }
+                other => return other,
             }
         }
+    }
 
-        let mut item = existing.clone();
-        let changed = existing.lane != request.lane || existing.lane_reason != normalized_reason;
-        if changed {
-            let row = sqlx::query(
-                r#"UPDATE atelier_intake_item
-                   SET lane = $2, lane_reason = $3, updated_at_utc = NOW()
-                   WHERE item_id = $1
-                   RETURNING item_id, batch_id, source_path, file_name, byte_len,
-                             content_hash, lane, lane_reason, created_at_utc, updated_at_utc"#,
+    /// Apply a classification plan to the canonical persisted item set for one
+    /// batch. Loaded UI rows may provide per-item overrides, but the backend
+    /// owns the full item enumeration so large batches are never limited to the
+    /// currently rendered or expanded subset. The whole plan commits in one
+    /// statement or not at all; write-write conflicts are retried a bounded
+    /// number of times (MT-056 INTAKE_DEADLOCK_RETRY).
+    pub async fn apply_intake_batch_classifications(
+        &self,
+        request: &ApplyIntakeBatchClassificationsRequest,
+    ) -> AtelierResult<IntakeBatchClassificationApplyResult> {
+        let requested_by = request.requested_by.trim();
+        if requested_by.is_empty() || requested_by != request.requested_by {
+            return Err(AtelierError::Validation(
+                "requested_by must not be empty or padded".into(),
+            ));
+        }
+        reject_legacy_runtime_ref("requested_by", requested_by)?;
+
+        let request_metadata = request.metadata.as_ref().ok_or_else(|| {
+            AtelierError::Validation(
+                "metadata with request_id and batch_id is required for batch intake classification"
+                    .into(),
             )
-            .bind(request.item_id)
-            .bind(request.lane.as_str())
-            .bind(normalized_reason.as_deref())
-            .fetch_one(&mut *tx)
-            .await?;
-
-            item = item_from_row(&row)?;
-            let audit = self.insert_rejection_audit_in_tx(&mut tx, &item).await?;
-
-            sqlx::query(
-                "UPDATE atelier_intake_batch SET updated_at_utc = NOW() WHERE batch_id = $1",
-            )
-            .bind(item.batch_id)
-            .execute(&mut *tx)
-            .await?;
-
-            self.record_event_in_tx(
-                &mut tx,
-                intake_event_family::INTAKE_ITEM_CLASSIFIED,
-                "atelier_intake_item",
-                &item.item_id.to_string(),
-                serde_json::json!({
-                    "batch_id": item.batch_id,
-                    "lane": item.lane,
-                    "reason": item.lane_reason,
-                    "source_path_ref": event_ref_for_text(&item.source_path),
-                    "asset_id": asset_id,
-                    "collection_id": collection_id,
-                    "apply_workflow": true,
-                }),
-            )
-            .await?;
-
-            if let Some((audit, inserted)) = audit {
-                if inserted {
-                    self.record_event_in_tx(
-                        &mut tx,
-                        intake_event_family::INTAKE_ITEM_REJECTION_AUDITED,
-                        "atelier_intake_item",
-                        &item.item_id.to_string(),
-                        serde_json::json!({
-                            "audit_id": audit.audit_id,
-                            "batch_id": audit.batch_id,
-                            "lane": audit.lane,
-                            "reason_ref": event_ref_for_text(&audit.reason),
-                            "source_path_ref": audit.source_path_ref,
-                        }),
-                    )
-                    .await?;
-                }
-            }
+        })?;
+        if request_metadata.batch_id.is_none() {
+            return Err(AtelierError::Validation(
+                "metadata.batch_id is required for batch intake classification".into(),
+            ));
+        }
+        let (_preflight_metadata, preflight_request_id) = normalize_classification_metadata(
+            request.metadata.as_ref(),
+            Some(request.batch_id),
+            None,
+            true,
+        )?;
+        if preflight_request_id.is_none() {
+            return Err(AtelierError::Validation(
+                "metadata.request_id is required for batch intake classification".into(),
+            ));
         }
 
-        tx.commit().await?;
-        Ok(IntakeClassificationApplyResult {
-            item,
-            asset_id,
-            collection_id,
-            collection_inserted,
-        })
+        let mut attempt = 0u32;
+        loop {
+            attempt += 1;
+            match self
+                .apply_intake_batch_classifications_once(request, requested_by)
+                .await
+            {
+                Err(err)
+                    if attempt < INTAKE_WRITE_CONFLICT_MAX_ATTEMPTS
+                        && is_retryable_write_conflict(&err) =>
+                {
+                    tracing::warn!(
+                        target: "handshake_core::atelier",
+                        batch_id = %request.batch_id,
+                        attempt,
+                        error = %err,
+                        "intake batch classification hit a write conflict; retrying"
+                    );
+                    tokio::time::sleep(intake_write_conflict_backoff(attempt)).await;
+                }
+                other => return other,
+            }
+        }
     }
 
     /// Per-lane counts for the sorter header.
     pub async fn intake_lane_counts(&self, batch_id: Uuid) -> AtelierResult<IntakeLaneCounts> {
-        let rows = sqlx::query(
-            r#"SELECT lane, COUNT(*) AS n
-               FROM atelier_intake_item
-               WHERE batch_id = $1
-               GROUP BY lane"#,
-        )
-        .bind(batch_id)
-        .fetch_all(self.pool())
-        .await?;
-
         let mut counts = IntakeLaneCounts::default();
-        for row in &rows {
-            let lane: String = row.get("lane");
-            let n: i64 = row.get("n");
-            match IntakeLane::parse(&lane)? {
-                IntakeLane::Pending => counts.pending = n,
-                IntakeLane::Accepted => counts.accepted = n,
-                IntakeLane::Rejected => counts.rejected = n,
-                IntakeLane::Deferred => counts.deferred = n,
-                IntakeLane::Skipped => counts.skipped = n,
-                IntakeLane::Failed => counts.failed = n,
+        for item in self.list_intake_items(batch_id, None).await? {
+            match item.lane {
+                IntakeLane::Pending => counts.pending += 1,
+                IntakeLane::Accepted => counts.accepted += 1,
+                IntakeLane::Rejected => counts.rejected += 1,
+                IntakeLane::Deferred => counts.deferred += 1,
+                IntakeLane::Skipped => counts.skipped += 1,
+                IntakeLane::Failed => counts.failed += 1,
             }
         }
         Ok(counts)
@@ -2280,36 +3972,271 @@ impl AtelierStore {
             )));
         }
 
-        let row = sqlx::query(
-            r#"UPDATE atelier_intake_batch
-               SET status = 'closed', updated_at_utc = NOW()
-               WHERE batch_id = $1
-               RETURNING batch_id, idempotency_key, source_label, source_ref,
-                         mode, profile_mode, character_internal_id,
-                         target_character_id, target_sheet_version_id,
-                         target_collection_id, status, resume_cursor,
-                         resumed_at_utc, created_at_utc, updated_at_utc"#,
-        )
-        .bind(batch_id)
-        .fetch_optional(self.pool())
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("intake batch {batch_id}")))?;
-        let batch = batch_from_row(&row);
+        if self.get_intake_batch_by_id(batch_id).await?.is_none() {
+            return Err(AtelierError::NotFound(format!("intake batch {batch_id}")));
+        }
+        let bindings = BatchRefBinding {
+            batch_ref: RecordId::new("atelier_intake_batch", SurrealUuid::from(batch_id)),
+        };
+        let row: Option<serde_json::Value> = self
+            .write_with_event(
+                CLOSE_BATCH_STATEMENT,
+                bindings,
+                intake_event_family::INTAKE_BATCH_CLOSED,
+                "atelier_intake_batch",
+                &batch_id.to_string(),
+                serde_json::json!({
+                    "batch_id": batch_id,
+                    "accepted": counts.accepted,
+                    "rejected": counts.rejected,
+                    "deferred": counts.deferred,
+                    "skipped": counts.skipped,
+                    "failed": counts.failed,
+                }),
+            )
+            .await?;
+        let row = intake_row(row.ok_or_else(|| {
+            AtelierError::Internal("closing an intake batch returned no row".to_owned())
+        })?)?;
+        Ok(batch_from_row(&row))
+    }
+}
 
-        self.record_event(
-            intake_event_family::INTAKE_BATCH_CLOSED,
-            "atelier_intake_batch",
-            &batch.batch_id.to_string(),
-            serde_json::json!({
-                "batch_id": batch.batch_id,
-                "accepted": counts.accepted,
-                "rejected": counts.rejected,
-                "deferred": counts.deferred,
-                "skipped": counts.skipped,
-                "failed": counts.failed,
-            }),
+/// A real, already-read classification plan for deterministic interleaving proofs.
+#[cfg(feature = "test-utils")]
+pub struct IntakeClassificationTestPlan {
+    request: ApplyIntakeClassificationRequest,
+    plan: ClassificationPlan,
+}
+
+#[cfg(feature = "test-utils")]
+impl AtelierStore {
+    pub async fn test_prepare_intake_classification(
+        &self,
+        request: &ApplyIntakeClassificationRequest,
+    ) -> AtelierResult<IntakeClassificationTestPlan> {
+        Ok(IntakeClassificationTestPlan {
+            request: request.clone(),
+            plan: self.prepare_intake_classification(request).await?,
+        })
+    }
+
+    pub async fn test_apply_prepared_intake_classification(
+        &self,
+        prepared: IntakeClassificationTestPlan,
+    ) -> AtelierResult<IntakeClassificationApplyResult> {
+        self.apply_intake_classification_from_plan(&prepared.request, Some(prepared.plan))
+            .await
+    }
+
+    /// Commit exactly these real plans without retry, to inspect atomic rollback.
+    pub async fn test_commit_intake_classification_plans(
+        &self,
+        plans: Vec<IntakeClassificationTestPlan>,
+    ) -> AtelierResult<Vec<IntakeClassificationApplyResult>> {
+        self.execute_classification_plans(plans.into_iter().map(|p| p.plan).collect())
+            .await
+    }
+}
+
+#[cfg(test)]
+mod transaction_tests {
+    use super::*;
+    use crate::storage::surreal::{bootstrap_schema, SurrealStorage, SurrealStorageConfig};
+
+    async fn authority_snapshot(storage: &SurrealStorage) -> serde_json::Value {
+        storage
+            .with_data_operation(|ctx| {
+                Box::pin(async move {
+                    ctx.query_first(
+                "RETURN { guards: (SELECT * FROM atelier_intake_request_guard ORDER BY id), \
+                   batches: (SELECT * FROM atelier_intake_batch ORDER BY id), \
+                   items: (SELECT * FROM atelier_intake_item ORDER BY id), \
+                   metadata: (SELECT * FROM atelier_intake_item_metadata ORDER BY id), \
+                   audits: (SELECT * FROM atelier_intake_item_rejection_audit ORDER BY id), \
+                   ledger: (SELECT * FROM kernel_event_ledger ORDER BY id), \
+                   events: (SELECT * FROM atelier_event ORDER BY id) };",
+                super::super::NoDomain {},
+            ).await
+                })
+            })
+            .await
+            .expect("read intake authority")
+            .expect("snapshot")
+    }
+
+    #[tokio::test]
+    async fn intake_later_event_failure_rolls_back_domain_and_ledger() {
+        let directory = tempfile::tempdir().expect("isolated intake transaction store");
+        let storage = SurrealStorage::open(
+            SurrealStorageConfig::for_data_dir(directory.path()).expect("configure store"),
         )
-        .await?;
-        Ok(batch)
+        .await
+        .expect("open store");
+        bootstrap_schema(&storage).await.expect("bootstrap schema");
+        let store = AtelierStore::new(storage.clone());
+        let batch = store
+            .open_intake_batch(&NewIntakeBatch {
+                idempotency_key: format!("mt061-rollback-{}", Uuid::now_v7()),
+                source_label: "mt061-rollback".into(),
+                source_ref: None,
+                mode: IntakeBatchMode::Manual,
+                profile_mode: IntakeProfileMode::LooseProfile,
+                character_internal_id: None,
+                target_character_id: None,
+                target_sheet_version_id: None,
+                target_collection_id: None,
+                resume_cursor: None,
+            })
+            .await
+            .expect("open batch");
+        for index in 0..2 {
+            store
+                .add_intake_item(
+                    batch.batch_id,
+                    &NewIntakeItem {
+                        source_path: format!("artifact://intake/rollback/{index}"),
+                        file_name: format!("rollback-{index}.png"),
+                        byte_len: 42,
+                        content_hash: None,
+                    },
+                )
+                .await
+                .expect("add item");
+        }
+        let items = store
+            .list_intake_items(batch.batch_id, None)
+            .await
+            .expect("canonical item order");
+        let request = ApplyIntakeBatchClassificationsRequest {
+            batch_id: batch.batch_id,
+            default_lane: IntakeLane::Rejected,
+            default_reason: Some("earlier-event".into()),
+            requested_by: "mt061-writer".into(),
+            metadata: Some(IntakeClassificationMetadata {
+                request_id: Some(format!("mt061-late-failure-{}", Uuid::now_v7())),
+                batch_id: Some(batch.batch_id.to_string()),
+                tags: vec!["rollback".into()],
+                note: Some("rollback proof".into()),
+                ..Default::default()
+            }),
+            overrides: vec![ApplyIntakeBatchClassificationOverride {
+                item_id: items[1].item_id,
+                lane: IntakeLane::Rejected,
+                reason: Some("mt061-reject-later-event".into()),
+            }],
+        };
+        let before = authority_snapshot(&storage).await;
+        // This isolated trigger rejects the later item's projection insert after
+        // all domain writes and the preceding item's event pair were executed.
+        storage
+            .with_data_operation(|ctx| {
+                Box::pin(async move {
+                    ctx.execute_returning(
+                        "DEFINE EVENT mt061_reject_later ON TABLE atelier_event \
+                 WHEN $after.event_family = 'atelier.intake.item_classified' \
+                   AND $after.payload.reason = 'mt061-reject-later-event' \
+                 THEN { THROW 'mt061_later_event_rejected'; };",
+                        super::super::NoDomain {},
+                    )
+                    .await
+                })
+            })
+            .await
+            .expect("install isolated final-event trigger");
+        let error = store
+            .apply_intake_batch_classifications(&request)
+            .await
+            .expect_err("later event must reject the transaction");
+        assert!(
+            error.to_string().contains("mt061_later_event_rejected"),
+            "{error}"
+        );
+        assert_eq!(
+            authority_snapshot(&storage).await,
+            before,
+            "guards, batches, items, metadata, audits and both event tables must roll back"
+        );
+        storage
+            .with_data_operation(|ctx| {
+                Box::pin(async move {
+                    ctx.execute_returning(
+                        "REMOVE EVENT mt061_reject_later ON TABLE atelier_event;",
+                        super::super::NoDomain {},
+                    )
+                    .await
+                })
+            })
+            .await
+            .expect("remove isolated trigger");
+        let applied = store
+            .apply_intake_batch_classifications(&request)
+            .await
+            .expect("success retry");
+        assert_eq!(applied.applied.len(), 2);
+        assert!(applied.failed.is_none());
+        for item in &items {
+            assert_eq!(
+                store
+                    .get_intake_item_by_id(item.item_id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .lane,
+                IntakeLane::Rejected
+            );
+            assert_eq!(
+                store
+                    .get_intake_item_metadata(item.item_id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .tags,
+                vec!["rollback"]
+            );
+            assert_eq!(
+                store
+                    .count_events_for_aggregate(
+                        intake_event_family::INTAKE_ITEM_CLASSIFIED,
+                        "atelier_intake_item",
+                        &item.item_id.to_string(),
+                    )
+                    .await
+                    .unwrap(),
+                1
+            );
+        }
+        let after = authority_snapshot(&storage).await;
+        assert_eq!(after["guards"].as_array().unwrap().len(), 1);
+        assert_eq!(after["metadata"].as_array().unwrap().len(), 2);
+        assert_eq!(after["audits"].as_array().unwrap().len(), 2);
+        let old_events = before["events"].as_array().unwrap();
+        let added: Vec<_> = after["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                !old_events
+                    .iter()
+                    .any(|old| old["event_id"] == row["event_id"])
+            })
+            .collect();
+        assert_eq!(added.len(), 4);
+        assert_eq!(
+            after["ledger"].as_array().unwrap().len(),
+            before["ledger"].as_array().unwrap().len() + 4
+        );
+        for event in added {
+            let ledger = after["ledger"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["event_id"] == event["kernel_event_id"])
+                .expect("committed ledger pair");
+            assert_eq!(ledger["event_sequence"], event["kernel_event_sequence"]);
+            assert_eq!(ledger["payload"]["atelier_payload"], event["payload"]);
+        }
+        drop(store);
+        storage.shutdown().await.expect("close isolated store");
     }
 }

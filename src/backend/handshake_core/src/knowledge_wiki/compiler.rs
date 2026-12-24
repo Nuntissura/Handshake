@@ -26,7 +26,7 @@
 //! Citations are precise entity/span/source ids + content hashes
 //! (LM-PWIKI-003) — never loose file-path strings. Every page is stamped
 //! (LM-PWIKI-006) at write time: the stamp is a REQUIRED argument of
-//! [`PostgresDatabase::upsert_knowledge_wiki_page`] (ship-together guard,
+//! [`SurrealDatabase::upsert_knowledge_wiki_page`] (ship-together guard,
 //! LM-PWIKI-009). EventLedger receives a `wiki_bootstrap_compile_started` /
 //! `…_completed` receipt pair (LM-PWIKI-012); every page row references the
 //! started receipt.
@@ -34,22 +34,37 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
-use crate::storage::Database;
 use crate::storage::knowledge::{
     KnowledgeEntityKind, KnowledgeEntityLifecycle, KnowledgeRichDocument, KnowledgeStore,
     KnowledgeWikiProjection, NewKnowledgeWikiPage, WikiCodeFileInput, WikiEntityWithSpan,
 };
-use crate::storage::postgres::PostgresDatabase;
+use crate::storage::surreal::SurrealDatabase;
+use crate::storage::Database;
 
 use super::{
-    CitedSource, CitedSourceKind, DEFAULT_PAGE_TOKEN_BUDGET, MAX_BOOTSTRAP_PAGES,
-    MAX_PAGE_TOKEN_BUDGET, MIN_PAGE_TOKEN_BUDGET, WikiCompileError, WikiCompileResult,
-    WikiCompileStamp, WikiPageType, entity_content_hash, estimate_tokens,
-    rich_document_content_hash,
+    entity_content_hash, estimate_tokens, rich_document_content_hash, CitedSource, CitedSourceKind,
+    WikiCompileError, WikiCompileResult, WikiCompileStamp, WikiPageType, DEFAULT_PAGE_TOKEN_BUDGET,
+    MAX_BOOTSTRAP_PAGES, MAX_PAGE_TOKEN_BUDGET, MIN_PAGE_TOKEN_BUDGET,
 };
+
+/// MT-154 silent-deny ruling (Master Spec 02-system-architecture.md:2758): the storage upsert
+/// reports an UPDATE/CREATE that returned no row as a Database error. Under an account
+/// (record-user) scope that empty result can only be a write SurrealDB silently dropped, so it
+/// becomes the constant denial instead of a 500.
+fn silent_deny_upsert(error: crate::storage::StorageError) -> crate::storage::StorageError {
+    match error {
+        crate::storage::StorageError::Database(message)
+            if message == "knowledge wiki page upsert returned no record"
+                && crate::storage::surreal::current_record_user_scope().is_some() =>
+        {
+            crate::storage::surreal::loom_store::protected_denial()
+        }
+        other => other,
+    }
+}
 
 /// Caller identity for compile receipts (mirrors
 /// `knowledge_code_index::engine::CodeIndexContext`).
@@ -168,18 +183,17 @@ pub(crate) fn cluster_dir(relative_path: &str) -> String {
     }
 }
 
-/// The MT-241 bootstrap compiler. Holds a concrete PostgreSQL handle (this is
-/// a PostgreSQL/EventLedger-native surface; no other backend exists for it).
+/// The MT-241 bootstrap compiler. Holds the concrete embedded SurrealDB handle.
 pub struct ProjectWikiCompiler {
-    db: Arc<PostgresDatabase>,
+    db: Arc<SurrealDatabase>,
 }
 
 impl ProjectWikiCompiler {
-    pub fn new(db: Arc<PostgresDatabase>) -> Self {
+    pub fn new(db: Arc<SurrealDatabase>) -> Self {
         Self { db }
     }
 
-    pub fn db(&self) -> &PostgresDatabase {
+    pub fn db(&self) -> &SurrealDatabase {
         &self.db
     }
 
@@ -607,7 +621,11 @@ impl ProjectWikiCompiler {
             ledger_version,
             receipt_event_id,
         );
-        let page = self.db.upsert_knowledge_wiki_page(page).await?;
+        let page = self
+            .db
+            .upsert_knowledge_wiki_page(page)
+            .await
+            .map_err(silent_deny_upsert)?;
         Ok(page)
     }
 
@@ -639,10 +657,33 @@ impl ProjectWikiCompiler {
             ledger_version,
             receipt_event_id,
         );
-        let page = self
+        let workspace_id = page.workspace_id.clone();
+        let page = match self
             .db
             .replace_knowledge_wiki_page_by_projection_id(projection_id, page)
-            .await?;
+            .await
+        {
+            Ok(page) => page,
+            // MT-154 silent-deny ruling: under an account scope an UPDATE that returned no row on
+            // a page the same scope can still read was silently denied -> constant denial; a page
+            // that is gone keeps the typed NotFound.
+            Err(crate::storage::StorageError::NotFound(code))
+                if crate::storage::surreal::current_record_user_scope().is_some() =>
+            {
+                let still_visible = self
+                    .db
+                    .list_knowledge_wiki_pages(&workspace_id, None, false, 2_000, 0)
+                    .await?
+                    .iter()
+                    .any(|visible| visible.projection_id == projection_id);
+                return Err(if still_visible {
+                    crate::storage::surreal::loom_store::protected_denial().into()
+                } else {
+                    crate::storage::StorageError::NotFound(code).into()
+                });
+            }
+            Err(error) => return Err(error.into()),
+        };
         Ok(page)
     }
 
@@ -749,8 +790,14 @@ impl ProjectWikiCompiler {
         ctx: &WikiCompileContext,
         workspace_id: &str,
         causation_id: Option<&str>,
-        payload: Value,
+        mut payload: Value,
     ) -> WikiCompileResult<String> {
+        // MT-109 C3: every wiki compile receipt names its workspace (record-user receipt predicate).
+        if let Value::Object(fields) = &mut payload {
+            fields
+                .entry("workspace_id")
+                .or_insert_with(|| Value::String(workspace_id.to_string()));
+        }
         let mut builder = NewKernelEvent::builder(
             ctx.kernel_task_run_id.clone(),
             ctx.session_run_id.clone(),
@@ -1013,7 +1060,7 @@ pub(crate) fn render_concept_page(
 /// Extract readable text from a ProseMirror/Tiptap document JSON (bounded in
 /// BOTH output size and recursion depth — a hostile deeply-nested document
 /// must not overflow the stack).
-fn prosemirror_excerpt(content_json: &Value, cap_chars: usize) -> String {
+pub(crate) fn prosemirror_excerpt(content_json: &Value, cap_chars: usize) -> String {
     const MAX_DEPTH: usize = 64;
     fn walk(node: &Value, out: &mut String, cap: usize, depth: usize) {
         if depth >= MAX_DEPTH || out.chars().count() >= cap {

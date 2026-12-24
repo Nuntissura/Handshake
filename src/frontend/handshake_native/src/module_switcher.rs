@@ -1,12 +1,12 @@
-//! Top-right MODULE switcher for the native work surface (WP-KERNEL-011 MT-012).
+//! The MODULE model of the native work surface (WP-KERNEL-011 MT-012).
 //!
 //! ## What this provides
 //!
-//! A horizontal rail of six pill/tab buttons — `MAIN`, `CKC`, `INGEST`, `STAGE`, `LAB`, `STUDIO` —
-//! rendered right-aligned in the shell header row (next to the theme toggle). Clicking a module
-//! button switches the active MODULE on the currently active pane: it rewrites that pane's tab list to
-//! the module's canonical tab set (with the module's default tab first, then the module's tabs, then
-//! the pane's already-open tabs, deduped preserving order) and activates the module's default tab.
+//! The six modules `MAIN`, `CKC`, `INGEST`, `STAGE`, `LAB`, `STUDIO`. The WINDOW menu
+//! ([`crate::top_menu_bar`]) lists them, `CKC` as CastKit inside ATELIER ([`ATELIER_SUB_MODULES`]).
+//! Choosing one switches the active MODULE on the currently active pane: it rewrites that pane's tab
+//! list to the module's tabs that are not open yet, then the pane's open tabs as they are, and activates the
+//! module's start tab ([`ModuleId::start_tab`]).
 //!
 //! This is the C3 navigation MODULE layer. It is DISTINCT from:
 //! - the project (workspace) tabs ([`crate::project_tabs`], MT-011), which switch whole projects, and
@@ -24,26 +24,12 @@
 //!
 //! ## Stable AccessKit ids (out-of-process steering)
 //!
-//! The module count is FIXED at six, so — unlike the dynamic project tabs — each module button gets a
-//! fixed `NodeId` in a dedicated fresh band ([`MODULE_NODE_ID_BASE`] = 51..56), disjoint from every
-//! other declared identity (theme toggle 10, chrome 20/21, dividers 30/31, scrollbar rails 40..43,
-//! project-tab strip 50, tab-bar containers 60..63, merge-back 64..67, panes >= 100). The collision
-//! test in [`crate::accessibility::registry`] proves the disjointness across the whole declared set.
-//! Each button is a `Role::Button` node with `Action::Click`/`Action::Focus` and an `author_id` equal
-//! to its `data_id` (e.g. `module-main`) — the same stable key the React `data-stable-id` attribute
-//! used — so an out-of-process model addresses a module button by a stable id, not a frame counter.
-
-use egui::accesskit;
+//! Each module is a `Role::MenuItem` node of the open WINDOW menu with an `author_id` equal to its
+//! `data_id` (e.g. `module-main`), the same stable key the React `data-stable-id` attribute used. The
+//! `data_id` is also its command id in the command palette, so a model needs no open menu.
 
 use crate::pane_registry::PaneType;
-
-/// Fixed AccessKit/egui `NodeId` of the FIRST module button (`MAIN`). The six module buttons occupy
-/// the FRESH band 51..=56 — slot 50 is the project-tab strip container ([`crate::project_tabs`]), and
-/// the per-pane tab-bar containers start at 60, so 51..56 sits cleanly between them and strictly below
-/// the pane id base (100). Each button's id is `MODULE_NODE_ID_BASE + index_in_MODULE_DEFINITIONS`.
-/// A fixed-value `egui::Id` (`from_high_entropy_bits`) yields a fixed `NodeId` across frames + process
-/// restarts — the same convention the theme toggle, chrome, and dividers use.
-pub const MODULE_NODE_ID_BASE: u64 = 51;
+use crate::tab_bar::TabState;
 
 /// The work-surface MODULE a pane is showing. Ported from the React `ModuleId` union
 /// (`app/src/App.tsx` line 77). Serializes to the uppercase string the workbench layout persistence
@@ -91,6 +77,34 @@ impl ModuleId {
         }
     }
 
+    /// The module whose menu item and command have this id (`module-main`, …).
+    pub fn from_data_id(data_id: &str) -> Option<Self> {
+        MODULE_DEFINITIONS
+            .iter()
+            .find(|def| def.data_id == data_id)
+            .map(|def| def.id)
+    }
+
+    /// The name a person reads for this module.
+    pub fn menu_label(self) -> &'static str {
+        ATELIER_SUB_MODULES
+            .iter()
+            .find(|(module, _)| *module == self)
+            .map_or(self.definition().label, |(_, label)| *label)
+    }
+
+    /// The tab a switch to this module opens. The default tabs of MAIN, STAGE and LAB have no content yet, so these open
+    /// on their first tab that has; take the arm out when the page is built. MAIN passes over the Journal, which
+    /// creates the note of the day when it opens.
+    pub fn start_tab(self) -> PaneType {
+        match self {
+            ModuleId::Main => PaneType::LoomWikiPage,
+            ModuleId::Stage => PaneType::FlightRecorder,
+            ModuleId::Lab => PaneType::ModelRuntime,
+            _ => self.definition().default_tab.clone(),
+        }
+    }
+
     /// This module's definition (label, data_id, tab list, default tab) from [`MODULE_DEFINITIONS`].
     pub fn definition(self) -> &'static ModuleDefinition {
         MODULE_DEFINITIONS
@@ -114,9 +128,8 @@ impl serde::Serialize for ModuleId {
 impl<'de> serde::Deserialize<'de> for ModuleId {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let s = String::deserialize(deserializer)?;
-        ModuleId::parse(&s).ok_or_else(|| {
-            serde::de::Error::custom(format!("unknown module id '{s}'"))
-        })
+        ModuleId::parse(&s)
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown module id '{s}'")))
     }
 }
 
@@ -131,7 +144,7 @@ impl<'de> serde::Deserialize<'de> for ModuleId {
 pub struct ModuleDefinition {
     /// The module identity.
     pub id: ModuleId,
-    /// The button label shown in the header (uppercase, same as the React `label`).
+    /// The label (uppercase, same as the React `label`). Read by a person: [`ModuleId::menu_label`].
     pub label: &'static str,
     /// The stable kebab-case id (`module-main`, …) used as the AccessKit author_id — the React
     /// `data-stable-id` value adopted verbatim.
@@ -143,7 +156,7 @@ pub struct ModuleDefinition {
     pub default_tab: PaneType,
 }
 
-/// Every work-surface module, in header display order. A const array (NOT config-loaded) so the
+/// Every work-surface module, in display order. A const array (NOT config-loaded) so the
 /// snapshot test can prove completeness + non-drift at compile time, mirroring the React
 /// `MODULE_DEFINITIONS` const (`app/src/App.tsx` lines 197-267) exactly.
 pub const MODULE_DEFINITIONS: [ModuleDefinition; 6] = [
@@ -216,6 +229,7 @@ pub const MODULE_DEFINITIONS: [ModuleDefinition; 6] = [
             PaneType::InferenceLab,
             PaneType::ModelRuntime,
             PaneType::Swarm,
+            PaneType::SwarmLaneDiagnostics,
             PaneType::FontManager,
             PaneType::KernelDcc,
             PaneType::UserManual,
@@ -229,6 +243,7 @@ pub const MODULE_DEFINITIONS: [ModuleDefinition; 6] = [
         tabs: &[
             PaneType::ModelRuntime,
             PaneType::Swarm,
+            PaneType::SwarmLaneDiagnostics,
             PaneType::InferenceLab,
             PaneType::FontManager,
             PaneType::KernelDcc,
@@ -238,52 +253,31 @@ pub const MODULE_DEFINITIONS: [ModuleDefinition; 6] = [
     },
 ];
 
-/// Compute the tab list a pane should have after switching to `module`, mirroring the React
-/// `setModule` body (`app/src/App.tsx` lines 1463-1483): `uniqueTabs([defaultTab, ...module.tabs,
-/// ...existing_pane_tabs])` — the default tab first, then the module's tabs, then the pane's currently
-/// open tabs, with duplicates removed while preserving first-seen order (React `uniqueTabs` =
-/// `[...new Set(tabs)]`). The returned list always starts with the module's default tab, so the active
-/// tab (the default tab) is at index 0.
-pub fn module_tab_list(module: ModuleId, existing_pane_tabs: &[PaneType]) -> Vec<PaneType> {
-    let def = module.definition();
-    let mut ordered: Vec<PaneType> = Vec::with_capacity(1 + def.tabs.len() + existing_pane_tabs.len());
-    ordered.push(def.default_tab.clone());
-    ordered.extend(def.tabs.iter().cloned());
-    ordered.extend(existing_pane_tabs.iter().cloned());
+/// The sub-modules of ATELIER with the name a person reads, in menu order. One entry adds one.
+pub const ATELIER_SUB_MODULES: &[(ModuleId, &str)] = &[(ModuleId::Ckc, "CastKit")];
 
-    // Dedup preserving first-seen order (PaneType is not Hash-stable-cheap to rely on a HashSet across
-    // the Placeholder(String) variant, and the list is tiny, so a linear `seen` check is both correct
-    // and clear — same effect as React's `[...new Set(tabs)]`).
-    let mut seen: Vec<PaneType> = Vec::with_capacity(ordered.len());
-    for tab in ordered {
-        if !seen.contains(&tab) {
-            seen.push(tab);
-        }
-    }
-    seen
+/// Whether `tab` is the page `page` of a module. Any open note or file counts as its page; a canvas does not, because
+/// the same surface without content is CastKit.
+pub fn is_module_page(tab: &TabState, page: &PaneType) -> bool {
+    tab.pane_type == *page && (*page != PaneType::AtelierEditor || tab.content_id.is_none())
 }
 
-/// Colors the module switcher paints with, sourced from the active theme tokens by the caller so the
-/// switcher never reads egui's generic visuals (mirrors [`crate::project_tabs::ProjectTabColors`]).
-#[derive(Debug, Clone, Copy)]
-pub struct ModuleSwitcherColors {
-    /// Background fill of the active module button.
-    pub active_bg: egui::Color32,
-    /// Background fill of an inactive module button.
-    pub inactive_bg: egui::Color32,
-    /// Background fill of a hovered (inactive) module button.
-    pub hover_bg: egui::Color32,
-    /// Label text color of an inactive button.
-    pub text: egui::Color32,
-    /// Label text color of the active button.
-    pub active_text: egui::Color32,
+/// The tabs of a pane after switching to `module`: the pages of the module that are not open yet, then the open tabs
+/// as they are, with their content, name, pin and unsaved mark, in their order.
+pub fn module_tab_list(module: ModuleId, open_tabs: &[TabState]) -> Vec<TabState> {
+    module
+        .definition()
+        .tabs
+        .iter()
+        .filter(|page| !open_tabs.iter().any(|tab| is_module_page(tab, page)))
+        .cloned()
+        .map(TabState::new)
+        .chain(open_tabs.iter().cloned())
+        .collect()
 }
 
-/// The top-right MODULE switcher widget + its state.
-///
-/// Owns only the active module id; it does NOT own pane/tab state. Switching a module is reported to
-/// the caller ([`crate::app::HandshakeApp`]) via the [`Self::show`] return value, and the app performs
-/// the active-pane tab-list mutation (single source of truth for pane state).
+/// Which module the work surface shows. Switching goes through
+/// [`crate::app::HandshakeApp::set_module`], which also changes the tabs of the active pane.
 #[derive(Debug, Clone)]
 pub struct ModuleSwitcher {
     active: ModuleId,
@@ -300,100 +294,9 @@ impl ModuleSwitcher {
         self.active
     }
 
-    /// Set the active module id (called by the app after a switch / a layout restore so the highlight
-    /// tracks the shell's `active_module`).
+    /// Set the active module id (after a switch or a layout restore).
     pub fn set_active(&mut self, module: ModuleId) {
         self.active = module;
-    }
-
-    /// Render the six module buttons into `ui` and return `Some(module_id)` when the operator clicked a
-    /// module button that is NOT the active one (a switch request). Returns `None` when nothing changed
-    /// or the already-active module was re-clicked (a no-op — the contract's no-op acceptance criterion).
-    ///
-    /// AccessKit: each button is a `Role::Button` node with author_id = its `data_id` (`module-main`,
-    /// …) and `Action::Click`; the active button is marked `selected`.
-    pub fn show(&mut self, ui: &mut egui::Ui, colors: ModuleSwitcherColors) -> Option<ModuleId> {
-        let mut switch_to: Option<ModuleId> = None;
-
-        ui.horizontal(|ui| {
-            for (index, def) in MODULE_DEFINITIONS.iter().enumerate() {
-                let is_active = self.active == def.id;
-                if Self::render_button(ui, def, index, is_active, colors) && !is_active {
-                    switch_to = Some(def.id);
-                }
-            }
-        });
-
-        switch_to
-    }
-
-    /// Render a single module button as a real interactive egui widget at its FIXED AccessKit id and
-    /// emit its `Role::Button` node enriched with the stable author_id + selected state. Returns `true`
-    /// if it was clicked this frame.
-    fn render_button(
-        ui: &mut egui::Ui,
-        def: &ModuleDefinition,
-        index: usize,
-        is_active: bool,
-        colors: ModuleSwitcherColors,
-    ) -> bool {
-        // Fixed-value Id -> fixed AccessKit NodeId in the 51..56 band. Each button's id is the band
-        // base plus its index in MODULE_DEFINITIONS, so the ids are stable and disjoint by construction
-        // (the registry collision test proves they do not overlap any other declared identity).
-        let node_id = MODULE_NODE_ID_BASE + index as u64;
-        let button_id = unsafe { egui::Id::from_high_entropy_bits(node_id) };
-
-        let text_color = if is_active { colors.active_text } else { colors.text };
-        let font = egui::FontId::proportional(13.0);
-        let galley = ui
-            .painter()
-            .layout_no_wrap(def.label.to_owned(), font, text_color);
-
-        let pad_x = 10.0;
-        let pad_y = 4.0;
-        let desired = egui::vec2(galley.size().x + pad_x * 2.0, galley.size().y + pad_y * 2.0);
-        let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
-        // Interact at the FIXED button_id so the Response, its widget_info (Role::Button / label /
-        // Action::Click), the AccessKit bounding box, and the author_id all land on the SAME node
-        // (mirrors the theme-toggle + project-tab id discipline).
-        let response = ui.interact(rect, button_id, egui::Sense::click());
-
-        if ui.is_rect_visible(rect) {
-            let bg = if is_active {
-                colors.active_bg
-            } else if response.hovered() {
-                colors.hover_bg
-            } else {
-                colors.inactive_bg
-            };
-            ui.painter().rect_filled(rect, 4.0, bg);
-            let text_pos = egui::pos2(
-                rect.left() + pad_x,
-                rect.center().y - galley.size().y * 0.5,
-            );
-            ui.painter().galley(text_pos, galley, text_color);
-        }
-
-        // AccessKit: egui derived Action::Click/Action::Focus from Sense::click(); add the Button role +
-        // label + selected state via widget_info, then attach the stable author_id to the SAME node.
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::Button,
-                ui.is_enabled(),
-                is_active,
-                def.label,
-            )
-        });
-        ui.ctx().accesskit_node_builder(button_id, |node| {
-            node.set_role(accesskit::Role::Button);
-            node.set_author_id(def.data_id.to_owned());
-            node.set_label(def.label.to_owned());
-            if is_active {
-                node.set_selected(true);
-            }
-        });
-
-        response.clicked()
     }
 }
 
@@ -412,6 +315,7 @@ pub fn pane_type_tab_id(pane_type: &PaneType) -> &'static str {
         PaneType::InferenceLab => "inference-lab",
         PaneType::ModelRuntime => "model-runtime",
         PaneType::Swarm => "swarm",
+        PaneType::SwarmLaneDiagnostics => "swarm-lane-diagnostics",
         PaneType::Problems => "problems",
         PaneType::Jobs => "jobs",
         PaneType::Timeline => "timeline",
@@ -419,10 +323,21 @@ pub fn pane_type_tab_id(pane_type: &PaneType) -> &'static str {
         PaneType::CodeSymbol => "code-symbol",
         PaneType::SourceControl => "source-control",
         PaneType::LoomDailyJournal => "loom-daily-journal",
+        PaneType::CalendarEvent => "calendar-event",
         PaneType::LoomBlock => "loom-block",
         PaneType::LoomWikiPage => "loom-wiki-page",
         PaneType::AtelierEditor => "atelier",
         PaneType::VisualDebugger => "visual-debugger",
+        // WP-KERNEL-012 MT-028: the native LoomSearchV2 surface (no React PaneTabId — it is a
+        // KERNEL-012 native addition, not part of the React MODULE_DEFINITIONS tab list).
+        PaneType::LoomSearchV2 => "loom-search-v2",
+        // WP-KERNEL-012 MT-029: the native Find-in-Files surface (a KERNEL-012 native addition, not
+        // part of the React MODULE_DEFINITIONS tab list).
+        PaneType::FindInFiles => "find-in-files",
+        // WP-KERNEL-012 MT-098: Runtime Chat is a native addition, not part of the React tab list.
+        PaneType::RuntimeChat => "runtime-chat",
+        PaneType::OperatorChatLaunch => "operator-chat",
+        PaneType::Wp1OrchestrationConsole => "wp1-orchestration-console",
         // Placeholder has no React PaneTabId; it is not part of any MODULE_DEFINITIONS tab list.
         PaneType::Placeholder(_) => "placeholder",
     }
@@ -474,7 +389,8 @@ mod tests {
     /// MODULE_DEFINITIONS serializes to the SAME JSON object as the React `MODULE_DEFINITIONS` const
     /// (`app/src/App.tsx` lines 197-267): each module's id, label, data_id, tab list (kebab-case ids),
     /// and default tab. This is the contract's drift gate — if a tab list or default tab diverges from
-    /// React, this test fails. Tab ids are serialized to the React kebab-case `PaneTabId` strings via
+    /// React, this test fails. The one addition to that list is `swarm-lane-diagnostics` under LAB and STUDIO
+    /// (WP-1 MT-008, recorded as an addition to MT-012). Tab ids are serialized to the React kebab-case `PaneTabId` strings via
     /// `pane_type_tab_id`.
     #[test]
     fn definitions_match_react() {
@@ -514,12 +430,12 @@ mod tests {
             },
             {
                 "id": "LAB", "label": "LAB", "dataId": "module-lab",
-                "tabs": ["inference-lab", "model-runtime", "swarm", "fonts", "kernel-dcc", "user-manual"],
+                "tabs": ["inference-lab", "model-runtime", "swarm", "swarm-lane-diagnostics", "fonts", "kernel-dcc", "user-manual"],
                 "defaultTab": "inference-lab"
             },
             {
                 "id": "STUDIO", "label": "STUDIO", "dataId": "module-studio",
-                "tabs": ["model-runtime", "swarm", "inference-lab", "fonts", "kernel-dcc", "user-manual"],
+                "tabs": ["model-runtime", "swarm", "swarm-lane-diagnostics", "inference-lab", "fonts", "kernel-dcc", "user-manual"],
                 "defaultTab": "model-runtime"
             }
         ]);
@@ -527,50 +443,27 @@ mod tests {
         assert_eq!(
             serde_json::Value::Array(actual),
             expected,
-            "MODULE_DEFINITIONS must match the React MODULE_DEFINITIONS (App.tsx 197-267) exactly"
+            "MODULE_DEFINITIONS must match the React MODULE_DEFINITIONS (App.tsx 197-267) with the one addition"
         );
     }
 
     #[test]
-    fn module_tab_list_puts_default_first_and_dedups() {
-        // LAB default = inference-lab; existing pane already has workspace + inference-lab open.
-        let existing = vec![PaneType::Workspace, PaneType::InferenceLab];
-        let list = module_tab_list(ModuleId::Lab, &existing);
-        assert_eq!(list.first(), Some(&PaneType::InferenceLab), "default tab is first");
-        // inference-lab appears exactly once (dedup), and the existing-only Workspace is preserved at end.
-        assert_eq!(
-            list.iter().filter(|t| **t == PaneType::InferenceLab).count(),
-            1,
-            "module default tab is not duplicated"
-        );
-        assert!(list.contains(&PaneType::Workspace), "existing open tab preserved");
-        // Full expected order: [inference-lab] + LAB tabs + existing (deduped).
+    fn module_tab_list_adds_the_missing_pages_before_the_open_tabs() {
+        let open = [PaneType::Workspace, PaneType::InferenceLab].map(TabState::new);
+        let list = module_tab_list(ModuleId::Lab, &open);
         assert_eq!(
             list,
-            vec![
-                PaneType::InferenceLab,
+            [
                 PaneType::ModelRuntime,
                 PaneType::Swarm,
+                PaneType::SwarmLaneDiagnostics,
                 PaneType::FontManager,
                 PaneType::KernelDcc,
                 PaneType::UserManual,
                 PaneType::Workspace,
+                PaneType::InferenceLab,
             ]
+            .map(TabState::new)
         );
-    }
-
-    #[test]
-    fn module_node_ids_sit_in_a_disjoint_fresh_band() {
-        // The six button ids are 51..=56: above the project-tab strip container (50), below the
-        // per-pane tab-bar containers (60..63), strictly below the pane id base (100), and disjoint
-        // from every other fixed id. The full collision proof is in accessibility::registry.
-        for index in 0..MODULE_DEFINITIONS.len() as u64 {
-            let id = MODULE_NODE_ID_BASE + index;
-            assert!((51..=56).contains(&id), "module id {id} in the 51..56 band");
-            assert!(id < crate::accessibility::PANE_NODE_ID_BASE);
-            for fixed in [10_u64, 20, 21, 30, 31, 40, 41, 42, 43, 50, 60, 61, 62, 63] {
-                assert_ne!(id, fixed, "module id collides with fixed id {fixed}");
-            }
-        }
     }
 }

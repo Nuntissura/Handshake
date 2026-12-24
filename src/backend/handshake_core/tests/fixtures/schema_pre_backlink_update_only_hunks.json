@@ -1,0 +1,18 @@
+{
+ "schema": "handshake.schema_restore_hunks@1",
+ "purpose": "Test-only historical DDL restoration (MT-172 batch-03 CG-18): reverts commit be6695201eedb4536291a1609945981b55d94d8f (Allow update-only source backlinks: knowledge_document_backlinks select/create permissions), which landed between the revision-162 measurement (commit d87e5e1aa7d4cf5ca4aca2267bc4973b702428cb) and the revision-163 pin (commit be6695201eedb4536291a1609945981b55d94d8f) and had no inverse in restore_pre_mt170_identity_schema. Input is the revision-163 restoration with the MT-170 identity pins removed; output is the exact revision-162 schema.surql (PRE_MT170_IDENTITY_GENERATED_SHA256). restore_pre_mt154_schema re-applies the hunk forward because MT109_C2_SCHEMA_DELTAS (shared with the production upgrade) records the backlink statement in its post-be669520 form.",
+ "generated_from": {
+  "previous_commit": "d6ed538cf7bcfda86b48f2f49438980c0835f97c",
+  "current_commit": "be6695201eedb4536291a1609945981b55d94d8f",
+  "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+  "hunk_derivation": "the single changed line range of git diff d6ed538c be669520 -- schema.surql, taken verbatim from both blobs"
+ },
+ "input_sha256": "54f2ee89c8988dcf1a149549b00d21017eabc384de6e0348d5285f43a00db851",
+ "output_sha256": "a0b177fe32c68a5b17813dede906f83877241532c3c8996e2a3c3fd124c6fbb5",
+ "hunks": [
+  {
+   "current": "    PERMISSIONS FOR select WHERE source_document_id.workspace_id = workspace_id AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'read', 'fs.read') AND (fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read') OR !record::exists(type::record('knowledge_rich_documents', target)) OR (source_document_id.created_in_session_id = $auth.id AND fn::mt120_document_access(target, record::id(workspace_id), 'update', 'fs.write')))\n                FOR create WHERE source_document_id.workspace_id = workspace_id AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'update', 'fs.write') AND (fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read') OR fn::mt120_document_access(target, record::id(workspace_id), 'update', 'fs.write') OR !record::exists(type::record('knowledge_rich_documents', target)))\n",
+   "previous": "    PERMISSIONS FOR select WHERE source_document_id.workspace_id = workspace_id AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'read', 'fs.read') AND (fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read') OR !record::exists(type::record('knowledge_rich_documents', target)))\n                FOR create WHERE source_document_id.workspace_id = workspace_id AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'update', 'fs.write') AND (fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read') OR !record::exists(type::record('knowledge_rich_documents', target)))\n"
+  }
+ ]
+}

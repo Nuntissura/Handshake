@@ -2,18 +2,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::context_bundle::{canonical_json_bytes, sha256_hex};
 use super::{
-    ArtifactRecord, ContextBundle, KernelActor, KernelError, KernelEvent, KernelEventType,
-    KernelResult, KernelTaskRun, ModelAdapter, ModelAdapterRequest, NewKernelEvent,
-    OperatorPromotionApproval, PromotionDecisionKind, PromotionGate, SessionRun, SessionRunState,
-    ToolDecisionKind, ToolDecisionRecord, TraceProjection, ValidationOutcome, ValidationRunner,
-    flight_recorder_mirror_event,
+    flight_recorder_mirror_event, ArtifactRecord, ContextBundle, KernelActor, KernelError,
+    KernelEvent, KernelEventType, KernelResult, KernelTaskRun, ModelAdapter, ModelAdapterRequest,
+    NewKernelEvent, OperatorPromotionApproval, PromotionDecisionKind, PromotionGate, SessionRun,
+    SessionRunState, ToolDecisionKind, ToolDecisionRecord, TraceProjection, ValidationOutcome,
+    ValidationRunner,
 };
 use crate::flight_recorder::FlightRecorder;
-use crate::mcp::gate::{KernelMcpToolGateRequest, evaluate_kernel_tool_gate_decision};
+use crate::mcp::gate::{evaluate_kernel_tool_gate_decision, KernelMcpToolGateRequest};
 use crate::storage::{
     Database, ModelSessionState, NewModelSession, NewSessionMessage, SessionMessage,
     SessionMessageRole,
@@ -99,7 +99,7 @@ impl KernelProofRunner {
                 json!({
                     "intent": task.intent_payload,
                     "kernel_task_run_id": task.kernel_task_run_id,
-                    "authority": "postgres_event_ledger"
+                    "authority": super::SURREAL_EVENT_LEDGER_AUTHORITY_SOURCE
                 }),
             )
             .await?;
@@ -126,7 +126,7 @@ impl KernelProofRunner {
             .await?;
         self.record_flight_recorder_mirror(&queued_event).await?;
 
-        let (_claimed_lease, claimed_event) = self
+        let (claimed_lease, claimed_event) = self
             .db
             .claim_kernel_session_run_and_record_event(
                 &session.session_run_id,
@@ -141,10 +141,11 @@ impl KernelProofRunner {
             })?;
         self.record_flight_recorder_mirror(&claimed_event).await?;
 
-        let (_running_lease, running_event) = self
+        let (running_lease, running_event) = self
             .db
             .update_kernel_session_run_state_and_record_event(
                 &session.session_run_id,
+                Some(&claimed_lease),
                 SessionRunState::Running,
                 Some(claimed_event.event_id.clone()),
                 correlation_id.clone(),
@@ -418,7 +419,7 @@ impl KernelProofRunner {
                     json!({
                         "mirrored_kernel_event_id": promotion_event.event_id,
                         "mirrored_kernel_event_type": promotion_event.event_type.as_str(),
-                        "authority_source": "postgres_event_ledger",
+                        "authority_source": super::SURREAL_EVENT_LEDGER_AUTHORITY_SOURCE,
                         "mirror_sink": "flight_recorder",
                         "projection_only": true
                     }),
@@ -433,6 +434,7 @@ impl KernelProofRunner {
             .db
             .update_kernel_session_run_state_and_record_event(
                 &session.session_run_id,
+                Some(&running_lease),
                 SessionRunState::Completed,
                 Some(completed_causation_id),
                 correlation_id.clone(),
@@ -496,6 +498,7 @@ impl KernelProofRunner {
     async fn ensure_model_session(&self, session: &SessionRun) -> KernelResult<()> {
         self.db
             .upsert_model_session(NewModelSession {
+                engine_profile_binding: None,
                 session_id: session.session_run_id.clone(),
                 parent_session_id: None,
                 spawn_depth: 0,

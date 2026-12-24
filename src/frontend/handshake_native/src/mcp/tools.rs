@@ -3,16 +3,17 @@
 //!
 //! ## Tools
 //!
-//! | method         | params                                  | result                                            |
-//! |----------------|-----------------------------------------|---------------------------------------------------|
-//! | `list_widgets` | `{}`                                    | the MT-026 [`UiTreeSnapshot`] JSON                 |
-//! | `click_widget` | `{ "target": "<author_id>" }`           | `{ "queued": true, "action": "Click", "node_id": N }` |
-//! | `set_value`    | `{ "target": "<author_id>", "value": "…" }` | `{ "queued": true, "action": "Focus", "node_id": N }` (Focus + text — see [`super::action`]) |
-//! | `screenshot`   | `{}`                                    | `{ png_base64, width, height, captured_at_utc }`  |
+//! | method              | params                                  | result                                            |
+//! |---------------------|-----------------------------------------|---------------------------------------------------|
+//! | `argus.inspect`     | `{}`                                    | the MT-026 [`UiTreeSnapshot`] JSON                 |
+//! | `argus.click`       | `{ "target": "<author_id>", "payload"?: <json|string> }` | `{ "queued": true, "action": "Click", "node_id": N }` |
+//! | `argus.set_value`   | `{ "target": "<author_id>", "value": "…" }` | `{ "queued": true, "action": "SetValue", "node_id": N }` (one target-specific AccessKit replacement) |
+//! | `argus.screenshot`  | `{}`                                    | `{ png_base64, width, height, captured_at_utc }`  |
 //!
-//! `click_widget` / `set_value` ENQUEUE an action onto the [`ActionChannel`]; the egui frame loop (or
+//! The legacy `list_widgets`, `click_widget`, `set_value`, and `screenshot` spellings remain aliases.
+//! `argus.click` / `argus.set_value` ENQUEUE an action onto the [`ActionChannel`]; the egui frame loop (or
 //! the live test) drains it and feeds it to egui the next frame. The result reports what was queued,
-//! NOT the post-action UI state — a reader takes a fresh `list_widgets` after a frame to observe the
+//! NOT the post-action UI state — a reader takes a fresh `argus.inspect` after a frame to observe the
 //! effect (the contract's "one frame latency" note; the live test advances a frame between the two).
 //!
 //! ## Transport independence
@@ -37,6 +38,7 @@ use egui::accesskit;
 
 use crate::accessibility::UiTreeSnapshot;
 use crate::mcp::action::{ActionChannel, ActionError, UiAction};
+use crate::mcp::argus::ArgusMethod;
 use crate::mcp::screenshot::{ScreenshotError, ScreenshotResult};
 
 /// JSON-RPC error: the `session_token` was missing or did not match (red-team: unauthorized caller).
@@ -71,7 +73,9 @@ pub struct SessionToken {
 // Custom Debug so the secret never leaks into logs/panics (red-team: token exfiltration via Debug).
 impl std::fmt::Debug for SessionToken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SessionToken").field("hex", &"<redacted>").finish()
+        f.debug_struct("SessionToken")
+            .field("hex", &"<redacted>")
+            .finish()
     }
 }
 
@@ -130,7 +134,8 @@ impl SessionToken {
         let expected_tag = expected.finalize().into_bytes();
 
         // Tag of the presented token under the same key.
-        let mut presented_mac = HmacSha256::new_from_slice(&self.key).expect("hmac accepts 32-byte key");
+        let mut presented_mac =
+            HmacSha256::new_from_slice(&self.key).expect("hmac accepts 32-byte key");
         presented_mac.update(presented.as_bytes());
         // `verify_slice` is the constant-time compare; it consumes the computed tag and checks it against
         // the expected tag bytes without early-out on the first differing byte.
@@ -158,11 +163,11 @@ fn key_from_hex_or_hash(hex: &str) -> [u8; 32] {
 
 /// A parsed JSON-RPC request for one tool call. `session_token` is a top-level field (per the
 /// contract), NOT inside `params`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct McpRequest {
     /// JSON-RPC id echoed back in the response (number or string; kept as the raw JSON value).
     pub id: serde_json::Value,
-    /// The tool name (`list_widgets` / `click_widget` / `set_value` / `screenshot`).
+    /// The canonical `argus.*` tool name or a retained legacy alias.
     pub method: String,
     /// The method params object (`{}` for the no-arg tools).
     pub params: serde_json::Value,
@@ -170,16 +175,25 @@ pub struct McpRequest {
     pub session_token: String,
 }
 
+impl std::fmt::Debug for McpRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpRequest").field("method", &self.method).finish_non_exhaustive()
+    }
+}
+
 impl McpRequest {
     /// Parse a JSON-RPC request from a raw JSON value, validating the `jsonrpc` version and required
     /// fields. Returns an [`McpToolError`] (mapped to `-32600`/`-32602`) on a malformed envelope so a
     /// transport can reply with a well-formed error rather than dropping the connection.
     pub fn from_json(value: &serde_json::Value) -> Result<Self, McpToolError> {
-        let obj = value
-            .as_object()
-            .ok_or_else(|| McpToolError::new(ERR_INVALID_PARAMS, "request must be a JSON object"))?;
+        let obj = value.as_object().ok_or_else(|| {
+            McpToolError::new(ERR_INVALID_PARAMS, "request must be a JSON object")
+        })?;
         if obj.get("jsonrpc").and_then(|v| v.as_str()) != Some("2.0") {
-            return Err(McpToolError::new(ERR_INVALID_PARAMS, "jsonrpc must be \"2.0\""));
+            return Err(McpToolError::new(
+                ERR_INVALID_PARAMS,
+                "jsonrpc must be \"2.0\"",
+            ));
         }
         let method = obj
             .get("method")
@@ -193,7 +207,12 @@ impl McpRequest {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_owned();
-        Ok(Self { id, method, params, session_token })
+        Ok(Self {
+            id,
+            method,
+            params,
+            session_token,
+        })
     }
 }
 
@@ -206,25 +225,37 @@ pub struct McpResponse {
 
 impl McpResponse {
     fn ok(id: serde_json::Value, result: serde_json::Value) -> Self {
-        Self { id, payload: Ok(result) }
+        Self {
+            id,
+            payload: Ok(result),
+        }
     }
 
     fn err(id: serde_json::Value, error: McpError) -> Self {
-        Self { id, payload: Err(error) }
+        Self {
+            id,
+            payload: Err(error),
+        }
     }
 
     /// Public constructor for an error response (MT-028): the [`crate::mcp::session::McpSession`] wrapper
     /// builds a lease-timeout response without going through [`dispatch_request`]. Same shape as the
     /// internal [`Self::err`].
     pub fn error(id: serde_json::Value, error: McpError) -> Self {
-        Self { id, payload: Err(error) }
+        Self {
+            id,
+            payload: Err(error),
+        }
     }
 
     /// Public constructor for a success response (MT-028): the [`crate::mcp::session::McpSession`] wrapper
     /// rebuilds a mutating result Value to add the acting `agent_id` (AC#2) after a successful enqueue.
     /// Same shape as the internal [`Self::ok`].
     pub fn ok_value(id: serde_json::Value, result: serde_json::Value) -> Self {
-        Self { id, payload: Ok(result) }
+        Self {
+            id,
+            payload: Ok(result),
+        }
     }
 
     /// Borrow the success `result` value, or the error (MT-028): the session wrapper inspects a
@@ -261,6 +292,39 @@ impl McpResponse {
 pub struct McpError {
     pub code: i64,
     pub message: String,
+    pub(crate) source: McpErrorSource,
+}
+
+/// Internal provenance retained after errors are mapped onto the public JSON-RPC code taxonomy.
+/// `ActionError::TargetBusy` and registry timeout intentionally share wire code -32004, but only the
+/// former is retryable after the registry lease has already been acquired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum McpErrorSource {
+    General,
+    ActionTargetBusy,
+    LeaseTimeout,
+}
+
+impl McpError {
+    pub(crate) fn general(code: i64, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            source: McpErrorSource::General,
+        }
+    }
+
+    pub(crate) fn lease_timeout(message: impl Into<String>) -> Self {
+        Self {
+            code: ERR_LEASE_TIMEOUT,
+            message: message.into(),
+            source: McpErrorSource::LeaseTimeout,
+        }
+    }
+
+    pub(crate) fn is_action_target_busy(&self) -> bool {
+        self.source == McpErrorSource::ActionTargetBusy
+    }
 }
 
 /// An error raised while parsing/handling a tool call, before a response id is necessarily known.
@@ -272,23 +336,34 @@ pub struct McpToolError {
 
 impl McpToolError {
     fn new(code: i64, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self {
+            code,
+            message: message.into(),
+        }
     }
 }
 
 impl From<ActionError> for McpError {
     fn from(e: ActionError) -> Self {
-        let code = match e {
-            ActionError::QueueFull => ERR_ACTION_QUEUE_FULL,
-            _ => ERR_TOOL_FAILED,
+        let (code, source) = match &e {
+            ActionError::QueueFull => (ERR_ACTION_QUEUE_FULL, McpErrorSource::General),
+            ActionError::InvalidNumericValue { .. } | ActionError::InvalidValue { .. } => {
+                (ERR_INVALID_PARAMS, McpErrorSource::General)
+            }
+            ActionError::TargetBusy { .. } => (ERR_LEASE_TIMEOUT, McpErrorSource::ActionTargetBusy),
+            _ => (ERR_TOOL_FAILED, McpErrorSource::General),
         };
-        McpError { code, message: e.to_string() }
+        McpError {
+            code,
+            message: e.to_string(),
+            source,
+        }
     }
 }
 
 impl From<ScreenshotError> for McpError {
     fn from(e: ScreenshotError) -> Self {
-        McpError { code: ERR_TOOL_FAILED, message: e.to_string() }
+        McpError::general(ERR_TOOL_FAILED, e.to_string())
     }
 }
 
@@ -296,9 +371,9 @@ impl From<ScreenshotError> for McpError {
 ///
 /// - `token`: the session's secret; the request's `session_token` is checked against it FIRST (a bad
 ///   token never reaches a tool — red-team: unauthorized caller cannot enumerate or steer).
-/// - `snapshot`: a current-frame [`UiTreeSnapshot`] (the READ surface). `list_widgets` returns it;
-///   `click_widget`/`set_value` resolve the target against it.
-/// - `channel`: the action queue `click_widget`/`set_value` enqueue onto.
+/// - `snapshot`: a current-frame [`UiTreeSnapshot`] (the READ surface). `argus.inspect` returns it;
+///   `argus.click`/`argus.set_value` resolve the target against it.
+/// - `channel`: the action queue `argus.click`/`argus.set_value` enqueue onto.
 /// - `capture`: a closure that produces a [`ScreenshotResult`] (the live test wires `Harness::render()`
 ///   + PNG encode). Taken as a closure so this dispatch stays transport- AND renderer-agnostic.
 ///
@@ -314,38 +389,68 @@ pub fn dispatch_request(
     if !token.matches(&request.session_token) {
         return McpResponse::err(
             request.id.clone(),
-            McpError { code: ERR_UNAUTHORIZED, message: "Unauthorized".to_owned() },
+            McpError::general(ERR_UNAUTHORIZED, "Unauthorized"),
         );
     }
 
-    // 2. Method dispatch.
-    match request.method.as_str() {
-        "list_widgets" => {
-            let value = serde_json::to_value(snapshot)
+    // 2. Normalize canonical names and retained compatibility aliases once at the wire boundary.
+    let Some(method) = ArgusMethod::from_wire_name(&request.method) else {
+        return McpResponse::err(
+            request.id.clone(),
+            McpError::general(
+                ERR_METHOD_NOT_FOUND,
+                format!("unknown method '{}'", request.method),
+            ),
+        );
+    };
+
+    match method {
+        ArgusMethod::ListWindows => McpResponse::error(request.id.clone(), McpError::general(ERR_METHOD_NOT_FOUND, "Window registry is not bound")),
+        ArgusMethod::Inspect => {
+            let mut value = serde_json::to_value(snapshot)
                 .unwrap_or_else(|_| serde_json::json!({ "error": "snapshot serialize failed" }));
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "action_receipts".to_owned(),
+                    serde_json::to_value(channel.receipts()).unwrap_or_default(),
+                );
+            }
             McpResponse::ok(request.id.clone(), value)
         }
-        "click_widget" => match parse_target(&request.params) {
-            Ok(target) => enqueue_response(request, snapshot, channel, &target, UiAction::Click),
-            Err(e) => McpResponse::err(request.id.clone(), McpError { code: e.code, message: e.message }),
-        },
-        "set_value" => match parse_target_and_value(&request.params) {
-            Ok((target, value)) => {
-                enqueue_response(request, snapshot, channel, &target, UiAction::SetValue { text: value })
+        ArgusMethod::Click => match parse_target_and_payload(&request.params) {
+            Ok((target, payload)) => {
+                let action = match payload {
+                    Some(payload) => UiAction::ClickWithPayload { payload },
+                    None => UiAction::Click,
+                };
+                enqueue_response(request, snapshot, channel, &target, action)
             }
-            Err(e) => McpResponse::err(request.id.clone(), McpError { code: e.code, message: e.message }),
+            Err(e) => McpResponse::err(request.id.clone(), McpError::general(e.code, e.message)),
         },
-        "screenshot" => match capture() {
+        ArgusMethod::ShowContextMenu => match parse_target(&request.params) {
+            Ok(target) => enqueue_response(
+                request,
+                snapshot,
+                channel,
+                &target,
+                UiAction::ShowContextMenu,
+            ),
+            Err(e) => McpResponse::err(request.id.clone(), McpError::general(e.code, e.message)),
+        },
+        ArgusMethod::SetValue => match parse_target_and_value(&request.params) {
+            Ok((target, value)) => enqueue_response(
+                request,
+                snapshot,
+                channel,
+                &target,
+                UiAction::SetValue { text: value },
+            ),
+            Err(e) => McpResponse::err(request.id.clone(), McpError::general(e.code, e.message)),
+        },
+        ArgusMethod::Screenshot => match capture() {
             Ok(shot) => McpResponse::ok(request.id.clone(), shot.to_json()),
             Err(e) => McpResponse::err(request.id.clone(), e.into()),
         },
-        other => McpResponse::err(
-            request.id.clone(),
-            McpError {
-                code: ERR_METHOD_NOT_FOUND,
-                message: format!("unknown method '{other}'"),
-            },
-        ),
     }
 }
 
@@ -366,6 +471,7 @@ fn enqueue_response(
                 "action": action_name,
                 "node_id": node_id_u64(&outcome.request.target),
                 "target": target,
+                "receipt_id": outcome.receipt_id,
             }),
         ),
         Err(e) => McpResponse::err(request.id.clone(), e.into()),
@@ -377,6 +483,29 @@ fn node_id_u64(id: &accesskit::NodeId) -> u64 {
     id.0
 }
 
+/// Parse `target` plus optional JSON payload for `click_widget`.
+fn parse_target_and_payload(
+    params: &serde_json::Value,
+) -> Result<(String, Option<String>), McpToolError> {
+    let target = parse_target(params)?;
+    let Some(payload) = params.get("payload") else {
+        return Ok((target, None));
+    };
+    if payload.is_null() {
+        return Ok((target, None));
+    }
+    let payload = match payload.as_str() {
+        Some(s) => s.to_owned(),
+        None => serde_json::to_string(payload).map_err(|e| {
+            McpToolError::new(
+                ERR_INVALID_PARAMS,
+                format!("params.payload must serialize as JSON: {e}"),
+            )
+        })?,
+    };
+    Ok((target, Some(payload)))
+}
+
 /// Parse the `target` author_id from a tool's params object.
 fn parse_target(params: &serde_json::Value) -> Result<String, McpToolError> {
     params
@@ -384,7 +513,12 @@ fn parse_target(params: &serde_json::Value) -> Result<String, McpToolError> {
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .map(|s| s.to_owned())
-        .ok_or_else(|| McpToolError::new(ERR_INVALID_PARAMS, "params.target (author_id string) required"))
+        .ok_or_else(|| {
+            McpToolError::new(
+                ERR_INVALID_PARAMS,
+                "params.target (author_id string) required",
+            )
+        })
 }
 
 /// Parse `target` + `value` for `set_value`.
@@ -429,7 +563,12 @@ mod tests {
             bounds: None,
             children: vec![button],
         };
-        UiTreeSnapshot { root, captured_at_utc: "0Z".to_owned(), widget_count: 2 }
+        UiTreeSnapshot {
+            root,
+            captured_at_utc: "0Z".to_owned(),
+            viewport: None,
+            widget_count: 2,
+        }
     }
 
     fn req(method: &str, params: serde_json::Value, token: &str) -> McpRequest {
@@ -467,7 +606,13 @@ mod tests {
     fn unauthorized_request_is_rejected_with_minus_32001() {
         let token = SessionToken::from_hex("secret");
         let mut chan = ActionChannel::new();
-        let r = dispatch_request(&req("list_widgets", serde_json::json!({}), "wrong"), &token, &snap(), &mut chan, ok_capture);
+        let r = dispatch_request(
+            &req("list_widgets", serde_json::json!({}), "wrong"),
+            &token,
+            &snap(),
+            &mut chan,
+            ok_capture,
+        );
         assert!(r.is_error_code(ERR_UNAUTHORIZED));
         let v = r.to_json();
         assert_eq!(v["error"]["code"], -32001);
@@ -478,7 +623,13 @@ mod tests {
     fn list_widgets_returns_snapshot_json() {
         let token = SessionToken::from_hex("secret");
         let mut chan = ActionChannel::new();
-        let r = dispatch_request(&req("list_widgets", serde_json::json!({}), "secret"), &token, &snap(), &mut chan, ok_capture);
+        let r = dispatch_request(
+            &req("list_widgets", serde_json::json!({}), "secret"),
+            &token,
+            &snap(),
+            &mut chan,
+            ok_capture,
+        );
         let v = r.to_json();
         assert_eq!(v["result"]["widget_count"], 2);
         assert_eq!(v["result"]["root"]["role"], "Window");
@@ -489,8 +640,15 @@ mod tests {
         let token = SessionToken::from_hex("secret");
         let mut chan = ActionChannel::new();
         let r = dispatch_request(
-            &req("click_widget", serde_json::json!({"target": "btn"}), "secret"),
-            &token, &snap(), &mut chan, ok_capture,
+            &req(
+                "click_widget",
+                serde_json::json!({"target": "btn"}),
+                "secret",
+            ),
+            &token,
+            &snap(),
+            &mut chan,
+            ok_capture,
         );
         let v = r.to_json();
         assert_eq!(v["result"]["queued"], true);
@@ -500,12 +658,171 @@ mod tests {
     }
 
     #[test]
+    fn inspect_exposes_post_render_action_receipts() {
+        let token = SessionToken::from_hex("secret");
+        let snapshot = snap();
+        let mut chan = ActionChannel::new();
+        let queued = dispatch_request(
+            &req(
+                "argus.click",
+                serde_json::json!({"target": "btn"}),
+                "secret",
+            ),
+            &token,
+            &snapshot,
+            &mut chan,
+            ok_capture,
+        );
+        let receipt_id = queued.to_json()["result"]["receipt_id"].as_u64().unwrap();
+        assert_eq!(chan.drain_revalidated_into_events(&snapshot).len(), 1);
+        chan.acknowledge_after_render(&snapshot);
+        let inspected = dispatch_request(
+            &req("argus.inspect", serde_json::json!({}), "secret"),
+            &token,
+            &snapshot,
+            &mut chan,
+            ok_capture,
+        )
+        .to_json();
+        let receipt = inspected["result"]["action_receipts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|receipt| receipt["receipt_id"].as_u64() == Some(receipt_id))
+            .unwrap();
+        assert_eq!(receipt["status"], "indeterminate");
+    }
+
+    #[test]
+    fn inspect_exposes_timestamp_refreshed_dispatch_receipt_to_the_caller() {
+        let token = SessionToken::from_hex("secret");
+        let snapshot = snap();
+        let mut channel = ActionChannel::new();
+        let queued = dispatch_request(
+            &req(
+                "argus.click",
+                serde_json::json!({"target": "btn"}),
+                "secret",
+            ),
+            &token,
+            &snapshot,
+            &mut channel,
+            ok_capture,
+        );
+        let receipt_id = queued.to_json()["result"]["receipt_id"].as_u64().unwrap();
+        let mut newer_snapshot = snapshot.clone();
+        newer_snapshot.captured_at_utc = "1Z".to_owned();
+        assert_eq!(
+            channel.drain_revalidated_into_events(&newer_snapshot).len(),
+            1,
+            "a frame timestamp refresh alone does not invalidate an unchanged target",
+        );
+        let inspected = dispatch_request(
+            &req("argus.inspect", serde_json::json!({}), "secret"),
+            &token,
+            &newer_snapshot,
+            &mut channel,
+            ok_capture,
+        )
+        .to_json();
+        let receipt = inspected["result"]["action_receipts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|receipt| receipt["receipt_id"].as_u64() == Some(receipt_id))
+            .unwrap();
+        assert_eq!(receipt["status"], "dispatched");
+        assert_eq!(
+            receipt["expected_generation"],
+            newer_snapshot.captured_at_utc
+        );
+        assert!(receipt["rejection"].is_null());
+    }
+
+    #[test]
+    fn invalid_target_domain_is_rejected_before_it_can_report_queued() {
+        let token = SessionToken::from_hex("secret");
+        let mut snapshot = snap();
+        let target = &mut snapshot.root.children[0];
+        target.id = "settings-editor-word-wrap".to_owned();
+        target.author_id = Some("settings-editor-word-wrap".to_owned());
+        target.role = "ComboBox".to_owned();
+        target.actions = vec!["SetValue".to_owned()];
+        let mut channel = ActionChannel::new();
+        let response = dispatch_request(
+            &req(
+                "argus.set_value",
+                serde_json::json!({
+                    "target": "settings-editor-word-wrap",
+                    "value": "diagonal"
+                }),
+                "secret",
+            ),
+            &token,
+            &snapshot,
+            &mut channel,
+            ok_capture,
+        )
+        .to_json();
+        assert_eq!(response["error"]["code"], ERR_INVALID_PARAMS);
+        assert!(response["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("expected off, on, or bounded"));
+        assert_eq!(channel.pending(), 0);
+        assert!(channel.receipts().is_empty());
+    }
+
+    #[test]
+    fn click_widget_payload_enqueues_action_data_value() {
+        let token = SessionToken::from_hex("secret");
+        let mut chan = ActionChannel::new();
+        let payload = serde_json::json!({"field":"title","direction":"asc"});
+        let r = dispatch_request(
+            &req(
+                "click_widget",
+                serde_json::json!({"target": "btn", "payload": payload}),
+                "secret",
+            ),
+            &token,
+            &snap(),
+            &mut chan,
+            ok_capture,
+        );
+        assert_eq!(r.to_json()["result"]["queued"], true);
+        let events = chan.drain_into_events();
+        match &events[0] {
+            egui::Event::AccessKitActionRequest(request) => {
+                assert_eq!(request.action, egui::accesskit::Action::Click);
+                assert_eq!(request.target, egui::accesskit::NodeId(10));
+                let Some(egui::accesskit::ActionData::Value(value)) = &request.data else {
+                    panic!("payload click should carry ActionData::Value");
+                };
+                let parsed: serde_json::Value =
+                    serde_json::from_str(value).expect("payload remains JSON");
+                assert_eq!(
+                    parsed,
+                    serde_json::json!({"field":"title","direction":"asc"})
+                );
+            }
+            other => panic!("expected AccessKitActionRequest, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn click_unknown_target_is_tool_failure() {
         let token = SessionToken::from_hex("secret");
         let mut chan = ActionChannel::new();
         let r = dispatch_request(
-            &req("click_widget", serde_json::json!({"target": "ghost"}), "secret"),
-            &token, &snap(), &mut chan, ok_capture,
+            &req(
+                "click_widget",
+                serde_json::json!({"target": "ghost"}),
+                "secret",
+            ),
+            &token,
+            &snap(),
+            &mut chan,
+            ok_capture,
         );
         assert!(r.is_error_code(ERR_TOOL_FAILED));
     }
@@ -516,7 +833,10 @@ mod tests {
         let mut chan = ActionChannel::new();
         let r = dispatch_request(
             &req("set_value", serde_json::json!({"target": "btn"}), "secret"),
-            &token, &snap(), &mut chan, ok_capture,
+            &token,
+            &snap(),
+            &mut chan,
+            ok_capture,
         );
         assert!(r.is_error_code(ERR_INVALID_PARAMS));
     }
@@ -525,7 +845,13 @@ mod tests {
     fn screenshot_returns_visual_capture_shape() {
         let token = SessionToken::from_hex("secret");
         let mut chan = ActionChannel::new();
-        let r = dispatch_request(&req("screenshot", serde_json::json!({}), "secret"), &token, &snap(), &mut chan, ok_capture);
+        let r = dispatch_request(
+            &req("screenshot", serde_json::json!({}), "secret"),
+            &token,
+            &snap(),
+            &mut chan,
+            ok_capture,
+        );
         let v = r.to_json();
         assert_eq!(v["result"]["png_base64"], "Zm9vYmFy");
         assert_eq!(v["result"]["width"], 4);
@@ -536,7 +862,13 @@ mod tests {
     fn unknown_method_is_minus_32601() {
         let token = SessionToken::from_hex("secret");
         let mut chan = ActionChannel::new();
-        let r = dispatch_request(&req("nope", serde_json::json!({}), "secret"), &token, &snap(), &mut chan, ok_capture);
+        let r = dispatch_request(
+            &req("nope", serde_json::json!({}), "secret"),
+            &token,
+            &snap(),
+            &mut chan,
+            ok_capture,
+        );
         assert!(r.is_error_code(ERR_METHOD_NOT_FOUND));
     }
 

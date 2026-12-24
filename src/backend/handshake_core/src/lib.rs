@@ -1,3 +1,10 @@
+#[cfg(all(test, feature = "runtime-full", feature = "test-utils", feature = "surreal-test-support"))]
+extern crate self as handshake_core;
+
+#[cfg(all(test, feature = "runtime-full", feature = "test-utils", feature = "surreal-test-support"))]
+#[path = "../tests/surreal_test_store_support/mod.rs"]
+mod ac9_surreal_test_store_support;
+
 #[cfg(all(feature = "runtime-full", not(feature = "duckdb-flight-recorder")))]
 extern crate self as duckdb;
 
@@ -135,25 +142,28 @@ macro_rules! params {
 pub mod ace;
 #[cfg(feature = "runtime-full")]
 pub mod ai_ready_data;
-/// Atelier/Lens domain (WP-KERNEL-005 legacy source fold-in): PostgreSQL/CRDT only.
-pub mod atelier;
-/// Managed PostgreSQL lifecycle (task #9): auto-start a hidden embedded cluster
-/// on startup (no popup window, no Docker), so Handshake provides its own DB.
-pub mod managed_postgres;
 #[cfg(feature = "runtime-full")]
 pub mod api;
+/// Atelier/Lens domain (WP-KERNEL-005 legacy source fold-in): PostgreSQL/CRDT only.
+pub mod atelier;
 #[cfg(feature = "runtime-full")]
 pub mod bundles;
+/// WP-1 live orchestration debug console: a NON-AUTHORITATIVE observability tee
+/// (broadcast + bounded replay) streamed over SSE at
+/// `GET /wp1/diagnostics/console/stream`. Never the durable authority.
+#[cfg(feature = "runtime-full")]
+pub mod console_stream;
+
 #[cfg(feature = "runtime-full")]
 pub mod capabilities;
 #[cfg(feature = "runtime-full")]
 pub mod capability_registry_workflow;
+pub mod debug_adapter;
 /// WP-KERNEL-009 NativeDependencyAndPackaging (MT-017..MT-032): runtime
 /// dependency allowlist, operator gates for external runtime inputs, and
 /// forbidden-dependency tripwires. Unconditional: the dependency policy
 /// applies to every feature configuration of the product.
 pub mod dependency_policy;
-pub mod debug_adapter;
 #[cfg(feature = "runtime-full")]
 pub mod diagnostics;
 #[cfg(feature = "runtime-full")]
@@ -172,6 +182,8 @@ pub mod hbr;
 pub mod inspector_read;
 #[cfg(feature = "runtime-full")]
 pub mod jobs;
+#[cfg(feature = "app-runtime")]
+pub mod backend_runtime;
 pub mod kernel;
 /// WP-KERNEL-009 CodeIndexingAndNavigation (MT-097..MT-112): Tree-sitter code
 /// symbol/structure indexing over registered KnowledgeSource files, with
@@ -240,6 +252,8 @@ pub mod observability;
 #[cfg(feature = "runtime-full")]
 pub mod operator_foreground;
 #[cfg(feature = "runtime-full")]
+pub mod preferences;
+
 pub mod process_ledger;
 #[cfg(feature = "runtime-full")]
 pub mod role_mailbox;
@@ -293,14 +307,61 @@ use crate::storage::Database;
 
 #[cfg(feature = "runtime-full")]
 #[derive(Clone)]
+pub struct AccountBootstrapState {
+    pub storage: Arc<dyn Database>,
+    pub surreal: storage::surreal::SurrealStorage,
+    pub capability_registry: Arc<capabilities::CapabilityRegistry>,
+}
+
+#[cfg(feature = "runtime-full")]
+impl AccountBootstrapState {
+    pub fn new(
+        storage: Arc<dyn Database>,
+        surreal: storage::surreal::SurrealStorage,
+        capability_registry: Arc<capabilities::CapabilityRegistry>,
+    ) -> Self {
+        Self { storage, surreal, capability_registry }
+    }
+}
+
+#[cfg(feature = "runtime-full")]
+impl From<&AppState> for AccountBootstrapState {
+    fn from(state: &AppState) -> Self {
+        Self::new(state.storage.clone(), state.surreal.clone(), state.capability_registry.clone())
+    }
+}
+
+#[cfg(feature = "runtime-full")]
+#[derive(Clone)]
 pub struct AppState {
     pub storage: Arc<dyn Database>,
+    /// The embedded store itself.
+    ///
+    /// `storage` above is the trait object and is what routes should reach for.
+    /// This handle exists for the narrow set of surfaces that need statements
+    /// the `Database` trait does not express - the block-view outbox is the
+    /// current one. It replaces the former `postgres_pool` field and is
+    /// deliberately NOT a general escape hatch: reaching past the trait is what
+    /// made the PostgreSQL removal cascade through the whole API layer, so a new
+    /// use of this field should be a considered decision, not a convenience.
+    pub surreal: storage::surreal::SurrealStorage,
     pub flight_recorder: Arc<dyn FlightRecorder>,
     pub diagnostics: Arc<dyn DiagnosticsStore>,
     pub llm_client: Arc<dyn LlmClient>,
     pub capability_registry: Arc<capabilities::CapabilityRegistry>,
     pub session_registry: Arc<workflows::SessionRegistry>,
-    /// Shared PostgreSQL pool for domains that own their schema directly
-    /// (e.g. the WP-KERNEL-005 atelier store). Reused, never reconnected.
-    pub postgres_pool: sqlx::PgPool,
+}
+
+#[cfg(feature = "runtime-full")]
+impl AppState {
+    /// MT-014: the shared, enumerable, labeled [`model_runtime::ModelCatalog`]
+    /// reachable from `AppState`, when the configured LLM client exposes one
+    /// (the embedded local lane does). Returns `None` for providers without a
+    /// local model registry (external OpenAI-compat, disabled). This is the
+    /// enumeration/label surface MT-008 diagnostics labeling and the MT-012
+    /// operator model-picker MAY adopt to list the configured local model(s)
+    /// and resolve the stable cross-session anchor alongside the per-boot id.
+    pub fn model_catalog(&self) -> Option<Arc<model_runtime::ModelCatalog>> {
+        self.llm_client.model_catalog()
+    }
 }

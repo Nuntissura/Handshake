@@ -14,6 +14,372 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 pub mod duckdb;
+#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+pub mod shutdown_proof {
+    use super::*;
+    use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
+    use std::io::{Read, Write};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use tokio::sync::Notify;
+
+    const MAX_FRAME: usize = 65536;
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct AllocationPending {
+        pub pending_id: Uuid,
+        pub instance_id: String,
+        pub parent_session_id: String,
+        pub scope: ExactResourceScopeAttribution,
+        pub swarm_id: Option<String>,
+        pub worktree_id: Option<String>,
+        pub run_id: String,
+        pub lane_id: String,
+        pub trace_id: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub enum ProofAction {
+        ObserveAllocation { scope: ExactResourceScopeAttribution, deadline_unix_ms: u64 },
+        AwaitAllocation,
+        SelectAllocation { pending_id: Uuid, allocation: AllocationPending },
+        AwaitEvent,
+        Arm { event_id: Uuid },
+        ReleaseEvent { event_id: Uuid },
+        AwaitFailure,
+        ConfirmRestored,
+        AwaitHealthy,
+        Shutdown,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct ProofCommand {
+        pub version: u8,
+        pub request_id: u64,
+        pub operation_id: Uuid,
+        pub causation_id: Option<u64>,
+        pub command: ProofAction,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub enum ProofObservation {
+        Watching,
+        AllocationPending { allocation: AllocationPending },
+        Selected,
+        PendingEvent { event_id: Uuid, process_uuid: Uuid },
+        Armed,
+        Released,
+        StickyFailure { event_id: Uuid, failure_class: ProofFailureClass, error: String, restore_error: Option<String> },
+        Restored,
+        HealthyEvent { event_id: Uuid },
+        ShutdownRequested,
+        Incomplete { reason: String },
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ProofFailureClass {
+        OwnedTemporarySequenceExhausted,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct ProofReceipt {
+        pub version: u8,
+        pub request_id: u64,
+        pub operation_id: Uuid,
+        pub causation_id: Option<u64>,
+        pub receipt: ProofObservation,
+    }
+
+    pub fn read_command(reader: &mut impl Read) -> Result<Option<ProofCommand>, String> {
+        let mut length = [0; 4];
+        let read = reader.read(&mut length[..1]).map_err(|e| e.to_string())?;
+        if read == 0 { return Ok(None); }
+        reader.read_exact(&mut length[1..]).map_err(|e| e.to_string())?;
+        let length = u32::from_be_bytes(length) as usize;
+        if length == 0 || length > MAX_FRAME { return Err("invalid proof frame length".into()); }
+        let mut bytes = vec![0; length];
+        reader.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes).map(Some).map_err(|e| e.to_string())
+    }
+
+    pub fn write_receipt(writer: &mut impl Write, receipt: &ProofReceipt) -> Result<(), String> {
+        let bytes = serde_json::to_vec(receipt).map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_FRAME { return Err("oversize proof receipt".into()); }
+        writer.write_all(&(bytes.len() as u32).to_be_bytes()).map_err(|e| e.to_string())?;
+        writer.write_all(&bytes).map_err(|e| e.to_string())?;
+        writer.flush().map_err(|e| e.to_string())
+    }
+
+    #[derive(Default)]
+    struct State {
+        operation: Option<Uuid>,
+        request: u64,
+        scope: Option<ExactResourceScopeAttribution>,
+        allocation: Option<AllocationPending>,
+        allocation_observed: bool,
+        selected: bool,
+        event: Option<(Uuid, Uuid)>,
+        event_observed: bool,
+        armed: bool,
+        fault_started: bool,
+        selected_finished: bool,
+        released: bool,
+        insert_error: Option<(Uuid, String, Option<String>, ProofFailureClass)>,
+        sticky: bool,
+        failure_observed: bool,
+        restored_confirmed: bool,
+        healthy: Option<Uuid>,
+        healthy_observed: bool,
+        shutdown_requested: bool,
+        incomplete: Option<String>,
+        deadline: Option<tokio::time::Instant>,
+    }
+
+    #[derive(Default)]
+    pub struct RecorderProofControl {
+        state: Mutex<State>,
+        changed: Notify,
+    }
+
+    impl RecorderProofControl {
+        pub fn operation_deadline(&self) -> Option<tokio::time::Instant> {
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).deadline
+        }
+
+        pub fn allocation_requested(&self) -> bool {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.scope.is_some() && state.incomplete.is_none()
+        }
+
+        pub fn disconnect(&self, reason: &str) {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.incomplete.get_or_insert_with(|| reason.into());
+            self.changed.notify_waiters();
+        }
+
+        async fn wait<T>(&self, read: impl Fn(&State) -> Option<T>) -> Result<T, String> {
+            let waiting = async {
+                loop {
+                    let changed = self.changed.notified();
+                    {
+                        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(reason) = &state.incomplete { return Err(reason.clone()); }
+                        if let Some(value) = read(&state) { return Ok(value); }
+                    }
+                    changed.await;
+                }
+            };
+            let deadline = self.state.lock().unwrap_or_else(|e| e.into_inner()).deadline
+                .ok_or_else(|| "proof deadline unavailable".to_string())?;
+            match tokio::time::timeout_at(deadline, waiting).await {
+                Ok(result) => result,
+                Err(_) => { self.disconnect("proof phase deadline exceeded"); Err("proof phase deadline exceeded".into()) }
+            }
+        }
+
+        pub async fn execute(&self, command: ProofCommand) -> ProofReceipt {
+            let result = self.execute_action(&command).await;
+            let receipt = match result {
+                Ok(receipt) => receipt,
+                Err(reason) => { self.disconnect(&reason); ProofObservation::Incomplete { reason } }
+            };
+            ProofReceipt { version: 1, request_id: command.request_id, operation_id: command.operation_id,
+                causation_id: Some(command.request_id), receipt }
+        }
+
+        async fn execute_action(&self, command: &ProofCommand) -> Result<ProofObservation, String> {
+            {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if command.version != 1 || Some(command.request_id) != state.request.checked_add(1)
+                    || command.causation_id != (state.request != 0).then_some(state.request)
+                    || state.incomplete.is_some() { return Err("invalid proof command sequence".into()); }
+                if state.deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+                    return Err("proof operation deadline exceeded".into());
+                }
+                if state.operation.is_none() {
+                    if !matches!(&command.command, ProofAction::ObserveAllocation { .. }) {
+                        return Err("proof operation not attached".into());
+                    }
+                    state.operation = Some(command.operation_id);
+                }
+                if state.operation != Some(command.operation_id) { return Err("proof operation mismatch".into()); }
+                let permitted = match &command.command {
+                    ProofAction::ObserveAllocation { .. } => state.scope.is_none(),
+                    ProofAction::AwaitAllocation => state.scope.is_some() && !state.allocation_observed,
+                    ProofAction::SelectAllocation { .. } => state.allocation_observed && !state.selected,
+                    ProofAction::AwaitEvent => state.selected && !state.event_observed,
+                    ProofAction::Arm { .. } => state.event_observed && !state.armed && !state.released,
+                    ProofAction::ReleaseEvent { .. } => state.event_observed && !state.released,
+                    ProofAction::AwaitFailure => state.armed && state.released && !state.failure_observed,
+                    ProofAction::ConfirmRestored => state.failure_observed && !state.restored_confirmed,
+                    ProofAction::AwaitHealthy => state.released && (!state.armed || state.restored_confirmed) && !state.healthy_observed,
+                    ProofAction::Shutdown => state.healthy_observed && !state.shutdown_requested,
+                };
+                if !permitted { return Err("proof command out of phase".into()); }
+                state.request = command.request_id;
+            }
+            match &command.command {
+                ProofAction::ObserveAllocation { scope, deadline_unix_ms } => {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if state.scope.is_some() { return Err("allocation watch already attached".into()); }
+                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis();
+                    let remaining = (*deadline_unix_ms as u128).checked_sub(now)
+                        .filter(|remaining| *remaining != 0).ok_or("proof deadline expired")?;
+                    state.deadline = tokio::time::Instant::now().checked_add(Duration::from_millis(
+                        u64::try_from(remaining).map_err(|_| "proof deadline overflow")?,
+                    ));
+                    if state.deadline.is_none() { return Err("proof deadline overflow".into()); }
+                    state.scope = Some(scope.clone());
+                    Ok(ProofObservation::Watching)
+                }
+                ProofAction::AwaitAllocation => {
+                    let allocation = self.wait(|s| s.allocation.clone()).await?;
+                    self.state.lock().unwrap_or_else(|e| e.into_inner()).allocation_observed = true;
+                    Ok(ProofObservation::AllocationPending { allocation })
+                }
+                ProofAction::SelectAllocation { pending_id, allocation } => {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if state.selected || state.allocation.as_ref().map(|a| a.pending_id) != Some(*pending_id)
+                        || state.allocation.as_ref() != Some(allocation) {
+                        return Err("allocation selector mismatch".into());
+                    }
+                    state.selected = true;
+                    self.changed.notify_waiters();
+                    Ok(ProofObservation::Selected)
+                }
+                ProofAction::AwaitEvent => {
+                    let (event_id, process_uuid) = self.wait(|s| s.event).await?;
+                    self.state.lock().unwrap_or_else(|e| e.into_inner()).event_observed = true;
+                    Ok(ProofObservation::PendingEvent { event_id, process_uuid })
+                }
+                ProofAction::Arm { event_id } => {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if state.event.map(|e| e.0) != Some(*event_id) || state.armed || state.released {
+                        return Err("event arm phase mismatch".into());
+                    }
+                    state.armed = true;
+                    Ok(ProofObservation::Armed)
+                }
+                ProofAction::ReleaseEvent { event_id } => {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if state.event.map(|e| e.0) != Some(*event_id) || state.released {
+                        return Err("event release mismatch".into());
+                    }
+                    state.released = true;
+                    self.changed.notify_waiters();
+                    Ok(ProofObservation::Released)
+                }
+                ProofAction::AwaitFailure => {
+                    let (event_id, error, restore_error, failure_class) = self.wait(|s| if s.sticky { s.insert_error.clone() } else { None }).await?;
+                    self.state.lock().unwrap_or_else(|e| e.into_inner()).failure_observed = true;
+                    Ok(ProofObservation::StickyFailure { event_id, failure_class, error, restore_error })
+                }
+                ProofAction::ConfirmRestored => {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if !state.sticky || state.restored_confirmed
+                        || !matches!(&state.insert_error, Some((_, _, None, _))) {
+                        return Err("physical restoration not confirmed".into());
+                    }
+                    state.restored_confirmed = true;
+                    Ok(ProofObservation::Restored)
+                }
+                ProofAction::AwaitHealthy => {
+                    let event_id = self.wait(|s| s.healthy).await?;
+                    self.state.lock().unwrap_or_else(|e| e.into_inner()).healthy_observed = true;
+                    Ok(ProofObservation::HealthyEvent { event_id })
+                }
+                ProofAction::Shutdown => {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if state.armed && (!state.restored_confirmed || state.healthy.is_none()) {
+                        return Err("shutdown before restoration and healthy write".into());
+                    }
+                    state.shutdown_requested = true;
+                    Ok(ProofObservation::ShutdownRequested)
+                }
+            }
+        }
+
+        pub async fn before_session_spawn(&self, allocation: AllocationPending) {
+            {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if state.incomplete.is_some() || state.scope.as_ref() != Some(&allocation.scope)
+                    || state.allocation.is_some() { return; }
+                state.allocation = Some(allocation);
+                self.changed.notify_waiters();
+            }
+            let _ = self.wait(|s| s.selected.then_some(())).await;
+        }
+
+        fn matches_allocation(state: &State, event: &FlightRecorderEvent) -> bool {
+            let Some(allocation) = &state.allocation else { return false; };
+            let mut scope = serde_json::json!({});
+            if allocation.scope.stamp_json_object(&mut scope).is_err() { return false; }
+            state.selected && event.payload["instance_id"] == allocation.instance_id
+                && scope.as_object().is_some_and(|values| values.iter().all(|(key, value)| &event.payload[key] == value))
+        }
+
+        pub async fn before_insert(&self, event: &FlightRecorderEvent) -> bool {
+            {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(allocation) = state.allocation.as_ref() else { return false; };
+                if state.incomplete.is_some() || state.event.is_some() || !Self::matches_allocation(&state, event)
+                    || event.payload["fr_event_id"] != crate::swarm_orchestration::events::SwarmFrEventId::SessionSpawned.as_str()
+                    || event.payload["parent_session_id"] != allocation.parent_session_id
+                    || event.payload["swarm_id"] != serde_json::json!(allocation.swarm_id)
+                    || event.payload["worktree_id"] != serde_json::json!(allocation.worktree_id) { return false; }
+                let Some(process_uuid) = event.payload["process_uuid"].as_str().and_then(|v| Uuid::parse_str(v).ok()) else { return false; };
+                state.event = Some((event.event_id, process_uuid));
+                self.changed.notify_waiters();
+            }
+            if self.wait(|s| s.released.then_some(s.armed)).await.unwrap_or(false) {
+                let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                return state.incomplete.is_none();
+            }
+            false
+        }
+
+        pub fn insert_failed(&self, event_id: Uuid, error: String, restore_error: Option<String>, failure_class: ProofFailureClass) {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.insert_error = Some((event_id, error, restore_error, failure_class));
+            state.selected_finished = true;
+        }
+
+        pub fn selected_fault(&self, event_id: Uuid) -> bool {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let selected = state.incomplete.is_none() && state.armed && state.released && !state.fault_started
+                && state.event.map(|event| event.0) == Some(event_id) && state.insert_error.is_none()
+                && state.deadline.is_some_and(|deadline| tokio::time::Instant::now() < deadline);
+            if selected { state.fault_started = true; }
+            selected
+        }
+
+        pub fn swarm_failure_observed(&self, event_id: Uuid) {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.insert_error.as_ref().map(|e| e.0) == Some(event_id) {
+                state.sticky = true;
+                self.changed.notify_waiters();
+            }
+        }
+
+        pub fn insert_succeeded(&self, event: &FlightRecorderEvent) {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.event.map(|e| e.0) == Some(event.event_id) {
+                state.selected_finished = true;
+                return;
+            }
+            if state.incomplete.is_none() && state.selected_finished && (!state.armed || state.sticky)
+                && Self::matches_allocation(&state, event) {
+                state.healthy = Some(event.event_id);
+                self.changed.notify_waiters();
+            }
+        }
+    }
+}
 pub mod event_ledger;
 pub mod events_agent_activity;
 pub mod events_llm_infer;
@@ -179,6 +545,12 @@ pub enum FlightRecorderEventType {
     LoomSearchExecuted,
     /// MT-190: a wiki/topic-page projection was compiled or regenerated.
     LoomProjectionRebuilt,
+    /// WP-KERNEL-012 E3 (MT-022): a Loom folder-tree mutation (create/update/
+    /// delete/add_member/remove_member) committed with an atomic EventLedger
+    /// receipt. Tier-1 Flight Recorder mirror of the durable PostgreSQL receipt.
+    /// (Tag-edge mutations reuse the existing LoomEdgeCreated/LoomEdgeDeleted
+    /// events, so no separate tag variant is needed.)
+    LoomFolderMutated,
     /// FR-EVT-SESS-SCHED-001..004: Session Scheduler events [4.3.9.13]
     SessionSchedulerEnqueue,
     SessionSchedulerDispatch,
@@ -391,6 +763,9 @@ impl fmt::Display for FlightRecorderEventType {
             FlightRecorderEventType::LoomSearchExecuted => write!(f, "loom_search_executed"),
             FlightRecorderEventType::LoomProjectionRebuilt => {
                 write!(f, "loom_projection_rebuilt")
+            }
+            FlightRecorderEventType::LoomFolderMutated => {
+                write!(f, "loom_folder_mutated")
             }
             FlightRecorderEventType::SessionSchedulerEnqueue => {
                 write!(f, "session_scheduler.enqueue")
@@ -970,12 +1345,8 @@ impl FlightRecorderEvent {
             FlightRecorderEventType::DataGoldenQueryFailed => {
                 validate_data_golden_query_failed_payload(&self.payload)
             }
-            FlightRecorderEventType::LoomBlockCreated => {
-                validate_loom_block_created_payload(&self.payload)
-            }
-            FlightRecorderEventType::LoomBlockUpdated => {
-                validate_loom_block_updated_payload(&self.payload)
-            }
+            FlightRecorderEventType::LoomBlockCreated => validate_loom_block_created_payload(self),
+            FlightRecorderEventType::LoomBlockUpdated => validate_loom_block_updated_payload(self),
             FlightRecorderEventType::LoomBlockDeleted => {
                 validate_loom_block_deleted_payload(&self.payload)
             }
@@ -1006,6 +1377,9 @@ impl FlightRecorderEvent {
             }
             FlightRecorderEventType::LoomProjectionRebuilt => {
                 validate_loom_projection_rebuilt_payload(&self.payload)
+            }
+            FlightRecorderEventType::LoomFolderMutated => {
+                validate_loom_folder_mutated_payload(&self.payload)
             }
             FlightRecorderEventType::SessionSchedulerEnqueue => {
                 validate_session_scheduler_enqueue_payload(&self.payload)
@@ -2417,10 +2791,55 @@ fn require_sha256_hex_or_null(map: &Map<String, Value>, key: &str) -> Result<(),
     }
 }
 
-fn validate_loom_block_created_payload(payload: &Value) -> Result<(), RecorderError> {
-    let map = payload_object(payload)?;
-    require_exact_keys(
-        map,
+/// Legacy creates already include a workspace. Any account field requires the full
+/// scope bound to this event's single workspace and authenticated principal.
+fn loom_block_payload<'a>(
+    event: &'a FlightRecorderEvent,
+    required: &[&str],
+    optional: &[&str],
+) -> Result<&'a Map<String, Value>, RecorderError> {
+    const IDS: [&str; 4] = [
+        "owner_account_id",
+        "actor_principal_id",
+        "authenticated_session_id",
+        "access_space_id",
+    ];
+    let map = payload_object(&event.payload)?;
+    if !IDS.iter().any(|key| map.contains_key(*key)) {
+        require_allowed_keys(map, required, optional)?;
+        return Ok(map);
+    }
+
+    let mut scoped = required.to_vec();
+    scoped.extend(IDS);
+    if !required.contains(&"workspace_id") {
+        scoped.push("workspace_id");
+    }
+    require_allowed_keys(map, &scoped, optional)?;
+    for key in IDS {
+        let valid = map[key].as_str().is_some_and(|raw| {
+            Uuid::parse_str(raw).is_ok_and(|id| !id.is_nil() && id.to_string() == raw)
+        });
+        if !valid {
+            return Err(RecorderError::InvalidEvent(format!(
+                "invalid Loom scope field {key}"
+            )));
+        }
+    }
+    require_safe_id_string(map, "workspace_id")?;
+    let workspace_matches = matches!(event.wsids.as_slice(), [ws]
+        if ws.trim() == ws.as_str() && map["workspace_id"].as_str() == Some(ws.as_str()));
+    if !workspace_matches || map["actor_principal_id"].as_str() != Some(event.actor_id.as_str()) {
+        return Err(RecorderError::InvalidEvent(
+            "Loom scope does not match the event envelope".to_owned(),
+        ));
+    }
+    Ok(map)
+}
+
+fn validate_loom_block_created_payload(event: &FlightRecorderEvent) -> Result<(), RecorderError> {
+    let map = loom_block_payload(
+        event,
         &[
             "type",
             "block_id",
@@ -2429,6 +2848,7 @@ fn validate_loom_block_created_payload(payload: &Value) -> Result<(), RecorderEr
             "asset_id",
             "content_hash",
         ],
+        &[],
     )?;
 
     require_fixed_string(map, "type", "loom_block_created")?;
@@ -2449,15 +2869,14 @@ fn validate_loom_block_created_payload(payload: &Value) -> Result<(), RecorderEr
     Ok(())
 }
 
-fn validate_loom_block_updated_payload(payload: &Value) -> Result<(), RecorderError> {
-    let map = payload_object(payload)?;
+fn validate_loom_block_updated_payload(event: &FlightRecorderEvent) -> Result<(), RecorderError> {
     // MT-258 properties-panel tag editing adds optional `tags_added`/`tags_removed`
     // arrays carrying the TagHub block ids mutated by the patch. They are
     // optional so pin/title/favorite patches keep emitting the minimal payload,
     // and array-allow-empty so a tag-only patch records both arrays even when one
     // side is empty.
-    require_allowed_keys(
-        map,
+    let map = loom_block_payload(
+        event,
         &["type", "block_id", "fields_changed", "updated_by"],
         &["tags_added", "tags_removed"],
     )?;
@@ -2703,6 +3122,24 @@ fn validate_loom_projection_rebuilt_payload(payload: &Value) -> Result<(), Recor
     Ok(())
 }
 
+fn validate_loom_folder_mutated_payload(payload: &Value) -> Result<(), RecorderError> {
+    let map = payload_object(payload)?;
+    require_exact_keys(map, &["type", "workspace_id", "folder_id", "operation"])?;
+    require_fixed_string(map, "type", "loom_folder_mutated")?;
+    require_safe_id_string(map, "workspace_id")?;
+    require_string(map, "folder_id")?;
+    require_limited_choice(
+        map,
+        "operation",
+        &["create", "update", "delete", "add_member", "remove_member"],
+    )?;
+    // The durable receipt is the atomic KNOWLEDGE_LOOM_FOLDER_MUTATED EventLedger
+    // row (aggregate_type='loom_folder', aggregate_id=folder_id) appended in the
+    // same PostgreSQL transaction as the folder mutation; this Flight Recorder
+    // event is the best-effort Tier-1 mirror only.
+    Ok(())
+}
+
 fn validate_debug_bundle_payload(payload: &Value) -> Result<(), RecorderError> {
     let map = payload_object(payload)?;
     require_string(map, "bundle_id")?;
@@ -2762,6 +3199,11 @@ fn validate_runtime_chat_message_appended_payload(payload: &Value) -> Result<(),
             "wsid",
             "model_role",
             "ans001_sha256",
+            "owner_account_id",
+            "actor_principal_id",
+            "authenticated_session_id",
+            "access_space_id",
+            "workspace_id",
         ],
     )?;
 
@@ -2808,7 +3250,17 @@ fn validate_runtime_chat_ans001_validation_payload(payload: &Value) -> Result<()
             "body_sha256",
             "ans001_sha256",
         ],
-        &["job_id", "work_packet_id", "spec_id", "wsid"],
+        &[
+            "job_id",
+            "work_packet_id",
+            "spec_id",
+            "wsid",
+            "owner_account_id",
+            "actor_principal_id",
+            "authenticated_session_id",
+            "access_space_id",
+            "workspace_id",
+        ],
     )?;
 
     require_fixed_string(map, "schema_version", RUNTIME_CHAT_SCHEMA_VERSION_V0_1)?;
@@ -2846,7 +3298,17 @@ fn validate_runtime_chat_session_closed_payload(payload: &Value) -> Result<(), R
     require_allowed_keys(
         map,
         &["schema_version", "event_id", "ts_utc", "session_id", "type"],
-        &["job_id", "work_packet_id", "spec_id", "wsid"],
+        &[
+            "job_id",
+            "work_packet_id",
+            "spec_id",
+            "wsid",
+            "owner_account_id",
+            "actor_principal_id",
+            "authenticated_session_id",
+            "access_space_id",
+            "workspace_id",
+        ],
     )?;
 
     require_fixed_string(map, "schema_version", RUNTIME_CHAT_SCHEMA_VERSION_V0_1)?;
@@ -4061,21 +4523,72 @@ fn validate_artifact_handle_value(value: &Value, key: &str) -> Result<(), Record
     Ok(())
 }
 
-fn require_artifact_handle_object(
+fn require_content_addressed_artifact_handle(
     map: &Map<String, Value>,
     key: &str,
 ) -> Result<(), RecorderError> {
-    validate_artifact_handle_value(require_key(map, key)?, key)
+    let value = require_key(map, key)?.as_str().ok_or_else(|| {
+        RecorderError::InvalidEvent(format!(
+            "payload field {key} must be an artifact://sha256 handle"
+        ))
+    })?;
+    let digest = value.strip_prefix("artifact://sha256/").ok_or_else(|| {
+        RecorderError::InvalidEvent(format!("payload field {key} must use artifact://sha256/"))
+    })?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(RecorderError::InvalidEvent(format!(
+            "payload field {key} must carry a lowercase SHA-256 digest"
+        )));
+    }
+    Ok(())
 }
 
-fn require_artifact_handle_object_or_null(
-    map: &Map<String, Value>,
-    key: &str,
-) -> Result<(), RecorderError> {
-    match require_key(map, key)? {
-        Value::Null => Ok(()),
-        value => validate_artifact_handle_value(value, key),
+fn require_entity_ref_array(map: &Map<String, Value>, key: &str) -> Result<(), RecorderError> {
+    let refs = match require_key(map, key)? {
+        Value::Array(refs) => refs,
+        _ => {
+            return Err(RecorderError::InvalidEvent(format!(
+                "payload field {key} must be an array of EntityRef objects"
+            )))
+        }
+    };
+    for (index, value) in refs.iter().enumerate() {
+        let entity_ref = value.as_object().ok_or_else(|| {
+            RecorderError::InvalidEvent(format!(
+                "payload field {key}[{index}] must be an EntityRef object"
+            ))
+        })?;
+        require_allowed_keys(
+            entity_ref,
+            &["artefact_type", "artefact_id", "selector"],
+            &[],
+        )?;
+        require_safe_token_string(entity_ref, "artefact_type", 128)?;
+        require_safe_token_string(entity_ref, "selector", 512)?;
+        let artefact_id = match require_key(entity_ref, "artefact_id")? {
+            Value::String(value) => value,
+            _ => {
+                return Err(RecorderError::InvalidEvent(format!(
+                    "payload field {key}[{index}].artefact_id must be a UUID string"
+                )))
+            }
+        };
+        let parsed = Uuid::parse_str(artefact_id).map_err(|_| {
+            RecorderError::InvalidEvent(format!(
+                "payload field {key}[{index}].artefact_id must be a non-nil UUID"
+            ))
+        })?;
+        if parsed.is_nil() {
+            return Err(RecorderError::InvalidEvent(format!(
+                "payload field {key}[{index}].artefact_id must be a non-nil UUID"
+            )));
+        }
     }
+    Ok(())
 }
 
 fn validate_memory_write_proposed_payload(payload: &Value) -> Result<(), RecorderError> {
@@ -4084,7 +4597,7 @@ fn validate_memory_write_proposed_payload(payload: &Value) -> Result<(), Recorde
         map,
         &[
             "type",
-            "event_id",
+            "event_code",
             "proposal_id",
             "proposal_hash",
             "artifact_ref",
@@ -4096,19 +4609,54 @@ fn validate_memory_write_proposed_payload(payload: &Value) -> Result<(), Recorde
     )?;
 
     require_fixed_string(map, "type", "memory_write_proposed")?;
-    require_fixed_string(map, "event_id", "FR-EVT-MEM-001")?;
+    require_fixed_string(map, "event_code", "FR-EVT-MEM-001")?;
+    // MT-118: align `proposal_id` with the REST of its own event family rather than keeping a
+    // stricter rule only here. `FR-EVT-MEM-002` (:4228) and `FR-EVT-MEM-003` (:4270) already
+    // accept `require_safe_token_string(.., "proposal_id", 256)` for the SAME logical field, so
+    // before this change a proposal could be REVIEWED with a non-UUID id but could never be
+    // PROPOSED with one - the family contradicted itself, and that contradiction is what made a
+    // pre-hardening row's retry unrecoverable: the heal rebuilt a correct canonical artifact and
+    // then this validator rejected the event anyway.
+    //
+    // This is ALIGNMENT, not a relaxation of the real guarantee:
+    //   * `is_safe_token` (:4903) still enforces non-empty, <=256 bytes, and an ASCII charset of
+    //     alphanumerics plus `-_:./` - no whitespace, quotes, or control characters.
+    //   * UUID discipline for NEWLY MINTED proposals is enforced UPSTREAM, in
+    //     `build_memory_proposal_flight_recorder_event` (storage/fems_memory.rs), which rejects a
+    //     non-UUID `proposal_id` on every path except a pre-existing row whose artifact had to be
+    //     healed from durable columns. That upstream rule is pinned by the permanent tripwire
+    //     `non_uuid_proposal_id_is_admitted_only_on_the_legacy_heal_path`.
+    //   * The event's own identity does not depend on this field: both `event_id` and the
+    //     aggregate id are `stable_uuid(..)` derivations, so a non-UUID payload id cannot produce
+    //     a non-UUID durable key.
     require_safe_token_string(map, "proposal_id", 256)?;
     require_sha256_hex(map, "proposal_hash")?;
-    require_artifact_handle_object(map, "artifact_ref")?;
-    for scope_ref in require_string_array_allow_empty(map, "scope_refs")? {
-        if !is_safe_token(scope_ref, 256) {
-            return Err(RecorderError::InvalidEvent(
-                "payload field scope_refs must contain safe reference tokens".to_string(),
-            ));
-        }
+    require_content_addressed_artifact_handle(map, "artifact_ref")?;
+    let proposal_hash = require_key(map, "proposal_hash")?
+        .as_str()
+        .ok_or_else(|| RecorderError::InvalidEvent("proposal_hash must be a string".to_owned()))?;
+    let expected_artifact_ref = format!("artifact://sha256/{proposal_hash}");
+    if require_key(map, "artifact_ref")?.as_str() != Some(expected_artifact_ref.as_str()) {
+        return Err(RecorderError::InvalidEvent(
+            "artifact_ref digest must equal proposal_hash".to_owned(),
+        ));
     }
-    require_number(map, "op_count")?;
-    require_number(map, "requires_review_count")?;
+    require_entity_ref_array(map, "scope_refs")?;
+    require_non_negative_integer(map, "op_count")?;
+    require_non_negative_integer(map, "requires_review_count")?;
+    let op_count = require_key(map, "op_count")?
+        .as_u64()
+        .ok_or_else(|| RecorderError::InvalidEvent("op_count must be an integer".to_owned()))?;
+    let requires_review_count = require_key(map, "requires_review_count")?
+        .as_u64()
+        .ok_or_else(|| {
+            RecorderError::InvalidEvent("requires_review_count must be an integer".to_owned())
+        })?;
+    if requires_review_count > op_count {
+        return Err(RecorderError::InvalidEvent(
+            "requires_review_count cannot exceed op_count".to_owned(),
+        ));
+    }
     Ok(())
 }
 
@@ -4118,17 +4666,16 @@ fn validate_memory_write_reviewed_payload(payload: &Value) -> Result<(), Recorde
         map,
         &[
             "type",
-            "event_id",
+            "event_code",
             "proposal_id",
             "decision",
             "reviewer_kind",
-            "commit_report_ref",
         ],
-        &[],
+        &["commit_report_ref"],
     )?;
 
     require_fixed_string(map, "type", "memory_write_reviewed")?;
-    require_fixed_string(map, "event_id", "FR-EVT-MEM-002")?;
+    require_fixed_string(map, "event_code", "FR-EVT-MEM-002")?;
     require_safe_token_string(map, "proposal_id", 256)?;
     match require_key(map, "decision")? {
         Value::String(value) if matches!(value.as_str(), "approved" | "rejected" | "partial") => {}
@@ -4146,7 +4693,9 @@ fn validate_memory_write_reviewed_payload(payload: &Value) -> Result<(), Recorde
             ));
         }
     }
-    require_artifact_handle_object_or_null(map, "commit_report_ref")?;
+    if map.contains_key("commit_report_ref") {
+        require_content_addressed_artifact_handle(map, "commit_report_ref")?;
+    }
     Ok(())
 }
 
@@ -4156,7 +4705,7 @@ fn validate_memory_write_committed_payload(payload: &Value) -> Result<(), Record
         map,
         &[
             "type",
-            "event_id",
+            "event_code",
             "commit_id",
             "proposal_id",
             "commit_report_hash",
@@ -4167,11 +4716,22 @@ fn validate_memory_write_committed_payload(payload: &Value) -> Result<(), Record
     )?;
 
     require_fixed_string(map, "type", "memory_write_committed")?;
-    require_fixed_string(map, "event_id", "FR-EVT-MEM-003")?;
+    require_fixed_string(map, "event_code", "FR-EVT-MEM-003")?;
     require_safe_token_string(map, "commit_id", 256)?;
     require_safe_token_string(map, "proposal_id", 256)?;
     require_sha256_hex(map, "commit_report_hash")?;
-    require_artifact_handle_object(map, "artifact_ref")?;
+    require_content_addressed_artifact_handle(map, "artifact_ref")?;
+    let report_hash = require_key(map, "commit_report_hash")?
+        .as_str()
+        .ok_or_else(|| {
+            RecorderError::InvalidEvent("commit_report_hash must be a string".to_owned())
+        })?;
+    let expected_artifact_ref = format!("artifact://sha256/{report_hash}");
+    if require_key(map, "artifact_ref")?.as_str() != Some(expected_artifact_ref.as_str()) {
+        return Err(RecorderError::InvalidEvent(
+            "artifact_ref digest must equal commit_report_hash".to_owned(),
+        ));
+    }
     require_sha256_hex(map, "changed_memory_ids_hash")?;
     Ok(())
 }
@@ -4182,7 +4742,7 @@ fn validate_memory_pack_built_payload(payload: &Value) -> Result<(), RecorderErr
         map,
         &[
             "type",
-            "event_id",
+            "event_code",
             "pack_id",
             "memory_pack_hash",
             "artifact_ref",
@@ -4191,17 +4751,26 @@ fn validate_memory_pack_built_payload(payload: &Value) -> Result<(), RecorderErr
             "item_count",
             "token_estimate",
             "truncation_occurred",
-            "selected_memory_ids_hash",
-            "redaction_applied",
         ],
         &[],
     )?;
 
     require_fixed_string(map, "type", "memory_pack_built")?;
-    require_fixed_string(map, "event_id", "FR-EVT-MEM-004")?;
+    require_fixed_string(map, "event_code", "FR-EVT-MEM-004")?;
     require_safe_token_string(map, "pack_id", 256)?;
     require_sha256_hex(map, "memory_pack_hash")?;
-    require_artifact_handle_object(map, "artifact_ref")?;
+    require_content_addressed_artifact_handle(map, "artifact_ref")?;
+    let pack_hash = require_key(map, "memory_pack_hash")?
+        .as_str()
+        .ok_or_else(|| {
+            RecorderError::InvalidEvent("memory_pack_hash must be a string".to_owned())
+        })?;
+    let expected_artifact_ref = format!("artifact://sha256/{pack_hash}");
+    if require_key(map, "artifact_ref")?.as_str() != Some(expected_artifact_ref.as_str()) {
+        return Err(RecorderError::InvalidEvent(
+            "artifact_ref digest must equal memory_pack_hash".to_owned(),
+        ));
+    }
     match require_key(map, "memory_policy")? {
         Value::String(value)
             if matches!(
@@ -4213,18 +4782,10 @@ fn validate_memory_pack_built_payload(payload: &Value) -> Result<(), RecorderErr
                 .to_string(),
         )),
     }
-    for scope_ref in require_string_array_allow_empty(map, "scope_refs")? {
-        if !is_safe_token(scope_ref, 256) {
-            return Err(RecorderError::InvalidEvent(
-                "payload field scope_refs must contain safe reference tokens".to_string(),
-            ));
-        }
-    }
-    require_number(map, "item_count")?;
-    require_number(map, "token_estimate")?;
+    require_entity_ref_array(map, "scope_refs")?;
+    require_non_negative_integer(map, "item_count")?;
+    require_non_negative_integer(map, "token_estimate")?;
     require_bool(map, "truncation_occurred")?;
-    require_sha256_hex(map, "selected_memory_ids_hash")?;
-    require_bool(map, "redaction_applied")?;
     Ok(())
 }
 
@@ -4234,7 +4795,7 @@ fn validate_memory_item_status_changed_payload(payload: &Value) -> Result<(), Re
         map,
         &[
             "type",
-            "event_id",
+            "event_code",
             "memory_id",
             "previous_status",
             "new_status",
@@ -4245,12 +4806,31 @@ fn validate_memory_item_status_changed_payload(payload: &Value) -> Result<(), Re
     )?;
 
     require_fixed_string(map, "type", "memory_item_status_changed")?;
-    require_fixed_string(map, "event_id", "FR-EVT-MEM-005")?;
+    require_fixed_string(map, "event_code", "FR-EVT-MEM-005")?;
     require_safe_token_string(map, "memory_id", 256)?;
     require_safe_token_string(map, "previous_status", 64)?;
     require_safe_token_string(map, "new_status", 64)?;
-    require_safe_token_string(map, "reason", 64)?;
-    require_safe_token_string(map, "actor", 64)?;
+    match require_key(map, "reason")? {
+        Value::String(value)
+            if matches!(
+                value.as_str(),
+                "pin" | "unpin" | "invalidate" | "tombstone" | "supersede" | "merge"
+            ) => {}
+        _ => {
+            return Err(RecorderError::InvalidEvent(
+                "payload field reason must be one of: pin, unpin, invalidate, tombstone, supersede, merge"
+                    .to_string(),
+            ))
+        }
+    }
+    match require_key(map, "actor")? {
+        Value::String(value) if matches!(value.as_str(), "user" | "job" | "policy") => {}
+        _ => {
+            return Err(RecorderError::InvalidEvent(
+                "payload field actor must be one of: user, job, policy".to_string(),
+            ))
+        }
+    }
     Ok(())
 }
 
@@ -4673,11 +5253,7 @@ pub(crate) fn canonical_json_sha256_hex(value: &Value) -> String {
     sha256_hex(&canonical_json_bytes(value))
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
-}
+use crate::storage::artifacts::sha256_hex;
 
 fn canonical_json_bytes(value: &Value) -> Vec<u8> {
     let mut out = String::new();
@@ -6038,12 +6614,48 @@ pub struct EventFilter {
     pub trace_id: Option<Uuid>,
     pub from: Option<DateTime<Utc>>,
     pub to: Option<DateTime<Utc>>,
+    /// Storage-level filters. These must be applied before the recorder's bounded result window;
+    /// filtering a globally truncated page in an API adapter can hide matching authoritative rows.
+    pub actor: Option<String>,
+    pub actor_id: Option<String>,
+    pub surface: Option<String>,
+    pub event_type: Option<String>,
+    pub wsid: Option<String>,
+    /// Required for account-facing reads. `None` is the explicit system-only
+    /// raw path used by retention, reclaim, and internal diagnostics.
+    pub resource_scope: Option<crate::swarm_orchestration::resource_scope::ResourceScopeQuery>,
+}
+
+impl EventFilter {
+    pub fn for_resource_scope(
+        query: crate::swarm_orchestration::resource_scope::ResourceScopeQuery,
+    ) -> Self {
+        Self {
+            resource_scope: Some(query),
+            ..Self::default()
+        }
+    }
+
+    pub fn system_raw() -> Self {
+        Self::default()
+    }
 }
 
 #[async_trait]
 pub trait FlightRecorder: Send + Sync {
+    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    fn recorder_proof_control(&self) -> Option<Arc<shutdown_proof::RecorderProofControl>> {
+        None
+    }
+
     /// Records a canonical event. MUST validate shape against FR-EVT schemas.
     async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError>;
+
+    /// Remove every recorder row attributed to a deleted workspace. Recorders without durable
+    /// workspace-scoped storage may retain the default no-op; durable implementations override it.
+    async fn delete_workspace_events(&self, _workspace_id: &str) -> Result<u64, RecorderError> {
+        Ok(0)
+    }
 
     /// If backed by DuckDB, returns the shared connection so subsystems can create additional tables
     /// in the existing `data/flight_recorder.db` file.
@@ -6081,6 +6693,46 @@ pub trait FlightRecorder: Send + Sync {
         _to: Option<DateTime<Utc>>,
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
         Ok(Vec::new())
+    }
+
+    /// Account-facing no-cap session replay. Implementations must apply the
+    /// supplied scope before returning rows and must reject malformed or
+    /// unattributed payloads after decoding.
+    async fn list_session_events_for_scope(
+        &self,
+        session_id: &str,
+        from: Option<DateTime<Utc>>,
+        to: Option<DateTime<Utc>>,
+        scope: crate::swarm_orchestration::resource_scope::ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        let events = self
+            .list_events(EventFilter {
+                from,
+                to,
+                resource_scope: Some(scope),
+                ..EventFilter::default()
+            })
+            .await?;
+        Ok(events
+            .into_iter()
+            .filter(|event| {
+                event.session_span_id.as_deref() == Some(session_id)
+                    || event.payload.get("instance_id").and_then(Value::as_str) == Some(session_id)
+                    || event.model_session_id.as_deref() == Some(session_id)
+            })
+            .collect())
+    }
+
+    /// Account-facing no-cap discovery seam. Unlike `list_events`, this is not
+    /// capped at 200 rows because a session index must not silently omit older
+    /// authorized sessions. Storage implementations must filter before decode
+    /// and reauthorize decoded attribution.
+    async fn list_resource_scoped_events(
+        &self,
+        scope: crate::swarm_orchestration::resource_scope::ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        self.list_events(EventFilter::for_resource_scope(scope))
+            .await
     }
 }
 
@@ -6819,14 +7471,15 @@ mod tests {
     fn test_memory_event_payload_validation_accepts_hash_only_shapes() {
         let proposed = json!({
             "type": "memory_write_proposed",
-            "event_id": "FR-EVT-MEM-001",
+            "event_code": "FR-EVT-MEM-001",
             "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
             "proposal_hash": DUMMY_SHA256,
-            "artifact_ref": {
-                "artifact_id": "550e8400-e29b-41d4-a716-44665544000a",
-                "path": ".handshake/fems/proposals/550e8400-e29b-41d4-a716-446655440000.json"
-            },
-            "scope_refs": ["workspace:550e8400-e29b-41d4-a716-446655440001"],
+            "artifact_ref": format!("artifact://sha256/{DUMMY_SHA256}"),
+            "scope_refs": [{
+                "artefact_type": "workspace",
+                "artefact_id": "550e8400-e29b-41d4-a716-446655440001",
+                "selector": "self"
+            }],
             "op_count": 2,
             "requires_review_count": 1
         });
@@ -6834,53 +7487,46 @@ mod tests {
 
         let reviewed = json!({
             "type": "memory_write_reviewed",
-            "event_id": "FR-EVT-MEM-002",
+            "event_code": "FR-EVT-MEM-002",
             "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
             "decision": "approved",
             "reviewer_kind": "user",
-            "commit_report_ref": {
-                "artifact_id": "550e8400-e29b-41d4-a716-44665544000b",
-                "path": ".handshake/fems/commits/550e8400-e29b-41d4-a716-446655440000.json"
-            }
+            "commit_report_ref": format!("artifact://sha256/{DUMMY_SHA256}")
         });
         assert!(validate_memory_write_reviewed_payload(&reviewed).is_ok());
 
         let committed = json!({
             "type": "memory_write_committed",
-            "event_id": "FR-EVT-MEM-003",
+            "event_code": "FR-EVT-MEM-003",
             "commit_id": "550e8400-e29b-41d4-a716-446655440002",
             "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
             "commit_report_hash": DUMMY_SHA256,
-            "artifact_ref": {
-                "artifact_id": "550e8400-e29b-41d4-a716-44665544000c",
-                "path": ".handshake/fems/commits/550e8400-e29b-41d4-a716-446655440002.json"
-            },
+            "artifact_ref": format!("artifact://sha256/{DUMMY_SHA256}"),
             "changed_memory_ids_hash": DUMMY_SHA256
         });
         assert!(validate_memory_write_committed_payload(&committed).is_ok());
 
         let pack_built = json!({
             "type": "memory_pack_built",
-            "event_id": "FR-EVT-MEM-004",
+            "event_code": "FR-EVT-MEM-004",
             "pack_id": "550e8400-e29b-41d4-a716-446655440003",
             "memory_pack_hash": DUMMY_SHA256,
-            "artifact_ref": {
-                "artifact_id": "550e8400-e29b-41d4-a716-44665544000d",
-                "path": ".handshake/fems/packs/550e8400-e29b-41d4-a716-446655440003.json"
-            },
+            "artifact_ref": format!("artifact://sha256/{DUMMY_SHA256}"),
             "memory_policy": "WORKSPACE_SCOPED",
-            "scope_refs": ["workspace:550e8400-e29b-41d4-a716-446655440001"],
+            "scope_refs": [{
+                "artefact_type": "workspace",
+                "artefact_id": "550e8400-e29b-41d4-a716-446655440001",
+                "selector": "self"
+            }],
             "item_count": 4,
             "token_estimate": 128,
-            "truncation_occurred": false,
-            "selected_memory_ids_hash": DUMMY_SHA256,
-            "redaction_applied": false
+            "truncation_occurred": false
         });
         assert!(validate_memory_pack_built_payload(&pack_built).is_ok());
 
         let status_changed = json!({
             "type": "memory_item_status_changed",
-            "event_id": "FR-EVT-MEM-005",
+            "event_code": "FR-EVT-MEM-005",
             "memory_id": "mem_001",
             "previous_status": "active",
             "new_status": "superseded",
@@ -6894,13 +7540,10 @@ mod tests {
     fn test_memory_event_payload_validation_rejects_unexpected_content_fields() {
         let mut payload = json!({
             "type": "memory_write_proposed",
-            "event_id": "FR-EVT-MEM-001",
+            "event_code": "FR-EVT-MEM-001",
             "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
             "proposal_hash": DUMMY_SHA256,
-            "artifact_ref": {
-                "artifact_id": "550e8400-e29b-41d4-a716-44665544000e",
-                "path": ".handshake/fems/proposals/550e8400-e29b-41d4-a716-446655440000.json"
-            },
+            "artifact_ref": format!("artifact://sha256/{DUMMY_SHA256}"),
             "scope_refs": [],
             "op_count": 1,
             "requires_review_count": 0
@@ -6915,6 +7558,109 @@ mod tests {
             validate_memory_write_proposed_payload(&payload),
             Err(RecorderError::InvalidEvent(_))
         ));
+    }
+
+    #[test]
+    fn test_memory_event_payload_validation_rejects_legacy_keys_and_invalid_enums() {
+        let legacy_event_id = json!({
+            "type": "memory_write_proposed",
+            "event_id": "FR-EVT-MEM-001",
+            "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
+            "proposal_hash": DUMMY_SHA256,
+            "artifact_ref": {
+                "artifact_id": "550e8400-e29b-41d4-a716-44665544000e",
+                "path": "/workspaces/550e8400-e29b-41d4-a716-446655440001/memory/proposals/550e8400-e29b-41d4-a716-446655440000/artifact"
+            },
+            "scope_refs": [],
+            "op_count": 1,
+            "requires_review_count": 1
+        });
+        assert!(validate_memory_write_proposed_payload(&legacy_event_id).is_err());
+
+        let mismatched_artifact_digest = json!({
+            "type": "memory_write_proposed",
+            "event_code": "FR-EVT-MEM-001",
+            "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
+            "proposal_hash": DUMMY_SHA256,
+            "artifact_ref": format!("artifact://sha256/{}", "b".repeat(64)),
+            "scope_refs": [],
+            "op_count": 1,
+            "requires_review_count": 1
+        });
+        assert!(validate_memory_write_proposed_payload(&mismatched_artifact_digest).is_err());
+
+        let impossible_counts = json!({
+            "type": "memory_write_proposed",
+            "event_code": "FR-EVT-MEM-001",
+            "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
+            "proposal_hash": DUMMY_SHA256,
+            "artifact_ref": format!("artifact://sha256/{DUMMY_SHA256}"),
+            "scope_refs": [],
+            "op_count": 1,
+            "requires_review_count": 2
+        });
+        assert!(validate_memory_write_proposed_payload(&impossible_counts).is_err());
+
+        let invalid_review = json!({
+            "type": "memory_write_reviewed",
+            "event_code": "FR-EVT-MEM-002",
+            "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
+            "decision": "accepted",
+            "reviewer_kind": "operator"
+        });
+        assert!(validate_memory_write_reviewed_payload(&invalid_review).is_err());
+
+        let review_with_unknown_field = json!({
+            "type": "memory_write_reviewed",
+            "event_code": "FR-EVT-MEM-002",
+            "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
+            "decision": "approved",
+            "reviewer_kind": "user",
+            "unexpected": true
+        });
+        assert!(validate_memory_write_reviewed_payload(&review_with_unknown_field).is_err());
+
+        let legacy_commit_artifact = json!({
+            "type": "memory_write_committed",
+            "event_code": "FR-EVT-MEM-003",
+            "commit_id": "550e8400-e29b-41d4-a716-446655440002",
+            "proposal_id": "550e8400-e29b-41d4-a716-446655440000",
+            "commit_report_hash": DUMMY_SHA256,
+            "artifact_ref": {
+                "artifact_id": "550e8400-e29b-41d4-a716-44665544000c",
+                "path": ".handshake/fems/commits/550e8400-e29b-41d4-a716-446655440002.json"
+            },
+            "changed_memory_ids_hash": DUMMY_SHA256
+        });
+        assert!(validate_memory_write_committed_payload(&legacy_commit_artifact).is_err());
+
+        let legacy_pack_artifact = json!({
+            "type": "memory_pack_built",
+            "event_code": "FR-EVT-MEM-004",
+            "pack_id": "550e8400-e29b-41d4-a716-446655440003",
+            "memory_pack_hash": DUMMY_SHA256,
+            "artifact_ref": {
+                "artifact_id": "550e8400-e29b-41d4-a716-44665544000d",
+                "path": ".handshake/fems/packs/550e8400-e29b-41d4-a716-446655440003.json"
+            },
+            "memory_policy": "WORKSPACE_SCOPED",
+            "scope_refs": [],
+            "item_count": 1,
+            "token_estimate": 32,
+            "truncation_occurred": false
+        });
+        assert!(validate_memory_pack_built_payload(&legacy_pack_artifact).is_err());
+
+        let invalid_status = json!({
+            "type": "memory_item_status_changed",
+            "event_code": "FR-EVT-MEM-005",
+            "memory_id": "mem_001",
+            "previous_status": "active",
+            "new_status": "deleted",
+            "reason": "delete",
+            "actor": "assistant"
+        });
+        assert!(validate_memory_item_status_changed_payload(&invalid_status).is_err());
     }
 
     // -----------------------------------------------------------------------

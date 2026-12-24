@@ -1,35 +1,34 @@
 //! Atelier read/navigation HTTP surface (WP-KERNEL-005).
 //!
-//! Exposes the WP-KERNEL-005 atelier PostgreSQL store over the existing Axum
+//! Exposes the WP-KERNEL-005 atelier store over the existing Axum
 //! server so a React panel can navigate it: a store overview, intake batches +
 //! items, the command-corpus catalog, and the stealth-window registry. The
 //! routes mirror the conventions in `api/workspaces.rs` exactly: a `routes`
 //! builder, `State(AppState)` handlers, and a private `ErrorResponse` with
 //! `internal_error` / `bad_request` helpers.
 //!
-//! Storage authority is PostgreSQL only (`AtelierStore` over the shared
-//! `AppState::postgres_pool`); SQLite is never used. `ensure_schema` is called
-//! once at startup, never per-request. Read handlers build an `AtelierStore`
-//! per request from the shared pool, or run a direct `sqlx` query against the
-//! pool where no typed read method fits the contract. Table names used in count
-//! queries come from a fixed allowlist constant; no caller input is ever
-//! interpolated into SQL.
+//! Storage authority is the embedded SurrealDB store. Read handlers use the
+//! typed `AtelierStore` surface or its lease-bound Surreal data context; no
+//! relational fallback exists.
 
 use axum::{
+    extract::{Path, Query, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post, put},
     Json, Router,
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
-    routing::{get, post},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
+use surrealdb::types::{RecordId, SurrealValue, Uuid as SurrealUuid};
 use uuid::Uuid;
 
-use crate::AppState;
+use crate::api::authority::{authorize_account_session, AccountSessionAuthority};
 use crate::atelier::intake::{
-    IntakeBatchMode, IntakeLaneCounts, IntakeProfileMode, NewIntakeBatch,
+    IntakeBatchMode, IntakeItemLoomProjection, IntakeLaneCounts, IntakeProfileMode, NewIntakeBatch,
+    NewIntakeItem,
 };
+use crate::atelier::media::MediaAssetBytesError;
 use crate::atelier::search::{
     AiTagSuggestion, AiTagSuggestionDecision, AiTagSuggestionStatus, NewAiTagSuggestion,
 };
@@ -39,8 +38,8 @@ use crate::atelier::{
     DeletionImpactPreview, DeletionImpactPreviewRequest, DeletionRestoreRequest, DeletionTargetRef,
     ImageImportRecord, UrlImageImportRequest,
 };
-
-const HSK_HEADER_ACTOR_ID: &str = "x-hsk-actor-id";
+use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+use crate::AppState;
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -51,7 +50,11 @@ pub fn routes(state: AppState) -> Router {
         )
         .route(
             "/atelier/intake/batches/:batch_id/items",
-            get(list_intake_batch_items),
+            get(list_intake_batch_items).post(create_intake_item),
+        )
+        .route(
+            "/atelier/intake/items/:item_id/loom-projection",
+            put(link_intake_item_loom_projection),
         )
         .route("/atelier/command-corpus", get(list_command_corpus))
         .route(
@@ -73,6 +76,7 @@ pub fn routes(state: AppState) -> Router {
             post(import_clipboard_image),
         )
         .route("/atelier/image-import/url", post(record_url_image_import))
+        .route("/atelier/media-assets/:asset_id/bytes", get(get_media_asset_bytes))
         .route(
             "/atelier/ai-tag-suggestions",
             post(record_ai_tag_suggestion),
@@ -98,12 +102,18 @@ pub fn routes(state: AppState) -> Router {
             "/atelier/stealth/windows/:window_ref_id/refs/:ref_id",
             get(resolve_stealth_ref),
         )
+        // MT-154 AC-154-2 (Master Spec 02-system-architecture.md:2758): deny by default before any
+        // extractor, table, filesystem path or recorder is touched.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::api::authority::require_authenticated_session,
+        ))
         .with_state(state)
 }
 
 /// Curated atelier tables surfaced by the overview row-count projection. This is
-/// a fixed allowlist: only these literal identifiers are ever placed into a
-/// `SELECT count(*)` statement, so no caller input reaches SQL.
+/// a fixed allowlist paired with literal SurrealQL count statements, so no
+/// caller input reaches the query text.
 const OVERVIEW_TABLES: &[&str] = &[
     "atelier_character",
     "atelier_media_asset",
@@ -126,23 +136,68 @@ const OVERVIEW_TABLES: &[&str] = &[
     "atelier_stealth_window",
 ];
 
-fn atelier_store(state: &AppState) -> AtelierStore {
+fn overview_count_statement(table: &str) -> &'static str {
+    match table {
+        "atelier_character" => "RETURN count(SELECT id FROM atelier_character);",
+        "atelier_media_asset" => "RETURN count(SELECT id FROM atelier_media_asset);",
+        "atelier_media_source_provenance_ref" => {
+            "RETURN count(SELECT id FROM atelier_media_source_provenance_ref);"
+        }
+        "atelier_media_sidecar" => "RETURN count(SELECT id FROM atelier_media_sidecar);",
+        "atelier_bulk_operation_receipt" => {
+            "RETURN count(SELECT id FROM atelier_bulk_operation_receipt);"
+        }
+        "atelier_trash_marker" => "RETURN count(SELECT id FROM atelier_trash_marker);",
+        "atelier_filesystem_health_check" => {
+            "RETURN count(SELECT id FROM atelier_filesystem_health_check);"
+        }
+        "atelier_filesystem_health_finding" => {
+            "RETURN count(SELECT id FROM atelier_filesystem_health_finding);"
+        }
+        "atelier_image_import_request" => {
+            "RETURN count(SELECT id FROM atelier_image_import_request);"
+        }
+        "atelier_intake_batch" => "RETURN count(SELECT id FROM atelier_intake_batch);",
+        "atelier_intake_item" => "RETURN count(SELECT id FROM atelier_intake_item);",
+        "atelier_pose_rig" => "RETURN count(SELECT id FROM atelier_pose_rig);",
+        "atelier_comfy_intake_output" => {
+            "RETURN count(SELECT id FROM atelier_comfy_intake_output);"
+        }
+        "atelier_sourcing_spec" => "RETURN count(SELECT id FROM atelier_sourcing_spec);",
+        "atelier_transcript_artifact" => {
+            "RETURN count(SELECT id FROM atelier_transcript_artifact);"
+        }
+        "atelier_md_download_session" => {
+            "RETURN count(SELECT id FROM atelier_md_download_session);"
+        }
+        "atelier_command_corpus_entry" => {
+            "RETURN count(SELECT id FROM atelier_command_corpus_entry);"
+        }
+        "atelier_ai_tag_suggestion" => "RETURN count(SELECT id FROM atelier_ai_tag_suggestion);",
+        "atelier_stealth_window" => "RETURN count(SELECT id FROM atelier_stealth_window);",
+        _ => unreachable!("overview table must come from OVERVIEW_TABLES"),
+    }
+}
+
+pub(crate) fn atelier_store(state: &AppState) -> AtelierStore {
     AtelierStore::with_observability(
-        state.postgres_pool.clone(),
+        state.surreal.clone(),
         state.storage.clone(),
         state.flight_recorder.clone(),
     )
 }
 
 /// Cap on list endpoints so a React panel never pulls an unbounded result set.
-const LIST_CAP: i64 = 200;
+pub(crate) const LIST_CAP: i64 = 200;
+// Compatibility metadata only; authenticated account sessions determine the actor.
+pub(crate) const HSK_HEADER_ACTOR_ID: &str = "x-hsk-actor-id";
 
 #[derive(Debug, Serialize)]
-struct ErrorResponse {
-    error: &'static str,
+pub(crate) struct ErrorResponse {
+    pub(crate) error: &'static str,
 }
 
-fn internal_error(err: impl std::fmt::Display) -> (StatusCode, Json<ErrorResponse>) {
+pub(crate) fn internal_error(err: impl std::fmt::Display) -> (StatusCode, Json<ErrorResponse>) {
     tracing::error!(target: "handshake_core::atelier", error = %err, "db_error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -150,7 +205,7 @@ fn internal_error(err: impl std::fmt::Display) -> (StatusCode, Json<ErrorRespons
     )
 }
 
-fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get(name)
         .and_then(|value| value.to_str().ok())
@@ -158,15 +213,106 @@ fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
+type ApiError = (StatusCode, Json<ErrorResponse>);
+
+/// The constant protected-resource denial (same body as `api::authority::constant_denial`).
+fn protected_denial() -> ApiError {
+    (
+        StatusCode::FORBIDDEN,
+        Json(ErrorResponse {
+            error: "HSK-403-PROTECTED-RESOURCE",
+        }),
+    )
+}
+
+
+/// Read the persisted principal's operator identity after existing account authorization.
+/// Request actor-kind/id declarations cannot grant the no-lease operator exception.
+pub(crate) async fn atelier_authenticated_operator(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<bool, ApiError> {
+    let account = atelier_account(state, headers, ResourceAction::Update).await?;
+    let session = super::authority::authenticated_session(state, headers)
+        .await.map_err(|_| protected_denial())?;
+    Ok(session.actor_id == account.actor_id
+        && session.session_id == account.record_user_scope.session_id
+        && session.actor_kind == "operator"
+        && matches!(session.principal_kind.as_str(), "human_account" | "break_glass_operator"))
+}
+
+pub(crate) fn artifact_byte_read_error(
+    err: crate::storage::artifacts::ArtifactError,
+) -> (StatusCode, Json<ErrorResponse>) {
+    use crate::storage::artifacts::ArtifactError;
+    match err {
+        ArtifactError::Io(io_err) if io_err.kind() == std::io::ErrorKind::NotFound => {
+            atelier_error(crate::atelier::AtelierError::NotFound("artifact payload".to_owned()))
+        }
+        other => internal_error(other),
+    }
+}
+
+/// MT-154 (D-154-3): the Atelier library is an account-owned ProtectedResource without a workspace.
+/// Reads need `fs.read`, writes `fs.write`, rechecked against the live account session; the request
+/// then runs as that account's record user (`owner_account_id = $auth.account_id` row permissions).
+pub(crate) async fn atelier_account(
+    state: &AppState,
+    headers: &HeaderMap,
+    action: ResourceAction,
+) -> Result<AccountSessionAuthority, ApiError> {
+    let capability = if matches!(action, ResourceAction::Read) {
+        "fs.read"
+    } else {
+        "fs.write"
+    };
+    authorize_account_session(state, headers, capability, action)
+        .await
+        .map_err(|_| protected_denial())
+}
+
+/// MT-154 (D-154-3): runs an Atelier storage operation as the account record user that `headers`
+/// authenticate (the same `fs.write` account authority the Atelier write routes use), so Atelier
+/// rows produced outside a route handler (native host commands, route harnesses) are owned by that
+/// account and their receipts carry its session principal. Never elevates: an invalid session is
+/// the constant denial and the operation is not run.
+pub async fn with_account_session<T>(
+    state: &AppState,
+    headers: &HeaderMap,
+    operation: impl std::future::Future<Output = T>,
+) -> Result<T, (StatusCode, Json<serde_json::Value>)> {
+    let account =
+        authorize_account_session(state, headers, "fs.write", ResourceAction::Update).await?;
+    Ok(as_account(state, &account, operation).await)
+}
+
+/// Runs `operation` as the account record user with Atelier receipts stamped with the session
+/// principal (never `System("atelier")` or a header-supplied actor).
+pub(crate) async fn as_account<T>(
+    state: &AppState,
+    account: &AccountSessionAuthority,
+    operation: impl std::future::Future<Output = T>,
+) -> T {
+    account
+        .run(
+            state,
+            crate::atelier::with_atelier_session_actor(account.session_actor(), operation),
+        )
+        .await
+}
+
+#[cfg(test)]
 fn calling_actor(headers: &HeaderMap) -> Result<String, (StatusCode, Json<ErrorResponse>)> {
-    header_str(headers, HSK_HEADER_ACTOR_ID)
-        .map(ToOwned::to_owned)
-        .ok_or((
-            StatusCode::BAD_REQUEST,
-            Json(ErrorResponse {
-                error: "missing_actor",
-            }),
-        ))
+    super::stage::capture_context(headers)
+        .map(|context| context.actor_id)
+        .map_err(|_| {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(ErrorResponse {
+                    error: "invalid_session",
+                }),
+            )
+        })
 }
 
 /// Map an `AtelierError` to an HTTP status, mirroring `workspaces.rs`
@@ -174,8 +320,14 @@ fn calling_actor(headers: &HeaderMap) -> Result<String, (StatusCode, Json<ErrorR
 /// 400, and infra/storage failures are 500. (Malformed `Path<Uuid>` / JSON body
 /// inputs are already rejected with a 400 by Axum's extractors before a handler
 /// runs.) The body never leaks internals — it is a fixed `&'static str` code.
-fn atelier_error(err: crate::atelier::AtelierError) -> (StatusCode, Json<ErrorResponse>) {
+pub(crate) fn atelier_error(err: crate::atelier::AtelierError) -> (StatusCode, Json<ErrorResponse>) {
     use crate::atelier::AtelierError;
+    // MT-154 silent-deny ruling: a record-user write the table permissions dropped surfaces as the
+    // guard THROW and is answered with the constant 403, never 200/500.
+    if err.to_string().contains("HSK-403-PROTECTED-RESOURCE") {
+        tracing::warn!(target: "handshake_core::atelier", "protected_resource_write_denied");
+        return protected_denial();
+    }
     match err {
         AtelierError::NotFound(detail) => {
             tracing::warn!(target: "handshake_core::atelier", %detail, "not_found");
@@ -191,6 +343,13 @@ fn atelier_error(err: crate::atelier::AtelierError) -> (StatusCode, Json<ErrorRe
                 Json(ErrorResponse {
                     error: "bad_request",
                 }),
+            )
+        }
+        AtelierError::Conflict(detail) => {
+            tracing::warn!(target: "handshake_core::atelier", %detail, "conflict");
+            (
+                StatusCode::CONFLICT,
+                Json(ErrorResponse { error: "conflict" }),
             )
         }
         other => internal_error(other),
@@ -209,44 +368,183 @@ struct EventFamilyCount {
     count: i64,
 }
 
+#[derive(Debug, Deserialize)]
+struct OverviewQuery {
+    moodboard_document_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+struct MoodboardSnapshotEventCount {
+    document_id: Uuid,
+    event_family: String,
+    count: i64,
+}
+
 #[derive(Debug, Serialize)]
 struct OverviewResponse {
     tables: Vec<TableCount>,
     event_families: Vec<EventFamilyCount>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    moodboard_snapshot_event_count: Option<MoodboardSnapshotEventCount>,
+}
+
+#[derive(SurrealValue)]
+struct NoBindings {}
+
+#[derive(SurrealValue)]
+struct EventFamilyCountRow {
+    event_family: String,
+    count: i64,
+}
+
+/// Read a catalog media asset through the authenticated account's visible rows.
+async fn get_media_asset_bytes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(asset_id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    use crate::atelier::AtelierError;
+
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
+    let read = as_account(&state, &account, async {
+        atelier_store(&state).read_media_asset_bytes(asset_id).await
+    })
+    .await;
+    let resolved = match read {
+        Ok(Some(resolved)) => resolved,
+        Ok(None) | Err(MediaAssetBytesError::PayloadMissing) => {
+            return Err(atelier_error(AtelierError::NotFound(
+                "media asset payload".to_owned(),
+            )));
+        }
+        Err(MediaAssetBytesError::Validation(_)) => {
+            return Err(atelier_error(AtelierError::Validation(
+                "invalid media asset binding".to_owned(),
+            )));
+        }
+        Err(MediaAssetBytesError::Store(error)) => return Err(atelier_error(error)),
+        Err(
+            MediaAssetBytesError::CatalogManifestMismatch
+            | MediaAssetBytesError::NotSingleFile
+            | MediaAssetBytesError::Artifact(_),
+        ) => return Err(internal_error("media asset integrity check failed")),
+    };
+
+    let content_hash = resolved.manifest.content_hash.to_ascii_lowercase();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(resolved.asset.mime.trim())
+            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
+    );
+    headers.insert(
+        header::CONTENT_LENGTH,
+        HeaderValue::from_str(&resolved.bytes.len().to_string()).map_err(internal_error)?,
+    );
+    headers.insert(
+        header::ETAG,
+        HeaderValue::from_str(&format!("\"sha256-{content_hash}\"")).map_err(internal_error)?,
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, immutable"),
+    );
+    headers.insert(
+        "x-hsk-artifact-ref",
+        HeaderValue::from_str(&resolved.asset.artifact_ref).map_err(internal_error)?,
+    );
+    headers.insert(
+        "x-hsk-content-sha256",
+        HeaderValue::from_str(&content_hash).map_err(internal_error)?,
+    );
+    Ok((headers, resolved.bytes).into_response())
 }
 
 /// GET /atelier/overview — row counts for the curated atelier tables plus
 /// per-family atelier event counts.
 async fn overview(
     State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<OverviewQuery>,
 ) -> Result<Json<OverviewResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let pool = &state.postgres_pool;
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
+    if query.moodboard_document_id.is_some()
+        && header_str(&headers, HSK_HEADER_ACTOR_ID).is_some_and(|supplied| supplied != account.actor_id)
+    {
+        return Err(atelier_error(crate::atelier::AtelierError::Validation(
+            "actor_id must match authenticated session".to_owned(),
+        )));
+    }
+    as_account(&state, &account, overview_as_account(&state, query.moodboard_document_id)).await
+}
+
+/// Counts only the rows the account's record user can select (no cross-account count channel).
+async fn overview_as_account(
+    state: &AppState,
+    moodboard_document_id: Option<Uuid>,
+) -> Result<Json<OverviewResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let store = atelier_store(state);
+    let moodboard_snapshot_event_count = if let Some(document_id) = moodboard_document_id {
+        let document = store
+            .get_character_document(document_id)
+            .await
+            .map_err(atelier_error)?;
+        if document.doc_type != crate::atelier::documents::CharacterDocumentType::Moodboard {
+            return Err(atelier_error(crate::atelier::AtelierError::Validation(format!(
+                "document {document_id} is {}, expected moodboard",
+                document.doc_type.as_token()
+            ))));
+        }
+        let event_family = crate::atelier::moodboards::moodboard_event_family::MOODBOARD_SNAPSHOT_RECORDED;
+        let count = store
+            .count_events_for_aggregate(
+                event_family,
+                "atelier_character_document",
+                &document_id.to_string(),
+            )
+            .await
+            .map_err(atelier_error)?;
+        Some(MoodboardSnapshotEventCount {
+            document_id,
+            event_family: event_family.to_owned(),
+            count,
+        })
+    } else {
+        None
+    };
 
     let mut tables = Vec::with_capacity(OVERVIEW_TABLES.len());
     for name in OVERVIEW_TABLES {
-        // `name` is a fixed allowlist literal, never caller input.
-        let rows: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {name}"))
-            .fetch_one(pool)
+        let statement = overview_count_statement(name);
+        let rows = store
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first::<i64, _>(statement, NoBindings {}).await })
+            })
             .await
-            .map_err(internal_error)?;
+            .map_err(atelier_error)?;
+        let rows = rows.unwrap_or(0);
         tables.push(TableCount { name, rows });
     }
 
-    let family_rows = sqlx::query(
-        r#"SELECT event_family, count(*) AS n
-           FROM atelier_event
-           GROUP BY event_family
-           ORDER BY event_family"#,
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(internal_error)?;
+    let family_rows: Vec<EventFamilyCountRow> = store
+        .with_data(|ctx| {
+            Box::pin(async move {
+                ctx.query_values(
+                    "SELECT event_family, count() AS count FROM atelier_event \
+                     GROUP BY event_family ORDER BY event_family;",
+                    NoBindings {},
+                )
+                .await
+            })
+        })
+        .await
+        .map_err(atelier_error)?;
 
     let event_families = family_rows
-        .iter()
+        .into_iter()
         .map(|row| EventFamilyCount {
-            family: row.get("event_family"),
-            count: row.get("n"),
+            family: row.event_family,
+            count: row.count,
         })
         .collect();
 
@@ -255,6 +553,7 @@ async fn overview(
     Ok(Json(OverviewResponse {
         tables,
         event_families,
+        moodboard_snapshot_event_count,
     }))
 }
 
@@ -296,10 +595,11 @@ fn intake_batch_response(batch: crate::atelier::intake::IntakeBatch) -> IntakeBa
 /// GET /atelier/intake/batches — newest first, capped.
 async fn list_intake_batches(
     State(state): State<AppState>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<IntakeBatchResponse>>, (StatusCode, Json<ErrorResponse>)> {
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
     let store = atelier_store(&state);
-    let batches = store
-        .list_intake_batches(None, LIST_CAP)
+    let batches = as_account(&state, &account, store.list_intake_batches(None, LIST_CAP))
         .await
         .map_err(atelier_error)?;
 
@@ -326,8 +626,10 @@ struct CreateIntakeBatchRequest {
 /// POST /atelier/intake/batches — open (idempotently) an intake batch.
 async fn create_intake_batch(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<CreateIntakeBatchRequest>,
 ) -> Result<(StatusCode, Json<IntakeBatchResponse>), (StatusCode, Json<ErrorResponse>)> {
+    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
     let store = atelier_store(&state);
     let mode = match payload.mode.as_deref().unwrap_or("manual") {
         "manual" => IntakeBatchMode::Manual,
@@ -354,19 +656,19 @@ async fn create_intake_batch(
             ));
         }
     };
-    let batch = store
-        .open_intake_batch(&NewIntakeBatch {
-            idempotency_key: payload.idempotency_key,
-            source_label: payload.source_label,
-            source_ref: payload.source_ref,
-            mode,
-            profile_mode,
-            character_internal_id: payload.target_character_id,
-            target_character_id: payload.target_character_id,
-            target_sheet_version_id: payload.target_sheet_version_id,
-            target_collection_id: payload.target_collection_id,
-            resume_cursor: payload.resume_cursor,
-        })
+    let new_batch = NewIntakeBatch {
+        idempotency_key: payload.idempotency_key,
+        source_label: payload.source_label,
+        source_ref: payload.source_ref,
+        mode,
+        profile_mode,
+        character_internal_id: payload.target_character_id,
+        target_character_id: payload.target_character_id,
+        target_sheet_version_id: payload.target_sheet_version_id,
+        target_collection_id: payload.target_collection_id,
+        resume_cursor: payload.resume_cursor,
+    };
+    let batch = as_account(&state, &account, store.open_intake_batch(&new_batch))
         .await
         .map_err(atelier_error)?;
 
@@ -388,15 +690,20 @@ async fn run_filesystem_health_check(
     (StatusCode, Json<crate::atelier::FilesystemHealthReport>),
     (StatusCode, Json<ErrorResponse>),
 > {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let report = store
-        .run_filesystem_health_check(&crate::atelier::FilesystemHealthCheckRequest {
-            requested_by: actor.clone(),
-            scope_label: payload.scope_label,
-        })
-        .await
-        .map_err(atelier_error)?;
+    let request = crate::atelier::FilesystemHealthCheckRequest {
+        requested_by: actor.clone(),
+        scope_label: payload.scope_label,
+    };
+    let report = as_account(
+        &state,
+        &account,
+        store.run_filesystem_health_check(&request),
+    )
+    .await
+    .map_err(atelier_error)?;
 
     tracing::info!(
         target: "handshake_core::atelier",
@@ -413,12 +720,17 @@ async fn run_filesystem_health_check(
 async fn list_filesystem_health_findings(
     State(state): State<AppState>,
     Path(check_id): Path<Uuid>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<crate::atelier::FilesystemHealthFinding>>, (StatusCode, Json<ErrorResponse>)> {
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
     let store = atelier_store(&state);
-    let findings = store
-        .list_filesystem_health_findings(check_id)
-        .await
-        .map_err(atelier_error)?;
+    let findings = as_account(
+        &state,
+        &account,
+        store.list_filesystem_health_findings(check_id),
+    )
+    .await
+    .map_err(atelier_error)?;
 
     tracing::info!(
         target: "handshake_core::atelier",
@@ -442,14 +754,15 @@ async fn preview_deletion_impact(
     headers: HeaderMap,
     Json(payload): Json<DeletionControlsRequest>,
 ) -> Result<Json<DeletionImpactPreview>, (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let preview = store
-        .preview_deletion_impact(&DeletionImpactPreviewRequest {
-            targets: payload.targets,
-            requested_by: actor.clone(),
-            reason: payload.reason,
-        })
+    let request = DeletionImpactPreviewRequest {
+        targets: payload.targets,
+        requested_by: actor.clone(),
+        reason: payload.reason,
+    };
+    let preview = as_account(&state, &account, store.preview_deletion_impact(&request))
         .await
         .map_err(atelier_error)?;
 
@@ -470,14 +783,15 @@ async fn archive_deletion_targets(
     headers: HeaderMap,
     Json(payload): Json<DeletionControlsRequest>,
 ) -> Result<(StatusCode, Json<BulkOperationReceipt>), (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let receipt = store
-        .archive_deletion_targets(&DeletionArchiveRequest {
-            targets: payload.targets,
-            requested_by: actor.clone(),
-            reason: payload.reason,
-        })
+    let request = DeletionArchiveRequest {
+        targets: payload.targets,
+        requested_by: actor.clone(),
+        reason: payload.reason,
+    };
+    let receipt = as_account(&state, &account, store.archive_deletion_targets(&request))
         .await
         .map_err(atelier_error)?;
 
@@ -498,14 +812,15 @@ async fn restore_deletion_targets(
     headers: HeaderMap,
     Json(payload): Json<DeletionControlsRequest>,
 ) -> Result<(StatusCode, Json<BulkOperationReceipt>), (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let receipt = store
-        .restore_deletion_targets(&DeletionRestoreRequest {
-            targets: payload.targets,
-            requested_by: actor.clone(),
-            reason: payload.reason,
-        })
+    let request = DeletionRestoreRequest {
+        targets: payload.targets,
+        requested_by: actor.clone(),
+        reason: payload.reason,
+    };
+    let receipt = as_account(&state, &account, store.restore_deletion_targets(&request))
         .await
         .map_err(atelier_error)?;
 
@@ -547,18 +862,19 @@ async fn import_clipboard_image(
     headers: HeaderMap,
     Json(payload): Json<ClipboardImageImportApiRequest>,
 ) -> Result<(StatusCode, Json<ImageImportRecord>), (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let record = store
-        .import_clipboard_image(&ClipboardImageImportRequest {
-            idempotency_key: payload.idempotency_key,
-            mime: payload.mime,
-            content_hash: payload.content_hash,
-            byte_len: payload.byte_len,
-            artifact_ref: payload.artifact_ref,
-            source_application: payload.source_application,
-            requested_by: actor.clone(),
-        })
+    let request = ClipboardImageImportRequest {
+        idempotency_key: payload.idempotency_key,
+        mime: payload.mime,
+        content_hash: payload.content_hash,
+        byte_len: payload.byte_len,
+        artifact_ref: payload.artifact_ref,
+        source_application: payload.source_application,
+        requested_by: actor.clone(),
+    };
+    let record = as_account(&state, &account, store.import_clipboard_image(&request))
         .await
         .map_err(atelier_error)?;
 
@@ -579,18 +895,19 @@ async fn record_url_image_import(
     headers: HeaderMap,
     Json(payload): Json<UrlImageImportApiRequest>,
 ) -> Result<(StatusCode, Json<ImageImportRecord>), (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let record = store
-        .record_url_image_import(&UrlImageImportRequest {
-            idempotency_key: payload.idempotency_key,
-            source_url: payload.source_url,
-            expected_mime: payload.expected_mime,
-            source_label: payload.source_label,
-            capability_profile_id: payload.capability_profile_id,
-            capability_grant_ref: payload.capability_grant_ref,
-            requested_by: actor.clone(),
-        })
+    let request = UrlImageImportRequest {
+        idempotency_key: payload.idempotency_key,
+        source_url: payload.source_url,
+        expected_mime: payload.expected_mime,
+        source_label: payload.source_label,
+        capability_profile_id: payload.capability_profile_id,
+        capability_grant_ref: payload.capability_grant_ref,
+        requested_by: actor.clone(),
+    };
+    let record = as_account(&state, &account, store.record_url_image_import(&request))
         .await
         .map_err(atelier_error)?;
 
@@ -636,6 +953,7 @@ struct IntakeItemResponse {
     file_name: String,
     lane: String,
     byte_len: i64,
+    loom_block_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -644,42 +962,134 @@ struct IntakeBatchItemsResponse {
     items: Vec<IntakeItemResponse>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateIntakeItemRequest {
+    source_path: String,
+    file_name: String,
+    byte_len: i64,
+    content_hash: Option<String>,
+}
+
+/// POST /atelier/intake/batches/:batch_id/items — register one source item.
+/// Replaying the same `(batch_id, source_path)` converges on the canonical item.
+async fn create_intake_item(
+    State(state): State<AppState>,
+    Path(batch_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(payload): Json<CreateIntakeItemRequest>,
+) -> Result<(StatusCode, Json<IntakeItemResponse>), (StatusCode, Json<ErrorResponse>)> {
+    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
+    let actor = account.actor_id.clone();
+    let store = atelier_store(&state);
+    let new_item = NewIntakeItem {
+        source_path: payload.source_path,
+        file_name: payload.file_name,
+        byte_len: payload.byte_len,
+        content_hash: payload.content_hash,
+    };
+    let item = as_account(&state, &account, store.add_intake_item(batch_id, &new_item))
+        .await
+        .map_err(atelier_error)?;
+    let response = IntakeItemResponse {
+        item_id: item.item_id,
+        source_path: item.source_path,
+        file_name: item.file_name,
+        lane: item.lane.as_str().to_owned(),
+        byte_len: item.byte_len,
+        loom_block_id: None,
+    };
+
+    tracing::info!(
+        target: "handshake_core::atelier",
+        route = "/atelier/intake/batches/:batch_id/items",
+        status = "created",
+        actor = %actor,
+        batch_id = %batch_id,
+        item_id = %response.item_id,
+        "register intake batch item"
+    );
+
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+#[derive(SurrealValue)]
+struct IntakeProjectionBinding {
+    batch_ref: RecordId,
+    limit: i64,
+}
+
+#[derive(SurrealValue)]
+struct IntakeProjectionRow {
+    item_id: SurrealUuid,
+    loom_block_id: String,
+}
+
 /// GET /atelier/intake/batches/:batch_id/items — lane counts + items for a batch.
 async fn list_intake_batch_items(
     State(state): State<AppState>,
     Path(batch_id): Path<Uuid>,
+    headers: HeaderMap,
 ) -> Result<Json<IntakeBatchItemsResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let store = atelier_store(&state);
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
+    as_account(
+        &state,
+        &account,
+        list_intake_batch_items_as_account(&state, batch_id),
+    )
+    .await
+}
+
+async fn list_intake_batch_items_as_account(
+    state: &AppState,
+    batch_id: Uuid,
+) -> Result<Json<IntakeBatchItemsResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let store = atelier_store(state);
 
     let lane_counts = store
         .intake_lane_counts(batch_id)
         .await
         .map_err(atelier_error)?;
 
-    // The typed `list_intake_items` is uncapped; a batch can hold tens of
-    // thousands of items, so use a direct capped query (LIST_CAP) like the
-    // other list routes. The lane_counts header carries the true totals.
-    let rows = sqlx::query(
-        r#"SELECT item_id, source_path, file_name, lane, byte_len
-           FROM atelier_intake_item
-           WHERE batch_id = $1
-           ORDER BY created_at_utc ASC
-           LIMIT $2"#,
-    )
-    .bind(batch_id)
-    .bind(LIST_CAP)
-    .fetch_all(&state.postgres_pool)
-    .await
-    .map_err(internal_error)?;
-
-    let items = rows
-        .iter()
-        .map(|row| IntakeItemResponse {
-            item_id: row.get("item_id"),
-            source_path: row.get("source_path"),
-            file_name: row.get("file_name"),
-            lane: row.get("lane"),
-            byte_len: row.get("byte_len"),
+    let projections: Vec<IntakeProjectionRow> = store
+        .with_data(move |ctx| {
+            Box::pin(async move {
+                ctx.query_values(
+                    "SELECT record::id(item_id) AS item_id, \
+                     record::id(loom_block_id) AS loom_block_id \
+                     FROM atelier_intake_item_loom_projection \
+                     WHERE item_id IN (SELECT VALUE id FROM atelier_intake_item \
+                     WHERE batch_id = $batch_ref \
+                     ORDER BY created_at_utc ASC LIMIT $limit);",
+                    IntakeProjectionBinding {
+                        batch_ref: RecordId::new(
+                            "atelier_intake_batch",
+                            SurrealUuid::from(batch_id),
+                        ),
+                        limit: LIST_CAP,
+                    },
+                )
+                .await
+            })
+        })
+        .await
+        .map_err(atelier_error)?;
+    let projections = projections
+        .into_iter()
+        .map(|row| (Uuid::from(row.item_id), row.loom_block_id))
+        .collect::<std::collections::HashMap<_, _>>();
+    let items = store
+        .list_intake_items_limited(batch_id, None, LIST_CAP)
+        .await
+        .map_err(atelier_error)?
+        .into_iter()
+        .map(|item| IntakeItemResponse {
+            loom_block_id: projections.get(&item.item_id).cloned(),
+            item_id: item.item_id,
+            source_path: item.source_path,
+            file_name: item.file_name,
+            lane: item.lane.as_str().to_owned(),
+            byte_len: item.byte_len,
         })
         .collect();
 
@@ -689,6 +1099,70 @@ async fn list_intake_batch_items(
         lane_counts: lane_counts.into(),
         items,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkIntakeItemLoomProjectionRequest {
+    loom_block_id: String,
+}
+
+/// PUT /atelier/intake/items/:item_id/loom-projection — publish the durable
+/// canonical Loom identity consumed by editor/canvas drag payloads.
+async fn link_intake_item_loom_projection(
+    State(state): State<AppState>,
+    Path(item_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(payload): Json<LinkIntakeItemLoomProjectionRequest>,
+) -> Result<Json<IntakeItemLoomProjection>, (StatusCode, Json<ErrorResponse>)> {
+    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
+    // MT-154 AC-154-4: the link pins the target block (REFERENCE ON DELETE REJECT), so the caller
+    // must hold read on that exact block: its own `loom_block` resource or, for a RichDocument's
+    // same-id Loom projection, the `rich_document` resource. Otherwise the constant denial.
+    let block_authorized = match crate::api::authority::authorize_request(
+        &state,
+        &headers,
+        "fs.read",
+        ResourceKind::LoomBlock,
+        &payload.loom_block_id,
+        ResourceAction::Read,
+    )
+    .await
+    {
+        Ok(_) => true,
+        Err(_) => crate::api::authority::authorize_request(
+            &state,
+            &headers,
+            "fs.read",
+            ResourceKind::RichDocument,
+            &payload.loom_block_id,
+            ResourceAction::Read,
+        )
+        .await
+        .is_ok(),
+    };
+    if !block_authorized {
+        return Err(protected_denial());
+    }
+    let actor = account.actor_id.clone();
+    let store = atelier_store(&state);
+    let projection = as_account(
+        &state,
+        &account,
+        store.link_intake_item_loom_projection(item_id, &payload.loom_block_id, &actor),
+    )
+    .await
+    .map_err(atelier_error)?;
+
+    tracing::info!(
+        target: "handshake_core::atelier",
+        route = "/atelier/intake/items/:item_id/loom-projection",
+        status = "ok",
+        item_id = %item_id,
+        loom_block_id = %projection.loom_block_id,
+        "linked intake item Loom projection"
+    );
+    Ok(Json(projection))
 }
 
 #[derive(Debug, Serialize)]
@@ -704,31 +1178,27 @@ struct CommandCorpusEntryResponse {
 /// GET /atelier/command-corpus — catalog descriptors ordered by action_id, capped.
 async fn list_command_corpus(
     State(state): State<AppState>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<CommandCorpusEntryResponse>>, (StatusCode, Json<ErrorResponse>)> {
-    // No typed list method caps the result set, so a direct, capped query is
-    // used. Column projection only; no caller input reaches SQL.
-    let rows = sqlx::query(
-        r#"SELECT entry_id, action_id, owner, execution_class, foreground_flag, manual_anchor
-           FROM atelier_command_corpus_entry
-           ORDER BY action_id ASC
-           LIMIT $1"#,
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
+    let store = atelier_store(&state);
+    let out = as_account(
+        &state,
+        &account,
+        store.list_command_corpus_entries_limited(None, LIST_CAP),
     )
-    .bind(LIST_CAP)
-    .fetch_all(&state.postgres_pool)
     .await
-    .map_err(internal_error)?;
-
-    let out = rows
-        .iter()
-        .map(|row| CommandCorpusEntryResponse {
-            entry_id: row.get("entry_id"),
-            action_id: row.get("action_id"),
-            owner: row.get("owner"),
-            execution_class: row.get("execution_class"),
-            foreground_flag: row.get("foreground_flag"),
-            manual_anchor: row.get("manual_anchor"),
-        })
-        .collect();
+    .map_err(atelier_error)?
+    .into_iter()
+    .map(|entry| CommandCorpusEntryResponse {
+        entry_id: entry.entry_id,
+        action_id: entry.action_id,
+        owner: entry.owner,
+        execution_class: entry.execution_class.as_token().to_owned(),
+        foreground_flag: entry.foreground_flag,
+        manual_anchor: entry.manual_anchor,
+    })
+    .collect();
 
     tracing::info!(target: "handshake_core::atelier", route = "/atelier/command-corpus", status = "ok", "list command corpus");
 
@@ -799,21 +1269,27 @@ fn ai_tag_suggestion_response(suggestion: AiTagSuggestion) -> AiTagSuggestionRes
 
 async fn record_ai_tag_suggestion(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<RecordAiTagSuggestionRequest>,
 ) -> Result<(StatusCode, Json<AiTagSuggestionResponse>), (StatusCode, Json<ErrorResponse>)> {
+    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
     let store = atelier_store(&state);
-    let suggestion = store
-        .record_ai_tag_suggestion(&NewAiTagSuggestion {
-            character_internal_id: payload.character_internal_id,
-            asset_id: payload.asset_id,
-            tag_text: payload.tag_text,
-            confidence: payload.confidence,
-            model_receipt_ref: payload.model_receipt_ref,
-            tool_receipt_ref: payload.tool_receipt_ref,
-            suggested_by: payload.suggested_by,
-        })
-        .await
-        .map_err(atelier_error)?;
+    let suggestion = NewAiTagSuggestion {
+        character_internal_id: payload.character_internal_id,
+        asset_id: payload.asset_id,
+        tag_text: payload.tag_text,
+        confidence: payload.confidence,
+        model_receipt_ref: payload.model_receipt_ref,
+        tool_receipt_ref: payload.tool_receipt_ref,
+        suggested_by: payload.suggested_by,
+    };
+    let suggestion = as_account(
+        &state,
+        &account,
+        store.record_ai_tag_suggestion(&suggestion),
+    )
+    .await
+    .map_err(atelier_error)?;
 
     tracing::info!(
         target: "handshake_core::atelier",
@@ -832,12 +1308,17 @@ async fn record_ai_tag_suggestion(
 async fn list_ai_tag_suggestions_for_character(
     State(state): State<AppState>,
     Path(character_internal_id): Path<Uuid>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<AiTagSuggestionResponse>>, (StatusCode, Json<ErrorResponse>)> {
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
     let store = atelier_store(&state);
-    let suggestions = store
-        .list_ai_tag_suggestions_for_character(character_internal_id)
-        .await
-        .map_err(atelier_error)?;
+    let suggestions = as_account(
+        &state,
+        &account,
+        store.list_ai_tag_suggestions_for_character(character_internal_id),
+    )
+    .await
+    .map_err(atelier_error)?;
 
     tracing::info!(
         target: "handshake_core::atelier",
@@ -861,14 +1342,15 @@ async fn accept_ai_tag_suggestion(
     Path(suggestion_id): Path<Uuid>,
     Json(payload): Json<AiTagSuggestionDecisionRequest>,
 ) -> Result<Json<AiTagSuggestionResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let suggestion = store
-        .accept_ai_tag_suggestion(&AiTagSuggestionDecision {
-            suggestion_id,
-            decided_by: actor.clone(),
-            reason: payload.reason,
-        })
+    let decision = AiTagSuggestionDecision {
+        suggestion_id,
+        decided_by: actor.clone(),
+        reason: payload.reason,
+    };
+    let suggestion = as_account(&state, &account, store.accept_ai_tag_suggestion(&decision))
         .await
         .map_err(atelier_error)?;
 
@@ -890,14 +1372,15 @@ async fn reject_ai_tag_suggestion(
     Path(suggestion_id): Path<Uuid>,
     Json(payload): Json<AiTagSuggestionDecisionRequest>,
 ) -> Result<Json<AiTagSuggestionResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let suggestion = store
-        .reject_ai_tag_suggestion(&AiTagSuggestionDecision {
-            suggestion_id,
-            decided_by: actor.clone(),
-            reason: payload.reason,
-        })
+    let decision = AiTagSuggestionDecision {
+        suggestion_id,
+        decided_by: actor.clone(),
+        reason: payload.reason,
+    };
+    let suggestion = as_account(&state, &account, store.reject_ai_tag_suggestion(&decision))
         .await
         .map_err(atelier_error)?;
 
@@ -918,12 +1401,16 @@ async fn apply_ai_tag_suggestion(
     headers: HeaderMap,
     Path(suggestion_id): Path<Uuid>,
 ) -> Result<Json<AiTagSuggestionResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let suggestion = store
-        .apply_ai_tag_suggestion(suggestion_id, &actor)
-        .await
-        .map_err(atelier_error)?;
+    let suggestion = as_account(
+        &state,
+        &account,
+        store.apply_ai_tag_suggestion(suggestion_id, &actor),
+    )
+    .await
+    .map_err(atelier_error)?;
 
     tracing::info!(
         target: "handshake_core::atelier",
@@ -953,12 +1440,16 @@ async fn list_stealth_windows(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<StealthWindowResponse>>, (StatusCode, Json<ErrorResponse>)> {
-    let actor = calling_actor(&headers)?;
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let windows = store
-        .list_stealth_windows(&actor, None, LIST_CAP)
-        .await
-        .map_err(atelier_error)?;
+    let windows = as_account(
+        &state,
+        &account,
+        store.list_stealth_windows(&actor, None, LIST_CAP),
+    )
+    .await
+    .map_err(atelier_error)?;
 
     let out = windows
         .into_iter()
@@ -985,16 +1476,31 @@ async fn list_stealth_windows(
 
 /// GET /atelier/stealth/windows/:window_ref_id/refs/:ref_id — governed,
 /// redacted single-reference view. This is a read-only projection over
-/// PostgreSQL and never includes raw payload fields.
+/// durable authority and never includes raw payload fields.
 async fn resolve_stealth_ref(
     State(state): State<AppState>,
     Path((window_ref_id, ref_id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
 ) -> Result<Json<ResolvedContentRef>, (StatusCode, Json<ErrorResponse>)> {
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
+    let actor = account.actor_id.clone();
     let store = atelier_store(&state);
-    let resolved = store
-        .resolve_stealth_ref(window_ref_id, ref_id)
+    let window = as_account(&state, &account, store.get_stealth_window(window_ref_id))
         .await
         .map_err(atelier_error)?;
+    if window.owner_actor != actor {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse { error: "not_found" }),
+        ));
+    }
+    let resolved = as_account(
+        &state,
+        &account,
+        store.resolve_stealth_ref(window_ref_id, ref_id),
+    )
+    .await
+    .map_err(atelier_error)?;
 
     tracing::info!(
         target: "handshake_core::atelier",
@@ -1006,4 +1512,99 @@ async fn resolve_stealth_ref(
     );
 
     Ok(Json(resolved))
+}
+
+#[cfg(test)]
+mod authentication_tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    struct BindingEnvGuard {
+        previous: Option<std::ffi::OsString>,
+        path: std::path::PathBuf,
+    }
+
+    impl Drop for BindingEnvGuard {
+        fn drop(&mut self) {
+            if let Some(previous) = self.previous.take() {
+                std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", previous);
+            } else {
+                std::env::remove_var("HANDSHAKE_STAGE_BINDING_FILE");
+            }
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+
+    fn headers(token: Option<&str>, spoofed_actor: Option<&str>) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        if let Some(token) = token {
+            headers.insert("x-hsk-session-token", HeaderValue::from_str(token).unwrap());
+        }
+        if let Some(actor) = spoofed_actor {
+            headers.insert("x-hsk-actor-id", HeaderValue::from_str(actor).unwrap());
+        }
+        headers
+    }
+
+    #[test]
+    fn atelier_auth_rejects_missing_forged_cross_account_and_revoked_sessions() {
+        let _env_lock = crate::api::stage::NATIVE_BINDING_ENV_LOCK
+            .lock()
+            .expect("atelier auth env lock");
+        let token_a = "a".repeat(64);
+        let token_b = "b".repeat(64);
+        let binding_path =
+            std::env::temp_dir().join(format!("hsk-atelier-binding-{}.json", Uuid::now_v7()));
+        std::fs::write(
+            &binding_path,
+            serde_json::to_vec(&crate::api::stage::current_process_native_binding(&token_a))
+                .unwrap(),
+        )
+        .unwrap();
+        let _binding_guard = BindingEnvGuard {
+            previous: std::env::var_os("HANDSHAKE_STAGE_BINDING_FILE"),
+            path: binding_path.clone(),
+        };
+        std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", &binding_path);
+
+        assert_eq!(
+            calling_actor(&headers(None, Some("caller-spoof")))
+                .expect_err("caller actor without session must be rejected")
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            calling_actor(&headers(Some("forged"), Some("caller-spoof")))
+                .expect_err("malformed token must be rejected")
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+
+        let principal_a = calling_actor(&headers(Some(&token_a), Some("caller-spoof")))
+            .expect("live binding authenticates");
+        assert_ne!(principal_a, "caller-spoof");
+
+        std::fs::write(
+            &binding_path,
+            serde_json::to_vec(&crate::api::stage::current_process_native_binding(&token_b))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            calling_actor(&headers(Some(&token_a), None))
+                .expect_err("rotated token must be revoked immediately")
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        let principal_b =
+            calling_actor(&headers(Some(&token_b), None)).expect("replacement token authenticates");
+        assert_ne!(
+            principal_a, principal_b,
+            "session rotation changes principal"
+        );
+        assert_ne!(
+            principal_a, principal_b,
+            "a resource owned by principal A is cross-account for principal B"
+        );
+    }
 }

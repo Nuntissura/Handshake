@@ -101,6 +101,12 @@ pub fn popout_window_author_id(pane_id: &str) -> String {
     format!("popout-window-{pane_id}")
 }
 
+/// Stable Argus transport identity for a detached pane viewport. This is deliberately derived from
+/// the durable pane id, not a window title or HWND, so merge/re-open cycles keep the same target.
+pub fn argus_window_id(pane_id: &str) -> String {
+    format!("popout-{pane_id}")
+}
+
 /// Stable `egui::Id` for a pane's merge-back button. For the four fixed grid panes this is the
 /// fixed-value id (so its AccessKit `NodeId` equals [`merge_back_node_id`]); for any other pane it is
 /// derived from the author_id string so it is still stable across frames. Mirrors
@@ -203,6 +209,37 @@ impl PopOutState {
     pub fn request_close(&mut self) {
         self.open = false;
     }
+}
+
+/// The host supplies registration, input, capture and close readiness for each actual child viewport.
+/// Only `Prepare` and `CloseReady` consume the callback result.
+pub enum PopOutLifecycle<'a> {
+    Prepare {
+        pane_id: &'a PaneId,
+        viewport_id: egui::ViewportId,
+        title: &'a str,
+        open: bool,
+    },
+    BeforeRender {
+        pane_id: &'a PaneId,
+        ctx: &'a egui::Context,
+        class: egui::ViewportClass,
+        open: bool,
+        close_requested: bool,
+    },
+    AfterRender {
+        pane_id: &'a PaneId,
+        ctx: &'a egui::Context,
+        title: &'a str,
+    },
+    CloseReady {
+        pane_id: &'a PaneId,
+        viewport_id: egui::ViewportId,
+    },
+    Removed {
+        pane_id: &'a PaneId,
+        viewport_id: egui::ViewportId,
+    },
 }
 
 /// Owns every active pop-out. Keyed by `PaneId` so a pane has at most one detached window, which is
@@ -338,33 +375,44 @@ impl PopOutManager {
     /// applies ONCE at restore time against the full virtual-desktop / monitor extent — not the
     /// primary content rect — and only when a saved position is provably outside all monitors. While a
     /// pop-out is live its geometry is left exactly as set.
-    pub fn show_all<R, T>(
+    pub fn show_all<R, T, L>(
         &mut self,
         ctx: &egui::Context,
         title_for: T,
         mut render_content: R,
+        mut lifecycle: L,
     ) -> Vec<PaneId>
     where
         R: FnMut(&egui::Context, egui::ViewportClass, &PaneId),
         T: Fn(&PaneId) -> String,
+        L: FnMut(PopOutLifecycle<'_>) -> bool,
     {
-        // Show each OPEN pop-out exactly once. We iterate a cloned key list so the immediate callback
+        // Retain closing children until the host settles their pending action acknowledgments.
+        // We iterate a cloned key list so the immediate callback
         // can borrow `render_content` (and through it the host's registry/factories/tab state) without
         // also holding a borrow of `self.pop_outs`.
-        let open_ids: Vec<PaneId> = self
-            .pop_outs
-            .iter()
-            .filter(|(_, s)| s.open)
-            .map(|(id, _)| id.clone())
-            .collect();
+        let window_ids: Vec<PaneId> = self.pop_outs.keys().cloned().collect();
 
-        for pane_id in &open_ids {
+        for pane_id in &window_ids {
             // Geometry is used as-is (NOT clamped against the primary content rect — see method doc:
             // that would snap a second-monitor window back every frame).
-            let (viewport_id, title, geometry) = {
+            let (viewport_id, title, geometry, open) = {
                 let state = &self.pop_outs[pane_id];
-                (state.viewport_id, title_for(pane_id), state.geometry)
+                (
+                    state.viewport_id,
+                    title_for(pane_id),
+                    state.geometry,
+                    state.open,
+                )
             };
+            if !lifecycle(PopOutLifecycle::Prepare {
+                pane_id,
+                viewport_id,
+                title: &title,
+                open,
+            }) {
+                continue;
+            }
 
             let builder = egui::ViewportBuilder::default()
                 .with_title(title.clone())
@@ -385,6 +433,13 @@ impl PopOutManager {
                 if ctx.input(|i| i.viewport().close_requested()) {
                     close_requested = true;
                 }
+                lifecycle(PopOutLifecycle::BeforeRender {
+                    pane_id,
+                    ctx,
+                    class,
+                    open,
+                    close_requested,
+                });
                 // Root accessibility node for the detached window so a model can find the window by
                 // `popout-window-{pane_id}` out-of-process. Emitted via a zero-interaction
                 // `egui::Area` (a floating layer) and NOT a `CentralPanel`, because a CentralPanel
@@ -413,6 +468,11 @@ impl PopOutManager {
                 // detached viewport, so the body gets the full central rect. Runs on BOTH the embedded
                 // (headless) and the native (real-window) path, so the detached window is never blank.
                 render_content(ctx, class, pane_id);
+                lifecycle(PopOutLifecycle::AfterRender {
+                    pane_id,
+                    ctx,
+                    title: &title,
+                });
             });
 
             if close_requested {
@@ -429,11 +489,22 @@ impl PopOutManager {
         let to_remove: Vec<PaneId> = self
             .pop_outs
             .iter()
-            .filter(|(_, s)| !s.open)
+            .filter(|(id, s)| {
+                !s.open
+                    && lifecycle(PopOutLifecycle::CloseReady {
+                        pane_id: id,
+                        viewport_id: s.viewport_id,
+                    })
+            })
             .map(|(id, _)| id.clone())
             .collect();
         for id in &to_remove {
-            self.pop_outs.remove(id);
+            if let Some(state) = self.pop_outs.remove(id) {
+                lifecycle(PopOutLifecycle::Removed {
+                    pane_id: id,
+                    viewport_id: state.viewport_id,
+                });
+            }
         }
         to_remove
     }
@@ -551,7 +622,10 @@ mod tests {
         // Mirror show_all's drain.
         let removed = mgr.drain_closed_for_test();
         assert_eq!(removed, vec![a.clone()], "the closed entry is drained");
-        assert!(!mgr.is_popped_out(&a), "pane-a no longer popped out after drain");
+        assert!(
+            !mgr.is_popped_out(&a),
+            "pane-a no longer popped out after drain"
+        );
         assert_eq!(mgr.len(), 0);
     }
 
@@ -590,7 +664,10 @@ mod tests {
         );
         // Different panes get different ids.
         let b = PopOutState::new(pid("pane-b"), PopOutGeometry::default());
-        assert_ne!(s1.viewport_id, b.viewport_id, "distinct panes -> distinct viewport ids");
+        assert_ne!(
+            s1.viewport_id, b.viewport_id,
+            "distinct panes -> distinct viewport ids"
+        );
     }
 
     #[test]
@@ -614,7 +691,10 @@ mod tests {
             size: egui::vec2(800.0, 600.0),
         };
         let clamped = off.clamped_to(screen);
-        assert_eq!(clamped.pos, FALLBACK_POPOUT_POS, "off-screen pos reset to fallback");
+        assert_eq!(
+            clamped.pos, FALLBACK_POPOUT_POS,
+            "off-screen pos reset to fallback"
+        );
         assert_eq!(clamped.size, off.size, "size is preserved on clamp");
 
         // An on-screen position is left untouched.
@@ -659,7 +739,12 @@ mod tests {
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 // NO-OP render_content: the real body's CentralPanel is intentionally NOT opened here,
                 // so any CentralPanel that appears was opened by show_all itself (the bug).
-                mgr.show_all(ctx, |p| popout_title_for(p.as_ref()), |_ctx, _class, _pane| {});
+                mgr.show_all(
+                    ctx,
+                    |p| popout_title_for(p.as_ref()),
+                    |_ctx, _class, _pane| {},
+                    |_event| true,
+                );
             });
         }
 
@@ -704,7 +789,12 @@ mod tests {
         // Run several show_all frames; geometry must be untouched after every one.
         for frame in 0..3 {
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                mgr.show_all(ctx, |p| popout_title_for(p.as_ref()), |_ctx, _class, _pane| {});
+                mgr.show_all(
+                    ctx,
+                    |p| popout_title_for(p.as_ref()),
+                    |_ctx, _class, _pane| {},
+                    |_event| true,
+                );
             });
             let geo = mgr.get(&a).expect("pop-out still open").geometry;
             assert_eq!(
@@ -723,13 +813,23 @@ mod tests {
         mgr.pop_out(pid("pane-a"), PopOutGeometry::default());
         mgr.pop_out(pid("pane-b"), PopOutGeometry::default());
         let ids: Vec<String> = mgr.popped_out_ids().iter().map(|p| p.to_string()).collect();
-        assert_eq!(ids, vec!["pane-a", "pane-b", "pane-c"], "stable sorted order");
+        assert_eq!(
+            ids,
+            vec!["pane-a", "pane-b", "pane-c"],
+            "stable sorted order"
+        );
     }
 
     #[test]
     fn title_uses_en_dash_and_resolved_label() {
-        assert_eq!(popout_title_for("Workspace"), "Handshake \u{2013} Workspace");
-        assert_eq!(popout_title_for("Inference Lab"), "Handshake \u{2013} Inference Lab");
+        assert_eq!(
+            popout_title_for("Workspace"),
+            "Handshake \u{2013} Workspace"
+        );
+        assert_eq!(
+            popout_title_for("Inference Lab"),
+            "Handshake \u{2013} Inference Lab"
+        );
     }
 
     #[test]

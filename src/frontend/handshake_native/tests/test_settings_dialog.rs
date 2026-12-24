@@ -6,11 +6,11 @@
 //! `current_theme` and persists, the search filter narrows sections, keybinding edits detect conflicts
 //! (and a conflicting binding is NOT saved), and the Reset-Layout button arms the reset. Persistence is
 //! proven against a stub `SettingsTransport` so no live server is needed for the default `cargo test`
-//! run; the live-PG round-trip is the cfg-gated `integration_tests` test at the bottom.
+//! run; the live-SurrealDB round-trip is the cfg-gated `integration_tests` test at the bottom.
 
 use std::sync::{Arc, Mutex};
 
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use handshake_native::app::{HandshakeApp, HealthDisplayState, ViewMode};
 use handshake_native::backend_client::HealthInfo;
@@ -21,11 +21,14 @@ use handshake_native::workspace_settings::{
 use serde_json::Value;
 
 fn ok_app() -> HandshakeApp {
-    HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
+    let mut app = HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
         status: "ok".to_string(),
         db_status: "ok".to_string(),
         migration_version: Some(1),
-    }))
+    }));
+    app.bind_active_workspace_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+        .expect("settings tests bind an explicit workspace root");
+    app
 }
 
 /// A scriptable in-memory settings transport: records the last saved blob and serves a scripted load
@@ -69,7 +72,11 @@ impl SettingsTransport for StubSettingsTransport {
         s.load_calls += 1;
         Ok(s.load_result.clone())
     }
-    fn save(&self, _workspace_id: &str, settings_state: Value) -> Result<(), SettingsTransportError> {
+    fn save(
+        &self,
+        _workspace_id: &str,
+        settings_state: Value,
+    ) -> Result<(), SettingsTransportError> {
         let mut s = self.inner.lock().unwrap();
         s.save_calls += 1;
         s.saved = Some(settings_state);
@@ -98,7 +105,7 @@ fn run_until(
     pred: impl Fn(&HandshakeApp) -> bool,
 ) -> bool {
     for _ in 0..max {
-        harness.run();
+        harness.run_steps(3);
         if pred(harness.state()) {
             return true;
         }
@@ -119,13 +126,11 @@ fn opening_settings_shows_theme_row_and_changing_theme_applies_to_app() {
     // Start from Light so a change to Dark is observable.
     app.set_workspace_theme_for_test(WorkspaceTheme::Light);
 
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        app,
-    );
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     // Open the dialog (HELP > Open Settings… mirror).
     harness.state_mut().open_settings();
-    harness.run();
+    harness.run_steps(3);
 
     assert!(harness.state().settings_open(), "dialog open");
     // The Theme row + its ComboBox are in the live tree (findable by label).
@@ -133,13 +138,11 @@ fn opening_settings_shows_theme_row_and_changing_theme_applies_to_app() {
 
     // Drive the wired change directly through the outcome path (a kittest cannot reliably click into a
     // ComboBox popup item; the dialog's wiring is what AC3 requires — selecting Dark applies + persists).
-    harness
-        .state_mut()
-        .apply_settings_outcome_for_test(handshake_native::settings_dialog::SettingsOutcome::ThemeChanged(
-            WorkspaceTheme::Dark,
-        ));
+    harness.state_mut().apply_settings_outcome_for_test(
+        handshake_native::settings_dialog::SettingsOutcome::ThemeChanged(WorkspaceTheme::Dark),
+    );
     // Next frame applies the pending theme at the top of ui().
-    harness.run();
+    harness.run_steps(3);
 
     assert_eq!(
         harness.state().current_theme(),
@@ -154,7 +157,10 @@ fn opening_settings_shows_theme_row_and_changing_theme_applies_to_app() {
 
     // AC3: the change persists via PUT (debounced). Pump until the stub records the save.
     let saved = run_until(&mut harness, 60, |_| transport.save_calls() >= 1);
-    assert!(saved, "theme change persisted via PUT /workspaces/{{id}}/settings");
+    assert!(
+        saved,
+        "theme change persisted via PUT /workspaces/{{id}}/settings"
+    );
     let blob = transport.saved().expect("a settings_state blob was PUT");
     assert_eq!(
         blob.get("theme").and_then(Value::as_str),
@@ -171,24 +177,30 @@ fn search_filter_narrows_to_keybindings_section() {
     app.set_runtime_handle(handle);
     app.set_settings_transport(StubSettingsTransport::with_loaded(None));
 
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        app,
-    );
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.state_mut().open_settings();
-    harness.run();
+    harness.run_steps(3);
 
     // With no query, the Appearance + Keybindings + About headers are all present.
-    assert!(harness.query_by_label("Appearance").is_some(), "Appearance shown with empty query");
-    assert!(harness.query_by_label("Keybindings").is_some(), "Keybindings shown with empty query");
+    assert!(
+        harness.query_by_label("Appearance").is_some(),
+        "Appearance shown with empty query"
+    );
+    assert!(
+        harness.query_by_label("Keybindings").is_some(),
+        "Keybindings shown with empty query"
+    );
 
     // Type 'keybinding' into the search box.
     let search = harness.get_by_label("Search settings");
     search.focus();
-    harness.run();
-    harness.get_by_label("Search settings").type_text("keybinding");
-    harness.run();
-    harness.run();
+    harness.run_steps(3);
+    harness
+        .get_by_label("Search settings")
+        .type_text("keybinding");
+    harness.run_steps(3);
+    harness.run_steps(3);
 
     assert!(
         harness.query_by_label("Keybindings").is_some(),
@@ -207,25 +219,36 @@ fn search_filter_narrows_to_keybindings_section() {
 // ── Test 6 (contract): same chord on both actions -> conflict banner; not persisted ─────────────────
 #[test]
 fn duplicate_keybinding_chord_shows_conflict_banner_and_is_not_saved() {
-    let transport = StubSettingsTransport::with_loaded(None);
+    // Seed a deliberately-conflicting state: both actions on Mod-Alt-p (the wired edit path refuses to
+    // commit a conflict, so the seed bypasses it). `open_settings()` now reloads persisted settings on
+    // open (PT6 durable-state reload), so the conflict must live in the DURABLE settings the transport
+    // serves — a direct in-memory seed alone is overwritten by the reload's merge. Seed the conflict into
+    // the stub's loaded blob so the reload restores it; also seed it in memory for the pre-load frames.
+    let mut seeded = handshake_native::workspace_settings::default_workspace_settings_state();
+    seeded.set_chord("app.quick_switcher.open", "Mod-Alt-p".to_owned());
+    seeded.set_chord("app.command_palette.open", "Mod-Alt-p".to_owned());
+    let transport = StubSettingsTransport::with_loaded(Some(seeded.to_settings_state()));
     let handle = leak_runtime_handle();
     let mut app = ok_app();
     app.set_runtime_handle(handle);
     app.set_settings_transport(transport.clone());
-    // Seed a deliberately-conflicting state: both actions on Mod-Alt-p (the wired edit path refuses to
-    // commit a conflict, so the seed bypasses it). On open, the drafts reflect this and the banner shows.
     app.set_keybinding_for_test("app.quick_switcher.open", "Mod-Alt-p");
     app.set_keybinding_for_test("app.command_palette.open", "Mod-Alt-p");
 
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        app,
-    );
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.state_mut().open_settings();
-    harness.run();
-    harness.run();
 
-    // AC6: the conflict banner appears naming both actions + the shared chord.
+    // AC6: the conflict banner appears naming both actions + the shared chord. Wait for the reload to
+    // land the durable conflicting chords before asserting (the GET completes on a runtime worker).
+    assert!(
+        run_until(&mut harness, 60, |app| {
+            app.workspace_settings()
+                .chord_for("app.command_palette.open")
+                == Some("Mod-Alt-p")
+        }),
+        "durable reload restored the seeded conflicting command-palette chord"
+    );
     assert!(
         harness
             .query_by_label("Quick Switcher and Command Palette both use Mod-Alt-p.")
@@ -250,7 +273,7 @@ fn duplicate_keybinding_chord_shows_conflict_banner_and_is_not_saved() {
             action_id: "app.command_palette.open".to_owned(),
         },
     );
-    harness.run();
+    harness.run_steps(3);
     assert_eq!(
         harness
             .state()
@@ -273,18 +296,28 @@ fn reset_panes_and_drawers_button_arms_layout_reset() {
     app.set_runtime_handle(handle);
     app.set_settings_transport(StubSettingsTransport::with_loaded(None));
 
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        app,
-    );
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.state_mut().open_settings();
-    harness.run();
+    harness.run_steps(3);
 
-    assert!(!harness.state().reset_layout_pending(), "no reset armed initially");
+    assert!(
+        !harness.state().reset_layout_pending(),
+        "no reset armed initially"
+    );
+
+    // The dialog body is a bounded ScrollArea (max_height 440); the Layout section sits below the fold,
+    // so its button is in the a11y tree but a raw click lands on a clipped position. Filter to just the
+    // Layout section via search (the same pattern the Model Session test uses) so the button renders at
+    // the top of the scroll body and the click actually reaches it.
+    harness.get_by_label("Search settings").type_text("panes");
+    harness.run_steps(3);
+    harness.run_steps(3);
 
     // Click the Reset panes & drawers button (findable by its visible label).
     harness.get_by_label("Reset panes & drawers").click();
-    harness.run();
+    harness.run_steps(3);
+    harness.run_steps(3);
 
     assert!(
         harness.state().reset_layout_pending(),
@@ -301,12 +334,10 @@ fn changing_view_mode_updates_app_flag_and_persists() {
     app.set_runtime_handle(handle);
     app.set_settings_transport(transport.clone());
 
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        app,
-    );
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.state_mut().open_settings();
-    harness.run();
+    harness.run_steps(3);
     assert_eq!(harness.state().view_mode(), ViewMode::Nsfw, "default NSFW");
 
     harness.state_mut().apply_settings_outcome_for_test(
@@ -314,13 +345,16 @@ fn changing_view_mode_updates_app_flag_and_persists() {
             handshake_native::workspace_settings::SettingsViewMode::Sfw,
         ),
     );
-    harness.run();
+    harness.run_steps(3);
     assert_eq!(
         harness.state().view_mode(),
         ViewMode::Sfw,
         "AC4: toggling SFW updates app_state.view_mode"
     );
-    assert!(run_until(&mut harness, 60, |_| transport.save_calls() >= 1), "AC4: view mode persisted");
+    assert!(
+        run_until(&mut harness, 60, |_| transport.save_calls() >= 1),
+        "AC4: view mode persisted"
+    );
 }
 
 // ── FIX-A (AC9 + red-team MC5): the NotYetWired disabled rows are PRESENT, show their fixed value, and
@@ -353,13 +387,11 @@ fn not_yet_wired_rows_are_present_show_fixed_value_and_reject_typed_input() {
     app.set_runtime_handle(handle);
     app.set_settings_transport(StubSettingsTransport::with_loaded(None));
 
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        app,
-    );
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.state_mut().open_settings();
-    harness.run();
-    harness.run();
+    harness.run_steps(3);
+    harness.run_steps(3);
 
     // Every NotYetWired row this dialog renders, by stable author_id (the FIX author_ids
     // `settings.not-wired.*`) + the fixed value it must display.
@@ -430,7 +462,7 @@ fn not_yet_wired_rows_are_present_show_fixed_value_and_reject_typed_input() {
         // the text event, and (4) assert the disabled control's AccessKit value is UNCHANGED. This proves
         // the typed input does not reach the disabled row, while keeping the row visible (no search leak).
         harness.ctx.memory_mut(|m| m.stop_text_input());
-        harness.run();
+        harness.run_steps(3);
         let node = harness
             .query_all_by(|n: &egui_kittest::kittest::AccessKitNode<'_>| {
                 n.author_id() == Some(author_id.as_str())
@@ -438,7 +470,7 @@ fn not_yet_wired_rows_are_present_show_fixed_value_and_reject_typed_input() {
             .next()
             .expect("not-wired node addressable for the type-attempt");
         node.focus(); // disabled => Focus action is rejected; the control never gains keyboard focus.
-        harness.run();
+        harness.run_steps(3);
         let node = harness
             .query_all_by(|n: &egui_kittest::kittest::AccessKitNode<'_>| {
                 n.author_id() == Some(author_id.as_str())
@@ -446,8 +478,8 @@ fn not_yet_wired_rows_are_present_show_fixed_value_and_reject_typed_input() {
             .next()
             .expect("not-wired node still addressable");
         node.type_text("XYZ-should-not-stick");
-        harness.run();
-        harness.run();
+        harness.run_steps(3);
+        harness.run_steps(3);
 
         let (disabled_after, value_after) = probe_not_wired(&harness, &author_id)
             .expect("not-wired row still present after the type attempt");
@@ -461,6 +493,44 @@ fn not_yet_wired_rows_are_present_show_fixed_value_and_reject_typed_input() {
             "MC5: typing into disabled not-wired row '{author_id}' does NOT change its value"
         );
     }
+}
+
+#[test]
+fn model_session_settings_action_opens_real_launch_dialog() {
+    let handle = leak_runtime_handle();
+    let mut app = ok_app();
+    app.set_runtime_handle(handle);
+    app.set_settings_transport(StubSettingsTransport::with_loaded(None));
+
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.state_mut().open_settings();
+    harness.run_steps(3);
+    harness.run_steps(3);
+
+    harness.get_by_label("Search settings").type_text("model");
+    harness.run_steps(3);
+    harness.run_steps(3);
+
+    harness
+        .query_all_by(|n: &egui_kittest::kittest::AccessKitNode<'_>| {
+            n.author_id()
+                == Some(handshake_native::settings_dialog::MODEL_SESSION_OPEN_LAUNCH_AUTHOR_ID)
+        })
+        .next()
+        .expect("Settings -> Model Session exposes the real launch action")
+        .click();
+    harness.run_steps(3);
+    harness.run_steps(3);
+
+    assert!(
+        !harness.state().settings_open(),
+        "settings closes before the one-shot model-session dialog opens"
+    );
+    assert!(
+        harness.state().model_session_launch_dialog_open_for_test(),
+        "settings action routes to the same real MT-101 launch dialog as Run/palette"
+    );
 }
 
 // ── FIX-C (Escape vs ComboBox): Escape while a ComboBox popup is open closes only the POPUP and keeps
@@ -477,12 +547,10 @@ fn escape_closes_open_combo_popup_first_then_dialog() {
     app.set_runtime_handle(handle);
     app.set_settings_transport(StubSettingsTransport::with_loaded(None));
 
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        app,
-    );
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.state_mut().open_settings();
-    harness.run();
+    harness.run_steps(3);
     assert!(harness.state().settings_open(), "dialog open");
 
     // Open the Theme / appearance ComboBox popup by clicking the combo control itself (addressed by its
@@ -494,8 +562,8 @@ fn escape_closes_open_combo_popup_first_then_dialog() {
         .next()
         .expect("theme combo addressable by author_id")
         .click();
-    harness.run();
-    harness.run();
+    harness.run_steps(3);
+    harness.run_steps(3);
     assert!(
         egui::Popup::is_any_open(&harness.ctx),
         "precondition: the Theme ComboBox popup is open before Escape"
@@ -503,7 +571,7 @@ fn escape_closes_open_combo_popup_first_then_dialog() {
 
     // Escape #1: closes ONLY the popup; the dialog stays open (FIX-C).
     harness.key_press(egui::Key::Escape);
-    harness.run();
+    harness.run_steps(3);
     assert!(
         harness.state().settings_open(),
         "FIX-C: Escape with an open combo popup closes the popup, NOT the dialog"
@@ -515,7 +583,7 @@ fn escape_closes_open_combo_popup_first_then_dialog() {
 
     // Escape #2: nothing else open now, so Escape closes the dialog (AC12 unchanged).
     harness.key_press(egui::Key::Escape);
-    harness.run();
+    harness.run_steps(3);
     assert!(
         !harness.state().settings_open(),
         "AC12: Escape with no popup open closes the dialog"
@@ -525,11 +593,9 @@ fn escape_closes_open_combo_popup_first_then_dialog() {
 // ── Escape closes (AC12) + dialog absent by default (MT-025 snapshot stays at its baseline) ─────────
 #[test]
 fn dialog_closed_by_default_and_escape_closes() {
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        ok_app(),
-    );
-    harness.run();
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
+    harness.run_steps(3);
     assert!(!harness.state().settings_open(), "dialog closed by default");
     // No settings nodes in the default tree.
     assert!(
@@ -538,13 +604,16 @@ fn dialog_closed_by_default_and_escape_closes() {
     );
 
     harness.state_mut().open_settings();
-    harness.run();
+    harness.run_steps(3);
     assert!(harness.state().settings_open(), "dialog opened");
 
     // Press Escape -> the dialog requests close.
     harness.key_press(egui::Key::Escape);
-    harness.run();
-    assert!(!harness.state().settings_open(), "AC12: Escape closes the dialog");
+    harness.run_steps(3);
+    assert!(
+        !harness.state().settings_open(),
+        "AC12: Escape closes the dialog"
+    );
 }
 
 // ── Load-on-open restores a persisted theme (PT6 round-trip, stubbed) ───────────────────────────────
@@ -566,14 +635,15 @@ fn opening_settings_loads_persisted_theme_from_backend() {
     // Start Light; the load must flip it to Dark.
     app.set_workspace_theme_for_test(WorkspaceTheme::Light);
 
-    let mut harness = Harness::builder().build_state(
-        |ctx, app: &mut HandshakeApp| app.ui(ctx),
-        app,
-    );
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.state_mut().open_settings();
 
     let loaded = run_until(&mut harness, 60, |app| app.current_theme() == HsTheme::Dark);
-    assert!(loaded, "PT6: opening settings loads the persisted Dark theme from the backend");
+    assert!(
+        loaded,
+        "PT6: opening settings loads the persisted Dark theme from the backend"
+    );
     assert_eq!(
         harness.state().workspace_settings().theme,
         WorkspaceTheme::Dark,
@@ -581,27 +651,28 @@ fn opening_settings_loads_persisted_theme_from_backend() {
     );
 }
 
-// ── Live-PG integration: change theme, persist, reload, assert it round-trips through PostgreSQL ─────
+// ── Live-SurrealDB integration: change theme, persist, reload, assert it round-trips through SurrealDB ─────
 //
 // Gated behind the `integration_tests` feature + #[ignore] (mirrors test_layout_persistence.rs): it
-// needs managed-postgres + handshake_core on 127.0.0.1:37501 and an existing workspace id. Run with:
+// needs managed-surrealdb + handshake_core on 127.0.0.1:37501 and an existing workspace id. Run with:
 //   cargo test --features integration_tests -- --ignored live_backend_settings
 #[cfg(feature = "integration_tests")]
 #[test]
-#[ignore = "needs managed-postgres + handshake_core on 127.0.0.1:37501 and HSK_LIVE_WORKSPACE_ID"]
-fn live_backend_settings_round_trips_through_postgres() {
+#[ignore = "needs managed-surrealdb + handshake_core on 127.0.0.1:37501 and HSK_LIVE_WORKSPACE_ID"]
+fn live_backend_settings_round_trips_through_surrealdb() {
     use handshake_native::workspace_settings::{
         default_workspace_settings_state, normalize_workspace_settings_state, SettingsClient,
     };
 
-    let workspace_id = std::env::var("HSK_LIVE_WORKSPACE_ID")
-        .expect("set HSK_LIVE_WORKSPACE_ID to an existing workspace id");
+    let live = backend_proof_support::require_live_backend();
+    let workspace_id = live.workspace_id.clone();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
         .build()
         .expect("runtime");
-    let client = SettingsClient::production(rt.handle().clone());
+    let client = SettingsClient::new(live.base.clone(), rt.handle().clone())
+        .with_authenticated_context(Some(live.account_context.clone()));
 
     // Build a non-default settings state, PUT it, GET it back, assert it round-trips.
     let mut settings = default_workspace_settings_state();
@@ -619,6 +690,204 @@ fn live_backend_settings_round_trips_through_postgres() {
     let normalized = normalize_workspace_settings_state(&got, &default_workspace_settings_state());
     assert_eq!(
         normalized, settings,
-        "live PostgreSQL settings_state round-trips identically"
+        "live SurrealDB settings_state round-trips identically"
     );
+}
+
+#[path = "backend_proof_support/mod.rs"]
+mod backend_proof_support;
+
+
+#[test]
+fn settings_module_features_and_profile_destination_remain_reachable() {
+    use handshake_native::{module_switcher::MODULE_DEFINITIONS, settings_dialog};
+    let mut app = ok_app();
+    app.set_runtime_handle(leak_runtime_handle());
+    app.set_settings_transport(StubSettingsTransport::with_loaded(None));
+    let mut harness = Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.state_mut().open_settings();
+    harness.run_steps(3);
+    for module in &MODULE_DEFINITIONS {
+        let author = settings_dialog::module_settings_author_id(module.id);
+        harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+            node.author_id() == Some(author.as_str())
+        }).next().expect("actual module has a Settings route").click();
+        harness.run_steps(3);
+        for feature in module.tabs {
+            let author = settings_dialog::module_feature_author_id(module.id, feature);
+            assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+                node.author_id() == Some(author.as_str())
+            }).next().is_some(), "actual module feature is addressable: {}", feature.label());
+        }
+        assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+            node.author_id() == Some("settings.feature.disposition")
+        }).next().is_some(), "feature has a visible configuration disposition");
+    }
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some("settings.tab.engine-profiles")
+    }).next().expect("Engine Profiles stays inside Settings").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Sign in and open a workspace to manage Engine Profiles.").is_some(),
+        "profile destination preserves its real account/workspace prerequisite");
+    harness.state_mut().close_settings();
+    harness.state_mut().open_settings();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Theme / appearance").is_some(), "reopen restores shared General controls");
+}
+
+#[test]
+fn settings_module_editor_link_keeps_search_and_renders_actual_preference() {
+    use handshake_native::{module_switcher::ModuleId, pane_registry::PaneType, settings_dialog};
+    let mut app = ok_app();
+    app.set_runtime_handle(leak_runtime_handle());
+    app.set_settings_transport(StubSettingsTransport::with_loaded(None));
+    let mut harness = Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.state_mut().open_settings();
+    harness.run_steps(3);
+    harness.get_by_label("Search settings").type_text("swarm");
+    harness.run_steps(3);
+    let module = settings_dialog::module_settings_author_id(ModuleId::Ckc);
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(module.as_str())
+    }).next().expect("CKC Settings route").click();
+    harness.run_steps(3);
+    let feature = settings_dialog::module_feature_author_id(ModuleId::Ckc, &PaneType::CodeSymbol);
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(feature.as_str())
+    }).next().expect("Code Symbol Settings feature").click();
+    harness.run_steps(3);
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some("settings.feature.section.editor")
+    }).next().expect("shared Editor destination").click();
+    harness.run_steps(3);
+    let root = harness.root();
+    assert!(root.children_recursive().any(|node| {
+        node.accesskit_node().author_id() == Some("settings.search")
+            && node.accesskit_node().value().as_deref() == Some("swarm")
+    }), "navigation retains the real search value");
+    assert!(root.children_recursive().any(|node| {
+        node.accesskit_node().author_id() == Some("settings-editor-font-size")
+    }), "a nonmatching retained query cannot hide the explicit Editor destination");
+    assert!(!root.children_recursive().any(|node| {
+        node.accesskit_node().author_id() == Some(settings_dialog::SWARM_BOARD_CHECKBOX_AUTHOR_ID)
+    }), "direct Editor navigation shows its destination rather than unrelated search results");
+
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(module.as_str())
+    }).next().expect("return to CKC module").click();
+    harness.run_steps(3);
+    harness.get_by_label("Search settings").focus();
+    harness.run_steps(3);
+    harness.get_by_label("Search settings").type_text(" ");
+    harness.run_steps(3);
+    assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(settings_dialog::SWARM_BOARD_CHECKBOX_AUTHOR_ID)
+    }).next().is_some(), "editing search from a module returns to matching global settings");
+    assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(feature.as_str())
+    }).next().is_none(), "the module body yields to global search results");
+}
+
+
+#[test]
+fn registered_shared_console_is_discoverable_without_bypassing_route_hold() {
+    use handshake_native::{pane_registry::PaneType, settings_dialog};
+    let mut app = ok_app();
+    app.set_runtime_handle(leak_runtime_handle());
+    app.set_settings_transport(StubSettingsTransport::with_loaded(None));
+    app.set_wp1_console_entries_for_test(Vec::new());
+    let mut harness = Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.state_mut().open_settings();
+    harness.run_steps(3);
+    harness.get_by_label("Search settings").type_text("Orchestration");
+    harness.run_steps(3);
+    let feature = PaneType::Wp1OrchestrationConsole;
+    let author = settings_dialog::registered_feature_author_id(&feature);
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(author.as_str())
+    }).next().expect("registered non-module console is in shared discovery").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Opening from Settings is unavailable. Filters remain in the console.").is_some());
+    let open = settings_dialog::feature_open_author_id(&feature);
+    assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(open.as_str())
+    }).next().is_none(), "discovery does not create a Settings console-opening bypass");
+    assert!(harness.state().settings_open(), "read-only discovery preserves the current Settings session");
+}
+
+
+#[test]
+fn selected_appearance_opens_after_a_prior_collapse() {
+    use handshake_native::{module_switcher::ModuleId, pane_registry::PaneType, settings_dialog};
+    let mut app = ok_app();
+    app.set_runtime_handle(leak_runtime_handle());
+    app.set_settings_transport(StubSettingsTransport::with_loaded(None));
+    let mut harness = Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.state_mut().open_settings();
+    harness.run_steps(3);
+    harness.get_by_label("Search settings").type_text("appearance");
+    harness.run_steps(3);
+    assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(settings_dialog::THEME_COMBO_AUTHOR_ID)
+    }).next().is_some(), "Appearance starts expanded");
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some("settings.section.appearance")
+    }).next().expect("Appearance header").click();
+    harness.run_steps(3);
+    assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(settings_dialog::THEME_COMBO_AUTHOR_ID)
+    }).next().is_none(), "pointer collapse hides the actual Appearance control");
+    let module = settings_dialog::module_settings_author_id(ModuleId::Main);
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(module.as_str())
+    }).next().expect("MAIN Settings route").click();
+    harness.run_steps(3);
+    let feature = settings_dialog::module_feature_author_id(ModuleId::Main, &PaneType::LoomDailyJournal);
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(feature.as_str())
+    }).next().expect("Loom Daily Journal feature").click();
+    harness.run_steps(3);
+    harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some("settings.feature.section.appearance")
+    }).next().expect("journal Appearance link").click();
+    harness.run_steps(3);
+    assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.author_id() == Some(settings_dialog::THEME_COMBO_AUTHOR_ID)
+    }).next().is_some(), "explicit navigation reopens the collapsed section and its actual controls");
+}
+
+#[test]
+fn successive_pointer_feature_opens_work_without_mcp_snapshot_refresh() {
+    use handshake_native::{module_switcher::ModuleId, pane_registry::PaneType, settings_dialog};
+    let mut app = ok_app();
+    app.set_runtime_handle(leak_runtime_handle());
+    app.set_settings_transport(StubSettingsTransport::with_loaded(None));
+    let mut harness = Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    assert!(harness.state().mcp_server().is_none());
+    // Node.click emits primary pointer events. No MCP driver or snapshot capture runs between opens.
+    for (module_id, feature) in [(ModuleId::Ckc, PaneType::CodeSymbol), (ModuleId::Main, PaneType::UserManual)] {
+        harness.state_mut().open_settings();
+        harness.run_steps(3);
+        let module = settings_dialog::module_settings_author_id(module_id);
+        harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+            node.author_id() == Some(module.as_str())
+        }).next().expect("module route").click();
+        harness.run_steps(3);
+        let feature_id = settings_dialog::module_feature_author_id(module_id, &feature);
+        harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+            node.author_id() == Some(feature_id.as_str())
+        }).next().expect("feature route").click();
+        harness.run_steps(3);
+        let open = settings_dialog::feature_open_author_id(&feature);
+        harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
+            node.author_id() == Some(open.as_str())
+        }).next().expect("feature open action").click();
+        harness.run_steps(3);
+        assert!(!harness.state().settings_open(), "each pointer open completes independently");
+        let app = harness.state();
+        let pane = app.active_pane().expect("active opened pane");
+        let tab = app.tab_bar_states().get(pane).and_then(|bar| bar.active()).expect("active opened tab");
+        assert_eq!(tab.pane_type, feature, "the actual live tab owns the requested feature");
+        assert!(app.mcp_server().is_none());
+    }
 }

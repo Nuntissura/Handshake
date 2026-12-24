@@ -1,25 +1,25 @@
-//! NOTE: do_insert_promotion_receipt enforces two-layer idempotency.
+//! NOTE: `do_insert_promotion_receipt` enforces two-layer idempotency.
 //! Historical revisions M-A5 et al. narrowed the conflict-vs-match
 //! distinction; see commit history for full rationale.
 //!
 //! KB003 storage glue.
 //!
-//! MT-011..MT-014 acceptance: provide durable Postgres rows + migration SQL
+//! MT-011..MT-014 acceptance: provide durable authority rows + schema
 //! for sandbox runs, sandbox policies, validation runs, and promotion
 //! receipts. MT-016 acceptance: replay a run from durable rows alone.
 //!
-//! Why one file instead of touching `storage/postgres.rs`:
+//! Why one file:
 //!
-//! - `postgres.rs` is the legacy single-file authority surface (~8.3k lines).
-//!   Splitting KB003 into its own file keeps the migration SQL, row types,
-//!   and storage trait reviewable as one unit per the MT contracts.
 //! - The trait is intentionally narrow: `Kb003Storage` exposes the minimum
 //!   verbs MT-011..MT-014 demand (`insert_sandbox_run`,
 //!   `update_sandbox_run_status`, `insert_sandbox_policy_version`,
 //!   `insert_validation_run`, `insert_promotion_decision`,
-//!   `insert_promotion_receipt`, `load_run_for_replay`).
-//! - Concrete Postgres binding lands in a follow-up MT (Wave E); MT-015 still
-//!   gates every write here through the no-SQLite tripwire.
+//!   `insert_promotion_receipt`). Replay is an inherent adapter method.
+//! - The production binding is [`crate::storage::surreal::SurrealKb003Storage`].
+//!   The explicitly constructible in-memory adapter supports tests; production
+//!   wiring continues to use embedded persistence.
+//! - MT-015's authority-mode gate names the embedded SurrealDB branch
+//!   `SurrealPrimary`. No relational or volatile authority branch is accepted.
 //!
 //! Idempotency (MT-014): the promotion receipt insert is keyed by
 //! `idempotency_key`. Re-inserting the same key with the same payload returns
@@ -40,113 +40,7 @@ use crate::kernel::sandbox::policy::SandboxPolicyV1;
 use crate::kernel::sandbox::run::{SandboxRunStatus, SandboxRunV1};
 
 // ---------------------------------------------------------------------------
-// MT-011: Postgres migration for sandbox runs.
-// ---------------------------------------------------------------------------
-
-pub const MIGRATION_KB003_SANDBOX_RUNS_V1: &str = r#"
-CREATE TABLE IF NOT EXISTS kb003_sandbox_runs (
-    run_id              TEXT PRIMARY KEY,
-    kernel_task_run_id  TEXT NOT NULL,
-    session_run_id      TEXT NOT NULL,
-    adapter_kind        TEXT NOT NULL,
-    policy_version_id   TEXT NOT NULL,
-    workspace_id        TEXT NOT NULL,
-    status              TEXT NOT NULL,
-    requested_at_utc    TIMESTAMPTZ NOT NULL,
-    started_at_utc      TIMESTAMPTZ,
-    finished_at_utc     TIMESTAMPTZ,
-    denial_id           TEXT,
-    artifact_refs       JSONB NOT NULL DEFAULT '[]'::jsonb
-);
-CREATE INDEX IF NOT EXISTS ix_kb003_sandbox_runs_session
-    ON kb003_sandbox_runs (session_run_id);
-CREATE INDEX IF NOT EXISTS ix_kb003_sandbox_runs_status
-    ON kb003_sandbox_runs (status);
-"#;
-
-// ---------------------------------------------------------------------------
-// MT-012: Postgres migration for sandbox policies (versioned).
-// ---------------------------------------------------------------------------
-
-pub const MIGRATION_KB003_SANDBOX_POLICIES_V1: &str = r#"
-CREATE TABLE IF NOT EXISTS kb003_sandbox_policies (
-    policy_id           TEXT NOT NULL,
-    policy_version      INTEGER NOT NULL,
-    name                TEXT NOT NULL,
-    created_at_utc      TIMESTAMPTZ NOT NULL,
-    default_decision    TEXT NOT NULL,
-    overrides_json      JSONB NOT NULL,
-    allowed_roots_json  JSONB NOT NULL,
-    provenance_note     TEXT NOT NULL,
-    PRIMARY KEY (policy_id, policy_version)
-);
-CREATE INDEX IF NOT EXISTS ix_kb003_sandbox_policies_name
-    ON kb003_sandbox_policies (name);
-"#;
-
-// ---------------------------------------------------------------------------
-// MT-013: Postgres migration for validation runs.
-// ---------------------------------------------------------------------------
-
-pub const MIGRATION_KB003_VALIDATION_RUNS_V1: &str = r#"
-CREATE TABLE IF NOT EXISTS kb003_validation_runs (
-    validation_run_id        TEXT PRIMARY KEY,
-    sandbox_run_id           TEXT NOT NULL REFERENCES kb003_sandbox_runs (run_id),
-    descriptor_id            TEXT NOT NULL,
-    verdict                  TEXT NOT NULL,
-    check_count              INTEGER NOT NULL,
-    failed_check_count       INTEGER NOT NULL,
-    report_artifact_ref      TEXT,
-    started_at_utc           TIMESTAMPTZ NOT NULL,
-    finished_at_utc          TIMESTAMPTZ NOT NULL,
-    summary_json             JSONB NOT NULL
-);
-CREATE INDEX IF NOT EXISTS ix_kb003_validation_runs_sandbox
-    ON kb003_validation_runs (sandbox_run_id);
-"#;
-
-// ---------------------------------------------------------------------------
-// MT-014: Postgres migration for promotion decisions + receipts (idempotent).
-// ---------------------------------------------------------------------------
-
-pub const MIGRATION_KB003_PROMOTION_RECEIPTS_V1: &str = r#"
-CREATE TABLE IF NOT EXISTS kb003_promotion_decisions (
-    decision_id        TEXT PRIMARY KEY,
-    validation_run_id  TEXT NOT NULL REFERENCES kb003_validation_runs (validation_run_id),
-    decision           TEXT NOT NULL,
-    rationale_short    TEXT NOT NULL,
-    decided_at_utc     TIMESTAMPTZ NOT NULL
-);
-CREATE TABLE IF NOT EXISTS kb003_promotion_receipts (
-    receipt_id         TEXT PRIMARY KEY,
-    decision_id        TEXT NOT NULL REFERENCES kb003_promotion_decisions (decision_id),
-    idempotency_key    TEXT NOT NULL UNIQUE,
-    payload_hash       TEXT NOT NULL,
-    artifact_ref       TEXT,
-    issued_at_utc      TIMESTAMPTZ NOT NULL
-);
-CREATE INDEX IF NOT EXISTS ix_kb003_promotion_receipts_decision
-    ON kb003_promotion_receipts (decision_id);
-"#;
-
-pub const KB003_MIGRATIONS_V1: &[(&str, &str)] = &[
-    ("kb003_sandbox_runs_v1", MIGRATION_KB003_SANDBOX_RUNS_V1),
-    (
-        "kb003_sandbox_policies_v1",
-        MIGRATION_KB003_SANDBOX_POLICIES_V1,
-    ),
-    (
-        "kb003_validation_runs_v1",
-        MIGRATION_KB003_VALIDATION_RUNS_V1,
-    ),
-    (
-        "kb003_promotion_receipts_v1",
-        MIGRATION_KB003_PROMOTION_RECEIPTS_V1,
-    ),
-];
-
-// ---------------------------------------------------------------------------
-// Row types matching the migrations above.
+// Durable row types shared by the KB003 domain and SurrealDB adapter.
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,8 +198,7 @@ pub trait Kb003Storage {
 }
 
 // ---------------------------------------------------------------------------
-// In-memory backend used by MT-011..MT-014 acceptance tests and by Wave-E
-// integration smoketests until the real Postgres binding lands.
+// Explicit in-memory test support. Production has no volatile fallback.
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
@@ -319,7 +212,7 @@ pub struct InMemoryKb003Storage {
 }
 
 /// Wrapper so we can construct test instances that pretend to be either
-/// PostgresPrimary or a degraded mode (the latter must be refused by the
+/// SurrealPrimary or a degraded mode (the latter must be refused by the
 /// tripwire — see MT-015).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AuthorityModeOverride {
@@ -327,10 +220,10 @@ pub struct AuthorityModeOverride {
 }
 
 impl InMemoryKb003Storage {
-    pub fn new_postgres_primary() -> Self {
+    pub fn new_surreal_primary() -> Self {
         Self {
             mode: AuthorityModeOverride {
-                mode: Some(AuthorityMode::PostgresPrimary),
+                mode: Some(AuthorityMode::SurrealPrimary),
             },
             ..Default::default()
         }
@@ -345,7 +238,7 @@ impl InMemoryKb003Storage {
 
 impl Kb003Storage for InMemoryKb003Storage {
     fn authority_mode(&self) -> AuthorityMode {
-        self.mode.mode.unwrap_or(AuthorityMode::PostgresPrimary)
+        self.mode.mode.unwrap_or(AuthorityMode::SurrealPrimary)
     }
 
     fn do_insert_sandbox_run(&mut self, run: &SandboxRunV1) -> Kb003StorageResult<()> {
@@ -435,14 +328,45 @@ impl Kb003Storage for InMemoryKb003Storage {
     }
 }
 
+impl InMemoryKb003Storage {
+    /// Reconstruct every durable KB003 row required by replay. The returned
+    /// bag owns its rows so an embedded query lease never escapes the store.
+    /// Inherent rather than a trait method: no caller reaches it through a
+    /// `Kb003Storage` bound, and keeping it off the trait avoids forcing a
+    /// defaulted body onto write-only implementations.
+    pub fn load_run_for_replay(
+        &self,
+        run_id: &str,
+        policy_version_id: &str,
+    ) -> Kb003StorageResult<ReplayDurableBag> {
+        let borrowed = self.load_replay_bag(run_id, policy_version_id)?;
+        Ok(ReplayDurableBag {
+            run: borrowed.run.clone(),
+            policy: borrowed.policy.clone(),
+            validation: borrowed.validation.cloned(),
+            decision: borrowed.decision.cloned(),
+            receipt: borrowed.receipt.cloned(),
+        })
+    }
+}
+
 // ---------------------------------------------------------------------------
 // MT-016 helper: load durable inputs for replay.
 // ---------------------------------------------------------------------------
 
 /// Bag of durable rows the replay reconstructor needs. Lookups happen by
 /// `run_id`; the bag is the only thing the replay layer is allowed to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplayDurableBag {
+    pub run: SandboxRunV1,
+    pub policy: SandboxPolicyV1,
+    pub validation: Option<ValidationRunRowV1>,
+    pub decision: Option<PromotionDecisionRowV1>,
+    pub receipt: Option<PromotionReceiptRowV1>,
+}
+
 #[derive(Debug, Clone)]
-pub struct ReplayDurableBag<'a> {
+pub struct BorrowedReplayDurableBag<'a> {
     pub run: &'a SandboxRunV1,
     pub policy: &'a SandboxPolicyV1,
     pub validation: Option<&'a ValidationRunRowV1>,
@@ -456,12 +380,18 @@ impl InMemoryKb003Storage {
         &'a self,
         run_id: &str,
         policy_version_id: &str,
-    ) -> Kb003StorageResult<ReplayDurableBag<'a>> {
+    ) -> Kb003StorageResult<BorrowedReplayDurableBag<'a>> {
         let run = self
             .sandbox_runs
             .iter()
             .find(|r| r.run_id.0 == run_id)
             .ok_or_else(|| Kb003StorageError::NotFound(format!("run {run_id}")))?;
+        if run.policy_version_id != policy_version_id {
+            return Err(Kb003StorageError::Backend(format!(
+                "run {run_id} links policy {}, not requested policy {policy_version_id}",
+                run.policy_version_id
+            )));
+        }
         let policy = self
             .policies
             .iter()
@@ -481,7 +411,7 @@ impl InMemoryKb003Storage {
                 .iter()
                 .find(|r| r.decision_id == d.decision_id)
         });
-        Ok(ReplayDurableBag {
+        Ok(BorrowedReplayDurableBag {
             run,
             policy,
             validation,
@@ -524,7 +454,7 @@ mod tests {
     // MT-011: records persist and replay after backend restart.
     #[test]
     fn sandbox_run_persists_across_restart() {
-        let mut store = InMemoryKb003Storage::new_postgres_primary();
+        let mut store = InMemoryKb003Storage::new_surreal_primary();
         let run = fresh_run();
         let id = run.run_id.0.clone();
         store.insert_sandbox_run(&run).unwrap();
@@ -534,7 +464,7 @@ mod tests {
 
         // Snapshot durable state, then "restart" by moving rows into a new store.
         let snapshot = store.sandbox_runs.clone();
-        let mut after_restart = InMemoryKb003Storage::new_postgres_primary();
+        let mut after_restart = InMemoryKb003Storage::new_surreal_primary();
         after_restart.sandbox_runs = snapshot;
         let row = after_restart
             .sandbox_runs
@@ -547,7 +477,7 @@ mod tests {
     // MT-012: policy changes are versioned and traceable.
     #[test]
     fn policy_changes_are_versioned() {
-        let mut store = InMemoryKb003Storage::new_postgres_primary();
+        let mut store = InMemoryKb003Storage::new_surreal_primary();
         let p1 = SandboxPolicyV1::default_deny("baseline");
         store.insert_sandbox_policy_version(&p1).unwrap();
         let p2 = p1.bump_version("relax NETWORK with evidence");
@@ -566,12 +496,16 @@ mod tests {
     // MT-013: validation results reconstruct without file-system-only state.
     #[test]
     fn validation_run_reconstructs_from_rows() {
-        let mut store = InMemoryKb003Storage::new_postgres_primary();
-        let run = fresh_run();
-        let run_id = run.run_id.0.clone();
-        store.insert_sandbox_run(&run).unwrap();
+        let mut store = InMemoryKb003Storage::new_surreal_primary();
         let policy = SandboxPolicyV1::default_deny("baseline");
         store.insert_sandbox_policy_version(&policy).unwrap();
+        // The replay bag is loaded for the policy the run actually links
+        // (`load_replay_bag` refuses a run/policy mismatch), so the seeded run
+        // must reference the inserted policy version.
+        let mut run = fresh_run();
+        run.policy_version_id = policy.version_id();
+        let run_id = run.run_id.0.clone();
+        store.insert_sandbox_run(&run).unwrap();
         let vr = ValidationRunRowV1 {
             validation_run_id: "VR-1".into(),
             sandbox_run_id: run_id.clone(),
@@ -595,7 +529,7 @@ mod tests {
     // MT-014: duplicate idempotency keys are rejected or resolved idempotently.
     #[test]
     fn promotion_receipt_is_idempotent_on_matching_payload() {
-        let mut store = InMemoryKb003Storage::new_postgres_primary();
+        let mut store = InMemoryKb003Storage::new_surreal_primary();
         let dec = PromotionDecisionRowV1 {
             decision_id: "PD-1".into(),
             validation_run_id: "VR-1".into(),
@@ -638,7 +572,7 @@ mod tests {
     // MT-011 negative: invalid transition refused.
     #[test]
     fn invalid_status_transition_refused() {
-        let mut store = InMemoryKb003Storage::new_postgres_primary();
+        let mut store = InMemoryKb003Storage::new_surreal_primary();
         let run = fresh_run();
         let id = run.run_id.0.clone();
         store.insert_sandbox_run(&run).unwrap();
@@ -651,31 +585,12 @@ mod tests {
         }
     }
 
-    // MT-015 wired: writes refuse non-Postgres modes.
+    // MT-015 wired: writes refuse non-Surreal modes.
     #[test]
-    fn writes_refused_when_authority_is_not_postgres_primary() {
+    fn writes_refused_when_authority_is_not_surreal_primary() {
         let mut store = InMemoryKb003Storage::new_with_mode(AuthorityMode::SqliteCache);
         let run = fresh_run();
         let err = store.insert_sandbox_run(&run).unwrap_err();
         assert!(matches!(err, Kb003StorageError::Authority(_)));
-    }
-
-    // Migrations declare themselves; safety net for SQL drift.
-    #[test]
-    fn migration_table_is_complete_and_ordered() {
-        assert_eq!(KB003_MIGRATIONS_V1.len(), 4);
-        let names: Vec<&str> = KB003_MIGRATIONS_V1.iter().map(|(n, _)| *n).collect();
-        assert_eq!(
-            names,
-            vec![
-                "kb003_sandbox_runs_v1",
-                "kb003_sandbox_policies_v1",
-                "kb003_validation_runs_v1",
-                "kb003_promotion_receipts_v1"
-            ]
-        );
-        for (_, sql) in KB003_MIGRATIONS_V1 {
-            assert!(sql.contains("CREATE TABLE IF NOT EXISTS"));
-        }
     }
 }

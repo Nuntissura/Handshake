@@ -14,8 +14,29 @@ use handshake_core::knowledge_ingestion::paths::normalize_source_relative_path;
 use handshake_core::knowledge_ingestion::secrets::{
     redact_text as redact_ingested_text, scan_text as scan_ingested_text,
 };
-use handshake_core::storage::{ControlPlaneStorageConfig, StorageError};
+use handshake_core::storage::surreal::{
+    SurrealStorageConfig, SurrealStorageError, DEFAULT_DATABASE, DEFAULT_NAMESPACE,
+    DEFAULT_STORE_DIRECTORY,
+};
 use serde_json::json;
+
+fn test_fixture_root() -> std::path::PathBuf {
+    std::env::temp_dir().join("handshake-test")
+}
+
+/// The node dependency-policy probes execute `app/scripts/check-dependency-policy.mjs`,
+/// which imports the app's `yaml` package. A worktree without an installed
+/// `app/node_modules` produces `ERR_MODULE_NOT_FOUND`, which is an environment
+/// gap, not a policy verdict: fail closed with the named remedy instead of
+/// reporting the probe's stderr as a validator failure (MT-141 V2-R6).
+fn require_node_probe_dependencies(repo_root: &std::path::Path) {
+    let yaml_package = repo_root.join("app/node_modules/yaml/package.json");
+    assert!(
+        yaml_package.is_file(),
+        "ENVIRONMENT_BLOCKED: the node dependency-policy probes need the app's node          dependencies installed (`pnpm -C app install` from the repo root); missing {}",
+        yaml_package.display()
+    );
+}
 
 fn allowlist() -> RuntimeDependencyAllowlist {
     RuntimeDependencyAllowlist::load_from_repo_root(&repo_root_from_manifest_dir())
@@ -28,7 +49,7 @@ fn mt_225_redacts_secrets_from_bundle_wiki_log_and_usermanual_payloads() {
     let github_suffix_59 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456";
     let github_pat = format!("github_pat_{github_suffix_22}_{github_suffix_59}");
     let slack_app_token = "xapp-1-A012BCDEFGH-1234567890-abcdef0123456789";
-    let credential_url = "postgres://svc_user:superpostgrespass@db.internal:5432/app";
+    let credential_url = "https://svc_user:superstoragepass@storage.internal/app";
     let payload = json!({
         "debug_bundle": {
             "trace_jsonl": format!("cloud helper saw token {github_pat}")
@@ -47,7 +68,7 @@ fn mt_225_redacts_secrets_from_bundle_wiki_log_and_usermanual_payloads() {
         github_suffix_59,
         slack_app_token,
         credential_url,
-        "superpostgrespass",
+        "superstoragepass",
         "q7Xz2pLm9KvR4tNw8YbD3cFgH6sJaUeP",
     ] {
         assert!(
@@ -76,7 +97,7 @@ fn mt_225_redacts_secrets_from_bundle_wiki_log_and_usermanual_payloads() {
         "source-ingestion preflight must detect shaped secret fixtures"
     );
     let ingested_redacted = redact_ingested_text(&source_text, &ingestion_report);
-    for raw in [github_pat.as_str(), credential_url, "superpostgrespass"] {
+    for raw in [github_pat.as_str(), credential_url, "superstoragepass"] {
         assert!(
             !ingested_redacted.contains(raw),
             "source-ingestion redaction leaked raw secret: {raw}"
@@ -374,31 +395,17 @@ fn mt_226_safe_default_bundle_validator_rejects_bare_tmp_root_tokens() {
 }
 
 #[test]
-fn mt_227_missing_postgres_authority_fails_closed_without_sqlite_fallback() {
-    let cases = [
-        (None, None, None),
-        (Some("postgres_primary"), Some("true"), None),
-        (
-            Some("postgres_primary"),
-            Some("true"),
-            Some("sqlite://tmp/cache.sqlite3"),
-        ),
-        (Some("sqlite"), None, Some("sqlite://tmp/cache.sqlite3")),
-    ];
+fn mt_227_embedded_authority_config_is_explicit_portable_and_fail_closed() {
+    let empty = SurrealStorageConfig::for_data_dir("")
+        .expect_err("an empty embedded authority root must fail closed");
+    assert!(matches!(empty, SurrealStorageError::EmptyDataDirectory));
 
-    for (mode, requires_postgres, database_url) in cases {
-        let err = ControlPlaneStorageConfig::resolve(mode, requires_postgres, database_url)
-            .expect_err("missing/non-PostgreSQL authority must fail closed");
-        match err {
-            StorageError::Validation(message) => {
-                assert!(
-                    message.contains("postgres") || message.contains("unsupported storage mode"),
-                    "unexpected fail-closed message: {message}"
-                );
-            }
-            other => panic!("expected validation failure, got {other:?}"),
-        }
-    }
+    let root = tempfile::tempdir().expect("isolated embedded authority root");
+    let config = SurrealStorageConfig::for_data_dir(root.path())
+        .expect("build embedded authority config from an explicit root");
+    assert_eq!(config.namespace(), DEFAULT_NAMESPACE);
+    assert_eq!(config.database(), DEFAULT_DATABASE);
+    assert_eq!(config.path(), root.path().join(DEFAULT_STORE_DIRECTORY));
 }
 
 #[test]
@@ -538,10 +545,7 @@ fn mt_228_229_source_tripwires_are_wired_into_dependency_policy_check_path() {
     )
     .expect("dependency-policy source tripwire gate must scan touched product files cleanly");
 
-    let artifact_root = repo_root
-        .join("..")
-        .join("Handshake_Artifacts")
-        .join("handshake-test");
+    let artifact_root = test_fixture_root();
     std::fs::create_dir_all(&artifact_root).expect("artifact test root exists");
     let mut fixture = tempfile::Builder::new()
         .prefix("mt-228-sqlite-source-")
@@ -567,12 +571,9 @@ fn mt_228_229_source_tripwires_are_wired_into_dependency_policy_check_path() {
 #[test]
 fn mt_228_229_node_dependency_policy_validator_missing_file_probe_fails_closed() {
     let repo_root = repo_root_from_manifest_dir();
-    let missing = repo_root
-        .join("..")
-        .join("Handshake_Artifacts")
-        .join("handshake-test")
-        .join("mt-228-229-missing-source-probe.ts");
+    let missing = test_fixture_root().join("mt-228-229-missing-source-probe.ts");
 
+    require_node_probe_dependencies(&repo_root);
     let output = Command::new("node")
         .arg(repo_root.join("app/scripts/check-dependency-policy.mjs"))
         .arg("--skip-build")
@@ -603,10 +604,7 @@ fn mt_228_229_node_dependency_policy_validator_missing_file_probe_fails_closed()
 #[test]
 fn mt_228_229_node_dependency_policy_validator_file_probe_fails_closed() {
     let repo_root = repo_root_from_manifest_dir();
-    let artifact_root = repo_root
-        .join("..")
-        .join("Handshake_Artifacts")
-        .join("handshake-test");
+    let artifact_root = test_fixture_root();
     std::fs::create_dir_all(&artifact_root).expect("artifact test root exists");
     let mut fixture = tempfile::Builder::new()
         .prefix("mt-228-229-node-source-")
@@ -623,6 +621,7 @@ fn mt_228_229_node_dependency_policy_validator_file_probe_fails_closed() {
     .expect("write dependency-policy fixture");
     fixture.flush().expect("flush dependency-policy fixture");
 
+    require_node_probe_dependencies(&repo_root);
     let output = Command::new("node")
         .arg(repo_root.join("app/scripts/check-dependency-policy.mjs"))
         .arg("--skip-build")
@@ -661,10 +660,7 @@ fn mt_228_229_node_dependency_policy_validator_file_probe_fails_closed() {
 #[test]
 fn mt_228_229_node_dependency_policy_validator_file_probe_scans_path_names() {
     let repo_root = repo_root_from_manifest_dir();
-    let artifact_root = repo_root
-        .join("..")
-        .join("Handshake_Artifacts")
-        .join("handshake-test");
+    let artifact_root = test_fixture_root();
     std::fs::create_dir_all(&artifact_root).expect("artifact root exists");
     let fixture = artifact_root.join("mt-228-229-SqlitePool-path-only-probe.ts");
     std::fs::write(
@@ -673,6 +669,7 @@ fn mt_228_229_node_dependency_policy_validator_file_probe_scans_path_names() {
     )
     .expect("write path-only source tripwire fixture");
 
+    require_node_probe_dependencies(&repo_root);
     let output = Command::new("node")
         .arg(repo_root.join("app/scripts/check-dependency-policy.mjs"))
         .arg("--skip-build")

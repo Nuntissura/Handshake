@@ -18,10 +18,9 @@
 //! 4. **explorer row** — the MT-014 project-tree document / canvas / bookmark rows
 //!    ([`crate::project_tree`]). These ARE interactive rows that already carry a stable author_id and a
 //!    `block_id`/`content_id`, so the menu dispatches into real existing actions (open the row, copy its
-//!    id/path, and — for BOOKMARK rows only — rename its Loom block via the verified backend PATCH).
-//!    Document and canvas rows carry a document/canvas id, NOT a Loom-block id, so their rename item is
-//!    rendered DISABLED + disclosed (a document/canvas id PATCHed at `/loom/blocks/{id}` would 404 —
-//!    different id space; document rename needs a future document endpoint).
+//!    id/path, rename Bookmark rows through the verified Loom-block PATCH, and rename Document rows
+//!    through the verified knowledge-document endpoint, and rename Canvas rows through the canvas
+//!    title route with optimistic concurrency).
 //!
 //! Each surface gets (a) a pure `*_context_items(...)` builder that returns the typed item list for a
 //! given live state, and (b) a pure `*_action_for_id(...)` mapper that turns a confirmed stable id
@@ -46,7 +45,7 @@
 //!   is fixed and seeded), so these are disclosed future-target items too.
 //!
 //! The items that DO map to a real action are enabled: tab close / close-others / close-all,
-//! pin/unpin, pop-out; pane-header lock/unlock + pop-out; project-tab activate.
+//! pin/unpin, pop-out; pane-header lock/unlock + pop-out when the pane is docked; project-tab activate.
 //!
 //! ## Stable ids
 //!
@@ -64,10 +63,9 @@
 //!   document/canvas/bookmark rows that carry a stable author_id + a `content_id`/`block_id`. The menu
 //!   reuses that EXISTING row identity, so no scaffolding is involved. `open` reuses the existing
 //!   `OpenDocument`/`OpenCanvas`/`OpenBookmark` events; `copy_path` copies the row's stable id to the
-//!   clipboard; `rename` PATCHes the Loom block title via the verified backend endpoint
-//!   `PATCH /workspaces/:id/loom/blocks/:block_id` (body `{ "title": "…" }`) ONLY for BOOKMARK rows,
-//!   whose id IS a genuine `LoomBlock.block_id` — document/canvas rows carry a different id space and
-//!   render rename DISABLED + disclosed; `reveal_in_graph` is
+//!   clipboard; `rename` dispatches by row kind: Bookmarks use the Loom-block PATCH and Documents use
+//!   `POST /knowledge/documents/:document_id/rename`; Canvases use `PATCH /canvases/:canvas_id`.
+//!   `reveal_in_graph` is
 //!   rendered DISABLED + disclosed because WP-011 has NO graph/loom-view pane surface to reveal into
 //!   (no `PaneType::LoomGraph` / graph view exists — verified) — disclosed, not faked.
 //! - **editor body** — still genuinely deferred: WP-011 has NO native editor widget (the editor is
@@ -202,12 +200,29 @@ pub enum PaneHeaderMenuAction {
 /// would leave a blank window) — though `pane.close` is a future-target item regardless, the
 /// last-pane guard is encoded so it stays correct when close-pane is wired.
 pub fn pane_header_context_items(locked: bool, is_last_pane: bool) -> Vec<ContextMenuItem> {
+    pane_header_context_items_with_popout(locked, is_last_pane, true)
+}
+
+/// Variant for detached pop-out headers: the header still offers lock/unlock, but "Pop Out Pane" is
+/// disabled because the pane is already detached and the caller cannot pop it out a second time.
+pub fn pane_header_context_items_with_popout(
+    locked: bool,
+    is_last_pane: bool,
+    pop_out_enabled: bool,
+) -> Vec<ContextMenuItem> {
     let lock_label = if locked { "Unlock Pane" } else { "Lock Pane" };
-    let close_item = ContextMenuItem::action(pane_ids::CLOSE, "Close Pane").disabled(if is_last_pane {
-        "Cannot close the only pane"
+    let close_item =
+        ContextMenuItem::action(pane_ids::CLOSE, "Close Pane").disabled(if is_last_pane {
+            "Cannot close the only pane"
+        } else {
+            "Close pane is a future surface (fixed 2x2 grid)"
+        });
+    let pop_out_item = if pop_out_enabled {
+        ContextMenuItem::action(pane_ids::POP_OUT, "Pop Out Pane")
     } else {
-        "Close pane is a future surface (fixed 2x2 grid)"
-    });
+        ContextMenuItem::action(pane_ids::POP_OUT, "Pop Out Pane")
+            .disabled("Pane is already popped out")
+    };
     ContextMenu::new("pane")
         .item(ContextMenuItem::action(pane_ids::LOCK, lock_label))
         .separator()
@@ -237,7 +252,7 @@ pub fn pane_header_context_items(locked: bool, is_last_pane: bool) -> Vec<Contex
                 .disabled("Set pane type is a future surface"),
         )
         .separator()
-        .item(ContextMenuItem::action(pane_ids::POP_OUT, "Pop Out Pane"))
+        .item(pop_out_item)
         .item(close_item)
         .into_items()
 }
@@ -313,6 +328,11 @@ pub fn project_tab_action_for_id(id: &str) -> Option<ProjectTabMenuAction> {
 // Surface 4: explorer row (project-tree document / canvas / bookmark rows)
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+/// Stable AccessKit identity for the live explorer rename text field. The shell now contains several
+/// simultaneous `TextInput` nodes (search rail, Runtime Chat, dialogs), so role-only discovery is not
+/// a valid operator/model interaction path.
+pub const EXPLORER_RENAME_INPUT_AUTHOR_ID: &str = "explorer.rename.input";
+
 /// Stable ids for the explorer-row context menu (MT-020 part 1, FIX-A). Item ids follow the contract's
 /// `ctx-menu.explorer.{id}` scheme (the MT-019 infra prefixes `ctx-menu.` automatically).
 pub mod explorer_ids {
@@ -320,22 +340,23 @@ pub mod explorer_ids {
     pub const COPY_PATH: &str = "explorer.copy_path";
     pub const RENAME: &str = "explorer.rename";
     pub const REVEAL_IN_GRAPH: &str = "explorer.reveal_in_graph";
+    /// WP-KERNEL-012 MT-033 (E5 — route-to-Stage): "Route to Stage" sends the row's document/canvas to
+    /// the Stage pane via the shared MT-031 InteractionBus Route-to-Stage command. ENABLED only for a
+    /// Document row (the Stage pane's `Document` content variant routes a rich document by id); a Canvas
+    /// or Bookmark row's Route-to-Stage is disabled + disclosed (the Stage pane displays a routed
+    /// DOCUMENT / selection / CKC item — a canvas/bookmark stage surface is a later MT).
+    pub const ROUTE_TO_STAGE: &str = "explorer.route_to_stage";
 }
 
-/// The kind of project-tree row a context menu is being built for. Drives which items are ENABLED:
-/// only a `Bookmark` row carries a genuine Loom-block id (`LoomBlock.block_id` from the pins view),
-/// so it is the ONLY kind whose `rename` maps to the verified Loom-block PATCH target. A `Document`
-/// row carries a DOCUMENT id (from `GET /workspaces/:id/documents`) and a `Canvas` row carries a
-/// CANVAS id — neither is a Loom-block id, so both have rename disabled + disclosed (PATCHing
-/// `/loom/blocks/{document_or_canvas_id}` would 404 at runtime — different id space). `open` is always
-/// available (it dispatches the existing open events, which DO key on the document/canvas id).
+/// The kind of project-tree row a context menu is being built for. Drives target-typed rename
+/// dispatch: Bookmark ids use the Loom-block route, Document ids use the knowledge-document route,
+/// and Canvas ids use the canvas title route. `open` is always available.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExplorerRowKind {
-    /// A Documents-group row (`OpenDocument`). Its id is a DOCUMENT id, NOT a Loom-block id, so rename
-    /// is disabled + disclosed (renaming a document needs a document endpoint, a future MT).
+    /// A Documents-group row (`OpenDocument`). Its document id is routed to the dedicated knowledge-
+    /// document rename handler, never to the Loom-block rename handler.
     Document,
-    /// A Canvases-group row (`OpenCanvas`). Its id is a CANVAS id, not a Loom block, so rename is
-    /// disabled + disclosed.
+    /// A Canvases-group row (`OpenCanvas`). Its id is routed to the dedicated canvas title handler.
     Canvas,
     /// A Bookmarks-group row (`OpenBookmark`). Backed by a genuine `LoomBlock.block_id`, so rename
     /// PATCHes that block via the verified endpoint.
@@ -344,8 +365,8 @@ pub enum ExplorerRowKind {
 
 /// A typed action a confirmed explorer-row menu id maps to. Only the ENABLED ids have variants:
 /// `reveal_in_graph` is future-target (no graph view surface in WP-011), so it has NO variant and can
-/// never fire. `Rename` is only produced for a Loom-block-backed BOOKMARK row; document and canvas rows
-/// carry a non-Loom-block id, so their rename item is disabled and cannot be confirmed.
+/// never fire. Rename is target-typed so a document id cannot accidentally reach the Loom-block PATCH;
+/// canvas rename uses its dedicated title-update route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExplorerMenuAction {
     /// Open the row's content on the active pane (reuses the existing open events).
@@ -354,47 +375,79 @@ pub enum ExplorerMenuAction {
     CopyPath,
     /// Rename the row's Loom block via `PATCH /workspaces/:id/loom/blocks/:block_id`.
     Rename,
+    /// Rename a knowledge document via `POST /knowledge/documents/:document_id/rename`.
+    RenameDocument,
+    /// Rename a canvas via `PATCH /canvases/:canvas_id`.
+    RenameCanvas,
+    /// MT-033: route the row's DOCUMENT to the Stage pane via the MT-031 Route-to-Stage command. Only
+    /// produced for a Document row (the Stage pane displays a routed document by id); a Canvas/Bookmark
+    /// row's Route-to-Stage item is disabled, so this never fires for them.
+    RouteToStage,
 }
 
-/// Build the explorer-row context-menu item list for a row of `kind`. ONLY a `Bookmark` row carries a
-/// genuine Loom-block id, so it is the only kind whose `rename` is ENABLED (it PATCHes that block via
-/// the verified endpoint). A `Document` row's id is a DOCUMENT id and a `Canvas` row's id is a CANVAS
-/// id — neither is a Loom-block id, so both have `rename` disabled + disclosed (PATCHing
-/// `/loom/blocks/{document_or_canvas_id}` would 404 — different id space). `reveal_in_graph` is always
+/// Build the explorer-row context-menu item list for a row of `kind`. Bookmark and document rename are
+/// enabled but dispatch to distinct typed handlers. `reveal_in_graph` is always
 /// disabled + disclosed: WP-011 has no graph/loom-view pane to reveal into (verified — no such
 /// `PaneType`).
 pub fn explorer_context_items(kind: ExplorerRowKind) -> Vec<ContextMenuItem> {
     let rename = match kind {
-        ExplorerRowKind::Bookmark => ContextMenuItem::action(explorer_ids::RENAME, "Rename"),
-        ExplorerRowKind::Document => ContextMenuItem::action(explorer_ids::RENAME, "Rename")
-            .disabled("Documents are not Loom blocks; document rename needs a document endpoint (future MT)"),
-        ExplorerRowKind::Canvas => ContextMenuItem::action(explorer_ids::RENAME, "Rename")
-            .disabled("Canvas rows are not Loom blocks (no rename endpoint)"),
+        ExplorerRowKind::Bookmark | ExplorerRowKind::Document | ExplorerRowKind::Canvas => {
+            ContextMenuItem::action(explorer_ids::RENAME, "Rename")
+        }
+    };
+    // MT-033: "Route to Stage" — ENABLED only for a Document row (the Stage pane's `Document` content
+    // variant routes a rich document by id). A Canvas/Bookmark row's Route-to-Stage is disabled +
+    // disclosed (the Stage pane displays a routed document/selection/CKC item; a canvas/bookmark stage
+    // route is a later MT) — honest enable/disable, never faked.
+    let route_to_stage = match kind {
+        ExplorerRowKind::Document => {
+            ContextMenuItem::action(explorer_ids::ROUTE_TO_STAGE, "Route to Stage")
+        }
+        ExplorerRowKind::Canvas => {
+            ContextMenuItem::action(explorer_ids::ROUTE_TO_STAGE, "Route to Stage").disabled(
+                "Routing a canvas to the Stage pane is a later MT (Stage displays documents)",
+            )
+        }
+        ExplorerRowKind::Bookmark => {
+            ContextMenuItem::action(explorer_ids::ROUTE_TO_STAGE, "Route to Stage").disabled(
+                "Routing a bookmark to the Stage pane is a later MT (Stage displays documents)",
+            )
+        }
     };
     ContextMenu::new("explorer")
         .item(ContextMenuItem::action(explorer_ids::OPEN, "Open"))
-        .item(ContextMenuItem::action(explorer_ids::COPY_PATH, "Copy Path"))
+        .item(ContextMenuItem::action(
+            explorer_ids::COPY_PATH,
+            "Copy Path",
+        ))
         .separator()
         .item(rename)
         .item(
             ContextMenuItem::action(explorer_ids::REVEAL_IN_GRAPH, "Reveal in Graph")
                 .disabled("No graph/loom view surface in this build (future)"),
         )
+        .separator()
+        .item(route_to_stage)
         .into_items()
 }
 
 /// Map a confirmed explorer-row menu id to its typed action, honoring the row `kind`: `rename` fires
-/// ONLY for a `Bookmark` row (the only kind backed by a genuine Loom-block id). A `Document` or
-/// `Canvas` row's `rename` id maps to `None` (its item is disabled, so it cannot be confirmed — this is
-/// the belt-and-braces second line of defence that also guarantees a document/canvas id can never reach
-/// the Loom-block PATCH). `reveal_in_graph` and unknown ids map to `None`.
+/// only the handler for that row's id space. `reveal_in_graph` and unknown ids map to `None`.
 pub fn explorer_action_for_id(id: &str, kind: ExplorerRowKind) -> Option<ExplorerMenuAction> {
     match id {
         explorer_ids::OPEN => Some(ExplorerMenuAction::Open),
         explorer_ids::COPY_PATH => Some(ExplorerMenuAction::CopyPath),
         explorer_ids::RENAME => match kind {
             ExplorerRowKind::Bookmark => Some(ExplorerMenuAction::Rename),
-            ExplorerRowKind::Document | ExplorerRowKind::Canvas => None,
+            ExplorerRowKind::Document => Some(ExplorerMenuAction::RenameDocument),
+            ExplorerRowKind::Canvas => Some(ExplorerMenuAction::RenameCanvas),
+        },
+        // MT-033: Route-to-Stage fires ONLY for a Document row (the Stage pane displays a routed
+        // document); a Canvas/Bookmark row's item is disabled, so even a confirmed id maps to None
+        // (belt-and-braces second line of defence, mirroring the rename gating).
+        explorer_ids::ROUTE_TO_STAGE => match kind {
+            ExplorerRowKind::Document => Some(ExplorerMenuAction::RouteToStage),
+            ExplorerRowKind::Canvas | ExplorerRowKind::Bookmark => None,
         },
         _ => None,
     }
@@ -470,7 +523,11 @@ pub struct LoomNodeState {
 /// edges. `connect`/`disconnect`/`delete` are V1 stubs — disabled + disclosed (no fake-enable).
 pub fn loom_node_context_items(state: &LoomNodeState) -> Vec<ContextMenuItem> {
     let pin_label = if state.pinned { "Unpin" } else { "Pin" };
-    let fav_label = if state.favorite { "Unfavorite" } else { "Favorite" };
+    let fav_label = if state.favorite {
+        "Unfavorite"
+    } else {
+        "Favorite"
+    };
     let disconnect = if state.has_edges {
         ContextMenuItem::action(loom_ids::DISCONNECT, "Disconnect")
             .disabled("Disconnect is a future surface (no edge-edit endpoint wired)")
@@ -480,7 +537,10 @@ pub fn loom_node_context_items(state: &LoomNodeState) -> Vec<ContextMenuItem> {
     };
     ContextMenu::new("loom")
         .item(ContextMenuItem::action(loom_ids::OPEN, "Open Block"))
-        .item(ContextMenuItem::action(loom_ids::OPEN_TO_SIDE, "Open to Side"))
+        .item(ContextMenuItem::action(
+            loom_ids::OPEN_TO_SIDE,
+            "Open to Side",
+        ))
         .separator()
         .item(ContextMenuItem::action(loom_ids::RENAME, "Rename..."))
         .item(ContextMenuItem::action(loom_ids::PIN, pin_label))
@@ -492,8 +552,14 @@ pub fn loom_node_context_items(state: &LoomNodeState) -> Vec<ContextMenuItem> {
         )
         .item(disconnect)
         .separator()
-        .item(ContextMenuItem::action(loom_ids::COPY_BLOCK_ID, "Copy Block ID"))
-        .item(ContextMenuItem::action(loom_ids::REVEAL_IN_PANEL, "Reveal in Block Panel"))
+        .item(ContextMenuItem::action(
+            loom_ids::COPY_BLOCK_ID,
+            "Copy Block ID",
+        ))
+        .item(ContextMenuItem::action(
+            loom_ids::REVEAL_IN_PANEL,
+            "Reveal in Block Panel",
+        ))
         .separator()
         .item(
             ContextMenuItem::action(loom_ids::DELETE, "Delete Block")
@@ -510,8 +576,12 @@ pub fn loom_node_action_for_id(id: &str, state: &LoomNodeState) -> Option<LoomNo
         loom_ids::OPEN => Some(LoomNodeMenuAction::Open),
         loom_ids::OPEN_TO_SIDE => Some(LoomNodeMenuAction::OpenToSide),
         loom_ids::RENAME => Some(LoomNodeMenuAction::Rename),
-        loom_ids::PIN => Some(LoomNodeMenuAction::TogglePin { target: !state.pinned }),
-        loom_ids::FAVORITE => Some(LoomNodeMenuAction::ToggleFavorite { target: !state.favorite }),
+        loom_ids::PIN => Some(LoomNodeMenuAction::TogglePin {
+            target: !state.pinned,
+        }),
+        loom_ids::FAVORITE => Some(LoomNodeMenuAction::ToggleFavorite {
+            target: !state.favorite,
+        }),
         loom_ids::COPY_BLOCK_ID => Some(LoomNodeMenuAction::CopyBlockId),
         loom_ids::REVEAL_IN_PANEL => Some(LoomNodeMenuAction::RevealInPanel),
         _ => None,
@@ -619,12 +689,21 @@ pub fn canvas_node_context_items(state: &CanvasNodeState) -> Vec<ContextMenuItem
         )
         .item(remove_edges)
         .separator()
-        .item(ContextMenuItem::action(canvas_ids::MOVE_TO_FRONT, "Bring to Front"))
-        .item(ContextMenuItem::action(canvas_ids::MOVE_TO_BACK, "Send to Back"))
+        .item(ContextMenuItem::action(
+            canvas_ids::MOVE_TO_FRONT,
+            "Bring to Front",
+        ))
+        .item(ContextMenuItem::action(
+            canvas_ids::MOVE_TO_BACK,
+            "Send to Back",
+        ))
         .separator()
         .item(copy_block_id)
         .separator()
-        .item(ContextMenuItem::action(canvas_ids::REMOVE, "Remove from Canvas"))
+        .item(ContextMenuItem::action(
+            canvas_ids::REMOVE,
+            "Remove from Canvas",
+        ))
         .item(
             ContextMenuItem::action(canvas_ids::DELETE_BLOCK, "Delete Block")
                 .disabled("Delete block needs a confirmation dialog (future surface)"),
@@ -635,7 +714,10 @@ pub fn canvas_node_context_items(state: &CanvasNodeState) -> Vec<ContextMenuItem
 /// Map a confirmed canvas-node menu id to its typed action, honoring `state.kind` (an `open_block` on a
 /// card, or `edit_card` on a block, is disabled — so even a confirmed id maps to `None`, the
 /// belt-and-braces second line of defence). Stubs / unknown ids map to `None`.
-pub fn canvas_node_action_for_id(id: &str, state: &CanvasNodeState) -> Option<CanvasNodeMenuAction> {
+pub fn canvas_node_action_for_id(
+    id: &str,
+    state: &CanvasNodeState,
+) -> Option<CanvasNodeMenuAction> {
     let is_block = matches!(state.kind, CanvasNodeKind::Block);
     let is_card = matches!(state.kind, CanvasNodeKind::Card);
     match id {
@@ -725,8 +807,14 @@ pub fn source_control_context_items(state: &ScmRowState) -> Vec<ContextMenuItem>
         .item(unstage)
         .item(discard)
         .separator()
-        .item(ContextMenuItem::action(scm_ids::DIFF_WORKTREE, "Show Worktree Diff"))
-        .item(ContextMenuItem::action(scm_ids::DIFF_STAGED, "Show Staged Diff"))
+        .item(ContextMenuItem::action(
+            scm_ids::DIFF_WORKTREE,
+            "Show Worktree Diff",
+        ))
+        .item(ContextMenuItem::action(
+            scm_ids::DIFF_STAGED,
+            "Show Staged Diff",
+        ))
         .item(ContextMenuItem::action(scm_ids::BLAME, "Show Line Blame"))
         .separator()
         .item(
@@ -866,18 +954,18 @@ pub fn console_row_action_for_id(id: &str) -> Option<ConsoleRowMenuAction> {
     match id {
         console_ids::COPY_LINE => Some(ConsoleRowMenuAction::CopyLine),
         console_ids::COPY_ALL => Some(ConsoleRowMenuAction::CopyAll),
-        console_ids::FILTER_INPUT => {
-            Some(ConsoleRowMenuAction::SetFilter(Some(ConsoleEntryKind::Input)))
-        }
-        console_ids::FILTER_RESULT => {
-            Some(ConsoleRowMenuAction::SetFilter(Some(ConsoleEntryKind::Result)))
-        }
-        console_ids::FILTER_ERROR => {
-            Some(ConsoleRowMenuAction::SetFilter(Some(ConsoleEntryKind::Error)))
-        }
-        console_ids::FILTER_OUTPUT => {
-            Some(ConsoleRowMenuAction::SetFilter(Some(ConsoleEntryKind::Output)))
-        }
+        console_ids::FILTER_INPUT => Some(ConsoleRowMenuAction::SetFilter(Some(
+            ConsoleEntryKind::Input,
+        ))),
+        console_ids::FILTER_RESULT => Some(ConsoleRowMenuAction::SetFilter(Some(
+            ConsoleEntryKind::Result,
+        ))),
+        console_ids::FILTER_ERROR => Some(ConsoleRowMenuAction::SetFilter(Some(
+            ConsoleEntryKind::Error,
+        ))),
+        console_ids::FILTER_OUTPUT => Some(ConsoleRowMenuAction::SetFilter(Some(
+            ConsoleEntryKind::Output,
+        ))),
         console_ids::FILTER_ALL => Some(ConsoleRowMenuAction::SetFilter(None)),
         console_ids::CLEAR => Some(ConsoleRowMenuAction::Clear),
         _ => None,
@@ -991,8 +1079,10 @@ pub fn drawer_item_context_items(
     // `drawer_send_to_pane_target` (string-prefix parse), so leaking is bounded by the open-pane count
     // at right-click time and the parent id stays the stable `drawer.send_to_pane`.
     let children: Vec<ContextMenuItem> = if open_panes.is_empty() {
-        vec![ContextMenuItem::action("drawer.send_to_pane.__none", "No open panes")
-            .disabled("No open panes to send to")]
+        vec![
+            ContextMenuItem::action("drawer.send_to_pane.__none", "No open panes")
+                .disabled("No open panes to send to"),
+        ]
     } else {
         open_panes
             .iter()
@@ -1007,10 +1097,20 @@ pub fn drawer_item_context_items(
     ContextMenu::new("drawer")
         .item(ContextMenuItem::action(drawer_ids::STOW, "Stow"))
         .item(ContextMenuItem::action(drawer_ids::PIN, pin_label))
-        .item(ContextMenuItem::action(drawer_ids::PROMOTE, "Promote to Pane"))
-        .item(ContextMenuItem::submenu(drawer_ids::SEND_TO_PANE, "Send to Pane...", children))
+        .item(ContextMenuItem::action(
+            drawer_ids::PROMOTE,
+            "Promote to Pane",
+        ))
+        .item(ContextMenuItem::submenu(
+            drawer_ids::SEND_TO_PANE,
+            "Send to Pane...",
+            children,
+        ))
         .separator()
-        .item(ContextMenuItem::action(drawer_ids::COPY_TO_PROMPT, "Copy to Prompt"))
+        .item(ContextMenuItem::action(
+            drawer_ids::COPY_TO_PROMPT,
+            "Copy to Prompt",
+        ))
         .item(
             ContextMenuItem::action(drawer_ids::ATTACH_EVIDENCE, "Attach as Evidence")
                 .disabled("Evidence-system link is a future surface (V1 stub)"),
@@ -1038,18 +1138,23 @@ pub fn drawer_send_to_pane_target(id: &str) -> Option<&str> {
 /// Map a confirmed drawer-item menu id to its typed action, computing the pin toggle TARGET from the
 /// fresh cached `state`. A `send_to_pane.{pane_id}` child returns `SendToPane`. The submenu HEADER, the
 /// evidence/artifact stubs, and unknown ids map to `None`.
-pub fn drawer_item_action_for_id(id: &str, state: &DrawerItemState) -> Option<DrawerItemMenuAction> {
+pub fn drawer_item_action_for_id(
+    id: &str,
+    state: &DrawerItemState,
+) -> Option<DrawerItemMenuAction> {
     match id {
         drawer_ids::STOW => Some(DrawerItemMenuAction::Stow),
-        drawer_ids::PIN => Some(DrawerItemMenuAction::TogglePin { target: !state.pinned }),
+        drawer_ids::PIN => Some(DrawerItemMenuAction::TogglePin {
+            target: !state.pinned,
+        }),
         drawer_ids::PROMOTE => Some(DrawerItemMenuAction::Promote),
         drawer_ids::COPY_TO_PROMPT => Some(DrawerItemMenuAction::CopyToPrompt),
         drawer_ids::DISCARD => Some(DrawerItemMenuAction::Discard),
-        other => drawer_send_to_pane_target(other).map(|pane_id| {
-            DrawerItemMenuAction::SendToPane {
+        other => {
+            drawer_send_to_pane_target(other).map(|pane_id| DrawerItemMenuAction::SendToPane {
                 pane_id: pane_id.to_owned(),
-            }
-        }),
+            })
+        }
     }
 }
 
@@ -1115,7 +1220,10 @@ pub fn status_bar_context_items(state: &StatusBarSegmentState) -> Vec<ContextMen
     ContextMenu::new("statusbar")
         .item(ContextMenuItem::action(statusbar_ids::COPY_SEGMENT, "Copy"))
         .separator()
-        .item(ContextMenuItem::action(statusbar_ids::TOGGLE_VISIBILITY, visibility_label))
+        .item(ContextMenuItem::action(
+            statusbar_ids::TOGGLE_VISIBILITY,
+            visibility_label,
+        ))
         .separator()
         .item(open_panel)
         .item(ContextMenuItem::action(statusbar_ids::REFRESH, "Refresh"))
@@ -1125,18 +1233,475 @@ pub fn status_bar_context_items(state: &StatusBarSegmentState) -> Vec<ContextMen
 /// Map a confirmed status-bar-segment menu id to its typed action, computing the visibility toggle
 /// TARGET from the fresh cached `state`. `open_panel` is only produced when the segment has a related
 /// panel (else its item is disabled → maps to `None`). Unknown ids map to `None`.
-pub fn status_bar_action_for_id(id: &str, state: &StatusBarSegmentState) -> Option<StatusBarMenuAction> {
+pub fn status_bar_action_for_id(
+    id: &str,
+    state: &StatusBarSegmentState,
+) -> Option<StatusBarMenuAction> {
     match id {
         statusbar_ids::COPY_SEGMENT => Some(StatusBarMenuAction::CopySegment),
-        statusbar_ids::TOGGLE_VISIBILITY => {
-            Some(StatusBarMenuAction::ToggleVisibility { target: !state.visible })
-        }
+        statusbar_ids::TOGGLE_VISIBILITY => Some(StatusBarMenuAction::ToggleVisibility {
+            target: !state.visible,
+        }),
         statusbar_ids::OPEN_PANEL if state.related_panel_name.is_some() => {
             Some(StatusBarMenuAction::OpenPanel)
         }
         statusbar_ids::REFRESH => Some(StatusBarMenuAction::Refresh),
         _ => None,
     }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════
+// WP-KERNEL-012 MT-070 (E11 — melt-together click-through): the EDITOR-BODY and CANVAS/LOOM-NODE
+// context menus that bind to the REAL WP-012 editor actions (no placeholders on the required path).
+//
+// This is the MT-070 per-surface layer for the two right-clickable EDITOR surfaces WP-012 added on top
+// of the WP-011 shell: the code-editor BODY and the canvas/loom NODE. Same shape as every MT-020/MT-021
+// surface above — a pure `*_context_items(...)` builder returning the typed item list and a pure
+// `*_action_for_id(...)` mapper turning a confirmed stable id into a typed action enum; builders/mappers
+// hold NO egui state and perform NO mutation (dispatch happens at the wiring site, exactly as the
+// MT-019 primitive's `into_items()`/`show_on` split requires).
+//
+// ── WIRING STATUS (HONEST — read before judging the ACs): WIRED INTO THE LIVE RENDER LOOP ──
+// The wave-2/3 remediation landed the call sites. These builders/mappers are called from the live panes:
+//   - EDITOR BODY: `code_editor/panel.rs::render_editor_context_menu` builds its right-click menu from
+//     `editor_body_context_items(...)` (the MT-070 5-entry list — Rename Symbol / Quick Fix / Format
+//     Selection / Peek Definition / Create note from link) extended with the MT-046 "Copy as note
+//     reference" entry, and maps a confirmed id back through `editor_body_action_for_id`. It calls the
+//     lower-level builder directly (NOT `show_editor_body_menu` — see that helper's note).
+//   - CANVAS NODE: `graph/canvas_board.rs` (its `show`) calls `show_node_menu(...)` on a right-clicked
+//     placement and emits `CanvasEvent::NodeMenu`.
+//   - GRAPH NODE: `graph/graph_view.rs` (its `show`) calls `show_node_menu(...)` on a right-clicked node
+//     and emits `GraphEvent::NodeMenu`.
+// The host (`app.rs::route_node_menu_action`) feeds a confirmed node action through
+// `node_navigation_target` -> `navigation_bus::dispatch`; a confirmed editor-body action dispatches to the
+// real code-panel action (begin_rename / quick_fix / request_format_selection / go-to-def /
+// EditorEvent::CreateNote). No entry is a placeholder — a disabled entry maps to `None` (AC-070-4/5).
+//
+// DISPATCH-ONLY (RISK-070-1/MC-070-1, RISK-070-4/MC-070-4): every required entry resolves to a REAL,
+// already-built editor action — never a placeholder/no-op/TODO. The bindings reuse:
+//   - Rename Symbol    -> the MT-048 code-panel rename action (the SAME `begin_rename` path F2 + the
+//                         existing `code_editor/panel.rs` inline body menu fire), addressed by the
+//                         existing `code_editor::CODE_EDITOR_CTX_RENAME_SYMBOL_AUTHOR_ID`.
+//   - Quick Fix        -> the MT-049 code-actions request+open-menu (the SAME Ctrl+. path), addressed by
+//                         the existing `code_editor::code_actions::CODE_EDITOR_CTX_QUICK_FIX_AUTHOR_ID`.
+//   - Format Selection -> the MT-050 format-selection action, addressed by the existing
+//                         `code_editor::FORMAT_SELECTION_CTX_AUTHOR_ID`.
+//   - Peek/Go-to-Def   -> the MT-008 code-nav go-to-definition (the ONLY backend-touching one, indirect
+//                         via its existing handler), addressed by the existing
+//                         `code_editor::CODE_EDITOR_HOVER_GOTODEF_AUTHOR_ID`.
+//   - Create note      -> the MT-057 create-note-from-link intent (`EditorEvent::CreateNote`), which is a
+//                         cross-pane navigation that lands a new note via the MT-070 navigation bus
+//                         (`OpenNote`); addressed by a stable `ctxmenu-{editor,node}-create-note` id.
+//
+// The required entries are addressed by STABLE AccessKit author_ids reusing the WP-011 / WP-012 id
+// scheme (the existing `code_editor` CTX ids + the contract's `ctxmenu-editor-{action}` /
+// `ctxmenu-node-{action}` scheme); NO parallel id scheme (RISK-070-5/MC-070-5). The MT-019 infra turns
+// each item id into the `ctx-menu.{id}` AccessKit author_id and the menu container/items into
+// Role::Menu / Role::MenuItem nodes (AC-070-9). Because these author_ids are *stable strings already
+// chosen by the owning code-editor MTs*, the `item.id` carried by the typed model IS that exact author
+// id, so a swarm agent addresses the menu entry by the SAME id the inline editor body menu emits.
+// ═════════════════════════════════════════════════════════════════════════════════════════════════
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Surface 11: code-editor body
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Stable ids for the code-editor-body context menu (MT-070). The four code-editor actions reuse the
+/// EXACT author_ids their owning MTs (048/049/050/008) already emit on the code panel's inline body menu
+/// and AccessKit nodes, so the menu-model entry is addressable by the SAME stable id a swarm agent uses
+/// to drive the action directly (no parallel id scheme — RISK-070-5). Create-note follows the contract's
+/// `ctxmenu-editor-{action}` scheme (no pre-existing id for it on the code body).
+pub mod editor_body_ids {
+    /// MT-048 Rename Symbol — the existing code-panel context-menu author_id.
+    pub const RENAME_SYMBOL: &str = crate::code_editor::CODE_EDITOR_CTX_RENAME_SYMBOL_AUTHOR_ID;
+    /// MT-049 Quick Fix — the existing code-actions context-menu author_id.
+    pub const QUICK_FIX: &str =
+        crate::code_editor::code_actions::CODE_EDITOR_CTX_QUICK_FIX_AUTHOR_ID;
+    /// MT-050 Format Selection — the existing formatting context-menu author_id.
+    pub const FORMAT_SELECTION: &str = crate::code_editor::FORMAT_SELECTION_CTX_AUTHOR_ID;
+    /// MT-008 Peek / Go to Definition — the existing hover go-to-def author_id (the only backend-touching
+    /// action, indirect via its handler).
+    pub const PEEK_DEFINITION: &str = crate::code_editor::CODE_EDITOR_HOVER_GOTODEF_AUTHOR_ID;
+    /// MT-057 Create note from link — the contract `ctxmenu-editor-{action}` id (no pre-existing id).
+    pub const CREATE_NOTE_FROM_LINK: &str = "ctxmenu-editor-create-note";
+}
+
+/// The REAL editor action a confirmed code-editor-body menu id maps to. Each variant names a concrete,
+/// already-built WP-012 editor action — there is NO "placeholder" / "todo" variant, so a confirmed
+/// required entry can ONLY map to a live action (the type system enforces the no-dead-handler contract,
+/// AC-070-5). The wiring site dispatches the matching action:
+/// - `RenameSymbol`/`QuickFix`/`FormatSelection`/`PeekDefinition` fire the code panel's existing action
+///   (the SAME path F2 / Ctrl+. / the format menu / F12 use) via the code panel handle, and
+/// - `CreateNoteFromLink` emits the MT-057 `EditorEvent::CreateNote` intent + a `NavigationTarget`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorBodyMenuAction {
+    /// MT-048: rename the symbol under the cursor (the code panel's `begin_rename` path).
+    RenameSymbol,
+    /// MT-049: show code actions / quick fixes for the current line (the code panel's quick-fix request).
+    QuickFix,
+    /// MT-050: format the current selection (the code panel's format-selection action).
+    FormatSelection,
+    /// MT-008: peek / go to the definition of the symbol under the cursor (the only backend-touching one).
+    PeekDefinition,
+    /// MT-057: create a note from the link under the cursor (emits the create-note intent + a navigation
+    /// target to the new note).
+    CreateNoteFromLink,
+}
+
+impl EditorBodyMenuAction {
+    /// True iff this action is one of the FOUR code-editor actions AC-070-1 requires on the editor body
+    /// (Rename / Quick Fix / Format Selection / Peek). Create-note is the AC-070-2 entry, tested
+    /// separately, so it is excluded here.
+    pub fn is_required_code_action(self) -> bool {
+        matches!(
+            self,
+            EditorBodyMenuAction::RenameSymbol
+                | EditorBodyMenuAction::QuickFix
+                | EditorBodyMenuAction::FormatSelection
+                | EditorBodyMenuAction::PeekDefinition
+        )
+    }
+}
+
+/// The live availability of each editor-body action for the CURRENT caret/selection. Drives honest
+/// enable/disable: an action with no valid target is rendered DISABLED + disclosed (a disabled entry is
+/// acceptable; a dead-but-ENABLED entry is a FAIL — RISK-070-1). Read fresh from the code panel at
+/// right-click time so a stale snapshot never enables a dead entry (the same fresh-state discipline the
+/// MT-021 Loom/canvas surfaces use).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EditorBodyAvailability {
+    /// A renameable symbol is under the cursor (else Rename Symbol is disabled — MT note step 3).
+    pub symbol_under_cursor: bool,
+    /// At least one quick fix is available on the caret line (else Quick Fix is disabled).
+    pub quick_fix_available: bool,
+    /// A non-empty selection exists to format (else Format Selection is disabled).
+    pub has_selection: bool,
+    /// A definition can be resolved for the symbol under the cursor (else Peek is disabled).
+    pub definition_available: bool,
+    /// An unresolved `[[link]]` is under the cursor that a note can be created from (else Create-note is
+    /// disabled).
+    pub unresolved_link_under_cursor: bool,
+}
+
+impl Default for EditorBodyAvailability {
+    /// The "nothing actionable" default: every action disabled. A live caret over a symbol/selection/link
+    /// flips the matching flag true.
+    fn default() -> Self {
+        Self {
+            symbol_under_cursor: false,
+            quick_fix_available: false,
+            has_selection: false,
+            definition_available: false,
+            unresolved_link_under_cursor: false,
+        }
+    }
+}
+
+/// Build the code-editor-body context menu for the live `availability`. EVERY required entry is RENDERED
+/// (no fake-drop) and bound to its REAL action id (no placeholder); an action with no valid target for
+/// the current caret/selection is rendered DISABLED + disclosed (RISK-070-1 — a disabled entry is OK, a
+/// dead-but-enabled entry FAILS). The item ids ARE the stable AccessKit author_ids the owning MTs emit,
+/// so the menu-model entry and the inline editor body node share one address (no parallel id scheme,
+/// AC-070-7 / RISK-070-5).
+pub fn editor_body_context_items(availability: EditorBodyAvailability) -> Vec<ContextMenuItem> {
+    let rename = enabled_or(
+        ContextMenuItem::action(editor_body_ids::RENAME_SYMBOL, "Rename Symbol")
+            .with_shortcut("F2"),
+        availability.symbol_under_cursor,
+        "No symbol under the cursor to rename",
+    );
+    let quick_fix = enabled_or(
+        ContextMenuItem::action(editor_body_ids::QUICK_FIX, "Quick Fix...").with_shortcut("Ctrl+."),
+        availability.quick_fix_available,
+        "No quick fixes available on this line",
+    );
+    let format_selection = enabled_or(
+        ContextMenuItem::action(editor_body_ids::FORMAT_SELECTION, "Format Selection")
+            .with_shortcut("Ctrl+K Ctrl+F"),
+        availability.has_selection,
+        "Select code first to format a range",
+    );
+    let peek = enabled_or(
+        ContextMenuItem::action(editor_body_ids::PEEK_DEFINITION, "Peek Definition")
+            .with_shortcut("F12"),
+        availability.definition_available,
+        "No definition under the cursor",
+    );
+    let create_note = enabled_or(
+        ContextMenuItem::action(
+            editor_body_ids::CREATE_NOTE_FROM_LINK,
+            "Create note from link",
+        ),
+        availability.unresolved_link_under_cursor,
+        "No unresolved [[link]] under the cursor",
+    );
+    ContextMenu::new("editor-body")
+        .item(rename)
+        .item(quick_fix)
+        .item(format_selection)
+        .separator()
+        .item(peek)
+        .separator()
+        .item(create_note)
+        .into_items()
+}
+
+/// Map a confirmed code-editor-body menu id to its REAL editor action, honoring `availability` (a
+/// disabled entry — no valid target — maps to `None`, the belt-and-braces second line of defence that
+/// also guarantees a dead-but-enabled entry can never reach the action layer, AC-070-5 / MC-070-1).
+/// Every REQUIRED id, when available, maps to a real `EditorBodyMenuAction` — there is no id on the
+/// required path that resolves to a placeholder/no-op.
+pub fn editor_body_action_for_id(
+    id: &str,
+    availability: EditorBodyAvailability,
+) -> Option<EditorBodyMenuAction> {
+    match id {
+        editor_body_ids::RENAME_SYMBOL if availability.symbol_under_cursor => {
+            Some(EditorBodyMenuAction::RenameSymbol)
+        }
+        editor_body_ids::QUICK_FIX if availability.quick_fix_available => {
+            Some(EditorBodyMenuAction::QuickFix)
+        }
+        editor_body_ids::FORMAT_SELECTION if availability.has_selection => {
+            Some(EditorBodyMenuAction::FormatSelection)
+        }
+        editor_body_ids::PEEK_DEFINITION if availability.definition_available => {
+            Some(EditorBodyMenuAction::PeekDefinition)
+        }
+        editor_body_ids::CREATE_NOTE_FROM_LINK if availability.unresolved_link_under_cursor => {
+            Some(EditorBodyMenuAction::CreateNoteFromLink)
+        }
+        _ => None,
+    }
+}
+
+/// The five required code-editor-body entry ids, in menu order, for the no-dead-handler audit (AC-070-5
+/// / MC-070-1). A test walks each one with full availability and asserts it resolves to a real
+/// `EditorBodyMenuAction` — never `None` (a no-op) — and that every required id is one of the stable
+/// reused author_ids (no parallel id scheme).
+pub const EDITOR_BODY_REQUIRED_IDS: &[&str] = &[
+    editor_body_ids::RENAME_SYMBOL,
+    editor_body_ids::QUICK_FIX,
+    editor_body_ids::FORMAT_SELECTION,
+    editor_body_ids::PEEK_DEFINITION,
+    editor_body_ids::CREATE_NOTE_FROM_LINK,
+];
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Surface 12: canvas / loom node (MT-070 editor-node menu)
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Stable ids for the canvas/loom-NODE editor context menu (MT-070). DISTINCT from the MT-021
+/// `loom_ids`/`canvas_ids` surfaces above (those are the WP-011 graph/canvas management menus — pin,
+/// favorite, z-order, …); THIS surface is the MT-070 melt-together NODE menu offering the node-appropriate
+/// subset of EDITOR navigation actions the contract names (Open note / Reveal node / Create note from
+/// link). Ids follow the contract's `ctxmenu-node-{action}` scheme (no parallel id scheme — RISK-070-5).
+pub mod node_menu_ids {
+    /// Route this exact canvas node to the Stage pane through the shared Stage interop bus.
+    pub const ROUTE_TO_STAGE: &str = "ctxmenu-node-route-to-stage";
+    /// Open the node's backing note/document (a `NavigationTarget::OpenNote`).
+    pub const OPEN_NOTE: &str = "ctxmenu-node-open-note";
+    /// Reveal/focus the node in its pane (a `NavigationTarget::RevealNode`).
+    pub const REVEAL_NODE: &str = "ctxmenu-node-reveal-node";
+    /// Create a note from the node's link (the SAME MT-057 create-note action the editor body offers).
+    pub const CREATE_NOTE_FROM_LINK: &str = "ctxmenu-node-create-note";
+}
+
+/// The REAL navigation/editor action a confirmed canvas/loom-NODE editor-menu id maps to. Like
+/// [`EditorBodyMenuAction`], there is NO placeholder variant — every variant is a live action: the two
+/// navigation actions dispatch a `NavigationTarget` through the MT-070 navigation bus, and create-note
+/// emits the SAME MT-057 intent the editor body uses (AC-070-4 — each entry resolves to a registered
+/// NavHandler target or the real create-note handler).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeMenuAction {
+    /// Route the clicked node through the established CanvasNodeRef -> Stage interop path.
+    RouteToStage,
+    /// Open the node's backing note (`NavigationTarget::OpenNote`).
+    OpenNote,
+    /// Reveal/focus the node in its pane (`NavigationTarget::RevealNode`).
+    RevealNode,
+    /// Create a note from the node's link (the MT-057 create-note action).
+    CreateNoteFromLink,
+}
+
+/// What a canvas/loom node can navigate to, driving honest enable/disable: a node backed by a real
+/// document enables Open note; a node with a stable id enables Reveal node; a node carrying an unresolved
+/// link enables Create-note. Route to Stage additionally requires a live Canvas board route; a stable node
+/// id alone is not sufficient. Read fresh from the clicked node and its live surface at right-click time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NodeMenuAvailability {
+    /// `Some(false)` means a Canvas card is visible from a retained but pending/failed projection.
+    /// Every Canvas node action must then fail closed with the projection-specific reason. Graph nodes
+    /// use `None`; confirmed Canvas nodes use `Some(true)`.
+    pub canvas_projection_confirmed: Option<bool>,
+    /// The node has a backing note/document to open (else Open note is disabled).
+    pub has_note: bool,
+    /// The node has a stable id to reveal/focus (else Reveal node is disabled).
+    pub has_node_id: bool,
+    /// The current surface has a live Canvas board context that can build the Stage route. Graph nodes and
+    /// detached/identity-incomplete boards set this false even when the node itself has a stable id.
+    pub can_route_to_stage: bool,
+    /// The node carries an unresolved link a note can be created from (else Create-note is disabled).
+    pub unresolved_link: bool,
+}
+
+/// Build the canvas/loom-NODE editor context menu for the live `availability`. EVERY entry is RENDERED
+/// and bound to its REAL action; an action with no valid target for the node is DISABLED + disclosed
+/// (RISK-070-1). The node menu offers the node-appropriate subset (Route to Stage / Open note / Reveal
+/// node / Create note from link) supported by its live source surface.
+pub fn node_context_items(availability: NodeMenuAvailability) -> Vec<ContextMenuItem> {
+    let source_available = availability.canvas_projection_confirmed != Some(false);
+    let unavailable_reason = "Canvas projection is pending, failed, or stale";
+    let route_to_stage = enabled_or(
+        ContextMenuItem::action(node_menu_ids::ROUTE_TO_STAGE, "Route to Stage"),
+        source_available && availability.has_node_id && availability.can_route_to_stage,
+        if source_available {
+            "Route to Stage requires a stable node id and a live Canvas board context"
+        } else {
+            unavailable_reason
+        },
+    );
+    let open_note = enabled_or(
+        ContextMenuItem::action(node_menu_ids::OPEN_NOTE, "Open Note"),
+        source_available && availability.has_note,
+        if source_available {
+            "This node has no backing note to open"
+        } else {
+            unavailable_reason
+        },
+    );
+    let reveal_node = enabled_or(
+        ContextMenuItem::action(node_menu_ids::REVEAL_NODE, "Reveal Node"),
+        source_available && availability.has_node_id,
+        if source_available {
+            "This node has no stable id to reveal"
+        } else {
+            unavailable_reason
+        },
+    );
+    let create_note = enabled_or(
+        ContextMenuItem::action(
+            node_menu_ids::CREATE_NOTE_FROM_LINK,
+            "Create note from link",
+        ),
+        source_available && availability.unresolved_link,
+        if source_available {
+            "No unresolved link on this node"
+        } else {
+            unavailable_reason
+        },
+    );
+    ContextMenu::new("editor-node")
+        .item(route_to_stage)
+        .separator()
+        .item(open_note)
+        .item(reveal_node)
+        .separator()
+        .item(create_note)
+        .into_items()
+}
+
+/// Map a confirmed canvas/loom-NODE editor-menu id to its REAL action, honoring `availability` (a
+/// disabled entry maps to `None`). Every entry, when available, maps to a real `NodeMenuAction` — no id
+/// on this surface resolves to a placeholder (AC-070-4 / MC-070-1).
+pub fn node_action_for_id(id: &str, availability: NodeMenuAvailability) -> Option<NodeMenuAction> {
+    if availability.canvas_projection_confirmed == Some(false) {
+        return None;
+    }
+    match id {
+        node_menu_ids::ROUTE_TO_STAGE
+            if availability.has_node_id && availability.can_route_to_stage =>
+        {
+            Some(NodeMenuAction::RouteToStage)
+        }
+        node_menu_ids::OPEN_NOTE if availability.has_note => Some(NodeMenuAction::OpenNote),
+        node_menu_ids::REVEAL_NODE if availability.has_node_id => Some(NodeMenuAction::RevealNode),
+        node_menu_ids::CREATE_NOTE_FROM_LINK if availability.unresolved_link => {
+            Some(NodeMenuAction::CreateNoteFromLink)
+        }
+        _ => None,
+    }
+}
+
+/// The four required canvas/loom-NODE editor-menu ids, in menu order, for the no-dead-handler audit
+/// (AC-070-4 / MC-070-1).
+pub const NODE_MENU_REQUIRED_IDS: &[&str] = &[
+    node_menu_ids::ROUTE_TO_STAGE,
+    node_menu_ids::OPEN_NOTE,
+    node_menu_ids::REVEAL_NODE,
+    node_menu_ids::CREATE_NOTE_FROM_LINK,
+];
+
+/// Build the [`crate::navigation_bus::NavigationTarget`] a confirmed node nav action maps to, so a node
+/// menu Open-Note / Reveal-Node activation dispatches through the MT-070 navigation bus to the live pane
+/// by stable id (AC-070-4). `pane_id` is the clicked node's pane; `node_id` is its stable node/block id;
+/// `note_id` is its backing note id (for Open Note). Returns `None` for `CreateNoteFromLink` (which emits
+/// the MT-057 create-note intent rather than navigating an existing target) and for any non-navigation
+/// action.
+pub fn node_navigation_target(
+    action: NodeMenuAction,
+    pane_id: &crate::pane_registry::PaneId,
+    node_id: &str,
+    note_id: Option<&str>,
+) -> Option<crate::navigation_bus::NavigationTarget> {
+    use crate::navigation_bus::NavigationTarget;
+    match action {
+        NodeMenuAction::RouteToStage => None,
+        NodeMenuAction::OpenNote => note_id.map(|id| NavigationTarget::OpenNote {
+            note_id: id.to_owned(),
+        }),
+        NodeMenuAction::RevealNode => Some(NavigationTarget::RevealNode {
+            pane_id: pane_id.clone(),
+            node_id: node_id.to_owned(),
+        }),
+        // Create-note is not a navigation to an EXISTING target; the wiring site emits the MT-057
+        // EditorEvent::CreateNote intent and then navigates to the NEW note once it is created.
+        NodeMenuAction::CreateNoteFromLink => None,
+    }
+}
+
+/// Open the code-editor-body context menu on `response` (secondary-click) and return the REAL editor
+/// action a confirmed enabled entry maps to, or `None` (no confirmation this frame, or a disabled entry).
+/// This is the ONE call a code-editor body wires to its right-click: it builds the typed item list for
+/// the live `availability`, renders it through the MT-019 [`ContextMenu::show_on`] primitive (which emits
+/// the Role::Menu container + Role::MenuItem nodes carrying the stable `ctx-menu.{id}` author_ids —
+/// AC-070-9), and maps the confirmed id back to its real action through [`editor_body_action_for_id`]
+/// (so a disabled/dead entry can never fire — AC-070-5). Reuses the WP-011 primitive verbatim — NO new
+/// menu-rendering infrastructure (AC-070-7 / RISK-070-4).
+///
+/// UNUSED-IN-PROD CONVENIENCE WRAPPER (not dead — exercised by `tests/test_context_menu_surfaces.rs`):
+/// the LIVE code-editor body (`code_editor/panel.rs::render_editor_context_menu`) does NOT call this
+/// wrapper. It builds the menu from the lower-level `editor_body_context_items(...)` directly so it can
+/// append the MT-046 "Copy as note reference" entry after the MT-070 list, then maps confirmed ids with
+/// `editor_body_action_for_id`. This wrapper packages the same build+show+map for a caller that wants the
+/// bare MT-070 list without the extra entry; it stays as a tested convenience surface + the node-menu
+/// twin's symmetry.
+pub fn show_editor_body_menu(
+    response: &egui::Response,
+    availability: EditorBodyAvailability,
+) -> Option<EditorBodyMenuAction> {
+    let menu = ContextMenu::new("editor-body").items(editor_body_context_items(availability));
+    let confirmed = menu.show_on(response)?;
+    editor_body_action_for_id(confirmed, availability)
+}
+
+/// Open the canvas/loom-NODE editor context menu on `response` (secondary-click) and return the REAL node
+/// action a confirmed enabled entry maps to, or `None`. The node-surface twin of
+/// [`show_editor_body_menu`]: same WP-011 primitive, same no-dead-handler mapping (AC-070-4), same
+/// Role::Menu / Role::MenuItem AccessKit emission (AC-070-9).
+///
+/// LIVE CALLERS: `graph/canvas_board.rs` (its `show`, on a right-clicked placement) and
+/// `graph/graph_view.rs` (its `show`, on a right-clicked graph node) call this helper and emit
+/// `CanvasEvent::NodeMenu` / `GraphEvent::NodeMenu`. The host (`app.rs::route_node_menu_action`) feeds the
+/// returned [`NodeMenuAction`] through [`node_navigation_target`] -> [`crate::navigation_bus::dispatch`]
+/// on the live shell — the MT-070 click-through, landed in the wave-2/3 remediation.
+pub fn show_node_menu(
+    response: &egui::Response,
+    availability: NodeMenuAvailability,
+) -> Option<NodeMenuAction> {
+    let menu = ContextMenu::new("editor-node").items(node_context_items(availability));
+    let confirmed = menu.show_on(response)?;
+    node_action_for_id(confirmed, availability)
 }
 
 /// Helper: keep `item` enabled, or disable it with `reason` when `enabled` is false. Centralizes the
@@ -1223,7 +1788,12 @@ mod tests {
         let items = project_tab_context_items(false, 2);
         assert_eq!(
             collect_item_ids(&items),
-            vec!["project.activate", "project.new", "project.rename", "project.close"],
+            vec![
+                "project.activate",
+                "project.new",
+                "project.rename",
+                "project.close"
+            ],
         );
     }
 
@@ -1259,11 +1829,24 @@ mod tests {
     #[test]
     fn future_target_items_are_disabled_and_unmapped() {
         let items = tab_context_items(0, 2, false);
-        for fid in [tab_ids::SPLIT_RIGHT, tab_ids::SPLIT_DOWN, tab_ids::MOVE_TO_NEW_WINDOW] {
+        for fid in [
+            tab_ids::SPLIT_RIGHT,
+            tab_ids::SPLIT_DOWN,
+            tab_ids::MOVE_TO_NEW_WINDOW,
+        ] {
             let item = items.iter().find(|i| i.id == fid).unwrap();
-            assert!(!item.enabled, "{fid} is disabled (future target, no fake-enable)");
-            assert!(item.disabled_reason.is_some(), "{fid} discloses why it is disabled");
-            assert!(tab_action_for_id(fid).is_none(), "{fid} maps to no fireable action");
+            assert!(
+                !item.enabled,
+                "{fid} is disabled (future target, no fake-enable)"
+            );
+            assert!(
+                item.disabled_reason.is_some(),
+                "{fid} discloses why it is disabled"
+            );
+            assert!(
+                tab_action_for_id(fid).is_none(),
+                "{fid} maps to no fireable action"
+            );
         }
         let pane = pane_header_context_items(false, false);
         for fid in [
@@ -1277,23 +1860,47 @@ mod tests {
         ] {
             let item = pane.iter().find(|i| i.id == fid).unwrap();
             assert!(!item.enabled, "{fid} is disabled (future target)");
-            assert!(pane_header_action_for_id(fid).is_none(), "{fid} maps to no fireable action");
+            assert!(
+                pane_header_action_for_id(fid).is_none(),
+                "{fid} maps to no fireable action"
+            );
         }
     }
 
     /// Enabled ids map to their typed action; unknown / separator ids map to none.
     #[test]
     fn enabled_ids_map_to_actions() {
-        assert_eq!(tab_action_for_id(tab_ids::CLOSE), Some(TabMenuAction::Close));
-        assert_eq!(tab_action_for_id(tab_ids::CLOSE_OTHERS), Some(TabMenuAction::CloseOthers));
-        assert_eq!(tab_action_for_id(tab_ids::CLOSE_ALL), Some(TabMenuAction::CloseAll));
-        assert_eq!(tab_action_for_id(tab_ids::PIN), Some(TabMenuAction::TogglePin));
-        assert_eq!(tab_action_for_id(tab_ids::POP_OUT), Some(TabMenuAction::PopOut));
+        assert_eq!(
+            tab_action_for_id(tab_ids::CLOSE),
+            Some(TabMenuAction::Close)
+        );
+        assert_eq!(
+            tab_action_for_id(tab_ids::CLOSE_OTHERS),
+            Some(TabMenuAction::CloseOthers)
+        );
+        assert_eq!(
+            tab_action_for_id(tab_ids::CLOSE_ALL),
+            Some(TabMenuAction::CloseAll)
+        );
+        assert_eq!(
+            tab_action_for_id(tab_ids::PIN),
+            Some(TabMenuAction::TogglePin)
+        );
+        assert_eq!(
+            tab_action_for_id(tab_ids::POP_OUT),
+            Some(TabMenuAction::PopOut)
+        );
         assert_eq!(tab_action_for_id("ctx-menu.separator"), None);
         assert_eq!(tab_action_for_id("bogus.id"), None);
 
-        assert_eq!(pane_header_action_for_id(pane_ids::LOCK), Some(PaneHeaderMenuAction::ToggleLock));
-        assert_eq!(pane_header_action_for_id(pane_ids::POP_OUT), Some(PaneHeaderMenuAction::PopOut));
+        assert_eq!(
+            pane_header_action_for_id(pane_ids::LOCK),
+            Some(PaneHeaderMenuAction::ToggleLock)
+        );
+        assert_eq!(
+            pane_header_action_for_id(pane_ids::POP_OUT),
+            Some(PaneHeaderMenuAction::PopOut)
+        );
 
         assert_eq!(
             project_tab_action_for_id(project_ids::ACTIVATE),
@@ -1306,9 +1913,23 @@ mod tests {
     #[test]
     fn pane_lock_label_reflects_state() {
         let unlocked = pane_header_context_items(false, false);
-        assert_eq!(unlocked.iter().find(|i| i.id == pane_ids::LOCK).unwrap().label, "Lock Pane");
+        assert_eq!(
+            unlocked
+                .iter()
+                .find(|i| i.id == pane_ids::LOCK)
+                .unwrap()
+                .label,
+            "Lock Pane"
+        );
         let locked = pane_header_context_items(true, false);
-        assert_eq!(locked.iter().find(|i| i.id == pane_ids::LOCK).unwrap().label, "Unlock Pane");
+        assert_eq!(
+            locked
+                .iter()
+                .find(|i| i.id == pane_ids::LOCK)
+                .unwrap()
+                .label,
+            "Unlock Pane"
+        );
     }
 
     /// The last-pane guard disables `pane.close` with the distinct "only pane" reason.
@@ -1320,17 +1941,37 @@ mod tests {
         assert_eq!(close.disabled_reason, Some("Cannot close the only pane"));
     }
 
+    #[test]
+    fn pane_popout_disabled_when_header_already_in_popout() {
+        let items = pane_header_context_items_with_popout(false, false, false);
+        let pop_out = items.iter().find(|i| i.id == pane_ids::POP_OUT).unwrap();
+        assert!(!pop_out.enabled);
+        assert_eq!(pop_out.disabled_reason, Some("Pane is already popped out"));
+    }
+
     /// Project activate is disabled for the already-active project, enabled otherwise.
     #[test]
     fn project_activate_disabled_for_active() {
         let active = project_tab_context_items(true, 2);
-        assert!(!active.iter().find(|i| i.id == project_ids::ACTIVATE).unwrap().enabled);
+        assert!(
+            !active
+                .iter()
+                .find(|i| i.id == project_ids::ACTIVATE)
+                .unwrap()
+                .enabled
+        );
         let inactive = project_tab_context_items(false, 2);
-        assert!(inactive.iter().find(|i| i.id == project_ids::ACTIVATE).unwrap().enabled);
+        assert!(
+            inactive
+                .iter()
+                .find(|i| i.id == project_ids::ACTIVATE)
+                .unwrap()
+                .enabled
+        );
     }
 
     /// Explorer-row item ids match the stable `ctx-menu.explorer.{id}` reference list (no typos), for
-    /// each row kind. A document/bookmark renames; a canvas's rename is disabled but still present.
+    /// each row kind. Every row kind exposes rename and resolves it to its own typed handler.
     #[test]
     fn explorer_item_ids_match_reference() {
         for kind in [
@@ -1346,63 +1987,67 @@ mod tests {
                     "explorer.copy_path",
                     "explorer.rename",
                     "explorer.reveal_in_graph",
+                    "explorer.route_to_stage",
                 ],
                 "explorer ids for {kind:?}",
             );
         }
     }
 
-    /// Open + Copy Path are always enabled; rename is enabled ONLY for a BOOKMARK row (the only kind
-    /// whose id is a genuine Loom-block id). A Document or Canvas row's rename is disabled+disclosed (its
-    /// id is a document/canvas id, NOT a Loom-block id — PATCHing `/loom/blocks/{id}` would 404).
-    /// reveal_in_graph is always disabled.
+    /// Open + Copy Path are always enabled. Every row kind has a distinct typed rename handler.
     #[test]
     fn explorer_enable_state_matches_row_kind() {
         for (kind, rename_enabled) in [
             (ExplorerRowKind::Bookmark, true),
-            (ExplorerRowKind::Document, false),
-            (ExplorerRowKind::Canvas, false),
+            (ExplorerRowKind::Document, true),
+            (ExplorerRowKind::Canvas, true),
         ] {
             let items = explorer_context_items(kind);
             let find = |id: &str| items.iter().find(|i| i.id == id).unwrap();
-            assert!(find(explorer_ids::OPEN).enabled, "open enabled for {kind:?}");
-            assert!(find(explorer_ids::COPY_PATH).enabled, "copy_path enabled for {kind:?}");
+            assert!(
+                find(explorer_ids::OPEN).enabled,
+                "open enabled for {kind:?}"
+            );
+            assert!(
+                find(explorer_ids::COPY_PATH).enabled,
+                "copy_path enabled for {kind:?}"
+            );
             let rename = find(explorer_ids::RENAME);
             assert_eq!(rename.enabled, rename_enabled, "rename enable for {kind:?}");
             if !rename_enabled {
-                assert!(rename.disabled_reason.is_some(), "disabled rename discloses why");
+                assert!(
+                    rename.disabled_reason.is_some(),
+                    "disabled rename discloses why"
+                );
             }
             let reveal = find(explorer_ids::REVEAL_IN_GRAPH);
-            assert!(!reveal.enabled, "reveal_in_graph disabled (no graph surface)");
-            assert!(reveal.disabled_reason.is_some(), "reveal discloses why it is disabled");
+            assert!(
+                !reveal.enabled,
+                "reveal_in_graph disabled (no graph surface)"
+            );
+            assert!(
+                reveal.disabled_reason.is_some(),
+                "reveal discloses why it is disabled"
+            );
         }
     }
 
-    /// FIX (BLOCKER): a Document row's id is a DOCUMENT id, NOT a Loom-block id, so its Rename item must
-    /// be present-but-DISABLED with a disclosed reason (mirrors the canvas-disabled assertion), and the
-    /// id-to-action mapper must refuse it — so a document id can never reach the `/loom/blocks/{id}`
-    /// PATCH (which would 404 at runtime). This is the regression guard for the adversarial finding.
+    /// A document id must resolve to the document-specific action, never the Loom-block action.
     #[test]
-    fn document_row_rename_is_present_but_disabled() {
+    fn document_row_rename_resolves_to_the_document_handler() {
         let items = explorer_context_items(ExplorerRowKind::Document);
         let rename = items
             .iter()
             .find(|i| i.id == explorer_ids::RENAME)
             .expect("Document row still RENDERS a Rename item (no fake-drop)");
-        assert!(!rename.enabled, "Document Rename is disabled (document id is not a Loom-block id)");
-        assert_eq!(
-            rename.disabled_reason,
-            Some(
-                "Documents are not Loom blocks; document rename needs a document endpoint (future MT)"
-            ),
-            "disabled Document Rename discloses the real reason",
+        assert!(
+            rename.enabled,
+            "Document Rename is live because the knowledge-document endpoint exists"
         );
-        // Belt-and-braces: even a (impossible) confirmed Document rename maps to NO fireable action,
-        // guaranteeing a document id is never routed to the Loom-block PATCH.
         assert_eq!(
             explorer_action_for_id(explorer_ids::RENAME, ExplorerRowKind::Document),
-            None,
-            "Document rename maps to no action (disabled, wrong id space)",
+            Some(ExplorerMenuAction::RenameDocument),
+            "Document rename maps to its dedicated handler",
         );
     }
 
@@ -1411,28 +2056,29 @@ mod tests {
     /// maps to the real `Rename` action that drives the verified PATCH. This pins the post-fix contract:
     /// rename is enabled iff the row carries a real block id.
     #[test]
-    fn bookmark_row_rename_is_the_only_enabled_rename() {
+    fn bookmark_row_rename_resolves_to_the_loom_handler() {
         let bookmark = explorer_context_items(ExplorerRowKind::Bookmark);
-        let rename = bookmark.iter().find(|i| i.id == explorer_ids::RENAME).unwrap();
-        assert!(rename.enabled, "Bookmark Rename is enabled (block_id is a real Loom-block id)");
+        let rename = bookmark
+            .iter()
+            .find(|i| i.id == explorer_ids::RENAME)
+            .unwrap();
+        assert!(
+            rename.enabled,
+            "Bookmark Rename is enabled (block_id is a real Loom-block id)"
+        );
         assert_eq!(
             explorer_action_for_id(explorer_ids::RENAME, ExplorerRowKind::Bookmark),
             Some(ExplorerMenuAction::Rename),
             "Bookmark rename fires the real PATCH-driving action",
         );
-        // Cross-check: the OTHER two kinds do NOT enable rename, so Bookmark is the sole enabled rename.
-        for other in [ExplorerRowKind::Document, ExplorerRowKind::Canvas] {
-            let r = explorer_context_items(other)
-                .into_iter()
-                .find(|i| i.id == explorer_ids::RENAME)
-                .unwrap();
-            assert!(!r.enabled, "{other:?} rename is disabled (not a Loom-block id)");
-        }
+        assert_eq!(
+            explorer_action_for_id(explorer_ids::RENAME, ExplorerRowKind::Canvas),
+            Some(ExplorerMenuAction::RenameCanvas),
+        );
     }
 
     /// Open + Copy Path map to their typed action for EVERY row kind (they involve no backend). Rename
-    /// fires ONLY for a Bookmark row; reveal_in_graph + a document/canvas rename + unknown ids map to
-    /// none (the future-target / disabled second line of defence).
+    /// uses a handler selected by row kind; reveal_in_graph and unknown ids map to none.
     #[test]
     fn explorer_ids_map_to_actions() {
         for kind in [
@@ -1448,22 +2094,40 @@ mod tests {
                 explorer_action_for_id(explorer_ids::COPY_PATH, kind),
                 Some(ExplorerMenuAction::CopyPath)
             );
-            assert_eq!(explorer_action_for_id(explorer_ids::REVEAL_IN_GRAPH, kind), None);
+            assert_eq!(
+                explorer_action_for_id(explorer_ids::REVEAL_IN_GRAPH, kind),
+                None
+            );
             assert_eq!(explorer_action_for_id("bogus.id", kind), None);
         }
-        // Rename fires ONLY for a Bookmark row (the only Loom-block-backed id).
+        // Bookmark rename fires the Loom-block handler; Document rename is asserted separately below.
         assert_eq!(
             explorer_action_for_id(explorer_ids::RENAME, ExplorerRowKind::Bookmark),
             Some(ExplorerMenuAction::Rename),
             "bookmark rename fires the real PATCH action",
         );
-        // A document or canvas rename is disabled (wrong id space), so even a confirmed id maps to no
-        // fireable action — a document/canvas id can never reach the Loom-block PATCH.
-        for kind in [ExplorerRowKind::Document, ExplorerRowKind::Canvas] {
+        assert_eq!(
+            explorer_action_for_id(explorer_ids::RENAME, ExplorerRowKind::Document),
+            Some(ExplorerMenuAction::RenameDocument),
+            "document rename fires only the knowledge-document action",
+        );
+        assert_eq!(
+            explorer_action_for_id(explorer_ids::RENAME, ExplorerRowKind::Canvas),
+            Some(ExplorerMenuAction::RenameCanvas),
+            "canvas rename fires only the canvas-title action",
+        );
+        // MT-033: Route-to-Stage fires ONLY for a Document row (the Stage pane displays a routed
+        // document); a Canvas/Bookmark row's item is disabled, so even a confirmed id maps to None.
+        assert_eq!(
+            explorer_action_for_id(explorer_ids::ROUTE_TO_STAGE, ExplorerRowKind::Document),
+            Some(ExplorerMenuAction::RouteToStage),
+            "document Route-to-Stage fires the route-to-stage action",
+        );
+        for kind in [ExplorerRowKind::Canvas, ExplorerRowKind::Bookmark] {
             assert_eq!(
-                explorer_action_for_id(explorer_ids::RENAME, kind),
+                explorer_action_for_id(explorer_ids::ROUTE_TO_STAGE, kind),
                 None,
-                "{kind:?} rename maps to no action (disabled, not a Loom-block id)",
+                "{kind:?} Route-to-Stage maps to no action (disabled)",
             );
         }
     }
@@ -1483,7 +2147,11 @@ mod tests {
             let mut sorted = ids.clone();
             sorted.sort_unstable();
             sorted.dedup();
-            assert_eq!(sorted.len(), ids.len(), "ids unique within surface: {ids:?}");
+            assert_eq!(
+                sorted.len(),
+                ids.len(),
+                "ids unique within surface: {ids:?}"
+            );
         }
     }
 
@@ -1524,7 +2192,14 @@ mod tests {
     #[test]
     fn loom_pin_favorite_reflect_fresh_state_and_flip() {
         let unpinned = loom_node_context_items(&loom_state(false, false, false));
-        assert_eq!(unpinned.iter().find(|i| i.id == loom_ids::PIN).unwrap().label, "Pin");
+        assert_eq!(
+            unpinned
+                .iter()
+                .find(|i| i.id == loom_ids::PIN)
+                .unwrap()
+                .label,
+            "Pin"
+        );
         assert_eq!(
             loom_node_action_for_id(loom_ids::PIN, &loom_state(false, false, false)),
             Some(LoomNodeMenuAction::TogglePin { target: true }),
@@ -1532,8 +2207,18 @@ mod tests {
         );
 
         let pinned = loom_node_context_items(&loom_state(true, true, false));
-        assert_eq!(pinned.iter().find(|i| i.id == loom_ids::PIN).unwrap().label, "Unpin");
-        assert_eq!(pinned.iter().find(|i| i.id == loom_ids::FAVORITE).unwrap().label, "Unfavorite");
+        assert_eq!(
+            pinned.iter().find(|i| i.id == loom_ids::PIN).unwrap().label,
+            "Unpin"
+        );
+        assert_eq!(
+            pinned
+                .iter()
+                .find(|i| i.id == loom_ids::FAVORITE)
+                .unwrap()
+                .label,
+            "Unfavorite"
+        );
         assert_eq!(
             loom_node_action_for_id(loom_ids::PIN, &loom_state(true, false, false)),
             Some(LoomNodeMenuAction::TogglePin { target: false }),
@@ -1597,15 +2282,33 @@ mod tests {
         let find = |items: &[ContextMenuItem], id: &str| {
             items.iter().find(|i| i.id == id).unwrap().enabled
         };
-        assert!(find(&block, canvas_ids::OPEN_BLOCK), "block enables open_block");
-        assert!(find(&block, canvas_ids::COPY_BLOCK_ID), "block enables copy_block_id");
-        assert!(!find(&block, canvas_ids::EDIT_CARD), "block disables edit_card");
-        assert!(find(&block, canvas_ids::REMOVE_EDGES), "has visual edges enables remove_edges");
+        assert!(
+            find(&block, canvas_ids::OPEN_BLOCK),
+            "block enables open_block"
+        );
+        assert!(
+            find(&block, canvas_ids::COPY_BLOCK_ID),
+            "block enables copy_block_id"
+        );
+        assert!(
+            !find(&block, canvas_ids::EDIT_CARD),
+            "block disables edit_card"
+        );
+        assert!(
+            find(&block, canvas_ids::REMOVE_EDGES),
+            "has visual edges enables remove_edges"
+        );
 
         let card = canvas_node_context_items(&canvas_state(CanvasNodeKind::Card, false));
         assert!(find(&card, canvas_ids::EDIT_CARD), "card enables edit_card");
-        assert!(!find(&card, canvas_ids::OPEN_BLOCK), "card disables open_block");
-        assert!(!find(&card, canvas_ids::REMOVE_EDGES), "no visual edges disables remove_edges");
+        assert!(
+            !find(&card, canvas_ids::OPEN_BLOCK),
+            "card disables open_block"
+        );
+        assert!(
+            !find(&card, canvas_ids::REMOVE_EDGES),
+            "no visual edges disables remove_edges"
+        );
     }
 
     /// AC: canvas.remove maps to the Remove action (DELETE placement); stubs map to none even when
@@ -1629,8 +2332,15 @@ mod tests {
             canvas_node_action_for_id(canvas_ids::REMOVE_EDGES, &block),
             Some(CanvasNodeMenuAction::RemoveEdges),
         );
-        for stub in [canvas_ids::CONNECT_TO, canvas_ids::ADD_VISUAL_EDGE, canvas_ids::DELETE_BLOCK] {
-            assert!(canvas_node_action_for_id(stub, &block).is_none(), "{stub} maps to none");
+        for stub in [
+            canvas_ids::CONNECT_TO,
+            canvas_ids::ADD_VISUAL_EDGE,
+            canvas_ids::DELETE_BLOCK,
+        ] {
+            assert!(
+                canvas_node_action_for_id(stub, &block).is_none(),
+                "{stub} maps to none"
+            );
         }
         // edit_card on a block, open_block on a card → none (belt-and-braces second line of defence).
         assert!(canvas_node_action_for_id(canvas_ids::EDIT_CARD, &block).is_none());
@@ -1675,18 +2385,33 @@ mod tests {
             items.iter().find(|i| i.id == id).unwrap().enabled
         }
         let worktree_only = source_control_context_items(&scm_state(true, false));
-        assert!(enabled(&worktree_only, scm_ids::STAGE), "worktree → stage enabled");
-        assert!(!enabled(&worktree_only, scm_ids::UNSTAGE), "no index → unstage disabled");
+        assert!(
+            enabled(&worktree_only, scm_ids::STAGE),
+            "worktree → stage enabled"
+        );
+        assert!(
+            !enabled(&worktree_only, scm_ids::UNSTAGE),
+            "no index → unstage disabled"
+        );
 
         let index_only = source_control_context_items(&scm_state(false, true));
-        assert!(enabled(&index_only, scm_ids::UNSTAGE), "index → unstage enabled");
-        assert!(!enabled(&index_only, scm_ids::STAGE), "no worktree → stage disabled");
+        assert!(
+            enabled(&index_only, scm_ids::UNSTAGE),
+            "index → unstage enabled"
+        );
+        assert!(
+            !enabled(&index_only, scm_ids::STAGE),
+            "no worktree → stage disabled"
+        );
 
         // Discard is ALWAYS disabled and carries the STUB_NO_CONFIRM marker.
         for state in [scm_state(true, true), scm_state(false, false)] {
             let items = source_control_context_items(&state);
             let discard = items.iter().find(|i| i.id == scm_ids::DISCARD).unwrap();
-            assert!(!discard.enabled, "discard always disabled (no confirm dialog yet)");
+            assert!(
+                !discard.enabled,
+                "discard always disabled (no confirm dialog yet)"
+            );
             assert!(
                 discard.disabled_reason.unwrap().contains("STUB_NO_CONFIRM"),
                 "discard disabled reason carries the STUB_NO_CONFIRM marker",
@@ -1703,7 +2428,10 @@ mod tests {
     #[test]
     fn scm_actions_map_correctly() {
         let both = scm_state(true, true);
-        assert_eq!(source_control_action_for_id(scm_ids::STAGE, &both), Some(ScmRowMenuAction::Stage));
+        assert_eq!(
+            source_control_action_for_id(scm_ids::STAGE, &both),
+            Some(ScmRowMenuAction::Stage)
+        );
         assert_eq!(
             source_control_action_for_id(scm_ids::UNSTAGE, &both),
             Some(ScmRowMenuAction::Unstage),
@@ -1716,7 +2444,10 @@ mod tests {
             source_control_action_for_id(scm_ids::DIFF_STAGED, &both),
             Some(ScmRowMenuAction::DiffStaged),
         );
-        assert_eq!(source_control_action_for_id(scm_ids::BLAME, &both), Some(ScmRowMenuAction::Blame));
+        assert_eq!(
+            source_control_action_for_id(scm_ids::BLAME, &both),
+            Some(ScmRowMenuAction::Blame)
+        );
         assert_eq!(
             source_control_action_for_id(scm_ids::COPY_PATH, &both),
             Some(ScmRowMenuAction::CopyPath),
@@ -1751,12 +2482,23 @@ mod tests {
     /// HEADER is never confirmed → maps to none.
     #[test]
     fn console_actions_map_correctly() {
-        assert_eq!(console_row_action_for_id(console_ids::COPY_LINE), Some(ConsoleRowMenuAction::CopyLine));
-        assert_eq!(console_row_action_for_id(console_ids::COPY_ALL), Some(ConsoleRowMenuAction::CopyAll));
-        assert_eq!(console_row_action_for_id(console_ids::CLEAR), Some(ConsoleRowMenuAction::Clear));
+        assert_eq!(
+            console_row_action_for_id(console_ids::COPY_LINE),
+            Some(ConsoleRowMenuAction::CopyLine)
+        );
+        assert_eq!(
+            console_row_action_for_id(console_ids::COPY_ALL),
+            Some(ConsoleRowMenuAction::CopyAll)
+        );
+        assert_eq!(
+            console_row_action_for_id(console_ids::CLEAR),
+            Some(ConsoleRowMenuAction::Clear)
+        );
         assert_eq!(
             console_row_action_for_id(console_ids::FILTER_INPUT),
-            Some(ConsoleRowMenuAction::SetFilter(Some(ConsoleEntryKind::Input))),
+            Some(ConsoleRowMenuAction::SetFilter(Some(
+                ConsoleEntryKind::Input
+            ))),
         );
         assert_eq!(
             console_row_action_for_id(console_ids::FILTER_ALL),
@@ -1771,14 +2513,23 @@ mod tests {
     #[test]
     fn list_go_to_source_gated_on_source() {
         let with_src = list_row_context_items(true);
-        assert!(with_src.iter().find(|i| i.id == list_ids::GO_TO_SOURCE).unwrap().enabled);
+        assert!(
+            with_src
+                .iter()
+                .find(|i| i.id == list_ids::GO_TO_SOURCE)
+                .unwrap()
+                .enabled
+        );
         assert_eq!(
             list_row_action_for_id(list_ids::GO_TO_SOURCE, true),
             Some(ListRowMenuAction::GoToSource),
         );
 
         let no_src = list_row_context_items(false);
-        let g = no_src.iter().find(|i| i.id == list_ids::GO_TO_SOURCE).unwrap();
+        let g = no_src
+            .iter()
+            .find(|i| i.id == list_ids::GO_TO_SOURCE)
+            .unwrap();
         assert!(!g.enabled, "no source → go_to_source disabled");
         assert!(list_row_action_for_id(list_ids::GO_TO_SOURCE, false).is_none());
     }
@@ -1833,12 +2584,23 @@ mod tests {
         );
         assert_eq!(
             drawer_item_action_for_id("drawer.send_to_pane.pane-c", &drawer_state(false)),
-            Some(DrawerItemMenuAction::SendToPane { pane_id: "pane-c".to_owned() }),
+            Some(DrawerItemMenuAction::SendToPane {
+                pane_id: "pane-c".to_owned()
+            }),
         );
-        assert_eq!(drawer_send_to_pane_target("drawer.send_to_pane.pane-c"), Some("pane-c"));
-        assert_eq!(drawer_send_to_pane_target("drawer.send_to_pane.__none"), None);
-        for stub in [drawer_ids::ATTACH_EVIDENCE, drawer_ids::CONVERT_ARTIFACT, drawer_ids::SEND_TO_PANE]
-        {
+        assert_eq!(
+            drawer_send_to_pane_target("drawer.send_to_pane.pane-c"),
+            Some("pane-c")
+        );
+        assert_eq!(
+            drawer_send_to_pane_target("drawer.send_to_pane.__none"),
+            None
+        );
+        for stub in [
+            drawer_ids::ATTACH_EVIDENCE,
+            drawer_ids::CONVERT_ARTIFACT,
+            drawer_ids::SEND_TO_PANE,
+        ] {
             assert!(
                 drawer_item_action_for_id(stub, &drawer_state(false)).is_none(),
                 "{stub} maps to none (stub or submenu header)",
@@ -1875,22 +2637,40 @@ mod tests {
     #[test]
     fn status_bar_open_panel_and_actions() {
         let with_panel = status_bar_context_items(&statusbar_state(true, Some("System Status")));
-        let open = with_panel.iter().find(|i| i.id == statusbar_ids::OPEN_PANEL).unwrap();
-        assert!(open.enabled, "segment with a related panel enables open_panel");
-        assert_eq!(open.label, "Open System Status", "label names the related panel");
+        let open = with_panel
+            .iter()
+            .find(|i| i.id == statusbar_ids::OPEN_PANEL)
+            .unwrap();
+        assert!(
+            open.enabled,
+            "segment with a related panel enables open_panel"
+        );
+        assert_eq!(
+            open.label, "Open System Status",
+            "label names the related panel"
+        );
         assert_eq!(
             status_bar_action_for_id(statusbar_ids::OPEN_PANEL, &statusbar_state(true, Some("x"))),
             Some(StatusBarMenuAction::OpenPanel),
         );
 
         let no_panel = status_bar_context_items(&statusbar_state(true, None));
-        let open = no_panel.iter().find(|i| i.id == statusbar_ids::OPEN_PANEL).unwrap();
+        let open = no_panel
+            .iter()
+            .find(|i| i.id == statusbar_ids::OPEN_PANEL)
+            .unwrap();
         assert!(!open.enabled, "no related panel → open_panel disabled");
-        assert!(status_bar_action_for_id(statusbar_ids::OPEN_PANEL, &statusbar_state(true, None)).is_none());
+        assert!(
+            status_bar_action_for_id(statusbar_ids::OPEN_PANEL, &statusbar_state(true, None))
+                .is_none()
+        );
 
         // toggle visibility flips, copy + refresh always map.
         assert_eq!(
-            status_bar_action_for_id(statusbar_ids::TOGGLE_VISIBILITY, &statusbar_state(true, None)),
+            status_bar_action_for_id(
+                statusbar_ids::TOGGLE_VISIBILITY,
+                &statusbar_state(true, None)
+            ),
             Some(StatusBarMenuAction::ToggleVisibility { target: false }),
         );
         assert_eq!(
@@ -1922,7 +2702,11 @@ mod tests {
             let mut sorted = ids.clone();
             sorted.sort_unstable();
             sorted.dedup();
-            assert_eq!(sorted.len(), ids.len(), "ids unique within surface: {ids:?}");
+            assert_eq!(
+                sorted.len(),
+                ids.len(),
+                "ids unique within surface: {ids:?}"
+            );
         }
     }
 }

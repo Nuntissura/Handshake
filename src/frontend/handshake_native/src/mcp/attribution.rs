@@ -7,9 +7,8 @@
 //!
 //! ## `agent_id`: a deterministic per-session label, NOT a security identity
 //!
-//! `agent_id` is the first [`AGENT_ID_HEX_LEN`] hex chars of `SHA-256(session_token_bytes)`. It is a
-//! short, stable, deterministic handle for one MCP session — two requests on the same connection share
-//! one `agent_id`; two different sessions get different ones with overwhelming probability. It is
+//! `agent_id` starts with the first [`AGENT_ID_HEX_LEN`] hex chars of `SHA-256(session_token_bytes)` and
+//! is qualified by a stable client-session id when supplied, or by a connection id as fallback. It is
 //! derived from the token (not the token itself), so the log never records the secret. It is a
 //! traceability label for post-hoc audit and debugging — it is NOT an authorization gate (the
 //! [`crate::mcp::leases::LeaseRegistry`] is the gate) and NOT a security identity (a local agent that
@@ -64,8 +63,10 @@ pub struct AttributedAction {
     /// Monotonic sequence number stamped by the log on append (1-based, never reused). Lets a reader
     /// resume from the last seq it saw via [`ActionLog::drain_since`].
     pub seq: u64,
-    /// The short deterministic per-session id (see [`agent_id_for_token`]).
+    /// The token-scoped participant or connection id (see [`agent_id_for_token`]).
     pub agent_id: String,
+    /// Caller-supplied display metadata retained separately from the authenticated principal.
+    pub agent_label: String,
     /// The tool / operation name (`"click_widget"`, `"set_value"`, `"list_widgets"`, …).
     pub op_name: String,
     /// The stable widget `author_id` the action targeted (empty for non-targeted ops like
@@ -103,12 +104,26 @@ impl ActionLog {
     /// oldest entry if the buffer is at [`ACTION_LOG_CAPACITY`]. Returns the assigned seq. Never blocks on
     /// an await; recovers a poisoned lock so one panicking reader cannot wedge the log.
     pub fn record(&self, agent_id: &str, op_name: &str, target_key: &str, node_id: u64) -> u64 {
+        self.record_with_label(agent_id, "", op_name, target_key, node_id)
+    }
+
+    /// Append an action while retaining caller display metadata separately from the authenticated
+    /// principal. `agent_label` never participates in authentication or principal selection.
+    pub fn record_with_label(
+        &self,
+        agent_id: &str,
+        agent_label: &str,
+        op_name: &str,
+        target_key: &str,
+        node_id: u64,
+    ) -> u64 {
         let mut state = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         let seq = state.next_seq + 1;
         state.next_seq = seq;
         let entry = AttributedAction {
             seq,
             agent_id: agent_id.to_owned(),
+            agent_label: agent_label.to_owned(),
             op_name: op_name.to_owned(),
             target_key: target_key.to_owned(),
             node_id,
@@ -143,7 +158,11 @@ impl ActionLog {
 
     /// Number of entries currently retained (after eviction). Useful for assertions and diagnostics.
     pub fn len(&self) -> usize {
-        self.inner.lock().unwrap_or_else(|p| p.into_inner()).entries.len()
+        self.inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entries
+            .len()
     }
 
     /// True when no entries are retained.
@@ -223,6 +242,9 @@ mod tests {
         let entries = log.drain_log();
         // Oldest retained seq is 6 (1..=5 were evicted); newest is capacity+5.
         assert_eq!(entries.first().unwrap().seq, 6);
-        assert_eq!(entries.last().unwrap().seq, (ACTION_LOG_CAPACITY + 5) as u64);
+        assert_eq!(
+            entries.last().unwrap().seq,
+            (ACTION_LOG_CAPACITY + 5) as u64
+        );
     }
 }

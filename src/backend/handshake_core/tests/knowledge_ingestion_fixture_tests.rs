@@ -1,5 +1,5 @@
 //! WP-KERNEL-009 MT-096 SourceIngestionFixtures: mixed-root END-TO-END proof
-//! against REAL Handshake-managed PostgreSQL.
+//! against the real embedded Handshake store.
 //!
 //! The committed fixture corpus (`tests/fixtures/knowledge_ingestion/
 //! mixed_root/`, small text files only) is copied to a runtime temp root and
@@ -10,8 +10,8 @@
 //! per anchor kind, redaction state, repair-queue population, and EventLedger
 //! run lifecycle events.
 
+#[path = "knowledge_ingestion_support/mod.rs"]
 mod knowledge_ingestion_support;
-mod knowledge_pg_support;
 
 use std::path::{Path, PathBuf};
 
@@ -20,9 +20,9 @@ use handshake_core::knowledge_ingestion::engine::IngestionPassSummary;
 use handshake_core::knowledge_ingestion::pdf::fixtures as pdf_fixtures;
 use handshake_core::knowledge_ingestion::receipts::ExtractionStatus;
 use handshake_core::knowledge_ingestion::repair::RepairState;
-use handshake_core::storage::knowledge::KnowledgeRootKind;
-use knowledge_ingestion_support::{ingestion_pg, register_root, test_ctx};
-use sqlx::Row;
+use handshake_core::storage::knowledge::{KnowledgeRootKind, KnowledgeStore};
+use handshake_core::storage::Database;
+use knowledge_ingestion_support::{open_embedded_ingestion_fixture, register_root, test_ctx};
 
 fn committed_fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -58,11 +58,11 @@ fn outcome<'a>(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt096_mixed_root_full_pass_yields_typed_evidence_for_every_file() {
-    let Some(env) = ingestion_pg().await else {
-        eprintln!("SKIP mt096_mixed_root_full_pass: no PostgreSQL");
+    let Some(env) = open_embedded_ingestion_fixture().await else {
+        eprintln!("SKIP mt096_mixed_root_full_pass: embedded store unavailable");
         return;
     };
-    let workspace_id = env.pg.create_workspace().await;
+    let workspace_id = env.store.create_workspace().await;
     let ctx = test_ctx("mt096");
     let root = register_root(
         &env,
@@ -196,30 +196,76 @@ async fn mt096_mixed_root_full_pass_yields_typed_evidence_for_every_file() {
     assert!(!queued_sources.contains(&secret.source.source_id.as_str()));
     assert!(!queued_sources.contains(&blob.source.source_id.as_str()));
 
-    // Raw secret bytes never landed in any durable row.
-    let mut conn = env.pg.raw_connection().await;
-    let leaks: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM knowledge_ingestion_spans WHERE content LIKE '%AKIAIOSFODNN7EXAMPLE%'",
-    )
-    .fetch_one(&mut conn)
-    .await
-    .expect("probe spans for fixture secret");
-    assert_eq!(leaks, 0);
-
-    // EventLedger run lifecycle: started + finished with rolled-up counts.
-    let row = sqlx::query("SELECT payload FROM kernel_event_ledger WHERE event_id = $1")
-        .bind(&summary.finish_event_id)
-        .fetch_one(&mut conn)
+    // The raw secret is in none of the stored texts of the pass. The link text
+    // of the overview file shows that the search sees the stored spans.
+    let mut stored = String::new();
+    let sources = env
+        .engine
+        .knowledge()
+        .list_knowledge_sources_for_root(&root.root_id)
         .await
-        .expect("finish event");
-    let payload: serde_json::Value = row.get("payload");
-    assert_eq!(payload["kind"], "ingestion_run_finished");
-    assert_eq!(payload["counts"]["files_ingested"], 10);
-    assert_eq!(payload["counts"]["success"], 5);
-    assert_eq!(payload["counts"]["partial"], 1);
-    assert_eq!(payload["counts"]["failed"], 2);
-    assert_eq!(payload["counts"]["blocked"], 1);
-    assert_eq!(payload["counts"]["skipped"], 1);
+        .expect("read stored sources");
+    assert_eq!(sources.len(), 10);
+    for source in &sources {
+        stored.push_str(&source.provenance.to_string());
+        let spans = env
+            .engine
+            .store()
+            .list_source_spans(&source.source_id)
+            .await
+            .expect("read stored spans");
+        for span in &spans {
+            stored.push_str(&span.content);
+        }
+        let receipts = env
+            .engine
+            .store()
+            .list_extraction_receipts(&source.source_id, 10)
+            .await
+            .expect("read stored receipts");
+        assert!(!receipts.is_empty(), "every source has a receipt");
+        stored.push_str(&serde_json::to_string(&receipts).expect("receipts as JSON"));
+        let events = env
+            .store
+            .db
+            .list_kernel_events_for_aggregate("knowledge_ingestion_receipt", &source.source_id)
+            .await
+            .expect("read stored receipt events");
+        assert!(!events.is_empty(), "every receipt has an event");
+        for event in &events {
+            stored.push_str(&event.payload.to_string());
+        }
+    }
+    assert!(stored.contains("Project Roadmap"));
+    for raw in ["AKIAIOSFODNN7EXAMPLE", "MIIfakefixturekeymaterial"] {
+        assert!(!stored.contains(raw), "{raw} is stored");
+    }
+
+    // EventLedger run lifecycle: started, then finished with the counts.
+    let events = env
+        .store
+        .db
+        .list_kernel_events_for_aggregate("knowledge_ingestion_run", &summary.run_token)
+        .await
+        .expect("read the events of the run");
+    let [started, finished] = events.as_slice() else {
+        panic!("one start and one finish event: {events:?}");
+    };
+    assert_eq!(started.event_id, summary.start_event_id);
+    assert_eq!(started.payload["kind"], "ingestion_run_started");
+    assert_eq!(finished.event_id, summary.finish_event_id);
+    assert_eq!(finished.causation_id.as_ref(), Some(&started.event_id));
+    assert_eq!(finished.payload["kind"], "ingestion_run_finished");
+    for (status, count) in [
+        ("files_ingested", 10),
+        ("success", 5),
+        ("partial", 1),
+        ("failed", 2),
+        ("blocked", 1),
+        ("skipped", 1),
+    ] {
+        assert_eq!(finished.payload["counts"][status], count, "{status}");
+    }
 
     // Receipts per source are queryable evidence (MT-085 rollup intact).
     let receipts = env

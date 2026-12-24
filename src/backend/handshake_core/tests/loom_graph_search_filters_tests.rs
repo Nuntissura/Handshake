@@ -1,39 +1,46 @@
-//! WP-KERNEL-009 MT-186 GraphSearchAndFilters -- real PostgreSQL proof.
+//! WP-KERNEL-009 MT-186 GraphSearchAndFilters -- real embedded SurrealDB proof.
 //!
 //! MT-186 extends Loom search from block-only search into the Obsidian-style
 //! graph search surface: one bounded query must find Loom blocks, code symbols,
 //! work packets, microtasks, UserManual pages, and project wiki pages from
-//! PostgreSQL authority.
+//! embedded SurrealDB authority.
 
-mod knowledge_pg_support;
+#[path = "knowledge_ingestion_support/mod.rs"]
+mod embedded_knowledge_support;
 
+use embedded_knowledge_support::open_embedded_store;
 use handshake_core::storage::knowledge::{
     KnowledgeEntityKind, KnowledgeStore, NewKnowledgeEntity, NewKnowledgeRichDocument,
 };
+use handshake_core::storage::surreal::SurrealUserManualKnowledgeStore;
 use handshake_core::storage::{
     Database, LoomBlockContentType, LoomBlockDerived, LoomEdgeCreatedBy, LoomEdgeType,
     LoomSearchFilters, LoomSearchSourceKind, NewLoomBlock, NewLoomEdge, WriteContext,
 };
+use handshake_core::swarm_orchestration::resource_scope::{
+    AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+    OwnerAccountId, WorkspaceScopeRef,
+};
 use handshake_core::user_manual::{
-    store::{NewManualAnchor, NewManualSection, NewUserManualPage},
+    bundle_bridge::{ensure_manual_page_entity, insert_manual_page_orphan_receipt_fixture},
+    store::{NewManualAnchor, NewManualSection, NewUserManualPage, UserManualPage},
     USER_MANUAL_VERSION,
 };
-use knowledge_pg_support::knowledge_pg;
 use serde_json::json;
 
-macro_rules! pg_or_skip {
+macro_rules! embedded_store_or_return {
     () => {{
-        match knowledge_pg().await {
-            Some(pg) => pg,
+        match open_embedded_store().await {
+            Some(store) => store,
             None => {
-                panic!("MT-186 loom graph search proof requires real PostgreSQL");
+                panic!("MT-186 loom graph search proof requires real embedded SurrealDB");
             }
         }
     }};
 }
 
 async fn insert_entity(
-    db: &handshake_core::storage::postgres::PostgresDatabase,
+    db: &handshake_core::storage::surreal::SurrealDatabase,
     ws: &str,
     entity_kind: KnowledgeEntityKind,
     entity_key: &str,
@@ -57,7 +64,7 @@ async fn insert_entity(
 }
 
 async fn insert_user_manual_page(
-    db: &handshake_core::storage::postgres::PostgresDatabase,
+    db: &handshake_core::storage::surreal::SurrealDatabase,
     slug: &str,
     title: &str,
     body: &str,
@@ -91,7 +98,7 @@ async fn insert_user_manual_page(
 }
 
 async fn insert_loom_block(
-    db: &handshake_core::storage::postgres::PostgresDatabase,
+    db: &handshake_core::storage::surreal::SurrealDatabase,
     ctx: &WriteContext,
     ws: &str,
     content_type: LoomBlockContentType,
@@ -124,7 +131,7 @@ async fn insert_loom_block(
 }
 
 async fn insert_rich_document(
-    db: &handshake_core::storage::postgres::PostgresDatabase,
+    db: &handshake_core::storage::surreal::SurrealDatabase,
     ws: &str,
     title: &str,
     body: &str,
@@ -152,13 +159,118 @@ async fn insert_rich_document(
     .rich_document_id
 }
 
+/// A manual page and an exact scope in a workspace of `store`.
+async fn manual_bridge_input(
+    store: &embedded_knowledge_support::EmbeddedKnowledgeStore,
+    slug: &str,
+) -> (
+    SurrealUserManualKnowledgeStore,
+    ExactResourceScopeAttribution,
+    UserManualPage,
+) {
+    let workspace_id = store.create_workspace().await;
+    let scope = ExactResourceScopeAttribution {
+        owner_account_id: OwnerAccountId::mint(),
+        actor_principal_id: ActorPrincipalId::mint(),
+        authenticated_session_id: AuthenticatedSessionRef::mint(),
+        access_space_id: AccessSpaceRef::mint(),
+        workspace_id: WorkspaceScopeRef::new(workspace_id).expect("valid workspace scope"),
+    };
+    insert_user_manual_page(
+        &store.db,
+        slug,
+        "MT-022 bridge page",
+        "The mirror of a manual page and its receipt are one mutation.",
+    )
+    .await;
+    let (page, _, _) = handshake_core::user_manual::store::UserManualStore::new(&store.db)
+        .get_page_by_slug(slug)
+        .await
+        .expect("read the manual page")
+        .expect("the manual page exists");
+    (
+        SurrealUserManualKnowledgeStore::new(store.storage.clone()),
+        scope,
+        page,
+    )
+}
+
+/// Replaces the bridge checks inside `insert_user_manual_page` of 98efa4d0,
+/// which went when the bridge used the unscoped entity write. Red when
+/// `ensure_manual_page_entity` drops the scope or the receipt. Runs on the owner
+/// connection: it does not prove the bridge for a signed-in person, and no
+/// product caller of the bridge exists.
+#[tokio::test]
+async fn mt022_usermanual_knowledge_bridge_repeats_with_the_same_evidence() {
+    let store = embedded_store_or_return!();
+    let (knowledge_store, scope, page) =
+        manual_bridge_input(&store, "mt022-bridge-repeat").await;
+
+    let first = ensure_manual_page_entity(&knowledge_store, &scope, &page)
+        .await
+        .expect("bridge the manual page into the scoped knowledge entity");
+    assert!(first.changed, "first scoped bridge write must mutate");
+    let retry = ensure_manual_page_entity(&knowledge_store, &scope, &page)
+        .await
+        .expect("retry scoped UserManual knowledge bridge");
+    assert!(!retry.changed, "identical bridge retry must be a no-op");
+    assert_eq!(retry.entity.entity_id, first.entity.entity_id);
+    assert_eq!(retry.event_ledger_event_id, first.event_ledger_event_id);
+    let exact = knowledge_store
+        .get_user_manual_page_entity_by_identity(&scope, &page.slug)
+        .await
+        .expect("exact scoped UserManual knowledge lookup")
+        .expect("scoped UserManual knowledge entity exists");
+    assert_eq!(exact.entity.entity_id, first.entity.entity_id);
+    assert_eq!(exact.event_ledger_event_id, first.event_ledger_event_id);
+
+    drop(knowledge_store);
+    store.close_and_remove().await.expect("close embedded store");
+}
+
+/// Restores the test of the same name of 98efa4d0. The orphan receipt comes from
+/// a test-only write; no product path makes one. The store-level twin is
+/// `orphan_receipt_blocks_entity_mutation_without_disclosure`; this one proves
+/// that the bridge reaches that check and passes its refusal on. Owner
+/// connection, as above.
+#[tokio::test]
+async fn mt022_usermanual_knowledge_bridge_rejects_receipt_without_mutation() {
+    let store = embedded_store_or_return!();
+    let (knowledge_store, scope, page) =
+        manual_bridge_input(&store, "mt022-orphan-receipt").await;
+
+    insert_manual_page_orphan_receipt_fixture(&knowledge_store, &scope, &page)
+        .await
+        .expect("insert receipt without knowledge mutation");
+    let error = ensure_manual_page_entity(&knowledge_store, &scope, &page)
+        .await
+        .expect_err("orphan receipt must block the knowledge mutation");
+    assert!(
+        error
+            .to_string()
+            .contains("receipt exists without its entity mutation"),
+        "unexpected orphan-receipt error: {error}"
+    );
+    assert!(
+        knowledge_store
+            .get_user_manual_page_entity_by_identity(&scope, &page.slug)
+            .await
+            .expect("read after the refused mutation")
+            .is_none(),
+        "the refused mutation left an entity"
+    );
+
+    drop(knowledge_store);
+    store.close_and_remove().await.expect("close embedded store");
+}
+
 #[tokio::test]
 async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
     let ctx = WriteContext::human(None);
 
-    let loom_block = pg
+    let loom_block = store
         .db
         .create_loom_block(
             &ctx,
@@ -184,12 +296,13 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
         )
         .await
         .expect("insert loom block");
-    pg.db
+    store
+        .db
         .bridge_loom_block_to_knowledge(&ctx, &ws, &loom_block.block_id)
         .await
         .expect("bridge loom block");
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::Symbol,
         "rust:src/backend/graph_search.rs#GraphSearchAlpha",
@@ -197,7 +310,7 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
     )
     .await;
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::WorkPacket,
         "WP-KERNEL-009-GraphSearchAlpha",
@@ -205,7 +318,7 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
     )
     .await;
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::MicroTask,
         "MT-186-GraphSearchAlpha",
@@ -213,13 +326,13 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
     )
     .await;
     insert_user_manual_page(
-        &pg.db,
+        &store.db,
         "graph-search-alpha",
         "GraphSearchAlpha UserManual page",
         "Models use GraphSearchAlpha to find Loom notes, symbols, WPs, and MTs.",
     )
     .await;
-    let wiki_projection = pg
+    let wiki_projection = store
         .db
         .compile_loom_wiki_projection(
             &ws,
@@ -229,7 +342,7 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
         .await
         .expect("compile wiki projection");
 
-    let all_hits = pg
+    let all_hits = store
         .db
         .search_loom_graph(&ws, "GraphSearchAlpha", LoomSearchFilters::default(), 20, 0)
         .await
@@ -278,8 +391,26 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
         }),
         "heterogeneous graph search must include matching project wiki pages: {hit_keys:?}"
     );
+    let distinct: std::collections::HashSet<_> = hit_keys.iter().collect();
+    assert_eq!(distinct.len(), hit_keys.len(), "every result comes once: {hit_keys:?}");
 
-    let symbol_only = pg
+    // Own notes with the word stand before a manual page whose title only has its letters in order. A page that has them
+    // only in its text is no hit: nearly every long text has the letters of a short word in order.
+    for title in ["First kettle note", "Second kettle note"] {
+        insert_loom_block(&store.db, &ctx, &ws, LoomBlockContentType::Note, title, Some("Buy a kettle")).await;
+    }
+    insert_user_manual_page(&store.db, "letters-in-title", "Knew every tall tree left early", "Leaves").await;
+    insert_user_manual_page(&store.db, "letters-in-text", "Leaves", "knew every tall tree left early").await;
+    let kettle = store
+        .db
+        .search_loom_graph(&ws, "kettle", LoomSearchFilters::default(), 20, 0)
+        .await
+        .expect("search a word");
+    let sources: Vec<_> = kettle.iter().map(|hit| hit.source_kind.as_str()).collect();
+    assert_eq!(sources, ["loom_block", "loom_block", "user_manual_page"]);
+    assert_eq!(kettle[2].ref_id, "letters-in-title");
+
+    let symbol_only = store
         .db
         .search_loom_graph(
             &ws,
@@ -296,7 +427,7 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
     assert_eq!(symbol_only.len(), 1);
     assert_eq!(symbol_only[0].source_kind.as_str(), "symbol");
 
-    let literal_wildcard = pg
+    let literal_wildcard = store
         .db
         .search_loom_graph(&ws, "%", LoomSearchFilters::default(), 20, 0)
         .await
@@ -306,7 +437,7 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
         "LIKE wildcards in user queries must be literal, not broadened into every graph hit"
     );
 
-    let empty = pg
+    let empty = store
         .db
         .search_loom_graph(&ws, "   ", LoomSearchFilters::default(), 20, 0)
         .await
@@ -316,11 +447,11 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
 
 #[tokio::test]
 async fn mt256_graph_search_matches_three_letter_abbreviations() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
     let ctx = WriteContext::human(None);
 
-    let loom_block = pg
+    let loom_block = store
         .db
         .create_loom_block(
             &ctx,
@@ -347,7 +478,7 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
         .await
         .expect("insert loom block");
     let file_block = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::File,
@@ -356,7 +487,7 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
     )
     .await;
     let tag_hub = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::TagHub,
@@ -365,19 +496,20 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
     )
     .await;
     let rich_document = insert_rich_document(
-        &pg.db,
+        &store.db,
         &ws,
         "GraphSearchAlpha standalone document",
         "GraphSearchAlpha appears in a standalone RichDocument authority record",
     )
     .await;
 
-    pg.db
+    store
+        .db
         .bridge_loom_block_to_knowledge(&ctx, &ws, &loom_block.block_id)
         .await
         .expect("bridge loom block");
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::Symbol,
         "rust:src/backend/graph_search.rs#GraphSearchAlpha",
@@ -385,7 +517,7 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
     )
     .await;
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::WorkPacket,
         "WP-KERNEL-009-GraphSearchAlpha",
@@ -393,7 +525,7 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
     )
     .await;
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::MicroTask,
         "MT-186-GraphSearchAlpha",
@@ -401,13 +533,13 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
     )
     .await;
     insert_user_manual_page(
-        &pg.db,
+        &store.db,
         "graph-search-alpha",
         "GraphSearchAlpha UserManual page",
         "Models use GraphSearchAlpha to find Loom notes, symbols, WPs, and MTs.",
     )
     .await;
-    let wiki_projection = pg
+    let wiki_projection = store
         .db
         .compile_loom_wiki_projection(
             &ws,
@@ -417,7 +549,7 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
         .await
         .expect("compile wiki projection");
 
-    let abbreviation_hits = pg
+    let abbreviation_hits = store
         .db
         .search_loom_graph(&ws, "GSA", LoomSearchFilters::default(), 20, 0)
         .await
@@ -476,7 +608,7 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
         "abbreviation hit must preserve direct-open wiki projection id: {hit_keys:?}"
     );
 
-    let typo_hits = pg
+    let typo_hits = store
         .db
         .search_loom_graph(&ws, "GraphSearxh", LoomSearchFilters::default(), 20, 0)
         .await
@@ -526,12 +658,12 @@ async fn mt256_graph_search_matches_three_letter_abbreviations() {
 
 #[tokio::test]
 async fn mt256_graph_search_exposes_file_tag_hub_and_document_source_filters() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
     let ctx = WriteContext::human(None);
 
     let file_block = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::File,
@@ -540,7 +672,7 @@ async fn mt256_graph_search_exposes_file_tag_hub_and_document_source_filters() {
     )
     .await;
     let tag_hub = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::TagHub,
@@ -549,14 +681,14 @@ async fn mt256_graph_search_exposes_file_tag_hub_and_document_source_filters() {
     )
     .await;
     let document = insert_rich_document(
-        &pg.db,
+        &store.db,
         &ws,
         "BreadthProofAlpha standalone document",
         "BreadthProofAlpha appears in a standalone rich document",
     )
     .await;
 
-    let hits = pg
+    let hits = store
         .db
         .search_loom_graph(
             &ws,
@@ -610,7 +742,7 @@ async fn mt256_graph_search_exposes_file_tag_hub_and_document_source_filters() {
         (LoomSearchSourceKind::TagHub, tag_hub.as_str()),
         (LoomSearchSourceKind::Document, document.as_str()),
     ] {
-        let filtered = pg
+        let filtered = store
             .db
             .search_loom_graph(
                 &ws,
@@ -636,13 +768,13 @@ async fn mt256_graph_search_exposes_file_tag_hub_and_document_source_filters() {
 
 #[tokio::test]
 async fn mt256_graph_search_all_source_limit_does_not_starve_documents() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
     let ctx = WriteContext::human(None);
 
     for index in 0..30 {
         insert_loom_block(
-            &pg.db,
+            &store.db,
             &ctx,
             &ws,
             LoomBlockContentType::Note,
@@ -652,14 +784,14 @@ async fn mt256_graph_search_all_source_limit_does_not_starve_documents() {
         .await;
     }
     let document = insert_rich_document(
-        &pg.db,
+        &store.db,
         &ws,
         "LimitFairnessAlpha standalone document",
         "LimitFairnessAlpha appears in a standalone rich document.",
     )
     .await;
 
-    let hits = pg
+    let hits = store
         .db
         .search_loom_graph(
             &ws,
@@ -692,12 +824,12 @@ async fn mt256_graph_search_all_source_limit_does_not_starve_documents() {
 
 #[tokio::test]
 async fn mt256_graph_search_block_group_limit_does_not_starve_file_or_tag_hub() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
     let ctx = WriteContext::human(None);
 
     let file_block = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::File,
@@ -706,7 +838,7 @@ async fn mt256_graph_search_block_group_limit_does_not_starve_file_or_tag_hub() 
     )
     .await;
     let tag_hub = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::TagHub,
@@ -717,7 +849,7 @@ async fn mt256_graph_search_block_group_limit_does_not_starve_file_or_tag_hub() 
 
     for index in 0..30 {
         insert_loom_block(
-            &pg.db,
+            &store.db,
             &ctx,
             &ws,
             LoomBlockContentType::Note,
@@ -729,7 +861,7 @@ async fn mt256_graph_search_block_group_limit_does_not_starve_file_or_tag_hub() 
         .await;
     }
 
-    let hits = pg
+    let hits = store
         .db
         .search_loom_graph(
             &ws,
@@ -768,11 +900,11 @@ async fn mt256_graph_search_block_group_limit_does_not_starve_file_or_tag_hub() 
 
 #[tokio::test]
 async fn mt256_graph_search_knowledge_group_limit_does_not_starve_wp_or_mt() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
 
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::WorkPacket,
         "WP-GROUPED-FAIRNESS",
@@ -780,7 +912,7 @@ async fn mt256_graph_search_knowledge_group_limit_does_not_starve_wp_or_mt() {
     )
     .await;
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::MicroTask,
         "MT-GROUPED-FAIRNESS",
@@ -790,7 +922,7 @@ async fn mt256_graph_search_knowledge_group_limit_does_not_starve_wp_or_mt() {
 
     for index in 0..30 {
         insert_entity(
-            &pg.db,
+            &store.db,
             &ws,
             KnowledgeEntityKind::Symbol,
             &format!("symbol.grouped.fairness.{index:02}"),
@@ -799,7 +931,7 @@ async fn mt256_graph_search_knowledge_group_limit_does_not_starve_wp_or_mt() {
         .await;
     }
 
-    let hits = pg
+    let hits = store
         .db
         .search_loom_graph(
             &ws,
@@ -831,18 +963,18 @@ async fn mt256_graph_search_knowledge_group_limit_does_not_starve_wp_or_mt() {
 
 #[tokio::test]
 async fn mt256_document_fuzzy_search_matches_body_only_terms() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
 
     let document = insert_rich_document(
-        &pg.db,
+        &store.db,
         &ws,
         "Reference standalone document",
         "Needle appears only in the rich document body.",
     )
     .await;
 
-    let hits = pg
+    let hits = store
         .db
         .search_loom_graph(
             &ws,
@@ -866,12 +998,12 @@ async fn mt256_document_fuzzy_search_matches_body_only_terms() {
 
 #[tokio::test]
 async fn mt256_graph_search_fuzzy_recall_is_not_capped_to_newest_candidates() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
     let ctx = WriteContext::human(None);
 
     let matching_block = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::Note,
@@ -882,7 +1014,7 @@ async fn mt256_graph_search_fuzzy_recall_is_not_capped_to_newest_candidates() {
 
     for index in 0..520 {
         insert_loom_block(
-            &pg.db,
+            &store.db,
             &ctx,
             &ws,
             LoomBlockContentType::Note,
@@ -892,7 +1024,7 @@ async fn mt256_graph_search_fuzzy_recall_is_not_capped_to_newest_candidates() {
         .await;
     }
 
-    let hits = pg
+    let hits = store
         .db
         .search_loom_graph(
             &ws,
@@ -912,7 +1044,7 @@ async fn mt256_graph_search_fuzzy_recall_is_not_capped_to_newest_candidates() {
         "fuzzy search must not miss a valid old match outside the newest candidate window: {hits:?}"
     );
 
-    let block_hits = pg
+    let block_hits = store
         .db
         .search_loom_blocks(&ws, "GSA", LoomSearchFilters::default(), 5, 0)
         .await
@@ -927,13 +1059,13 @@ async fn mt256_graph_search_fuzzy_recall_is_not_capped_to_newest_candidates() {
 
 #[tokio::test]
 async fn mt186_graph_search_offsets_after_prefetching_each_source() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
     let ctx = WriteContext::human(None);
 
     for index in 0..15 {
         insert_loom_block(
-            &pg.db,
+            &store.db,
             &ctx,
             &ws,
             LoomBlockContentType::Note,
@@ -943,7 +1075,7 @@ async fn mt186_graph_search_offsets_after_prefetching_each_source() {
         .await;
     }
 
-    let page = pg
+    let page = store
         .db
         .search_loom_graph(
             &ws,
@@ -968,12 +1100,12 @@ async fn mt186_graph_search_offsets_after_prefetching_each_source() {
 
 #[tokio::test]
 async fn mt186_block_scoped_filters_do_not_leak_non_block_hits() {
-    let pg = pg_or_skip!();
-    let ws = pg.create_workspace().await;
+    let store = embedded_store_or_return!();
+    let ws = store.create_workspace().await;
     let ctx = WriteContext::human(None);
 
     let tag = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::TagHub,
@@ -982,7 +1114,7 @@ async fn mt186_block_scoped_filters_do_not_leak_non_block_hits() {
     )
     .await;
     let tagged = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::Note,
@@ -991,7 +1123,7 @@ async fn mt186_block_scoped_filters_do_not_leak_non_block_hits() {
     )
     .await;
     let _untagged = insert_loom_block(
-        &pg.db,
+        &store.db,
         &ctx,
         &ws,
         LoomBlockContentType::Note,
@@ -999,7 +1131,8 @@ async fn mt186_block_scoped_filters_do_not_leak_non_block_hits() {
         Some("FilterLeakAlpha should be excluded by the tag filter"),
     )
     .await;
-    pg.db
+    store
+        .db
         .create_loom_edge(
             &ctx,
             NewLoomEdge {
@@ -1016,7 +1149,7 @@ async fn mt186_block_scoped_filters_do_not_leak_non_block_hits() {
         .await
         .expect("tag edge");
     insert_entity(
-        &pg.db,
+        &store.db,
         &ws,
         KnowledgeEntityKind::Symbol,
         "rust:filter_leak#FilterLeakAlpha",
@@ -1024,14 +1157,14 @@ async fn mt186_block_scoped_filters_do_not_leak_non_block_hits() {
     )
     .await;
     insert_user_manual_page(
-        &pg.db,
+        &store.db,
         "filter-leak-alpha",
         "FilterLeakAlpha UserManual page",
         "FilterLeakAlpha appears in manual content but cannot satisfy a Loom tag filter.",
     )
     .await;
 
-    let filtered = pg
+    let filtered = store
         .db
         .search_loom_graph(
             &ws,
@@ -1049,7 +1182,7 @@ async fn mt186_block_scoped_filters_do_not_leak_non_block_hits() {
     assert_eq!(filtered[0].source_kind, LoomSearchSourceKind::LoomBlock);
     assert_eq!(filtered[0].ref_id, tagged);
 
-    let impossible_symbol = pg
+    let impossible_symbol = store
         .db
         .search_loom_graph(
             &ws,

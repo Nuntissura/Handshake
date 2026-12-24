@@ -1,21 +1,21 @@
 //! WP-KERNEL-005 MT-001/MT-002 source-evidence and anchor-verification proof.
 //!
-//! This test records a machine-readable product/runtime matrix in live
-//! PostgreSQL and proves the EventLedger projection. It is not a governance note.
+//! This test records a machine-readable product/runtime matrix in the embedded
+//! SurrealDB store and proves the EventLedger projection. It is not a governance note.
 
-mod atelier_pg_support;
+mod atelier_surreal_support;
 
-use atelier_pg_support::database_url;
-use handshake_core::atelier::AtelierStore;
+use atelier_surreal_support::AtelierSurrealHarness;
 use handshake_core::atelier::source_evidence::{
-    AnchorVerificationStatus, CORE_DATA_SOURCE_EVIDENCE_MATRIX_ID, NewAnchorVerificationRecord,
+    core_data_source_evidence_matrix, pose_comfy_source_evidence_matrix,
+    pose_media_anchor_verification_matrix, source_evidence_event_family, AnchorVerificationStatus,
+    NewAnchorVerificationRecord, SourceMaturityStatus, CORE_DATA_SOURCE_EVIDENCE_MATRIX_ID,
     POSE_COMFY_SOURCE_EVIDENCE_MATRIX_ID, POSE_MEDIA_ANCHOR_VERIFICATION_MATRIX_ID,
-    SourceMaturityStatus, core_data_source_evidence_matrix, pose_comfy_source_evidence_matrix,
-    pose_media_anchor_verification_matrix, source_evidence_event_family,
 };
+use handshake_core::atelier::AtelierStore;
 use handshake_core::kernel::KernelEventType;
-use handshake_core::storage::{Database, postgres::PostgresDatabase};
-use sqlx::postgres::PgPoolOptions;
+use handshake_core::storage::surreal::SCHEMA_REVISION;
+use handshake_core::storage::Database;
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -23,21 +23,9 @@ use std::{
 };
 use uuid::Uuid;
 
-async fn connected_store_with_ledger(url: &str) -> (AtelierStore, Arc<dyn Database>) {
-    let pool = PgPoolOptions::new()
-        .max_connections(5)
-        .connect(url)
-        .await
-        .expect("connect to PostgreSQL");
-    let database = PostgresDatabase::new(pool.clone());
-    database
-        .run_migrations()
-        .await
-        .expect("run kernel migrations");
-    let database = database.into_arc();
-    let store = AtelierStore::with_event_ledger(pool, database.clone());
-    store.ensure_schema().await.expect("ensure atelier schema");
-    (store, database)
+async fn connected_store_with_ledger() -> (AtelierStore, Arc<dyn Database>, AtelierSurrealHarness) {
+    let harness = AtelierSurrealHarness::create().await;
+    (harness.atelier.clone(), harness.database.clone(), harness)
 }
 
 fn source_tree_ref_path(ref_path: &str) -> PathBuf {
@@ -58,13 +46,7 @@ fn assert_source_tree_ref_exists(ref_path: &str) {
 
 #[tokio::test]
 async fn source_evidence_matrix_records_maturity_and_anchor_verification() {
-    let Some(url) = database_url().await else {
-        eprintln!(
-            "SKIP source_evidence_matrix_records_maturity_and_anchor_verification: PostgreSQL unavailable"
-        );
-        return;
-    };
-    let (store, database) = connected_store_with_ledger(&url).await;
+    let (store, database, _harness) = connected_store_with_ledger().await;
 
     let mut matrix = core_data_source_evidence_matrix(format!("test-run-{}", Uuid::new_v4()));
     matrix.matrix_id = format!("{CORE_DATA_SOURCE_EVIDENCE_MATRIX_ID}-{}", Uuid::new_v4());
@@ -103,12 +85,15 @@ async fn source_evidence_matrix_records_maturity_and_anchor_verification() {
         SourceMaturityStatus::Review,
         "MT-018 should no longer be a missing-anchor source"
     );
+    // The migration corpus was retired with the SurrealDB port (MT-139 SEVER
+    // decision); the compiled `schema.surql` is the schema evidence every
+    // source row cites now.
     assert!(
         mt_018
             .evidence_refs
             .iter()
-            .any(|path| path.ends_with("0043_atelier_media_review_metadata.sql")),
-        "MT-018 source row must cite the review metadata migration"
+            .any(|path| path.ends_with("storage/surreal/schema.surql")),
+        "MT-018 source row must cite the compiled SurrealDB schema"
     );
     assert!(mt_018.gap_reason.is_none());
     assert!(
@@ -221,13 +206,7 @@ async fn source_evidence_matrix_records_maturity_and_anchor_verification() {
 
 #[tokio::test]
 async fn pose_comfy_source_evidence_matrix_records_required_adapter_sources() {
-    let Some(url) = database_url().await else {
-        eprintln!(
-            "SKIP pose_comfy_source_evidence_matrix_records_required_adapter_sources: PostgreSQL unavailable"
-        );
-        return;
-    };
-    let (store, database) = connected_store_with_ledger(&url).await;
+    let (store, database, _harness) = connected_store_with_ledger().await;
 
     let mut matrix = pose_comfy_source_evidence_matrix(format!("test-run-{}", Uuid::new_v4()));
     matrix.matrix_id = format!("{POSE_COMFY_SOURCE_EVIDENCE_MATRIX_ID}-{}", Uuid::new_v4());
@@ -341,7 +320,7 @@ async fn pose_comfy_source_evidence_matrix_records_required_adapter_sources() {
                     .iter()
                     .any(|path| path.ends_with("atelier_comfy_tests.rs"))
         }),
-        "ComfyUI anchor must cite its live PostgreSQL/EventLedger proof"
+        "ComfyUI anchor must cite its live embedded-store/EventLedger proof"
     );
     assert!(
         recorded.anchors.iter().any(|anchor| {
@@ -351,7 +330,7 @@ async fn pose_comfy_source_evidence_matrix_records_required_adapter_sources() {
                     .iter()
                     .any(|path| path.ends_with("atelier_sourcing_tests.rs"))
         }),
-        "image-sourcing adapter anchor must cite its live PostgreSQL/EventLedger proof"
+        "image-sourcing adapter anchor must cite its live embedded-store/EventLedger proof"
     );
 
     let reloaded = store
@@ -381,13 +360,7 @@ async fn pose_comfy_source_evidence_matrix_records_required_adapter_sources() {
 
 #[tokio::test]
 async fn mt082_pose_media_anchor_verification_records_required_anchors() {
-    let Some(url) = database_url().await else {
-        eprintln!(
-            "SKIP mt082_pose_media_anchor_verification_records_required_anchors: PostgreSQL unavailable"
-        );
-        return;
-    };
-    let (store, database) = connected_store_with_ledger(&url).await;
+    let (store, database, _harness) = connected_store_with_ledger().await;
 
     let mut matrix = pose_media_anchor_verification_matrix(format!("test-run-{}", Uuid::new_v4()));
     matrix.matrix_id = format!(
@@ -505,13 +478,7 @@ async fn mt082_pose_media_anchor_verification_records_required_anchors() {
 
 #[tokio::test]
 async fn source_evidence_matrix_rerecord_removes_omitted_rows() {
-    let Some(url) = database_url().await else {
-        eprintln!(
-            "SKIP source_evidence_matrix_rerecord_removes_omitted_rows: PostgreSQL unavailable"
-        );
-        return;
-    };
-    let (store, _) = connected_store_with_ledger(&url).await;
+    let (store, _, _harness) = connected_store_with_ledger().await;
 
     let mut matrix = pose_comfy_source_evidence_matrix(format!("test-run-{}", Uuid::new_v4()));
     matrix.matrix_id = format!("{POSE_COMFY_SOURCE_EVIDENCE_MATRIX_ID}-{}", Uuid::new_v4());
@@ -563,13 +530,7 @@ async fn source_evidence_matrix_rerecord_removes_omitted_rows() {
 
 #[tokio::test]
 async fn source_evidence_matrix_rejects_candidate_and_invalid_anchor_rows() {
-    let Some(url) = database_url().await else {
-        eprintln!(
-            "SKIP source_evidence_matrix_rejects_candidate_and_invalid_anchor_rows: PostgreSQL unavailable"
-        );
-        return;
-    };
-    let (store, _) = connected_store_with_ledger(&url).await;
+    let (store, _, _harness) = connected_store_with_ledger().await;
 
     let mut candidate_matrix =
         core_data_source_evidence_matrix(format!("test-run-{}", Uuid::new_v4()));
@@ -634,20 +595,13 @@ async fn source_evidence_matrix_rejects_candidate_and_invalid_anchor_rows() {
 
 /// MT-002 v3 strengthening: a VERIFIED anchor row must mean more than "the
 /// cited file exists on disk". Every migration a Core/Data anchor cites must
-/// be APPLIED in the live Handshake-managed PostgreSQL (`_sqlx_migrations`),
-/// and the representative anchors' migrations must actively shape the runtime
-/// schema (their tables exist in `information_schema`). All cited refs are
-/// taken from the matrix RE-READ from PostgreSQL, never from the in-memory
-/// constant.
+/// be at or below the current embedded schema revision, and the representative
+/// anchors must actively shape the runtime schema through a persisted
+/// record/read round trip. All cited refs are taken from the matrix re-read
+/// from the embedded store, never from the in-memory constant.
 #[tokio::test]
-async fn mt002_core_data_verified_anchor_migrations_are_applied_in_live_postgres() {
-    let Some(url) = database_url().await else {
-        eprintln!(
-            "SKIP mt002_core_data_verified_anchor_migrations_are_applied_in_live_postgres: PostgreSQL unavailable"
-        );
-        return;
-    };
-    let (store, database) = connected_store_with_ledger(&url).await;
+async fn mt002_core_data_verified_anchor_migrations_are_applied_in_embedded_schema() {
+    let (store, database, _harness) = connected_store_with_ledger().await;
 
     let mut matrix = core_data_source_evidence_matrix(format!("test-run-{}", Uuid::new_v4()));
     matrix.matrix_id = format!("{CORE_DATA_SOURCE_EVIDENCE_MATRIX_ID}-{}", Uuid::new_v4());
@@ -658,10 +612,15 @@ async fn mt002_core_data_verified_anchor_migrations_are_applied_in_live_postgres
     let reloaded = store
         .get_source_evidence_matrix(&matrix.matrix_id)
         .await
-        .expect("re-read core-data source evidence matrix from PostgreSQL");
+        .expect("re-read core-data source evidence matrix from embedded store");
 
-    // Collect every migration the persisted matrix cites as anchor evidence.
-    let cited_refs = reloaded
+    // Collect every schema source the persisted matrix cites as anchor
+    // evidence. The PostgreSQL migration corpus was retired with the SurrealDB
+    // port (MT-139 SEVER decision): anchors cite the compiled `schema.surql`,
+    // and the proof that the cited schema is the one the embedded store runs is
+    // the live schema revision plus the presence of the anchored tables in the
+    // opened store's catalog (stronger than the former version comparison).
+    let cited_schema_refs: HashSet<String> = reloaded
         .sources
         .iter()
         .flat_map(|source| source.evidence_refs.iter().chain(source.proof_refs.iter()))
@@ -670,82 +629,62 @@ async fn mt002_core_data_verified_anchor_migrations_are_applied_in_live_postgres
                 .anchors
                 .iter()
                 .flat_map(|anchor| anchor.verified_product_paths.iter()),
-        );
-    let mut cited_migrations: HashSet<(i64, String)> = HashSet::new();
-    for ref_path in cited_refs {
-        let file_name = ref_path.rsplit('/').next().unwrap_or(ref_path);
-        if !file_name.ends_with(".sql") {
-            continue;
-        }
-        let version: i64 = file_name
-            .split('_')
-            .next()
-            .and_then(|prefix| prefix.parse().ok())
-            .unwrap_or_else(|| {
-                panic!("cited migration {file_name} must carry a numeric version prefix")
-            });
-        cited_migrations.insert((version, ref_path.clone()));
-    }
+        )
+        .filter(|ref_path| ref_path.ends_with(".surql"))
+        .cloned()
+        .collect();
     assert!(
-        !cited_migrations.is_empty(),
-        "core-data matrix must cite at least one migration as anchor evidence"
+        !cited_schema_refs.is_empty(),
+        "core-data matrix must cite the compiled SurrealDB schema as anchor evidence"
+    );
+    for ref_path in &cited_schema_refs {
+        assert!(
+            ref_path.ends_with("src/storage/surreal/schema.surql"),
+            "anchor evidence cites {ref_path}, which is not the compiled SurrealDB schema"
+        );
+        assert_source_tree_ref_exists(ref_path);
+    }
+    let schema_revision = database
+        .migration_version()
+        .await
+        .expect("read embedded schema revision");
+    assert_eq!(
+        schema_revision, SCHEMA_REVISION,
+        "the opened store must run the compiled schema revision the anchors cite"
     );
 
-    // Behavioral upgrade over assert_source_tree_ref_exists: each cited
-    // migration must be applied in the live database, not merely on disk.
-    for (version, ref_path) in &cited_migrations {
-        let applied: bool = sqlx::query_scalar(
-            r#"SELECT EXISTS(
-                 SELECT 1 FROM _sqlx_migrations
-                 WHERE version = $1 AND success = TRUE
-               )"#,
-        )
-        .bind(version)
-        .fetch_one(store.pool())
-        .await
-        .expect("query _sqlx_migrations for cited anchor migration");
-        assert!(
-            applied,
-            "anchor evidence cites migration {ref_path}, which must be applied in live PostgreSQL"
-        );
-    }
-
-    // Representative Core/Data anchors: the cited migrations actively shape
-    // the runtime schema the claimed behavior runs on.
-    let anchored_runtime_tables = [
+    // Representative Core/Data anchors: the cited schema actively shapes the
+    // runtime store the claimed behavior runs on, proven by the anchored
+    // tables existing in the live catalog (review metadata -> MT-018, sheet
+    // parser AST snapshot -> MT-008).
+    let inspector = _harness.storage.test_inspector();
+    for (anchor_id, table) in [
         (
-            "0043_atelier_media_review_metadata.sql",
+            "ANCHOR-MT-018-review-metadata",
             "atelier_media_review_metadata",
         ),
-        (
-            "0037_atelier_sheet_parser_ast.sql",
-            "atelier_sheet_parse_snapshot",
-        ),
-    ];
-    for (migration_suffix, runtime_table) in anchored_runtime_tables {
+        ("ANCHOR-MT-008-sheet-parser", "atelier_sheet_parse_snapshot"),
+    ] {
         assert!(
             reloaded.anchors.iter().any(|anchor| {
-                anchor.verification_status == AnchorVerificationStatus::Verified
+                anchor.anchor_id == anchor_id
+                    && anchor.verification_status == AnchorVerificationStatus::Verified
                     && anchor
                         .verified_product_paths
                         .iter()
-                        .any(|path| path.ends_with(migration_suffix))
+                        .any(|path| path.ends_with("src/storage/surreal/schema.surql"))
             }),
-            "a VERIFIED core-data anchor must keep citing {migration_suffix}"
+            "a VERIFIED core-data anchor {anchor_id} must keep citing the compiled schema"
         );
-        let table_exists: bool = sqlx::query_scalar(
-            r#"SELECT EXISTS(
-                 SELECT 1 FROM information_schema.tables
-                 WHERE table_schema = 'public' AND table_name = $1
-               )"#,
-        )
-        .bind(runtime_table)
-        .fetch_one(store.pool())
-        .await
-        .expect("query information_schema for anchor runtime table");
+        let catalog = inspector
+            .table_catalog(table)
+            .await
+            .unwrap_or_else(|error| {
+                panic!("anchored table {table} must exist in the live store: {error}")
+            });
         assert!(
-            table_exists,
-            "cited migration {migration_suffix} must create runtime table {runtime_table} in live PostgreSQL"
+            !catalog.fields.is_empty(),
+            "anchored table {table} must carry its schema fields in the live store"
         );
     }
 

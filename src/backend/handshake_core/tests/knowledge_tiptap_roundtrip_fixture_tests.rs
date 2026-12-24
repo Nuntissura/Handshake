@@ -1,17 +1,19 @@
 //! WP-KERNEL-009 MT-236 Tiptap/ProseMirror roundtrip fixture.
 //!
 //! This test proves every WP-009 custom editor node shape survives the real
-//! RichDocument authority path: PostgreSQL create, optimistic save, load,
-//! version history, and CRDT promotion metadata stamping. There is no SQLite,
+//! RichDocument authority path: embedded create, optimistic save, load,
+//! version history, and CRDT promotion metadata stamping. There is no alternate
 //! mock, generated markdown, or frontend-only serializer in the proof path.
 
 #![recursion_limit = "256"]
 
-mod knowledge_pg_support;
+#[path = "knowledge_ingestion_support/mod.rs"]
+mod embedded_knowledge_support;
 
 use base64::Engine;
+use embedded_knowledge_support::open_embedded_store;
 use handshake_core::kernel::crdt::actor_site::{
-    knowledge_crdt_identity, KnowledgeActorIdV1, KnowledgeActorKind,
+    derive_knowledge_site_id, knowledge_crdt_identity, KnowledgeActorIdV1, KnowledgeActorKind,
 };
 use handshake_core::kernel::crdt::persistence::sha256_hex;
 use handshake_core::kernel::crdt::rich_document_snapshot::{
@@ -33,9 +35,9 @@ use handshake_core::storage::knowledge::{
     KnowledgeStore, NewKnowledgeRichDocument, UpsertKnowledgeDocumentBacklink,
 };
 use handshake_core::storage::{Database, NewDocument, WriteContext};
-use knowledge_pg_support::knowledge_pg;
 use serde_json::{json, Value};
 use uuid::Uuid;
+use yrs::{Doc, ReadTxn, Text, Transact};
 
 fn all_custom_nodes_doc(extra_text: &str) -> Value {
     json!({
@@ -135,6 +137,18 @@ fn new_doc(
     }
 }
 
+fn yjs_text_update(client_id: u64, payload: &[u8]) -> Vec<u8> {
+    let document = Doc::with_client_id(client_id);
+    let body = document.get_or_insert_text("body");
+    let before = document.transact().state_vector();
+    body.push(
+        &mut document.transact_mut(),
+        String::from_utf8_lossy(payload).as_ref(),
+    );
+    let encoded = document.transact().encode_diff_v1(&before);
+    encoded
+}
+
 fn envelope(
     workspace_id: &str,
     document_id: &str,
@@ -145,12 +159,8 @@ fn envelope(
     after: &KnowledgeStateVectorV1,
     actor: &KnowledgeActorIdV1,
 ) -> YjsUpdateEnvelopeV1 {
-    let site_id = handshake_core::kernel::crdt::actor_site::derive_knowledge_site_id(
-        workspace_id,
-        crdt_document_id,
-        actor,
-    )
-    .site_id;
+    let site = derive_knowledge_site_id(workspace_id, crdt_document_id, actor);
+    let yjs_bytes = yjs_text_update(u64::from(site.yjs_client_id), update_bytes);
     YjsUpdateEnvelopeV1 {
         schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.to_string(),
         workspace_id: workspace_id.to_string(),
@@ -158,12 +168,12 @@ fn envelope(
         crdt_document_id: crdt_document_id.to_string(),
         update_id: update_id.to_string(),
         actor_id: actor.canonical(),
-        site_id,
+        site_id: site.site_id,
         session_id: "SR-MT236".to_string(),
         trace_id: format!("trace-{update_id}"),
         document_schema_id: RICH_DOCUMENT_SCHEMA_ID.to_string(),
-        update_b64: base64::engine::general_purpose::STANDARD.encode(update_bytes),
-        update_sha256: sha256_hex(update_bytes),
+        update_b64: base64::engine::general_purpose::STANDARD.encode(&yjs_bytes),
+        update_sha256: sha256_hex(&yjs_bytes),
         state_vector_before: before.encode(),
         state_vector_after: after.encode(),
         encoding: YJS_UPDATE_ENCODING_V1.to_string(),
@@ -230,12 +240,12 @@ async fn append_snapshot_and_receipt(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion() {
-    let pg = knowledge_pg()
+    let store = open_embedded_store()
         .await
-        .expect("MT-236 requires PostgreSQL proof; missing PostgreSQL must fail closed");
-    let workspace_id = pg.create_workspace().await;
+        .expect("MT-236 requires the mandatory embedded authority");
+    let workspace_id = store.create_workspace().await;
     let suffix = Uuid::now_v7().simple().to_string();
-    let document = pg
+    let document = store
         .db
         .create_document(
             &WriteContext::human(None),
@@ -270,13 +280,15 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
         &actor,
     );
     assert!(matches!(
-        push_yjs_update(&pg.db, &update_v1).await.expect("push v1"),
+        push_yjs_update(&store.db, &update_v1)
+            .await
+            .expect("push v1"),
         YjsPushOutcomeV1::Stored { .. }
     ));
 
     let v1_json = all_custom_nodes_doc(" v1");
     let v1_event_id = append_snapshot_and_receipt(
-        &pg.db,
+        &store.db,
         &workspace_id,
         &document_id,
         &crdt_document_id,
@@ -288,7 +300,7 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
         &actor,
     )
     .await;
-    let created = pg
+    let created = store
         .db
         .create_knowledge_rich_document(new_doc(
             &workspace_id,
@@ -315,13 +327,15 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
         &actor,
     );
     assert!(matches!(
-        push_yjs_update(&pg.db, &update_v2).await.expect("push v2"),
+        push_yjs_update(&store.db, &update_v2)
+            .await
+            .expect("push v2"),
         YjsPushOutcomeV1::Stored { .. }
     ));
 
     let v2_json = all_custom_nodes_doc(" v2");
     let v2_event_id = append_snapshot_and_receipt(
-        &pg.db,
+        &store.db,
         &workspace_id,
         &document_id,
         &crdt_document_id,
@@ -333,7 +347,7 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
         &actor,
     )
     .await;
-    let saved = pg
+    let saved = store
         .db
         .save_knowledge_rich_document_version(
             &created.rich_document_id,
@@ -372,13 +386,15 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
         &actor,
     );
     assert!(matches!(
-        push_yjs_update(&pg.db, &update_v3).await.expect("push v3"),
+        push_yjs_update(&store.db, &update_v3)
+            .await
+            .expect("push v3"),
         YjsPushOutcomeV1::Stored { .. }
     ));
 
     let v3_json = all_custom_nodes_doc(" v3");
     let v3_event_id = append_snapshot_and_receipt(
-        &pg.db,
+        &store.db,
         &workspace_id,
         &document_id,
         &crdt_document_id,
@@ -395,7 +411,7 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
     )
     .await;
     let idempotency_key = format!("mt236-rich-save-{suffix}");
-    let first_idempotent = pg
+    let first_idempotent = store
         .db
         .save_knowledge_rich_document_version_idempotent(
             &idempotency_key,
@@ -419,7 +435,7 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
         Some(v3_event_id.as_str())
     );
 
-    let replayed_idempotent = pg
+    let replayed_idempotent = store
         .db
         .save_knowledge_rich_document_version_idempotent(
             &idempotency_key,
@@ -439,7 +455,7 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
         Some("snap-mt236-v3")
     );
 
-    let loaded = pg
+    let loaded = store
         .db
         .get_knowledge_rich_document(&created.rich_document_id)
         .await
@@ -513,7 +529,7 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
     assert!(has_ref(DocumentLinkKind::Tag, "tag-fixture"));
     assert!(has_ref(DocumentLinkKind::Wikilink, "video:KVID-fixture"));
 
-    let persisted_backlinks = pg
+    let persisted_backlinks = store
         .db
         .replace_knowledge_document_backlinks(
             &loaded.rich_document_id,
@@ -557,7 +573,7 @@ async fn mt236_custom_tiptap_nodes_survive_save_load_history_and_crdt_promotion(
         "inline tagMention node must persist as a backend backlink"
     );
 
-    let versions = pg
+    let versions = store
         .db
         .list_knowledge_rich_document_versions(&created.rich_document_id)
         .await

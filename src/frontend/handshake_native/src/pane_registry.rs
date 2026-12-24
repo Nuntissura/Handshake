@@ -36,6 +36,8 @@ pub type PaneId = Arc<str>;
 pub enum PaneType {
     Workspace,
     LoomDailyJournal,
+    /// WP-KERNEL-012 MT-067: content-addressed CalendarEvent details destination.
+    CalendarEvent,
     LoomBlock,
     LoomWikiPage,
     AtelierEditor,
@@ -43,6 +45,7 @@ pub enum PaneType {
     InferenceLab,
     ModelRuntime,
     Swarm,
+    SwarmLaneDiagnostics,
     Problems,
     Jobs,
     Timeline,
@@ -53,6 +56,18 @@ pub enum PaneType {
     FontManager,
     FlightRecorder,
     VisualDebugger,
+    /// WP-KERNEL-012 MT-028: the native LoomSearchV2 hybrid-search surface (E4 Search).
+    LoomSearchV2,
+    /// WP-KERNEL-012 MT-029: the native Find-in-Files + Replace-in-Files surface (E4 Search).
+    FindInFiles,
+    /// WP-KERNEL-012 MT-098: native Runtime Chat pane beside the editor work surface.
+    RuntimeChat,
+    /// WP-1 MT-012: operator chat/launch work-surface (model+worktree picker,
+    /// prompt input, launch through spawn_session, captured transcript).
+    OperatorChatLaunch,
+    /// WP-1: live orchestration debug console — tails the backend SSE console
+    /// (`GET /wp1/diagnostics/console/stream`) and renders entries live.
+    Wp1OrchestrationConsole,
     /// A surface with no dedicated variant yet; the carried string is the display label.
     Placeholder(String),
 }
@@ -64,6 +79,7 @@ impl PaneType {
         match self {
             PaneType::Workspace => "Workspace".to_owned(),
             PaneType::LoomDailyJournal => "Loom Daily Journal".to_owned(),
+            PaneType::CalendarEvent => "Calendar Event".to_owned(),
             PaneType::LoomBlock => "Loom Block".to_owned(),
             PaneType::LoomWikiPage => "Loom Wiki Page".to_owned(),
             PaneType::AtelierEditor => "Atelier Editor".to_owned(),
@@ -71,6 +87,7 @@ impl PaneType {
             PaneType::InferenceLab => "Inference Lab".to_owned(),
             PaneType::ModelRuntime => "Model Runtime".to_owned(),
             PaneType::Swarm => "Swarm".to_owned(),
+            PaneType::SwarmLaneDiagnostics => "Swarm Lane Diagnostics".to_owned(),
             PaneType::Problems => "Problems".to_owned(),
             PaneType::Jobs => "Jobs".to_owned(),
             PaneType::Timeline => "Timeline".to_owned(),
@@ -81,6 +98,11 @@ impl PaneType {
             PaneType::FontManager => "Font Manager".to_owned(),
             PaneType::FlightRecorder => "Flight Recorder".to_owned(),
             PaneType::VisualDebugger => "Visual Debugger".to_owned(),
+            PaneType::LoomSearchV2 => "Notes Search".to_owned(),
+            PaneType::FindInFiles => "Find in Files".to_owned(),
+            PaneType::RuntimeChat => "Chat".to_owned(),
+            PaneType::OperatorChatLaunch => "Operator Chat / Launch".to_owned(),
+            PaneType::Wp1OrchestrationConsole => "WP-1 Orchestration Console".to_owned(),
             PaneType::Placeholder(name) => name.clone(),
         }
     }
@@ -101,6 +123,7 @@ impl PaneType {
             PaneType::InferenceLab => "Inference Lab",
             PaneType::ModelRuntime => "Model Runtime",
             PaneType::Swarm => "Swarm",
+            PaneType::SwarmLaneDiagnostics => "Lane Diagnostics",
             PaneType::Problems => "Problems",
             PaneType::Jobs => "Jobs",
             PaneType::Timeline => "Timeline",
@@ -108,10 +131,16 @@ impl PaneType {
             PaneType::CodeSymbol => "Code Symbol",
             PaneType::SourceControl => "Source Control",
             PaneType::LoomDailyJournal => "Journal",
+            PaneType::CalendarEvent => "Calendar Event",
             PaneType::LoomBlock => "Loom Block",
             PaneType::LoomWikiPage => "Wiki Page",
             PaneType::AtelierEditor => "Atelier",
             PaneType::VisualDebugger => "Visual Debugger",
+            PaneType::LoomSearchV2 => "Notes Search",
+            PaneType::FindInFiles => "Find in Files",
+            PaneType::RuntimeChat => "Chat",
+            PaneType::OperatorChatLaunch => "Operator Chat",
+            PaneType::Wp1OrchestrationConsole => "Console",
             PaneType::Placeholder(name) => name.as_str(),
         }
     }
@@ -225,7 +254,6 @@ impl Default for PaneRegistry {
 }
 
 impl PaneRegistry {
-
     /// Insert (or replace) a pane record and assign it a fresh, stable AccessKit node id from the
     /// monotonic counter. Re-inserting an existing `pane_id` keeps the already-assigned node id so
     /// a model that targeted the pane does not lose its handle across an in-place update.
@@ -302,6 +330,194 @@ impl PaneRegistry {
     }
 }
 
+/// WP-KERNEL-012 MT-062: the stable pane id under which the Outgoing Links pane
+/// ([`crate::rich_editor::wikilinks::outgoing_links_panel::OutgoingLinksPanel`]) docks in the shell. A
+/// fixed kebab/dotted key (NOT a per-instance `pane-a`-style id) so the shell can `dock`/`show` the
+/// pane and a swarm agent can address it deterministically (AC-007 / PT-005). The pane is a Loom
+/// knowledge surface attached to the active block/document, so its record uses the existing
+/// [`PaneType::Placeholder`] label ([`crate::editor_pane_factories::OUTGOING_LINKS_PANE_LABEL`], the
+/// SAME key the live factory registration in `app.rs` mounts under) rather than forking a new
+/// `PaneType` variant (that would ripple through every exhaustive `PaneType` match across the shell)
+/// and rather than reusing `PaneType::LoomBlock` (which the MT-080 remediation proved hijacks every
+/// loom-block open); the STABLE ADDRESS is this pane id string.
+pub const OUTGOING_LINKS_PANE_ID: &str = "loom.outgoing_links";
+
+/// Register the WP-KERNEL-012 MT-062 Outgoing Links pane into `registry` under the stable
+/// [`OUTGOING_LINKS_PANE_ID`] (`"loom.outgoing_links"`), bound to the active `document_id` content (the
+/// source of outgoing links) for `project_id`. Re-registering keeps the already-assigned AccessKit node
+/// id (see [`PaneRegistry::insert`]), so an agent that targeted the pane does not lose its handle when
+/// the active document changes. Returns the pane id for convenience.
+///
+/// This is the E3 registration the MT requires NOW; the host wiring of the pane's `on_open` closure to
+/// the real MT-030 navigation bus + the live dock placement land at E11 (MT-069), like the other panes.
+pub fn register_outgoing_links_pane(
+    registry: &mut PaneRegistry,
+    project_id: impl Into<String>,
+    document_id: Option<String>,
+) -> PaneId {
+    let pane_id: PaneId = Arc::from(OUTGOING_LINKS_PANE_ID);
+    registry.insert(PaneRecord::new(
+        pane_id.clone(),
+        // Placeholder("Outgoing Links") — the SAME key the live `app.rs` factory registration mounts
+        // under (crate::editor_pane_factories::OUTGOING_LINKS_PANE_LABEL). NOT PaneType::LoomBlock: the
+        // MT-080 remediation moved the live pane off LoomBlock because that variant hijacked every
+        // loom-block open; this helper matches the live path so a future integrator calling it cannot
+        // reintroduce the hijack.
+        PaneType::Placeholder(crate::editor_pane_factories::OUTGOING_LINKS_PANE_LABEL.to_owned()),
+        project_id,
+        document_id,
+        LockState::Unlocked,
+        DirtyState::Clean,
+        PaneAuthority::System,
+    ));
+    pane_id
+}
+
+/// WP-KERNEL-012 MT-063 (E9 — FEMS interop): the stable pane id under which the Relevant Memory side
+/// panel ([`crate::fems::relevant_memory_panel::RelevantMemoryPanel`]) docks in the shell. A fixed
+/// dotted key (NOT a per-instance `pane-a`-style id) so the shell can `dock`/`show` the pane and a swarm
+/// agent can address it deterministically (AC-007 / PT-005). The pane is a Loom knowledge surface
+/// attached to the active document/selection context, so its record uses the existing
+/// [`PaneType::Placeholder`] label rather than forking a new `PaneType` variant (which would ripple
+/// through every exhaustive `PaneType` match across the shell); the STABLE ADDRESS is this pane id
+/// string + the panel's own AccessKit container id `relevant-memory-panel`.
+pub const RELEVANT_MEMORY_PANE_ID: &str = "fems.relevant_memory";
+
+/// Register the WP-KERNEL-012 MT-063 Relevant Memory pane into `registry` under the stable
+/// [`RELEVANT_MEMORY_PANE_ID`] (`"fems.relevant_memory"`), bound to the active `document_id` context
+/// (the document whose memory is surfaced) for `project_id`. Re-registering keeps the already-assigned
+/// AccessKit node id (see [`PaneRegistry::insert`]), so an agent that targeted the pane does not lose
+/// its handle when the active document changes. Returns the pane id for convenience.
+///
+/// This is the E9 registration the MT requires NOW (the pane is dockable through the EXISTING registry
+/// API — no new docking system is invented). The host wiring of the panel's `nav_bus` closure to the
+/// real MT-030 navigation bus, the MT-031 interaction-bus context subscription (focus/SharedSelection
+/// -> `refresh_for_context`), and the live dock placement land at E11 (MT-069), like the other panes.
+pub fn register_relevant_memory_pane(
+    registry: &mut PaneRegistry,
+    project_id: impl Into<String>,
+    document_id: Option<String>,
+) -> PaneId {
+    let pane_id: PaneId = Arc::from(RELEVANT_MEMORY_PANE_ID);
+    registry.insert(PaneRecord::new(
+        pane_id.clone(),
+        PaneType::Placeholder("Relevant Memory".to_owned()),
+        project_id,
+        document_id,
+        LockState::Unlocked,
+        DirtyState::Clean,
+        PaneAuthority::System,
+    ));
+    pane_id
+}
+
+/// WP-KERNEL-012 MT-066 (E10 — Stage/Pillar 17 interop): the stable pane id under which the Stage pane
+/// ([`crate::stage_pane::StagePane`]) docks in the shell for the FULL round-trip surface (the route-leg
+/// landing plus the embed-back action). A fixed dotted key (NOT a per-instance `pane-a`-style id) so the
+/// shell can `dock`/`show` the pane and a swarm agent can address it deterministically (AC-006). The pane
+/// hosts the Stage surface, so its record uses the existing [`PaneType::Placeholder`] label rather than
+/// forking a new `PaneType` variant (which would ripple through every exhaustive `PaneType` match across
+/// the shell); the STABLE ADDRESS is this pane id string plus the pane's own AccessKit container id
+/// `stage-pane`.
+pub const STAGE_PANE_ID: &str = "stage.pane";
+
+/// Register the WP-KERNEL-012 MT-066 Stage pane into `registry` under the stable [`STAGE_PANE_ID`]
+/// (`"stage.pane"`), bound to the active `workspace`/`content` context for `project_id`. Re-registering
+/// keeps the already-assigned AccessKit node id (see [`PaneRegistry::insert`]), so an agent that targeted
+/// the pane does not lose its handle when the routed content changes. Returns the pane id for convenience.
+///
+/// This is the E10 registration the MT requires NOW (the pane is dockable through the EXISTING registry
+/// API — no new docking system is invented, AC-006). The host wiring of the route-leg drain
+/// (peek/apply/exact-event acknowledge -> `receive_routed_content`) and the embed-back command to the live shell
+/// land at E11 (MT-069), like the other panes.
+pub fn register_stage_pane(
+    registry: &mut PaneRegistry,
+    project_id: impl Into<String>,
+    content_id: Option<String>,
+) -> PaneId {
+    let pane_id: PaneId = Arc::from(STAGE_PANE_ID);
+    registry.insert(PaneRecord::new(
+        pane_id.clone(),
+        PaneType::Placeholder("Stage".to_owned()),
+        project_id,
+        content_id,
+        LockState::Unlocked,
+        DirtyState::Clean,
+        PaneAuthority::System,
+    ));
+    pane_id
+}
+
+/// WP-KERNEL-012 MT-067 (E10 — Calendar/Pillar 2 interop): the stable pane id under which the daily journal
+/// panel ([`crate::graph::daily_journal_panel::DailyJournalPanel`]) docks in the shell — the date header +
+/// MT-019 nav + the linked CalendarEvent chip + the read-only activity correlation strip. A fixed dotted
+/// key (NOT a per-instance `pane-a`-style id) so the shell can `dock`/`show` the pane and a swarm agent can
+/// address it deterministically (AC-6). This pane hosts the daily-note/journal surface, so it uses the
+/// EXISTING [`PaneType::LoomDailyJournal`] variant (the natural fit MT-019 already declares) rather than
+/// forking a new `PaneType`; the STABLE ADDRESS is this pane id string plus the panel's own AccessKit
+/// container id `daily-journal-panel`.
+pub const DAILY_JOURNAL_PANE_ID: &str = "loom.daily_journal";
+
+/// Register the WP-KERNEL-012 MT-067 daily journal pane into `registry` under the stable
+/// [`DAILY_JOURNAL_PANE_ID`] (`"loom.daily_journal"`), bound to the active daily-note `document_id` content
+/// for `project_id`. Re-registering keeps the already-assigned AccessKit node id (see
+/// [`PaneRegistry::insert`]), so an agent that targeted the pane does not lose its handle when the active
+/// date/note changes. Returns the pane id for convenience.
+///
+/// This is the E10 registration the MT requires NOW (the pane is dockable through the EXISTING registry API
+/// — no new docking system is invented, AC-6). The host wiring of the date-selected drain (MT-030's
+/// date-selected -> `open_or_create_daily_note`) and the live dock placement land at E11 (MT-069), like the
+/// other panes.
+pub fn register_daily_journal_pane(
+    registry: &mut PaneRegistry,
+    project_id: impl Into<String>,
+    document_id: Option<String>,
+) -> PaneId {
+    let pane_id: PaneId = Arc::from(DAILY_JOURNAL_PANE_ID);
+    registry.insert(PaneRecord::new(
+        pane_id.clone(),
+        PaneType::LoomDailyJournal,
+        project_id,
+        document_id,
+        LockState::Unlocked,
+        DirtyState::Clean,
+        PaneAuthority::System,
+    ));
+    pane_id
+}
+
+/// WP-KERNEL-012 MT-056 REMEDIATION (E2 — outline/TOC): the stable pane id under which the rich-editor
+/// Outline pane ([`crate::rich_editor::outline_panel::OutlinePanel`]) docks in the shell. A fixed dotted
+/// key (NOT a per-instance `pane-a`-style id) so the shell can `dock`/`show` the pane and a swarm agent
+/// can address it deterministically. The pane is a Notes-adjacent knowledge surface, so its record uses
+/// the existing `PaneType::Placeholder("Outline")` key (the established side-pane keying — no new
+/// `PaneType` variant is forked); the STABLE ADDRESS is this pane id string plus the panel's own AccessKit
+/// container id `rich-editor-outline`.
+pub const OUTLINE_PANE_ID: &str = "rich.outline";
+
+/// Register the WP-KERNEL-012 MT-056 Outline pane into `registry` under the stable [`OUTLINE_PANE_ID`]
+/// (`"rich.outline"`), bound to the active `document_id` content (the document whose headings are
+/// outlined) for `project_id`. Re-registering keeps the already-assigned AccessKit node id (see
+/// [`PaneRegistry::insert`]), so an agent that targeted the pane does not lose its handle when the active
+/// document changes. Returns the pane id for convenience.
+pub fn register_outline_pane(
+    registry: &mut PaneRegistry,
+    project_id: impl Into<String>,
+    document_id: Option<String>,
+) -> PaneId {
+    let pane_id: PaneId = Arc::from(OUTLINE_PANE_ID);
+    registry.insert(PaneRecord::new(
+        pane_id.clone(),
+        PaneType::Placeholder("Outline".to_owned()),
+        project_id,
+        document_id,
+        LockState::Unlocked,
+        DirtyState::Clean,
+        PaneAuthority::System,
+    ));
+    pane_id
+}
+
 /// Context handed to a `PaneFactory::render`. Carries the egui id base for the pane and the project
 /// id; a real `BackendClient` handle will be threaded through here once concrete surfaces are built
 /// (MT-006+). Kept as an explicit struct now so adding the backend handle later is a field add, not
@@ -322,6 +538,9 @@ pub trait PaneFactory: Send + Sync {
 
     /// Render the pane body into `ui`. Must never panic on any valid record.
     fn render(&self, ui: &mut egui::Ui, ctx: &PaneRenderContext);
+
+    /// Discard factory-owned state for panes that no longer mount this factory.
+    fn retain_pane_state(&self, _is_mounted: &dyn Fn(&PaneId) -> bool) {}
 
     /// The AccessKit role for this pane's container node. Defaults to `Group`.
     fn accesskit_role(&self) -> accesskit::Role {
@@ -358,7 +577,31 @@ impl PaneFactory for PlaceholderPaneFactory {
         ui.vertical_centered(|ui| {
             ui.add_space(8.0);
             ui.label(ctx.record.pane_type.label());
-            ui.small(ctx.record.pane_id.as_ref());
+            if self.pane_type == PaneType::LoomBlock {
+                ui.label("This item is not a note and cannot be shown as a page yet.");
+            } else {
+                ui.label("This page has no content in this version yet.");
+            }
+            // WP-KERNEL-012 MT-080 REMEDIATION (honest surfaces): show the CONTENT the pane was opened
+            // on (e.g. a quick-switcher `WP:{id}` / `MT:{id}` hit or a Loom block id) so a navigation
+            // that lands on a not-yet-built surface visibly carries its target instead of silently
+            // ignoring it (the audited "WP/MT id ignored" drift class).
+            if let Some(content_id) = ctx.record.content_id.as_deref() {
+                if !content_id.trim().is_empty() {
+                    if self.pane_type == PaneType::FlightRecorder {
+                        ui.label("Process ownership target");
+                        let response = ui.monospace(content_id);
+                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                            node.set_author_id(format!(
+                                "flight-recorder.{}.process-ownership-target",
+                                ctx.record.pane_id
+                            ));
+                        });
+                    } else {
+                        ui.small(content_id);
+                    }
+                }
+            }
         });
     }
 }
@@ -533,7 +776,11 @@ mod tests {
             .iter()
             .map(|p| reg.accesskit_id(p).unwrap().0)
             .collect();
-        assert_eq!(ids, vec![100, 101, 102, 103], "ids follow the monotonic counter, not frame counters");
+        assert_eq!(
+            ids,
+            vec![100, 101, 102, 103],
+            "ids follow the monotonic counter, not frame counters"
+        );
 
         // Uniqueness.
         let mut sorted = ids.clone();
@@ -604,7 +851,10 @@ mod tests {
         );
         let json = serde_json::to_string(&rec).expect("serialize");
         // last_update must not appear in the serialized form.
-        assert!(!json.contains("last_update"), "last_update excluded from serde");
+        assert!(
+            !json.contains("last_update"),
+            "last_update excluded from serde"
+        );
         let back: PaneRecord = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back.pane_id, rec.pane_id);
         assert_eq!(back.pane_type, rec.pane_type);
@@ -624,7 +874,11 @@ mod tests {
                 .build_accesskit_node(&pid, accesskit::Role::Group)
                 .expect("node built");
             assert_eq!(node_id, reg.accesskit_id(&pid).unwrap());
-            assert_eq!(node.author_id(), Some(id), "author_id equals pane id string");
+            assert_eq!(
+                node.author_id(),
+                Some(id),
+                "author_id equals pane id string"
+            );
             assert_eq!(node.role(), accesskit::Role::Group);
         }
     }
@@ -642,6 +896,7 @@ mod tests {
             PaneType::InferenceLab,
             PaneType::ModelRuntime,
             PaneType::Swarm,
+            PaneType::SwarmLaneDiagnostics,
             PaneType::Problems,
             PaneType::Jobs,
             PaneType::Timeline,
@@ -691,5 +946,219 @@ mod tests {
                 PaneHostWidget::show(ui, &reg, |_t| &factory as &dyn PaneFactory);
             });
         });
+    }
+
+    /// WP-KERNEL-012 MT-062 (PT-005 / AC-007 pane half): the Outgoing Links pane registers under the
+    /// stable `loom.outgoing_links` id, is retrievable by that id, carries a stable AccessKit node id,
+    /// and binds the active document as its content. Re-registering keeps the same AccessKit id.
+    #[test]
+    fn registers_outgoing_links_pane_under_stable_id() {
+        let mut reg = PaneRegistry::new();
+        let id = register_outgoing_links_pane(&mut reg, "project-1", Some("DOC-active".to_owned()));
+        assert_eq!(id.as_ref(), OUTGOING_LINKS_PANE_ID);
+        assert_eq!(OUTGOING_LINKS_PANE_ID, "loom.outgoing_links");
+
+        let pid: PaneId = Arc::from(OUTGOING_LINKS_PANE_ID);
+        let rec = reg.get(&pid).expect("loom.outgoing_links pane registered");
+        assert_eq!(
+            rec.content_id.as_deref(),
+            Some("DOC-active"),
+            "active document bound as pane content"
+        );
+        // The helper must use the SAME Placeholder("Outgoing Links") key the live app.rs factory
+        // mounts under — NOT PaneType::LoomBlock (the MT-080 hijack variant). This guards the helper
+        // against re-introducing the pane hijack if a future integrator wires it into the shell.
+        assert_eq!(
+            rec.pane_type,
+            PaneType::Placeholder(
+                crate::editor_pane_factories::OUTGOING_LINKS_PANE_LABEL.to_owned()
+            ),
+            "uses the live Placeholder(\"Outgoing Links\") key, not PaneType::LoomBlock"
+        );
+        let node = reg.accesskit_id(&pid).expect("accesskit id assigned");
+        assert!(
+            node.0 >= PaneRegistry::ACCESSKIT_ID_BASE,
+            "pane id sits in the pane id space (>= 100)"
+        );
+
+        // The pane's AccessKit node carries the stable pane id as its author_id (the swarm address).
+        let (_nid, akn) = reg
+            .build_accesskit_node(&pid, accesskit::Role::Group)
+            .expect("node built");
+        assert_eq!(
+            akn.author_id(),
+            Some("loom.outgoing_links"),
+            "author_id equals the stable pane id"
+        );
+
+        // Re-register on a document change: the AccessKit id is stable across the in-place update.
+        let before = reg.accesskit_id(&pid).unwrap();
+        register_outgoing_links_pane(&mut reg, "project-1", Some("DOC-other".to_owned()));
+        assert_eq!(
+            reg.accesskit_id(&pid).unwrap(),
+            before,
+            "AccessKit id stable across re-register"
+        );
+        assert_eq!(
+            reg.get(&pid).unwrap().content_id.as_deref(),
+            Some("DOC-other")
+        );
+    }
+
+    /// WP-KERNEL-012 MT-063 (PT-005 / AC-007 pane-id half): the Relevant Memory pane registers under the
+    /// stable `fems.relevant_memory` id, is retrievable by that id, carries a stable AccessKit node id
+    /// (the swarm address), and binds the active document as its content. Re-registering on a context
+    /// change keeps the SAME AccessKit id so an agent that targeted the pane does not lose its handle.
+    /// This is the proof floor the sibling `registers_outgoing_links_pane_under_stable_id` set one MT
+    /// earlier; MT-063 must not fall below it (the must_fix #1 unwired-registration gap).
+    #[test]
+    fn registers_relevant_memory_pane_under_stable_id() {
+        let mut reg = PaneRegistry::new();
+        let id =
+            register_relevant_memory_pane(&mut reg, "project-1", Some("DOC-active".to_owned()));
+        assert_eq!(id.as_ref(), RELEVANT_MEMORY_PANE_ID);
+        assert_eq!(RELEVANT_MEMORY_PANE_ID, "fems.relevant_memory");
+
+        let pid: PaneId = Arc::from(RELEVANT_MEMORY_PANE_ID);
+        let rec = reg.get(&pid).expect("fems.relevant_memory pane registered");
+        assert_eq!(
+            rec.content_id.as_deref(),
+            Some("DOC-active"),
+            "active document bound as the pane's memory context"
+        );
+        let node = reg.accesskit_id(&pid).expect("accesskit id assigned");
+        assert!(
+            node.0 >= PaneRegistry::ACCESSKIT_ID_BASE,
+            "pane id sits in the pane id space (>= 100)"
+        );
+
+        // The pane's AccessKit node carries the stable pane id as its author_id (the swarm address — the
+        // pane-id half of the AC-007 stable-address claim).
+        let (_nid, akn) = reg
+            .build_accesskit_node(&pid, accesskit::Role::Group)
+            .expect("node built");
+        assert_eq!(
+            akn.author_id(),
+            Some("fems.relevant_memory"),
+            "author_id equals the stable pane id"
+        );
+
+        // Re-register on a document/context change: the AccessKit id is stable across the in-place update
+        // (the re-registration-preserves-handle behavior the doc comment on register_relevant_memory_pane
+        // promises), and the new active document is bound.
+        let before = reg.accesskit_id(&pid).unwrap();
+        register_relevant_memory_pane(&mut reg, "project-1", Some("DOC-other".to_owned()));
+        assert_eq!(
+            reg.accesskit_id(&pid).unwrap(),
+            before,
+            "AccessKit id stable across re-register (handle preserved)"
+        );
+        assert_eq!(
+            reg.get(&pid).unwrap().content_id.as_deref(),
+            Some("DOC-other")
+        );
+    }
+
+    /// WP-KERNEL-012 MT-066 (AC-006 pane-id half): the Stage pane registers under the stable `stage.pane`
+    /// id, is retrievable by that id, carries a stable AccessKit node id (the swarm address), and binds the
+    /// active content. Re-registering on a context change keeps the SAME AccessKit id so an agent that
+    /// targeted the pane does not lose its handle.
+    #[test]
+    fn registers_stage_pane_under_stable_id() {
+        let mut reg = PaneRegistry::new();
+        let id = register_stage_pane(&mut reg, "project-1", Some("ART-active".to_owned()));
+        assert_eq!(id.as_ref(), STAGE_PANE_ID);
+        assert_eq!(STAGE_PANE_ID, "stage.pane");
+
+        let pid: PaneId = Arc::from(STAGE_PANE_ID);
+        let rec = reg.get(&pid).expect("stage.pane registered");
+        assert_eq!(
+            rec.content_id.as_deref(),
+            Some("ART-active"),
+            "active content bound to the pane"
+        );
+        let node = reg.accesskit_id(&pid).expect("accesskit id assigned");
+        assert!(
+            node.0 >= PaneRegistry::ACCESSKIT_ID_BASE,
+            "pane id sits in the pane id space (>= 100)"
+        );
+
+        // The pane's AccessKit node carries the stable pane id as its author_id (the swarm address).
+        let (_nid, akn) = reg
+            .build_accesskit_node(&pid, accesskit::Role::Group)
+            .expect("node built");
+        assert_eq!(
+            akn.author_id(),
+            Some("stage.pane"),
+            "author_id equals the stable pane id"
+        );
+
+        // Re-register on a content change: the AccessKit id is stable across the in-place update.
+        let before = reg.accesskit_id(&pid).unwrap();
+        register_stage_pane(&mut reg, "project-1", Some("ART-other".to_owned()));
+        assert_eq!(
+            reg.accesskit_id(&pid).unwrap(),
+            before,
+            "AccessKit id stable across re-register (handle preserved)"
+        );
+        assert_eq!(
+            reg.get(&pid).unwrap().content_id.as_deref(),
+            Some("ART-other")
+        );
+    }
+
+    /// WP-KERNEL-012 MT-067 (AC-6 pane-id half): the daily journal pane registers under the stable
+    /// `loom.daily_journal` id (using the existing `LoomDailyJournal` PaneType — not a forked variant), is
+    /// retrievable by that id, carries a stable AccessKit node id (the swarm address), and binds the active
+    /// daily-note document. Re-registering on a date/note change keeps the SAME AccessKit id so an agent
+    /// that targeted the pane does not lose its handle.
+    #[test]
+    fn registers_daily_journal_pane_under_stable_id() {
+        let mut reg = PaneRegistry::new();
+        let id =
+            register_daily_journal_pane(&mut reg, "project-1", Some("DOC-2026-06-21".to_owned()));
+        assert_eq!(id.as_ref(), DAILY_JOURNAL_PANE_ID);
+        assert_eq!(DAILY_JOURNAL_PANE_ID, "loom.daily_journal");
+
+        let pid: PaneId = Arc::from(DAILY_JOURNAL_PANE_ID);
+        let rec = reg.get(&pid).expect("loom.daily_journal registered");
+        assert_eq!(
+            rec.content_id.as_deref(),
+            Some("DOC-2026-06-21"),
+            "active daily-note document bound to the pane"
+        );
+        assert_eq!(
+            rec.pane_type,
+            PaneType::LoomDailyJournal,
+            "uses the existing LoomDailyJournal type"
+        );
+        let node = reg.accesskit_id(&pid).expect("accesskit id assigned");
+        assert!(
+            node.0 >= PaneRegistry::ACCESSKIT_ID_BASE,
+            "pane id sits in the pane id space (>= 100)"
+        );
+
+        // The pane's AccessKit node carries the stable pane id as its author_id (the swarm address).
+        let (_nid, akn) = reg
+            .build_accesskit_node(&pid, accesskit::Role::Group)
+            .expect("node built");
+        assert_eq!(
+            akn.author_id(),
+            Some("loom.daily_journal"),
+            "author_id equals the stable pane id"
+        );
+
+        // Re-register on a date/note change: the AccessKit id is stable across the in-place update.
+        let before = reg.accesskit_id(&pid).unwrap();
+        register_daily_journal_pane(&mut reg, "project-1", Some("DOC-2026-06-22".to_owned()));
+        assert_eq!(
+            reg.accesskit_id(&pid).unwrap(),
+            before,
+            "AccessKit id stable across re-register (handle preserved)"
+        );
+        assert_eq!(
+            reg.get(&pid).unwrap().content_id.as_deref(),
+            Some("DOC-2026-06-22")
+        );
     }
 }

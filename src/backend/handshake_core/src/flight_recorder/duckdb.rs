@@ -22,9 +22,20 @@ use super::{
     FlightRecorderEventType, FrEvt003Diagnostic, RecorderError,
 };
 
+/// The scope that ingestion stamps into the payload of an event.
+const EVENT_SCOPE_FIELDS: [&str; 5] = [
+    "owner_account_id",
+    "actor_principal_id",
+    "authenticated_session_id",
+    "access_space_id",
+    "workspace_id",
+];
+
 pub struct DuckDbFlightRecorder {
     conn: Arc<Mutex<DuckDbConnection>>,
     retention_days: u32,
+    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    proof_control: Arc<super::shutdown_proof::RecorderProofControl>,
 }
 
 pub(crate) fn store_terminal_output_redacted(
@@ -86,6 +97,109 @@ pub(crate) fn store_tool_payload_redacted(
         ArtifactHandle::new(tool_call_id, artifact_path),
         payload_sha256,
     ))
+}
+
+/// The login session and workspace of the signed-in request that records `event` right now, for an
+/// event that names no author itself. The session never comes from the event.
+///
+/// The one workspace of the event must be the one the request is authorized for. A Loom block route
+/// is authorized for the block instead; there the event must be about exactly that block. Memory
+/// events are left out: their stored receipt names the author, see
+/// [`DuckDbFlightRecorder::memory_event_receipts`].
+fn request_owner(event: &FlightRecorderEvent) -> Option<(String, String)> {
+    use super::FlightRecorderEventType as Kind;
+    if matches!(
+        event.event_type,
+        Kind::MemoryWriteProposed
+            | Kind::MemoryWriteReviewed
+            | Kind::MemoryWriteCommitted
+            | Kind::MemoryPackBuilt
+            | Kind::MemoryItemStatusChanged
+    ) || names_author(&event.payload)
+    {
+        return None;
+    }
+    let [workspace_id] = event.wsids.as_slice() else {
+        return None;
+    };
+    if event
+        .payload
+        .get("workspace_id")
+        .is_some_and(|named| named.as_str() != Some(workspace_id.as_str()))
+    {
+        return None;
+    }
+    let scope = crate::storage::surreal::current_record_user_scope()?;
+    let authorized = scope.workspace_id?;
+    let own_block = matches!(
+        event.event_type,
+        Kind::LoomBlockUpdated | Kind::LoomBlockDeleted
+    ) && event.payload.get("block_id").and_then(Value::as_str)
+        == Some(authorized.as_str());
+    (authorized == *workspace_id || own_block).then(|| (scope.session_id, workspace_id.clone()))
+}
+
+/// The login session and workspace of the signed-in request that records `diagnostic` right now. A
+/// diagnostic that names another workspace than the one the request is authorized for has no owner.
+/// A request without any workspace, such as the creation of one, owns a diagnostic without one.
+fn diagnostic_owner(diagnostic: &Diagnostic) -> Option<(String, Option<String>)> {
+    let scope = crate::storage::surreal::current_record_user_scope()?;
+    if diagnostic.wsid.is_some() && diagnostic.wsid != scope.workspace_id {
+        return None;
+    }
+    Some((scope.session_id, scope.workspace_id))
+}
+
+/// Whose diagnostics are read: those recorded inside a request of one of `sessions` that was
+/// authorized for `workspace_id` or that had no workspace at all. Both must come from the authorized login of the reader.
+pub(crate) struct DiagnosticOwner {
+    pub(crate) sessions: Vec<String>,
+    pub(crate) workspace_id: String,
+}
+
+fn problem_groups(diagnostics: Vec<Diagnostic>, limit: Option<u32>) -> Vec<ProblemGroup> {
+    let mut grouped = aggregate_grouped(diagnostics);
+    if let Some(limit) = limit {
+        grouped.truncate(limit as usize);
+    }
+    grouped
+        .into_iter()
+        .map(|diag| ProblemGroup {
+            fingerprint: diag.fingerprint.clone(),
+            count: diag.count.unwrap_or(1),
+            first_seen: diag.first_seen.unwrap_or(diag.timestamp),
+            last_seen: diag.last_seen.unwrap_or(diag.timestamp),
+            sample: diag,
+        })
+        .collect()
+}
+
+/// Whether the payload itself carries a part of the author's scope.
+fn names_author(payload: &Value) -> bool {
+    EVENT_SCOPE_FIELDS
+        .iter()
+        .any(|field| *field != "workspace_id" && payload.get(field).is_some())
+}
+
+/// Deletes the events that match `condition` together with their owners.
+fn delete_events(
+    conn: &DuckDbConnection,
+    condition: &str,
+    params: impl duckdb::Params,
+) -> Result<usize, RecorderError> {
+    let delete = || -> duckdb::Result<usize> {
+        let transaction = conn.unchecked_transaction()?;
+        let deleted =
+            transaction.execute(&format!("DELETE FROM events WHERE {condition}"), params)?;
+        transaction.execute(
+            "DELETE FROM event_owners WHERE NOT EXISTS (\
+             SELECT 1 FROM events WHERE events.event_id = event_owners.event_id)",
+            duckdb::params![],
+        )?;
+        transaction.commit()?;
+        Ok(deleted)
+    };
+    delete().map_err(|error| RecorderError::SinkError(error.to_string()))
 }
 
 fn map_db_error(err: duckdb::Error) -> StorageError {
@@ -211,6 +325,8 @@ impl DuckDbFlightRecorder {
         let recorder = Self {
             conn,
             retention_days,
+            #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+            proof_control: Arc::new(super::shutdown_proof::RecorderProofControl::default()),
         };
         recorder.init_schema()?;
         Ok(recorder)
@@ -237,10 +353,12 @@ impl DuckDbFlightRecorder {
 
         conn.execute_batch(
             r#"
+            CREATE SEQUENCE IF NOT EXISTS flight_recorder_ingest_seq START 1;
             CREATE TABLE IF NOT EXISTS events (
                 event_id UUID PRIMARY KEY,
                 trace_id UUID NOT NULL,
                 timestamp TIMESTAMPTZ NOT NULL DEFAULT current_timestamp,
+                ingest_sequence BIGINT DEFAULT nextval('flight_recorder_ingest_seq'),
                 actor TEXT NOT NULL,
                 actor_id TEXT NOT NULL,
                 event_type TEXT NOT NULL,
@@ -254,6 +372,11 @@ impl DuckDbFlightRecorder {
                 policy_decision_id TEXT,
                 wsids JSON,
                 payload JSON NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS event_owners (
+                event_id UUID PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                workspace_id TEXT NOT NULL
             );
         "#,
         )
@@ -277,6 +400,8 @@ impl DuckDbFlightRecorder {
             ALTER TABLE events ADD COLUMN IF NOT EXISTS timestamp TIMESTAMPTZ;
             ALTER TABLE events ADD COLUMN IF NOT EXISTS event_type TEXT;
             ALTER TABLE events ADD COLUMN IF NOT EXISTS job_id TEXT;
+            ALTER TABLE events ADD COLUMN IF NOT EXISTS ingest_sequence BIGINT;
+            UPDATE events SET ingest_sequence = nextval('flight_recorder_ingest_seq') WHERE ingest_sequence IS NULL;
         "#,
         )
         .map_err(|e| RecorderError::SinkError(e.to_string()))?;
@@ -311,6 +436,11 @@ impl DuckDbFlightRecorder {
             );
             CREATE INDEX IF NOT EXISTS idx_diag_fingerprint ON diagnostics(fingerprint);
             CREATE INDEX IF NOT EXISTS idx_diag_job_id ON diagnostics(job_id);
+            CREATE TABLE IF NOT EXISTS diagnostic_owners (
+                diagnostic_id UUID PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                workspace_id TEXT
+            );
         "#,
         )
         .map_err(|e| RecorderError::SinkError(e.to_string()))?;
@@ -386,6 +516,8 @@ impl DuckDbFlightRecorder {
             None => None,
         };
 
+        // The row and its owner are stored together or not at all.
+        let transaction = conn.unchecked_transaction().map_err(map_db_error)?;
         conn.execute(
             r#"
             INSERT INTO diagnostics (
@@ -423,8 +555,14 @@ impl DuckDbFlightRecorder {
             ],
         )
         .map_err(map_db_error)?;
-
-        Ok(())
+        if let Some((session_id, workspace_id)) = diagnostic_owner(diagnostic) {
+            conn.execute(
+                "INSERT INTO diagnostic_owners (diagnostic_id, session_id, workspace_id) VALUES (?, ?, ?)",
+                duckdb::params![diagnostic.id.to_string(), session_id, workspace_id],
+            )
+            .map_err(map_db_error)?;
+        }
+        transaction.commit().map_err(map_db_error)
     }
 
     fn query_diagnostics(&self, filter: DiagFilter) -> Result<Vec<Diagnostic>, StorageError> {
@@ -432,10 +570,77 @@ impl DuckDbFlightRecorder {
             .conn
             .lock()
             .map_err(|_| StorageError::Database("lock error".into()))?;
+        Self::select_diagnostics(&conn, filter, Vec::new(), Vec::new())
+    }
 
-        let mut conditions = Vec::new();
-        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+    /// The diagnostics of `owner` that match `filter`.
+    pub(crate) fn own_diagnostics(
+        conn: &Mutex<DuckDbConnection>,
+        filter: DiagFilter,
+        owner: &DiagnosticOwner,
+    ) -> Result<Vec<Diagnostic>, StorageError> {
+        Self::select_own_diagnostics(conn, filter, owner, None)
+    }
 
+    /// The diagnostics of `owner` that match `filter`, grouped and counted without those of others.
+    pub(crate) fn own_problems(
+        conn: &Mutex<DuckDbConnection>,
+        mut filter: DiagFilter,
+        owner: &DiagnosticOwner,
+    ) -> Result<Vec<ProblemGroup>, StorageError> {
+        let limit = filter.limit.take();
+        let diagnostics = Self::select_own_diagnostics(conn, filter, owner, None)?;
+        Ok(problem_groups(diagnostics, limit))
+    }
+
+    /// The diagnostic `id`, if it exists and belongs to `owner`.
+    pub(crate) fn own_diagnostic(
+        conn: &Mutex<DuckDbConnection>,
+        id: Uuid,
+        owner: &DiagnosticOwner,
+    ) -> Result<Option<Diagnostic>, StorageError> {
+        let found = Self::select_own_diagnostics(conn, DiagFilter::default(), owner, Some(id))?;
+        Ok(found.into_iter().next())
+    }
+
+    fn select_own_diagnostics(
+        conn: &Mutex<DuckDbConnection>,
+        mut filter: DiagFilter,
+        owner: &DiagnosticOwner,
+        id: Option<Uuid>,
+    ) -> Result<Vec<Diagnostic>, StorageError> {
+        if owner.sessions.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The owner binds the workspace. A diagnostic without one belongs to its person in every
+        // workspace, so the filter must not drop it when it names the workspace of `owner`.
+        filter.wsid.take_if(|named| *named == owner.workspace_id);
+        let mut conditions = vec![format!(
+            "id IN (SELECT o.diagnostic_id FROM diagnostic_owners AS o \
+             WHERE (o.workspace_id = ? OR o.workspace_id IS NULL) AND o.session_id IN ({}))",
+            vec!["?"; owner.sessions.len()].join(", ")
+        )];
+        let mut params: Vec<Box<dyn ToSql>> = vec![Box::new(owner.workspace_id.clone())];
+        for session_id in &owner.sessions {
+            params.push(Box::new(session_id.clone()));
+        }
+        if let Some(id) = id {
+            conditions.push("id = ?".to_string());
+            params.push(Box::new(id.to_string()));
+        }
+        let conn = conn
+            .lock()
+            .map_err(|_| StorageError::Database("lock error".into()))?;
+        Self::select_diagnostics(&conn, filter, conditions, params)
+    }
+
+    /// The diagnostics that match `filter` and the given `conditions` with their `params`.
+    fn select_diagnostics(
+        conn: &DuckDbConnection,
+        filter: DiagFilter,
+        mut conditions: Vec<String>,
+        mut params: Vec<Box<dyn ToSql>>,
+    ) -> Result<Vec<Diagnostic>, StorageError> {
         if let Some(severity) = filter.severity {
             conditions.push("severity = ?".to_string());
             params.push(Box::new(severity.as_str().to_string()));
@@ -544,16 +749,48 @@ impl DuckDbFlightRecorder {
 
         let conn = self.conn.lock().map_err(|_| RecorderError::LockError)?;
 
+        // Decided under the lock that also covers the INSERT, and before the proof control, so
+        // that a repeated event never consumes a selected fault.
+        match Self::stored_content_matches(&conn, &event, &wsids_str, &payload_str)? {
+            Some(true) => return Ok(()),
+            Some(false) => {
+                return Err(RecorderError::InvalidEvent(format!(
+                    "event_id {} is already recorded with divergent content",
+                    event.event_id
+                )));
+            }
+            None => {}
+        }
+
+        #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+        let proof_snapshot = if self.proof_control.selected_fault(event.event_id) {
+            match Self::proof_snapshot(&conn) {
+                Ok(snapshot) => Some(snapshot),
+                Err(error) => {
+                    self.proof_control.disconnect(&format!("pre-fault metadata unavailable: {error}"));
+                    return Err(error);
+                }
+            }
+        } else { None };
+        #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+        if let Some(snapshot) = &proof_snapshot {
+            if let Err(error) = Self::proof_arm_sequence(&conn, snapshot) {
+                self.proof_control.disconnect(&format!("fault setup incomplete: {error}"));
+                return Err(error);
+            }
+        }
+
         let event_id_str = event.event_id.to_string();
         let trace_id_str = event.trace_id.to_string();
         let timestamp_str = event.timestamp.to_rfc3339();
 
-        conn.execute(
+        let insert_row = || conn.execute(
             r#"
             INSERT INTO events (
                 event_id,
                 trace_id,
                 timestamp,
+                ingest_sequence,
                 actor,
                 actor_id,
                 event_type,
@@ -567,7 +804,7 @@ impl DuckDbFlightRecorder {
                 policy_decision_id,
                 wsids,
                 payload
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, nextval('flight_recorder_ingest_seq'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
             duckdb::params![
                 event_id_str,
@@ -587,9 +824,225 @@ impl DuckDbFlightRecorder {
                 wsids_str,
                 payload_str
             ],
-        )
-        .map_err(|e| RecorderError::SinkError(e.to_string()))?;
+        );
+        // The row and its owner are stored together or not at all. A failed transaction is rolled
+        // back before the proof control below reads the connection again.
+        let insertion = match request_owner(&event) {
+            None => insert_row(),
+            Some((session_id, workspace_id)) => (|| -> duckdb::Result<usize> {
+                let transaction = conn.unchecked_transaction()?;
+                let inserted = insert_row()?;
+                transaction.execute(
+                    "INSERT INTO event_owners (event_id, session_id, workspace_id) VALUES (?, ?, ?)",
+                    duckdb::params![event_id_str, session_id, workspace_id],
+                )?;
+                transaction.commit()?;
+                Ok(inserted)
+            })(),
+        };
 
+        #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+        if let Some(snapshot) = &proof_snapshot {
+            let restoration = Self::proof_restore_sequence(&conn, snapshot);
+            match &insertion {
+                Err(error) if Self::proof_is_expected_exhaustion(error) => self.proof_control.insert_failed(
+                    event.event_id, error.to_string(), restoration.err().map(|error| error.to_string()),
+                    super::shutdown_proof::ProofFailureClass::OwnedTemporarySequenceExhausted,
+                ),
+                Err(error) => self.proof_control.disconnect(&format!(
+                    "unexpected selected INSERT error: {error}; restoration={restoration:?}",
+                )),
+                Ok(_) => self.proof_control.disconnect(&format!(
+                    "selected original INSERT unexpectedly succeeded; restoration={restoration:?}",
+                )),
+            }
+        }
+        insertion.map_err(|error| RecorderError::SinkError(error.to_string()))?;
+
+        Ok(())
+    }
+
+    /// Whether the row stored under this event id holds the same content; `None` without a row.
+    ///
+    /// `ingest_sequence` is the arrival order the recorder assigns itself and is not content.
+    /// Both timestamps pass the same cast, so digits below the stored microsecond do not count.
+    fn stored_content_matches(
+        conn: &DuckDbConnection,
+        event: &FlightRecorderEvent,
+        wsids: &str,
+        payload: &str,
+    ) -> Result<Option<bool>, RecorderError> {
+        let failure = |error: duckdb::Error| RecorderError::SinkError(error.to_string());
+        let mut statement = conn
+            .prepare(
+                r#"
+                SELECT
+                    CAST(trace_id AS VARCHAR) IS NOT DISTINCT FROM ?
+                    AND timestamp IS NOT DISTINCT FROM CAST(? AS TIMESTAMPTZ)
+                    AND actor IS NOT DISTINCT FROM ?
+                    AND actor_id IS NOT DISTINCT FROM ?
+                    AND event_type IS NOT DISTINCT FROM ?
+                    AND job_id IS NOT DISTINCT FROM ?
+                    AND workflow_id IS NOT DISTINCT FROM ?
+                    AND model_id IS NOT DISTINCT FROM ?
+                    AND model_session_id IS NOT DISTINCT FROM ?
+                    AND activity_span_id IS NOT DISTINCT FROM ?
+                    AND session_span_id IS NOT DISTINCT FROM ?
+                    AND capability_id IS NOT DISTINCT FROM ?
+                    AND policy_decision_id IS NOT DISTINCT FROM ?
+                    AND CAST(wsids AS VARCHAR) IS NOT DISTINCT FROM ?,
+                    CAST(payload AS VARCHAR)
+                FROM events
+                WHERE event_id = CAST(? AS UUID)
+            "#,
+            )
+            .map_err(failure)?;
+        let mut rows = statement
+            .query(duckdb::params![
+                event.trace_id.to_string(),
+                event.timestamp.to_rfc3339(),
+                event.actor.to_string(),
+                event.actor_id.as_str(),
+                event.event_type.to_string(),
+                event.job_id.as_deref(),
+                event.workflow_id.as_deref(),
+                event.model_id.as_deref(),
+                event.model_session_id.as_deref(),
+                event.activity_span_id.as_deref(),
+                event.session_span_id.as_deref(),
+                event.capability_id.as_deref(),
+                event.policy_decision_id.as_deref(),
+                wsids,
+                event.event_id.to_string(),
+            ])
+            .map_err(failure)?;
+        let Some(row) = rows.next().map_err(failure)? else {
+            return Ok(None);
+        };
+        let columns_match: bool = row.get(0).map_err(failure)?;
+        let stored_payload: String = row.get(1).map_err(failure)?;
+        // A producer that repeats an event from its own JSON copy has parsed the payload once.
+        // Parsing may move the last digit of a float, so the stored text is parsed likewise.
+        let payload_matches = stored_payload == payload
+            || serde_json::from_str::<Value>(&stored_payload)
+                .is_ok_and(|stored| stored == event.payload);
+        Ok(Some(columns_match && payload_matches))
+    }
+
+    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    fn proof_is_expected_exhaustion(error: &duckdb::Error) -> bool {
+        matches!(error, duckdb::Error::DuckDBFailure(_, Some(message))
+            if message == "Sequence Error: nextval: reached maximum value of sequence \"flight_recorder_ingest_seq\" (9223372036854775806)")
+    }
+
+    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    fn proof_snapshot(conn: &DuckDbConnection) -> Result<Value, RecorderError> {
+        let failure = |error: duckdb::Error| RecorderError::SinkError(error.to_string());
+        let mut identity = conn.prepare(
+            "SELECT database_name,schema_name,table_name FROM duckdb_columns() \
+             WHERE table_name = ? AND column_name = ? AND NOT internal",
+        ).map_err(failure)?;
+        let identities = identity.query_map(duckdb::params!["events", "ingest_sequence"], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+        }).map_err(failure)?.collect::<Result<Vec<_>, _>>().map_err(failure)?;
+        let [(catalog, schema, table)] = identities.as_slice() else {
+            return Err(RecorderError::SinkError("permanent recorder table identity is ambiguous".into()));
+        };
+        let temporary: i64 = conn.query_row(
+            "SELECT count(*) FROM duckdb_sequences() WHERE temporary AND sequence_name = ?",
+            duckdb::params!["flight_recorder_ingest_seq"], |row| row.get(0),
+        ).map_err(failure)?;
+        if temporary != 0 {
+            return Err(RecorderError::SinkError("preexisting TEMP sequence is not proof-owned".into()));
+        }
+        let mut sequences = conn.prepare(
+            "SELECT database_name,database_oid,schema_name,schema_oid,sequence_name,sequence_oid,\
+             comment,CAST(to_json(tags) AS VARCHAR),temporary,start_value,min_value,max_value,\
+             increment_by,cycle,last_value,sql FROM duckdb_sequences() \
+             WHERE database_name = ? AND schema_name = ? AND sequence_name = ? AND NOT temporary",
+        ).map_err(failure)?;
+        let sequences = sequences.query_map(duckdb::params![catalog, schema, "flight_recorder_ingest_seq"], |row| {
+            Ok((
+                row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?, row.get::<_, String>(4)?, row.get::<_, i64>(5)?,
+                row.get::<_, Option<String>>(6)?, row.get::<_, String>(7)?, row.get::<_, bool>(8)?,
+                row.get::<_, i64>(9)?, row.get::<_, i64>(10)?, row.get::<_, i64>(11)?,
+                row.get::<_, i64>(12)?, row.get::<_, bool>(13)?, row.get::<_, Option<i64>>(14)?,
+                row.get::<_, Option<String>>(15)?,
+            ))
+        }).map_err(failure)?.collect::<Result<Vec<_>, _>>().map_err(failure)?;
+        let [sequence] = sequences.as_slice() else {
+            return Err(RecorderError::SinkError("permanent recorder sequence identity is ambiguous".into()));
+        };
+        let tags: Value = serde_json::from_str(&sequence.7)
+            .map_err(|error| RecorderError::SinkError(error.to_string()))?;
+        let expected_next = match sequence.14 {
+            Some(last) => last.checked_add(sequence.12),
+            None => Some(sequence.9),
+        }.ok_or_else(|| RecorderError::SinkError("permanent sequence next value overflow".into()))?;
+        let mut columns = conn.prepare(
+            "SELECT database_name,database_oid,schema_name,schema_oid,table_name,table_oid,\
+             column_name,column_index,comment,internal,column_default,is_nullable,data_type,\
+             data_type_id,character_maximum_length,numeric_precision,numeric_precision_radix,numeric_scale \
+             FROM duckdb_columns() WHERE database_name = ? AND schema_name = ? AND table_name = ? \
+             ORDER BY column_index",
+        ).map_err(failure)?;
+        let columns = columns.query_map(duckdb::params![catalog, schema, table], |row| {
+            Ok(serde_json::json!({
+                "database_name":row.get::<_, String>(0)?, "database_oid":row.get::<_, i64>(1)?,
+                "schema_name":row.get::<_, String>(2)?, "schema_oid":row.get::<_, i64>(3)?,
+                "table_name":row.get::<_, String>(4)?, "table_oid":row.get::<_, i64>(5)?,
+                "column_name":row.get::<_, String>(6)?, "column_index":row.get::<_, i32>(7)?,
+                "comment":row.get::<_, Option<String>>(8)?, "internal":row.get::<_, bool>(9)?,
+                "column_default":row.get::<_, Option<String>>(10)?, "is_nullable":row.get::<_, bool>(11)?,
+                "data_type":row.get::<_, String>(12)?, "data_type_id":row.get::<_, i64>(13)?,
+                "character_maximum_length":row.get::<_, Option<i32>>(14)?,
+                "numeric_precision":row.get::<_, Option<i32>>(15)?,
+                "numeric_precision_radix":row.get::<_, Option<i32>>(16)?,
+                "numeric_scale":row.get::<_, Option<i32>>(17)?,
+            }))
+        }).map_err(failure)?.collect::<Result<Vec<_>, _>>().map_err(failure)?;
+        Ok(serde_json::json!({
+            "sequence": {
+                "database_name":sequence.0,"database_oid":sequence.1,"schema_name":sequence.2,
+                "schema_oid":sequence.3,"sequence_name":sequence.4,"sequence_oid":sequence.5,
+                "comment":sequence.6,"tags":tags,"temporary":sequence.8,"start_value":sequence.9,
+                "min_value":sequence.10,"max_value":sequence.11,"increment_by":sequence.12,
+                "cycle":sequence.13,"last_value":sequence.14,"sql":sequence.15,
+            },
+            "columns":columns,"expected_next":expected_next,
+        }))
+    }
+
+    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    fn proof_arm_sequence(conn: &DuckDbConnection, before: &Value) -> Result<(), RecorderError> {
+        conn.execute_batch(
+            "CREATE TEMP SEQUENCE flight_recorder_ingest_seq INCREMENT BY 1 \
+             MINVALUE 9223372036854775805 MAXVALUE 9223372036854775806 \
+             START 9223372036854775806 NO CYCLE;",
+        ).map_err(|error| RecorderError::SinkError(error.to_string()))?;
+        let exhaustion = conn.query_row(
+            "SELECT nextval('temp.main.flight_recorder_ingest_seq')", [], |row| row.get::<_, i64>(0),
+        );
+        match exhaustion {
+            Ok(9223372036854775806) => Ok(()),
+            result => {
+                let restoration = Self::proof_restore_sequence(conn, before);
+                Err(RecorderError::SinkError(format!(
+                    "TEMP exhaustion setup failed: {result:?}; restoration={restoration:?}",
+                )))
+            }
+        }
+    }
+
+    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    fn proof_restore_sequence(conn: &DuckDbConnection, before: &Value) -> Result<(), RecorderError> {
+        conn.execute_batch("DROP SEQUENCE temp.main.flight_recorder_ingest_seq;")
+            .map_err(|error| RecorderError::SinkError(error.to_string()))?;
+        let after = Self::proof_snapshot(conn)?;
+        if &after != before {
+            return Err(RecorderError::SinkError("permanent recorder metadata changed during TEMP interval".into()));
+        }
         Ok(())
     }
 
@@ -598,16 +1051,19 @@ impl DuckDbFlightRecorder {
 
         // DuckDB doesn't support parameterized INTERVAL, so we construct the query directly.
         // retention_days is a u32 from trusted config, not user input.
-        let query = format!(
-            "DELETE FROM events WHERE timestamp < (CURRENT_TIMESTAMP - INTERVAL '{}' DAY)",
+        // The pinned DuckDB (1.4) types `CURRENT_TIMESTAMP` as TIMESTAMP WITH TIME ZONE and
+        // only defines `TIMESTAMPTZ - INTERVAL` through the ICU extension, which the bundled
+        // engine does not load; the arithmetic is done on the plain `TIMESTAMP` cast (the
+        // recorder stores UTC wall time) so retention purges instead of failing with a
+        // binder error (MT-141 V2 lib red: test_retention_purges_old_events).
+        let expired = format!(
+            "timestamp < (CURRENT_TIMESTAMP::TIMESTAMP - INTERVAL '{}' DAY)",
             self.retention_days
         );
-        let affected_events = conn
-            .execute(&query, duckdb::params![])
-            .map_err(|e| RecorderError::SinkError(e.to_string()))?;
+        let affected_events = delete_events(&conn, &expired, duckdb::params![])?;
 
         let fr_query = format!(
-            "DELETE FROM fr_events WHERE ts_utc < (CURRENT_TIMESTAMP - INTERVAL '{}' DAY)",
+            "DELETE FROM fr_events WHERE ts_utc < (CURRENT_TIMESTAMP::TIMESTAMP - INTERVAL '{}' DAY)",
             self.retention_days
         );
         let affected_fr_events = conn
@@ -615,7 +1071,7 @@ impl DuckDbFlightRecorder {
             .map_err(|e| RecorderError::SinkError(e.to_string()))?;
 
         let terminal_query = format!(
-            "DELETE FROM terminal_output WHERE ts_utc < (CURRENT_TIMESTAMP - INTERVAL '{}' DAY)",
+            "DELETE FROM terminal_output WHERE ts_utc < (CURRENT_TIMESTAMP::TIMESTAMP - INTERVAL '{}' DAY)",
             self.retention_days
         );
         let affected_terminal_output = conn
@@ -623,7 +1079,7 @@ impl DuckDbFlightRecorder {
             .map_err(|e| RecorderError::SinkError(e.to_string()))?;
 
         let tool_payload_query = format!(
-            "DELETE FROM tool_payloads WHERE ts_utc < (CURRENT_TIMESTAMP - INTERVAL '{}' DAY)",
+            "DELETE FROM tool_payloads WHERE ts_utc < (CURRENT_TIMESTAMP::TIMESTAMP - INTERVAL '{}' DAY)",
             self.retention_days
         );
         let affected_tool_payloads = conn
@@ -640,8 +1096,120 @@ impl DuckDbFlightRecorder {
         &self,
         filter: super::EventFilter,
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
-        let conn = self.conn.lock().map_err(|_| RecorderError::LockError)?;
+        Self::query_events_on(&self.conn, filter, None, &[])
+    }
 
+    /// Lists the events that `reader` recorded. Account and workspace replace any scope in `filter`;
+    /// principal and access space are compared in SQL too, so the events of other principals cannot
+    /// fill the bounded result window. The session is not compared: a person keeps the own history
+    /// after a new login. `proven` names events without scope of which the caller has proven, with
+    /// [`Self::memory_event_receipts`] or [`Self::events_of_sessions`], that `reader` caused them.
+    pub(crate) fn list_events_of_reader(
+        conn: &Mutex<DuckDbConnection>,
+        mut filter: super::EventFilter,
+        reader: &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+        proven: &[Uuid],
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        filter.resource_scope = Some(
+            crate::swarm_orchestration::resource_scope::ResourceScopeQuery::for_owner(
+                reader.owner_account_id,
+            )
+            .within_workspace(reader.workspace_id.clone()),
+        );
+        Self::query_events_on(conn, filter, Some(reader), proven)
+    }
+
+    /// The memory events 001 to 004 that match `filter` and carry no scope, newest first, each with
+    /// the idempotency key of the receipt that the login of its author stored. Their payload is a
+    /// closed contract without scope fields, so the receipt is the only proof of the author. The
+    /// scope in `filter` is not used: this names rows of every author and is not for a caller.
+    pub(crate) fn memory_event_receipts(
+        conn: &Mutex<DuckDbConnection>,
+        filter: super::EventFilter,
+    ) -> Result<Vec<(Uuid, String)>, RecorderError> {
+        let sink = |error: duckdb::Error| RecorderError::SinkError(error.to_string());
+        let (mut conditions, params) = Self::filter_conditions(filter)?;
+        conditions.push("json_array_length(wsids) = 1".to_string());
+        for field in EVENT_SCOPE_FIELDS {
+            conditions.push(format!("json_extract(payload, '$.{field}') IS NULL"));
+        }
+        conditions.push("receipt_key IS NOT NULL".to_string());
+        // The pack event names its proposal only in its activity span; the commit built the pack.
+        let query = format!(
+            "SELECT CAST(event_id AS VARCHAR), receipt_key FROM (SELECT *, CASE event_type \
+             WHEN 'memory_write_proposed' THEN 'fems-memory-proposal:' || json_extract_string(payload, '$.proposal_id') \
+             WHEN 'memory_write_reviewed' THEN 'fems-memory-proposal-review:' || json_extract_string(payload, '$.proposal_id') \
+             WHEN 'memory_write_committed' THEN 'fems-memory-commit:' || json_extract_string(payload, '$.proposal_id') \
+             WHEN 'memory_pack_built' THEN CASE WHEN starts_with(activity_span_id, 'fems-memory-proposal:') \
+                 THEN replace(activity_span_id, 'fems-memory-proposal:', 'fems-memory-commit:') END \
+             END AS receipt_key FROM events) AS events WHERE {} \
+             ORDER BY timestamp DESC, ingest_sequence DESC, event_id DESC",
+            conditions.join(" AND ")
+        );
+        let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
+        let mut stmt = conn.prepare(&query).map_err(sink)?;
+        let param_refs: Vec<&dyn duckdb::ToSql> = params.iter().map(|p| p.as_ref()).collect();
+        let rows = stmt
+            .query_map(duckdb::params_from_iter(param_refs), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(sink)?;
+        let mut receipts = Vec::new();
+        for row in rows {
+            let (event_id, receipt_key) = row.map_err(sink)?;
+            let event_id = Uuid::parse_str(&event_id)
+                .map_err(|error| RecorderError::SinkError(error.to_string()))?;
+            receipts.push((event_id, receipt_key));
+        }
+        Ok(receipts)
+    }
+
+    /// The newest events that match `filter` and were recorded inside a request of one of
+    /// `sessions` for the workspace of `filter`, at most one result window. The scope in `filter`
+    /// is not used: the caller must take the sessions from the authorized login.
+    pub(crate) fn events_of_sessions(
+        conn: &Mutex<DuckDbConnection>,
+        filter: super::EventFilter,
+        sessions: &[String],
+    ) -> Result<Vec<Uuid>, RecorderError> {
+        let sink = |error: duckdb::Error| RecorderError::SinkError(error.to_string());
+        let Some(workspace_id) = filter.wsid.clone().filter(|_| !sessions.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let (mut conditions, mut params) = Self::filter_conditions(filter)?;
+        conditions.push(format!(
+            "event_id IN (SELECT o.event_id FROM event_owners AS o \
+             WHERE o.workspace_id = ? AND o.session_id IN ({}))",
+            vec!["?"; sessions.len()].join(", ")
+        ));
+        params.push(Box::new(workspace_id));
+        for session_id in sessions {
+            params.push(Box::new(session_id.clone()));
+        }
+        let query = format!(
+            "SELECT CAST(event_id AS VARCHAR) FROM events WHERE {} \
+             ORDER BY timestamp DESC, ingest_sequence DESC, event_id DESC LIMIT 200",
+            conditions.join(" AND ")
+        );
+        let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
+        let mut stmt = conn.prepare(&query).map_err(sink)?;
+        let param_refs: Vec<&dyn duckdb::ToSql> = params.iter().map(|p| p.as_ref()).collect();
+        let rows = stmt
+            .query_map(duckdb::params_from_iter(param_refs), |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(sink)?;
+        rows.map(|row| {
+            Uuid::parse_str(&row.map_err(sink)?)
+                .map_err(|error| RecorderError::SinkError(error.to_string()))
+        })
+        .collect()
+    }
+
+    /// The conditions of `filter` on `events`, without its scope.
+    fn filter_conditions(
+        filter: super::EventFilter,
+    ) -> Result<(Vec<String>, Vec<Box<dyn duckdb::ToSql>>), RecorderError> {
         let mut conditions = Vec::new();
         let mut params: Vec<Box<dyn duckdb::ToSql>> = Vec::new();
 
@@ -675,15 +1243,111 @@ impl DuckDbFlightRecorder {
             params.push(Box::new(to.to_rfc3339()));
         }
 
-        // NOTE: Avoid provider-specific datetime formatting; use epoch seconds for portability.
+        if let Some(actor) = filter.actor {
+            conditions.push("actor = ?".to_string());
+            params.push(Box::new(actor));
+        }
+
+        if let Some(actor_id) = filter.actor_id {
+            conditions.push("actor_id = ?".to_string());
+            params.push(Box::new(actor_id));
+        }
+
+        if let Some(surface) = filter.surface {
+            // Preserve the public API's event-kind-specific surface semantics *before* the bounded
+            // result window. Applying this CASE after LIMIT 200 makes an older matching row disappear
+            // behind newer rows from other surfaces.
+            conditions.push(
+                "(CASE \
+                 WHEN event_type = 'diagnostic' THEN EXISTS (\
+                     SELECT 1 FROM diagnostics d \
+                     WHERE d.id = TRY_CAST(json_extract_string(events.payload, '$.diagnostic_id') AS UUID) \
+                       AND d.surface = ?) \
+                 WHEN event_type = 'terminal_command' THEN ? IN ('system', 'terminal') \
+                 WHEN event_type = 'editor_edit' THEN (? = 'system' OR json_extract_string(payload, '$.editor_surface') = ?) \
+                 WHEN event_type = 'system' THEN (? = 'system' OR (\
+                     json_extract_string(payload, '$.event_family') = 'native_editor' \
+                     AND json_extract_string(payload, '$.editor_surface') = ?)) \
+                 ELSE ? = 'system' END)"
+                    .to_string(),
+            );
+            for _ in 0..7 {
+                params.push(Box::new(surface.clone()));
+            }
+        }
+
+        if let Some(event_type) = filter.event_type {
+            conditions.push("event_type = ?".to_string());
+            params.push(Box::new(event_type));
+        }
+
+        if let Some(wsid) = filter.wsid {
+            conditions.push("json_contains(wsids, ?)".to_string());
+            params
+                .push(Box::new(serde_json::to_string(&wsid).map_err(|error| {
+                    RecorderError::InvalidEvent(error.to_string())
+                })?));
+        }
+
+        Ok((conditions, params))
+    }
+
+    fn query_events_on(
+        conn: &Mutex<DuckDbConnection>,
+        filter: super::EventFilter,
+        reader: Option<&crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution>,
+        proven: &[Uuid],
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
+        let resource_scope = filter.resource_scope.clone();
+        let (mut conditions, mut params) = Self::filter_conditions(filter)?;
+
+        // First privacy layer: denied rows never leave DuckDB. JSON field
+        // names match the flat five-field attribution stamped at ingestion.
+        let mut scope_conditions = Vec::new();
+        if let Some(scope) = resource_scope.as_ref() {
+            scope_conditions.push("json_extract_string(payload, '$.owner_account_id') = ?");
+            params.push(Box::new(scope.owner_account_id().as_uuid().to_string()));
+            if let Some(workspace) = scope.workspace() {
+                scope_conditions.push("json_extract_string(payload, '$.workspace_id') = ?");
+                params.push(Box::new(workspace.as_str().to_owned()));
+            }
+        }
+        if let Some(reader) = reader {
+            scope_conditions.push("json_extract_string(payload, '$.actor_principal_id') = ?");
+            params.push(Box::new(reader.actor_principal_id.to_string()));
+            scope_conditions.push("json_extract_string(payload, '$.access_space_id') = ?");
+            params.push(Box::new(reader.access_space_id.to_string()));
+        }
+        if !scope_conditions.is_empty() {
+            let mut condition = format!("({})", scope_conditions.join(" AND "));
+            if !proven.is_empty() {
+                condition = format!(
+                    "({condition} OR CAST(event_id AS VARCHAR) IN ({}))",
+                    vec!["?"; proven.len()].join(", ")
+                );
+                for event_id in proven {
+                    params.push(Box::new(event_id.to_string()));
+                }
+            }
+            conditions.push(condition);
+        }
+
+        // Keep the timestamp on an integer path. `EXTRACT(EPOCH ...)` returns f64; at current Unix
+        // epochs its precision is coarser than a TIMESTAMPTZ microsecond, so about half of exact
+        // microsecond values can decode into the preceding microsecond. That breaks immutable-event
+        // replay matching. DuckDB's epoch_us() preserves the authority column exactly.
         let mut query = String::from(
-            "SELECT event_id, trace_id, EXTRACT(EPOCH FROM timestamp), actor, actor_id, event_type, job_id, workflow_id, model_id, model_session_id, wsids, activity_span_id, session_span_id, capability_id, policy_decision_id, payload FROM events",
+            "SELECT event_id, trace_id, epoch_us(timestamp), actor, actor_id, event_type, job_id, workflow_id, model_id, model_session_id, wsids, activity_span_id, session_span_id, capability_id, policy_decision_id, payload FROM events",
         );
         if !conditions.is_empty() {
             query.push_str(" WHERE ");
             query.push_str(&conditions.join(" AND "));
         }
-        query.push_str(" ORDER BY timestamp DESC LIMIT 200");
+        // `TIMESTAMPTZ` is microsecond-precision. The explicit ingest sequence preserves insertion
+        // order when multiple accepted events share one microsecond; event_id is a final deterministic
+        // tie-break for upgraded legacy rows.
+        query.push_str(" ORDER BY timestamp DESC, ingest_sequence DESC, event_id DESC LIMIT 200");
 
         let mut stmt = conn
             .prepare(&query)
@@ -699,7 +1363,22 @@ impl DuckDbFlightRecorder {
         let mut events = Vec::new();
         for raw_res in event_iter {
             let raw = raw_res.map_err(|e| RecorderError::SinkError(e.to_string()))?;
-            events.push(decode_raw_event(raw)?);
+            let event = decode_raw_event(raw)?;
+            let proven_author = proven.contains(&event.event_id)
+                && !names_author(&event.payload);
+            if let Some(scope) = resource_scope.as_ref().filter(|_| !proven_author) {
+                // Second privacy layer: exact post-decode authorization. A
+                // malformed or partially attributed payload fails closed.
+                let Ok(attribution) = serde_json::from_value::<
+                    crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+                >(event.payload.clone()) else {
+                    continue;
+                };
+                if attribution.authorize(scope).is_err() {
+                    continue;
+                }
+            }
+            events.push(event);
         }
 
         Ok(events)
@@ -724,7 +1403,7 @@ impl DuckDbFlightRecorder {
         // ?1 is reused by both OR branches.
         params.push(Box::new(session_id.to_string()));
         let mut query = String::from(
-            "SELECT event_id, trace_id, EXTRACT(EPOCH FROM timestamp), actor, actor_id, event_type, job_id, workflow_id, model_id, model_session_id, wsids, activity_span_id, session_span_id, capability_id, policy_decision_id, payload FROM events WHERE (session_span_id = ?1 OR json_extract_string(payload, '$.instance_id') = ?1)",
+            "SELECT event_id, trace_id, epoch_us(timestamp), actor, actor_id, event_type, job_id, workflow_id, model_id, model_session_id, wsids, activity_span_id, session_span_id, capability_id, policy_decision_id, payload FROM events WHERE (session_span_id = ?1 OR json_extract_string(payload, '$.instance_id') = ?1)",
         );
         if let Some(from) = from {
             params.push(Box::new(from.to_rfc3339()));
@@ -736,7 +1415,7 @@ impl DuckDbFlightRecorder {
         }
         // No LIMIT: token-level replay must not silently truncate. Ascending so
         // the merge sees the natural session order.
-        query.push_str(" ORDER BY timestamp ASC");
+        query.push_str(" ORDER BY timestamp ASC, ingest_sequence ASC, event_id ASC");
 
         let mut stmt = conn
             .prepare(&query)
@@ -753,6 +1432,106 @@ impl DuckDbFlightRecorder {
         }
         Ok(events)
     }
+
+    fn query_session_events_for_scope(
+        &self,
+        session_id: &str,
+        from: Option<chrono::DateTime<chrono::Utc>>,
+        to: Option<chrono::DateTime<chrono::Utc>>,
+        scope: crate::swarm_orchestration::resource_scope::ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        let conn = self.conn.lock().map_err(|_| RecorderError::LockError)?;
+        let mut params: Vec<Box<dyn duckdb::ToSql>> = vec![
+            Box::new(session_id.to_string()),
+            Box::new(scope.owner_account_id().as_uuid().to_string()),
+        ];
+        let mut query = String::from(
+            "SELECT event_id, trace_id, epoch_us(timestamp), actor, actor_id, event_type, job_id, workflow_id, model_id, model_session_id, wsids, activity_span_id, session_span_id, capability_id, policy_decision_id, payload FROM events WHERE (session_span_id = ?1 OR model_session_id = ?1 OR json_extract_string(payload, '$.instance_id') = ?1) AND json_extract_string(payload, '$.owner_account_id') = ?2",
+        );
+        if let Some(workspace) = scope.workspace() {
+            params.push(Box::new(workspace.as_str().to_owned()));
+            query.push_str(&format!(
+                " AND json_extract_string(payload, '$.workspace_id') = ?{}",
+                params.len()
+            ));
+        }
+        if let Some(from) = from {
+            params.push(Box::new(from.to_rfc3339()));
+            query.push_str(&format!(" AND timestamp >= ?{}", params.len()));
+        }
+        if let Some(to) = to {
+            params.push(Box::new(to.to_rfc3339()));
+            query.push_str(&format!(" AND timestamp <= ?{}", params.len()));
+        }
+        query.push_str(" ORDER BY timestamp ASC, ingest_sequence ASC, event_id ASC");
+
+        let mut stmt = conn
+            .prepare(&query)
+            .map_err(|error| RecorderError::SinkError(error.to_string()))?;
+        let param_refs: Vec<&dyn duckdb::ToSql> =
+            params.iter().map(|value| value.as_ref()).collect();
+        let rows = stmt
+            .query_map(duckdb::params_from_iter(param_refs), raw_event_from_row)
+            .map_err(|error| RecorderError::SinkError(error.to_string()))?;
+        let mut events = Vec::new();
+        for row in rows {
+            let event = decode_raw_event(
+                row.map_err(|error| RecorderError::SinkError(error.to_string()))?,
+            )?;
+            let Ok(attribution) = serde_json::from_value::<
+                crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+            >(event.payload.clone()) else {
+                continue;
+            };
+            if attribution.authorize(&scope).is_ok() {
+                events.push(event);
+            }
+        }
+        Ok(events)
+    }
+
+    fn query_resource_scoped_events(
+        &self,
+        scope: crate::swarm_orchestration::resource_scope::ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        let conn = self.conn.lock().map_err(|_| RecorderError::LockError)?;
+        let mut params: Vec<Box<dyn duckdb::ToSql>> =
+            vec![Box::new(scope.owner_account_id().as_uuid().to_string())];
+        let mut query = String::from(
+            "SELECT event_id, trace_id, epoch_us(timestamp), actor, actor_id, event_type, job_id, workflow_id, model_id, model_session_id, wsids, activity_span_id, session_span_id, capability_id, policy_decision_id, payload FROM events WHERE json_extract_string(payload, '$.owner_account_id') = ?1",
+        );
+        if let Some(workspace) = scope.workspace() {
+            params.push(Box::new(workspace.as_str().to_owned()));
+            query.push_str(&format!(
+                " AND json_extract_string(payload, '$.workspace_id') = ?{}",
+                params.len()
+            ));
+        }
+        query.push_str(" ORDER BY timestamp ASC, ingest_sequence ASC, event_id ASC");
+        let mut stmt = conn
+            .prepare(&query)
+            .map_err(|error| RecorderError::SinkError(error.to_string()))?;
+        let param_refs: Vec<&dyn duckdb::ToSql> =
+            params.iter().map(|value| value.as_ref()).collect();
+        let rows = stmt
+            .query_map(duckdb::params_from_iter(param_refs), raw_event_from_row)
+            .map_err(|error| RecorderError::SinkError(error.to_string()))?;
+        let mut events = Vec::new();
+        for row in rows {
+            let event = decode_raw_event(
+                row.map_err(|error| RecorderError::SinkError(error.to_string()))?,
+            )?;
+            let Ok(attribution) = serde_json::from_value::<
+                crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+            >(event.payload.clone()) else {
+                continue;
+            };
+            if attribution.authorize(&scope).is_ok() {
+                events.push(event);
+            }
+        }
+        Ok(events)
+    }
 }
 
 /// One stored event row, decoded from the canonical 16-column SELECT used by
@@ -761,7 +1540,7 @@ impl DuckDbFlightRecorder {
 struct RawEvent {
     event_id: String,
     trace_id: String,
-    timestamp_epoch: f64,
+    timestamp_epoch_us: i64,
     actor: String,
     actor_id: String,
     event_type: String,
@@ -782,7 +1561,7 @@ fn raw_event_from_row(row: &duckdb::Row<'_>) -> duckdb::Result<RawEvent> {
     Ok(RawEvent {
         event_id: row.get(0)?,
         trace_id: row.get(1)?,
-        timestamp_epoch: row.get(2)?,
+        timestamp_epoch_us: row.get(2)?,
         actor: row.get(3)?,
         actor_id: row.get(4)?,
         event_type: row.get(5)?,
@@ -807,9 +1586,7 @@ fn decode_raw_event(raw: RawEvent) -> Result<FlightRecorderEvent, RecorderError>
             .map_err(|e| RecorderError::InvalidEvent(format!("invalid event_id: {}", e)))?;
         let trace_id = uuid::Uuid::parse_str(&raw.trace_id)
             .map_err(|e| RecorderError::InvalidEvent(format!("invalid trace_id: {}", e)))?;
-        let secs = raw.timestamp_epoch.trunc() as i64;
-        let nanos = ((raw.timestamp_epoch.fract()) * 1_000_000_000f64) as u32;
-        let timestamp = chrono::DateTime::from_timestamp(secs, nanos)
+        let timestamp = chrono::DateTime::from_timestamp_micros(raw.timestamp_epoch_us)
             .ok_or_else(|| RecorderError::InvalidEvent("invalid timestamp".into()))?;
 
         let actor = match raw.actor.as_str() {
@@ -1034,7 +1811,31 @@ impl FlightRecorder for DuckDbFlightRecorder {
         // HARDENED_INVARIANT: Apply NFC normalization to all string content
         // before persistence to prevent Unicode bypass attacks [§11.5].
         event.normalize_payload();
-        self.insert_event(event)
+        #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+        let _ = self.proof_control.before_insert(&event).await;
+        #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+        let observed_event = event.clone();
+        let result = self.insert_event(event);
+        #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+        if result.is_ok() { self.proof_control.insert_succeeded(&observed_event); }
+        result
+    }
+
+    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    fn recorder_proof_control(&self) -> Option<Arc<super::shutdown_proof::RecorderProofControl>> {
+        Some(self.proof_control.clone())
+    }
+
+    async fn delete_workspace_events(&self, workspace_id: &str) -> Result<u64, RecorderError> {
+        let quoted_workspace = serde_json::to_string(workspace_id)
+            .map_err(|error| RecorderError::InvalidEvent(error.to_string()))?;
+        let conn = self.conn.lock().map_err(|_| RecorderError::LockError)?;
+        delete_events(
+            &conn,
+            "json_array_length(wsids) = 1 AND strpos(CAST(wsids AS VARCHAR), ?) > 0",
+            duckdb::params![quoted_workspace],
+        )
+        .map(|count| count as u64)
     }
 
     async fn enforce_retention(&self) -> Result<u64, RecorderError> {
@@ -1055,6 +1856,23 @@ impl FlightRecorder for DuckDbFlightRecorder {
         to: Option<chrono::DateTime<chrono::Utc>>,
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
         self.query_session_scoped_events(session_id, from, to)
+    }
+
+    async fn list_session_events_for_scope(
+        &self,
+        session_id: &str,
+        from: Option<chrono::DateTime<chrono::Utc>>,
+        to: Option<chrono::DateTime<chrono::Utc>>,
+        scope: crate::swarm_orchestration::resource_scope::ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        self.query_session_events_for_scope(session_id, from, to, scope)
+    }
+
+    async fn list_resource_scoped_events(
+        &self,
+        scope: crate::swarm_orchestration::resource_scope::ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        self.query_resource_scoped_events(scope)
     }
 
     fn duckdb_connection(&self) -> Option<Arc<Mutex<DuckDbConnection>>> {
@@ -1079,23 +1897,7 @@ impl DiagnosticsStore for DuckDbFlightRecorder {
         let mut filter_all = filter.clone();
         filter_all.limit = None;
         let diagnostics = self.query_diagnostics(filter_all)?;
-        let mut grouped = aggregate_grouped(diagnostics);
-        if let Some(limit) = filter.limit {
-            grouped.truncate(limit as usize);
-        }
-
-        let problems = grouped
-            .into_iter()
-            .map(|diag| ProblemGroup {
-                fingerprint: diag.fingerprint.clone(),
-                count: diag.count.unwrap_or(1),
-                first_seen: diag.first_seen.unwrap_or(diag.timestamp),
-                last_seen: diag.last_seen.unwrap_or(diag.timestamp),
-                sample: diag,
-            })
-            .collect();
-
-        Ok(problems)
+        Ok(problem_groups(diagnostics, filter.limit))
     }
 
     async fn get_diagnostic(&self, id: Uuid) -> Result<Diagnostic, StorageError> {
@@ -1127,6 +1929,8 @@ impl Clone for DuckDbFlightRecorder {
         Self {
             conn: self.conn.clone(),
             retention_days: self.retention_days,
+            #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+            proof_control: self.proof_control.clone(),
         }
     }
 }
@@ -1249,40 +2053,64 @@ mod tests {
                     job_id TEXT,
                     payload JSON
                 );
+                INSERT INTO events VALUES
+                    ('00000000-0000-0000-0000-000000000001', '2026-07-17T00:00:00Z', 'system', 'legacy-a', 'system', NULL, '{}'),
+                    ('00000000-0000-0000-0000-000000000002', '2026-07-17T00:00:00Z', 'system', 'legacy-b', 'system', NULL, '{}');
             "#,
             )?;
         }
 
         let recorder = DuckDbFlightRecorder::new_on_path(&db_path, 7)?;
 
-        let conn = recorder.connection();
-        let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
+        let legacy_max = {
+            let conn = recorder.connection();
+            let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
+            let index_values = list_index_introspection_values(&conn)?;
+            for expected in [
+                "idx_events_trace_id",
+                "idx_events_job_id",
+                "idx_events_model_session_id",
+                "idx_events_timestamp",
+            ] {
+                assert!(
+                    index_values.iter().any(|value| value == expected),
+                    "expected {expected} in DuckDB index introspection; got: {index_values:?}"
+                );
+            }
+            let (count, distinct, nulls, maximum): (i64, i64, i64, i64) = conn.query_row(
+                "SELECT COUNT(*), COUNT(DISTINCT ingest_sequence), COUNT(*) FILTER (WHERE ingest_sequence IS NULL), MAX(ingest_sequence) FROM events",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )?;
+            assert_eq!((count, distinct, nulls), (2, 2, 0));
+            maximum
+        };
 
-        let index_values = list_index_introspection_values(&conn)?;
-        assert!(
-            index_values
-                .iter()
-                .any(|value| value == "idx_events_trace_id"),
-            "expected idx_events_trace_id in DuckDB index introspection; got: {index_values:?}"
-        );
-        assert!(
-            index_values
-                .iter()
-                .any(|value| value == "idx_events_job_id"),
-            "expected idx_events_job_id in DuckDB index introspection; got: {index_values:?}"
-        );
-        assert!(
-            index_values
-                .iter()
-                .any(|value| value == "idx_events_model_session_id"),
-            "expected idx_events_model_session_id in DuckDB index introspection; got: {index_values:?}"
-        );
-        assert!(
-            index_values
-                .iter()
-                .any(|value| value == "idx_events_timestamp"),
-            "expected idx_events_timestamp in DuckDB index introspection; got: {index_values:?}"
-        );
+        recorder
+            .record_event(test_event(Uuid::now_v7(), Some("post-migration")))
+            .await?;
+        let post_migration_max: i64 = {
+            let conn = recorder.connection();
+            let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
+            conn.query_row("SELECT MAX(ingest_sequence) FROM events", [], |row| {
+                row.get(0)
+            })?
+        };
+        assert!(post_migration_max > legacy_max);
+        drop(recorder);
+
+        let reopened = DuckDbFlightRecorder::new_on_path(&db_path, 7)?;
+        reopened
+            .record_event(test_event(Uuid::now_v7(), Some("post-reopen")))
+            .await?;
+        let post_reopen_max: i64 = {
+            let conn = reopened.connection();
+            let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
+            conn.query_row("SELECT MAX(ingest_sequence) FROM events", [], |row| {
+                row.get(0)
+            })?
+        };
+        assert!(post_reopen_max > post_migration_max);
 
         Ok(())
     }
@@ -1301,6 +2129,230 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].trace_id, trace_id);
         assert_eq!(events[0].job_id, Some("job-123".to_string()));
+        Ok(())
+    }
+
+    fn fully_populated_event() -> FlightRecorderEvent {
+        let mut event = test_event(Uuid::now_v7(), Some("job-repeat"))
+            .with_actor_id("Cafe\u{301}-producer")
+            .with_workflow_id("workflow-repeat")
+            .with_model_id("model-repeat")
+            .with_model_session_id("model-session-repeat")
+            .with_activity_span("activity-span-repeat")
+            .with_session_span("session-span-repeat")
+            .with_capability("capability-repeat")
+            .with_policy_decision("policy-repeat")
+            .with_wsids(vec!["wsid-a".to_string(), "wsid-b".to_string()]);
+        event.timestamp = DateTime::<Utc>::from_timestamp(1_784_200_521, 123_456_789)
+            .expect("valid timestamp fixture");
+        event.payload["message"] = json!("Cafe\u{301} \"quoted\"");
+        event.payload["ratios"] = json!([0.1 + 0.2, 1.0 / 3.0, 1.2345678901234567e-7]);
+        event
+    }
+
+    #[tokio::test]
+    async fn identical_event_id_and_content_is_an_idempotent_success(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        let bare = test_event(Uuid::now_v7(), None);
+        for event in [fully_populated_event(), bare] {
+            recorder.record_event(event.clone()).await?;
+            recorder.record_event(event.clone()).await?;
+            // The swarm outbox repeats an event from the JSON copy that it keeps.
+            let from_json: FlightRecorderEvent =
+                serde_json::from_str(&serde_json::to_string(&event)?)?;
+            recorder.record_event(from_json).await?;
+
+            let filter = EventFilter {
+                event_id: Some(event.event_id),
+                ..EventFilter::default()
+            };
+            let stored = recorder.list_events(filter.clone()).await?;
+            assert_eq!(stored.len(), 1, "an identical repeat must not add a row");
+            assert_eq!(stored[0].job_id, event.job_id);
+            assert_eq!(stored[0].wsids, event.wsids);
+
+            // An event that was read back carries the stored microsecond and is the same event.
+            recorder.record_event(stored[0].clone()).await?;
+            assert_eq!(recorder.list_events(filter).await?.len(), 1);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn same_event_id_with_divergent_content_is_rejected_without_overwrite(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        let original = fully_populated_event();
+        recorder.record_event(original.clone()).await?;
+        let filter = EventFilter {
+            event_id: Some(original.event_id),
+            ..EventFilter::default()
+        };
+        let before = recorder.list_events(filter.clone()).await?;
+        assert_eq!(before.len(), 1);
+
+        let changes: [(&str, fn(&mut FlightRecorderEvent)); 18] = [
+            ("trace_id", |event| event.trace_id = Uuid::now_v7()),
+            ("timestamp", |event| {
+                event.timestamp = event.timestamp + chrono::Duration::microseconds(1)
+            }),
+            ("actor", |event| event.actor = FlightRecorderActor::Agent),
+            ("actor_id", |event| event.actor_id = "other".to_string()),
+            ("event_type", |event| {
+                event.event_type = FlightRecorderEventType::SessionCreated
+            }),
+            ("job_id", |event| event.job_id = Some("other".to_string())),
+            ("job_id absent", |event| event.job_id = None),
+            ("workflow_id", |event| event.workflow_id = None),
+            ("model_id", |event| event.model_id = None),
+            ("model_session_id", |event| event.model_session_id = None),
+            ("activity_span_id", |event| event.activity_span_id = None),
+            ("session_span_id", |event| event.session_span_id = None),
+            ("capability_id", |event| event.capability_id = None),
+            ("policy_decision_id", |event| event.policy_decision_id = None),
+            ("wsids", |event| event.wsids.reverse()),
+            ("wsids absent", |event| event.wsids.clear()),
+            ("payload value", |event| {
+                event.payload["message"] = json!("divergent event content")
+            }),
+            ("payload key", |event| event.payload["added"] = Value::Null),
+        ];
+        for (field, change) in changes {
+            let mut divergent = original.clone();
+            change(&mut divergent);
+            let error = recorder
+                .record_event(divergent)
+                .await
+                .expect_err("same event_id with divergent content must be rejected");
+            assert!(
+                matches!(error, RecorderError::InvalidEvent(ref message) if message.contains("divergent content")),
+                "unexpected refusal for {field}: {error}"
+            );
+            let after = recorder.list_events(filter.clone()).await?;
+            assert_eq!(
+                serde_json::to_value(&after)?,
+                serde_json::to_value(&before)?,
+                "a refused {field} must leave the stored row unchanged"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn event_timestamp_readback_preserves_exact_authority_microsecond_on_both_query_paths(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        let trace_id = Uuid::now_v7();
+        // With the former `EXTRACT(EPOCH ...) -> f64` decoder, this exact 2026 timestamp decoded as
+        // microsecond 0 instead of microsecond 1 because the floating-point value landed just below
+        // the boundary. Keep the regression fixture on that boundary.
+        let timestamp = DateTime::<Utc>::from_timestamp(1_784_200_521, 1_000)
+            .ok_or("valid timestamp fixture")?;
+        let session_id = "timestamp-precision-session";
+        let mut event = test_event(trace_id, Some("timestamp-precision"))
+            .with_session_span(session_id.to_owned());
+        event.timestamp = timestamp;
+        recorder.record_event(event).await?;
+
+        let ordinary = recorder.list_events(EventFilter::default()).await?;
+        assert_eq!(ordinary.len(), 1);
+        assert_eq!(ordinary[0].timestamp, timestamp);
+
+        let session = recorder
+            .list_session_scoped_events(session_id, None, None)
+            .await?;
+        assert_eq!(session.len(), 1);
+        assert_eq!(session[0].timestamp, timestamp);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn storage_filters_before_limit_keep_matching_event_beyond_global_page(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        let trace_id = Uuid::now_v7();
+        let target_actor = "native_editor_human";
+        let target_workspace = "workspace-filter-boundary";
+        let mut target = FlightRecorderEvent::new(
+            FlightRecorderEventType::System,
+            FlightRecorderActor::Human,
+            trace_id,
+            json!({"event_family":"native_editor","action":"document_saved","editor_surface":"rich_text"}),
+        )
+        .with_actor_id(target_actor)
+        .with_wsids(vec![target_workspace.to_owned()]);
+        target.timestamp = Utc::now() - chrono::Duration::hours(1);
+        let target_id = target.event_id;
+        recorder.record_event(target).await?;
+
+        for index in 0..201 {
+            let mut noise = FlightRecorderEvent::new(
+                FlightRecorderEventType::System,
+                FlightRecorderActor::Human,
+                Uuid::now_v7(),
+                json!({
+                    "event_family":"native_editor",
+                    "action":"document_saved",
+                    "editor_surface":"code"
+                }),
+            )
+            .with_job_id(format!("noise-{index}"))
+            .with_actor_id(target_actor)
+            .with_wsids(vec![target_workspace.to_owned()]);
+            noise.timestamp = Utc::now() + chrono::Duration::microseconds(index);
+            recorder.record_event(noise).await?;
+        }
+
+        let events = recorder
+            .list_events(EventFilter {
+                actor_id: Some(target_actor.to_owned()),
+                surface: Some("rich_text".to_owned()),
+                event_type: Some("system".to_owned()),
+                wsid: Some(target_workspace.to_owned()),
+                ..Default::default()
+            })
+            .await?;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_id, target_id);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn equal_microsecond_events_return_in_reverse_ingest_order(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        let timestamp = DateTime::<Utc>::from_timestamp(1_784_200_521, 123_456_000)
+            .ok_or("valid equal-microsecond timestamp")?;
+        let mut first = test_event(Uuid::now_v7(), Some("equal-microsecond-first"));
+        first.session_span_id = Some("equal-microsecond-session".to_owned());
+        first.timestamp = timestamp;
+        let first_id = first.event_id;
+        recorder.record_event(first).await?;
+        let mut second = test_event(Uuid::now_v7(), Some("equal-microsecond-second"));
+        second.session_span_id = Some("equal-microsecond-session".to_owned());
+        second.timestamp = timestamp;
+        let second_id = second.event_id;
+        recorder.record_event(second).await?;
+
+        let events = recorder.list_events(EventFilter::default()).await?;
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| event.event_id)
+                .collect::<Vec<_>>(),
+            vec![second_id, first_id]
+        );
+        let session = recorder
+            .list_session_scoped_events("equal-microsecond-session", None, None)
+            .await?;
+        assert_eq!(
+            session
+                .iter()
+                .map(|event| event.event_id)
+                .collect::<Vec<_>>(),
+            vec![first_id, second_id]
+        );
         Ok(())
     }
 
@@ -1706,7 +2758,7 @@ mod tests {
         .with_workflow_id("workflow-roundtrip")
         .with_model_id("model-roundtrip")
         .with_model_session_id("session-roundtrip")
-        .with_wsids(vec!["ws-1".to_string(), "ws-2".to_string()])
+        .with_wsids(vec!["ws-1".to_string()])
         .with_activity_span("activity-roundtrip")
         .with_session_span("session-span-roundtrip")
         .with_capability("capability-roundtrip")
@@ -1753,9 +2805,17 @@ mod tests {
             stored.policy_decision_id,
             Some("policy-roundtrip".to_string())
         );
-        assert_eq!(stored.wsids, vec!["ws-1".to_string(), "ws-2".to_string()]);
+        assert_eq!(stored.wsids, vec!["ws-1".to_string()]);
         assert_eq!(stored.payload["event_id"], "FR-EVT-SESS-SCHED-001");
         assert_eq!(stored.payload["session_id"], "session-roundtrip");
+        assert_eq!(recorder.delete_workspace_events("ws-1").await?, 1);
+        assert!(recorder
+            .list_events(EventFilter {
+                model_session_id: Some("session-roundtrip".to_string()),
+                ..Default::default()
+            })
+            .await?
+            .is_empty());
         Ok(())
     }
 

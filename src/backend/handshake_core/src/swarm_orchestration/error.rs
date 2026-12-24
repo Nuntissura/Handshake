@@ -11,49 +11,7 @@ use thiserror::Error;
 use super::ids::ModelInstanceId;
 use super::state::ModelSessionState;
 
-/// Stable error class identifier used by the failure-fingerprint circuit
-/// breaker. The breaker keys on `(error_class, truncated_message)` so the
-/// `class` must be a coarse, stable discriminant — NOT the per-instance id or
-/// a per-task value, otherwise one systemic failure would never accumulate a
-/// signature across sessions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SwarmErrorClass {
-    ConcurrencyCapReached,
-    LifetimeSpawnCeilingReached,
-    BudgetExhausted,
-    BreakerOpen,
-    UnknownInstance,
-    DuplicateInstance,
-    InvalidStateTransition,
-    FactoryFailed,
-    ProviderNotConfigured,
-    ReclaimFailed,
-    LedgerFailed,
-    EventSinkFailed,
-    Cancelled,
-    Internal,
-}
-
-impl SwarmErrorClass {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ConcurrencyCapReached => "concurrency_cap_reached",
-            Self::LifetimeSpawnCeilingReached => "lifetime_spawn_ceiling_reached",
-            Self::BudgetExhausted => "budget_exhausted",
-            Self::BreakerOpen => "breaker_open",
-            Self::UnknownInstance => "unknown_instance",
-            Self::DuplicateInstance => "duplicate_instance",
-            Self::InvalidStateTransition => "invalid_state_transition",
-            Self::FactoryFailed => "factory_failed",
-            Self::ProviderNotConfigured => "provider_not_configured",
-            Self::ReclaimFailed => "reclaim_failed",
-            Self::LedgerFailed => "ledger_failed",
-            Self::EventSinkFailed => "event_sink_failed",
-            Self::Cancelled => "cancelled",
-            Self::Internal => "internal",
-        }
-    }
-}
+pub use handshake_swarm_breaker::SwarmErrorClass;
 
 #[derive(Debug, Error)]
 pub enum SwarmError {
@@ -74,13 +32,15 @@ pub enum SwarmError {
 
     /// The failure-fingerprint circuit breaker is open for the supplied
     /// signature; spawns/retries that would carry this signature are
-    /// suppressed until the cooldown elapses.
+    /// suppressed until the cooldown elapses. `detail` is empty, or says what
+    /// else went wrong with the launch that opened the breaker.
     #[error(
-        "SWARM_BREAKER_OPEN: signature={signature} cooldown_remaining_ms={cooldown_remaining_ms}"
+        "SWARM_BREAKER_OPEN: signature={signature} cooldown_remaining_ms={cooldown_remaining_ms}{detail}"
     )]
     BreakerOpen {
         signature: String,
         cooldown_remaining_ms: u128,
+        detail: String,
     },
 
     #[error("SWARM_UNKNOWN_INSTANCE: {0}")]
@@ -88,6 +48,12 @@ pub enum SwarmError {
 
     #[error("SWARM_DUPLICATE_INSTANCE: {0}")]
     DuplicateInstance(ModelInstanceId),
+
+    #[error("SWARM_CHECKOUT_LEASE_CONFLICT: {key_kind}={key}")]
+    CheckoutLeaseConflict { key_kind: String, key: String },
+
+    #[error("SWARM_CHECKOUT_LEASE_FAILED: {0}")]
+    CheckoutLeaseFailed(String),
 
     #[error("SWARM_INVALID_STATE_TRANSITION: {from:?} -> {to:?}")]
     InvalidStateTransition {
@@ -117,6 +83,16 @@ pub enum SwarmError {
     #[error("SWARM_EVENT_SINK_FAILED: {0}")]
     EventSinkFailed(String),
 
+    /// A routing cancel is stored, but the cleanup of these sessions of the execution failed, so they may still run.
+    /// The same cancel again retries it. `cancelled` is false when the execution already had another end, which a
+    /// cancel keeps. A session that was not registered yet is never named, see `cancel_routing_execution`.
+    #[error("SWARM_ROUTING_CANCEL_CLEANUP_INCOMPLETE: {detail}")]
+    RoutingCancelCleanupIncomplete {
+        cancelled: bool,
+        instance_ids: Vec<ModelInstanceId>,
+        detail: String,
+    },
+
     #[error("SWARM_CANCELLED")]
     Cancelled,
 
@@ -136,11 +112,16 @@ impl SwarmError {
             Self::BreakerOpen { .. } => SwarmErrorClass::BreakerOpen,
             Self::UnknownInstance(_) => SwarmErrorClass::UnknownInstance,
             Self::DuplicateInstance(_) => SwarmErrorClass::DuplicateInstance,
+            Self::CheckoutLeaseConflict { .. } | Self::CheckoutLeaseFailed(_) => {
+                SwarmErrorClass::CheckoutLeaseUnavailable
+            }
             Self::InvalidStateTransition { .. } => SwarmErrorClass::InvalidStateTransition,
             Self::FactoryFailed(_) => SwarmErrorClass::FactoryFailed,
             Self::ProviderNotConfigured { .. } => SwarmErrorClass::ProviderNotConfigured,
             Self::ReclaimFailed(_) => SwarmErrorClass::ReclaimFailed,
-            Self::LedgerFailed(_) => SwarmErrorClass::LedgerFailed,
+            Self::LedgerFailed(_) | Self::RoutingCancelCleanupIncomplete { .. } => {
+                SwarmErrorClass::LedgerFailed
+            }
             Self::EventSinkFailed(_) => SwarmErrorClass::EventSinkFailed,
             Self::Cancelled => SwarmErrorClass::Cancelled,
             Self::Internal(_) => SwarmErrorClass::Internal,
@@ -153,12 +134,14 @@ impl SwarmError {
     pub fn detail(&self) -> &str {
         match self {
             Self::FactoryFailed(m)
+            | Self::CheckoutLeaseFailed(m)
             | Self::ReclaimFailed(m)
             | Self::LedgerFailed(m)
             | Self::EventSinkFailed(m)
             | Self::Internal(m) => m,
             Self::BudgetExhausted { dimension } => dimension,
-            Self::ProviderNotConfigured { detail, .. } => detail,
+            Self::ProviderNotConfigured { detail, .. }
+            | Self::RoutingCancelCleanupIncomplete { detail, .. } => detail,
             _ => "",
         }
     }
@@ -173,6 +156,7 @@ impl SwarmError {
                 | Self::LifetimeSpawnCeilingReached { .. }
                 | Self::BudgetExhausted { .. }
                 | Self::BreakerOpen { .. }
+                | Self::CheckoutLeaseConflict { .. }
         )
     }
 }

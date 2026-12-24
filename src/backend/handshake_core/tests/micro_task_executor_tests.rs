@@ -9,15 +9,20 @@ use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
 use handshake_core::flight_recorder::{EventFilter, FlightRecorderEventType};
 use handshake_core::llm::{
-    CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
+    CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, ModelTier, TokenUsage,
+};
+use handshake_core::model_runtime::{
+    BaseModelTag, ModelCapabilities, ModelCatalog, ModelId, ModelRegistration, ModelRegistry,
+    OperatorId, ProviderKind, RuntimeBinding,
 };
 use handshake_core::role_mailbox::{
     build_software_delivery_overlay_triage_row, SoftwareDeliveryOverlayTriageRowV1,
 };
 use handshake_core::runtime_governance::RuntimeGovernancePaths;
 use handshake_core::storage::{
-    tests::optional_postgres_backend_from_env, AccessMode, AiJobListFilter, Database, JobKind,
-    JobMetrics, JobState, NewAiJob, SafetyMode, StorageError,
+    tests::{embedded_test_backend, EmbeddedTestBackend},
+    AccessMode, AiJob, AiJobListFilter, Database, JobKind, JobMetrics, JobState, NewAiJob, SafetyMode,
+    StorageError,
 };
 use handshake_core::workflows::locus::{
     derive_governed_action_preview, derive_governed_action_previews,
@@ -81,6 +86,38 @@ struct QueuedLlmClient {
     swap_calls: Mutex<Vec<ModelSwapRequestV0_4>>,
     swap_delay_ms: u64,
     swap_error: Option<String>,
+    catalog: Option<Arc<ModelCatalog>>,
+}
+
+/// Two local models of the test catalogue. The hash of the artifact is one repeated byte.
+const FIRST_MODEL: &str = "019b4b1e-0000-7000-8000-000000000001";
+const SECOND_MODEL: &str = "019b4b1e-0000-7000-8000-000000000002";
+const FIRST_ARTIFACT: [u8; 32] = [1; 32];
+const SECOND_ARTIFACT: [u8; 32] = [2; 32];
+
+fn loaded_models(first_file: PathBuf, second_file: PathBuf) -> Arc<ModelCatalog> {
+    let mut registry = ModelRegistry::default();
+    for (id, sha256, artifact_path) in [
+        (FIRST_MODEL, FIRST_ARTIFACT, first_file),
+        (SECOND_MODEL, SECOND_ARTIFACT, second_file),
+    ] {
+        let model_id = ModelId::from(Uuid::parse_str(id).expect("model id"));
+        registry
+            .register(ModelRegistration {
+                model_id,
+                artifact_path,
+                sha256,
+                runtime_binding: RuntimeBinding::LlamaCpp,
+                declared_capabilities: ModelCapabilities::default(),
+                base_model_tag: BaseModelTag::new(id),
+                registered_at_utc: chrono::Utc::now(),
+                registered_by: OperatorId::new("micro-task-test"),
+                provider: ProviderKind::Local,
+            })
+            .expect("register model");
+        registry.mark_loaded(model_id).expect("mark model loaded");
+    }
+    ModelCatalog::from_registry(Arc::new(registry))
 }
 
 impl QueuedLlmClient {
@@ -91,7 +128,28 @@ impl QueuedLlmClient {
             swap_calls: Mutex::new(Vec::new()),
             swap_delay_ms: 0,
             swap_error: None,
+            catalog: None,
         }
+    }
+
+    fn with_loaded_models(mut self) -> Self {
+        let file = PathBuf::from("fixtures/models/micro-task.gguf");
+        self.catalog = Some(loaded_models(file.clone(), file));
+        self
+    }
+
+    /// Both test models are loaded, with files of these lengths, and the first one is selected.
+    fn with_first_model_selected(mut self, dir: &Path, lengths: [usize; 2]) -> Self {
+        let [first, second] = [("first.gguf", lengths[0]), ("second.gguf", lengths[1])].map(
+            |(name, length)| {
+                let file = dir.join(name);
+                std::fs::write(&file, vec![0u8; length]).expect("write model file");
+                file
+            },
+        );
+        self.catalog = Some(loaded_models(first, second));
+        self.profile.model_id = FIRST_MODEL.to_string();
+        self
     }
 
     fn with_swap_delay_ms(mut self, swap_delay_ms: u64) -> Self {
@@ -113,6 +171,23 @@ impl QueuedLlmClient {
 }
 
 static TEST_SERIAL_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+
+/// MT-158/MT-159 (run 50 "atomic write failed: os error 2 / os error 5"): these tests write runtime
+/// governance artifacts at fixed paths (WP-TEST / MT ids) under the shared workspace root, and
+/// nextest runs each test in its own process, so the in-process TEST_SERIAL_LOCK and the workflow
+/// artifact write lock cannot order them. Every test state holds this exclusive cross-process file
+/// lock (std File::lock) for its lifetime, so the tests serialize across processes while their
+/// artifact paths stay exactly where the assertions expect them.
+fn acquire_process_serial_lock() -> std::io::Result<std::fs::File> {
+    let path = std::env::temp_dir().join("handshake-micro-task-executor-tests.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    file.lock()?;
+    Ok(file)
+}
 
 struct WorkspaceEnvGuard {
     prev_workspace_root: Option<String>,
@@ -146,7 +221,14 @@ impl Drop for WorkspaceEnvGuard {
 }
 
 fn test_guard() -> std::sync::MutexGuard<'static, ()> {
-    TEST_SERIAL_LOCK.lock().expect("test serial mutex poisoned")
+    // The lock only serialises tests that share process-wide env state; a
+    // panic in one test poisons it, and treating the poison as a failure
+    // turned every later test into a cascaded false red (MT-141 V2 red 404:
+    // one failure -> 27). Recover the guard; the state it protects is reset by
+    // each test's own EnvGuard.
+    TEST_SERIAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[async_trait]
@@ -181,6 +263,10 @@ impl LlmClient for QueuedLlmClient {
         Ok(())
     }
 
+    fn model_catalog(&self) -> Option<Arc<ModelCatalog>> {
+        self.catalog.clone()
+    }
+
     fn profile(&self) -> &ModelProfile {
         &self.profile
     }
@@ -188,15 +274,15 @@ impl LlmClient for QueuedLlmClient {
 
 async fn setup_state(
     llm_client: Arc<dyn LlmClient>,
-) -> Result<Option<AppState>, Box<dyn std::error::Error>> {
-    let Some(storage) = optional_postgres_backend_from_env().await? else {
-        return Ok(None);
-    };
+) -> Result<Option<TestAppState>, Box<dyn std::error::Error>> {
+    let process_lock = acquire_process_serial_lock()?;
+    let backend = embedded_test_backend().await?;
 
     let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
 
     let state = AppState {
-        storage,
+        storage: backend.database.clone(),
+        surreal: backend.storage.clone(),
         flight_recorder: flight_recorder.clone(),
         diagnostics: flight_recorder,
         llm_client,
@@ -204,26 +290,49 @@ async fn setup_state(
         session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
     };
     seed_locus_work_packet(&state, "WP-TEST").await?;
-    Ok(Some(state))
+    Ok(Some(TestAppState {
+        state,
+        backend,
+        _process_lock: process_lock,
+    }))
 }
 
 async fn setup_state_without_seed(
     llm_client: Arc<dyn LlmClient>,
-) -> Result<Option<AppState>, Box<dyn std::error::Error>> {
-    let Some(storage) = optional_postgres_backend_from_env().await? else {
-        return Ok(None);
-    };
+) -> Result<Option<TestAppState>, Box<dyn std::error::Error>> {
+    let process_lock = acquire_process_serial_lock()?;
+    let backend = embedded_test_backend().await?;
 
     let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
 
-    Ok(Some(AppState {
-        storage,
-        flight_recorder: flight_recorder.clone(),
-        diagnostics: flight_recorder,
-        llm_client,
-        capability_registry: Arc::new(CapabilityRegistry::new()),
-        session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+    Ok(Some(TestAppState {
+        state: AppState {
+            storage: backend.database.clone(),
+            surreal: backend.storage.clone(),
+            flight_recorder: flight_recorder.clone(),
+            diagnostics: flight_recorder,
+            llm_client,
+            capability_registry: Arc::new(CapabilityRegistry::new()),
+            session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+        },
+        backend,
+        _process_lock: process_lock,
     }))
+}
+
+struct TestAppState {
+    state: AppState,
+    backend: EmbeddedTestBackend,
+    /// Cross-process serialization; released when the test state drops.
+    _process_lock: std::fs::File,
+}
+
+impl std::ops::Deref for TestAppState {
+    type Target = AppState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.state
+    }
 }
 
 async fn run_locus_job(
@@ -250,7 +359,7 @@ async fn run_locus_job(
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(state, job).await?;
+    start_workflow_for_job(state, job, None).await?;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(
@@ -292,7 +401,7 @@ async fn run_locus_job_expect_validation_failure(
         .await?;
     let job_id = job.job_id;
 
-    let _ = start_workflow_for_job(state, job).await;
+    let _ = start_workflow_for_job(state, job, None).await;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(
@@ -543,7 +652,7 @@ async fn micro_task_executor_completes_single_mt_and_emits_events(
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(
@@ -652,7 +761,7 @@ async fn micro_task_executor_persists_locus_lifecycle_and_session_occupancy(
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let paused_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(paused_job.state, JobState::AwaitingUser));
@@ -701,7 +810,7 @@ async fn micro_task_executor_persists_locus_lifecycle_and_session_occupancy(
         .any(|e| e.event_type == FlightRecorderEventType::LocusMtIterationCompleted));
 
     let resume_job = state.storage.get_ai_job(&job_id.to_string()).await?;
-    start_workflow_for_job(&state, resume_job).await?;
+    start_workflow_for_job(&state, resume_job, None).await?;
 
     let completed_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(completed_job.state, JobState::Completed));
@@ -738,117 +847,545 @@ async fn micro_task_executor_persists_locus_lifecycle_and_session_occupancy(
 async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_metadata_present(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _test_guard = test_guard();
+    let workspace = tempdir()?;
+    let workspace_root = workspace.path();
+    let source_root = handshake_core::capability_registry_workflow::repo_root_from_manifest_dir()?;
+    for asset in [
+        "assets/spec_prompt_packs/spec_router_pack@1.json",
+        "assets/capability_registry.json",
+    ] {
+        let destination = workspace_root.join(asset);
+        std::fs::create_dir_all(destination.parent().ok_or("asset parent missing")?)?;
+        std::fs::copy(source_root.join(asset), destination)?;
+    }
+    let _workspace_guard = WorkspaceEnvGuard::activate(workspace_root);
     let llm_client: Arc<dyn LlmClient> =
         Arc::new(QueuedLlmClient::new(vec!["# Spec Artifact".to_string()]));
     let Some(state) = setup_state(llm_client).await? else {
         return Ok(());
     };
-    let trace_id = Uuid::now_v7();
-    let repo_root = handshake_core::capability_registry_workflow::repo_root_from_manifest_dir()?;
-    let prompt_rel = PathBuf::from("data")
-        .join("spec_router_tests")
-        .join(format!("{}.md", Uuid::now_v7()));
-    let prompt_abs = repo_root.join(&prompt_rel);
-    std::fs::create_dir_all(prompt_abs.parent().ok_or("prompt parent missing")?)?;
-    std::fs::write(&prompt_abs, "route this prompt into a work packet")?;
+    use axum::{body::{to_bytes, Body}, http::Request, Router};
+    use tower::ServiceExt;
 
-    let prompt_ref = ArtifactHandle::new(
-        Uuid::now_v7(),
-        prompt_rel.to_string_lossy().replace('\\', "/"),
-    );
-    let routed_wp_id = format!("WP-ROUTED-{}", Uuid::now_v7());
+    struct BindingFileGuard(Option<std::ffi::OsString>);
+    impl Drop for BindingFileGuard {
+        fn drop(&mut self) {
+            match self.0.as_ref() {
+                Some(previous) => std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", previous),
+                None => std::env::remove_var("HANDSHAKE_STAGE_BINDING_FILE"),
+            }
+        }
+    }
 
-    let job = state
-        .storage
-        .create_ai_job(NewAiJob {
-            trace_id,
-            job_kind: JobKind::SpecRouter,
-            protocol_id: "protocol-default".to_string(),
-            profile_id: "default".to_string(),
-            capability_profile_id: "Analyst".to_string(),
-            access_mode: AccessMode::AnalysisOnly,
-            safety_mode: SafetyMode::Normal,
-            entity_refs: Vec::new(),
-            planned_operations: Vec::new(),
-            status_reason: "queued".to_string(),
-            metrics: JobMetrics::zero(),
-            job_inputs: Some(json!({
-                "prompt_ref": prompt_ref,
-                "spec_intent_id": format!("spec-{}", Uuid::now_v7()),
-                "mode_override": "gov_standard",
-                "spec_prompt_pack_id": "spec_router_pack@1",
-                "workspace_id": Uuid::now_v7(),
-                "project_id": Value::Null,
-                "workflow_context": {
-                    "version_control": "Git",
-                    "repo_root": repo_root.to_string_lossy().to_string(),
-                },
-                "wp_id": routed_wp_id,
-                "title": "Routed Packet",
-                "description": "Spec Router should submit locus_create_wp_v1",
-                "task_packet_path": ".handshake/gov/task_packets/WP-ROUTED.md",
-                "spec_session_id": "spec-session-1",
-                "phase": "1",
-                "routing": "GOV_STANDARD",
-                "type": "feature",
-                "priority": 2,
-                "reporter": "spec_router_test",
-            })),
+    async fn post_json(
+        router: &Router,
+        path: &str,
+        channel: &str,
+        session: Option<&str>,
+        payload: Value,
+    ) -> Result<Value, String> {
+        let mut request = Request::builder().method("POST").uri(path)
+            .header("content-type", "application/json")
+            .header("x-hsk-channel-binding-token", channel);
+        if let Some(session) = session {
+            request = request.header("x-hsk-session-token", session);
+        }
+        let response = router.clone().oneshot(request.body(Body::from(
+            serde_json::to_vec(&payload).map_err(|error| error.to_string())?,
+        )).map_err(|error| error.to_string())?).await.map_err(|error| error.to_string())?;
+        let status = response.status();
+        let media_type = match response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+        {
+            Some("application/json") => "application/json",
+            Some("text/plain") => "text/plain",
+            Some(_) => "other",
+            None => "missing",
+        };
+        if !status.is_success() {
+            return Err(format!("{path} returned {status} ({media_type})"));
+        }
+        let bytes = to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .map_err(|_| format!("{path} returned {status} ({media_type}), body read failed"))?;
+        serde_json::from_slice(&bytes).map_err(|error| {
+            // JobRouteError::Message can be a text success. Never echo the body or a token.
+            // The retained publication wrapper spans execution and finalization.
+            let outer = "artifact publication unresolved: ";
+            let (wrapper, cause) = match bytes.strip_prefix(outer.as_bytes()) {
+                Some(cause) => (outer, cause),
+                None => ("", bytes.as_ref()),
+            };
+            let class = if path == "/jobs" {
+                [
+                    "Resource authority error: resource authority storage failed:",
+                    "Terminal error: child locus operation locus_create_wp_v1",
+                    "Terminal error: spec_router requires authenticated artifact publication authority",
+                    "Terminal error: spec_router requires one canonical job workspace",
+                    "Terminal error: artifact publication workspace mismatch",
+                    "Terminal error: capability_registry.json read failed:",
+                    "Terminal error: capability_registry.json parse failed:",
+                    "Terminal error: artifact publication custody unavailable:",
+                    "Terminal error:",
+                    "artifact publication unresolved:",
+                    "Storage error: database error:",
+                    "Storage error: validation failed:",
+                    "Storage error: mutation guard blocked:",
+                    "Storage error: not found: workflow_run",
+                    "Storage error: not found: workflow_node",
+                    "Storage error: not found: ai_job",
+                    "Storage error: not found:",
+                    "Storage error: conflict:",
+                    "Storage error:",
+                    "Startup recovery gate:",
+                    "Surreal storage error:",
+                    "Resource authority error:",
+                    "Capability error:",
+                    "Capability not granted:",
+                    "Unknown capability profile:",
+                    "HSK-4001:",
+                    "invalid job contract:",
+                    "Serialization error:",
+                ]
+                .into_iter()
+                .find(|prefix| cause.starts_with(prefix.as_bytes()))
+                .unwrap_or("unclassified job response")
+            } else {
+                "non-job response"
+            };
+            let detail = if path == "/jobs" {
+                let message = String::from_utf8_lossy(cause).to_ascii_lowercase();
+                let reason = [
+                    "HSK-403-PROTECTED-RESOURCE",
+                    "HSK-JOB-CREATION-UNKNOWN",
+                    "HSK-JOB-CREATION-INTEGRITY",
+                    "HSK-JOB-CREATION-CONFLICT",
+                    "HSK-WORKFLOW-RUN-MISSING",
+                    "HSK-LOCUS-WP-MISSING",
+                    "HSK-LOCUS-WP-DUPLICATE",
+                    "HSK-LOCUS-WP-STALE",
+                    "authorization denied",
+                    "resource authority input is invalid",
+                    "resource authority infrastructure is unavailable",
+                    "protected transaction requires an authenticated record-user envelope",
+                    "has an unresolved settlement",
+                    "embedded transaction commit failed",
+                    "embedded transaction cancellation failed",
+                    "no record was returned",
+                    "field must conform to",
+                    "field is readonly",
+                    "no such field exists for table",
+                    "couldn't coerce value for field",
+                    "couldn't coerce return value",
+                    "cannot convert",
+                    "missing field",
+                    "invalid type",
+                    "deserialize",
+                    "database index",
+                    "already exists",
+                    "not enough permissions",
+                    "permission denied",
+                    "don't have permission",
+                    "not allowed",
+                    "transaction conflict",
+                    "exceeded the timeout",
+                    "invalid query",
+                    "unexpected token",
+                    "type mismatch",
+                    "length mismatch",
+                    "out of range for type",
+                    "expected record",
+                    "expected string",
+                    "expected object",
+                    "expected array",
+                    "expected datetime",
+                    "expected int",
+                    "expected bool",
+                    "expected uuid",
+                    "expected option",
+                    "failed to convert",
+                    "expected a record",
+                    "expected a value",
+                    "invalid record",
+                    "not found",
+                    "cannot execute",
+                    "already contains",
+                    "error processing field",
+                    "internal database error",
+                    "failed transaction",
+                    "embedded database error",
+                    "workspace root resolve failed",
+                    "invalid relative path",
+                    "path traversal blocked",
+                    "write blocked: target escapes root",
+                    "missing retention_ttl_days",
+                    "io error",
+                ]
+                .into_iter()
+                .find(|marker| message.contains(marker.to_ascii_lowercase().as_str()))
+                .unwrap_or("unknown");
+                // Only known schema labels, never an id, a query or a submitted value.
+                let table = [
+                    "artifact_publication",
+                    "protected_resources",
+                    "ai_jobs",
+                    "work_packets",
+                    "workflow_node_executions",
+                    "workflow_runs",
+                ]
+                .into_iter()
+                .find(|name| message.contains(*name));
+                let field = [
+                    "external_resource_id",
+                    "parent_resource_id",
+                    "owner_account_id",
+                    "created_by_principal_id",
+                    "created_in_session_id",
+                    "storage_locator_hash",
+                    "manifest_json",
+                    "artifact_resource_id",
+                    "workspace_resource_id",
+                    "workflow_run_id",
+                    "job_inputs",
+                    "job_outputs",
+                    "output_payload",
+                    "wp_id",
+                    "entity_refs",
+                ]
+                .into_iter()
+                .find(|name| message.contains(*name));
+                [Some(reason), table, field]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            } else {
+                "redacted".to_owned()
+            };
+            format!(
+                "{path} returned {status} ({media_type}), {wrapper}{class} ({detail}), invalid JSON at {}:{}",
+                error.line(),
+                error.column()
+            )
         })
-        .await?;
-    let job_id = job.job_id;
+    }
 
-    start_workflow_for_job(&state, job).await?;
-
-    let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
-    assert!(matches!(updated_job.state, JobState::Completed));
-    assert!(
-        updated_job
-            .job_outputs
-            .as_ref()
-            .and_then(|value| value.get("spec_artifact_ref"))
-            .is_some(),
-        "spec_router output should still include spec_artifact_ref"
-    );
-
-    let wp_status = run_locus_job(
-        &state,
-        "locus_get_wp_status_v1",
-        json!({ "wp_id": routed_wp_id }),
-    )
-    .await?;
-    assert_eq!(
-        wp_status.get("status").and_then(Value::as_str),
-        Some("stub")
-    );
-    assert_eq!(
-        wp_status.get("task_board_status").and_then(Value::as_str),
-        Some("STUB")
-    );
-
-    let child_jobs = state
-        .storage
-        .list_ai_jobs(AiJobListFilter::default())
-        .await?;
-    assert_eq!(
-        child_jobs
+    async fn get_owner_job(
+        router: &Router,
+        channel: &str,
+        session: &str,
+        workspace_id: &str,
+        id: &str,
+    ) -> Result<handshake_core::storage::AiJob, String> {
+        let request = Request::get(format!("/jobs/{id}"))
+            .header("x-hsk-channel-binding-token", channel)
+            .header("x-hsk-session-token", session)
+            .body(Body::empty())
+            .map_err(|_| "invalid owner job request")?;
+        let response = router
+            .clone()
+            .oneshot(request)
+            .await
+            .map_err(|_| "owner job request failed")?;
+        if !response.status().is_success() {
+            return Err(format!("owner job read returned {}", response.status()));
+        }
+        let bytes = to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .map_err(|_| "owner job body read failed")?;
+        let job: handshake_core::storage::AiJob =
+            serde_json::from_slice(&bytes).map_err(|_| "invalid owner job")?;
+        assert!(job.job_id.to_string() == id, "wrong job returned to owner");
+        let mut workspaces = job
+            .entity_refs
             .iter()
-            .filter(|child_job| {
-                matches!(child_job.job_kind, JobKind::LocusOperation)
-                    && child_job.protocol_id == "locus_create_wp_v1"
-                    && child_job
-                        .job_inputs
-                        .as_ref()
-                        .and_then(|inputs| inputs.get("wp_id"))
-                        .and_then(Value::as_str)
-                        == Some(routed_wp_id.as_str())
-            })
-            .count(),
-        1,
-        "spec router should dispatch exactly one locus_create_wp_v1 child job for the routed WP"
-    );
+            .filter(|entity| entity.entity_kind == "workspace")
+            .map(|entity| entity.entity_id.as_str());
+        assert_eq!(workspaces.next(), Some(workspace_id));
+        assert!(workspaces.next().is_none(), "unexpected second workspace");
+        Ok(job)
+    }
 
-    Ok(())
+    let binding_token = format!("{}{}", Uuid::now_v7().simple(), Uuid::now_v7().simple());
+    let binding_path = workspace_root.join("native-session-binding.json");
+    std::fs::write(&binding_path, serde_json::to_vec(
+        &handshake_core::api::stage::current_process_native_session_binding(&binding_token),
+    )?)?;
+    let _binding_guard = BindingFileGuard(std::env::var_os("HANDSHAKE_STAGE_BINDING_FILE"));
+    std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", &binding_path);
+    let router = handshake_core::api::authority::routes(state.state.clone())
+        .merge(handshake_core::api::workspaces::routes(state.state.clone()))
+        .merge(handshake_core::api::jobs::routes(state.state.clone()));
+    let session_custody = Arc::new(Mutex::new(None::<String>));
+    let task_session_custody = session_custody.clone();
+    let task_router = router.clone();
+    let task_binding = binding_token.clone();
+    let task_state = state.state.clone();
+    let task_root = workspace_root.to_path_buf();
+    let outcome = tokio::spawn(async move {
+        let state = task_state;
+        let workspace_root = task_root;
+        let login = json!({"account_name": format!("spec-router-{}", Uuid::now_v7()),
+            "password": format!("spec-router-{}", Uuid::now_v7())});
+        post_json(&task_router, "/authority/setup", &task_binding, None, login.clone()).await?;
+        let credential = post_json(&task_router, "/authority/login", &task_binding, None, login).await?;
+        let session = post_json(&task_router, "/authority/session", &task_binding, None, json!({
+            "account_id": credential["account_id"],
+            "principal_id": credential["principal_id"],
+            "access_space_id": credential["access_space_id"],
+            "authentication_token": credential["token"],
+        })).await?;
+        let task_token = session.get("session_token").and_then(Value::as_str)
+            .ok_or("session exchange returned no token")?.to_owned();
+        *task_session_custody.lock().expect("session custody mutex") = Some(task_token.clone());
+        let workspace = post_json(&task_router, "/workspaces", &task_binding, Some(&task_token),
+            json!({"name": "Spec Router positive fixture"})).await?;
+        let workspace_id = workspace.get("id").and_then(Value::as_str)
+            .ok_or("workspace creation returned no id")?.to_owned();
+        let prompt_rel = PathBuf::from("data")
+            .join("spec_router_tests")
+            .join(format!("{}.md", Uuid::now_v7()));
+        let prompt_abs = workspace_root.join(&prompt_rel);
+        std::fs::create_dir_all(prompt_abs.parent().ok_or("prompt parent missing")?)
+            .map_err(|error| error.to_string())?;
+        std::fs::write(&prompt_abs, "route this prompt into a work packet")
+            .map_err(|error| error.to_string())?;
+
+        let prompt_ref = ArtifactHandle::new(
+            Uuid::now_v7(),
+            prompt_rel.to_string_lossy().replace('\\', "/"),
+        );
+        let routed_wp_id = format!("WP-ROUTED-{}", Uuid::now_v7());
+
+        let run = post_json(&task_router, "/jobs", &task_binding, Some(&task_token), json!({
+            "job_kind": "spec_router",
+            "protocol_id": "protocol-default",
+            "workspace_id": workspace_id,
+            "job_inputs": {
+                    "prompt_ref": prompt_ref,
+                    "spec_intent_id": format!("spec-{}", Uuid::now_v7()),
+                    "mode_override": "gov_standard",
+                    "spec_prompt_pack_id": "spec_router_pack@1",
+                    "workspace_id": workspace_id,
+                    "project_id": Value::Null,
+                    "workflow_context": {
+                        "version_control": "Git",
+                        "repo_root": workspace_root.to_string_lossy().to_string(),
+                    },
+                    "wp_id": routed_wp_id,
+                    "title": "Routed Packet",
+                    "description": "Spec Router should submit locus_create_wp_v1",
+                    "task_packet_path": ".handshake/gov/task_packets/WP-ROUTED.md",
+                    "spec_session_id": "spec-session-1",
+                    "phase": "1",
+                    "routing": "GOV_STANDARD",
+                    "type": "feature",
+                    "priority": 2,
+                    "reporter": "spec_router_test",
+                },
+        })).await?;
+        let job_id = run.get("job_id").and_then(Value::as_str)
+            .ok_or("workflow response returned no job id")?.to_owned();
+
+        let updated_job = get_owner_job(
+            &task_router, &task_binding, &task_token, &workspace_id, &job_id,
+        ).await?;
+        assert!(matches!(updated_job.job_kind, JobKind::SpecRouter));
+        assert!(
+            matches!(updated_job.state, JobState::Completed),
+            "spec router job must complete; state={:?}",
+            updated_job.state
+        );
+        assert!(
+            updated_job
+                .job_outputs
+                .as_ref()
+                .and_then(|value| value.get("spec_artifact_ref"))
+                .is_some(),
+            "spec_router output should still include spec_artifact_ref"
+        );
+
+        // MT-172 PT022: the job wrote six artifacts and registered each one with the eight fields of its row. The
+        // manifest in the row is the one beside the payload, and it names the job and the artifacts it was made from.
+        use handshake_core::storage::artifacts;
+        let registered: Vec<Value> = state
+            .surreal
+            .with_data_operation(|database| Box::pin(async move {
+                database.query_values::<Value, _>(
+                    "SELECT record::id(id) AS record_key, artifact_id, artifact_resource_id, workspace_external_id, workspace_resource_id, manifest_json, manifest_sha256, producer_operation_id, registration_version FROM artifact_publication;",
+                    json!({}),
+                ).await
+            }))
+            .await
+            .map_err(|error| error.to_string())?;
+        assert_eq!(registered.len(), 6, "one registration for each of the six artifacts");
+        let mut manifests = std::collections::BTreeMap::new();
+        let mut artifact_resources = std::collections::BTreeSet::new();
+        for row in &registered {
+            let text = |field: &str| row[field].as_str().filter(|value| !value.is_empty())
+                .ok_or(format!("registration without {field}"));
+            assert_eq!(row["record_key"], row["artifact_id"]);
+            assert_eq!(text("workspace_external_id")?, workspace_id);
+            assert_eq!(text("workspace_resource_id")?, registered[0]["workspace_resource_id"]);
+            assert_eq!(text("producer_operation_id")?, registered[0]["producer_operation_id"], "one job, one operation");
+            assert_eq!(row["registration_version"], json!(1));
+            assert!(artifact_resources.insert(text("artifact_resource_id")?), "each artifact is a resource of its own");
+            let manifest_json = text("manifest_json")?;
+            assert_eq!(text("manifest_sha256")?, artifacts::sha256_hex(manifest_json.as_bytes()));
+            let manifest: artifacts::ArtifactManifest =
+                serde_json::from_str(manifest_json).map_err(|error| error.to_string())?;
+            assert_eq!(text("artifact_id")?, manifest.artifact_id.to_string());
+            assert_eq!(manifest.created_by_job_id.map(|id| id.to_string()).as_deref(), Some(job_id.as_str()));
+            let on_disk = artifacts::read_artifact_manifest(&workspace_root, manifest.layer, manifest.artifact_id)
+                .map_err(|error| error.to_string())?;
+            assert_eq!(json!(on_disk), json!(manifest), "the registered manifest is the written one");
+            // This read compares the payload with the size and the hash of its manifest.
+            artifacts::read_file_artifact(&workspace_root, manifest.layer, manifest.artifact_id)
+                .map_err(|error| error.to_string())?;
+            let name = manifest.filename_hint.clone().ok_or("artifact without a name")?;
+            assert!(manifests.insert(name, manifest).is_none(), "two artifacts of one name");
+        }
+        let prompt = prompt_ref.artifact_id;
+        let id = |name: &str| manifests.get(name).map(|manifest| manifest.artifact_id)
+            .ok_or(format!("no artifact {name}"));
+        let capability = id("capability_snapshot.json")?;
+        let payload = id("spec_router_prompt.txt")?;
+        let context = id("context_snapshot.json")?;
+        let intent = id("spec_intent.json")?;
+        let decision = id("spec_router_decision.json")?;
+        for (name, kind, classification, exportable, sources) in [
+            ("capability_snapshot.json", "file", "low", true, vec![prompt]),
+            ("spec_router_prompt.txt", "prompt_payload", "high", false, vec![prompt, capability]),
+            ("context_snapshot.json", "file", "low", true, vec![prompt, capability, payload]),
+            ("spec_intent.json", "file", "low", true, vec![prompt, context, capability]),
+            ("spec_router_decision.json", "file", "low", true, vec![prompt, context, capability]),
+            ("spec_artifact.md", "report", "medium", true, vec![intent, decision]),
+        ] {
+            let manifest = manifests.get(name).ok_or(format!("no artifact {name}"))?;
+            assert_eq!(
+                (json!(manifest.layer), json!(manifest.kind), json!(manifest.classification), manifest.exportable),
+                (json!("L3"), json!(kind), json!(classification), exportable),
+                "{name}"
+            );
+            assert_eq!(
+                manifest.source_artifact_refs.iter().map(|source| source.artifact_id).collect::<Vec<_>>(),
+                sources,
+                "the lineage of {name}"
+            );
+        }
+
+        // MT-158/159 scope Locus keys by account. Read as the original workspace owner.
+        let status_run = post_json(
+            &task_router,
+            "/jobs",
+            &task_binding,
+            Some(&task_token),
+            json!({
+                "job_kind": "locus_operation",
+                "protocol_id": "locus_get_wp_status_v1",
+                "workspace_id": workspace_id,
+                "job_inputs": { "wp_id": routed_wp_id },
+            }),
+        )
+        .await?;
+        let status_id = status_run
+            .get("job_id")
+            .and_then(Value::as_str)
+            .ok_or("Locus status run returned no job id")?;
+        let status_job = get_owner_job(
+            &task_router, &task_binding, &task_token, &workspace_id, status_id,
+        ).await?;
+        assert!(matches!(status_job.job_kind, JobKind::LocusOperation));
+        assert_eq!(status_job.protocol_id, "locus_get_wp_status_v1");
+        assert!(
+            matches!(
+                status_job.state,
+                JobState::Completed | JobState::CompletedWithIssues
+            ),
+            "expected Locus status job to complete, got {}",
+            status_job.state.as_str()
+        );
+        let wp_status = status_job.job_outputs.ok_or("missing locus job outputs")?;
+        assert_eq!(
+            wp_status.get("status").and_then(Value::as_str),
+            Some("stub")
+        );
+        assert_eq!(
+            wp_status.get("task_board_status").and_then(Value::as_str),
+            Some("STUB")
+        );
+
+        // Count across the fixture so a child invisible to the owner cannot hide a duplicate.
+        let child_jobs = state
+            .storage
+            .list_ai_jobs(AiJobListFilter::default())
+            .await
+            .map_err(|_| "SpecRouter child job listing failed")?;
+        let is_routed_child = |job: &handshake_core::storage::AiJob| {
+            matches!(job.job_kind, JobKind::LocusOperation)
+                && job.protocol_id == "locus_create_wp_v1"
+                && job
+                    .job_inputs
+                    .as_ref()
+                    .and_then(|inputs| inputs.get("wp_id"))
+                    .and_then(Value::as_str)
+                    == Some(routed_wp_id.as_str())
+        };
+        let routed_children: Vec<_> = child_jobs.iter().filter(|job| is_routed_child(job)).collect();
+        assert_eq!(
+            routed_children.len(),
+            1,
+            "spec router should dispatch exactly one locus_create_wp_v1 child job for the routed WP"
+        );
+        let child_id = routed_children[0].job_id.to_string();
+        let child = get_owner_job(
+            &task_router, &task_binding, &task_token, &workspace_id, &child_id,
+        ).await?;
+        assert!(is_routed_child(&child), "owner read back a different Locus operation");
+
+        // MT-172: the artifacts that the job stored have no grant and do not stop the owner's delete.
+        let request = Request::delete(format!("/workspaces/{workspace_id}"))
+            .header("x-hsk-channel-binding-token", &task_binding)
+            .header("x-hsk-session-token", &task_token)
+            .body(Body::empty())
+            .map_err(|error| error.to_string())?;
+        let response = task_router
+            .clone()
+            .oneshot(request)
+            .await
+            .map_err(|error| error.to_string())?;
+        assert_eq!(response.status().as_u16(), 204, "owner deletes the workspace after the job");
+
+        Ok::<(), String>(())
+    }).await;
+    let session_token = session_custody.lock().expect("session custody mutex").clone();
+    let cleanup = match session_token {
+        Some(token) => post_json(&router, "/authority/logout", &binding_token,
+            Some(&token), json!({})).await.map(|_| ()),
+        None => Ok(()),
+    };
+    match outcome {
+        Err(error) => {
+            if let Err(cleanup_error) = cleanup {
+                eprintln!("SpecRouter session cleanup failed: {cleanup_error}");
+            }
+            if error.is_panic() {
+                std::panic::resume_unwind(error.into_panic())
+            } else {
+                Err(error.into())
+            }
+        }
+        Ok(Err(error)) => {
+            if let Err(cleanup_error) = cleanup {
+                eprintln!("SpecRouter session cleanup failed: {cleanup_error}");
+            }
+            Err(error.into())
+        }
+        Ok(Ok(())) => cleanup.map_err(Into::into),
+    }
 }
 
 #[tokio::test]
@@ -2357,7 +2894,7 @@ async fn micro_task_executor_escalates_and_hard_gates_after_budget_exhaustion(
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(updated_job.state, JobState::AwaitingUser));
@@ -2421,7 +2958,7 @@ EVIDENCE:
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(updated_job.state, JobState::Completed));
@@ -2562,10 +3099,13 @@ EVIDENCE:
 async fn micro_task_executor_emits_model_swap_events_on_model_change(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _test_guard = test_guard();
-    let llm = Arc::new(QueuedLlmClient::new(vec![
-        "still working".to_string(),
-        "done <mt_complete>yes</mt_complete>".to_string(),
-    ]));
+    let llm = Arc::new(
+        QueuedLlmClient::new(vec![
+            "still working".to_string(),
+            "done <mt_complete>yes</mt_complete>".to_string(),
+        ])
+        .with_loaded_models(),
+    );
     let llm_client: Arc<dyn LlmClient> = llm.clone();
     let Some(state) = setup_state(llm_client).await? else {
         return Ok(());
@@ -2593,8 +3133,8 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
                     "max_total_iterations": 2,
                     "enable_distillation": false,
                     "escalation_chain": [
-                        { "level": 0, "model_id": "qwen2.5-coder:7b", "is_cloud": false, "is_hard_gate": false },
-                        { "level": 1, "model_id": "qwen2.5-coder:13b", "is_cloud": false, "is_hard_gate": false }
+                        { "level": 0, "model_id": FIRST_MODEL, "is_cloud": false, "is_hard_gate": false },
+                        { "level": 1, "model_id": SECOND_MODEL, "is_cloud": false, "is_hard_gate": false }
                     ]
                 }
             })),
@@ -2602,15 +3142,15 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(updated_job.state, JobState::Completed));
 
     let swap_calls = llm.swap_calls.lock().expect("swap_calls mutex poisoned");
     assert_eq!(swap_calls.len(), 1, "swap_model should be invoked once");
-    assert_eq!(swap_calls[0].current_model_id, "qwen2.5-coder:7b");
-    assert_eq!(swap_calls[0].target_model_id, "qwen2.5-coder:13b");
+    assert_eq!(swap_calls[0].current_model_id, FIRST_MODEL);
+    assert_eq!(swap_calls[0].target_model_id, SECOND_MODEL);
 
     let duckdb = state
         .flight_recorder
@@ -2651,11 +3191,11 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
     );
     assert_eq!(
         requested.get("current_model_id").and_then(|v| v.as_str()),
-        Some("qwen2.5-coder:7b")
+        Some(FIRST_MODEL)
     );
     assert_eq!(
         requested.get("target_model_id").and_then(|v| v.as_str()),
-        Some("qwen2.5-coder:13b")
+        Some(SECOND_MODEL)
     );
 
     assert_eq!(
@@ -2727,7 +3267,7 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
     let compile_json: serde_json::Value = serde_json::from_str(&raw_context_compile)?;
     assert_eq!(
         compile_json.get("target_model_id").and_then(|v| v.as_str()),
-        Some("qwen2.5-coder:13b")
+        Some(SECOND_MODEL)
     );
 
     let context_snapshot_ref = compile_json
@@ -2754,7 +3294,7 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
         context_snapshot_json
             .get("model_id")
             .and_then(|v| v.as_str()),
-        Some("qwen2.5-coder:13b")
+        Some(SECOND_MODEL)
     );
 
     Ok(())
@@ -2764,10 +3304,13 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
 async fn micro_task_executor_emits_model_swap_failed_when_policy_disallows_swaps(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _test_guard = test_guard();
-    let llm = Arc::new(QueuedLlmClient::new(vec![
-        "still working".to_string(),
-        "done <mt_complete>yes</mt_complete>".to_string(),
-    ]));
+    let llm = Arc::new(
+        QueuedLlmClient::new(vec![
+            "still working".to_string(),
+            "done <mt_complete>yes</mt_complete>".to_string(),
+        ])
+        .with_loaded_models(),
+    );
     let llm_client: Arc<dyn LlmClient> = llm.clone();
     let Some(state) = setup_state(llm_client).await? else {
         return Ok(());
@@ -2795,8 +3338,8 @@ async fn micro_task_executor_emits_model_swap_failed_when_policy_disallows_swaps
                     "max_total_iterations": 2,
                     "enable_distillation": false,
                     "escalation_chain": [
-                        { "level": 0, "model_id": "qwen2.5-coder:7b", "is_cloud": false, "is_hard_gate": false },
-                        { "level": 1, "model_id": "qwen2.5-coder:13b", "is_cloud": false, "is_hard_gate": false }
+                        { "level": 0, "model_id": FIRST_MODEL, "is_cloud": false, "is_hard_gate": false },
+                        { "level": 1, "model_id": SECOND_MODEL, "is_cloud": false, "is_hard_gate": false }
                     ],
                     "extensions": [
                         {
@@ -2814,7 +3357,7 @@ async fn micro_task_executor_emits_model_swap_failed_when_policy_disallows_swaps
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(updated_job.state, JobState::Failed));
@@ -2898,6 +3441,7 @@ async fn micro_task_executor_emits_model_swap_runtime_failure_and_rollback_when_
             "still working".to_string(),
             "done <mt_complete>yes</mt_complete>".to_string(),
         ])
+        .with_loaded_models()
         .with_swap_error("boom"),
     );
     let llm_client: Arc<dyn LlmClient> = llm.clone();
@@ -2927,8 +3471,8 @@ async fn micro_task_executor_emits_model_swap_runtime_failure_and_rollback_when_
                     "max_total_iterations": 2,
                     "enable_distillation": false,
                     "escalation_chain": [
-                        { "level": 0, "model_id": "qwen2.5-coder:7b", "is_cloud": false, "is_hard_gate": false },
-                        { "level": 1, "model_id": "qwen2.5-coder:13b", "is_cloud": false, "is_hard_gate": false }
+                        { "level": 0, "model_id": FIRST_MODEL, "is_cloud": false, "is_hard_gate": false },
+                        { "level": 1, "model_id": SECOND_MODEL, "is_cloud": false, "is_hard_gate": false }
                     ],
                     "extensions": [
                         {
@@ -2945,7 +3489,7 @@ async fn micro_task_executor_emits_model_swap_runtime_failure_and_rollback_when_
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(updated_job.state, JobState::Completed));
@@ -3032,6 +3576,7 @@ async fn micro_task_executor_emits_model_swap_timeout_and_rollback_on_runtime_ti
             "still working".to_string(),
             "done <mt_complete>yes</mt_complete>".to_string(),
         ])
+        .with_loaded_models()
         .with_swap_delay_ms(50),
     );
     let llm_client: Arc<dyn LlmClient> = llm.clone();
@@ -3061,8 +3606,8 @@ async fn micro_task_executor_emits_model_swap_timeout_and_rollback_on_runtime_ti
                     "max_total_iterations": 2,
                     "enable_distillation": false,
                     "escalation_chain": [
-                        { "level": 0, "model_id": "qwen2.5-coder:7b", "is_cloud": false, "is_hard_gate": false },
-                        { "level": 1, "model_id": "qwen2.5-coder:13b", "is_cloud": false, "is_hard_gate": false }
+                        { "level": 0, "model_id": FIRST_MODEL, "is_cloud": false, "is_hard_gate": false },
+                        { "level": 1, "model_id": SECOND_MODEL, "is_cloud": false, "is_hard_gate": false }
                     ],
                     "extensions": [
                         {
@@ -3080,7 +3625,7 @@ async fn micro_task_executor_emits_model_swap_timeout_and_rollback_on_runtime_ti
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(updated_job.state, JobState::Completed));
@@ -3163,6 +3708,238 @@ async fn micro_task_executor_emits_model_swap_timeout_and_rollback_on_runtime_ti
 }
 
 #[tokio::test]
+async fn micro_task_executor_takes_only_models_that_are_loaded_in_this_run(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let level = |level: u32, model_id: &str, is_cloud: bool| {
+        json!({ "level": level, "model_id": model_id, "is_cloud": is_cloud, "is_hard_gate": false })
+    };
+    let refused = |reason: &'static str, text: &'static str| Some((reason, text));
+    let first_artifact = hex::encode(FIRST_ARTIFACT);
+    let second_artifact = hex::encode(SECOND_ARTIFACT);
+    // Name, chain, model calls, and the expected refusal.
+    let cases = [
+        (
+            "the default chain, but the selected model is not loaded",
+            None,
+            0,
+            refused(
+                "model_not_available",
+                "model_not_loaded: queued-test-model is not loaded in this run",
+            ),
+        ),
+        (
+            "a target that is not loaded",
+            Some(json!([level(0, FIRST_MODEL, false), level(1, "not-loaded", false)])),
+            1,
+            refused("model_swap_failed", "model_not_loaded: not-loaded is not loaded"),
+        ),
+        (
+            "a cloud target",
+            Some(json!([level(0, FIRST_MODEL, false), level(1, "some-cloud", true)])),
+            1,
+            refused("model_swap_failed", "cloud_model_not_supported:"),
+        ),
+        (
+            "models named by their artifact",
+            Some(json!([level(0, &first_artifact, false), level(1, &second_artifact, false)])),
+            2,
+            None,
+        ),
+    ];
+    for (name, chain, model_calls, refusal) in cases {
+        let llm = Arc::new(
+            QueuedLlmClient::new(vec![
+                "still working".to_string(),
+                "done <mt_complete>yes</mt_complete>".to_string(),
+            ])
+            .with_loaded_models(),
+        );
+        let llm_client: Arc<dyn LlmClient> = llm.clone();
+        let Some(state) = setup_state(llm_client).await? else {
+            return Ok(());
+        };
+        let mut policy = json!({
+            "max_iterations_per_mt": 1,
+            "max_total_iterations": 2,
+            "enable_distillation": false,
+            "cloud_escalation_allowed": true,
+        });
+        if let Some(chain) = chain {
+            policy["escalation_chain"] = chain;
+        }
+        let job = state
+            .storage
+            .create_ai_job(NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::MicroTaskExecution,
+                protocol_id: "micro_task_executor_v1".to_string(),
+                profile_id: "micro_task_executor_v1".to_string(),
+                capability_profile_id: "Coder".to_string(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: Vec::new(),
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({
+                    "wp_id": "WP-TEST",
+                    "wp_scope": default_wp_scope(vec!["exit 0".to_string()]),
+                    "execution_policy": policy,
+                })),
+            })
+            .await?;
+        let job_id = job.job_id;
+        start_workflow_for_job(&state, job, None).await?;
+
+        let job = state.storage.get_ai_job(&job_id.to_string()).await?;
+        let calls = 2 - llm.responses.lock().expect("queued llm mutex poisoned").len();
+        assert_eq!(calls, model_calls, "{name}");
+        let swaps = llm.swap_calls.lock().expect("swap_calls mutex poisoned");
+        if let Some((status_reason, text)) = refusal {
+            assert!(matches!(job.state, JobState::Failed), "{name}");
+            assert_eq!(job.status_reason, status_reason, "{name}");
+            let error = job.error_message.unwrap_or_default();
+            assert!(error.contains(text), "{name}: {error}");
+            assert!(swaps.is_empty(), "{name}");
+        } else {
+            assert!(matches!(job.state, JobState::Completed), "{name}");
+            assert_eq!(swaps.len(), 1, "{name}");
+            assert_eq!(swaps[0].current_model_id, FIRST_MODEL, "{name}");
+            assert_eq!(swaps[0].target_model_id, SECOND_MODEL, "{name}");
+        }
+    }
+    Ok(())
+}
+
+/// Starts a micro task job that names no chain and allows one attempt for each step.
+async fn start_default_chain_job(
+    state: &AppState,
+    cloud_escalation_allowed: bool,
+) -> Result<AiJob, Box<dyn std::error::Error>> {
+    let job = state
+        .storage
+        .create_ai_job(NewAiJob {
+            trace_id: Uuid::now_v7(),
+            job_kind: JobKind::MicroTaskExecution,
+            protocol_id: "micro_task_executor_v1".to_string(),
+            profile_id: "micro_task_executor_v1".to_string(),
+            capability_profile_id: "Coder".to_string(),
+            access_mode: AccessMode::AnalysisOnly,
+            safety_mode: SafetyMode::Normal,
+            entity_refs: Vec::new(),
+            planned_operations: Vec::new(),
+            status_reason: "queued".to_string(),
+            metrics: JobMetrics::zero(),
+            job_inputs: Some(json!({
+                "wp_id": "WP-TEST",
+                "wp_scope": default_wp_scope(vec!["exit 0".to_string()]),
+                "execution_policy": {
+                    "max_iterations_per_mt": 1,
+                    "enable_distillation": false,
+                    "cloud_escalation_allowed": cloud_escalation_allowed,
+                },
+            })),
+        })
+        .await?;
+    let job_id = job.job_id.to_string();
+    start_workflow_for_job(state, job, None).await?;
+    Ok(state.storage.get_ai_job(&job_id).await?)
+}
+
+fn two_failures_and_a_success() -> Vec<String> {
+    vec![
+        "still working".to_string(),
+        "still working".to_string(),
+        "done <mt_complete>yes</mt_complete>".to_string(),
+    ]
+}
+
+#[tokio::test]
+async fn micro_task_default_chain_reaches_a_larger_local_model_after_two_failures(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let dir = tempdir()?;
+    let llm = Arc::new(
+        QueuedLlmClient::new(two_failures_and_a_success())
+            .with_first_model_selected(dir.path(), [2, 3]),
+    );
+    let llm_client: Arc<dyn LlmClient> = llm.clone();
+    let Some(state) = setup_state(llm_client).await? else {
+        return Ok(());
+    };
+
+    let job = start_default_chain_job(&state, true).await?;
+
+    assert!(matches!(job.state, JobState::Completed), "{}", job.status_reason);
+    assert!(llm.responses.lock().expect("queued llm mutex poisoned").is_empty());
+    let swaps = llm.swap_calls.lock().expect("swap_calls mutex poisoned");
+    assert_eq!(swaps.len(), 1);
+    assert_eq!(swaps[0].current_model_id, FIRST_MODEL);
+    assert_eq!(swaps[0].target_model_id, SECOND_MODEL);
+    Ok(())
+}
+
+#[tokio::test]
+async fn micro_task_default_chain_without_a_larger_model_ends_at_the_person(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let dir = tempdir()?;
+    let llm = Arc::new(
+        QueuedLlmClient::new(two_failures_and_a_success())
+            .with_first_model_selected(dir.path(), [3, 2]),
+    );
+    let llm_client: Arc<dyn LlmClient> = llm.clone();
+    let Some(state) = setup_state(llm_client).await? else {
+        return Ok(());
+    };
+
+    let job = start_default_chain_job(&state, true).await?;
+
+    assert!(matches!(job.state, JobState::AwaitingUser), "{}", job.status_reason);
+    assert_eq!(job.status_reason, "paused_hard_gate");
+    assert_eq!(llm.responses.lock().expect("queued llm mutex poisoned").len(), 1);
+    assert!(llm.swap_calls.lock().expect("swap_calls mutex poisoned").is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn micro_task_default_chain_has_a_cloud_step_only_if_the_job_allows_it_and_asks_for_consent(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    for allowed in [false, true] {
+        let mut llm = QueuedLlmClient::new(two_failures_and_a_success());
+        llm.profile = ModelProfile::new("configured-cloud-model".to_string(), 4096)
+            .with_tier(ModelTier::Cloud);
+        let llm = Arc::new(llm);
+        let llm_client: Arc<dyn LlmClient> = llm.clone();
+        let Some(state) = setup_state(llm_client).await? else {
+            return Ok(());
+        };
+
+        let job = start_default_chain_job(&state, allowed).await?;
+        assert_eq!(job.status_reason, "paused_hard_gate");
+
+        // The person resumes the job. Without the permission the chain has no step after the person, so the job
+        // stops there again. With it the cloud step waits for consent. Neither calls the model.
+        let job_id = job.job_id.to_string();
+        start_workflow_for_job(&state, job, None).await?;
+        let job = state.storage.get_ai_job(&job_id).await?;
+        assert!(matches!(job.state, JobState::AwaitingUser), "{}", job.status_reason);
+        let outputs = job.job_outputs.expect("job outputs");
+        if allowed {
+            assert_eq!(job.status_reason, "paused_cloud_consent");
+            assert_eq!(outputs["requested_model_id"], json!("configured-cloud-model"));
+        } else {
+            assert_eq!(job.status_reason, "paused_hard_gate");
+            assert_eq!(outputs["reason"], json!("escalation_exhausted"));
+        }
+        assert_eq!(llm.responses.lock().expect("queued llm mutex poisoned").len(), 3);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn micro_task_executor_resumes_from_pause_and_emits_workflow_recovery(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _test_guard = test_guard();
@@ -3198,7 +3975,7 @@ async fn micro_task_executor_resumes_from_pause_and_emits_workflow_recovery(
         .await?;
     let job_id = job.job_id;
 
-    start_workflow_for_job(&state, job).await?;
+    start_workflow_for_job(&state, job, None).await?;
 
     let paused_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(paused_job.state, JobState::AwaitingUser));
@@ -3225,7 +4002,7 @@ async fn micro_task_executor_resumes_from_pause_and_emits_workflow_recovery(
     std::fs::write(&run_ledger_path, serde_json::to_vec_pretty(&ledger)?)?;
 
     let resume_job = state.storage.get_ai_job(&job_id.to_string()).await?;
-    start_workflow_for_job(&state, resume_job).await?;
+    start_workflow_for_job(&state, resume_job, None).await?;
 
     let completed_job = state.storage.get_ai_job(&job_id.to_string()).await?;
     assert!(matches!(completed_job.state, JobState::Completed));

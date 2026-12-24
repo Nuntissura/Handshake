@@ -1,0 +1,17 @@
+# WP-KERNEL-012 MT-215 S2 — the host's rule for AccessKit author ids.
+#
+# Accepts every id the host already uses, unchanged, and refuses two nodes of one composed tree with the same
+# address. Kumihimo takes this rule through its `AuthorIdPolicy` (MT-198 KG-04).
+[package]
+name = "author_ids"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free author-id policy of the Handshake host: grammar, node keys and duplicate detection."
+
+[dependencies]
+
+[dev-dependencies]
+# The published policy contract this crate must satisfy. Tests only: the product pin of Kumihimo is chosen once
+# for the whole shell gate (MT-213), not here.
+kumihimo-ui = { git = "https://github.com/Nuntissura/assets.git", rev = "95daa7d352ec9ceebe31513f351bff0132712953" }

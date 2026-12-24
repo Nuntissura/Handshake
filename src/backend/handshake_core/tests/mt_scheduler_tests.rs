@@ -2,7 +2,7 @@
 //! (age-based priority + fair scheduling) integration tests.
 //!
 //! Contract: MT-187 owns `FairScheduler` (priority + `claim_next_priority`
-//! Postgres CTE), `StarvationGuard` (in-memory + DB-watermarked monotonic
+//! embedded-store query), `StarvationGuard` (in-memory + store-watermarked monotonic
 //! emission of FR-EVT-MT-STARVED), `StarvationConfig`, the
 //! `starvation_watermark_at_utc` column on `kernel_micro_task_job`, the
 //! per-wp claim-window index, and this integration-test surface.
@@ -10,8 +10,8 @@
 //! Implementation paths (relative to crate root):
 //!   - `src/mt_executor/scheduler.rs` — FairScheduler + StarvationGuard
 //!     (extends `queue.rs::MicroTaskQueue` from MT-184)
-//!   - `migrations/0026_mt_scheduler_starvation_watermark.sql` — adds the
-//!     watermark column + claim-window index
+//!   - `storage/surreal/schema.surql` — defines the watermark field and
+//!     claim-window index
 //!
 //! Note on owned-files drift vs MT-187 contract `owned_files`:
 //!   The contract's `expected_diff_shape` calls for
@@ -55,7 +55,7 @@
 //!   (o) StarvationConfig default is field-stable (defends against silent
 //!       cfg drift on later MT changes).
 //!
-//! Postgres-gated (`#[ignore]` until `POSTGRES_TEST_URL` is set):
+//! Embedded-store integration coverage:
 //!   (p) claim_next_priority claims the highest-priority job from a
 //!       realistic queue mix (100 fresh T7B + 1 old T32B → old T32B
 //!       claimed within the first 5 picks; in practice claimed first
@@ -139,7 +139,10 @@ fn mt_187_tier_tie_break_is_fifo_on_created_at() {
     second.created_at_utc = now - chrono::Duration::seconds(10);
     let cands = vec![first.clone(), second];
     let pick = s.pick_next(&cands, now, &HashMap::new()).unwrap();
-    assert_eq!(pick.mt_id, first.mt_id, "FIFO tie-break must pick earliest created_at_utc");
+    assert_eq!(
+        pick.mt_id, first.mt_id,
+        "FIFO tie-break must pick earliest created_at_utc"
+    );
 }
 
 #[test]
@@ -165,10 +168,18 @@ fn mt_187_age_boost_caps_at_200() {
     let s = FairScheduler::new(StarvationConfig::default());
     let job = make_job("W-day-old", EscalationTier::T7B, 60 * 24);
     let p = s.priority(&job, Utc::now(), &HashMap::new());
-    assert_eq!(p, 220, "age_boost must cap at +200 so very-old T7B never outranks HardGate");
+    assert_eq!(
+        p, 220,
+        "age_boost must cap at +200 so very-old T7B never outranks HardGate"
+    );
     let hg = make_job("W-hg", EscalationTier::HardGate, 0);
     let p_hg = s.priority(&hg, Utc::now(), &HashMap::new());
-    assert!(p_hg > p, "HardGate ({}) must always outrank capped old T7B ({})", p_hg, p);
+    assert!(
+        p_hg > p,
+        "HardGate ({}) must always outrank capped old T7B ({})",
+        p_hg,
+        p
+    );
 }
 
 #[test]
@@ -190,7 +201,10 @@ fn mt_187_fairness_penalty_does_not_cross_wp() {
     let mut recent = HashMap::new();
     recent.insert("BUSY".to_string(), 100);
     let p = s.priority(&other, Utc::now(), &recent);
-    assert_eq!(p, 20, "OTHER wp must not be penalised for BUSY wp's recent claims");
+    assert_eq!(
+        p, 20,
+        "OTHER wp must not be penalised for BUSY wp's recent claims"
+    );
 }
 
 #[test]
@@ -218,7 +232,10 @@ fn mt_187_starvation_guard_threshold_respected() {
     // 30s-old job is well below the 600s threshold — must not emit.
     let mut j = MicroTaskJob::queue("W", "M", PathBuf::from("a.json"), 6, vec![]);
     j.created_at_utc = Utc::now() - chrono::Duration::seconds(30);
-    assert!(g.check(&j, Utc::now()).is_none(), "below threshold must not emit");
+    assert!(
+        g.check(&j, Utc::now()).is_none(),
+        "below threshold must not emit"
+    );
 }
 
 #[test]
@@ -249,47 +266,74 @@ fn mt_187_starvation_signal_serde_round_trip() {
     assert_eq!(back, sig);
 }
 
-#[test]
-fn mt_187_claim_next_priority_sql_uses_for_update_skip_locked_limit_1() {
-    let s = FairScheduler::new(StarvationConfig::default());
-    let sql = s.claim_next_priority_sql();
-    assert!(
-        sql.contains("FOR UPDATE SKIP LOCKED"),
-        "claim SQL must use SKIP LOCKED (red_team #1: no client-side re-rank race)"
-    );
-    assert!(sql.contains("LIMIT 1"), "claim SQL must LIMIT 1");
-    // Defends the priority pattern itself: priority is computed in a CTE
-    // and the outer SELECT picks by it.
-    assert!(
-        sql.contains("WITH base AS") && sql.contains("scored AS") && sql.contains("priority"),
-        "claim SQL must compute priority in a CTE before the FOR UPDATE pick"
-    );
-}
+/// MT-141 disposition for the three PostgreSQL statement-shape assertions that
+/// `claim_next_priority_sql` used to carry. The embedded scheduler no longer
+/// ranks inside the claiming statement (see the DISCLOSED NARROWING note on
+/// `FairScheduler::claim_next_priority`), so the statement text no longer
+/// contains the tier CASE or the fairness INTERVAL. The concurrency guarantee
+/// those tests actually defended survives and is asserted below; the ranking
+/// behaviour they proxied is proven directly against `FairScheduler::priority`.
+const MT141_MT_SCHEDULER_REPLACEMENTS: &[(&str, &str, &str)] = &[
+    (
+        "mt_187_claim_next_priority_sql_uses_for_update_skip_locked_limit_1",
+        "exactly one caller can win a queued job; a loser observes the loss rather than double-claiming",
+        "mt_187_claim_next_priority_surql_admits_exactly_one_winner",
+    ),
+    (
+        "mt_187_claim_next_priority_sql_renders_all_six_tier_wire_forms",
+        "all six model tiers rank in the documented order, including hard_gate dominance and FIFO tie-break",
+        "mt_187_hardgate_dominates_regardless_of_age plus mt_187_tier_tie_break_is_fifo_on_created_at plus mt_187_very_old_t7b_outweighs_fresh_t32b",
+    ),
+    (
+        "mt_187_claim_next_priority_sql_embeds_fairness_window_secs_from_config",
+        "the configured fairness window bounds the per-work-packet claim penalty",
+        "mt_187_fairness_penalty_caps_at_minus_200 plus mt_187_fairness_penalty_does_not_cross_wp plus mt_187_starvation_config_default_is_field_stable",
+    ),
+];
 
 #[test]
-fn mt_187_claim_next_priority_sql_renders_all_six_tier_wire_forms() {
-    let s = FairScheduler::new(StarvationConfig::default());
-    let sql = s.claim_next_priority_sql();
-    for tier in ["hard_gate", "t32b", "t13b_alt", "t13b", "t7b_alt", "t7b"] {
+fn mt141_mt_scheduler_replacements_name_a_successor_for_every_retirement() {
+    assert_eq!(MT141_MT_SCHEDULER_REPLACEMENTS.len(), 3);
+    for (retired, behavior, successor) in MT141_MT_SCHEDULER_REPLACEMENTS {
+        assert!(!retired.is_empty(), "retired test name must be recorded");
         assert!(
-            sql.contains(&format!("'{}'", tier)),
-            "tier wire form '{}' missing from CASE",
-            tier
+            !behavior.is_empty(),
+            "{retired} must record the behaviour it defended"
+        );
+        assert!(
+            !successor.is_empty(),
+            "{retired} must name its superseding proof"
+        );
+        assert_ne!(
+            retired, successor,
+            "{retired} must not name itself as its own successor"
         );
     }
 }
 
+/// Ported successor for the retired `FOR UPDATE SKIP LOCKED` assertion. The
+/// embedded claim carries its exclusivity in the `state = 'queued'` predicate
+/// (only one caller can move a row out of `queued`) and reports the outcome
+/// through `RETURN AFTER`, which is what the PostgreSQL row lock provided.
 #[test]
-fn mt_187_claim_next_priority_sql_embeds_fairness_window_secs_from_config() {
-    let cfg = StarvationConfig {
-        fairness_window_secs: 137,
-        ..StarvationConfig::default()
-    };
-    let s = FairScheduler::new(cfg);
-    let sql = s.claim_next_priority_sql();
+fn mt_187_claim_next_priority_surql_admits_exactly_one_winner() {
+    let s = FairScheduler::new(StarvationConfig::default());
+    let surql = s.claim_next_priority_surql();
     assert!(
-        sql.contains("INTERVAL '137 seconds'"),
-        "claim SQL must embed configured fairness_window_secs"
+        surql.contains("UPDATE kernel_micro_task_job"),
+        "claim must target the micro-task job table: {surql}"
+    );
+    assert!(
+        surql.contains("state = 'queued'"),
+        "claim must be guarded by the queued predicate so exactly one caller wins: {surql}"
+    );
+    assert!(
+        surql.contains("RETURN AFTER"),
+        "claim must report whether this caller won: {surql}"
+    );
+    assert!(
+        surql.contains("claimed_by_session = $session_id"),
+        "claim must attribute the winner to the claiming session: {surql}"
     );
 }
 
@@ -305,39 +349,22 @@ fn mt_187_starvation_config_default_is_field_stable() {
 }
 
 // ============================================================================
-// Postgres-gated integration assertions
+// Embedded-store integration assertions
 // ============================================================================
-
-async fn postgres_pool() -> sqlx::PgPool {
-    let url = std::env::var("POSTGRES_TEST_URL")
-        .expect("ENVIRONMENT_BLOCKED: POSTGRES_TEST_URL not set");
-    sqlx::PgPool::connect(&url).await.expect("postgres connect")
-}
 
 fn unique_wp_id(test_label: &str) -> String {
     format!("WP-MT187-{}-{}", test_label, Uuid::now_v7().simple())
 }
 
-/// Set up the cluster X.2 schema (kernel_micro_task_job + children + MT-187
-/// watermark column). Idempotent; safe to call from every test.
-async fn ensure_full_schema(pool: &sqlx::PgPool) {
-    let queue = MicroTaskQueue::new(pool.clone());
-    queue.ensure_schema().await.expect("ensure queue schema");
-    let sched = FairScheduler::new(StarvationConfig::default());
-    sched
-        .ensure_schema(pool)
-        .await
-        .expect("ensure scheduler schema");
-}
-
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_187_pg_claim_next_priority_picks_old_t32b_over_fresh_fleet() {
+async fn mt_187_claim_next_priority_picks_old_t32b_over_fresh_fleet() {
     // Realistic queue mix: 100 fresh T7B from many wp_ids + 1 old T32B
     // from a different wp. The old T32B must be claimed before any fresh
     // T7B because the priority CTE ranks it higher.
-    let pool = postgres_pool().await;
-    ensure_full_schema(&pool).await;
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open scheduler backend");
+    let pool = backend.storage.clone();
     let queue = MicroTaskQueue::new(pool.clone());
     let sched = FairScheduler::new(StarvationConfig::default());
 
@@ -365,13 +392,7 @@ async fn mt_187_pg_claim_next_priority_picks_old_t32b_over_fresh_fleet() {
 
     // Then insert the old T32B. 10 minutes old, T32B base 100 + age_boost
     // 10 = 110, vs fresh T7B base 20 + age_boost 0 = 20. T32B wins.
-    let mut old = MicroTaskJob::queue(
-        &wp_old,
-        "MT-OLD-T32B",
-        PathBuf::from("a.json"),
-        6,
-        vec![],
-    );
+    let mut old = MicroTaskJob::queue(&wp_old, "MT-OLD-T32B", PathBuf::from("a.json"), 6, vec![]);
     old.escalation_tier = EscalationTier::T32B;
     old.created_at_utc = now - chrono::Duration::minutes(10);
     old.updated_at_utc = old.created_at_utc;
@@ -384,7 +405,7 @@ async fn mt_187_pg_claim_next_priority_picks_old_t32b_over_fresh_fleet() {
     let mut claims: Vec<MicroTaskJobId> = Vec::new();
     for _ in 0..5 {
         if let Some(id) = sched
-            .claim_next_priority(&pool, session)
+            .claim_next_priority(&queue, session)
             .await
             .expect("claim_next_priority")
         {
@@ -403,29 +424,18 @@ async fn mt_187_pg_claim_next_priority_picks_old_t32b_over_fresh_fleet() {
         claims[0], old_id,
         "old T32B must be the very first pick (priority 110 > fresh T7B 20)"
     );
-
-    // Cleanup: delete everything we inserted under our labels.
-    sqlx::query("DELETE FROM kernel_micro_task_job WHERE wp_id = $1")
-        .bind(&wp_old)
-        .execute(&pool)
-        .await
-        .ok();
-    sqlx::query("DELETE FROM kernel_micro_task_job WHERE wp_id LIKE $1")
-        .bind(format!("{}-fresh-%", label))
-        .execute(&pool)
-        .await
-        .ok();
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_187_pg_fair_scheduling_rotates_across_wps_under_imbalance() {
+async fn mt_187_fair_scheduling_rotates_across_wps_under_imbalance() {
     // Pre-populate claimed_at_utc for 50 BUSY-wp claims inside the
     // fairness window, then enqueue 1 BUSY + 1 OTHER fresh T7B job.
     // OTHER must be claimed first because BUSY gets the -200 penalty cap
     // (priority 20 - 200 = -180) and OTHER gets none (priority 20).
-    let pool = postgres_pool().await;
-    ensure_full_schema(&pool).await;
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open scheduler backend");
+    let pool = backend.storage.clone();
     let queue = MicroTaskQueue::new(pool.clone());
     let sched = FairScheduler::new(StarvationConfig::default());
 
@@ -453,26 +463,15 @@ async fn mt_187_pg_fair_scheduling_rotates_across_wps_under_imbalance() {
     }
 
     // Enqueue 1 BUSY + 1 OTHER fresh queued job.
-    let mut busy_q = MicroTaskJob::queue(
-        &wp_busy,
-        "MT-BUSY-Q",
-        PathBuf::from("a.json"),
-        6,
-        vec![],
-    );
+    let mut busy_q = MicroTaskJob::queue(&wp_busy, "MT-BUSY-Q", PathBuf::from("a.json"), 6, vec![]);
     busy_q.escalation_tier = EscalationTier::T7B;
     busy_q.created_at_utc = now;
     busy_q.updated_at_utc = now;
     let busy_id = busy_q.job_id;
     queue.enqueue(&busy_q).await.expect("busy enqueue");
 
-    let mut other_q = MicroTaskJob::queue(
-        &wp_other,
-        "MT-OTHER-Q",
-        PathBuf::from("a.json"),
-        6,
-        vec![],
-    );
+    let mut other_q =
+        MicroTaskJob::queue(&wp_other, "MT-OTHER-Q", PathBuf::from("a.json"), 6, vec![]);
     other_q.escalation_tier = EscalationTier::T7B;
     other_q.created_at_utc = now + chrono::Duration::milliseconds(50);
     other_q.updated_at_utc = other_q.created_at_utc;
@@ -485,7 +484,11 @@ async fn mt_187_pg_fair_scheduling_rotates_across_wps_under_imbalance() {
     // other wp_ids; we identify by job_id).
     let mut first_wp_claim: Option<MicroTaskJobId> = None;
     for _ in 0..20 {
-        match sched.claim_next_priority(&pool, session).await.expect("claim") {
+        match sched
+            .claim_next_priority(&queue, session)
+            .await
+            .expect("claim")
+        {
             Some(id) if id == other_id || id == busy_id => {
                 first_wp_claim = Some(id);
                 break;
@@ -513,26 +516,18 @@ async fn mt_187_pg_fair_scheduling_rotates_across_wps_under_imbalance() {
         Some(other_id),
         "OTHER wp must be claimed before BUSY wp (BUSY has -200 penalty, OTHER has 0)"
     );
-
-    // Cleanup.
-    for wp in [&wp_busy, &wp_other] {
-        sqlx::query("DELETE FROM kernel_micro_task_job WHERE wp_id = $1")
-            .bind(wp)
-            .execute(&pool)
-            .await
-            .ok();
-    }
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_187_pg_starvation_watermark_is_monotonic_across_process_restart() {
+async fn mt_187_starvation_watermark_is_monotonic_across_process_restart() {
     // Insert a stale job, run check_with_watermark on a fresh guard
     // (process-1), expect a signal. Drop the guard, build a new one
     // (process-2 simulated by re-instantiation), call again — must be
     // None because the watermark column is persisted.
-    let pool = postgres_pool().await;
-    ensure_full_schema(&pool).await;
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open scheduler backend");
+    let pool = backend.storage.clone();
     let queue = MicroTaskQueue::new(pool.clone());
 
     let wp = unique_wp_id("watermark");
@@ -548,7 +543,7 @@ async fn mt_187_pg_starvation_watermark_is_monotonic_across_process_restart() {
     };
     let g1 = StarvationGuard::new(cfg);
     let s1 = g1
-        .check_with_watermark(&pool, job_id, Utc::now())
+        .check_with_watermark(&queue, job_id, Utc::now())
         .await
         .expect("check 1");
     assert!(
@@ -562,7 +557,7 @@ async fn mt_187_pg_starvation_watermark_is_monotonic_across_process_restart() {
     // remembers the previous emission.
     let g2 = StarvationGuard::new(cfg);
     let s2 = g2
-        .check_with_watermark(&pool, job_id, Utc::now())
+        .check_with_watermark(&queue, job_id, Utc::now())
         .await
         .expect("check 2");
     assert!(
@@ -570,28 +565,25 @@ async fn mt_187_pg_starvation_watermark_is_monotonic_across_process_restart() {
         "second call on a fresh guard must observe the persisted watermark and stay silent"
     );
 
-    // Verify the DB row carries a watermark.
-    let row: (Option<chrono::DateTime<chrono::Utc>>,) = sqlx::query_as(
-        "SELECT starvation_watermark_at_utc FROM kernel_micro_task_job WHERE job_id = $1",
-    )
-    .bind(job_id.as_uuid())
-    .fetch_one(&pool)
-    .await
-    .expect("select watermark");
-    assert!(row.0.is_some(), "watermark column must be populated after first emission");
-
-    sqlx::query("DELETE FROM kernel_micro_task_job WHERE wp_id = $1")
-        .bind(&wp)
-        .execute(&pool)
+    // Verify the typed job projection carries a watermark.
+    let row = queue
+        .get_job(job_id)
         .await
-        .ok();
+        .expect("read watermarked job")
+        .expect("watermarked job exists");
+    assert!(
+        row.starvation_watermark_at_utc.is_some(),
+        "watermark column must be populated after first emission"
+    );
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_187_pg_claim_next_priority_returns_none_on_empty_queue() {
-    let pool = postgres_pool().await;
-    ensure_full_schema(&pool).await;
+async fn mt_187_claim_next_priority_returns_none_on_empty_queue() {
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open scheduler backend");
+    let pool = backend.storage.clone();
+    let queue = MicroTaskQueue::new(pool.clone());
     let sched = FairScheduler::new(StarvationConfig::default());
     // We cannot guarantee the table is globally empty because parallel
     // tests may have queued rows. But we can quiesce our own slice: claim
@@ -601,7 +593,11 @@ async fn mt_187_pg_claim_next_priority_returns_none_on_empty_queue() {
     let mut consecutive_nones = 0;
     let mut iters = 0;
     while consecutive_nones < 2 && iters < 200 {
-        match sched.claim_next_priority(&pool, session).await.expect("claim") {
+        match sched
+            .claim_next_priority(&queue, session)
+            .await
+            .expect("claim")
+        {
             Some(_) => consecutive_nones = 0,
             None => consecutive_nones += 1,
         }
@@ -615,13 +611,14 @@ async fn mt_187_pg_claim_next_priority_returns_none_on_empty_queue() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_187_pg_claim_next_priority_no_double_claim_under_8_parallel_workers() {
+async fn mt_187_claim_next_priority_no_double_claim_under_8_parallel_workers() {
     // 8 rows + 8 parallel claimers using claim_next_priority. Every row
     // must be claimed at most once — the SKIP LOCKED contract still
     // holds for the priority claim path.
-    let pool = postgres_pool().await;
-    ensure_full_schema(&pool).await;
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open scheduler backend");
+    let pool = backend.storage.clone();
     let queue = MicroTaskQueue::new(pool.clone());
     let sched = Arc::new(FairScheduler::new(StarvationConfig::default()));
 
@@ -652,7 +649,7 @@ async fn mt_187_pg_claim_next_priority_no_double_claim_under_8_parallel_workers(
             let mut my_claims: Vec<MicroTaskJobId> = Vec::new();
             let session = Uuid::now_v7();
             for _ in 0..64 {
-                match sched.claim_next_priority(&pool, session).await {
+                match sched.claim_next_priority(&queue, session).await {
                     Ok(Some(id)) => {
                         if let Ok(Some(j)) = queue.get_job(id).await {
                             if j.wp_id == wp {
@@ -700,10 +697,4 @@ async fn mt_187_pg_claim_next_priority_no_double_claim_under_8_parallel_workers(
         unique.len()
     );
     assert_eq!(unique, enqueued, "claimed set must equal enqueued set");
-
-    sqlx::query("DELETE FROM kernel_micro_task_job WHERE wp_id = $1")
-        .bind(&wp)
-        .execute(&pool)
-        .await
-        .ok();
 }

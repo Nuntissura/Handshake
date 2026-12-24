@@ -1,23 +1,32 @@
 use axum::{
-    extract::{Query, State},
-    http::StatusCode,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use crate::flight_recorder::{EventFilter, FlightRecorderEvent, FlightRecorderEventType};
 use crate::kernel::product_screenshot_capture::{
-    capture_product_screenshot_from_browser_adapter, ProductScreenshotArtifactV1,
+    capture_product_screenshot_from_browser_adapter_with_options,
+    product_screenshot_route_defaults, reserve_product_screenshot_request,
+    ProductScreenshotAdapterRunOptionsV1, ProductScreenshotArtifactV1,
     ProductScreenshotBrowserAdapterConfigV1, ProductScreenshotDurableReceiptV1,
-    ProductScreenshotExecutionProofV1, ProductScreenshotExecutionReceiptV1,
-    ProductScreenshotRequestV1,
+    ProductScreenshotExecutionError, ProductScreenshotExecutionProofV1,
+    ProductScreenshotExecutionReceiptV1, ProductScreenshotInitiatorV1, ProductScreenshotRequestV1,
+    PRODUCT_SCREENSHOT_API_COMMAND_REF, PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY,
+    PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH, PRODUCT_SCREENSHOT_DEFAULT_NODE_BINARY,
 };
 use crate::kernel::session_spawn_tree_dcc::{
     project_session_spawn_tree_dcc, SessionAnnounceBackBadgeV1, SessionRuntimeState,
     SessionSpawnMode, SessionSpawnRuntimeRecordV1, SessionSpawnTreeDccV1,
 };
+use crate::kernel::KernelEvent;
 use crate::kernel::{
     action_catalog::{kernel002_action_catalog, validate_kernel_action_catalog},
     build_pre_use_dcc_mvp_runtime_surface,
@@ -177,22 +186,47 @@ fn map_state_recovery_error(err: StateRecoveryError) -> (StatusCode, Json<ErrorR
     }
 }
 
+/// MT-154 AC-154-2 (Master Spec 02-system-architecture.md:2758/2773/2774): the trace projection reads
+/// the EventLedger, a protected resource. It requires the live account session (fr.read) before any
+/// read, and reads as the account's record user, so only receipts that account may read are projected.
 pub async fn inspect_trace_projection(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Query(query): Query<TraceProjectionQuery>,
-) -> ApiResult<TraceProjection> {
+) -> Result<Json<TraceProjection>, axum::response::Response> {
+    use axum::response::IntoResponse;
+    let account = crate::api::authority::authorize_account_session(
+        &state,
+        &headers,
+        "fr.read",
+        crate::storage::surreal::resource_authority::ResourceAction::Read,
+    )
+    .await
+    .map_err(IntoResponse::into_response)?;
     if query.kernel_task_run_id.trim().is_empty() || query.session_run_id.trim().is_empty() {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
             "kernel_trace_missing_ids",
             "kernel_task_run_id and session_run_id are required",
-        ));
+        )
+        .into_response());
     }
 
-    let projection = KernelTraceInspector::new(state.storage.clone())
-        .inspect_session(&query.kernel_task_run_id, &query.session_run_id)
+    let projection = account
+        .run(
+            &state,
+            KernelTraceInspector::new(state.storage.clone())
+                .inspect_session(&query.kernel_task_run_id, &query.session_run_id),
+        )
         .await
-        .map_err(map_kernel_error)?;
+        .map_err(|error| match error {
+            // A trace with no receipt this account may read is indistinguishable from an absent one
+            // (constant denial; existence is never disclosed, Master Spec 02-system-architecture.md:2759).
+            KernelError::InvalidEvent("trace projection requires EventLedger events") => {
+                crate::api::authority::constant_denial().into_response()
+            }
+            other => map_kernel_error(other).into_response(),
+        })?;
     Ok(Json(projection))
 }
 
@@ -232,8 +266,7 @@ pub async fn parallel_swarm_dashboard_projection(
         },
     )
     .map_err(map_state_recovery_error)?;
-    let store =
-        ParallelSwarmStateRecoveryStore::new(state.postgres_pool.clone(), state.storage.clone());
+    let store = ParallelSwarmStateRecoveryStore::new(state.surreal.clone());
     let projection = store
         .project_swarm_dashboard(SwarmDashboardProjectionRequest {
             lane,
@@ -375,27 +408,143 @@ pub async fn session_spawn_tree_dcc_projection(
     }))
 }
 
+/// MT-155 AC-155-2: route-local anonymous status body. Every other route keeps
+/// `api::authority::constant_denial` (403).
+pub const PRODUCT_SCREENSHOT_SESSION_REQUIRED_ERROR: &str = "HSK-401-SESSION-REQUIRED";
+
+/// Signals the blocking capture worker to kill and reap its child when the request future is
+/// dropped (client disconnect / cancellation).
+struct CancelCaptureOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelCaptureOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// MT-155 (Master Spec 02-system-architecture:2758 deny by default, :2776 capability checks).
+/// Order is load-bearing: authenticate (401), check the delegated capability (403), then parse the
+/// body; nothing is spawned before both checks pass. The executable and script are server-side.
 pub async fn execute_product_screenshot_capture_api(
-    Json(request): Json<ProductScreenshotCaptureExecuteRequest>,
-) -> ApiResult<ProductScreenshotCaptureExecuteResponse> {
-    let result = capture_product_screenshot_from_browser_adapter(
-        &request.request,
-        ProductScreenshotBrowserAdapterConfigV1 {
-            source_url: request.source_url,
-            adapter_script_path: request
-                .adapter_script_path
-                .unwrap_or_else(|| "app/scripts/handshake-screenshot-capture.mjs".to_string()),
-            node_binary: request.node_binary.unwrap_or_else(|| "node".to_string()),
-            command_or_api_ref: "api://kernel.product_screenshot_capture.execute".to_string(),
-        },
-        "../Handshake_Artifacts/handshake-product/screenshots",
-    )
-    .map_err(|err| {
-        api_error(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<ProductScreenshotCaptureExecuteResponse>, axum::response::Response> {
+    use axum::response::IntoResponse;
+
+    let session =
+        match crate::api::authority::authenticated_session_credentials(&state, &headers).await {
+            Ok(session) => session.context,
+            Err(_) => {
+                tracing::warn!(
+                    target: "handshake_core::product_screenshot_capture",
+                    reason = "session_required",
+                    "product screenshot capture denied"
+                );
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    Json(serde_json::json!({ "error": PRODUCT_SCREENSHOT_SESSION_REQUIRED_ERROR })),
+                )
+                    .into_response());
+            }
+        };
+    if !crate::api::authority::session_holds_capability(
+        &session,
+        PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY,
+    ) {
+        tracing::warn!(
+            target: "handshake_core::product_screenshot_capture",
+            reason = "capability_missing",
+            capability = PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY,
+            session_id = %session.session_id,
+            "product screenshot capture denied"
+        );
+        return Err(crate::api::authority::constant_denial().into_response());
+    }
+
+    let request: ProductScreenshotCaptureExecuteRequest =
+        serde_json::from_slice(&body).map_err(|err| {
+            api_error(
+                StatusCode::BAD_REQUEST,
+                "kernel_product_screenshot_capture_request_invalid",
+                err.to_string(),
+            )
+            .into_response()
+        })?;
+    let caller_chose_binary = request
+        .node_binary
+        .as_deref()
+        .is_some_and(|value| value != PRODUCT_SCREENSHOT_DEFAULT_NODE_BINARY);
+    let caller_chose_script = request
+        .adapter_script_path
+        .as_deref()
+        .is_some_and(|value| value != PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH);
+    if caller_chose_binary || caller_chose_script {
+        return Err(api_error(
             StatusCode::BAD_REQUEST,
-            "kernel_product_screenshot_capture_execute_failed",
-            format!("{err:?}"),
+            "kernel_product_screenshot_capture_caller_path_rejected",
+            "node_binary and adapter_script_path are chosen by the server; omit them",
         )
+        .into_response());
+    }
+
+    let defaults = product_screenshot_route_defaults();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let _cancel_on_drop = CancelCaptureOnDrop(cancel.clone());
+    let options = ProductScreenshotAdapterRunOptionsV1 {
+        timeout: defaults.timeout,
+        initiated_by: Some(ProductScreenshotInitiatorV1 {
+            actor_id: session.actor_id.clone(),
+            session_id: session.session_id.clone(),
+        }),
+        cancel: Some(cancel),
+    };
+    let ProductScreenshotCaptureExecuteRequest {
+        request: capture_request,
+        source_url,
+        ..
+    } = request;
+    let result = tokio::task::spawn_blocking(move || {
+        // FAIL_V7 B2: reserve the request_id before anything is spawned or written; a reused
+        // request_id (any principal, the same one included) is a 409 and never overwrites.
+        reserve_product_screenshot_request(&defaults.artifact_root, &capture_request.request_id)?;
+        capture_product_screenshot_from_browser_adapter_with_options(
+            &capture_request,
+            ProductScreenshotBrowserAdapterConfigV1 {
+                source_url,
+                adapter_script_path: defaults.adapter_script_path,
+                node_binary: defaults.node_binary,
+                command_or_api_ref: PRODUCT_SCREENSHOT_API_COMMAND_REF.to_string(),
+            },
+            &defaults.artifact_root,
+            &options,
+        )
+    })
+    .await
+    .map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "kernel_product_screenshot_capture_worker_failed",
+            "capture worker did not complete",
+        )
+        .into_response()
+    })?
+    .map_err(|err| {
+        let (status, code) = match err {
+            ProductScreenshotExecutionError::AdapterTimedOut { .. } => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "kernel_product_screenshot_capture_timeout",
+            ),
+            ProductScreenshotExecutionError::RequestIdConflict { .. } => (
+                StatusCode::CONFLICT,
+                "kernel_product_screenshot_capture_request_id_conflict",
+            ),
+            _ => (
+                StatusCode::BAD_REQUEST,
+                "kernel_product_screenshot_capture_execute_failed",
+            ),
+        };
+        api_error(status, code, format!("{err:?}")).into_response()
     })?;
 
     Ok(Json(ProductScreenshotCaptureExecuteResponse {
@@ -455,7 +604,7 @@ async fn session_spawn_runtime_evidence_from_state(
 /// This is the pure path used by `session_spawn_runtime_evidence_from_state`
 /// after it pulls the recorder events from the active state. It is exposed so
 /// tests can drive announce-back, cascade-cancel, and flight-recorder pairing
-/// behavior without standing up a Postgres-backed AppState — the test surface
+/// behavior without standing up a database-backed AppState — the test surface
 /// must fail closed if a future change reverts to hardcoded synthesis.
 pub fn derive_session_spawn_runtime_evidence(
     sessions: &[ModelSession],
@@ -659,10 +808,114 @@ fn session_runtime_state(state: &ModelSessionState) -> SessionRuntimeState {
     }
 }
 
+/// Read-only EventLedger correlation surface for product diagnostics and native cross-surface proofs.
+/// The aggregate identity is the same authority key supplied by product write routes; callers never
+/// infer persistence from a UI projection or Flight Recorder mirror.
+async fn list_kernel_events_for_aggregate(
+    State(state): State<AppState>,
+    Path((aggregate_type, aggregate_id)): Path<(String, String)>,
+    request: axum::extract::Request,
+) -> Result<Json<Vec<KernelEvent>>, (StatusCode, Json<ErrorResponse>)> {
+    let (mut parts, _) = request.into_parts();
+    let headers = parts.headers.clone();
+    let registry_denial = || {
+        (
+            StatusCode::FORBIDDEN,
+            Json(ErrorResponse {
+                code: "HSK-403-PROTECTED-RESOURCE",
+                message: "authenticated account session required".to_owned(),
+            }),
+        )
+    };
+    // MT-109 C2: deny by default; the read runs as the authenticated record user so it returns only
+    // receipts the caller's account may read (Master Spec 02-system-architecture:2773/:2776).
+    let session = crate::api::authority::authenticated_session_credentials(&state, &headers)
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::FORBIDDEN,
+                Json(ErrorResponse {
+                    code: "HSK-403-PROTECTED-RESOURCE",
+                    message: "authenticated account session required".to_owned(),
+                }),
+            )
+        })?;
+    if aggregate_type.trim().is_empty() || aggregate_id.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                code: "kernel_event_aggregate_required",
+                message: "aggregate_type and aggregate_id must be non-empty".to_owned(),
+            }),
+        ));
+    }
+    let events = if aggregate_type == "model_runtime_active_selection" {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        use axum::extract::FromRequestParts;
+        let scope =
+            crate::api::account_scope::RequestAccountScope::from_request_parts(&mut parts, &state)
+                .await
+                .map_err(|_| registry_denial())?;
+        let admitted = crate::api::authority::authorize_request(
+            &state,
+            &headers,
+            "fs.read",
+            ResourceKind::Workspace,
+            scope.exact().workspace_id.as_str(),
+            ResourceAction::Read,
+        )
+        .await
+        .map_err(|_| registry_denial())?;
+        if admitted.account_id != scope.exact().owner_account_id.as_uuid().to_string()
+            || admitted.principal_id != scope.exact().actor_principal_id.as_uuid().to_string()
+            || admitted.session_id != scope.exact().authenticated_session_id.as_uuid().to_string()
+            || admitted.access_space_id != scope.exact().access_space_id.as_uuid().to_string()
+        {
+            return Err(registry_denial());
+        }
+        state
+            .surreal
+            .with_record_user_scope(
+                admitted.record_user_scope,
+                state.surreal.list_account_kernel_events_for_aggregate(
+                    &session.session_token,
+                    &session.channel_binding_hash,
+                    &aggregate_type,
+                    &aggregate_id,
+                ),
+            )
+            .await
+    } else {
+        state
+            .surreal
+            .list_account_kernel_events_for_aggregate(
+                &session.session_token,
+                &session.channel_binding_hash,
+                &aggregate_type,
+                &aggregate_id,
+            )
+            .await
+    }
+    .map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                code: "kernel_event_read_failed",
+                message: error.to_string(),
+            }),
+        )
+    })?;
+    Ok(Json(events))
+}
+
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route("/kernel/trace_projection", get(inspect_trace_projection))
         .route("/kernel/dcc_projection", get(dcc_projection))
+        .route(
+            "/kernel/events/aggregates/:aggregate_type/:aggregate_id",
+            get(list_kernel_events_for_aggregate),
+        )
         .route(
             "/kernel/parallel_swarm/dashboard_projection",
             get(parallel_swarm_dashboard_projection),
@@ -917,6 +1170,7 @@ mod tests {
         job_id: &str,
     ) -> ModelSession {
         ModelSession {
+            engine_profile_binding: None,
             session_id: session_id.to_string(),
             parent_session_id: parent_session_id.map(str::to_string),
             spawn_depth,
@@ -946,5 +1200,164 @@ mod tests {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "surreal-test-support")]
+mod dashboard_projection_store_tests {
+    use super::*;
+    use crate::storage::surreal::{RowFilter, SurrealStorage};
+    use crate::storage::tests::embedded_test_backend;
+    use crate::swarm_orchestration::state_recovery::{
+        ClaimScope, QuietBackgroundPolicy, QuietBackgroundWorkKind, QuietBackgroundWorkRequest,
+        WorkClaimRequest,
+    };
+    use uuid::Uuid;
+
+    /// Row counts of every table the dashboard reads: the rows of one workspace where the table
+    /// names it, all rows, and the receipts of the state-recovery component.
+    async fn source_counts(
+        storage: &SurrealStorage,
+        workspace_id: &str,
+    ) -> Vec<(&'static str, u64)> {
+        let inspector = storage.test_inspector();
+        let mut counts = Vec::new();
+        for (name, names_workspace) in [
+            ("knowledge_agent_worktree_claims", true),
+            ("knowledge_agent_role_mailbox_handoffs", false),
+            ("knowledge_agent_state_recovery_checkpoints", true),
+            ("knowledge_agent_recovery_receipts", false),
+            ("knowledge_parallel_indexing_lease_queue", true),
+            ("knowledge_agent_quiet_background_work", true),
+        ] {
+            let table = inspector.table_selector(name).await.expect("source table");
+            if names_workspace {
+                let filter = RowFilter::FieldEquals {
+                    field: table.field("workspace_id").expect("workspace field"),
+                    value: workspace_id.into(),
+                };
+                let count = inspector.row_count(&table, filter).await;
+                counts.push((name, count.expect("count workspace rows")));
+            }
+            let count = inspector.row_count(&table, RowFilter::All).await;
+            counts.push((name, count.expect("count all rows")));
+        }
+        let ledger = inspector
+            .table_selector("kernel_event_ledger")
+            .await
+            .expect("ledger table");
+        let filter = RowFilter::FieldEquals {
+            field: ledger.field("source_component").expect("component field"),
+            value: "parallel_swarm_state_recovery".into(),
+        };
+        let count = inspector.row_count(&ledger, filter).await;
+        counts.push(("kernel_event_ledger", count.expect("count receipts")));
+        counts
+    }
+
+    #[tokio::test]
+    async fn swarm_dashboard_projection_shows_quiet_work_and_refuses_a_zero_limit() {
+        let backend = embedded_test_backend().await.expect("open embedded store");
+        let store = ParallelSwarmStateRecoveryStore::new(backend.storage.clone());
+        let workspace_id = format!("workspace-dashboard-quiet-{}", Uuid::now_v7());
+        let local = AgentLaneIdentity::new(
+            "lane-dashboard-quiet",
+            "actor-dashboard-quiet",
+            AgentLaneKind::Local,
+            LocalCloudAttribution::local("test-runtime", "test-model-dashboard-quiet"),
+        )
+        .expect("valid lane");
+        let claim = store
+            .claim_work_surface(WorkClaimRequest {
+                workspace_id: workspace_id.clone(),
+                wp_id: "WP-KERNEL-009".to_string(),
+                mt_id: Some("MT-220".to_string()),
+                scope: ClaimScope::Workspace {
+                    workspace_id: workspace_id.clone(),
+                },
+                lane: local.clone(),
+                session_id: "session-dashboard-quiet-claim".to_string(),
+                ttl_seconds: 600,
+                reason: "seed dashboard claim".to_string(),
+            })
+            .await
+            .expect("seed dashboard claim");
+        let quiet = store
+            .record_quiet_background_work(QuietBackgroundWorkRequest {
+                lane: local,
+                workspace_id: workspace_id.clone(),
+                wp_id: "WP-KERNEL-009".to_string(),
+                mt_id: "MT-220".to_string(),
+                work_kind: QuietBackgroundWorkKind::BackendNavigation,
+                subject_id: format!("dashboard-quiet-nav-{}", Uuid::now_v7()),
+                session_id: "session-dashboard-quiet-quiet".to_string(),
+                policy: QuietBackgroundPolicy::quiet_for(
+                    QuietBackgroundWorkKind::BackendNavigation,
+                ),
+                evidence_ref: "test://kernel/parallel_swarm/dashboard_projection".to_string(),
+            })
+            .await
+            .expect("seed dashboard quiet receipt");
+
+        let request = SwarmDashboardProjectionRequest {
+            lane: AgentLaneIdentity::new(
+                "lane-dashboard-validator",
+                "actor-dashboard-validator",
+                AgentLaneKind::Validator,
+                LocalCloudAttribution::local("test-runtime", "test-model-dashboard-validator"),
+            )
+            .expect("valid reader lane"),
+            workspace_id: workspace_id.clone(),
+            wp_id: Some("WP-KERNEL-009".to_string()),
+            mt_id: Some("MT-220".to_string()),
+            limit: 25,
+        };
+        let before = source_counts(&backend.storage, &workspace_id).await;
+
+        let projection = store
+            .project_swarm_dashboard(request.clone())
+            .await
+            .expect("dashboard projection");
+        validate_swarm_dashboard_projection(&projection).expect("projection validates");
+        assert_eq!(projection.workspace_id, workspace_id);
+        assert!(projection.projection_contract.projection_only);
+        assert_eq!(projection.totals.claims, 1);
+        assert_eq!(projection.totals.quiet_background_work, 1);
+        assert!(projection
+            .claims
+            .iter()
+            .any(|row| row.claim_id == claim.claim_id));
+        assert!(projection
+            .quiet_background_work
+            .iter()
+            .any(|row| row.receipt_id == quiet.receipt_id));
+        assert_eq!(
+            source_counts(&backend.storage, &workspace_id).await,
+            before,
+            "the dashboard must add or remove no row in a source table or the EventLedger"
+        );
+
+        let refused = store
+            .project_swarm_dashboard(SwarmDashboardProjectionRequest {
+                limit: 0,
+                ..request
+            })
+            .await;
+        assert!(
+            matches!(refused, Err(StateRecoveryError::InvalidInput(_))),
+            "limit 0 must be refused as invalid input, got {refused:?}"
+        );
+        assert_eq!(
+            source_counts(&backend.storage, &workspace_id).await,
+            before,
+            "a refused dashboard request must add or remove no row either"
+        );
+
+        drop(store);
+        backend
+            .close_and_remove()
+            .await
+            .expect("remove embedded store");
     }
 }

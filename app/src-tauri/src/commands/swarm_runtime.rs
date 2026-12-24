@@ -57,9 +57,11 @@
 //! `production_with_cloud_vault` to inject a specific vault + lane ids (tests,
 //! or a shared vault handle).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -67,9 +69,10 @@ use handshake_core::distillation::swarm_trace::{
     prepare_distillation_swarm_trace_queue_entry, DistillationSwarmTraceQueueEntry,
     SwarmTraceCandidate, SwarmTraceRouteMetadata, SwarmTraceRouteOutcome,
 };
-use handshake_core::flight_recorder::FlightRecorder;
+use handshake_core::flight_recorder::{FlightRecorder, FlightRecorderEvent};
 use handshake_core::model_runtime::cloud::{
-    CliBridgeConfig, CliSubprocessSpawner, LiveCliSpawner, SecretsVault,
+    AllowlistedCliBridgeConfig, CliModelAllowlist, CliSubprocessSpawner, LiveCliSpawner,
+    SecretsVault,
 };
 use handshake_core::model_runtime::registry::RuntimeBinding;
 use handshake_core::model_runtime::{
@@ -89,10 +92,10 @@ use handshake_core::swarm_orchestration::state_recovery::{
     ModelProviderKind, ParallelSwarmStateRecoveryStore,
 };
 use handshake_core::swarm_orchestration::{
-    BroadcastSwarmSink, ByokCloudProvider, CloudLaneFactoryConfig, DurableSwarmFrBridge,
-    FanoutSwarmSink, FlightRecorderSwarmSink, LiveSession, ModelInstanceId, ModelSessionFactory,
-    ModelSessionState, ProductionModelSessionFactory, RunBudget, SpawnRequest, SwarmConfig,
-    SwarmCoordinator, SwarmError, SwarmEvent, SwarmEventSink, SwarmResult,
+    BroadcastSwarmSink, ByokCloudProvider, CloudLaneFactoryConfig, FanoutSwarmSink,
+    FlightRecorderSwarmSink, LiveSession, ModelInstanceId, ModelSessionFactory, ModelSessionState,
+    ProductionModelSessionFactory, RunBudget, SpawnRequest, SwarmConfig, SwarmCoordinator,
+    SwarmError, SwarmEvent, SwarmEventSink, SwarmResult,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -132,7 +135,7 @@ const SWARM_COMMITTED_MEMORY_CEILING_BYTES_ENV: &str =
 
 /// In-process [`ProcessLedgerStore`] the app owns for the swarm coordinator. Not
 /// a fake: it durably accumulates every START/STOP row for the running session
-/// so the orchestration ledger is real and inspectable. A Postgres-backed store
+/// so the orchestration ledger is real and inspectable. A SurrealDB-backed store
 /// replaces this when the app gains a configured pool (out of MT-204 scope).
 #[derive(Clone, Default)]
 pub struct InProcessLedgerStore {
@@ -261,6 +264,18 @@ impl ModelSessionFactory for TrackingFactory {
             .insert(request.instance_id, tracked);
         Ok(live)
     }
+
+    fn begin_shutdown(&self) {
+        ModelSessionFactory::begin_shutdown(&self.inner);
+    }
+
+    async fn cancel_pending_create(&self, request: &SpawnRequest) -> SwarmResult<()> {
+        ModelSessionFactory::cancel_pending_create(&self.inner, request).await
+    }
+
+    async fn drain_pending_creates(&self) -> SwarmResult<()> {
+        ModelSessionFactory::drain_pending_creates(&self.inner).await
+    }
 }
 
 /// Managed app state holding the production swarm coordinator + its ledger
@@ -279,10 +294,8 @@ pub struct SwarmRuntimeState {
     /// this (alongside the FR sink); the Tauri board forwarder subscribes here and
     /// re-emits typed deltas to the React board, replacing the 1500ms poll.
     board_events: Arc<BroadcastSwarmSink>,
-    /// rank-3: the durable FR bridge drain task (when a recorder is wired). Held
-    /// so it lives for the app's lifetime; dropping it stops persisting swarm
-    /// events. `None` when no recorder was supplied (the eprintln fallback).
-    _fr_drain_task: Option<tokio::task::JoinHandle<()>>,
+    /// Swarm events that the Flight Recorder does not have, for the resource snapshot.
+    unrecorded_events: Arc<UnrecordedSwarmEvents>,
     /// Integrated Terminal capture seam (spec §10.1). When wired (by lib.rs from
     /// the managed `TerminalRuntimeState`), a swarm spawn ALSO opens a read-only
     /// AiJob capture session bound to the swarm_id swimlane, so the operator can
@@ -334,19 +347,277 @@ impl std::fmt::Debug for SwarmRuntimeState {
 /// The `LiveCliSpawner` is built from the SAME `ledger` the swarm factory uses
 /// (`LiveCliSpawner::new` requires a `LedgerBatcher`), so every CLI-bridge
 /// subprocess START/STOP row is attributable + reclaimable in the live ledger.
+/// The spawner starts a CLI only through the sandbox registry and only with a model of
+/// the stored allowlist, so without a registry or with an empty list the lane stays `None`.
 fn load_official_cli_lane(
     app_data_root: &Path,
     ledger: &LedgerBatcher,
-) -> Option<(Arc<dyn CliSubprocessSpawner>, CliBridgeConfig)> {
+    sandbox_registry: Option<&Arc<SandboxAdapterRegistry>>,
+) -> Option<(Arc<dyn CliSubprocessSpawner>, AllowlistedCliBridgeConfig)> {
     let store = super::cli_bridge_store::CliBridgeConfigStore::new(app_data_root);
     let doc = store.load().ok()?;
     if !doc.configured {
         return None;
     }
-    let config = doc.to_cli_bridge_config().ok()?;
-    let spawner: Arc<dyn CliSubprocessSpawner> =
-        Arc::new(LiveCliSpawner::new(Arc::new(ledger.clone())));
+    let config = AllowlistedCliBridgeConfig::new(
+        doc.to_cli_bridge_config().ok()?,
+        CliModelAllowlist::new(doc.model_allowlist.clone()).ok()?,
+    );
+    let spawner: Arc<dyn CliSubprocessSpawner> = Arc::new(LiveCliSpawner::new(
+        Arc::new(ledger.clone()),
+        Arc::clone(sandbox_registry?),
+    ));
     Some((spawner, config))
+}
+
+/// Bounded like the queue of the core bridge.
+const SWARM_EVENT_QUEUE_CAPACITY: usize = 1024;
+/// How long the end of a session waits for the recorder in total, as in the core bridge.
+const SWARM_EVENT_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+/// How often an end event is offered to the recorder within that time, and the pause in between.
+const SWARM_END_EVENT_ATTEMPTS: u32 = 3;
+const SWARM_END_EVENT_PAUSE: Duration = Duration::from_millis(100);
+/// This many refusals are logged one by one, later ones at most once in the interval.
+const SWARM_REFUSALS_LOGGED: u64 = 20;
+const SWARM_REFUSAL_LOG_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Counts the swarm events that the Flight Recorder does not have, with the latest reason.
+#[derive(Default)]
+struct UnrecordedSwarmEvents {
+    state: Mutex<UnrecordedState>,
+}
+
+#[derive(Default)]
+struct UnrecordedState {
+    count: u64,
+    reason: Option<String>,
+    /// Counted events that the writer still holds. It may store them after all.
+    given_up: HashSet<Uuid>,
+    refusals: u64,
+    refusals_logged: u64,
+    logged_at: Option<Instant>,
+}
+
+impl UnrecordedState {
+    fn add(&mut self, reason: &str) {
+        self.count += 1;
+        self.reason = Some(reason.to_string());
+    }
+
+    /// One line with the kind of the event and the reason, never its content.
+    fn log_refusal(&mut self, kind: &str, reason: &str) {
+        use std::io::Write;
+        self.refusals += 1;
+        let due = self.refusals <= SWARM_REFUSALS_LOGGED
+            || self
+                .logged_at
+                .is_none_or(|at| at.elapsed() >= SWARM_REFUSAL_LOG_INTERVAL);
+        if !due {
+            return;
+        }
+        self.logged_at = Some(Instant::now());
+        self.refusals_logged += 1;
+        let _ = writeln!(
+            std::io::stderr(),
+            "{FR_EVT_SWARM_LIFECYCLE}: {kind} refused (refusal {} of this run): {reason}",
+            self.refusals
+        );
+    }
+}
+
+impl UnrecordedSwarmEvents {
+    fn lock(&self) -> std::sync::MutexGuard<'_, UnrecordedState> {
+        self.state.lock().expect("unrecorded events poisoned")
+    }
+
+    /// The sender stops waiting. The event counts from now on, unless the writer is done with it.
+    fn give_up(&self, event_id: Uuid, kind: &str, settled: &Receiver<()>) {
+        let mut state = self.lock();
+        if settled.try_recv() != Err(TryRecvError::Empty) {
+            return;
+        }
+        let reason = "no answer of the Flight Recorder in time";
+        state.given_up.insert(event_id);
+        state.add(reason);
+        state.log_refusal(kind, reason);
+    }
+
+    fn snapshot(&self) -> (u64, Option<String>) {
+        let state = self.lock();
+        (state.count, state.reason.clone())
+    }
+}
+
+/// The account of one event between the sender and the writer. Dropping it settles the event
+/// exactly once, also when the queue was full or the writer ended with the event in its queue.
+struct SwarmEventTicket {
+    event_id: Uuid,
+    kind: String,
+    result: Result<(), String>,
+    unrecorded: Arc<UnrecordedSwarmEvents>,
+    /// Set for an end event, which is repeated until the deadline while its sender waits.
+    waiting: Option<(SyncSender<()>, Instant)>,
+}
+
+impl SwarmEventTicket {
+    fn new(event: &FlightRecorderEvent, unrecorded: Arc<UnrecordedSwarmEvents>) -> Self {
+        Self {
+            event_id: event.event_id,
+            kind: event.payload["fr_event_id"]
+                .as_str()
+                .unwrap_or("swarm event")
+                .to_string(),
+            result: Err("the event writer has ended".to_string()),
+            unrecorded,
+            waiting: None,
+        }
+    }
+}
+
+impl Drop for SwarmEventTicket {
+    fn drop(&mut self) {
+        let mut state = self.unrecorded.lock();
+        let counted = state.given_up.remove(&self.event_id);
+        match &self.result {
+            Ok(()) if counted => {
+                state.count -= 1;
+                if state.count == 0 {
+                    state.reason = None;
+                }
+            }
+            Ok(()) => {}
+            Err(reason) => {
+                if !counted {
+                    state.add(reason);
+                }
+                state.log_refusal(&self.kind, reason);
+            }
+        }
+        // Still under the lock, so that `give_up` sees either this answer or an open event.
+        if let Some((settled, _)) = &self.waiting {
+            let _ = settled.try_send(());
+        }
+    }
+}
+
+type QueuedSwarmEvent = (FlightRecorderEvent, SwarmEventTicket);
+
+/// Starts the thread that hands swarm events to `recorder` in their order. It has a runtime of its
+/// own, so a sender may wait for it on any thread: in a current-thread runtime, in a LocalSet and
+/// outside of a runtime. It ends when every sender is gone and the queue is empty. If it cannot
+/// start or panics, the queue is dropped and every event in it is counted.
+fn spawn_swarm_event_writer(recorder: Arc<dyn FlightRecorder>) -> SyncSender<QueuedSwarmEvent> {
+    let (queue, events) = sync_channel::<QueuedSwarmEvent>(SWARM_EVENT_QUEUE_CAPACITY);
+    let started = std::thread::Builder::new()
+        .name("swarm-event-writer".to_string())
+        .spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return;
+            };
+            for (event, mut ticket) in events {
+                let mut attempt = 1;
+                loop {
+                    ticket.result = runtime
+                        .block_on(recorder.record_event(event.clone()))
+                        .map_err(|error| format!("the Flight Recorder refused it: {error}"));
+                    let again = attempt < SWARM_END_EVENT_ATTEMPTS
+                        && ticket.waiting.as_ref().is_some_and(|(_, deadline)| {
+                            Instant::now() + SWARM_END_EVENT_PAUSE < *deadline
+                        });
+                    match &ticket.result {
+                        Err(reason) if again => {
+                            ticket.unrecorded.lock().log_refusal(&ticket.kind, reason);
+                        }
+                        _ => break,
+                    }
+                    std::thread::sleep(SWARM_END_EVENT_PAUSE);
+                    attempt += 1;
+                }
+            }
+        });
+    if let Err(error) = started {
+        eprintln!("{FR_EVT_SWARM_LIFECYCLE}: event writer not started: {error}");
+    }
+    queue
+}
+
+/// Queues an event, or settles it at once as not recorded.
+fn queue_swarm_event(
+    queue: &SyncSender<QueuedSwarmEvent>,
+    event: FlightRecorderEvent,
+    ticket: SwarmEventTicket,
+) {
+    if let Err(TrySendError::Full((_, mut ticket))) = queue.try_send((event, ticket)) {
+        ticket.result = Err("the event queue is full".to_string());
+    }
+}
+
+/// Splits the events by their identity. An event that keeps its id ends a session or a generation.
+/// It can be repeated without a second row, so its sender waits for the recorder. Any other event
+/// is only queued.
+struct RecorderSwarmSink {
+    queued: Box<dyn SwarmEventSink>,
+    answered: Box<dyn SwarmEventSink>,
+}
+
+impl SwarmEventSink for RecorderSwarmSink {
+    fn emit(&self, event: SwarmEvent) -> Result<(), String> {
+        if event.stable_event_id().is_some() {
+            self.answered.emit(event)
+        } else {
+            self.queued.emit(event)
+        }
+    }
+}
+
+/// The Flight Recorder side of the swarm events. It accepts every event: a refusal would cancel a
+/// running start, and an ended session would keep its slot for as long as the recorder is broken.
+/// An event that the recorder does not have is counted in `unrecorded` instead, which the resource
+/// snapshot shows. Without a recorder that holds for every event. Stderr then gets a copy, but
+/// nothing relies on it: a window app may have none, and the standard library hides that.
+fn swarm_recorder_sink(
+    trace_id: Uuid,
+    recorder: Option<Arc<dyn FlightRecorder>>,
+    unrecorded: Arc<UnrecordedSwarmEvents>,
+) -> Arc<dyn SwarmEventSink> {
+    let Some(recorder) = recorder else {
+        return Arc::new(FlightRecorderSwarmSink::new(trace_id, move |event| {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "{FR_EVT_SWARM_LIFECYCLE}: {}",
+                event.payload
+            );
+            unrecorded
+                .lock()
+                .add("the app has no swarm Flight Recorder");
+            Ok(())
+        }));
+    };
+    let queue = spawn_swarm_event_writer(recorder);
+    let answered_queue = queue.clone();
+    let answered_unrecorded = Arc::clone(&unrecorded);
+    Arc::new(RecorderSwarmSink {
+        queued: Box::new(FlightRecorderSwarmSink::new(trace_id, move |event| {
+            let ticket = SwarmEventTicket::new(&event, Arc::clone(&unrecorded));
+            queue_swarm_event(&queue, event, ticket);
+            Ok(())
+        })),
+        answered: Box::new(FlightRecorderSwarmSink::new(trace_id, move |event| {
+            let mut ticket = SwarmEventTicket::new(&event, Arc::clone(&answered_unrecorded));
+            let (event_id, kind) = (ticket.event_id, ticket.kind.clone());
+            let (settled, answer) = sync_channel(1);
+            ticket.waiting = Some((settled, Instant::now() + SWARM_EVENT_ANSWER_TIMEOUT));
+            queue_swarm_event(&answered_queue, event, ticket);
+            if answer.recv_timeout(SWARM_EVENT_ANSWER_TIMEOUT).is_err() {
+                answered_unrecorded.give_up(event_id, &kind, &answer);
+            }
+            Ok(())
+        })),
+    })
 }
 
 fn committed_memory_ceiling_from_env() -> Option<u64> {
@@ -458,7 +729,7 @@ impl SwarmRuntimeState {
 
     /// rank-3: production swarm runtime that PERSISTS every SwarmEvent into
     /// `recorder` (the deployed app passes the app-data-root DuckDB Flight
-    /// Recorder) via the DurableSwarmFrBridge, so swarm/VM lifecycle events are
+    /// Recorder) via `swarm_recorder_sink`, so swarm/VM lifecycle events are
     /// durable + replayable for the board drill-down + audit -- not just stderr.
     /// Mirrors `production()`'s cloud-lane wiring.
     pub fn production_with_fr_recorder(
@@ -526,7 +797,8 @@ impl SwarmRuntimeState {
         // rows land in the live ledger (no throwaway, no unattributed process).
         // Missing/corrupt/unconfigured config => None => the lane stays an honest
         // ProviderNotConfigured.
-        let cloud = match load_official_cli_lane(app_data_root, &ledger) {
+        let cloud = match load_official_cli_lane(app_data_root, &ledger, sandbox_registry.as_ref())
+        {
             Some((spawner, config)) => {
                 // When a Flight Recorder is wired, thread it as cloud-lane
                 // observability so the CLI lane emits FR-EVT-LLM-INFER-* like the
@@ -577,30 +849,10 @@ impl SwarmRuntimeState {
         });
 
         let trace_id = Uuid::now_v7();
-        // rank-3: when a recorder is supplied, persist every SwarmEvent durably
-        // via the bridge (sync sink emit -> bounded channel -> async record_event);
-        // otherwise fall back to structured stderr. Hold the bridge drain task.
-        let (fr_sink, fr_drain): (Arc<dyn SwarmEventSink>, Option<tokio::task::JoinHandle<()>>) =
-            match recorder {
-                Some(rec) => {
-                    let (bridge, drain) = DurableSwarmFrBridge::spawn(rec, 1024);
-                    let sink: Arc<dyn SwarmEventSink> =
-                        Arc::new(FlightRecorderSwarmSink::new(trace_id, move |fr_event| {
-                            bridge.emit(fr_event);
-                        }));
-                    (sink, Some(drain))
-                }
-                None => {
-                    let sink: Arc<dyn SwarmEventSink> =
-                        Arc::new(FlightRecorderSwarmSink::new(trace_id, |event| {
-                            eprintln!(
-                                "{FR_EVT_SWARM_LIFECYCLE}: {}",
-                                serde_json::to_string(&event.payload).unwrap_or_default()
-                            );
-                        }));
-                    (sink, None)
-                }
-            };
+        // rank-3: when a recorder is supplied, persist every SwarmEvent durably;
+        // otherwise fall back to structured stderr and count the events.
+        let unrecorded_events = Arc::new(UnrecordedSwarmEvents::default());
+        let fr_sink = swarm_recorder_sink(trace_id, recorder, Arc::clone(&unrecorded_events));
         // rank-4: fan out to BOTH the FR sink and the live board broadcast, so one
         // coordinator drives durable capture + the live operator board.
         let board_events = Arc::new(BroadcastSwarmSink::new(1024));
@@ -625,7 +877,7 @@ impl SwarmRuntimeState {
             concurrency_cap: concurrency,
             _writer_task: writer_task,
             board_events,
-            _fr_drain_task: fr_drain,
+            unrecorded_events,
             terminal_capture: None,
             capture_sinks: Arc::new(Mutex::new(HashMap::new())),
             spawn_template_store,
@@ -1523,23 +1775,20 @@ pub trait CloudAssistanceReceiptRecorder: Send + Sync {
     ) -> Result<CloudAssistanceReceiptRefIpc, String>;
 }
 
-pub struct PostgresCloudAssistanceReceiptRecorder {
+pub struct SurrealCloudAssistanceReceiptRecorder {
     store: ParallelSwarmStateRecoveryStore,
 }
 
-impl PostgresCloudAssistanceReceiptRecorder {
+impl SurrealCloudAssistanceReceiptRecorder {
     pub fn from_control_plane(control_plane: ControlPlaneStorage) -> Self {
         Self {
-            store: ParallelSwarmStateRecoveryStore::new(
-                control_plane.postgres_pool,
-                control_plane.database,
-            ),
+            store: ParallelSwarmStateRecoveryStore::new(control_plane.surreal),
         }
     }
 }
 
 #[async_trait]
-impl CloudAssistanceReceiptRecorder for PostgresCloudAssistanceReceiptRecorder {
+impl CloudAssistanceReceiptRecorder for SurrealCloudAssistanceReceiptRecorder {
     async fn record_cloud_fallback_basis(
         &self,
         request: CloudFallbackBasisRuntimeRequest,
@@ -1706,6 +1955,11 @@ pub struct SwarmResourceSnapshotIpc {
     /// Optional committed-memory ceiling, in bytes, for operator display.
     pub committed_memory_bytes_cap: Option<u64>,
     pub budget_exhausted: bool,
+    /// Swarm events of this app run that the Flight Recorder does not have. Zero is the healthy
+    /// state. A recorder that did not open counts every event.
+    pub swarm_events_not_recorded: u64,
+    /// Why the latest of them is missing.
+    pub swarm_events_not_recorded_reason: Option<String>,
 }
 
 /// Result of a chat generate: the full produced text + the token count. Honest
@@ -1723,6 +1977,20 @@ pub struct SwarmChatResponseIpc {
 // ---------------------------------------------------------------------------
 // Tauri commands (thin; delegate to the managed coordinator + side-table)
 // ---------------------------------------------------------------------------
+
+/// The text of every refused session start of this app.
+pub(super) const MODEL_START_UNAVAILABLE: &str =
+    "MODEL_START_UNAVAILABLE: this desktop app cannot start model sessions any more. \
+     Session starts move to the native Handshake app; this kind of start may not be available there yet.";
+
+/// The coordinator refuses every start without the model lane store of a signed-in account.
+/// Say so before anything is created for the start.
+pub(super) fn model_start_refusal(coordinator: &SwarmCoordinator) -> Option<&'static str> {
+    coordinator
+        .model_lane_store()
+        .is_none()
+        .then_some(MODEL_START_UNAVAILABLE)
+}
 
 #[derive(Debug)]
 enum SpawnCommandError {
@@ -1804,6 +2072,9 @@ async fn spawn_session_inner(
     request: SwarmSpawnRequestIpc,
     state: &SwarmRuntimeState,
 ) -> Result<SwarmInstanceIdIpc, SpawnCommandError> {
+    if let Some(refusal) = model_start_refusal(&state.coordinator()) {
+        return Err(SpawnCommandError::Validation(refusal.to_string()));
+    }
     let WarmRestoreHydration {
         request,
         auto_attached,
@@ -2284,6 +2555,8 @@ pub async fn kernel_swarm_resource_snapshot(
     let remaining = coordinator.remaining();
     let cap = state.concurrency_cap();
     let available = remaining.concurrency_permits_available;
+    let (swarm_events_not_recorded, swarm_events_not_recorded_reason) =
+        state.unrecorded_events.snapshot();
     Ok(SwarmResourceSnapshotIpc {
         concurrency_cap: cap,
         concurrency_in_use: cap.saturating_sub(available),
@@ -2295,6 +2568,8 @@ pub async fn kernel_swarm_resource_snapshot(
         committed_memory_bytes_remaining: remaining.committed_memory_bytes_remaining,
         committed_memory_bytes_cap: state.committed_memory_ceiling_bytes(),
         budget_exhausted: remaining.exhausted,
+        swarm_events_not_recorded,
+        swarm_events_not_recorded_reason,
     })
 }
 
@@ -2320,13 +2595,18 @@ async fn chat_generate_inner(
 ) -> Result<SwarmChatResponseIpc, String> {
     let trimmed = validate_chat_prompt(prompt)?;
     let (iid, runtime, model_id, provider) = resolve_chat_target(instance_id, state)?;
+    require_local_direct_chat(provider)?;
+    chat_generate_resolved_inner(iid, runtime, model_id, trimmed, state).await
+}
+
+fn require_local_direct_chat(provider: ProviderKind) -> Result<(), String> {
     if provider != ProviderKind::Local {
         return Err(
             "direct chat is local-only; cloud output requires receipt-gated cloud escalation"
                 .to_string(),
         );
     }
-    chat_generate_resolved_inner(iid, runtime, model_id, trimmed, state).await
+    Ok(())
 }
 
 fn validate_chat_prompt(prompt: &str) -> Result<&str, String> {
@@ -2355,6 +2635,17 @@ fn resolve_chat_target(
         .resolve_runtime(iid)
         .ok_or_else(|| format!("swarm session {iid} is no longer live (cancelled or reaped)"))?;
     Ok((iid, runtime, model_id, provider))
+}
+
+/// The local candidate of an escalation. A session of another provider is refused before it can
+/// generate: its output leaves this machine and needs the receipt of the cloud step.
+fn resolve_local_chat_target(
+    instance_id: &str,
+    state: &SwarmRuntimeState,
+) -> Result<(ModelInstanceId, Arc<dyn ModelRuntime>, ModelId), String> {
+    let (iid, runtime, model_id, provider) = resolve_chat_target(instance_id, state)?;
+    require_local_direct_chat(provider)?;
+    Ok((iid, runtime, model_id))
 }
 
 async fn chat_generate_resolved_inner(
@@ -2484,8 +2775,8 @@ async fn chat_generate_with_cloud_escalation_inner(
         request.task_class,
         Some(SwarmEscalationTaskClassIpc::ForceLocal)
     ) {
-        let (local_iid, local_runtime, local_model_id, _) =
-            match resolve_chat_target(&request.local_instance_id, state) {
+        let (local_iid, local_runtime, local_model_id) =
+            match resolve_local_chat_target(&request.local_instance_id, state) {
                 Ok(target) => target,
                 Err(local_error) => {
                     return Ok(SwarmChatGenerateWithCloudEscalationResponseIpc {
@@ -2556,8 +2847,8 @@ async fn chat_generate_with_cloud_escalation_inner(
         .await;
     }
 
-    let (local_iid, local_runtime, local_model_id, _) =
-        match resolve_chat_target(&request.local_instance_id, state) {
+    let (local_iid, local_runtime, local_model_id) =
+        match resolve_local_chat_target(&request.local_instance_id, state) {
             Ok(target) => target,
             Err(local_error) => {
                 return Ok(SwarmChatGenerateWithCloudEscalationResponseIpc {
@@ -2724,6 +3015,21 @@ async fn spawn_generate_cloud_escalation(
             distillation_trace: None,
         });
     };
+    // The fallback basis is a receipt for a cloud start: none is written for a start that is refused.
+    if let Some(refusal) = model_start_refusal(&state.coordinator()) {
+        return Ok(SwarmChatGenerateWithCloudEscalationResponseIpc {
+            selected: None,
+            escalated: true,
+            escalation_reason: Some(escalation_reason),
+            local_error: None,
+            local: local_trace.as_ref().map(|trace| trace.response.clone()),
+            cloud_instance: None,
+            cloud: None,
+            cloud_assistance_receipt: None,
+            cloud_error: Some(refusal.to_string()),
+            distillation_trace: None,
+        });
+    }
     let prompt_sha256 = sha256_hex(prompt.as_bytes());
     let fallback_basis = recorder
         .record_cloud_fallback_basis(CloudFallbackBasisRuntimeRequest {
@@ -3444,9 +3750,232 @@ mod tests {
     use super::*;
     use handshake_core::capabilities::CapabilityRegistry;
     use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::{EventFilter, RecorderError};
     use handshake_core::swarm_orchestration::state_recovery::AttributionMode;
     use handshake_core::terminal::TerminalRuntime;
     use std::collections::VecDeque;
+
+    enum RecorderFault {
+        Refuse,
+        /// The row is stored, but the answer is an error.
+        StoreAndRefuse,
+        Panic,
+    }
+
+    /// The real recorder behind a fault in its first `faults` calls.
+    struct FaultyRecorder {
+        inner: DuckDbFlightRecorder,
+        fault: RecorderFault,
+        faults: usize,
+        calls: Mutex<usize>,
+    }
+
+    impl FaultyRecorder {
+        fn new(fault: RecorderFault, faults: usize) -> Arc<Self> {
+            Arc::new(Self {
+                inner: DuckDbFlightRecorder::new_in_memory(7).expect("test recorder"),
+                fault,
+                faults,
+                calls: Mutex::new(0),
+            })
+        }
+
+        fn calls(&self) -> usize {
+            *self.calls.lock().expect("recorder lock")
+        }
+
+        async fn stored(&self) -> Vec<Uuid> {
+            let events = self.inner.list_events(EventFilter::default()).await;
+            let events = events.expect("stored events");
+            events.into_iter().map(|event| event.event_id).collect()
+        }
+    }
+
+    #[async_trait]
+    impl FlightRecorder for FaultyRecorder {
+        async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
+            tokio::task::yield_now().await;
+            let call = {
+                let mut calls = self.calls.lock().expect("recorder lock");
+                *calls += 1;
+                *calls
+            };
+            if call > self.faults {
+                return self.inner.record_event(event).await;
+            }
+            match self.fault {
+                RecorderFault::Refuse => {}
+                RecorderFault::StoreAndRefuse => self.inner.record_event(event).await?,
+                RecorderFault::Panic => panic!("test recorder panics"),
+            }
+            Err(RecorderError::SinkError("disk full".to_string()))
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, RecorderError> {
+            self.inner.enforce_retention().await
+        }
+
+        async fn list_events(
+            &self,
+            filter: EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+            self.inner.list_events(filter).await
+        }
+    }
+
+    fn test_swarm_sink(
+        recorder: Arc<FaultyRecorder>,
+    ) -> (Arc<dyn SwarmEventSink>, Arc<UnrecordedSwarmEvents>) {
+        let unrecorded = Arc::new(UnrecordedSwarmEvents::default());
+        let sink = swarm_recorder_sink(Uuid::now_v7(), Some(recorder), unrecorded.clone());
+        (sink, unrecorded)
+    }
+
+    fn swarm_ready_event() -> SwarmEvent {
+        SwarmEvent::SessionReady {
+            instance_id: ModelInstanceId::new(ModelId::new_v7(), 0),
+        }
+    }
+
+    fn swarm_end_event(event_id: Uuid) -> SwarmEvent {
+        SwarmEvent::SessionCancelled {
+            instance_id: ModelInstanceId::new(ModelId::new_v7(), 0),
+            reason: "test".to_string(),
+            event_id: Some(event_id),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_end_event_that_is_refused_once_is_stored_exactly_once_and_not_counted() {
+        for fault in [RecorderFault::Refuse, RecorderFault::StoreAndRefuse] {
+            let recorder = FaultyRecorder::new(fault, 1);
+            let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+            let event_id = Uuid::now_v7();
+
+            assert_eq!(sink.emit(swarm_end_event(event_id)), Ok(()));
+            assert_eq!(recorder.calls(), 2);
+            assert_eq!(recorder.stored().await, [event_id]);
+            assert_eq!(unrecorded.snapshot(), (0, None));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_recorder_that_always_refuses_lets_the_session_end_and_counts_the_event_once() {
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, usize::MAX);
+        let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+
+        assert_eq!(sink.emit(swarm_end_event(Uuid::now_v7())), Ok(()));
+        assert_eq!(recorder.calls(), SWARM_END_EVENT_ATTEMPTS as usize);
+        let (count, reason) = unrecorded.snapshot();
+        assert_eq!(count, 1);
+        assert!(reason.is_some_and(|reason| reason.contains("disk full")));
+    }
+
+    #[tokio::test]
+    async fn a_refused_start_event_does_not_stop_the_start_and_is_counted() {
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, 1);
+        let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+        let end = Uuid::now_v7();
+
+        assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
+        // The answer to the end event proves that the event before it was handled.
+        assert_eq!(sink.emit(swarm_end_event(end)), Ok(()));
+        assert_eq!(recorder.stored().await, [end]);
+        let (count, reason) = unrecorded.snapshot();
+        assert_eq!(count, 1);
+        assert!(reason.is_some_and(|reason| reason.contains("disk full")));
+    }
+
+    #[tokio::test]
+    async fn events_are_counted_when_the_writer_dies_with_them_in_its_queue() {
+        let recorder = FaultyRecorder::new(RecorderFault::Panic, 1);
+        let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+
+        assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
+        assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
+        // Its answer comes only after the queue is settled, or from the dead queue.
+        assert_eq!(sink.emit(swarm_end_event(Uuid::now_v7())), Ok(()));
+        for _ in 0..500 {
+            if unrecorded.snapshot().0 == 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(unrecorded.snapshot().0, 3);
+        assert_eq!(recorder.calls(), 1);
+    }
+
+    #[test]
+    fn an_event_that_is_stored_after_its_sender_gave_up_is_not_counted_any_more() {
+        let unrecorded = Arc::new(UnrecordedSwarmEvents::default());
+        let ticket = |settled| SwarmEventTicket {
+            event_id: Uuid::now_v7(),
+            kind: "test".to_string(),
+            result: Err("disk full".to_string()),
+            unrecorded: unrecorded.clone(),
+            waiting: Some((settled, Instant::now())),
+        };
+
+        let (settled, answer) = sync_channel(1);
+        let mut late = ticket(settled);
+        unrecorded.give_up(late.event_id, "test", &answer);
+        assert_eq!(unrecorded.snapshot().0, 1);
+        late.result = Ok(());
+        drop(late);
+        assert_eq!(unrecorded.snapshot(), (0, None));
+
+        // Refused in the end: still one event.
+        let (settled, answer) = sync_channel(1);
+        let refused = ticket(settled);
+        unrecorded.give_up(refused.event_id, "test", &answer);
+        drop(refused);
+        assert_eq!(unrecorded.snapshot().0, 1);
+
+        // Stored just before the sender gave up.
+        let (settled, answer) = sync_channel(1);
+        let mut stored = ticket(settled);
+        let event_id = stored.event_id;
+        stored.result = Ok(());
+        drop(stored);
+        unrecorded.give_up(event_id, "test", &answer);
+        assert_eq!(unrecorded.snapshot().0, 1);
+    }
+
+    #[test]
+    fn a_broken_recorder_does_not_flood_the_log() {
+        let mut state = UnrecordedState::default();
+        for _ in 0..1000 {
+            state.log_refusal("test", "disk full");
+        }
+        assert_eq!(state.refusals, 1000);
+        assert_eq!(state.refusals_logged, SWARM_REFUSALS_LOGGED);
+    }
+
+    #[tokio::test]
+    async fn without_a_recorder_no_event_is_refused_and_every_event_is_counted() {
+        let unrecorded = Arc::new(UnrecordedSwarmEvents::default());
+        let sink = swarm_recorder_sink(Uuid::now_v7(), None, unrecorded.clone());
+
+        assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
+        assert_eq!(sink.emit(swarm_end_event(Uuid::now_v7())), Ok(()));
+        let (count, reason) = unrecorded.snapshot();
+        assert_eq!(count, 2);
+        assert!(reason.is_some());
+    }
+
+    /// `block_in_place` would panic here, although the runtime has several threads.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_end_event_can_wait_for_its_answer_inside_a_local_set() {
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, 0);
+        let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+        let event_id = Uuid::now_v7();
+        let answer = tokio::task::LocalSet::new()
+            .run_until(async move { sink.emit(swarm_end_event(event_id)) })
+            .await;
+        assert_eq!(answer, Ok(()));
+        assert_eq!(recorder.stored().await, [event_id]);
+        assert_eq!(unrecorded.snapshot(), (0, None));
+    }
 
     #[derive(Default)]
     struct RecordingCloudAssistanceRecorder {
@@ -4081,6 +4610,20 @@ mod tests {
         assert!(state.live_tracked_sessions().is_empty());
     }
 
+    #[tokio::test]
+    async fn a_manual_start_is_refused_before_anything_is_created() {
+        let state = SwarmRuntimeState::production(std::path::Path::new(""));
+        let request = local_request("D:/__handshake_no_such_swarm_app_model__/model.safetensors");
+
+        let error = spawn_session_inner(request, &state)
+            .await
+            .expect_err("this app cannot start a model session");
+
+        assert_eq!(error.to_string(), MODEL_START_UNAVAILABLE);
+        assert_eq!(state.coordinator().live_session_count(), 0);
+        assert!(state.live_tracked_sessions().is_empty());
+    }
+
     /// `resolve_runtime` on an instance that was never spawned returns None
     /// (the chat command then surfaces a typed "no longer live" error).
     #[tokio::test]
@@ -4108,6 +4651,7 @@ mod tests {
     struct StaticCloudBuilder {
         provider: ProviderKind,
         builds: Arc<Mutex<Vec<Option<String>>>>,
+        generations: Arc<Mutex<usize>>,
         responses: Arc<Mutex<VecDeque<StaticGenerateResponse>>>,
         fallback: StaticGenerateResponse,
     }
@@ -4118,6 +4662,7 @@ mod tests {
             Self {
                 provider: ProviderKind::ByokCloud,
                 builds: Arc::new(Mutex::new(Vec::new())),
+                generations: Arc::new(Mutex::new(0)),
                 responses: Arc::new(Mutex::new(VecDeque::new())),
                 fallback: response,
             }
@@ -4131,6 +4676,7 @@ mod tests {
             Self {
                 provider: ProviderKind::ByokCloud,
                 builds: Arc::new(Mutex::new(Vec::new())),
+                generations: Arc::new(Mutex::new(0)),
                 responses: Arc::new(Mutex::new(VecDeque::from(responses))),
                 fallback,
             }
@@ -4138,6 +4684,10 @@ mod tests {
 
         fn build_count(&self) -> usize {
             self.builds.lock().expect("static builder lock").len()
+        }
+
+        fn generation_count(&self) -> usize {
+            *self.generations.lock().expect("static builder lock")
         }
 
         fn next_response(&self) -> StaticGenerateResponse {
@@ -4158,15 +4708,17 @@ mod tests {
         async fn build_loaded(
             &self,
             _model_name: &str,
-            session_id: Option<String>,
+            invocation_context: Option<handshake_core::model_runtime::cloud::CliInvocationContext>,
+            _working_dir: Option<&str>,
         ) -> Result<CloudLiveRuntime, String> {
             self.builds
                 .lock()
                 .expect("static builder lock")
-                .push(session_id);
+                .push(invocation_context.and_then(|context| context.session_id));
             Ok(CloudLiveRuntime {
                 runtime: Arc::new(StaticTokenRuntime {
                     response: self.next_response(),
+                    generations: Arc::clone(&self.generations),
                 }),
                 model_id: ModelId::new_v7(),
             })
@@ -4175,6 +4727,7 @@ mod tests {
 
     struct StaticTokenRuntime {
         response: StaticGenerateResponse,
+        generations: Arc<Mutex<usize>>,
     }
 
     #[async_trait]
@@ -4192,6 +4745,7 @@ mod tests {
         }
 
         fn generate(&self, _req: GenerateRequest) -> TokenStream {
+            *self.generations.lock().expect("static runtime lock") += 1;
             match &self.response {
                 StaticGenerateResponse::Text(text) => {
                     Box::pin(futures_util::stream::iter(vec![Ok(GeneratedToken {
@@ -4271,6 +4825,7 @@ mod tests {
             anthropic: None,
             openai: Some(builder),
             official_cli: None,
+            official_cli_by_provider: HashMap::new(),
         })
         .with_spawn_template_store(SpawnTemplateStore::new(app_data_root))
         .with_cloud_assistance_recorder(recorder.clone());
@@ -4285,6 +4840,7 @@ mod tests {
             anthropic: None,
             openai: Some(builder),
             official_cli: None,
+            official_cli_by_provider: HashMap::new(),
         })
         .with_spawn_template_store(SpawnTemplateStore::new(app_data_root))
     }
@@ -4305,7 +4861,7 @@ mod tests {
     async fn configured_cloud_lane_builds_a_live_cloud_session() {
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key-do-not-log".to_string())
+            .put("anthropic", "sk-ant-test-key-do-not-log")
             .expect("store anthropic key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
@@ -4365,7 +4921,7 @@ mod tests {
     async fn direct_chat_rejects_cloud_session_without_receipt_gate() {
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key-do-not-log".to_string())
+            .put("anthropic", "sk-ant-test-key-do-not-log")
             .expect("store anthropic key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
@@ -4443,7 +4999,7 @@ mod tests {
     async fn configured_lane_rejects_non_allowlisted_model_honestly() {
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key".to_string())
+            .put("anthropic", "sk-ant-test-key")
             .expect("store key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
@@ -4471,6 +5027,7 @@ mod tests {
                     anthropic: None,
                     openai: Some(builder.clone()),
                     official_cli: None,
+                    official_cli_by_provider: HashMap::new(),
                 },
                 None,
                 tmp.path(),
@@ -4513,7 +5070,7 @@ mod tests {
     async fn mixed_local_and_cloud_spawn_route_through_one_coordinator() {
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key".to_string())
+            .put("anthropic", "sk-ant-test-key")
             .expect("store key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
@@ -4527,15 +5084,12 @@ mod tests {
             build_spawn_request(&cloud_request("claude-sonnet-4")).expect("valid cloud request");
 
         // Local spawn (instance 1) — nonexistent artifact fails the real load.
-        let local_req = build_spawn_request(&local_request(
+        let mut local_req = build_spawn_request(&local_request(
             "D:/__handshake_no_such_mixed_model__/model.safetensors",
         ))
         .expect("valid local request");
         // Distinct instance index so the two sessions are independent.
-        let local_req = SpawnRequest {
-            instance_id: ModelInstanceId::new(local_req.instance_id.model_id, 1),
-            ..local_req
-        };
+        local_req.instance_id = ModelInstanceId::new(local_req.instance_id.model_id, 1);
 
         let c1 = coordinator.clone();
         let c2 = coordinator.clone();
@@ -4599,6 +5153,158 @@ mod tests {
             "force_local must not even spawn the explicit cloud request"
         );
         assert_eq!(state.coordinator().live_session_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn chat_generate_force_local_rejects_cloud_backed_local_instance_without_generation() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let builder = Arc::new(StaticCloudBuilder::openai(
+            "cloud-backed-output-must-not-appear",
+        ));
+        let state = state_with_static_openai_cloud(builder.clone(), tmp.path());
+        let mut cloud_backed_candidate = cloud_request("gpt-4o");
+        cloud_backed_candidate.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        let cloud_backed_instance = spawn_session_inner(cloud_backed_candidate, &state)
+            .await
+            .expect("cloud-backed candidate live");
+        assert_eq!(builder.build_count(), 1);
+        assert_eq!(builder.generation_count(), 0);
+
+        let mut cloud = cloud_request("gpt-4o");
+        cloud.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        let response = chat_generate_with_cloud_escalation_inner(
+            SwarmChatGenerateWithCloudEscalationRequestIpc {
+                local_instance_id: cloud_backed_instance.composite.clone(),
+                prompt: "must remain local".to_string(),
+                cloud,
+                task_class: Some(SwarmEscalationTaskClassIpc::ForceLocal),
+                local_confidence_basis_points: None,
+                min_local_confidence_basis_points: None,
+                validation_labels: Vec::new(),
+                cloud_assistance_receipt: None,
+            },
+            &state,
+        )
+        .await
+        .expect("command result");
+
+        assert_eq!(response.selected, None);
+        assert!(!response.escalated);
+        assert!(response.local.is_none());
+        assert!(response.cloud.is_none());
+        assert!(response.cloud_instance.is_none());
+        assert!(response.cloud_assistance_receipt.is_none());
+        assert!(
+            response
+                .local_error
+                .as_deref()
+                .is_some_and(|error| error.contains("receipt-gated cloud escalation")),
+            "local_error: {:?}",
+            response.local_error
+        );
+        assert!(
+            response
+                .cloud_error
+                .as_deref()
+                .is_some_and(|error| error.contains("force_local")),
+            "cloud_error: {:?}",
+            response.cloud_error
+        );
+        assert_eq!(
+            builder.build_count(),
+            1,
+            "force_local must not spawn another cloud session"
+        );
+        assert_eq!(
+            builder.generation_count(),
+            0,
+            "cloud-backed local_instance_id must not generate output"
+        );
+
+        state
+            .coordinator()
+            .cancel_session(
+                parse_instance_id(&cloud_backed_instance.composite).expect("parse cloud id"),
+                "test_cancel",
+            )
+            .await
+            .expect("cancel cloud-backed candidate");
+    }
+
+    #[tokio::test]
+    async fn chat_generate_routine_rejects_cloud_backed_local_instance_without_generation() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let builder = Arc::new(StaticCloudBuilder::openai(
+            "cloud-backed-output-must-not-appear",
+        ));
+        let state = state_with_static_openai_cloud(builder.clone(), tmp.path());
+        let mut cloud_backed_candidate = cloud_request("gpt-4o");
+        cloud_backed_candidate.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        let cloud_backed_instance = spawn_session_inner(cloud_backed_candidate, &state)
+            .await
+            .expect("cloud-backed candidate live");
+        assert_eq!(builder.build_count(), 1);
+        assert_eq!(builder.generation_count(), 0);
+
+        let mut cloud = cloud_request("gpt-4o");
+        cloud.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        let response = chat_generate_with_cloud_escalation_inner(
+            SwarmChatGenerateWithCloudEscalationRequestIpc {
+                local_instance_id: cloud_backed_instance.composite.clone(),
+                prompt: "routine local attempt".to_string(),
+                cloud,
+                task_class: Some(SwarmEscalationTaskClassIpc::Routine),
+                local_confidence_basis_points: None,
+                min_local_confidence_basis_points: None,
+                validation_labels: Vec::new(),
+                cloud_assistance_receipt: None,
+            },
+            &state,
+        )
+        .await
+        .expect("command result");
+
+        assert_eq!(response.selected, None);
+        assert!(!response.escalated);
+        assert!(response.local.is_none());
+        assert!(response.cloud.is_none());
+        assert!(response.cloud_instance.is_none());
+        assert!(response.cloud_assistance_receipt.is_none());
+        assert!(
+            response
+                .local_error
+                .as_deref()
+                .is_some_and(|error| error.contains("receipt-gated cloud escalation")),
+            "local_error: {:?}",
+            response.local_error
+        );
+        assert!(
+            response
+                .cloud_error
+                .as_deref()
+                .is_some_and(|error| error.contains("live local session attempt")),
+            "cloud_error: {:?}",
+            response.cloud_error
+        );
+        assert_eq!(
+            builder.build_count(),
+            1,
+            "routine rejection must not spawn an escalation session"
+        );
+        assert_eq!(
+            builder.generation_count(),
+            0,
+            "cloud-backed local_instance_id must not generate output"
+        );
+
+        state
+            .coordinator()
+            .cancel_session(
+                parse_instance_id(&cloud_backed_instance.composite).expect("parse cloud id"),
+                "test_cancel",
+            )
+            .await
+            .expect("cancel cloud-backed candidate");
     }
 
     #[tokio::test]
@@ -5140,6 +5846,109 @@ mod tests {
         assert_eq!(builder.build_count(), 1);
     }
 
+    /// Force the cloud lane for a local session that no longer exists: the receipt guards are then
+    /// reached before any session start.
+    async fn force_cloud_without_a_live_local_session(
+        state: &SwarmRuntimeState,
+        cloud_assistance_receipt: Option<CloudAssistanceReceiptContextIpc>,
+    ) -> SwarmChatGenerateWithCloudEscalationResponseIpc {
+        let mut cloud = cloud_request("gpt-4o");
+        cloud.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        chat_generate_with_cloud_escalation_inner(
+            SwarmChatGenerateWithCloudEscalationRequestIpc {
+                local_instance_id: ModelInstanceId::new(ModelId::new_v7(), 0).to_string(),
+                prompt: "force the cloud lane".to_string(),
+                cloud,
+                task_class: Some(SwarmEscalationTaskClassIpc::ForceCloud),
+                local_confidence_basis_points: None,
+                min_local_confidence_basis_points: None,
+                validation_labels: Vec::new(),
+                cloud_assistance_receipt,
+            },
+            state,
+        )
+        .await
+        .expect("command result")
+    }
+
+    /// Asserts the exact refusal, so that a refused session start cannot take its place.
+    fn assert_refused_before_the_cloud_start(
+        response: &SwarmChatGenerateWithCloudEscalationResponseIpc,
+        refusal: &str,
+    ) {
+        assert_eq!(response.cloud_error.as_deref(), Some(refusal));
+        assert!(response.escalated);
+        assert_eq!(response.selected, None);
+        assert!(response.cloud.is_none());
+        assert!(response.cloud_instance.is_none());
+        assert!(response.cloud_assistance_receipt.is_none());
+        assert!(response.distillation_trace.is_none());
+    }
+
+    #[tokio::test]
+    async fn forced_cloud_without_receipt_context_is_refused_by_the_receipt_guard() {
+        const REFUSAL: &str = "cloud assistance receipt context is required for cloud output";
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let terminal = test_terminal_runtime();
+        let builder = Arc::new(StaticCloudBuilder::openai("cloud-output-without-context"));
+        let (state, receipt_recorder) =
+            state_with_static_openai_cloud_and_recorder(builder.clone(), tmp.path());
+        let state = state.with_terminal_capture(terminal.clone());
+
+        let response = force_cloud_without_a_live_local_session(&state, None).await;
+
+        assert_refused_before_the_cloud_start(&response, REFUSAL);
+        assert!(receipt_recorder.fallback_requests().is_empty());
+        assert!(receipt_recorder.recorded().is_empty());
+        assert_eq!(builder.build_count(), 0);
+        assert!(
+            terminal.list_sessions().is_empty(),
+            "a refused escalation must not open a terminal capture"
+        );
+
+        // The same request with a receipt context passes the guard. This app then refuses the start
+        // itself, before a fallback basis is recorded.
+        let context = cloud_receipt_context("forced-with-context");
+        let response = force_cloud_without_a_live_local_session(&state, Some(context)).await;
+        assert_refused_before_the_cloud_start(&response, MODEL_START_UNAVAILABLE);
+        assert!(receipt_recorder.fallback_requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn forced_cloud_without_receipt_recorder_is_refused_by_the_receipt_guard() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let builder = Arc::new(StaticCloudBuilder::openai("cloud-output-without-recorder"));
+        let state = state_with_static_openai_cloud_without_recorder(builder.clone(), tmp.path());
+
+        let context = cloud_receipt_context("forced-without-recorder");
+        let response = force_cloud_without_a_live_local_session(&state, Some(context)).await;
+
+        assert_refused_before_the_cloud_start(
+            &response,
+            "cloud assistance receipt recorder is not configured",
+        );
+        assert_eq!(builder.build_count(), 0);
+    }
+
+    #[test]
+    fn direct_chat_accepts_only_a_local_provider() {
+        assert_eq!(require_local_direct_chat(ProviderKind::Local), Ok(()));
+        for other in [
+            ProviderKind::ExternalCompat,
+            ProviderKind::ByokCloud,
+            ProviderKind::OfficialCli,
+        ] {
+            assert_eq!(
+                require_local_direct_chat(other),
+                Err(
+                    "direct chat is local-only; cloud output requires receipt-gated cloud escalation"
+                        .to_string()
+                ),
+                "{other:?}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn generic_chat_rejects_cloud_sessions_without_receipt_gate() {
         let tmp = tempfile::tempdir().expect("tempdir");
@@ -5429,6 +6238,7 @@ mod tests {
                 model_id: iid.model_id,
                 runtime: Arc::new(StaticTokenRuntime {
                     response: StaticGenerateResponse::Text("warm".to_string()),
+                    generations: Arc::new(Mutex::new(0)),
                 }),
                 runtime_binding: RuntimeBinding::LlamaCpp,
                 provider: ProviderKind::Local,
@@ -5480,6 +6290,7 @@ mod tests {
                 model_id: iid.model_id,
                 runtime: Arc::new(StaticTokenRuntime {
                     response: StaticGenerateResponse::Text("warm".to_string()),
+                    generations: Arc::new(Mutex::new(0)),
                 }),
                 runtime_binding: RuntimeBinding::LlamaCpp,
                 provider: ProviderKind::Local,
@@ -5559,7 +6370,7 @@ mod tests {
         let store = SpawnTemplateStore::new(tmp.path());
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key".to_string())
+            .put("anthropic", "sk-ant-test-key")
             .expect("store key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,

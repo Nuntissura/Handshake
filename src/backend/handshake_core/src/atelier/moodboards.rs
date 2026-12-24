@@ -4,21 +4,20 @@
 //! snapshot. The exact source JSON is preserved for round-trip export, while a
 //! JSONB projection and typed Rust model provide validation/query surfaces.
 
-use std::collections::{BTreeMap, HashSet};
-
 use chrono::{DateTime, Utc};
-use jsonschema::{Draft, JSONSchema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use sqlx::Row;
+use crate::storage::artifacts::sha256_hex;
+use surrealdb::types::{Datetime, RecordId, SurrealValue, Uuid as SurrealUuid};
 use uuid::Uuid;
 
 use super::documents::CharacterDocumentType;
-use super::{event_ref_for_text, AtelierError, AtelierResult, AtelierStore};
+use super::{atelier_event_sql, event_ref_for_text, AtelierError, AtelierResult, AtelierStore};
 
-pub const MOODBOARD_SCHEMA_ID: &str = "hsk.atelier.moodboard@1";
-const MOODBOARD_SCHEMA_VERSION: i64 = 1;
+pub use handshake_ckc_moodboard::{
+    MoodboardDocument, MoodboardCanvas, MoodboardPoint, MoodboardSize, MoodboardLayer, MoodboardImageElement, MoodboardTextElement, MoodboardShapeElement, MoodboardConnector, MoodboardFolder, MoodboardGuide, MoodboardFlags, MoodboardStyle, MoodboardHistoryEntry, MOODBOARD_SCHEMA_ID,
+};
+use handshake_ckc_moodboard::MOODBOARD_SCHEMA_VERSION;
 const MOODBOARD_OPERATION_RECEIPT_SCHEMA_ID: &str = "hsk.atelier.moodboard_operation_receipt@1";
 const MOODBOARD_EXPORT_MANIFEST_SCHEMA_ID: &str = "hsk.atelier.moodboard_export_manifest@1";
 const MOODBOARD_EXPORT_RECEIPT_SCHEMA_ID: &str = "hsk.atelier.moodboard_export_receipt@1";
@@ -40,6 +39,10 @@ pub mod moodboard_event_family {
 pub struct NewMoodboardSnapshot {
     pub document_id: Uuid,
     pub raw_json_text: String,
+    /// WP-CKC MT-012 optimistic concurrency: when set, the snapshot is refused
+    /// with [`AtelierError::Conflict`] unless the moodboard document's current
+    /// version is exactly this id. `None` skips the check.
+    pub expected_document_version_id: Option<Uuid>,
     pub author: String,
 }
 
@@ -190,706 +193,126 @@ pub struct MoodboardExportRequest {
     pub created_at_utc: DateTime<Utc>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardDocument {
-    pub schema_id: String,
-    pub schema_version: i64,
-    pub moodboard_id: Uuid,
-    pub name: String,
-    pub description: Option<String>,
-    pub canvas: MoodboardCanvas,
-    pub layers: Vec<MoodboardLayer>,
-    pub images: Vec<MoodboardImageElement>,
-    #[serde(rename = "text")]
-    pub text: Vec<MoodboardTextElement>,
-    pub shapes: Vec<MoodboardShapeElement>,
-    pub connectors: Vec<MoodboardConnector>,
-    pub folders: Vec<MoodboardFolder>,
-    pub guides: Vec<MoodboardGuide>,
-    pub flags: MoodboardFlags,
-    pub style: MoodboardStyle,
-    pub history: Vec<MoodboardHistoryEntry>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardCanvas {
-    pub width: f64,
-    pub height: f64,
-    pub background_color: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardPoint {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardSize {
-    pub width: f64,
-    pub height: f64,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardLayer {
-    pub layer_id: Uuid,
-    pub name: String,
-    pub order: i64,
-    pub visible: bool,
-    pub locked: bool,
-    pub opacity: f64,
-    pub parent_layer_id: Option<Uuid>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardImageElement {
-    pub element_id: Uuid,
-    pub layer_id: Uuid,
-    pub asset_id: Option<Uuid>,
-    pub source: String,
-    pub url: Option<String>,
-    pub position: MoodboardPoint,
-    pub size: MoodboardSize,
-    pub rotation: f64,
-    pub opacity: f64,
-    pub flags: BTreeMap<String, Value>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardTextElement {
-    pub element_id: Uuid,
-    pub layer_id: Uuid,
-    pub content: String,
-    pub font: String,
-    pub font_size: f64,
-    pub color: String,
-    pub position: MoodboardPoint,
-    pub rotation: f64,
-    pub flags: BTreeMap<String, Value>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardShapeElement {
-    pub element_id: Uuid,
-    pub layer_id: Uuid,
-    pub shape_type: String,
-    pub position: MoodboardPoint,
-    pub size: MoodboardSize,
-    pub rotation: f64,
-    pub fill: String,
-    pub stroke: String,
-    pub stroke_width: f64,
-    pub flags: BTreeMap<String, Value>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardConnector {
-    pub connector_id: Uuid,
-    pub layer_id: Uuid,
-    pub from_element_id: Uuid,
-    pub to_element_id: Uuid,
-    pub points: Vec<MoodboardPoint>,
-    pub style: BTreeMap<String, Value>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardFolder {
-    pub folder_id: Uuid,
-    pub name: String,
-    pub collapsed: bool,
-    pub children: Vec<Uuid>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardGuide {
-    pub guide_id: Uuid,
-    pub axis: String,
-    pub position: f64,
-    pub locked: bool,
-    pub label: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardFlags {
-    pub locked: bool,
-    pub archived: bool,
-    pub operator_reviewed: bool,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardStyle {
-    pub dominant_colors: Vec<String>,
-    pub mood_keywords: Vec<String>,
-    pub style_description: String,
-    pub suggested_presets: Vec<Uuid>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MoodboardHistoryEntry {
-    pub history_id: Uuid,
-    pub at: DateTime<Utc>,
-    pub actor: String,
-    pub operation: String,
-    pub summary: String,
-}
-
 fn require_non_empty_trimmed(field: &str, value: &str) -> AtelierResult<String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Err(AtelierError::Validation(format!(
-            "{field} must not be empty"
-        )));
-    }
-    Ok(trimmed.to_string())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
-fn uuid_schema() -> Value {
-    serde_json::json!({
-        "type": "string",
-        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-    })
-}
-
-fn point_schema() -> Value {
-    serde_json::json!({
-        "type": "object",
-        "required": ["x", "y"],
-        "additionalProperties": false,
-        "properties": {
-            "x": { "type": "number" },
-            "y": { "type": "number" }
-        }
-    })
-}
-
-fn size_schema() -> Value {
-    serde_json::json!({
-        "type": "object",
-        "required": ["width", "height"],
-        "additionalProperties": false,
-        "properties": {
-            "width": { "type": "number", "exclusiveMinimum": 0 },
-            "height": { "type": "number", "exclusiveMinimum": 0 }
-        }
-    })
-}
-
-fn flags_schema() -> Value {
-    serde_json::json!({
-        "type": "object",
-        "additionalProperties": { "type": "boolean" }
-    })
-}
-
-fn style_map_schema() -> Value {
-    serde_json::json!({
-        "type": "object",
-        "additionalProperties": {
-            "type": ["string", "number", "integer", "boolean", "null"]
-        }
-    })
-}
-
-fn moodboard_json_schema() -> Value {
-    let uuid = uuid_schema();
-    let nullable_uuid = serde_json::json!({ "anyOf": [uuid.clone(), { "type": "null" }] });
-    let point = point_schema();
-    let size = size_schema();
-    let element_flags = flags_schema();
-    let style_map = style_map_schema();
-
-    serde_json::json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "required": [
-            "schema_id",
-            "schema_version",
-            "moodboard_id",
-            "name",
-            "canvas",
-            "layers",
-            "images",
-            "text",
-            "shapes",
-            "connectors",
-            "folders",
-            "guides",
-            "flags",
-            "style",
-            "history"
-        ],
-        "additionalProperties": false,
-        "properties": {
-            "schema_id": { "const": MOODBOARD_SCHEMA_ID },
-            "schema_version": { "const": MOODBOARD_SCHEMA_VERSION },
-            "moodboard_id": uuid.clone(),
-            "name": { "type": "string", "minLength": 1 },
-            "description": { "type": ["string", "null"] },
-            "canvas": {
-                "type": "object",
-                "required": ["width", "height", "background_color"],
-                "additionalProperties": false,
-                "properties": {
-                    "width": { "type": "number", "exclusiveMinimum": 0 },
-                    "height": { "type": "number", "exclusiveMinimum": 0 },
-                    "background_color": { "type": "string", "minLength": 1 }
-                }
-            },
-            "layers": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": [
-                        "layer_id",
-                        "name",
-                        "order",
-                        "visible",
-                        "locked",
-                        "opacity",
-                        "parent_layer_id"
-                    ],
-                    "additionalProperties": false,
-                    "properties": {
-                        "layer_id": uuid.clone(),
-                        "name": { "type": "string", "minLength": 1 },
-                        "order": { "type": "integer" },
-                        "visible": { "type": "boolean" },
-                        "locked": { "type": "boolean" },
-                        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
-                        "parent_layer_id": nullable_uuid.clone()
-                    }
-                }
-            },
-            "images": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": [
-                        "element_id",
-                        "layer_id",
-                        "asset_id",
-                        "source",
-                        "url",
-                        "position",
-                        "size",
-                        "rotation",
-                        "opacity",
-                        "flags"
-                    ],
-                    "additionalProperties": false,
-                    "properties": {
-                        "element_id": uuid.clone(),
-                        "layer_id": uuid.clone(),
-                        "asset_id": nullable_uuid.clone(),
-                        "source": { "type": "string", "enum": ["local", "web", "generated"] },
-                        "url": { "type": ["string", "null"] },
-                        "position": point.clone(),
-                        "size": size.clone(),
-                        "rotation": { "type": "number" },
-                        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
-                        "flags": element_flags.clone()
-                    }
-                }
-            },
-            "text": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": [
-                        "element_id",
-                        "layer_id",
-                        "content",
-                        "font",
-                        "font_size",
-                        "color",
-                        "position",
-                        "rotation",
-                        "flags"
-                    ],
-                    "additionalProperties": false,
-                    "properties": {
-                        "element_id": uuid.clone(),
-                        "layer_id": uuid.clone(),
-                        "content": { "type": "string" },
-                        "font": { "type": "string", "minLength": 1 },
-                        "font_size": { "type": "number", "exclusiveMinimum": 0 },
-                        "color": { "type": "string", "minLength": 1 },
-                        "position": point.clone(),
-                        "rotation": { "type": "number" },
-                        "flags": element_flags.clone()
-                    }
-                }
-            },
-            "shapes": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": [
-                        "element_id",
-                        "layer_id",
-                        "shape_type",
-                        "position",
-                        "size",
-                        "rotation",
-                        "fill",
-                        "stroke",
-                        "stroke_width",
-                        "flags"
-                    ],
-                    "additionalProperties": false,
-                    "properties": {
-                        "element_id": uuid.clone(),
-                        "layer_id": uuid.clone(),
-                        "shape_type": { "type": "string", "minLength": 1 },
-                        "position": point.clone(),
-                        "size": size.clone(),
-                        "rotation": { "type": "number" },
-                        "fill": { "type": "string", "minLength": 1 },
-                        "stroke": { "type": "string", "minLength": 1 },
-                        "stroke_width": { "type": "number", "minimum": 0 },
-                        "flags": element_flags.clone()
-                    }
-                }
-            },
-            "connectors": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": [
-                        "connector_id",
-                        "layer_id",
-                        "from_element_id",
-                        "to_element_id",
-                        "points",
-                        "style"
-                    ],
-                    "additionalProperties": false,
-                    "properties": {
-                        "connector_id": uuid.clone(),
-                        "layer_id": uuid.clone(),
-                        "from_element_id": uuid.clone(),
-                        "to_element_id": uuid.clone(),
-                        "points": {
-                            "type": "array",
-                            "minItems": 1,
-                            "items": point.clone()
-                        },
-                        "style": style_map.clone()
-                    }
-                }
-            },
-            "folders": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": ["folder_id", "name", "collapsed", "children"],
-                    "additionalProperties": false,
-                    "properties": {
-                        "folder_id": uuid.clone(),
-                        "name": { "type": "string", "minLength": 1 },
-                        "collapsed": { "type": "boolean" },
-                        "children": {
-                            "type": "array",
-                            "items": uuid.clone(),
-                            "uniqueItems": true
-                        }
-                    }
-                }
-            },
-            "guides": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": ["guide_id", "axis", "position", "locked", "label"],
-                    "additionalProperties": false,
-                    "properties": {
-                        "guide_id": uuid.clone(),
-                        "axis": { "type": "string", "enum": ["horizontal", "vertical"] },
-                        "position": { "type": "number" },
-                        "locked": { "type": "boolean" },
-                        "label": { "type": ["string", "null"] }
-                    }
-                }
-            },
-            "flags": {
-                "type": "object",
-                "required": ["locked", "archived", "operator_reviewed"],
-                "additionalProperties": { "type": "boolean" },
-                "properties": {
-                    "locked": { "type": "boolean" },
-                    "archived": { "type": "boolean" },
-                    "operator_reviewed": { "type": "boolean" }
-                }
-            },
-            "style": {
-                "type": "object",
-                "required": [
-                    "dominant_colors",
-                    "mood_keywords",
-                    "style_description",
-                    "suggested_presets"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                    "dominant_colors": {
-                        "type": "array",
-                        "items": { "type": "string", "minLength": 1 },
-                        "uniqueItems": true
-                    },
-                    "mood_keywords": {
-                        "type": "array",
-                        "items": { "type": "string", "minLength": 1 },
-                        "uniqueItems": true
-                    },
-                    "style_description": { "type": "string" },
-                    "suggested_presets": {
-                        "type": "array",
-                        "items": uuid.clone(),
-                        "uniqueItems": true
-                    }
-                }
-            },
-            "history": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": ["history_id", "at", "actor", "operation", "summary"],
-                    "additionalProperties": false,
-                    "properties": {
-                        "history_id": uuid,
-                        "at": { "type": "string", "minLength": 1 },
-                        "actor": { "type": "string", "minLength": 1 },
-                        "operation": { "type": "string", "minLength": 1 },
-                        "summary": { "type": "string" }
-                    }
-                }
-            }
-        }
-    })
-}
-
-fn validate_against_schema(document: &Value) -> AtelierResult<()> {
-    let schema = moodboard_json_schema();
-    let compiled = JSONSchema::options()
-        .with_draft(Draft::Draft202012)
-        .compile(&schema)
-        .map_err(|err| {
-            AtelierError::Validation(format!(
-                "invalid moodboard Draft 2020-12 JSON Schema: {err}"
-            ))
-        })?;
-
-    if let Err(errors) = compiled.validate(document) {
-        let details = errors
-            .take(5)
-            .map(|err| format!("{} at {}", err, err.instance_path))
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(AtelierError::Validation(format!(
-            "moodboard JSON failed Draft 2020-12 validation: {details}"
-        )));
-    }
-    Ok(())
+    handshake_ckc_moodboard::require_non_empty_trimmed(field, value)
+        .map_err(AtelierError::Validation)
 }
 
 fn parse_and_validate_moodboard(raw_json_text: &str) -> AtelierResult<(Value, MoodboardDocument)> {
-    require_non_empty_trimmed("raw_json_text", raw_json_text)?;
-    let moodboard_json: Value = serde_json::from_str(raw_json_text).map_err(|err| {
-        AtelierError::Validation(format!("moodboard JSON could not be parsed: {err}"))
-    })?;
-    validate_against_schema(&moodboard_json)?;
-    let moodboard: MoodboardDocument =
-        serde_json::from_value(moodboard_json.clone()).map_err(|err| {
-            AtelierError::Validation(format!("moodboard JSON did not match typed model: {err}"))
-        })?;
-    validate_layer_model(&moodboard)?;
-    Ok((moodboard_json, moodboard))
+    handshake_ckc_moodboard::parse_and_validate_moodboard(raw_json_text)
+        .map_err(AtelierError::Validation)
 }
 
-fn insert_uuid(
-    ids: &mut HashSet<Uuid>,
-    kind: &str,
-    id: Uuid,
-    parent: Option<Uuid>,
-) -> AtelierResult<()> {
-    if !ids.insert(id) {
-        let parent_text = parent
-            .map(|value| format!(" in {value}"))
-            .unwrap_or_default();
-        return Err(AtelierError::Validation(format!(
-            "duplicate moodboard {kind} id {id}{parent_text}"
-        )));
-    }
-    Ok(())
+#[derive(SurrealValue)]
+struct MoodboardSnapshotRow {
+    snapshot_id: SurrealUuid,
+    document_id: SurrealUuid,
+    document_version_id: SurrealUuid,
+    schema_id: String,
+    schema_version: i64,
+    raw_json_text: String,
+    moodboard_json: Value,
+    content_sha256: String,
+    author: String,
+    created_at_utc: Datetime,
+    doc_type: Option<String>,
+    version_document_id: Option<SurrealUuid>,
 }
 
-fn validate_layer_model(moodboard: &MoodboardDocument) -> AtelierResult<()> {
-    let mut layer_ids = HashSet::new();
-    for layer in &moodboard.layers {
-        insert_uuid(&mut layer_ids, "layer", layer.layer_id, None)?;
-    }
-    for layer in &moodboard.layers {
-        if let Some(parent_layer_id) = layer.parent_layer_id {
-            if parent_layer_id == layer.layer_id {
-                return Err(AtelierError::Validation(format!(
-                    "moodboard layer {} cannot parent itself",
-                    layer.layer_id
-                )));
-            }
-            if !layer_ids.contains(&parent_layer_id) {
-                return Err(AtelierError::Validation(format!(
-                    "moodboard layer {} references missing parent layer {parent_layer_id}",
-                    layer.layer_id
-                )));
-            }
-        }
-    }
+impl TryFrom<MoodboardSnapshotRow> for MoodboardSnapshot {
+    type Error = AtelierError;
 
-    let mut element_ids = HashSet::new();
-    for image in &moodboard.images {
-        require_layer(&layer_ids, image.layer_id, "image", image.element_id)?;
-        insert_uuid(&mut element_ids, "element", image.element_id, None)?;
+    fn try_from(row: MoodboardSnapshotRow) -> AtelierResult<Self> {
+        let moodboard_json = row.moodboard_json;
+        let moodboard: MoodboardDocument =
+            serde_json::from_value(moodboard_json.clone()).map_err(|err| {
+                AtelierError::Validation(format!(
+                    "stored moodboard JSON did not match model: {err}"
+                ))
+            })?;
+        Ok(MoodboardSnapshot {
+            snapshot_id: row.snapshot_id.into(),
+            document_id: row.document_id.into(),
+            document_version_id: row.document_version_id.into(),
+            schema_id: row.schema_id,
+            schema_version: row.schema_version,
+            raw_json_text: row.raw_json_text,
+            moodboard_json,
+            moodboard,
+            content_sha256: row.content_sha256,
+            author: row.author,
+            created_at_utc: row.created_at_utc.into(),
+        })
     }
-    for text in &moodboard.text {
-        require_layer(&layer_ids, text.layer_id, "text", text.element_id)?;
-        insert_uuid(&mut element_ids, "element", text.element_id, None)?;
-    }
-    for shape in &moodboard.shapes {
-        require_layer(&layer_ids, shape.layer_id, "shape", shape.element_id)?;
-        insert_uuid(&mut element_ids, "element", shape.element_id, None)?;
-    }
-
-    let mut connector_ids = HashSet::new();
-    for connector in &moodboard.connectors {
-        require_layer(
-            &layer_ids,
-            connector.layer_id,
-            "connector",
-            connector.connector_id,
-        )?;
-        insert_uuid(
-            &mut connector_ids,
-            "connector",
-            connector.connector_id,
-            None,
-        )?;
-        if !element_ids.contains(&connector.from_element_id) {
-            return Err(AtelierError::Validation(format!(
-                "moodboard connector {} references missing from_element_id {}",
-                connector.connector_id, connector.from_element_id
-            )));
-        }
-        if !element_ids.contains(&connector.to_element_id) {
-            return Err(AtelierError::Validation(format!(
-                "moodboard connector {} references missing to_element_id {}",
-                connector.connector_id, connector.to_element_id
-            )));
-        }
-    }
-
-    let mut folder_ids = HashSet::new();
-    let mut folder_child_ids = element_ids.clone();
-    folder_child_ids.extend(connector_ids.iter().copied());
-    folder_child_ids.extend(layer_ids.iter().copied());
-    for folder in &moodboard.folders {
-        insert_uuid(&mut folder_ids, "folder", folder.folder_id, None)?;
-        for child in &folder.children {
-            if !folder_child_ids.contains(child) {
-                return Err(AtelierError::Validation(format!(
-                    "moodboard folder {} references missing child {child}",
-                    folder.folder_id
-                )));
-            }
-        }
-    }
-
-    let mut guide_ids = HashSet::new();
-    for guide in &moodboard.guides {
-        insert_uuid(&mut guide_ids, "guide", guide.guide_id, None)?;
-    }
-    let mut history_ids = HashSet::new();
-    for entry in &moodboard.history {
-        insert_uuid(&mut history_ids, "history", entry.history_id, None)?;
-    }
-
-    Ok(())
 }
 
-fn require_layer(
-    layer_ids: &HashSet<Uuid>,
-    layer_id: Uuid,
-    kind: &str,
-    element_id: Uuid,
-) -> AtelierResult<()> {
-    if !layer_ids.contains(&layer_id) {
-        return Err(AtelierError::Validation(format!(
-            "moodboard {kind} {element_id} references missing layer {layer_id}"
-        )));
+#[derive(SurrealValue)]
+struct MoodboardOperationReceiptRow {
+    operation_id: SurrealUuid,
+    snapshot_id: SurrealUuid,
+    document_id: SurrealUuid,
+    document_version_id: SurrealUuid,
+    operation_kind: String,
+    operation_payload: Value,
+    operation_payload_sha256: String,
+    receipt_json: Value,
+    actor: String,
+    created_at_utc: Datetime,
+}
+
+impl TryFrom<MoodboardOperationReceiptRow> for MoodboardOperationReceipt {
+    type Error = AtelierError;
+
+    fn try_from(row: MoodboardOperationReceiptRow) -> AtelierResult<Self> {
+        Ok(MoodboardOperationReceipt {
+            operation_id: row.operation_id.into(),
+            snapshot_id: row.snapshot_id.into(),
+            document_id: row.document_id.into(),
+            document_version_id: row.document_version_id.into(),
+            operation_kind: MoodboardOperationKind::from_token(&row.operation_kind)?,
+            operation_payload: row.operation_payload,
+            operation_payload_sha256: row.operation_payload_sha256,
+            receipt_json: row.receipt_json,
+            actor: row.actor,
+            created_at_utc: row.created_at_utc.into(),
+        })
     }
-    Ok(())
 }
 
-fn snapshot_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<MoodboardSnapshot> {
-    let moodboard_json: Value = row.get("moodboard_json");
-    let moodboard: MoodboardDocument =
-        serde_json::from_value(moodboard_json.clone()).map_err(|err| {
-            AtelierError::Validation(format!("stored moodboard JSON did not match model: {err}"))
-        })?;
-    Ok(MoodboardSnapshot {
-        snapshot_id: row.get("snapshot_id"),
-        document_id: row.get("document_id"),
-        document_version_id: row.get("document_version_id"),
-        schema_id: row.get("schema_id"),
-        schema_version: row.get("schema_version"),
-        raw_json_text: row.get("raw_json_text"),
-        moodboard_json,
-        moodboard,
-        content_sha256: row.get("content_sha256"),
-        author: row.get("author"),
-        created_at_utc: row.get("created_at_utc"),
-    })
+#[derive(SurrealValue)]
+struct MoodboardExportRequestRow {
+    export_id: SurrealUuid,
+    snapshot_id: SurrealUuid,
+    document_id: SurrealUuid,
+    document_version_id: SurrealUuid,
+    format: String,
+    status: String,
+    label: Option<String>,
+    manifest_json: Value,
+    receipt_json: Value,
+    requested_by: String,
+    created_at_utc: Datetime,
+    inserted: Option<bool>,
 }
 
-fn operation_receipt_from_row(
-    row: &sqlx::postgres::PgRow,
-) -> AtelierResult<MoodboardOperationReceipt> {
-    let operation_kind_token: String = row.get("operation_kind");
-    Ok(MoodboardOperationReceipt {
-        operation_id: row.get("operation_id"),
-        snapshot_id: row.get("snapshot_id"),
-        document_id: row.get("document_id"),
-        document_version_id: row.get("document_version_id"),
-        operation_kind: MoodboardOperationKind::from_token(&operation_kind_token)?,
-        operation_payload: row.get("operation_payload"),
-        operation_payload_sha256: row.get("operation_payload_sha256"),
-        receipt_json: row.get("receipt_json"),
-        actor: row.get("actor"),
-        created_at_utc: row.get("created_at_utc"),
-    })
-}
+impl TryFrom<MoodboardExportRequestRow> for MoodboardExportRequest {
+    type Error = AtelierError;
 
-fn export_request_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<MoodboardExportRequest> {
-    let format_token: String = row.get("format");
-    let status_token: String = row.get("status");
-    Ok(MoodboardExportRequest {
-        export_id: row.get("export_id"),
-        snapshot_id: row.get("snapshot_id"),
-        document_id: row.get("document_id"),
-        document_version_id: row.get("document_version_id"),
-        format: MoodboardExportFormat::from_token(&format_token)?,
-        status: MoodboardExportStatus::from_token(&status_token)?,
-        label: row.get("label"),
-        manifest_json: row.get("manifest_json"),
-        receipt_json: row.get("receipt_json"),
-        requested_by: row.get("requested_by"),
-        created_at_utc: row.get("created_at_utc"),
-    })
+    fn try_from(row: MoodboardExportRequestRow) -> AtelierResult<Self> {
+        Ok(MoodboardExportRequest {
+            export_id: row.export_id.into(),
+            snapshot_id: row.snapshot_id.into(),
+            document_id: row.document_id.into(),
+            document_version_id: row.document_version_id.into(),
+            format: MoodboardExportFormat::from_token(&row.format)?,
+            status: MoodboardExportStatus::from_token(&row.status)?,
+            label: row.label,
+            manifest_json: row.manifest_json,
+            receipt_json: row.receipt_json,
+            requested_by: row.requested_by,
+            created_at_utc: row.created_at_utc.into(),
+        })
+    }
 }
 
 fn moodboard_counts_json(snapshot: &MoodboardSnapshot) -> Value {
@@ -996,42 +419,213 @@ fn validate_snapshot_join_invariants(
     Ok(())
 }
 
+#[derive(SurrealValue)]
+struct UuidBinding {
+    id: SurrealUuid,
+}
+
+#[derive(SurrealValue)]
+struct DocumentIdBinding {
+    document_id: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct SnapshotIdBinding {
+    snapshot_id: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct ExportLookupBinding {
+    snapshot_id: RecordId,
+    format: String,
+}
+
+#[derive(SurrealValue)]
+struct DocumentHeadRow {
+    doc_type: String,
+    /// `atelier_character_document.current_version_id` is `option<uuid>` in schema.surql
+    /// (the same shape `documents.rs` / `links.rs` read); MT-141 R5.
+    current_version_id: Option<SurrealUuid>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct MoodboardSnapshotBindings {
+    record_id: RecordId,
+    snapshot_id: SurrealUuid,
+    document_id: RecordId,
+    document_version_id: RecordId,
+    schema_id: String,
+    schema_version: i64,
+    raw_json_text: String,
+    moodboard_json: Value,
+    content_sha256: String,
+    author: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct MoodboardOperationBindings {
+    record_id: RecordId,
+    operation_id: SurrealUuid,
+    snapshot_id: RecordId,
+    document_id: RecordId,
+    document_version_id: RecordId,
+    operation_kind: String,
+    operation_payload: Value,
+    operation_payload_sha256: String,
+    receipt_json: Value,
+    actor: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct MoodboardExportBindings {
+    record_id: RecordId,
+    export_id: SurrealUuid,
+    snapshot_id: RecordId,
+    document_id: RecordId,
+    document_version_id: RecordId,
+    format: String,
+    status: String,
+    label: Option<String>,
+    manifest_json: Value,
+    receipt_json: Value,
+    requested_by: String,
+}
+
+macro_rules! snapshot_columns {
+    () => {
+        "snapshot_id, record::id(document_id) AS document_id, \
+         record::id(document_version_id) AS document_version_id, schema_id, schema_version, \
+         raw_json_text, moodboard_json, content_sha256, author, created_at_utc"
+    };
+}
+macro_rules! operation_columns {
+    () => {
+        "operation_id, record::id(snapshot_id) AS snapshot_id, \
+         record::id(document_id) AS document_id, \
+         record::id(document_version_id) AS document_version_id, operation_kind, \
+         operation_payload, operation_payload_sha256, receipt_json, actor, created_at_utc"
+    };
+}
+macro_rules! export_columns {
+    () => {
+        "export_id, record::id(snapshot_id) AS snapshot_id, \
+         record::id(document_id) AS document_id, \
+         record::id(document_version_id) AS document_version_id, format, status, label, \
+         manifest_json, receipt_json, requested_by, created_at_utc"
+    };
+}
+
+const GET_SNAPSHOT_STATEMENT: &str = concat!(
+    "SELECT ",
+    snapshot_columns!(),
+    ", document_id.doc_type AS doc_type, \
+       record::id(document_version_id.document_id) AS version_document_id \
+     FROM atelier_moodboard WHERE snapshot_id = $id LIMIT 1;"
+);
+const LATEST_SNAPSHOT_STATEMENT: &str = concat!(
+    "SELECT ",
+    snapshot_columns!(),
+    ", document_id.doc_type AS doc_type, \
+       record::id(document_version_id.document_id) AS version_document_id \
+     FROM atelier_moodboard WHERE document_id = $document_id \
+     ORDER BY created_at_utc DESC, snapshot_id DESC LIMIT 1;"
+);
+const FIND_SNAPSHOT_STATEMENT: &str = concat!(
+    "SELECT ",
+    snapshot_columns!(),
+    " FROM atelier_moodboard WHERE document_id = $document_id \
+      AND document_version_id = $document_version_id \
+      AND content_sha256 = $content_sha256 LIMIT 1;"
+);
+/// The write returns the same projected column list every read uses: a bare
+/// `CREATE ... RETURN` hands back the stored record, whose `document_id` /
+/// `document_version_id` are record links, and `MoodboardSnapshotRow` reads
+/// them as uuids ("Expected uuid, got record").
+const RECORD_SNAPSHOT_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.record_id; ",
+    atelier_event_sql!(),
+    " CREATE $rid CONTENT { \
+       snapshot_id: $domain.snapshot_id, document_id: $domain.document_id, \
+       document_version_id: $domain.document_version_id, schema_id: $domain.schema_id, \
+       schema_version: $domain.schema_version, raw_json_text: $domain.raw_json_text, \
+       moodboard_json: $domain.moodboard_json, content_sha256: $domain.content_sha256, \
+       author: $domain.author } RETURN NONE; RETURN (SELECT ",
+    snapshot_columns!(),
+    " FROM $rid)[0]; };"
+);
+const RECORD_OPERATION_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.record_id; ",
+    atelier_event_sql!(),
+    " CREATE $rid CONTENT { \
+       operation_id: $domain.operation_id, snapshot_id: $domain.snapshot_id, \
+       document_id: $domain.document_id, document_version_id: $domain.document_version_id, \
+       operation_kind: $domain.operation_kind, operation_payload: $domain.operation_payload, \
+       operation_payload_sha256: $domain.operation_payload_sha256, \
+       receipt_json: $domain.receipt_json, actor: $domain.actor } RETURN NONE; RETURN (SELECT ",
+    operation_columns!(),
+    " FROM $rid)[0]; };"
+);
+const LIST_OPERATIONS_STATEMENT: &str = concat!(
+    "SELECT ",
+    operation_columns!(),
+    " FROM atelier_moodboard_operation_receipt WHERE snapshot_id = $snapshot_id \
+      ORDER BY created_at_utc ASC, operation_id ASC;"
+);
+const RECORD_EXPORT_STATEMENT: &str = concat!(
+    "RETURN { LET $rid = $domain.record_id; ",
+    atelier_event_sql!(),
+    " CREATE $rid CONTENT { \
+       export_id: $domain.export_id, snapshot_id: $domain.snapshot_id, \
+       document_id: $domain.document_id, document_version_id: $domain.document_version_id, \
+       format: $domain.format, status: $domain.status, label: $domain.label, \
+       manifest_json: $domain.manifest_json, receipt_json: $domain.receipt_json, \
+       requested_by: $domain.requested_by } RETURN NONE; RETURN (SELECT ",
+    export_columns!(),
+    " FROM $rid)[0]; };"
+);
+const FIND_EXPORT_STATEMENT: &str = concat!(
+    "SELECT ",
+    export_columns!(),
+    " FROM atelier_moodboard_export_request WHERE snapshot_id = $snapshot_id \
+      AND format = $format LIMIT 1;"
+);
+const LIST_EXPORTS_STATEMENT: &str = concat!(
+    "SELECT ",
+    export_columns!(),
+    " FROM atelier_moodboard_export_request WHERE snapshot_id = $snapshot_id \
+      ORDER BY created_at_utc ASC, format ASC;"
+);
+
 impl AtelierStore {
     async fn jsonb_text_sha256(&self, value: &Value) -> AtelierResult<String> {
-        Ok(
-            sqlx::query_scalar("SELECT encode(sha256(convert_to($1::jsonb::text, 'UTF8')), 'hex')")
-                .bind(value)
-                .fetch_one(self.pool())
-                .await?,
-        )
+        let bytes = serde_json::to_vec(value)
+            .map_err(|err| AtelierError::Validation(format!("invalid JSON payload: {err}")))?;
+        Ok(sha256_hex(&bytes))
     }
 
     async fn moodboard_snapshot_by_id(
         &self,
         snapshot_id: Uuid,
     ) -> AtelierResult<MoodboardSnapshot> {
-        let row = sqlx::query(
-            r#"SELECT m.snapshot_id, m.document_id, m.document_version_id, m.schema_id,
-                      m.schema_version, m.raw_json_text, m.moodboard_json, m.content_sha256,
-                      m.author, m.created_at_utc, d.doc_type AS doc_type,
-                      v.document_id AS version_document_id
-               FROM atelier_moodboard m
-               JOIN atelier_character_document d
-                 ON d.document_id = m.document_id
-               JOIN atelier_character_document_version v
-                 ON v.version_id = m.document_version_id
-               WHERE m.snapshot_id = $1"#,
-        )
-        .bind(snapshot_id)
-        .fetch_optional(self.pool())
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("moodboard snapshot {snapshot_id}")))?;
-        let snapshot = snapshot_from_row(&row)?;
-        validate_snapshot_join_invariants(
-            &snapshot,
-            &row.get::<String, _>("doc_type"),
-            row.get("version_document_id"),
-        )?;
+        let binding = UuidBinding {
+            id: SurrealUuid::from(snapshot_id),
+        };
+        let row: MoodboardSnapshotRow = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(GET_SNAPSHOT_STATEMENT, binding).await })
+            })
+            .await?
+            .ok_or_else(|| AtelierError::NotFound(format!("moodboard snapshot {snapshot_id}")))?;
+        let doc_type = row.doc_type.clone().ok_or_else(|| {
+            AtelierError::Internal(format!("moodboard snapshot {snapshot_id} has no document"))
+        })?;
+        let version_document_id = row.version_document_id.map(Into::into).ok_or_else(|| {
+            AtelierError::Internal(format!(
+                "moodboard snapshot {snapshot_id} has no version document"
+            ))
+        })?;
+        let snapshot: MoodboardSnapshot = row.try_into()?;
+        validate_snapshot_join_invariants(&snapshot, &doc_type, version_document_id)?;
         Ok(snapshot)
     }
 
@@ -1043,78 +637,97 @@ impl AtelierStore {
         let (moodboard_json, moodboard) = parse_and_validate_moodboard(&new.raw_json_text)?;
         let content_sha256 = sha256_hex(new.raw_json_text.as_bytes());
 
-        let mut tx = self.pool().begin().await?;
-        let doc_row = sqlx::query(
-            r#"SELECT doc_type, current_version_id
-               FROM atelier_character_document
-               WHERE document_id = $1
-               FOR UPDATE"#,
-        )
-        .bind(new.document_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("character document {}", new.document_id)))?;
-        let doc_type_token: String = doc_row.get("doc_type");
-        if CharacterDocumentType::from_token(&doc_type_token)? != CharacterDocumentType::Moodboard {
+        let document_id = RecordId::new(
+            "atelier_character_document",
+            SurrealUuid::from(new.document_id),
+        );
+        let doc_binding = DocumentIdBinding {
+            document_id: document_id.clone(),
+        };
+        let doc_row: DocumentHeadRow = self
+            .with_data(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_first(
+                        "SELECT doc_type, current_version_id FROM $document_id LIMIT 1;",
+                        doc_binding,
+                    )
+                    .await
+                })
+            })
+            .await?
+            .ok_or_else(|| {
+                AtelierError::NotFound(format!("character document {}", new.document_id))
+            })?;
+        if CharacterDocumentType::from_token(&doc_row.doc_type)? != CharacterDocumentType::Moodboard
+        {
             return Err(AtelierError::Validation(format!(
                 "document {} must be a moodboard document",
                 new.document_id
             )));
         }
         let document_version_id: Uuid = doc_row
-            .get::<Option<Uuid>, _>("current_version_id")
+            .current_version_id
             .ok_or_else(|| {
                 AtelierError::Validation(format!(
                     "moodboard document {} has no current version",
                     new.document_id
                 ))
-            })?;
-
-        let inserted_row = sqlx::query(
-            r#"INSERT INTO atelier_moodboard
-                 (document_id, document_version_id, schema_id, schema_version,
-                  raw_json_text, moodboard_json, content_sha256, author)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-               ON CONFLICT (document_id, document_version_id, content_sha256)
-               DO NOTHING
-               RETURNING snapshot_id, document_id, document_version_id, schema_id,
-                         schema_version, raw_json_text, moodboard_json, content_sha256,
-                         author, created_at_utc"#,
-        )
-        .bind(new.document_id)
-        .bind(document_version_id)
-        .bind(MOODBOARD_SCHEMA_ID)
-        .bind(MOODBOARD_SCHEMA_VERSION)
-        .bind(&new.raw_json_text)
-        .bind(&moodboard_json)
-        .bind(&content_sha256)
-        .bind(&author)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        let (snapshot, inserted) = if let Some(row) = inserted_row {
-            (snapshot_from_row(&row)?, true)
-        } else {
-            let row = sqlx::query(
-                r#"SELECT snapshot_id, document_id, document_version_id, schema_id,
-                          schema_version, raw_json_text, moodboard_json, content_sha256,
-                          author, created_at_utc
-                   FROM atelier_moodboard
-                   WHERE document_id = $1
-                     AND document_version_id = $2
-                     AND content_sha256 = $3"#,
-            )
-            .bind(new.document_id)
-            .bind(document_version_id)
-            .bind(&content_sha256)
-            .fetch_one(&mut *tx)
-            .await?;
-            (snapshot_from_row(&row)?, false)
+            })?
+            .into();
+        // The moodboard row links `record<atelier_character_document_version>`; the head row
+        // above only carries the version uuid, so rebuild the link here.
+        let document_version_link = RecordId::new(
+            "atelier_character_document_version",
+            SurrealUuid::from(document_version_id),
+        );
+        if let Some(expected_document_version_id) = new.expected_document_version_id {
+            if document_version_id != expected_document_version_id {
+                return Err(AtelierError::Conflict(format!(
+                    "stale_moodboard_document_version: expected document version {:?}, current head {:?}",
+                    expected_document_version_id, document_version_id
+                )));
+            }
+        }
+        #[derive(SurrealValue)]
+        struct ExistingBinding {
+            document_id: RecordId,
+            document_version_id: RecordId,
+            content_sha256: String,
+        }
+        let existing_binding = ExistingBinding {
+            document_id: document_id.clone(),
+            document_version_id: document_version_link.clone(),
+            content_sha256: content_sha256.clone(),
         };
+        let existing: Option<MoodboardSnapshotRow> = self
+            .with_data(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_first(FIND_SNAPSHOT_STATEMENT, existing_binding)
+                        .await
+                })
+            })
+            .await?;
+        if let Some(existing) = existing {
+            return existing.try_into();
+        }
 
-        if inserted {
-            self.record_event_in_tx(
-                &mut tx,
+        let snapshot_id = Uuid::now_v7();
+        let bindings = MoodboardSnapshotBindings {
+            record_id: RecordId::new("atelier_moodboard", SurrealUuid::from(snapshot_id)),
+            snapshot_id: SurrealUuid::from(snapshot_id),
+            document_id,
+            document_version_id: document_version_link,
+            schema_id: MOODBOARD_SCHEMA_ID.to_owned(),
+            schema_version: MOODBOARD_SCHEMA_VERSION,
+            raw_json_text: new.raw_json_text.clone(),
+            moodboard_json,
+            content_sha256: content_sha256.clone(),
+            author,
+        };
+        let row: Option<MoodboardSnapshotRow> = self
+            .write_with_event(
+                RECORD_SNAPSHOT_STATEMENT,
+                bindings,
                 moodboard_event_family::MOODBOARD_SNAPSHOT_RECORDED,
                 "atelier_character_document",
                 &new.document_id.to_string(),
@@ -1134,44 +747,39 @@ impl AtelierStore {
                 }),
             )
             .await?;
-        }
-
-        tx.commit().await?;
-        Ok(snapshot)
+        row.ok_or_else(|| {
+            AtelierError::Internal("recording a moodboard snapshot returned no row".to_owned())
+        })?
+        .try_into()
     }
 
     pub async fn latest_moodboard_snapshot(
         &self,
         document_id: Uuid,
     ) -> AtelierResult<Option<MoodboardSnapshot>> {
-        let row = sqlx::query(
-            r#"SELECT m.snapshot_id, m.document_id, m.document_version_id, m.schema_id,
-                      m.schema_version, m.raw_json_text, m.moodboard_json, m.content_sha256,
-                      m.author, m.created_at_utc, d.doc_type AS doc_type,
-                      v.document_id AS version_document_id
-               FROM atelier_moodboard m
-               JOIN atelier_character_document d
-                 ON d.document_id = m.document_id
-               JOIN atelier_character_document_version v
-                 ON v.version_id = m.document_version_id
-               WHERE m.document_id = $1
-               ORDER BY m.created_at_utc DESC, m.snapshot_id DESC
-               LIMIT 1"#,
-        )
-        .bind(document_id)
-        .fetch_optional(self.pool())
-        .await?;
-        row.as_ref()
-            .map(|row| {
-                let snapshot = snapshot_from_row(row)?;
-                validate_snapshot_join_invariants(
-                    &snapshot,
-                    &row.get::<String, _>("doc_type"),
-                    row.get("version_document_id"),
-                )?;
-                Ok(snapshot)
+        let binding = DocumentIdBinding {
+            document_id: RecordId::new(
+                "atelier_character_document",
+                SurrealUuid::from(document_id),
+            ),
+        };
+        let row: Option<MoodboardSnapshotRow> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(LATEST_SNAPSHOT_STATEMENT, binding).await })
             })
-            .transpose()
+            .await?;
+        row.map(|row| {
+            let doc_type = row.doc_type.clone().ok_or_else(|| {
+                AtelierError::Internal("moodboard snapshot has no document".to_owned())
+            })?;
+            let version_document_id = row.version_document_id.map(Into::into).ok_or_else(|| {
+                AtelierError::Internal("moodboard snapshot has no version document".to_owned())
+            })?;
+            let snapshot: MoodboardSnapshot = row.try_into()?;
+            validate_snapshot_join_invariants(&snapshot, &doc_type, version_document_id)?;
+            Ok(snapshot)
+        })
+        .transpose()
     }
 
     pub async fn record_moodboard_operation(
@@ -1195,50 +803,53 @@ impl AtelierStore {
             &actor,
         );
 
-        let mut tx = self.pool().begin().await?;
-        let row = sqlx::query(
-            r#"INSERT INTO atelier_moodboard_operation_receipt
-                 (operation_id, snapshot_id, document_id, document_version_id,
-                  operation_kind, operation_payload, operation_payload_sha256,
-                  receipt_json, actor)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-               RETURNING operation_id, snapshot_id, document_id, document_version_id,
-                         operation_kind, operation_payload, operation_payload_sha256,
-                         receipt_json, actor, created_at_utc"#,
-        )
-        .bind(operation_id)
-        .bind(snapshot.snapshot_id)
-        .bind(snapshot.document_id)
-        .bind(snapshot.document_version_id)
-        .bind(new.operation_kind.as_token())
-        .bind(&new.operation_payload)
-        .bind(&operation_payload_sha256)
-        .bind(&receipt_json)
-        .bind(&actor)
-        .fetch_one(&mut *tx)
-        .await?;
-        let operation = operation_receipt_from_row(&row)?;
-
-        self.record_event_in_tx(
-            &mut tx,
-            moodboard_event_family::MOODBOARD_OPERATION_RECORDED,
-            "atelier_moodboard",
-            &snapshot.snapshot_id.to_string(),
-            serde_json::json!({
-                "operation_id": operation.operation_id,
-                "operation_kind": operation.operation_kind.as_token(),
-                "operation_payload_sha256": operation.operation_payload_sha256,
-                "document_id_ref": event_ref_for_text(&operation.document_id.to_string()),
-                "document_version_id_ref": event_ref_for_text(
-                    &operation.document_version_id.to_string()
-                ),
-                "source_content_sha256": snapshot.content_sha256,
-            }),
-        )
-        .await?;
-
-        tx.commit().await?;
-        Ok(operation)
+        let bindings = MoodboardOperationBindings {
+            record_id: RecordId::new(
+                "atelier_moodboard_operation_receipt",
+                SurrealUuid::from(operation_id),
+            ),
+            operation_id: SurrealUuid::from(operation_id),
+            snapshot_id: RecordId::new(
+                "atelier_moodboard",
+                SurrealUuid::from(snapshot.snapshot_id),
+            ),
+            document_id: RecordId::new(
+                "atelier_character_document",
+                SurrealUuid::from(snapshot.document_id),
+            ),
+            document_version_id: RecordId::new(
+                "atelier_character_document_version",
+                SurrealUuid::from(snapshot.document_version_id),
+            ),
+            operation_kind: new.operation_kind.as_token().to_owned(),
+            operation_payload: new.operation_payload.clone(),
+            operation_payload_sha256: operation_payload_sha256.clone(),
+            receipt_json,
+            actor,
+        };
+        let row: Option<MoodboardOperationReceiptRow> = self
+            .write_with_event(
+                RECORD_OPERATION_STATEMENT,
+                bindings,
+                moodboard_event_family::MOODBOARD_OPERATION_RECORDED,
+                "atelier_moodboard",
+                &snapshot.snapshot_id.to_string(),
+                serde_json::json!({
+                    "operation_id": operation_id,
+                    "operation_kind": new.operation_kind.as_token(),
+                    "operation_payload_sha256": operation_payload_sha256,
+                    "document_id_ref": event_ref_for_text(&snapshot.document_id.to_string()),
+                    "document_version_id_ref": event_ref_for_text(
+                        &snapshot.document_version_id.to_string()
+                    ),
+                    "source_content_sha256": snapshot.content_sha256,
+                }),
+            )
+            .await?;
+        row.ok_or_else(|| {
+            AtelierError::Internal("recording a moodboard operation returned no row".to_owned())
+        })?
+        .try_into()
     }
 
     pub async fn list_moodboard_operations(
@@ -1246,18 +857,15 @@ impl AtelierStore {
         snapshot_id: Uuid,
     ) -> AtelierResult<Vec<MoodboardOperationReceipt>> {
         let _ = self.moodboard_snapshot_by_id(snapshot_id).await?;
-        let rows = sqlx::query(
-            r#"SELECT operation_id, snapshot_id, document_id, document_version_id,
-                      operation_kind, operation_payload, operation_payload_sha256,
-                      receipt_json, actor, created_at_utc
-               FROM atelier_moodboard_operation_receipt
-               WHERE snapshot_id = $1
-               ORDER BY created_at_utc ASC, operation_id ASC"#,
-        )
-        .bind(snapshot_id)
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter().map(operation_receipt_from_row).collect()
+        let binding = SnapshotIdBinding {
+            snapshot_id: RecordId::new("atelier_moodboard", SurrealUuid::from(snapshot_id)),
+        };
+        let rows: Vec<MoodboardOperationReceiptRow> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_values(LIST_OPERATIONS_STATEMENT, binding).await })
+            })
+            .await?;
+        rows.into_iter().map(TryInto::try_into).collect()
     }
 
     pub async fn request_moodboard_export(
@@ -1283,69 +891,67 @@ impl AtelierStore {
         let manifest_json = build_export_manifest_json(export_id, &snapshot, new.format);
         let receipt_json =
             build_export_receipt_json(export_id, &snapshot, new.format, &requested_by);
+        let snapshot_link =
+            RecordId::new("atelier_moodboard", SurrealUuid::from(snapshot.snapshot_id));
+        let lookup = ExportLookupBinding {
+            snapshot_id: snapshot_link.clone(),
+            format: new.format.as_token().to_owned(),
+        };
+        let existing: Option<MoodboardExportRequestRow> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_first(FIND_EXPORT_STATEMENT, lookup).await })
+            })
+            .await?;
+        if let Some(existing) = existing {
+            return existing.try_into();
+        }
 
-        let mut tx = self.pool().begin().await?;
-        let row = sqlx::query(
-            r#"WITH inserted AS (
-                 INSERT INTO atelier_moodboard_export_request
-                   (export_id, snapshot_id, document_id, document_version_id,
-                    format, status, label, manifest_json, receipt_json, requested_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                 ON CONFLICT (snapshot_id, format) DO NOTHING
-                 RETURNING export_id, snapshot_id, document_id, document_version_id,
-                           format, status, label, manifest_json, receipt_json,
-                           requested_by, created_at_utc
-               )
-               SELECT TRUE AS inserted, export_id, snapshot_id, document_id,
-                      document_version_id, format, status, label, manifest_json,
-                      receipt_json, requested_by, created_at_utc
-               FROM inserted
-               UNION ALL
-               SELECT FALSE AS inserted, export_id, snapshot_id, document_id,
-                      document_version_id, format, status, label, manifest_json,
-                      receipt_json, requested_by, created_at_utc
-               FROM atelier_moodboard_export_request
-               WHERE snapshot_id = $2 AND format = $5
-               LIMIT 1"#,
-        )
-        .bind(export_id)
-        .bind(snapshot.snapshot_id)
-        .bind(snapshot.document_id)
-        .bind(snapshot.document_version_id)
-        .bind(new.format.as_token())
-        .bind(status.as_token())
-        .bind(&label)
-        .bind(&manifest_json)
-        .bind(&receipt_json)
-        .bind(&requested_by)
-        .fetch_one(&mut *tx)
-        .await?;
-        let inserted: bool = row.get("inserted");
-        let request = export_request_from_row(&row)?;
-
-        if inserted {
-            self.record_event_in_tx(
-                &mut tx,
+        let bindings = MoodboardExportBindings {
+            record_id: RecordId::new(
+                "atelier_moodboard_export_request",
+                SurrealUuid::from(export_id),
+            ),
+            export_id: SurrealUuid::from(export_id),
+            snapshot_id: snapshot_link,
+            document_id: RecordId::new(
+                "atelier_character_document",
+                SurrealUuid::from(snapshot.document_id),
+            ),
+            document_version_id: RecordId::new(
+                "atelier_character_document_version",
+                SurrealUuid::from(snapshot.document_version_id),
+            ),
+            format: new.format.as_token().to_owned(),
+            status: status.as_token().to_owned(),
+            label,
+            manifest_json,
+            receipt_json,
+            requested_by,
+        };
+        let row: Option<MoodboardExportRequestRow> = self
+            .write_with_event(
+                RECORD_EXPORT_STATEMENT,
+                bindings,
                 moodboard_event_family::MOODBOARD_EXPORT_REQUESTED,
                 "atelier_moodboard",
                 &snapshot.snapshot_id.to_string(),
                 serde_json::json!({
-                    "export_id": request.export_id,
-                    "format": request.format.as_token(),
-                    "status": request.status.as_token(),
-                    "document_id_ref": event_ref_for_text(&request.document_id.to_string()),
+                    "export_id": export_id,
+                    "format": new.format.as_token(),
+                    "status": status.as_token(),
+                    "document_id_ref": event_ref_for_text(&snapshot.document_id.to_string()),
                     "document_version_id_ref": event_ref_for_text(
-                        &request.document_version_id.to_string()
+                        &snapshot.document_version_id.to_string()
                     ),
                     "source_content_sha256": snapshot.content_sha256,
                     "output_artifact": "not_produced",
                 }),
             )
             .await?;
-        }
-
-        tx.commit().await?;
-        Ok(request)
+        row.ok_or_else(|| {
+            AtelierError::Internal("recording a moodboard export returned no row".to_owned())
+        })?
+        .try_into()
     }
 
     pub async fn list_moodboard_export_requests(
@@ -1353,17 +959,14 @@ impl AtelierStore {
         snapshot_id: Uuid,
     ) -> AtelierResult<Vec<MoodboardExportRequest>> {
         let _ = self.moodboard_snapshot_by_id(snapshot_id).await?;
-        let rows = sqlx::query(
-            r#"SELECT export_id, snapshot_id, document_id, document_version_id,
-                      format, status, label, manifest_json, receipt_json,
-                      requested_by, created_at_utc
-               FROM atelier_moodboard_export_request
-               WHERE snapshot_id = $1
-               ORDER BY created_at_utc ASC, format ASC"#,
-        )
-        .bind(snapshot_id)
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter().map(export_request_from_row).collect()
+        let binding = SnapshotIdBinding {
+            snapshot_id: RecordId::new("atelier_moodboard", SurrealUuid::from(snapshot_id)),
+        };
+        let rows: Vec<MoodboardExportRequestRow> = self
+            .with_data(move |ctx| {
+                Box::pin(async move { ctx.query_values(LIST_EXPORTS_STATEMENT, binding).await })
+            })
+            .await?;
+        rows.into_iter().map(TryInto::try_into).collect()
     }
 }

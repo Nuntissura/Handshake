@@ -11,8 +11,11 @@
 //! Conventions mirror `api/knowledge_ingestion.rs`: a `routes(state)` builder,
 //! handlers over the shared `AppState`, JSON errors with typed `error` codes,
 //! reads bounded by `LIST_CAP`. All graph reads go through
-//! `storage::knowledge::KnowledgeStore` over the shared `postgres_pool` —
-//! PostgreSQL + EventLedger authority only, no SQLite, no re-parsing.
+//! `storage::knowledge::KnowledgeStore` — single-store + EventLedger authority
+//! only, no SQLite, no re-parsing.
+//!
+//! All knowledge reads use the embedded SurrealDB `KnowledgeStore`
+//! implementation; no secondary relational authority participates.
 //!
 //! Backend-navigation receipt law (spec 2.3.13.11): a navigation query is a
 //! retrieval action and MUST be attributable. Every nav endpoint therefore
@@ -50,8 +53,10 @@
 //! linkage graph is populated by other groups).
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{FromRequestParts, Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
@@ -59,12 +64,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
-use crate::knowledge_code_index::monaco_bridge::build_monaco_payload;
+use crate::knowledge_code_index::monaco_bridge::{build_monaco_payload_with_witnesses, NavReadWitnesses};
 use crate::storage::knowledge::{
     KnowledgeCodeParseStatus, KnowledgeEdgeType, KnowledgeEntity, KnowledgeEntityKind,
     KnowledgeSpanKind, KnowledgeStore,
 };
-use crate::storage::postgres::PostgresDatabase;
+use crate::storage::surreal::SurrealDatabase;
 use crate::storage::{Database, StorageError};
 use crate::swarm_orchestration::state_recovery::{
     AgentLaneIdentity, AgentLaneKind, AttributionMode, LocalCloudAttribution,
@@ -72,6 +77,11 @@ use crate::swarm_orchestration::state_recovery::{
     QuietBackgroundWorkRequest,
 };
 use crate::AppState;
+use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction, ResourceKind};
+
+tokio::task_local! {
+    static NAV_AUTHORITY: super::authority::AuthorizedResourceContext;
+}
 
 const HSK_HEADER_ACTOR_KIND: &str = "x-hsk-actor-kind";
 const HSK_HEADER_ACTOR_ID: &str = "x-hsk-actor-id";
@@ -99,7 +109,56 @@ pub fn routes(state: AppState) -> Router {
             get(symbol_spans),
         )
         .route("/knowledge/code/files/:path/lens", get(file_lens))
+        .route_layer(middleware::from_fn_with_state(state.clone(), code_nav_authority))
         .with_state(state)
+}
+
+#[derive(Deserialize)]
+struct NavAuthorityQuery {
+    workspace_id: Option<String>,
+}
+
+async fn code_nav_authority(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let credentials = match super::authority::authenticated_session_credentials(&state, request.headers()).await {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    let headers = request.headers().clone();
+    let (mut parts, body) = request.into_parts();
+    let params = match Path::<std::collections::HashMap<String, String>>::from_request_parts(&mut parts, &state).await {
+        Ok(Path(params)) => params,
+        Err(error) => return bad_request(error.body_text()).into_response(),
+    };
+    let workspace_id = if let Some(entity_id) = params.get("entity_id") {
+        // Resolve only through record-user permissions: an inaccessible entity is indistinguishable
+        // from an absent entity and cannot supply a workspace or a navigation receipt.
+        let scope = RecordUserScope {
+            grant_id: None, workspace_id: None, session_token: credentials.session_token,
+            channel_binding_hash: Some(credentials.channel_binding_hash), resource_id: String::new(),
+            session_id: credentials.context.session_id, capability_id: "memory.read".into(), action: ResourceAction::Read,
+        };
+        let database = db_for(&state);
+        match state.surreal.with_record_user_scope(scope.clone(), database.get_knowledge_entity(entity_id)).await {
+            Ok(Some(entity)) if entity.entity_kind == KnowledgeEntityKind::Symbol => entity.workspace_id,
+            Ok(_) => return super::authority::constant_denial().into_response(),
+            Err(error) => return super::authority::read_refusal_or_fault(
+                &state.surreal, &scope, "code_nav.symbol", &error).await.into_response(),
+        }
+    } else {
+        match Query::<NavAuthorityQuery>::try_from_uri(&parts.uri) {
+            Ok(Query(NavAuthorityQuery { workspace_id: Some(id) })) if !id.trim().is_empty() => id,
+            Ok(_) => return bad_request("workspace_id is required").into_response(),
+            Err(error) => return bad_request(error.body_text()).into_response(),
+        }
+    };
+    let authority = match super::authority::authorize_request_or_fault("code_nav.rights", &state, &headers, "memory.read",
+        ResourceKind::Workspace, &workspace_id, ResourceAction::Read).await {
+        Ok(authority) => authority,
+        Err(error) => return error.into_response(),
+    };
+    let scope = authority.record_user_scope.clone();
+    NAV_AUTHORITY.scope(authority, state.surreal.with_record_user_scope(scope,
+        next.run(Request::from_parts(parts, body)))).await
 }
 
 // ---------------------------------------------------------------------------
@@ -108,8 +167,9 @@ pub fn routes(state: AppState) -> Router {
 
 type ApiError = (StatusCode, Json<Value>);
 
-fn db_for(state: &AppState) -> PostgresDatabase {
-    PostgresDatabase::new(state.postgres_pool.clone())
+/// Build the knowledge facade over the single embedded SurrealDB authority.
+fn db_for(state: &AppState) -> SurrealDatabase {
+    SurrealDatabase::new(state.surreal.clone())
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -158,6 +218,7 @@ struct NavContext {
     kernel_task_run_id: String,
     session_run_id: String,
     correlation_id: Option<String>,
+    declared_attribution: Value,
 }
 
 /// Build the nav identity from the required headers (400 if any is missing).
@@ -175,7 +236,10 @@ fn nav_context(headers: &HeaderMap) -> Result<NavContext, ApiError> {
     let session_run_id = header_str(headers, HSK_HEADER_SESSION_RUN_ID)
         .ok_or_else(|| bad_request(format!("{HSK_HEADER_SESSION_RUN_ID} header is required")))?
         .to_string();
-    let actor = match header_str(headers, HSK_HEADER_ACTOR_KIND).unwrap_or("system") {
+    let authority = NAV_AUTHORITY.try_with(Clone::clone).map_err(|_| super::authority::constant_denial())?;
+    let declared_actor_id = actor_id;
+    let actor_id = authority.actor_id;
+    let actor = match authority.actor_kind.to_ascii_lowercase().as_str() {
         "operator" => KernelActor::Operator(actor_id),
         "system" => KernelActor::System(actor_id),
         "session_broker" => KernelActor::SessionBroker(actor_id),
@@ -192,8 +256,10 @@ fn nav_context(headers: &HeaderMap) -> Result<NavContext, ApiError> {
     Ok(NavContext {
         actor,
         kernel_task_run_id,
-        session_run_id,
+        session_run_id: authority.session_id,
         correlation_id: header_str(headers, HSK_HEADER_CORRELATION_ID).map(ToOwned::to_owned),
+        declared_attribution: json!({"actor_id":declared_actor_id,
+            "actor_kind":header_str(headers, HSK_HEADER_ACTOR_KIND),"session_run_id":session_run_id}),
     })
 }
 
@@ -202,11 +268,13 @@ fn nav_context(headers: &HeaderMap) -> Result<NavContext, ApiError> {
 /// navigation is auditable. A receipt failure is surfaced (the nav is not served
 /// silently without its trace).
 async fn record_nav_receipt(
-    db: &PostgresDatabase,
+    db: &dyn Database,
     ctx: &NavContext,
     query_kind: &str,
     query: Value,
+    read_witnesses: NavReadWitnesses,
 ) -> Result<String, ApiError> {
+    let authority = NAV_AUTHORITY.try_with(Clone::clone).map_err(|_| super::authority::constant_denial())?;
     let mut builder = NewKernelEvent::builder(
         ctx.kernel_task_run_id.clone(),
         ctx.session_run_id.clone(),
@@ -219,6 +287,13 @@ async fn record_nav_receipt(
         "kind": "code_nav_query",
         "query_kind": query_kind,
         "query": query,
+        "workspace_id": authority.record_user_scope.workspace_id,
+        "minted_by_principal": authority.principal_id,
+        "account_id": authority.account_id,
+        "access_space_id": authority.access_space_id,
+        "delegation_chain": authority.delegation_chain,
+        "declared_attribution": ctx.declared_attribution,
+        "read_witnesses": read_witnesses,
     }));
     if let Some(correlation_id) = &ctx.correlation_id {
         builder = builder.correlation_id(correlation_id.clone());
@@ -256,8 +331,7 @@ async fn record_quiet_nav_receipt(
         },
     )
     .map_err(|err| bad_request(format!("invalid navigation quiet lane: {err}")))?;
-    let store =
-        ParallelSwarmStateRecoveryStore::new(state.postgres_pool.clone(), state.storage.clone());
+    let store = ParallelSwarmStateRecoveryStore::new(state.surreal.clone());
     let record = store
         .record_quiet_background_work(QuietBackgroundWorkRequest {
             lane,
@@ -322,7 +396,7 @@ struct LensParams {
 /// This guarantees a stale/failed symbol is FLAGGED rather than served as
 /// authoritative. The flag is intentionally conservative: anything not provably
 /// fresh is surfaced as not-fresh so a consumer never mistakes it for current.
-async fn served_staleness(db: &PostgresDatabase, source_id: Option<&str>) -> Value {
+async fn served_staleness(db: &SurrealDatabase, source_id: Option<&str>) -> Value {
     let Some(source_id) = source_id else {
         return json!({"state": "unindexed", "fresh": false,
             "detail": "symbol has no primary source"});
@@ -352,7 +426,7 @@ async fn served_staleness(db: &PostgresDatabase, source_id: Option<&str>) -> Val
 }
 
 /// The JSON projection of a symbol entity + its definition span + staleness.
-async fn symbol_to_json(db: &PostgresDatabase, symbol: &KnowledgeEntity) -> Value {
+async fn symbol_to_json(db: &SurrealDatabase, symbol: &KnowledgeEntity) -> Value {
     let symbol_kind = symbol
         .detection_provenance
         .get("symbol_kind")
@@ -427,22 +501,17 @@ async fn lookup_symbols(
     }
     let limit = params.limit.unwrap_or(LIST_CAP).clamp(1, LIST_CAP);
 
-    // DB-side path/name pushdown (MT-106 DoS fix): SQL cuts the candidate set to
-    // the matching path segment / name suffix instead of loading every symbol in
-    // the workspace. We over-fetch (limit*4, capped) because the SQL name-suffix
-    // LIKE (`%name`) is broader than the exact simple-name match, then refine to
-    // exactness in Rust on the small candidate set.
+    // Push the exact predicates and bound into the embedded Surreal store. The
+    // storage query uses the workspace/kind index and applies LIMIT only after
+    // all predicates, so a large workspace cannot force this endpoint to load
+    // its complete symbol population into API memory.
     let candidates = db
-        .lookup_code_symbols(
-            &params.workspace_id,
-            name,
-            path,
-            prefix,
-            (limit.saturating_mul(4)).clamp(limit, 10_000),
-        )
+        .lookup_knowledge_code_symbols(&params.workspace_id, name, prefix, path, limit)
         .await
         .map_err(storage_error)?;
 
+    // Retain the established Rust predicate as a defense-in-depth equivalence
+    // check around the query projection. It operates on at most `limit` rows.
     let mut matched: Vec<&KnowledgeEntity> = candidates
         .iter()
         .filter(|s| {
@@ -476,10 +545,12 @@ async fn lookup_symbols(
     }
 
     let receipt = record_nav_receipt(
-        &db,
+        state.storage.as_ref(),
         &ctx,
         "symbol_lookup",
         json!({"workspace_id": params.workspace_id, "name": name, "prefix": prefix, "path": path, "matches": results.len()}),
+        NavReadWitnesses { entity_ids: matched.iter().map(|symbol| symbol.entity_id.clone()).collect(),
+            ..Default::default() },
     )
     .await?;
     let quiet_receipt =
@@ -503,8 +574,15 @@ async fn get_symbol(
     let ctx = nav_context(&headers)?;
     let symbol = require_symbol(&db, &entity_id).await?;
     let body = symbol_to_json(&db, &symbol).await;
-    let receipt =
-        record_nav_receipt(&db, &ctx, "symbol_get", json!({"entity_id": entity_id})).await?;
+    let receipt = record_nav_receipt(
+        state.storage.as_ref(),
+        &ctx,
+        "symbol_get",
+        json!({"entity_id": entity_id}),
+        NavReadWitnesses { entity_ids: [symbol.entity_id.clone()].into_iter().collect(),
+            ..Default::default() },
+    )
+    .await?;
     let quiet_receipt =
         record_quiet_nav_receipt(&state, &ctx, &symbol.workspace_id, &receipt).await?;
     Ok(Json(
@@ -565,10 +643,14 @@ async fn symbol_references(
     // The queried symbol's own staleness is surfaced alongside its relations.
     let self_staleness = served_staleness(&db, symbol.primary_source_id.as_deref()).await;
     let receipt = record_nav_receipt(
-        &db,
+        state.storage.as_ref(),
         &ctx,
         "symbol_references",
         json!({"entity_id": entity_id, "callers": callers.len(), "callees": callees.len()}),
+        NavReadWitnesses {
+            entity_ids: std::iter::once(symbol.entity_id.clone()).chain(callers.iter().chain(callees.iter())
+                .filter_map(|value| value["symbol_entity_id"].as_str().map(str::to_owned))).collect(),
+            edge_ids: edges.iter().map(|edge| edge.edge_id.clone()).collect(), ..Default::default() },
     )
     .await?;
     let quiet_receipt =
@@ -622,10 +704,14 @@ async fn symbol_tests(
 
     let self_staleness = served_staleness(&db, symbol.primary_source_id.as_deref()).await;
     let receipt = record_nav_receipt(
-        &db,
+        state.storage.as_ref(),
         &ctx,
         "symbol_tests",
         json!({"entity_id": entity_id, "tests": tests.len()}),
+        NavReadWitnesses {
+            entity_ids: std::iter::once(symbol.entity_id.clone()).chain(tests.iter()
+                .filter_map(|value| value["test_entity_id"].as_str().map(str::to_owned))).collect(),
+            edge_ids: edges.iter().map(|edge| edge.edge_id.clone()).collect(), ..Default::default() },
     )
     .await?;
     let quiet_receipt =
@@ -677,10 +763,13 @@ async fn symbol_spans(
 
     let self_staleness = served_staleness(&db, symbol.primary_source_id.as_deref()).await;
     let receipt = record_nav_receipt(
-        &db,
+        state.storage.as_ref(),
         &ctx,
         "symbol_spans",
         json!({"entity_id": entity_id, "spans": spans.len()}),
+        NavReadWitnesses { entity_ids: [symbol.entity_id.clone()].into_iter().collect(),
+            span_ids: spans.iter().filter_map(|value| value["span_id"].as_str().map(str::to_owned)).collect(),
+            ..Default::default() },
     )
     .await?;
     let quiet_receipt =
@@ -714,7 +803,7 @@ async fn file_lens(
             "path must be a repo-relative POSIX path with no '..'/'.' segments",
         ));
     }
-    let payload = build_monaco_payload(
+    let (payload, witnesses) = build_monaco_payload_with_witnesses(
         &db,
         &params.workspace_id,
         &relative_path,
@@ -722,13 +811,17 @@ async fn file_lens(
         &params.parser_version,
     )
     .await
-    .map_err(code_index_error)?;
+    .map_err(|error| match error {
+        crate::knowledge_code_index::CodeIndexError::Validation(_) => super::authority::constant_denial(),
+        other => code_index_error(other),
+    })?;
 
     let receipt = record_nav_receipt(
-        &db,
+        state.storage.as_ref(),
         &ctx,
         "file_lens",
         json!({"workspace_id": params.workspace_id, "relative_path": relative_path, "entries": payload.entries.len()}),
+        witnesses,
     )
     .await?;
     let quiet_receipt =
@@ -754,27 +847,24 @@ async fn file_lens(
 // Helpers.
 // ---------------------------------------------------------------------------
 
-/// Resolve an entity id, 404 if missing, 400 if it is not a code symbol.
+/// Resolve only visible symbols without distinguishing an absent or private entity.
 async fn require_symbol(
-    db: &PostgresDatabase,
+    db: &dyn KnowledgeStore,
     entity_id: &str,
 ) -> Result<KnowledgeEntity, ApiError> {
     let entity = db
         .get_knowledge_entity(entity_id)
         .await
         .map_err(storage_error)?
-        .ok_or_else(|| not_found(format!("symbol '{entity_id}' not found")))?;
+        .ok_or_else(super::authority::constant_denial)?;
     if entity.entity_kind != KnowledgeEntityKind::Symbol {
-        return Err(bad_request(format!(
-            "entity '{entity_id}' is not a code symbol (kind {})",
-            entity.entity_kind.as_str()
-        )));
+        return Err(super::authority::constant_denial());
     }
     Ok(entity)
 }
 
 /// The evidence span refs of an edge as JSON (id + line range), best-effort.
-async fn edge_span_refs(db: &PostgresDatabase, edge_id: &str) -> Vec<Value> {
+async fn edge_span_refs(db: &dyn KnowledgeStore, edge_id: &str) -> Vec<Value> {
     let mut out = Vec::new();
     if let Ok(span_ids) = db.list_knowledge_edge_span_ids(edge_id).await {
         for span_id in span_ids {
@@ -899,5 +989,78 @@ mod tests {
     fn decode_path_handles_encoded_slash() {
         assert_eq!(decode_path("src%2Flib.rs"), "src/lib.rs");
         assert_eq!(decode_path("src/lib.rs"), "src/lib.rs");
+    }
+}
+
+#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+mod authority_tests {
+    use super::*;
+    use crate::api::workspaces::tests::{
+        break_rights_audit, create_owned_test_workspace, forged_login, owned_route_json,
+        setup_state, workspace_test_principal, WorkspaceBindingFixture,
+    };
+
+    /// Wrong input is named after the login, a fault of the store is a 500, and an unknown symbol
+    /// stays the constant denial.
+    #[tokio::test]
+    async fn code_nav_tells_wrong_input_a_store_fault_and_a_refusal_apart(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "code-nav-store-fault").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?;
+        let forged = forged_login(&headers);
+        let get = |uri: String, headers: &HeaderMap| {
+            let (router, headers) = (routes(state.clone()), headers.clone());
+            async move { owned_route_json(router, "GET", &uri, &headers, None).await }
+        };
+        let denial = (
+            StatusCode::FORBIDDEN,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+        );
+        let fault = (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"error": "internal_error"}),
+        );
+
+        for uri in [
+            "/knowledge/code/symbols?name=alpha",
+            "/knowledge/code/symbols?name=alpha&workspace_id=",
+            "/knowledge/code/files/probe.rs/lens",
+        ] {
+            let wrong = json!({"error": "bad_request", "detail": "workspace_id is required"});
+            let answer = get(uri.to_owned(), &headers).await?;
+            assert_eq!(answer, (StatusCode::BAD_REQUEST, wrong), "{uri}");
+            assert_eq!(get(uri.to_owned(), &forged).await?, denial, "without a login: {uri}");
+        }
+
+        // The row permissions are opened and one symbol gets a name that no longer decodes: the
+        // read reaches the row and fails there.
+        state
+            .surreal
+            .test_admin_query_bound(
+                "DEFINE TABLE OVERWRITE knowledge_entities SCHEMAFULL PERMISSIONS FULL;
+                 DEFINE FIELD OVERWRITE display_name ON TABLE knowledge_entities TYPE any;
+                 CREATE type::record('knowledge_entities', 'KEN-broken') SET entity_id = 'KEN-broken',
+                    workspace_id = type::record('workspaces', $workspace), entity_kind = 'symbol',
+                    entity_key = 'rust:probe.rs#alpha', display_name = 7;"
+                    .to_owned(),
+                json!({"workspace": workspace.id}),
+            )
+            .await?
+            .check()?;
+        for tail in ["", "/references", "/tests", "/spans"] {
+            let uri = |symbol: &str| format!("/knowledge/code/symbols/{symbol}{tail}");
+            assert_eq!(get(uri("KEN-broken"), &headers).await?, fault, "{tail}");
+            assert_eq!(get(uri("KEN-broken"), &forged).await?, denial, "{tail}");
+            assert_eq!(get(uri("KEN-unknown"), &headers).await?, denial, "{tail}");
+        }
+
+        break_rights_audit(&state).await?;
+        let uri = format!("/knowledge/code/symbols?name=alpha&workspace_id={}", workspace.id);
+        assert_eq!(get(uri.clone(), &headers).await?, fault);
+        assert_eq!(get(uri, &forged).await?, denial);
+        Ok(())
     }
 }

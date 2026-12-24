@@ -33,7 +33,7 @@
 use egui::accesskit;
 
 use crate::accessibility::{emit_interactive_node, PALETTE_AUTHOR_IDS};
-use crate::command_registry::{filtered_commands, AppCommand};
+use crate::command_registry::{filtered_commands, AppCommand, EditorMenuEnableContext};
 
 /// Fixed AccessKit/egui `NodeId` of the palette DIALOG root (Role::Dialog, modal). Fresh band slot 11:
 /// above the theme toggle (10), below the chrome title bar (20) and the pane id base (100). A
@@ -103,7 +103,11 @@ struct PaletteState {
 /// rendered as a backdrop [`egui::Area`] (full-screen, behind the panel, catches click-to-dismiss) plus
 /// a centred [`egui::Window`] with the title bar hidden — both on the `Foreground` order so the palette
 /// sits above the workspace (AC10) but below a higher overlay the shell renders later (settings).
-pub fn show(ctx: &egui::Context, open_count: u64) -> PaletteOutcome {
+pub fn show(
+    ctx: &egui::Context,
+    open_count: u64,
+    editor_menu_enable: EditorMenuEnableContext,
+) -> PaletteOutcome {
     let state_id = egui::Id::new("command-palette.state");
     let mut state: PaletteState = ctx
         .data_mut(|d| d.get_temp::<PaletteState>(state_id))
@@ -130,9 +134,7 @@ pub fn show(ctx: &egui::Context, open_count: u64) -> PaletteOutcome {
     ctx.input(|i| {
         for event in &i.events {
             if let egui::Event::Key {
-                key,
-                pressed: true,
-                ..
+                key, pressed: true, ..
             } = event
             {
                 match key {
@@ -166,10 +168,12 @@ pub fn show(ctx: &egui::Context, open_count: u64) -> PaletteOutcome {
         return PaletteOutcome::Close;
     }
 
-    // Enter runs the selected ENABLED command (AC4 / AC7: disabled rows are not runnable).
+    // Enter runs the selected ENABLED command (AC4 / AC7: disabled rows are not runnable). MT-069:
+    // EditorMenu rows use command-specific live predicates, so the effective-disabled gate — not the
+    // static flag — decides runnability.
     if enter {
         if let Some(cmd) = filtered.get(state.selected_index) {
-            if !cmd.disabled {
+            if !crate::command_registry::effective_disabled(cmd, editor_menu_enable) {
                 outcome = PaletteOutcome::Run(cmd.id.to_owned());
             }
         }
@@ -184,13 +188,9 @@ pub fn show(ctx: &egui::Context, open_count: u64) -> PaletteOutcome {
         .fixed_pos(screen.min)
         .interactable(true)
         .show(ctx, |ui| {
-            let (rect, response) =
-                ui.allocate_exact_size(screen.size(), egui::Sense::click());
-            ui.painter().rect_filled(
-                rect,
-                0.0,
-                egui::Color32::from_black_alpha(96),
-            );
+            let (rect, response) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+            ui.painter()
+                .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(96));
             response
         });
     if backdrop.inner.clicked() {
@@ -241,19 +241,28 @@ pub fn show(ctx: &egui::Context, open_count: u64) -> PaletteOutcome {
                 .hint_text("Search actions...")
                 .desired_width(f32::INFINITY);
             let edit_response = ui.add(edit);
-            if edit_response.changed() {
+            // Native target-specific SetValue is consumed by this exact TextEdit id. This keeps model
+            // steering independent from global keyboard focus and makes a disappeared palette a no-op.
+            emit_search_node(ui.ctx(), search_egui_id);
+            let native_replacement = crate::mcp::accesskit_string_set_value(ui, search_egui_id);
+            if let Some(replacement) = native_replacement.as_ref() {
+                state.query.clone_from(replacement);
+                ui.ctx().request_repaint();
+            }
+            if edit_response.changed() || native_replacement.is_some() {
                 // Reset the selection to the top whenever the query changes (React parity: onChange ->
                 // setSelectedIndex(0)).
                 state.selected_index = 0;
             }
-            if !state.focus_requested {
+            // Keep requesting until focus is actually observed. Marking the latch before focus settles
+            // can lose the first-frame request in egui/kittest and leaves the palette open without a
+            // focused search box.
+            if !state.focus_requested || !edit_response.has_focus() {
                 edit_response.request_focus();
+            }
+            if edit_response.has_focus() {
                 state.focus_requested = true;
             }
-            // Tag the search node with its stable author_id + a TextInput role (egui already derived the
-            // interactive role/actions for the TextEdit; this only adds the address — like the toggle).
-            emit_search_node(ui.ctx(), search_egui_id);
-
             ui.add_space(6.0);
 
             // Recompute the filtered list AFTER the text edit so a character typed this frame is
@@ -273,11 +282,24 @@ pub fn show(ctx: &egui::Context, open_count: u64) -> PaletteOutcome {
                         }
                         for (idx, cmd) in rows.iter().enumerate() {
                             let is_selected = idx == sel && !rows.is_empty();
-                            let resp = command_row(ui, cmd, is_selected);
+                            // MT-069: the row's runnable/disabled state is the LIVE command-specific
+                            // predicate, not just the static catalog flag — so a stale/wrong-target
+                            // editor row is honestly greyed (RISK-006).
+                            let row_disabled = crate::command_registry::effective_disabled(
+                                cmd,
+                                editor_menu_enable,
+                            );
+                            let resp = command_row(ui, cmd, is_selected, row_disabled);
+                            let accesskit_clicked = ui.input(|input| {
+                                input
+                                    .accesskit_action_requests(resp.id, accesskit::Action::Click)
+                                    .next()
+                                    .is_some()
+                            });
                             if resp.hovered() {
                                 hovered_index = Some(idx);
                             }
-                            if resp.clicked() && !cmd.disabled {
+                            if (resp.clicked() || accesskit_clicked) && !row_disabled {
                                 clicked_command = Some(cmd.id.to_owned());
                             }
                         }
@@ -319,12 +341,18 @@ fn persist(ctx: &egui::Context, state_id: egui::Id, state: &PaletteState) {
 /// Render one command row as a full-width selectable button. The selected row uses egui's selection
 /// fill; a disabled row renders grayed and is added via `add_enabled(false, ..)` so it cannot be
 /// clicked into a run (AC7 — no fake-enable). Bold label on the left, muted description on the right.
-fn command_row(ui: &mut egui::Ui, cmd: &AppCommand, is_selected: bool) -> egui::Response {
+fn command_row(
+    ui: &mut egui::Ui,
+    cmd: &AppCommand,
+    is_selected: bool,
+    disabled: bool,
+) -> egui::Response {
     let author_id = format!("{ROW_AUTHOR_ID_PREFIX}{}", cmd.stable_id);
     let full_width = ui.available_width();
 
     // Build the row text: bold label + muted description, laid out as one button so the whole row is a
-    // single addressable ListBoxOption.
+    // single addressable ListBoxOption. `disabled` is the LIVE effective state (MT-069 predicate), not the
+    // raw catalog flag.
     let mut job = egui::text::LayoutJob::default();
     let strong = ui.visuals().strong_text_color();
     let weak = ui.visuals().weak_text_color();
@@ -332,7 +360,7 @@ fn command_row(ui: &mut egui::Ui, cmd: &AppCommand, is_selected: bool) -> egui::
         cmd.label,
         0.0,
         egui::TextFormat {
-            color: if cmd.disabled { weak } else { strong },
+            color: if disabled { weak } else { strong },
             ..Default::default()
         },
     );
@@ -341,13 +369,13 @@ fn command_row(ui: &mut egui::Ui, cmd: &AppCommand, is_selected: bool) -> egui::
         0.0,
         egui::TextFormat {
             color: weak,
-            italics: cmd.disabled,
+            italics: disabled,
             ..Default::default()
         },
     );
 
     let response = ui.add_enabled(
-        !cmd.disabled,
+        !disabled,
         egui::Button::selectable(is_selected, job)
             .truncate()
             .min_size(egui::vec2(full_width, 0.0)),
@@ -357,7 +385,6 @@ fn command_row(ui: &mut egui::Ui, cmd: &AppCommand, is_selected: bool) -> egui::
     // egui built for this row (SelectableLabel derives Role + Action::Click from its Sense). This adds
     // the out-of-process address while leaving egui's interactive role/actions intact.
     let label = cmd.label.to_owned();
-    let disabled = cmd.disabled;
     ui.ctx().accesskit_node_builder(response.id, move |node| {
         node.set_role(accesskit::Role::ListBoxOption);
         node.set_author_id(author_id);
@@ -367,6 +394,11 @@ fn command_row(ui: &mut egui::Ui, cmd: &AppCommand, is_selected: bool) -> egui::
         }
         if disabled {
             node.set_disabled();
+        } else {
+            // Keep semantic enablement explicit. Overlay/window ancestry can otherwise leave a stale
+            // Disabled bit on a newly enabled dynamic row even though `add_enabled(true, ..)` rendered
+            // it runnable, causing ActionChannel to reject the operator-visible command.
+            node.clear_disabled();
         }
     });
 
@@ -387,6 +419,9 @@ fn emit_dialog_node(ctx: &egui::Context, dialog_id: egui::Id) {
 /// `TextEdit`; this only adds the stable author_id (mirrors [`emit_interactive_node`] for the toggle).
 fn emit_search_node(ctx: &egui::Context, search_id: egui::Id) {
     emit_interactive_node(ctx, search_id, PALETTE_SEARCH_AUTHOR_ID);
+    ctx.accesskit_node_builder(search_id, |node| {
+        node.add_action(accesskit::Action::SetValue);
+    });
 }
 
 /// Emit the palette LIST container node (Role::ListBox, label="Actions").

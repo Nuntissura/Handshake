@@ -1,3 +1,7 @@
+// MT-154 AC-154-2: the trace-projection route requires the account session.
+#[path = "account_session_support/mod.rs"]
+mod account_session_support;
+
 use handshake_core::diagnostics::{DiagFilter, Diagnostic, DiagnosticsStore, ProblemGroup};
 use handshake_core::flight_recorder::{
     EventFilter, FlightRecorder, FlightRecorderEvent, FlightRecorderEventType, RecorderError,
@@ -10,60 +14,25 @@ use handshake_core::kernel::{
 use handshake_core::llm::{
     CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
 };
+use handshake_core::storage::surreal::{
+    bootstrap_schema, SurrealDatabase, SurrealStorage, SurrealStorageConfig,
+};
 use handshake_core::storage::{
-    postgres::PostgresDatabase, tests::postgres_backend_from_env, Database, SessionMessageRole,
-    StorageError,
+    tests::{embedded_test_backend, EmbeddedTestBackend},
+    Database, SessionMessageRole, StorageError,
 };
 use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 use handshake_core::{capabilities::CapabilityRegistry, AppState};
 use serde_json::json;
-use sqlx::Connection;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
-use uuid::Uuid;
 
-async fn postgres_or_environment_blocked() -> Arc<dyn handshake_core::storage::Database> {
-    match postgres_backend_from_env().await {
-        Ok(db) => db,
-        Err(StorageError::Validation(msg)) if msg.contains("POSTGRES_TEST_URL not set") => {
-            panic!(
-                "ENVIRONMENT_BLOCKED: Kernel V1 Postgres proof requires POSTGRES_TEST_URL; {msg}"
-            );
-        }
-        Err(err) => panic!("failed to init postgres backend: {err:?}"),
-    }
-}
-
-async fn postgres_reopenable_or_environment_blocked() -> (String, Arc<dyn Database>) {
-    match postgres_reopenable_backend_from_env().await {
-        Ok(pair) => pair,
-        Err(StorageError::Validation(msg)) if msg.contains("POSTGRES_TEST_URL not set") => {
-            panic!(
-                "ENVIRONMENT_BLOCKED: Kernel V1 Postgres restart proof requires POSTGRES_TEST_URL; {msg}"
-            );
-        }
-        Err(err) => panic!("failed to init reopenable postgres backend: {err:?}"),
-    }
-}
-
-async fn postgres_reopenable_backend_from_env() -> Result<(String, Arc<dyn Database>), StorageError>
-{
-    let url = std::env::var("POSTGRES_TEST_URL")
-        .map_err(|_| StorageError::Validation("POSTGRES_TEST_URL not set for postgres tests"))?;
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("kernel_restart_{}", Uuid::now_v7().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    drop(conn);
-
-    let sep = if url.contains('?') { "&" } else { "?" };
-    let schema_url = format!("{url}{sep}options=-csearch_path%3D{schema}");
-    let db = PostgresDatabase::connect(&schema_url, 5).await?;
-    db.run_migrations().await?;
-    Ok((schema_url, db.into_arc()))
+async fn embedded_or_environment_blocked() -> EmbeddedTestBackend {
+    embedded_test_backend()
+        .await
+        .expect("failed to init embedded SurrealDB backend")
 }
 
 #[derive(Default)]
@@ -154,24 +123,17 @@ impl LlmClient for TestLlmClient {
 
 async fn test_app_state(
     db: Arc<dyn handshake_core::storage::Database>,
-    schema_url: &str,
+    surreal: SurrealStorage,
 ) -> AppState {
     let flight_recorder: Arc<dyn FlightRecorder> = Arc::new(CapturingFlightRecorder::default());
-    // Reuse the same isolated-schema URL the storage Arc was opened against so the
-    // shared pool (added to AppState by WP-KERNEL-005) sees identical state.
-    let postgres_pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(5)
-        .connect(schema_url)
-        .await
-        .expect("connect AppState postgres pool to isolated schema");
     AppState {
         storage: db,
+        surreal,
         flight_recorder,
         diagnostics: Arc::new(EmptyDiagnosticsStore),
         llm_client: Arc::new(TestLlmClient::new()),
         capability_registry: Arc::new(CapabilityRegistry::new()),
         session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        postgres_pool,
     }
 }
 
@@ -217,15 +179,15 @@ fn write_trace_evidence(label: &str, result: &handshake_core::kernel::KernelProo
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn end_to_end_kernel_proof() {
-    let db = postgres_or_environment_blocked().await;
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
 
     let adapter = DummyEchoModelAdapter::new("dummy-echo");
     let result = KernelProofRunner::new(db.clone())
         .run_first_slice(
             "operator-import",
-            json!({"intent": "prove postgresql kernel authority"}),
+            json!({"intent": "prove embedded SurrealDB kernel authority"}),
             &adapter,
             OperatorPromotionApproval::new("operator-ilja", "approve kernel proof"),
         )
@@ -234,7 +196,7 @@ async fn end_to_end_kernel_proof() {
 
     assert!(result.kernel_task_run_id.starts_with("KTR-"));
     assert!(result.session_run_id.starts_with("SR-"));
-    assert_eq!(result.trace.authority_source, "postgres_event_ledger");
+    assert_eq!(result.trace.authority_source, "surreal_event_ledger");
     write_trace_evidence("end-to-end-kernel-proof", &result);
     for event_type in [
         KernelEventType::TaskIntentRecorded,
@@ -277,10 +239,10 @@ async fn end_to_end_kernel_proof() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn broker_dispatch_to_adapter_session_messages_ledger_link_toolgate_ledger_bridge_artifact_store_ledger_link(
 ) {
-    let db = postgres_or_environment_blocked().await;
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
 
     let adapter = DummyEchoModelAdapter::new("dummy-echo");
     let result = KernelProofRunner::new(db.clone())
@@ -338,9 +300,17 @@ async fn broker_dispatch_to_adapter_session_messages_ledger_link_toolgate_ledger
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn restart_reconstruction_proof() {
-    let (schema_url, db) = postgres_reopenable_or_environment_blocked().await;
+    let temp = tempfile::tempdir().expect("create restart test root");
+    let config = SurrealStorageConfig::for_data_dir(temp.path())
+        .expect("resolve embedded restart store path");
+    let storage = SurrealStorage::open(config.clone())
+        .await
+        .expect("open embedded restart store");
+    bootstrap_schema(&storage)
+        .await
+        .expect("bootstrap embedded restart store");
+    let db: Arc<dyn Database> = Arc::new(SurrealDatabase::new(storage.clone()));
 
     let adapter = DummyEchoModelAdapter::new("dummy-echo");
     let result = KernelProofRunner::new(db.clone())
@@ -358,11 +328,19 @@ async fn restart_reconstruction_proof() {
     let original_event_count = result.trace.event_count;
     drop(result);
     drop(db);
-
-    let reopened_db = PostgresDatabase::connect(&schema_url, 5)
+    storage
+        .shutdown()
         .await
-        .expect("reopen same postgres schema")
-        .into_arc();
+        .expect("close embedded restart store");
+    drop(storage);
+
+    let reopened_storage = SurrealStorage::open(config)
+        .await
+        .expect("reopen same embedded store");
+    bootstrap_schema(&reopened_storage)
+        .await
+        .expect("reverify embedded restart store");
+    let reopened_db: Arc<dyn Database> = Arc::new(SurrealDatabase::new(reopened_storage.clone()));
     let reopened_events = reopened_db
         .list_kernel_events_for_session(&session_run_id)
         .await
@@ -373,12 +351,16 @@ async fn restart_reconstruction_proof() {
     assert!(replay.contains_event_type(KernelEventType::PromotionDecided));
     assert!(replay.contains_event_type(KernelEventType::SessionCompleted));
     assert_eq!(replay.event_count, original_event_count);
+    reopened_storage
+        .shutdown()
+        .await
+        .expect("close reopened embedded store");
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn kernel_trace_inspector() {
-    let db = postgres_or_environment_blocked().await;
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
 
     let adapter = DummyEchoModelAdapter::new("dummy-echo");
     let result = KernelProofRunner::new(db.clone())
@@ -398,15 +380,15 @@ async fn kernel_trace_inspector() {
 
     assert_eq!(inspected.kernel_task_run_id, result.kernel_task_run_id);
     assert_eq!(inspected.session_run_id, result.session_run_id);
-    assert_eq!(inspected.authority_source, "postgres_event_ledger");
+    assert_eq!(inspected.authority_source, "surreal_event_ledger");
     assert!(inspected.contains_event_type(KernelEventType::ValidationRecorded));
     assert!(inspected.contains_event_type(KernelEventType::PromotionDecided));
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn kernel_trace_inspector_api_route_returns_trace_projection() {
-    let (schema_url, db) = postgres_reopenable_or_environment_blocked().await;
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
 
     let adapter = DummyEchoModelAdapter::new("dummy-echo");
     let result = KernelProofRunner::new(db.clone())
@@ -423,7 +405,9 @@ async fn kernel_trace_inspector_api_route_returns_trace_projection() {
         .await
         .expect("bind test API listener");
     let addr = listener.local_addr().expect("test API listener addr");
-    let app = handshake_core::api::kernel::routes(test_app_state(db, &schema_url).await);
+    let app = handshake_core::api::kernel::routes(
+        test_app_state(db.clone(), backend.storage.clone()).await,
+    );
     let server = tokio::spawn(async move {
         axum::serve(listener, app)
             .await
@@ -434,31 +418,65 @@ async fn kernel_trace_inspector_api_route_returns_trace_projection() {
         "http://{addr}/kernel/trace_projection?kernel_task_run_id={}&session_run_id={}",
         result.kernel_task_run_id, result.session_run_id
     );
-    let projection = reqwest::get(url)
+    // MT-154 AC-154-2 (Master Spec 02-system-architecture.md:2758/2773/2774): the EventLedger is a
+    // protected resource, so the route denies an anonymous caller with the constant denial, and an
+    // authenticated account reads only receipts its record user may read. This proof run's receipts
+    // are system-actor kernel receipts no account holds a grant for, so the route discloses nothing
+    // about them (constant denial, not an empty or partial projection). The projection content of the
+    // same run is proven directly by `kernel_trace_inspector` above.
+    let anonymous = reqwest::get(url.clone())
         .await
-        .expect("trace projection response")
-        .error_for_status()
-        .expect("successful trace projection status")
-        .json::<TraceProjection>()
-        .await
-        .expect("trace projection JSON");
+        .expect("anonymous trace projection response");
+    assert_eq!(anonymous.status(), reqwest::StatusCode::FORBIDDEN);
+    assert_eq!(
+        anonymous
+            .json::<serde_json::Value>()
+            .await
+            .expect("anonymous denial JSON"),
+        json!({"error": "HSK-403-PROTECTED-RESOURCE"})
+    );
+    {
+        let _lock = account_session_support::NATIVE_BINDING_ENV_LOCK
+            .lock()
+            .await;
+        let binding = account_session_support::NativeBindingEnv::install();
+        let owner =
+            account_session_support::OwnerSession::provision(&backend.storage, binding.token())
+                .await;
+        let account = owner
+            .apply(reqwest::Client::new().get(url.clone()))
+            .send()
+            .await
+            .expect("account trace projection response");
+        assert_eq!(account.status(), reqwest::StatusCode::FORBIDDEN);
+        assert_eq!(
+            account
+                .json::<serde_json::Value>()
+                .await
+                .expect("account denial JSON"),
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"})
+        );
+    }
     server.abort();
 
-    assert_eq!(projection.kernel_task_run_id, result.kernel_task_run_id);
-    assert_eq!(projection.session_run_id, result.session_run_id);
-    assert_eq!(projection.authority_source, "postgres_event_ledger");
-    assert!(projection.contains_event_type(KernelEventType::PromotionDecided));
+    let inspected = KernelTraceInspector::new(db)
+        .inspect_session(&result.kernel_task_run_id, &result.session_run_id)
+        .await
+        .expect("the system trace itself remains intact and inspectable by the kernel");
+    assert_eq!(inspected.authority_source, "surreal_event_ledger");
+    assert!(inspected.contains_event_type(KernelEventType::PromotionDecided));
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn kernel_dcc_projection_api_route_returns_backend_validated_surface() {
-    let (schema_url, db) = postgres_reopenable_or_environment_blocked().await;
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind test API listener");
     let addr = listener.local_addr().expect("test API listener addr");
-    let app = handshake_core::api::kernel::routes(test_app_state(db, &schema_url).await);
+    let app =
+        handshake_core::api::kernel::routes(test_app_state(db, backend.storage.clone()).await);
     let server = tokio::spawn(async move {
         axum::serve(listener, app)
             .await
@@ -490,9 +508,9 @@ async fn kernel_dcc_projection_api_route_returns_backend_validated_surface() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn kernel_proof_records_flight_recorder_diagnostic_mirrors() {
-    let db = postgres_or_environment_blocked().await;
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
     let recorder = Arc::new(CapturingFlightRecorder::default());
 
     let adapter = DummyEchoModelAdapter::new("dummy-echo");
@@ -516,13 +534,13 @@ async fn kernel_proof_records_flight_recorder_diagnostic_mirrors() {
     assert!(result
         .trace
         .contains_event_type(KernelEventType::FlightRecorderMirrorRecorded));
-    assert_eq!(result.trace.authority_source, "postgres_event_ledger");
+    assert_eq!(result.trace.authority_source, "surreal_event_ledger");
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn adapter_replaceability_proof() {
-    let db = postgres_or_environment_blocked().await;
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
 
     let first = KernelProofRunner::new(db.clone())
         .run_first_slice(

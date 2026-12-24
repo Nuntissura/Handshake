@@ -2,7 +2,7 @@
 //! writes, and EventLedger receipts for the SourceIngestionAndEvidence group.
 //!
 //! The engine writes THROUGH the existing storage layer
-//! (`storage::knowledge::KnowledgeStore` on `PostgresDatabase`) for the
+//! (`storage::knowledge::KnowledgeStore` on `SurrealDatabase`) for the
 //! pre-existing knowledge tables, and through [`KnowledgeIngestionStore`] for
 //! the ingestion-owned tables (0160-0169). Every mutation leaves an
 //! EventLedger receipt carrying actor, session, and correlation ids
@@ -13,17 +13,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use futures_util::stream::{self, StreamExt};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::storage::knowledge::{
-    KnowledgeExtractionStatus, KnowledgeIndexingEligibility, KnowledgeParserStatus,
-    KnowledgePermissionScope, KnowledgeRedactionState, KnowledgeRootKind, KnowledgeSource,
-    KnowledgeSourceKind, KnowledgeSourceRoot, KnowledgeStore, NewKnowledgeSource,
+    new_knowledge_id, KnowledgeExtractionStatus, KnowledgeIndexingEligibility,
+    KnowledgeParserStatus, KnowledgePermissionScope, KnowledgeRedactionState, KnowledgeRootKind,
+    KnowledgeSource, KnowledgeSourceKind, KnowledgeSourceRoot, KnowledgeStore, NewKnowledgeSource,
     NewKnowledgeSourceRoot,
 };
-use crate::storage::postgres::PostgresDatabase;
+use crate::storage::surreal::event_ledger::{append, prepare_event, LedgerBulkInsert};
+use crate::storage::surreal::resource_authority::{OwnedIndexResource, ResourceKind};
+use crate::storage::surreal::SurrealDatabase;
 use crate::storage::Database;
 
 use super::allowlist::{CompiledRootPolicy, RootRegistrationPolicy};
@@ -45,6 +49,63 @@ use super::spans::{ExtractedSpan, SpanAnchor, SpanRedaction};
 use super::store::{KnowledgeIngestionStore, NewPolicyDecision, PolicyDecision, StoredSpan};
 use super::transcripts::parse_transcript_artifact;
 use super::{new_ingestion_id, IngestionError, IngestionResult};
+
+pub(crate) async fn index_write_fences(
+    storage: &crate::storage::surreal::SurrealStorage, source_id: &str,
+) -> Result<Vec<RecordId>, crate::storage::StorageError> {
+    use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction};
+    use crate::storage::StorageError;
+    let Some(scope) = crate::storage::surreal::current_record_user_scope() else { return Ok(Vec::new()); };
+    let decision = storage.authorize_protected_resource(AuthorizationRequest {
+        session_token: scope.session_token, channel_binding_hash: scope.channel_binding_hash,
+        capability_id: "memory.propose".into(), resource_kind: ResourceKind::KnowledgeSource,
+        external_resource_id: source_id.to_owned(), action: ResourceAction::Update,
+    }).await.map_err(|_| StorageError::Validation("HSK-403-PROTECTED-RESOURCE"))?;
+    let mut rows = vec![
+        RecordId::new("authenticated_sessions", decision.session_id),
+        RecordId::new("local_accounts", decision.account_id),
+        RecordId::new("principals", decision.principal_id),
+        RecordId::new("access_spaces", decision.access_space_id),
+        RecordId::new("protected_resources", decision.resource_id),
+        RecordId::new("resource_grants", decision.grant_id),
+        RecordId::new("protected_resources", scope.resource_id),
+    ];
+    if let Some(grant) = scope.grant_id { rows.push(RecordId::new("resource_grants", grant)); }
+    Ok(rows)
+}
+
+pub(crate) async fn scoped_index_payload(
+    storage: &crate::storage::surreal::SurrealStorage, mut payload: Value,
+) -> Result<Value, crate::storage::StorageError> {
+    use crate::storage::StorageError;
+    if let Some(scope) = crate::storage::surreal::current_record_user_scope() {
+        let denied = || StorageError::Validation("HSK-403-PROTECTED-RESOURCE");
+        let workspace = scope.workspace_id.as_deref().ok_or_else(denied)?;
+        if payload.get("workspace_id").and_then(Value::as_str).is_some_and(|value| value != workspace) {
+            return Err(denied());
+        }
+        let context = storage.authenticate_local_session(&scope.session_token,
+            scope.channel_binding_hash.as_deref().ok_or_else(denied)?).await.map_err(|_| denied())?;
+        payload["workspace_id"] = json!(workspace);
+        payload["minted_by_principal"] = json!(context.identity.principal_id);
+        payload["account_id"] = json!(context.identity.account_id);
+        payload["access_space_id"] = json!(context.identity.access_space_id);
+        payload["delegation_chain"] = json!(context.delegation_chain);
+        payload["policy_version"] = json!(context.policy_version);
+        let mut sources = std::collections::BTreeSet::new();
+        if let Some(id) = payload.get("source_id").and_then(Value::as_str) { sources.insert(id.to_owned()); }
+        for field in ["receipts", "files"] {
+            if let Some(rows) = payload.get(field).and_then(Value::as_array) {
+                for row in rows { if let Some(id) = row.get("source_id").and_then(Value::as_str) { sources.insert(id.to_owned()); } }
+            }
+        }
+        if let Some(ids) = payload.get("source_ids").and_then(Value::as_array) {
+            for id in ids { sources.insert(id.as_str().ok_or_else(denied)?.to_owned()); }
+        }
+        payload["source_ids"] = json!(sources);
+    }
+    Ok(payload)
+}
 
 /// Backend-navigation context (spec 2.3.13.11): every engine mutation must
 /// carry actor id, session id, and correlation id into its receipts.
@@ -86,30 +147,674 @@ pub struct RootRegistrationRequest {
 }
 
 /// The ingestion engine. Cheap to construct per request: both handles wrap
-/// pooled connections.
+/// lifecycle-managed embedded handles.
+#[derive(Clone)]
 pub struct IngestionEngine {
-    db: Arc<PostgresDatabase>,
+    db: Arc<SurrealDatabase>,
     store: KnowledgeIngestionStore,
 }
 
+/// Pure, side-effect-free preparation record for the code-nav batch writer.
+/// Files are hashed and passed through the canonical ingestion extractor before
+/// any PostgreSQL transaction begins; persistence phases consume this record
+/// without re-reading or reinterpreting source bytes.
+pub(crate) struct PreparedCodeNavFile {
+    pub relative_path: String,
+    /// Original UTF-8 payload retained for the downstream code-index batch.
+    /// Keeping the already-read bytes avoids a second filesystem pass and
+    /// ensures indexing uses the exact content that ingestion hashed.
+    pub content: Vec<u8>,
+    pub size_bytes: i64,
+    pub content_hash: String,
+    pub kind: Option<IngestionSourceKind>,
+    pub extraction: ExtractionOutput,
+    pub duration_ms: i64,
+}
+
+#[derive(SurrealValue)]
+struct CleanIngestionSpanWrite {
+    record: RecordId,
+    span_id: String,
+    span_index: i64,
+    anchor_kind: String,
+    anchor: Value,
+    byte_start: Option<i64>,
+    byte_end: Option<i64>,
+    content: String,
+    content_hash: String,
+    redaction_state: String,
+    link_candidates: Value,
+}
+
+#[derive(SurrealValue)]
+struct CleanIngestionFileWrite {
+    source: RecordId,
+    source_id: String,
+    relative_path: String,
+    content_hash: String,
+    size_bytes: i64,
+    provenance: Value,
+    redaction_state: String,
+    event_receipt: Option<RecordId>,
+    receipt: RecordId,
+    receipt_id: String,
+    extractor_id: String,
+    extractor_version: String,
+    duration_ms: i64,
+    spans_failed: i64,
+    redaction_count: i64,
+    spans: Vec<CleanIngestionSpanWrite>,
+}
+
+#[derive(SurrealValue)]
+struct CleanIngestionBatchBindings {
+    write_fences: Vec<RecordId>,
+    owned_resources: Vec<OwnedIndexResource>,
+    events: Vec<LedgerBulkInsert>,
+    receipt_event: RecordId,
+    sources: Vec<CleanIngestionSourceRow>,
+    receipts: Vec<CleanIngestionReceiptRow>,
+    spans: Vec<CleanIngestionSpanRow>,
+}
+
+#[derive(SurrealValue)]
+struct CleanIngestionSourceRow {
+    created_in_session_id: Option<RecordId>,
+    id: RecordId,
+    source_id: String,
+    workspace_id: RecordId,
+    root_id: RecordId,
+    source_kind: String,
+    relative_path: String,
+    content_hash: String,
+    size_bytes: i64,
+    provenance: Value,
+    permission_scope: String,
+    redaction_state: String,
+    parser_status: String,
+    extraction_status: String,
+    stale: bool,
+    last_index_receipt_event_id: Option<RecordId>,
+}
+
+#[derive(SurrealValue)]
+struct CleanIngestionReceiptRow {
+    id: RecordId,
+    receipt_id: String,
+    workspace_id: RecordId,
+    source_id: RecordId,
+    ingestion_run_token: String,
+    extractor_id: String,
+    extractor_version: String,
+    status: String,
+    error_class: Option<String>,
+    error_detail: Option<Value>,
+    spans_produced: i64,
+    spans_failed: i64,
+    redaction_count: i64,
+    content_hash: String,
+    duration_ms: i64,
+    receipt_event_id: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct CleanIngestionSpanRow {
+    id: RecordId,
+    span_id: String,
+    workspace_id: RecordId,
+    source_id: RecordId,
+    receipt_id: RecordId,
+    span_index: i64,
+    anchor_kind: String,
+    anchor: Value,
+    byte_start: Option<i64>,
+    byte_end: Option<i64>,
+    content: String,
+    content_hash: String,
+    redaction_state: String,
+    link_candidates: Value,
+}
+
+macro_rules! owned_index_authority_sql {
+    () => {
+        "FOR $owned IN $owned_resources { \
+          CREATE $owned.resource SET resource_kind = $owned.kind, external_resource_id = $owned.external_id, owner_account_id = $owned.account, created_by_principal_id = $owned.principal, created_in_session_id = $owned.session, creator_grant_id = $owned.grant, access_space_id = $owned.space, parent_resource_id = $owned.parent, schema_version = 1, lifecycle_state = 'active', policy_version = $owned.policy_version, classification = 'account_private', storage_locator_hash = $owned.locator_hash, created_at = time::now(), updated_at = time::now() RETURN NONE; \
+          LET $actions = IF $owned.delete_parent_grant = NONE { ['read','create','update'] } ELSE { ['read','create','update','delete'] }; \
+          LET $capabilities = IF $owned.delete_parent_grant = NONE { ['memory.read','memory.propose'] } ELSE { ['memory.read','memory.propose','fs.write'] }; \
+          IF array::len((CREATE $owned.grant SET account_id = $owned.account, principal_id = $owned.principal, access_space_id = $owned.space, resource_id = $owned.resource, actions = $actions, capability_ids = $capabilities, delegation_chain = $owned.delegation_chain, status = 'active', grant_version = 1, policy_version = $owned.policy_version, expires_at = NONE, revoked_at = NONE, created_at = time::now(), updated_at = time::now() RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+          FOR $fence IN [$owned.session,$owned.account,$owned.principal,$owned.space,$owned.parent,$owned.parent_grant,$owned.resource,$owned.grant] { IF array::len((UPDATE $fence SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; \
+          IF $owned.delete_parent_grant != NONE AND $owned.delete_parent_grant != $owned.parent_grant { IF array::len((UPDATE $owned.delete_parent_grant SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; \
+        }; "
+    };
+}
+pub(crate) use owned_index_authority_sql;
+
+mod companion;
+
+macro_rules! persist_ingestion {
+    ($insert:literal) => { concat!("BEGIN TRANSACTION; ", $insert, owned_index_authority_sql!(), " \
+    INSERT INTO kernel_event_ledger $events RETURN NONE; \
+    FOR $source IN $sources { IF array::len((UPDATE $source.id SET last_index_receipt_event_id = $receipt_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; \
+    INSERT INTO knowledge_ingestion_receipts $receipts RETURN NONE; \
+    INSERT INTO knowledge_ingestion_spans $spans RETURN NONE; \
+    IF array::len((SELECT VALUE id FROM knowledge_ingestion_receipts WHERE id IN $receipts.id)) != array::len($receipts) OR array::len((SELECT VALUE id FROM knowledge_ingestion_spans WHERE id IN $spans.id)) != array::len($spans) { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    FOR $fence IN $write_fences { IF array::len((UPDATE $fence SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; };
+    COMMIT TRANSACTION;") };
+}
+const PERSIST_IMPORT: &str = persist_ingestion!("INSERT INTO knowledge_sources $sources RETURN NONE; ");
+
+const PERSIST_CLEAN_INGESTION_BATCH: &str = persist_ingestion!("\
+    INSERT INTO knowledge_sources $sources ON DUPLICATE KEY UPDATE \
+      workspace_id = $input.workspace_id, root_id = $input.root_id, \
+      source_kind = $input.source_kind, relative_path = $input.relative_path, \
+      content_hash = $input.content_hash, size_bytes = $input.size_bytes, \
+      provenance = $input.provenance, permission_scope = $input.permission_scope, \
+      redaction_state = $input.redaction_state, parser_status = $input.parser_status, \
+      extraction_status = $input.extraction_status, stale = $input.stale, \
+      last_index_receipt_event_id = $input.last_index_receipt_event_id, \
+      updated_at = time::now() RETURN NONE; ");
+
+pub(crate) fn prepare_code_nav_file(
+    root_kind: KnowledgeRootKind,
+    relative_path: &str,
+    bytes: &[u8],
+    limits: &IngestionLimits,
+) -> IngestionResult<PreparedCodeNavFile> {
+    let normalized = normalize_source_relative_path(relative_path)?;
+    let hashes = compute_content_hashes(bytes);
+    let started = Instant::now();
+    let kind = detect_kind(root_kind, &normalized);
+    let extraction = run_extraction(root_kind, &normalized, bytes, &hashes, limits);
+    Ok(PreparedCodeNavFile {
+        relative_path: normalized,
+        content: bytes.to_vec(),
+        size_bytes: bytes.len() as i64,
+        content_hash: hashes.raw_sha256,
+        kind,
+        extraction,
+        duration_ms: started.elapsed().as_millis() as i64,
+    })
+}
+
 impl IngestionEngine {
-    pub fn new(db: Arc<PostgresDatabase>, store: KnowledgeIngestionStore) -> Self {
+    pub fn new(db: Arc<SurrealDatabase>, store: KnowledgeIngestionStore) -> Self {
         Self { db, store }
     }
 
-    /// Build an engine over one PostgreSQL handle: the ingestion store reuses
-    /// the same pool (no second connection pool, no reconnect).
-    pub fn from_database(db: Arc<PostgresDatabase>) -> Self {
-        let store = KnowledgeIngestionStore::new(db.pool().clone());
+    /// Build an engine over one SurrealDB handle: the ingestion store reuses
+    /// the same lifecycle-managed embedded store (no reconnect).
+    pub fn from_database(db: Arc<SurrealDatabase>) -> Self {
+        let store = KnowledgeIngestionStore::new(Arc::clone(&db));
         Self { db, store }
+    }
+
+    async fn mark_source_and_code_file_stale(&self, source_id: &str) -> IngestionResult<()> {
+        self.db.mark_knowledge_source_stale(source_id).await?;
+        if let Some(code_file) = self.db.get_knowledge_code_file_by_source(source_id).await? {
+            self.db
+                .mark_knowledge_code_file_stale(&code_file.code_file_id)
+                .await?;
+        }
+        Ok(())
     }
 
     pub fn store(&self) -> &KnowledgeIngestionStore {
         &self.store
     }
 
-    pub fn knowledge(&self) -> &PostgresDatabase {
+    pub fn knowledge(&self) -> &SurrealDatabase {
         &self.db
+    }
+
+    pub(crate) async fn prepare_code_nav_files(
+        &self,
+        root: &KnowledgeSourceRoot,
+        fs_anchor: &Path,
+        limits: &IngestionLimits,
+    ) -> IngestionResult<(Vec<PreparedCodeNavFile>, usize)> {
+        companion::require_filesystem_root(root)?;
+        let root_dir = if root.repo_relative_path.is_empty() {
+            fs_anchor.to_path_buf()
+        } else {
+            fs_anchor.join(&root.repo_relative_path)
+        };
+        let filter = compile_file_allowlist(&root.allowlist_policy)?;
+        let mut walked = Vec::new();
+        let mut walk_errors = Vec::new();
+        walk_files(&root_dir, &root_dir, &mut walked, &mut walk_errors);
+        if let Some(error) = walk_errors.first() {
+            return Err(IngestionError::Io {
+                path: root_dir.display().to_string(),
+                detail: error.clone(),
+            });
+        }
+        let mut prepared = Vec::new();
+        let mut skipped = 0usize;
+        for (relative, absolute, _) in walked {
+            let normalized = normalize_source_relative_path(&relative)?;
+            if !filter.allows(&normalized) {
+                skipped += 1;
+                continue;
+            }
+            let bytes = std::fs::read(&absolute).map_err(|err| IngestionError::Io {
+                path: absolute.display().to_string(),
+                detail: err.to_string(),
+            })?;
+            prepared.push(prepare_code_nav_file(
+                root.root_kind,
+                &normalized,
+                &bytes,
+                limits,
+            )?);
+        }
+        Ok((prepared, skipped))
+    }
+
+    pub(crate) async fn persist_code_nav_batch(
+        &self,
+        ctx: &IngestionContext,
+        root: &KnowledgeSourceRoot,
+        run_token: &str,
+        prepared: &[PreparedCodeNavFile],
+    ) -> IngestionResult<Vec<(String, String)>> {
+        ctx.validate()?;
+        companion::require_filesystem_root(root)?;
+        let start_event_id = self
+            .append_receipt_event(
+                ctx,
+                KernelEventType::ValidationRecorded,
+                "knowledge_ingestion_run",
+                run_token,
+                json!({"kind":"ingestion_run_started","workspace_id":root.workspace_id,"root_id":root.root_id,"run_token":run_token}),
+            )
+            .await?;
+
+        let sources_result = if prepared
+            .iter()
+            .all(|file| file.extraction.status == ExtractionStatus::Success)
+        {
+            self.persist_clean_code_nav_batch(ctx, root, run_token, prepared)
+                .await
+        } else {
+            let mut sources = Vec::with_capacity(prepared.len());
+            let mut failure = None;
+            for file in prepared {
+                let hashes = compute_content_hashes(&file.content);
+                match self
+                    .persist_attempt(
+                        ctx,
+                        root,
+                        &file.relative_path,
+                        &hashes,
+                        file.size_bytes,
+                        run_token,
+                        file.extraction.clone(),
+                        file.duration_ms,
+                        false,
+                    )
+                    .await
+                {
+                    Ok(outcome) => {
+                        sources.push((outcome.source.source_id, file.relative_path.clone()))
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
+                }
+            }
+            match failure {
+                Some(error) => Err(error),
+                None => Ok(sources),
+            }
+        };
+        let sources = match sources_result {
+            Ok(sources) => sources,
+            Err(error) => {
+                self.append_ingestion_failure_receipt(
+                    ctx,
+                    root,
+                    run_token,
+                    &start_event_id,
+                    &error,
+                )
+                .await;
+                return Err(error);
+            }
+        };
+
+        let seen_paths: HashSet<&str> = prepared
+            .iter()
+            .map(|file| file.relative_path.as_str())
+            .collect();
+        let mut stale_marked = 0usize;
+        for source in self
+            .db
+            .list_knowledge_sources_for_root(&root.root_id)
+            .await?
+        {
+            let Some(relative_path) = source.relative_path.as_deref() else {
+                continue;
+            };
+            if source.stale || seen_paths.contains(relative_path) {
+                continue;
+            }
+            self.mark_source_and_code_file_stale(&source.source_id)
+                .await?;
+            stale_marked += 1;
+            self.append_receipt_event(
+                ctx,
+                KernelEventType::ValidationRecorded,
+                "knowledge_source_lifecycle",
+                &source.source_id,
+                json!({"kind":"source_stale_marked","workspace_id":root.workspace_id,"root_id":root.root_id,"source_id":source.source_id,"relative_path":relative_path,"run_token":run_token}),
+            )
+            .await?;
+        }
+
+        self.append_receipt_event(
+            ctx,
+            KernelEventType::ValidationRecorded,
+            "knowledge_ingestion_run",
+            run_token,
+            json!({"kind":"ingestion_run_finished","workspace_id":root.workspace_id,"root_id":root.root_id,"run_token":run_token,"files_ingested":sources.len(),"source_ids":sources.iter().map(|(id, _)| id).collect::<Vec<_>>(),"stale_marked":stale_marked,"causation_id":start_event_id}),
+        )
+        .await?;
+        Ok(sources)
+    }
+
+    async fn persist_clean_code_nav_batch(
+        &self,
+        ctx: &IngestionContext,
+        root: &KnowledgeSourceRoot,
+        run_token: &str,
+        prepared: &[PreparedCodeNavFile],
+    ) -> IngestionResult<Vec<(String, String)>> {
+        let existing_sources = self
+            .db
+            .list_knowledge_sources_for_root(&root.root_id)
+            .await?;
+        let existing_by_path = existing_sources
+            .into_iter()
+            .filter_map(|source| {
+                source
+                    .relative_path
+                    .map(|relative_path| (relative_path, source.source_id))
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+
+        let scope = crate::storage::surreal::current_record_user_scope();
+        let mut owned_resources = Vec::new();
+        let mut write_fences = Vec::new();
+        let mut receipt_payloads = Vec::with_capacity(prepared.len());
+        let mut files = Vec::with_capacity(prepared.len());
+        let mut sources = Vec::with_capacity(prepared.len());
+        for file in prepared {
+            let source_id = existing_by_path
+                .get(&file.relative_path)
+                .cloned()
+                .unwrap_or_else(|| new_knowledge_id("KSRC"));
+            if existing_by_path.contains_key(&file.relative_path) {
+                write_fences.extend(index_write_fences(self.db.storage(), &source_id).await?);
+            }
+            if !existing_by_path.contains_key(&file.relative_path) {
+                if let Some(resource) = self.db.storage().prepare_owned_index_resource(
+                    ResourceKind::KnowledgeSource, &source_id, &root.workspace_id,
+                ).await.map_err(|_| IngestionError::Validation("HSK-403-PROTECTED-RESOURCE".into()))? {
+                    owned_resources.push(resource);
+                }
+            }
+            let hashes = compute_content_hashes(&file.content);
+            let (extractor_id, extractor_version) = extractor_identity(file.extraction.kind);
+            let receipt = NewExtractionReceipt {
+                workspace_id: root.workspace_id.clone(),
+                source_id: source_id.clone(),
+                ingestion_run_token: Some(run_token.to_string()),
+                extractor_id: extractor_id.to_string(),
+                extractor_version: extractor_version.to_string(),
+                status: file.extraction.status,
+                error_class: file.extraction.error_class,
+                error_detail: file.extraction.error_detail.clone(),
+                spans_produced: file.extraction.spans.len() as i32,
+                spans_failed: file.extraction.spans_failed,
+                redaction_count: file.extraction.redaction_count,
+                content_hash: file.content_hash.clone(),
+                duration_ms: file.duration_ms,
+            };
+            receipt.validate()?;
+
+            receipt_payloads.push(json!({
+                "kind": "extraction_receipt",
+                "workspace_id": root.workspace_id,
+                "root_id": root.root_id,
+                "source_id": source_id,
+                "relative_path": file.relative_path,
+                "ingestion_kind": file.extraction.kind.map(|kind| kind.as_str()),
+                "extractor_id": extractor_id,
+                "extractor_version": extractor_version,
+                "status": file.extraction.status.as_str(),
+                "error_class": file.extraction.error_class.map(|class| class.as_str()),
+                "spans_produced": file.extraction.spans.len(),
+                "spans_failed": file.extraction.spans_failed,
+                "redaction_count": file.extraction.redaction_count,
+                "content_hash": file.content_hash,
+                "run_token": run_token,
+            }));
+
+            let receipt_id = new_ingestion_id("KIRC");
+            let mut spans = Vec::with_capacity(file.extraction.spans.len());
+            for (span_index, span) in file.extraction.spans.iter().enumerate() {
+                super::store::validate_span_redaction(span)?;
+                let span_id = new_ingestion_id("KISP");
+                spans.push(CleanIngestionSpanWrite {
+                    record: RecordId::new("knowledge_ingestion_spans", span_id.clone()),
+                    span_id,
+                    span_index: span_index as i64,
+                    anchor_kind: span.anchor.kind_str().to_string(),
+                    anchor: span.anchor.to_json(),
+                    byte_start: span.byte_start,
+                    byte_end: span.byte_end,
+                    content: span.content.clone(),
+                    content_hash: hex::encode(Sha256::digest(span.content.as_bytes())),
+                    redaction_state: span.redaction.as_str().to_string(),
+                    link_candidates: json!(span.link_candidates),
+                });
+            }
+            let mut provenance = json!({
+                "discovered_by": "knowledge_ingestion_v1",
+                "run_token": run_token,
+                "ingestion_kind": file.extraction.kind.map(|kind| kind.as_str()),
+                "normalized_text_sha256": hashes.normalized_text_sha256,
+            });
+            if file.extraction.kind == Some(IngestionSourceKind::GovernanceArtifact) {
+                provenance["governance_sub_kind"] = json!(detect_governance_sub_kind(
+                    &file.relative_path
+                )
+                .map(|value| value.as_str()));
+            }
+            if file.extraction.kind == Some(IngestionSourceKind::OperatorResearchNote) {
+                provenance["authority"] = json!("non_normative_context");
+            }
+            files.push(CleanIngestionFileWrite {
+                source: RecordId::new("knowledge_sources", source_id.clone()),
+                source_id: source_id.clone(),
+                relative_path: file.relative_path.clone(),
+                content_hash: file.content_hash.clone(),
+                size_bytes: file.size_bytes,
+                provenance,
+                redaction_state: file.extraction.redaction_state.as_str().to_string(),
+                event_receipt: None,
+                receipt: RecordId::new("knowledge_ingestion_receipts", receipt_id.clone()),
+                receipt_id,
+                extractor_id: extractor_id.to_string(),
+                extractor_version: extractor_version.to_string(),
+                duration_ms: file.duration_ms,
+                spans_failed: i64::from(file.extraction.spans_failed),
+                redaction_count: i64::from(file.extraction.redaction_count),
+                spans,
+            });
+            sources.push((source_id, file.relative_path.clone()));
+        }
+
+        let mut event_builder = NewKernelEvent::builder(
+            ctx.kernel_task_run_id.clone(),
+            ctx.session_run_id.clone(),
+            KernelEventType::ValidationRecorded,
+            ctx.actor.clone(),
+        )
+        .aggregate("knowledge_ingestion_batch", run_token)
+        .idempotency_key(format!(
+            "knowledge-ingestion-batch:{}:{run_token}",
+            root.root_id
+        ))
+        .source_component("knowledge_ingestion")
+        .payload(scoped_index_payload(self.db.storage(), json!({
+            "kind": "extraction_receipt_batch",
+            "workspace_id": root.workspace_id,
+            "root_id": root.root_id,
+            "run_token": run_token,
+            "file_count": files.len(),
+            "receipts": receipt_payloads,
+        })).await?);
+        if let Some(correlation_id) = &ctx.correlation_id {
+            event_builder = event_builder.correlation_id(correlation_id.clone());
+        }
+        let batch_event = event_builder
+            .build()
+            .map_err(|error| IngestionError::Kernel(error.to_string()))?;
+        let ledger_started = Instant::now();
+        let (stored_event, events) = if scope.is_some() {
+            let (stored, write) = prepare_event(batch_event).map_err(IngestionError::from)?;
+            (stored, vec![LedgerBulkInsert::from(write)])
+        } else {
+            (append(self.db.storage(), batch_event).await.map_err(IngestionError::from)?, Vec::new())
+        };
+        tracing::info!(
+            target: "handshake_core::code_nav_index",
+            stage = "persist_clean_ingestion_batch.event_ledger",
+            workspace_id = root.workspace_id,
+            files = files.len(),
+            stage_elapsed_ms = ledger_started.elapsed().as_millis() as u64,
+            "knowledge_ingestion_batch_stage_completed"
+        );
+        let stored_event = RecordId::new("kernel_event_ledger", stored_event.event_id);
+        for file in &mut files {
+            file.event_receipt = Some(stored_event.clone());
+        }
+
+        let workspace = RecordId::new("workspaces", root.workspace_id.clone());
+        let source_root = RecordId::new("knowledge_source_roots", root.root_id.clone());
+        let mut source_rows = Vec::with_capacity(files.len());
+        let mut receipt_rows = Vec::with_capacity(files.len());
+        let span_count = files.iter().map(|file| file.spans.len()).sum();
+        let mut span_rows = Vec::with_capacity(span_count);
+        for file in files {
+            let CleanIngestionFileWrite {
+                source,
+                source_id,
+                relative_path,
+                content_hash,
+                size_bytes,
+                provenance,
+                redaction_state,
+                event_receipt,
+                receipt,
+                receipt_id,
+                extractor_id,
+                extractor_version,
+                duration_ms,
+                spans_failed,
+                redaction_count,
+                spans,
+            } = file;
+            let event_receipt = event_receipt.ok_or_else(|| {
+                IngestionError::from(crate::storage::StorageError::Database(
+                    "clean ingestion batch is missing its EventLedger receipt".to_owned(),
+                ))
+            })?;
+            source_rows.push(CleanIngestionSourceRow {
+                created_in_session_id: scope.as_ref().map(|scope| RecordId::new("authenticated_sessions", scope.session_id.clone())),
+                id: source.clone(),
+                source_id: source_id.clone(),
+                workspace_id: workspace.clone(),
+                root_id: source_root.clone(),
+                source_kind: "file".to_owned(),
+                relative_path,
+                content_hash: content_hash.clone(),
+                size_bytes,
+                provenance,
+                permission_scope: "workspace".to_owned(),
+                redaction_state,
+                parser_status: "parsed".to_owned(),
+                extraction_status: "extracted".to_owned(),
+                stale: false,
+                last_index_receipt_event_id: if scope.is_some() { None } else { Some(event_receipt.clone()) },
+            });
+            receipt_rows.push(CleanIngestionReceiptRow {
+                id: receipt.clone(),
+                receipt_id,
+                workspace_id: workspace.clone(),
+                source_id: source.clone(),
+                ingestion_run_token: run_token.to_owned(),
+                extractor_id,
+                extractor_version,
+                status: "success".to_owned(),
+                error_class: None,
+                error_detail: None,
+                spans_produced: spans.len() as i64,
+                spans_failed,
+                redaction_count,
+                content_hash,
+                duration_ms,
+                receipt_event_id: event_receipt,
+            });
+            for span in spans {
+                span_rows.push(CleanIngestionSpanRow {
+                    id: span.record,
+                    span_id: span.span_id,
+                    workspace_id: workspace.clone(),
+                    source_id: source.clone(),
+                    receipt_id: receipt.clone(),
+                    span_index: span.span_index,
+                    anchor_kind: span.anchor_kind,
+                    anchor: span.anchor,
+                    byte_start: span.byte_start,
+                    byte_end: span.byte_end,
+                    content: span.content,
+                    content_hash: span.content_hash,
+                    redaction_state: span.redaction_state,
+                    link_candidates: span.link_candidates,
+                });
+            }
+        }
+        let bindings = CleanIngestionBatchBindings {
+            owned_resources, events, write_fences, receipt_event: stored_event.clone(),
+            sources: source_rows,
+            receipts: receipt_rows,
+            spans: span_rows,
+        };
+        let projection_started = Instant::now();
+        let _ = self
+            .db
+            .storage()
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<surrealdb::types::Value, _>(PERSIST_CLEAN_INGESTION_BATCH, bindings)
+                        .await
+                })
+            })
+            .await
+            .map_err(crate::storage::StorageError::from)?;
+        tracing::info!(
+            target: "handshake_core::code_nav_index",
+            stage = "persist_clean_ingestion_batch.projection",
+            workspace_id = root.workspace_id,
+            files = sources.len(),
+            stage_elapsed_ms = projection_started.elapsed().as_millis() as u64,
+            "knowledge_ingestion_batch_stage_completed"
+        );
+        Ok(sources)
     }
 
     /// Append one ingestion EventLedger receipt event.
@@ -121,6 +826,7 @@ impl IngestionEngine {
         aggregate_id: &str,
         payload: serde_json::Value,
     ) -> IngestionResult<String> {
+        let payload = scoped_index_payload(self.db.storage(), payload).await?;
         let mut builder = NewKernelEvent::builder(
             ctx.kernel_task_run_id.clone(),
             ctx.session_run_id.clone(),
@@ -138,6 +844,40 @@ impl IngestionEngine {
             .map_err(|err| IngestionError::Kernel(err.to_string()))?;
         let stored = self.db.append_kernel_event(event).await?;
         Ok(stored.event_id)
+    }
+
+    /// Close an ingestion pass with a durable terminal failure receipt. This
+    /// is deliberately best-effort: the original storage/IO error remains the
+    /// caller-visible failure, while a healthy ledger records that the started
+    /// pass did not finish successfully.
+    async fn append_ingestion_failure_receipt(
+        &self,
+        ctx: &IngestionContext,
+        root: &KnowledgeSourceRoot,
+        run_token: &str,
+        start_event_id: &str,
+        error: &IngestionError,
+    ) {
+        let payload = match scoped_index_payload(self.db.storage(), json!({
+            "kind": "ingestion_run_failed", "workspace_id": root.workspace_id,
+            "root_id": root.root_id, "run_token": run_token, "error": error.to_string(),
+        })).await { Ok(payload) => payload, Err(_) => return };
+        let mut builder = NewKernelEvent::builder(
+            ctx.kernel_task_run_id.clone(),
+            ctx.session_run_id.clone(),
+            KernelEventType::ValidationRecorded,
+            ctx.actor.clone(),
+        )
+        .aggregate("knowledge_ingestion_run", run_token)
+        .causation_id(start_event_id.to_string())
+        .source_component("knowledge_ingestion")
+        .payload(payload);
+        if let Some(correlation_id) = &ctx.correlation_id {
+            builder = builder.correlation_id(correlation_id.clone());
+        }
+        if let Ok(event) = builder.build() {
+            let _ = self.db.append_kernel_event(event).await;
+        }
     }
 
     /// MT-081: enforce the workspace root allowlist, persist the decision
@@ -355,6 +1095,7 @@ impl IngestionEngine {
         duration_ms: i64,
         suppress_repair: bool,
     ) -> IngestionResult<FileIngestOutcome> {
+        companion::require_filesystem_root(root)?;
         let (extractor_id, extractor_version) = extractor_identity(extraction.kind);
         let mut provenance = json!({
             "discovered_by": "knowledge_ingestion_v1",
@@ -546,6 +1287,7 @@ impl IngestionEngine {
                 .ok_or(IngestionError::Storage(
                     crate::storage::StorageError::NotFound("knowledge source root"),
                 ))?;
+        companion::require_filesystem_root(&root)?;
         if root.indexing_eligibility != KnowledgeIndexingEligibility::Eligible {
             return Err(IngestionError::Validation(format!(
                 "root {root_id} is not eligible for indexing ({})",
@@ -575,11 +1317,14 @@ impl IngestionEngine {
             fs_anchor.join(&root.repo_relative_path)
         };
         if !root_dir.is_dir() {
-            return Err(IngestionError::Io {
+            let error = IngestionError::Io {
                 path: root_dir.display().to_string(),
                 detail: "registered root does not exist on disk under the runtime anchor"
                     .to_string(),
-            });
+            };
+            self.append_ingestion_failure_receipt(ctx, &root, &run_token, &start_event_id, &error)
+                .await;
+            return Err(error);
         }
 
         let file_filter = compile_file_allowlist(&root.allowlist_policy)?;
@@ -590,6 +1335,7 @@ impl IngestionEngine {
         let mut outcomes: Vec<FileIngestOutcome> = Vec::new();
         let mut skipped_by_allowlist = 0usize;
         let mut invalid_paths: Vec<String> = Vec::new();
+        let mut ingest_inputs: Vec<(String, PathBuf, u64)> = Vec::new();
         for (rel_path, abs_path, size) in walked {
             let normalized = match normalize_source_relative_path(&rel_path) {
                 Ok(normalized) => normalized,
@@ -602,19 +1348,59 @@ impl IngestionEngine {
                 skipped_by_allowlist += 1;
                 continue;
             }
-            let outcome = self
-                .ingest_file_from_disk(
-                    ctx,
-                    &root,
-                    &normalized,
-                    &abs_path,
-                    size,
-                    &run_token,
-                    limits,
-                    false,
-                )
-                .await?;
-            outcomes.push(outcome);
+            ingest_inputs.push((normalized, abs_path, size));
+        }
+
+        // Extraction and persistence are independent per source. Keep the
+        // canonical walk, allowlist, and stale-source reconciliation ordered,
+        // but overlap bounded file work so a large codebase does not spend the
+        // whole route serially waiting on one pooled connection at a time.
+        // Every future is drained before the first error is returned; this
+        // prevents fail-fast cancellation from leaving sibling source writes
+        // half-completed or receipts missing.
+        let engine = Arc::new(self.clone());
+        let context = ctx.clone();
+        let root_for_tasks = root.clone();
+        let run_token_for_tasks = run_token.clone();
+        let limits_for_tasks = *limits;
+        let ingestion_concurrency = crate::storage::configured_surreal_operation_concurrency();
+        let ingest_results = stream::iter(ingest_inputs)
+            .map(|(normalized, abs_path, size)| {
+                let engine = engine.clone();
+                let context = context.clone();
+                let root = root_for_tasks.clone();
+                let run_token = run_token_for_tasks.clone();
+                async move {
+                    engine
+                        .ingest_file_from_disk(
+                            &context,
+                            &root,
+                            &normalized,
+                            &abs_path,
+                            size,
+                            &run_token,
+                            &limits_for_tasks,
+                            false,
+                        )
+                        .await
+                }
+            })
+            .buffer_unordered(ingestion_concurrency)
+            .collect::<Vec<_>>()
+            .await;
+        let mut first_ingestion_error = None;
+        for result in ingest_results {
+            match result {
+                Ok(outcome) => outcomes.push(outcome),
+                Err(error) => {
+                    first_ingestion_error.get_or_insert(error);
+                }
+            }
+        }
+        if let Some(error) = first_ingestion_error {
+            self.append_ingestion_failure_receipt(ctx, &root, &run_token, &start_event_id, &error)
+                .await;
+            return Err(error);
         }
 
         // MT-093: deleted/moved detection over the storage layer.
@@ -647,8 +1433,7 @@ impl IngestionEngine {
             } else {
                 "deleted"
             };
-            self.db
-                .mark_knowledge_source_stale(&source.source_id)
+            self.mark_source_and_code_file_stale(&source.source_id)
                 .await?;
             let event_id = self
                 .append_receipt_event(
@@ -845,6 +1630,7 @@ impl IngestionEngine {
 // ---------------------------------------------------------------------------
 
 /// Outcome of the pure extraction phase.
+#[derive(Clone)]
 struct ExtractionOutput {
     kind: Option<IngestionSourceKind>,
     status: ExtractionStatus,
@@ -1035,25 +1821,25 @@ fn run_extraction(
     // the span-level redaction pass below, so MEDIUM findings that straddle a
     // window boundary (#1) are caught — they are visible to the whole-file
     // scan even when no single window holds the whole secret.
-    let whole_file_report: Option<SecretScanReport> =
-        if spec.capabilities.secret_scan && needs_text {
-            let report = scan_text(text);
-            if report.must_block() {
-                return ExtractionOutput {
-                    kind: Some(kind),
-                    status: ExtractionStatus::Blocked,
-                    error_class: Some(IngestionErrorClass::SecretBlocked),
-                    error_detail: Some(secret_block_detail(&report)),
-                    spans: Vec::new(),
-                    spans_failed: 0,
-                    redaction_count: report.redaction_count() as i32,
-                    redaction_state: KnowledgeRedactionState::Redacted,
-                };
-            }
-            Some(report)
-        } else {
-            None
-        };
+    let whole_file_report: Option<SecretScanReport> = if spec.capabilities.secret_scan && needs_text
+    {
+        let report = scan_text(text);
+        if report.must_block() {
+            return ExtractionOutput {
+                kind: Some(kind),
+                status: ExtractionStatus::Blocked,
+                error_class: Some(IngestionErrorClass::SecretBlocked),
+                error_detail: Some(secret_block_detail(&report)),
+                spans: Vec::new(),
+                spans_failed: 0,
+                redaction_count: report.redaction_count() as i32,
+                redaction_state: KnowledgeRedactionState::Redacted,
+            };
+        }
+        Some(report)
+    } else {
+        None
+    };
 
     // Per-kind extraction over the RAW text (anchors reference the source;
     // redaction below only rewrites stored content).

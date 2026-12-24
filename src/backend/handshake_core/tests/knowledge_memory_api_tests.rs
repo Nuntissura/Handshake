@@ -1,5 +1,5 @@
 //! WP-KERNEL-009 MT-126 MemoryGraphBackendApi route-level integration proof
-//! against REAL Handshake-managed PostgreSQL.
+//! against the real embedded Handshake store.
 //!
 //! Drives the actual Axum routes (`api::knowledge_memory::routes`) over a
 //! loopback listener (quiet: no foreground window, no focus steal). Builds a
@@ -12,8 +12,14 @@
 
 mod knowledge_memory_fixtures;
 
+// WP-KERNEL-012 MT-109 / LM-RLS-002: the memory routes run as an authenticated record user
+// (persisted account session + live native-MCP channel binding).
+#[path = "account_session_support/mod.rs"]
+mod account_session_support;
+
 use std::sync::Arc;
 
+use account_session_support::AccountFixture;
 use async_trait::async_trait;
 use handshake_core::api::knowledge_memory as mem_api;
 use handshake_core::capabilities::CapabilityRegistry;
@@ -28,7 +34,8 @@ use handshake_core::storage::knowledge::KnowledgeStore;
 use handshake_core::storage::knowledge_memory::{
     create_memory_fact, MemoryClaimAuthorityLabel, MemoryFactObject, NewMemoryFact,
 };
-use handshake_core::storage::postgres::PostgresDatabase;
+use handshake_core::storage::surreal::SurrealDatabase;
+use handshake_core::storage::surreal::SurrealStorage;
 use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 use handshake_core::AppState;
 use knowledge_memory_fixtures::{pool_for, MemoryFixture};
@@ -105,15 +112,12 @@ impl LlmClient for NoopLlmClient {
     }
 }
 
-async fn app_state_for(schema_url: &str) -> AppState {
-    let storage = PostgresDatabase::connect(schema_url, 5)
-        .await
-        .expect("connect AppState storage")
-        .into_arc();
-    let pool = pool_for_url(schema_url).await;
+async fn app_state_for(storage: &SurrealStorage) -> AppState {
+    let db = SurrealDatabase::new(storage.clone());
     let recorder = Arc::new(NoopRecorder);
     AppState {
-        storage,
+        storage: Arc::new(db),
+        surreal: storage.clone(),
         flight_recorder: recorder.clone(),
         diagnostics: recorder,
         llm_client: Arc::new(NoopLlmClient {
@@ -121,16 +125,7 @@ async fn app_state_for(schema_url: &str) -> AppState {
         }),
         capability_registry: Arc::new(CapabilityRegistry::new()),
         session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        postgres_pool: pool,
     }
-}
-
-async fn pool_for_url(schema_url: &str) -> sqlx::PgPool {
-    sqlx::postgres::PgPoolOptions::new()
-        .max_connections(5)
-        .connect(schema_url)
-        .await
-        .expect("connect AppState pool")
 }
 
 async fn start_server(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
@@ -154,22 +149,97 @@ fn nav_headers(client: reqwest::RequestBuilder, label: &str) -> reqwest::Request
         .header("x-hsk-correlation-id", format!("CORR-MEM-{label}"))
 }
 
+/// WP-KERNEL-012 MT-154: the [`MemoryFixture`] seed (root -> source -> span), but inside a
+/// workspace the Owner created through the real `POST /workspaces` route, so the account's
+/// workspace grant covers the seeded evidence. The seed rows are test setup written through root
+/// storage; every assertion below goes through the account-scoped routes as the record user.
+async fn account_memory_fixture() -> Option<(MemoryFixture, AccountFixture)> {
+    use handshake_core::storage::knowledge::{
+        KnowledgeIndexingEligibility, KnowledgePermissionScope, KnowledgeRedactionState,
+        KnowledgeRootKind, KnowledgeSourceKind, KnowledgeSpanKind, NewKnowledgeSource,
+        NewKnowledgeSourceRoot, NewKnowledgeSpan,
+    };
+    let store = knowledge_memory_fixtures::open_embedded_store().await?;
+    let account = AccountFixture::install(&store.storage).await;
+    let workspace_id = account
+        .create_workspace(&app_state_for(&store.storage).await)
+        .await;
+    let root = store
+        .db
+        .create_knowledge_source_root(NewKnowledgeSourceRoot {
+            workspace_id: workspace_id.clone(),
+            display_name: "core".to_string(),
+            root_kind: KnowledgeRootKind::ProjectRepo,
+            repo_relative_path: format!("src/{}", uuid::Uuid::now_v7().simple()),
+            allowlist_policy: json!({"include": ["**/*"], "exclude": []}),
+            indexing_eligibility: KnowledgeIndexingEligibility::Eligible,
+        })
+        .await
+        .expect("root");
+    let source = store
+        .db
+        .upsert_knowledge_source(NewKnowledgeSource {
+            workspace_id: workspace_id.clone(),
+            root_id: Some(root.root_id),
+            source_kind: KnowledgeSourceKind::File,
+            relative_path: Some("memory/graph.rs".to_string()),
+            asset_id: None,
+            loom_block_id: None,
+            document_id: None,
+            content_hash: "a".repeat(64),
+            size_bytes: Some(2048),
+            provenance: json!({"discovered_by": "memory_fixture"}),
+            permission_scope: KnowledgePermissionScope::Workspace,
+            redaction_state: KnowledgeRedactionState::None,
+            source_modified_at: None,
+        })
+        .await
+        .expect("source");
+    let span = store
+        .db
+        .create_knowledge_span(NewKnowledgeSpan {
+            source_id: source.source_id.clone(),
+            span_kind: KnowledgeSpanKind::Text,
+            range_start: 0,
+            range_end: 200,
+            line_start: Some(1),
+            line_end: Some(5),
+            section_path: None,
+            content_sha256: "b".repeat(64),
+            parser_version: "text_v1".to_string(),
+            extraction_receipt_event_id: None,
+            index_run_id: None,
+            display_snippet: Some("memory graph fixture span".to_string()),
+        })
+        .await
+        .expect("span");
+    Some((
+        MemoryFixture {
+            workspace_id,
+            source_id: source.source_id,
+            span_id: span.span_id,
+            store,
+        },
+        account,
+    ))
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt126_memory_api_claim_conflict_fact_neighborhood_visualdebug_with_receipts() {
-    let Some(fx) = MemoryFixture::setup().await else {
-        eprintln!("SKIP mt126_memory_api: no PostgreSQL");
+    // MT-154: the memory graph is seeded (root test setup) inside a workspace the Owner created
+    // through POST /workspaces; every route below authorizes that workspace as the record user.
+    let Some((fx, account)) = account_memory_fixture().await else {
+        eprintln!("SKIP mt126_memory_api: embedded store unavailable");
         return;
     };
-    let pool = pool_for(&fx.pg).await;
-    let db = PostgresDatabase::new(pool.clone());
+    let pool = pool_for(&fx.store).await;
+    let db = SurrealDatabase::new(pool.clone());
 
     // Build two facts (subject+predicate, different object) and a conflict.
-    let subject = fx
-        .entity("api", "managed_postgres", "ManagedPostgres")
-        .await;
-    let object = fx.entity("symbol", "crate::pg::Port", "Port").await;
-    let claim_a = fx.claim("managed PG port is 5544").await;
-    let claim_b = fx.claim("managed PG port is 5432").await;
+    let subject = fx.entity("api", "managed_store", "ManagedStore").await;
+    let object = fx.entity("symbol", "crate::store::Port", "Port").await;
+    let claim_a = fx.claim("embedded data directory is workspace-local").await;
+    let claim_b = fx.claim("embedded data directory is shared globally").await;
     let fact_a = create_memory_fact(
         &pool,
         NewMemoryFact {
@@ -199,9 +269,9 @@ async fn mt126_memory_api_claim_conflict_fact_neighborhood_visualdebug_with_rece
         .await
         .expect("conflict");
 
-    let state = app_state_for(&fx.pg.schema_url).await;
+    let state = app_state_for(&fx.store.storage).await;
     let (base, server) = start_server(state).await;
-    let http = reqwest::Client::new();
+    let http = account.client();
 
     // --- Missing identity headers -> 400 (receipt law) -----------------------
     let no_hdr = http
@@ -209,6 +279,7 @@ async fn mt126_memory_api_claim_conflict_fact_neighborhood_visualdebug_with_rece
             "{base}/knowledge/memory/claims/{}",
             claim_a.claim_id
         ))
+        .query(&[("workspace_id", fx.workspace_id.as_str())])
         .send()
         .await
         .expect("send no-header");
@@ -219,7 +290,8 @@ async fn mt126_memory_api_claim_conflict_fact_neighborhood_visualdebug_with_rece
         http.get(format!(
             "{base}/knowledge/memory/claims/{}",
             claim_a.claim_id
-        )),
+        ))
+        .query(&[("workspace_id", fx.workspace_id.as_str())]),
         "claim",
     )
     .send()
@@ -264,7 +336,8 @@ async fn mt126_memory_api_claim_conflict_fact_neighborhood_visualdebug_with_rece
 
     // --- Fact trace ----------------------------------------------------------
     let fact_resp = nav_headers(
-        http.get(format!("{base}/knowledge/memory/facts/{}", fact_a.fact_id)),
+        http.get(format!("{base}/knowledge/memory/facts/{}", fact_a.fact_id))
+            .query(&[("workspace_id", fx.workspace_id.as_str())]),
         "fact",
     )
     .send()
@@ -281,7 +354,8 @@ async fn mt126_memory_api_claim_conflict_fact_neighborhood_visualdebug_with_rece
     let nbhd_resp = nav_headers(
         http.get(format!(
             "{base}/knowledge/memory/entities/{subject}/neighborhood"
-        )),
+        ))
+        .query(&[("workspace_id", fx.workspace_id.as_str())]),
         "nbhd",
     )
     .send()

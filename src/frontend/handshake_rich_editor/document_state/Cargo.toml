@@ -1,0 +1,9 @@
+[package]
+name = "handshake_rich_editor_document_state"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free document identity and save-revision rules for the Handshake rich editor."
+
+[dependencies]
+uuid = { version = "1", default-features = false }

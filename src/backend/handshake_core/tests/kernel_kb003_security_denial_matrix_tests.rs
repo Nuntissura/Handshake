@@ -336,7 +336,16 @@ fn container_stub_is_always_blocked_with_typed_missing_dependency() {
                 !reason.trim().is_empty(),
                 "blocked reason must be non-empty"
             );
-            assert!(missing_dependency.contains("docker") || missing_dependency.contains("podman"));
+            // The stub is BLOCKED on every host: without a container runtime it
+            // names the missing runtime, and when a Docker/Podman runtime is merely
+            // detected it names the still-missing executor (containers are a
+            // compatibility opt-in, never a default; Codex [CX-503S]). Both are the
+            // typed identifiers the product emits, never free text.
+            assert!(
+                missing_dependency == "docker_or_podman_runtime"
+                    || missing_dependency == "container_sandbox_executor",
+                "unexpected typed missing_dependency {missing_dependency:?}"
+            );
         }
         other => panic!("container stub must be Blocked, got {other:?}"),
     }
@@ -383,13 +392,13 @@ fn microvm_stub_is_unsupported_on_windows_forced_host() {
 }
 
 // ------------------------------------------------------------------
-// no_sqlite_tripwire: any non-PostgresPrimary authority refuses the write
+// no_sqlite_tripwire: any non-SurrealPrimary authority refuses the write
 // ------------------------------------------------------------------
 
 #[test]
-fn no_sqlite_tripwire_refuses_every_non_postgres_authority_mode() {
-    // PostgresPrimary is the only allowed mode.
-    assert!(guard_authority_write(AuthorityMode::PostgresPrimary).is_ok());
+fn no_sqlite_tripwire_refuses_every_non_surreal_authority_mode() {
+    // SurrealPrimary is the only allowed mode.
+    assert!(guard_authority_write(AuthorityMode::SurrealPrimary).is_ok());
 
     for mode in [
         AuthorityMode::SqliteCache,
@@ -397,9 +406,9 @@ fn no_sqlite_tripwire_refuses_every_non_postgres_authority_mode() {
         AuthorityMode::Test,
     ] {
         let err = guard_authority_write(mode)
-            .expect_err("KB003 must refuse non-Postgres authority writes (no-sqlite tripwire)");
+            .expect_err("KB003 must refuse non-Surreal authority writes (no-sqlite tripwire)");
         match err {
-            NoSqliteTripwireError::NonPostgresAuthority {
+            NoSqliteTripwireError::NonSurrealAuthority {
                 mode: actual_mode,
                 policy,
             } => {

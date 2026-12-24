@@ -1,0 +1,417 @@
+//! The connected Runtime Chat: one message is one launch of Operator Chat, and its stored text is the answer.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::operator_chat_pane::{
+    launch_refusal_reason, usable_models, FolderCheck, FolderOffer, LaunchCell, ModelsCell,
+    OperatorChatBackend, OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell,
+    CHOOSE_FOLDER_WIDTH, FOLDER_PURPOSE, NO_MODEL_HINT,
+};
+use crate::theme::HsPalette;
+
+const CHOOSE_MODEL_AUTHOR_ID: &str = "runtime-chat-choose-model";
+const FOLDER_AUTHOR_ID: &str = "runtime-chat-folder";
+const CHOOSE_FOLDER_AUTHOR_ID: &str = "runtime-chat-choose-folder";
+const NOTE_AUTHOR_ID: &str = "runtime-chat-note";
+/// The answer is stored with the end of the turn. A read that comes too early is repeated.
+const READS: u8 = 4;
+const READ_AGAIN_AFTER: Duration = Duration::from_secs(1);
+const SEE_EARLIER: &str =
+    "Look under \"Earlier chats and runs\" in Operator Chat before you send it again.";
+
+enum Step {
+    Launch(LaunchCell),
+    /// The run is known; its text is asked for at `at`.
+    Read {
+        run_id: String,
+        left: u8,
+        at: Instant,
+        cell: Option<TranscriptCell>,
+    },
+}
+
+struct Pending {
+    generation: u64,
+    message: String,
+    step: Step,
+}
+
+/// The end of one message: the answer, or `Err` after the reason was noted.
+pub(super) struct Finished {
+    pub generation: u64,
+    pub message: String,
+    pub result: Result<String, ()>,
+}
+
+pub(super) struct ChatRoute {
+    backend: Arc<dyn OperatorChatBackend>,
+    workspace_id: Option<String>,
+    /// The workspace can close for a moment, for example when the backend is away. The chat stays then.
+    open: bool,
+    models: Option<ModelsCell>,
+    asked_for_models: bool,
+    inventory: OperatorChatModelInventory,
+    choosing: bool,
+    choice: Option<(OperatorChatLaunchSelection, String)>,
+    folder: String,
+    folder_offer: FolderOffer,
+    folder_check: FolderCheck,
+    pending: Option<Pending>,
+    note: Option<String>,
+}
+
+impl std::fmt::Debug for ChatRoute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatRoute")
+            .field("workspace_id", &self.workspace_id)
+            .field("active_generation", &self.active_generation())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ChatRoute {
+    pub(super) fn new(backend: Arc<dyn OperatorChatBackend>) -> Self {
+        Self {
+            backend,
+            workspace_id: None,
+            open: false,
+            models: None,
+            asked_for_models: false,
+            inventory: OperatorChatModelInventory::default(),
+            choosing: false,
+            choice: None,
+            folder: String::new(),
+            folder_offer: FolderOffer::default(),
+            folder_check: FolderCheck::default(),
+            pending: None,
+            note: None,
+        }
+    }
+
+    /// Whether the workspace is another one than before. Nothing of the old one stays.
+    pub(super) fn set_workspace(&mut self, workspace_id: Option<&str>) -> bool {
+        self.open = workspace_id.is_some();
+        if !self.open || self.workspace_id.as_deref() == workspace_id {
+            return false;
+        }
+        *self = Self {
+            workspace_id: workspace_id.map(str::to_owned),
+            open: true,
+            ..Self::new(Arc::clone(&self.backend))
+        };
+        true
+    }
+
+    pub(super) fn wants_folder(&mut self) -> bool {
+        self.open && self.folder_offer.wanted(&self.folder)
+    }
+
+    pub(super) fn take_folder_choice(&mut self) -> bool {
+        self.folder_offer.take_choice()
+    }
+
+    pub(super) fn offer_folder(&mut self, folder: String) {
+        self.folder_offer.give(&mut self.folder, folder);
+    }
+
+    pub(super) fn active_generation(&self) -> Option<u64> {
+        self.pending.as_ref().map(|pending| pending.generation)
+    }
+
+    pub(super) fn waits_for_an_answer(&self) -> bool {
+        self.pending.is_some() || self.models.is_some()
+    }
+
+    /// Reads the models at the first use of the chat in this workspace.
+    pub(super) fn read_models_once(&mut self) {
+        if !self.asked_for_models {
+            self.read_models();
+        }
+    }
+
+    fn read_models(&mut self) {
+        if !self.open || self.models.is_some() {
+            return;
+        }
+        self.asked_for_models = true;
+        self.choosing = true;
+        self.note = None;
+        let cell: ModelsCell = Arc::new(Mutex::new(None));
+        self.models = Some(Arc::clone(&cell));
+        self.backend.fetch_models(cell);
+    }
+
+    pub(super) fn can_send(&self) -> bool {
+        self.open
+            && self.pending.is_none()
+            && self.choice.is_some()
+            && self.inventory.own_session_id.is_some()
+            && !self.folder.trim().is_empty()
+    }
+
+    /// Starts the launch for one message. The person's own chat session of the workspace owns it.
+    pub(super) fn send(&mut self, message: &str, generation: u64) -> bool {
+        if !self.can_send() {
+            return false;
+        }
+        let (Some((selection, _)), Some(session)) = (&self.choice, &self.inventory.own_session_id)
+        else {
+            return false;
+        };
+        let cell: LaunchCell = Arc::new(Mutex::new(None));
+        self.backend.launch(
+            selection.clone(),
+            session,
+            self.folder.trim(),
+            message,
+            Arc::clone(&cell),
+        );
+        self.note = None;
+        self.pending = Some(Pending {
+            generation,
+            message: message.to_owned(),
+            step: Step::Launch(cell),
+        });
+        true
+    }
+
+    /// Forgets the running message here. The backend has no route that stops one launch.
+    pub(super) fn stop_waiting(&mut self) -> Option<u64> {
+        let pending = self.pending.take()?;
+        self.note = Some(format!(
+            "You stopped waiting. The model may still finish its answer. {SEE_EARLIER}"
+        ));
+        Some(pending.generation)
+    }
+
+    /// Takes the answers that have come; the end of a message is returned once.
+    pub(super) fn drain(&mut self) -> Option<Finished> {
+        let models = self
+            .models
+            .as_ref()
+            .and_then(|cell| cell.lock().ok()?.take());
+        if let Some(result) = models {
+            self.models = None;
+            match result {
+                Ok(inventory) => {
+                    self.inventory = inventory;
+                    let usable = usable_models(&self.inventory);
+                    if self.choice.as_ref().is_some_and(|(chosen, _)| {
+                        !usable.iter().any(|model| &model.selection == chosen)
+                    }) {
+                        self.choice = None;
+                    }
+                }
+                Err(_) => {
+                    self.note = Some(
+                        "The models could not be read. Choose a model to try again.".to_owned(),
+                    )
+                }
+            }
+        }
+        let pending = self.pending.as_mut()?;
+        let result = match &mut pending.step {
+            Step::Launch(cell) => {
+                let answer = cell.lock().ok()?.take()?;
+                match answer {
+                    Ok(launched) if !launched.run_id.trim().is_empty() => {
+                        pending.step = Step::Read {
+                            run_id: launched.run_id,
+                            left: READS,
+                            at: Instant::now(),
+                            cell: None,
+                        };
+                        self.ask_for_text();
+                        return None;
+                    }
+                    Ok(_) => Err(format!(
+                        "The backend did not say which run this was. {SEE_EARLIER}"
+                    )),
+                    Err(error) => Err(launch_refusal_reason(&error)
+                        .unwrap_or("The message was not accepted, and no model has answered.")
+                        .to_owned()),
+                }
+            }
+            Step::Read {
+                left,
+                at,
+                cell: waiting,
+                ..
+            } => {
+                let Some(cell) = waiting else {
+                    self.ask_for_text();
+                    return None;
+                };
+                let answer = cell.lock().ok()?.take()?;
+                *waiting = None;
+                let failed = answer.is_err();
+                let text = answer
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|row| row.role == "text" && !row.text.trim().is_empty())
+                    .map(|row| row.text)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if !text.is_empty() {
+                    Ok(text)
+                } else if *left > 0 {
+                    *at = Instant::now() + READ_AGAIN_AFTER;
+                    return None;
+                } else if failed {
+                    Err(format!(
+                        "The model has ended, but its answer could not be read. {SEE_EARLIER}"
+                    ))
+                } else {
+                    Err("The model ended without an answer.".to_owned())
+                }
+            }
+        };
+        let pending = self.pending.take()?;
+        Some(Finished {
+            generation: pending.generation,
+            message: pending.message,
+            result: result.map_err(|note| self.note = Some(note)),
+        })
+    }
+
+    fn ask_for_text(&mut self) {
+        let Some(Pending {
+            step:
+                Step::Read {
+                    run_id,
+                    left,
+                    at,
+                    cell,
+                },
+            ..
+        }) = &mut self.pending
+        else {
+            return;
+        };
+        if cell.is_some() || Instant::now() < *at {
+            return;
+        }
+        *left = left.saturating_sub(1);
+        let asked: TranscriptCell = Arc::new(Mutex::new(None));
+        *cell = Some(Arc::clone(&asked));
+        self.backend.fetch_transcript(run_id, asked);
+    }
+
+    pub(super) fn status_text(&self) -> &'static str {
+        if !self.open {
+            "Open a workspace to chat here."
+        } else if self.pending.is_some() {
+            "The model is working. The answer comes when its turn has ended."
+        } else if self.models.is_some() {
+            "Reading the models..."
+        } else if self.choice.is_some() && self.inventory.own_session_id.is_none() {
+            "This backend offers no chat session here."
+        } else if self.choice.is_none() {
+            "Choose a model, then write a message."
+        } else if self.folder.trim().is_empty() {
+            "Name the folder in which the model works."
+        } else {
+            "Ready. Each message is a new question: the model does not see the earlier ones."
+        }
+    }
+
+    pub(super) fn show_choices(&mut self, ui: &mut egui::Ui, palette: &HsPalette) {
+        let free = self.open && self.pending.is_none();
+        let mut read = false;
+        ui.add_enabled_ui(free, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if let Some((_, label)) = &self.choice {
+                    ui.label(egui::RichText::new(label).color(palette.text));
+                }
+                let name = if self.choice.is_some() {
+                    "Another model"
+                } else {
+                    "Choose a model"
+                };
+                let choose = ui.add_enabled(self.models.is_none(), egui::Button::new(name));
+                crate::accessibility::emit_interactive_node(
+                    ui.ctx(),
+                    choose.id,
+                    CHOOSE_MODEL_AUTHOR_ID,
+                );
+                read = choose.clicked();
+            });
+            if self.choosing && self.models.is_none() && !self.inventory.inventory_source.is_empty()
+            {
+                let usable = usable_models(&self.inventory);
+                if usable.is_empty() {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(NO_MODEL_HINT).color(palette.text))
+                            .wrap(),
+                    );
+                }
+                for model in usable {
+                    let row = ui.button(&model.label);
+                    let author_id = format!("runtime-chat.{}", model.author_id);
+                    crate::accessibility::emit_interactive_node(ui.ctx(), row.id, &author_id);
+                    if row.clicked() {
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                            ui.ctx(),
+                            &author_id,
+                        );
+                        self.choice = Some((model.selection, model.label));
+                        self.choosing = false;
+                        self.note = None;
+                    }
+                }
+            }
+            let empty = self.folder.is_empty();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new("Folder").color(palette.text));
+                // The field leaves room for the button beside it.
+                let width = if empty { (ui.available_width() - CHOOSE_FOLDER_WIDTH).max(80.0) } else { f32::INFINITY };
+                let folder = ui.add(
+                    egui::TextEdit::singleline(&mut self.folder)
+                        .id_salt(FOLDER_AUTHOR_ID)
+                        .desired_width(width),
+                );
+                ui.ctx().accesskit_node_builder(folder.id, |node| {
+                    node.set_author_id(FOLDER_AUTHOR_ID.to_owned());
+                    node.set_label("Folder in which the model works".to_owned());
+                });
+                if empty {
+                    let choose = ui.button("Choose folder");
+                    crate::accessibility::emit_interactive_node(ui.ctx(), choose.id, CHOOSE_FOLDER_AUTHOR_ID);
+                    if choose.clicked() {
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                            ui.ctx(),
+                            CHOOSE_FOLDER_AUTHOR_ID,
+                        );
+                        self.folder_offer.choose();
+                        ui.ctx().request_repaint();
+                    }
+                }
+            });
+            if empty {
+                ui.label(egui::RichText::new(FOLDER_PURPOSE).color(palette.text));
+            }
+        });
+        if read {
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                ui.ctx(),
+                CHOOSE_MODEL_AUTHOR_ID,
+            );
+            self.read_models();
+        }
+        if self.folder_check.is_missing(&self.folder) {
+            ui.label(
+                egui::RichText::new("This folder does not exist on this computer.")
+                    .color(palette.error_text),
+            );
+        }
+        if let Some(note) = &self.note {
+            let line = ui
+                .add(egui::Label::new(egui::RichText::new(note).color(palette.error_text)).wrap());
+            ui.ctx().accesskit_node_builder(line.id, |node| {
+                node.set_author_id(NOTE_AUTHOR_ID.to_owned());
+                node.set_label(note.clone());
+            });
+        }
+    }
+}

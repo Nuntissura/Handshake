@@ -1,4 +1,4 @@
-//! WP-KERNEL-009 MT-242 WikiProjectionDriftAndStaleness — REAL PostgreSQL +
+//! WP-KERNEL-009 MT-242 WikiProjectionDriftAndStaleness — embedded SurrealDB +
 //! route-level proof.
 //!
 //! Proves LM-PWIKI-006..009 over a wiki bootstrapped from REAL handshake_core
@@ -13,16 +13,18 @@
 //!     unstamped legacy page serves as `unstamped`, never fresh;
 //!   * negative: a no-change recompile yields ZERO stale pages.
 
-mod knowledge_pg_support;
+mod user_manual_support;
 
+// WP-KERNEL-012 MT-109 / LM-RLS-002: the Loom wiki route proof runs as an authenticated record
+// user (persisted account session + live native-MCP channel binding) in an Owner-created
+// workspace.
+#[path = "account_session_support/mod.rs"]
+mod account_session_support;
+
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use handshake_core::capabilities::CapabilityRegistry;
-use handshake_core::diagnostics::{DiagFilter, Diagnostic, DiagnosticsStore, ProblemGroup};
-use handshake_core::flight_recorder::{
-    EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError,
-};
+use account_session_support::AccountFixture;
 use handshake_core::kernel::KernelActor;
 use handshake_core::knowledge_code_index::engine::{CodeIndexContext, CodeIndexEngine};
 use handshake_core::knowledge_wiki::compiler::{
@@ -30,35 +32,18 @@ use handshake_core::knowledge_wiki::compiler::{
 };
 use handshake_core::knowledge_wiki::drift::WikiDriftChecker;
 use handshake_core::knowledge_wiki::{CitedSourceKind, WikiCompileStamp, WikiStalenessVerdict};
-use handshake_core::llm::{
-    CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
-};
 use handshake_core::storage::knowledge::{
     KnowledgeIndexingEligibility, KnowledgeProjectionKind, KnowledgeRebuildStatus,
     KnowledgeRootKind, KnowledgeStore, NewKnowledgeSourceRoot, NewKnowledgeWikiProjection,
 };
-use handshake_core::storage::postgres::PostgresDatabase;
-use handshake_core::storage::{
-    Database, LoomBlockContentType, LoomBlockDerived, NewLoomBlock, WriteContext,
+use handshake_core::storage::surreal::resource_authority::{
+    ProvisionedIdentity, ResourceAction, ResourceGrantSpec, ResourceKind,
 };
-use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
-use handshake_core::AppState;
-use knowledge_pg_support::{knowledge_pg, KnowledgePg};
+use handshake_core::storage::surreal::SurrealDatabase;
+use handshake_core::storage::Database;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+use user_manual_support::{app_state_for, manual_test_backend, start_server, ManualTestBackend};
 use uuid::Uuid;
-
-macro_rules! pg_or_skip {
-    () => {{
-        match knowledge_pg().await {
-            Some(pg) => pg,
-            None => {
-                eprintln!("SKIP MT-242 wiki drift proof: PostgreSQL unavailable");
-                return;
-            }
-        }
-    }};
-}
 
 const CORE_FILES: [&str; 3] = [
     "src/knowledge_code_index/mod.rs",
@@ -101,13 +86,15 @@ struct Seeded {
     sources: std::collections::HashMap<String, String>,
 }
 
-async fn seed_workspace(pg: &KnowledgePg) -> Seeded {
-    let workspace_id = pg.create_workspace().await;
-    let db = PostgresDatabase::connect(&pg.schema_url, 5)
-        .await
-        .expect("connect engine handle");
-    let engine = CodeIndexEngine::new(Arc::new(db));
-    let root_id = pg
+async fn seed_workspace(backend: &ManualTestBackend) -> Seeded {
+    let workspace_id = backend.create_workspace().await;
+    seed_workspace_in(backend, workspace_id).await
+}
+
+/// Seed the real sources into an existing workspace (an Owner-created one for route proofs).
+async fn seed_workspace_in(backend: &ManualTestBackend, workspace_id: String) -> Seeded {
+    let engine = CodeIndexEngine::new(Arc::new(backend.db.clone()));
+    let root_id = backend
         .db
         .create_knowledge_source_root(NewKnowledgeSourceRoot {
             workspace_id: workspace_id.clone(),
@@ -142,20 +129,12 @@ async fn seed_workspace(pg: &KnowledgePg) -> Seeded {
     }
 }
 
-async fn compiler_for(pg: &KnowledgePg) -> ProjectWikiCompiler {
-    ProjectWikiCompiler::new(Arc::new(
-        PostgresDatabase::connect(&pg.schema_url, 5)
-            .await
-            .expect("compiler handle"),
-    ))
+fn compiler_for(backend: &ManualTestBackend) -> ProjectWikiCompiler {
+    ProjectWikiCompiler::new(Arc::new(backend.db.clone()))
 }
 
-async fn checker_for(pg: &KnowledgePg) -> WikiDriftChecker {
-    WikiDriftChecker::new(Arc::new(
-        PostgresDatabase::connect(&pg.schema_url, 5)
-            .await
-            .expect("checker handle"),
-    ))
+fn checker_for(backend: &ManualTestBackend) -> WikiDriftChecker {
+    WikiDriftChecker::new(Arc::new(backend.db.clone()))
 }
 
 /// Edit the real target source (append a probe symbol) and re-index it.
@@ -217,11 +196,15 @@ fn expected_affected_titles(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt242_stamps_record_ledger_version_and_cited_source_hashes() {
-    let pg = pg_or_skip!();
+    let pg = manual_test_backend().await.expect("embedded test backend");
     let seeded = seed_workspace(&pg).await;
-    let compiler = compiler_for(&pg).await;
+    let compiler = compiler_for(&pg);
     let outcome = compiler
-        .bootstrap(&wiki_ctx(), &seeded.workspace_id, &WikiBootstrapOptions::default())
+        .bootstrap(
+            &wiki_ctx(),
+            &seeded.workspace_id,
+            &WikiBootstrapOptions::default(),
+        )
         .await
         .expect("bootstrap");
 
@@ -261,11 +244,15 @@ async fn mt242_stamps_record_ledger_version_and_cited_source_hashes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt242_source_edit_flags_exactly_the_citing_pages_with_reasons() {
-    let pg = pg_or_skip!();
+    let pg = manual_test_backend().await.expect("embedded test backend");
     let seeded = seed_workspace(&pg).await;
-    let compiler = compiler_for(&pg).await;
+    let compiler = compiler_for(&pg);
     let outcome = compiler
-        .bootstrap(&wiki_ctx(), &seeded.workspace_id, &WikiBootstrapOptions::default())
+        .bootstrap(
+            &wiki_ctx(),
+            &seeded.workspace_id,
+            &WikiBootstrapOptions::default(),
+        )
         .await
         .expect("bootstrap");
 
@@ -288,7 +275,7 @@ async fn mt242_source_edit_flags_exactly_the_citing_pages_with_reasons() {
     let (source_id, new_source_hash) = edit_and_reindex(&seeded).await;
 
     // Drift check: exactly the citing pages flag stale, with concrete reasons.
-    let checker = checker_for(&pg).await;
+    let checker = checker_for(&pg);
     let report = checker
         .check_workspace(&wiki_ctx(), &seeded.workspace_id, true)
         .await
@@ -320,7 +307,10 @@ async fn mt242_source_edit_flags_exactly_the_citing_pages_with_reasons() {
     else {
         panic!("module page must be stale");
     };
-    assert!(stamp_ledger_version < current_ledger_version, "version delta visible");
+    assert!(
+        stamp_ledger_version < current_ledger_version,
+        "version delta visible"
+    );
     let source_reason = reasons
         .iter()
         .find(|r| r.kind == CitedSourceKind::Source && r.id == source_id)
@@ -359,37 +349,54 @@ async fn mt242_source_edit_flags_exactly_the_citing_pages_with_reasons() {
 
     // The drift run left its staleness-verdict receipt (LM-PWIKI-012).
     let receipt_id = report.receipt_event_id.expect("drift receipt id");
-    let mut conn = pg.raw_connection().await;
-    let kind: Option<String> = sqlx::query_scalar(
-        "SELECT payload ->> 'kind' FROM kernel_event_ledger WHERE event_id = $1",
-    )
-    .bind(&receipt_id)
-    .fetch_optional(&mut conn)
-    .await
-    .expect("ledger query");
+    let kind = pg
+        .db
+        .list_kernel_events_for_aggregate("knowledge_wiki", &seeded.workspace_id)
+        .await
+        .expect("ledger query")
+        .into_iter()
+        .find(|event| event.event_id == receipt_id)
+        .and_then(|event| {
+            event
+                .payload
+                .get("kind")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
     assert_eq!(kind.as_deref(), Some("wiki_drift_check"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt242_no_change_recompile_yields_zero_stale() {
-    let pg = pg_or_skip!();
+    let pg = manual_test_backend().await.expect("embedded test backend");
     let seeded = seed_workspace(&pg).await;
-    let compiler = compiler_for(&pg).await;
+    let compiler = compiler_for(&pg);
     compiler
-        .bootstrap(&wiki_ctx(), &seeded.workspace_id, &WikiBootstrapOptions::default())
+        .bootstrap(
+            &wiki_ctx(),
+            &seeded.workspace_id,
+            &WikiBootstrapOptions::default(),
+        )
         .await
         .expect("bootstrap");
 
-    let checker = checker_for(&pg).await;
+    let checker = checker_for(&pg);
     let first = checker
         .check_workspace(&wiki_ctx(), &seeded.workspace_id, true)
         .await
         .expect("drift check 1");
-    assert_eq!(first.stale_pages, 0, "freshly compiled wiki has zero stale pages");
+    assert_eq!(
+        first.stale_pages, 0,
+        "freshly compiled wiki has zero stale pages"
+    );
 
     // Recompile with NO source change…
     compiler
-        .bootstrap(&wiki_ctx(), &seeded.workspace_id, &WikiBootstrapOptions::default())
+        .bootstrap(
+            &wiki_ctx(),
+            &seeded.workspace_id,
+            &WikiBootstrapOptions::default(),
+        )
         .await
         .expect("recompile");
     // …and the negative gate holds: zero stale, zero unstamped, all fresh.
@@ -397,131 +404,35 @@ async fn mt242_no_change_recompile_yields_zero_stale() {
         .check_workspace(&wiki_ctx(), &seeded.workspace_id, true)
         .await
         .expect("drift check 2");
-    assert_eq!(second.stale_pages, 0, "no-change recompile yields zero stale pages");
+    assert_eq!(
+        second.stale_pages, 0,
+        "no-change recompile yields zero stale pages"
+    );
     assert_eq!(second.unstamped_pages, 0);
     assert_eq!(second.fresh_pages, second.pages.len());
 }
 
-// ---------------------------------------------------------------------------
-// Route-level proof: the verdict is attached on EVERY page-serve path.
-// ---------------------------------------------------------------------------
-
-#[derive(Default)]
-struct NoopRecorder;
-
-#[async_trait]
-impl FlightRecorder for NoopRecorder {
-    async fn record_event(&self, _event: FlightRecorderEvent) -> Result<(), RecorderError> {
-        Ok(())
-    }
-    async fn enforce_retention(&self) -> Result<u64, RecorderError> {
-        Ok(0)
-    }
-    async fn list_events(
-        &self,
-        _filter: EventFilter,
-    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
-        Ok(Vec::new())
-    }
-}
-
-#[async_trait]
-impl DiagnosticsStore for NoopRecorder {
-    async fn record_diagnostic(
-        &self,
-        _diag: Diagnostic,
-    ) -> Result<(), handshake_core::storage::StorageError> {
-        Ok(())
-    }
-    async fn list_problems(
-        &self,
-        _filter: DiagFilter,
-    ) -> Result<Vec<ProblemGroup>, handshake_core::storage::StorageError> {
-        Ok(Vec::new())
-    }
-    async fn get_diagnostic(
-        &self,
-        _id: Uuid,
-    ) -> Result<Diagnostic, handshake_core::storage::StorageError> {
-        Err(handshake_core::storage::StorageError::NotFound(
-            "diagnostic",
-        ))
-    }
-    async fn list_diagnostics(
-        &self,
-        _filter: DiagFilter,
-    ) -> Result<Vec<Diagnostic>, handshake_core::storage::StorageError> {
-        Ok(Vec::new())
-    }
-}
-
-struct NoopLlmClient {
-    profile: ModelProfile,
-}
-
-#[async_trait]
-impl LlmClient for NoopLlmClient {
-    async fn completion(&self, _req: CompletionRequest) -> Result<CompletionResponse, LlmError> {
-        Ok(CompletionResponse {
-            text: String::new(),
-            usage: TokenUsage {
-                prompt_tokens: 0,
-                completion_tokens: 0,
-                total_tokens: 0,
-            },
-            latency_ms: 0,
-        })
-    }
-    fn profile(&self) -> &ModelProfile {
-        &self.profile
-    }
-}
-
-async fn app_state_for(schema_url: &str) -> AppState {
-    let storage = PostgresDatabase::connect(schema_url, 5)
-        .await
-        .expect("connect AppState storage")
-        .into_arc();
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(5)
-        .connect(schema_url)
-        .await
-        .expect("connect AppState pool");
-    let recorder = Arc::new(NoopRecorder);
-    AppState {
-        storage,
-        flight_recorder: recorder.clone(),
-        diagnostics: recorder,
-        llm_client: Arc::new(NoopLlmClient {
-            profile: ModelProfile::new("wiki-drift-api-test".to_string(), 4096),
-        }),
-        capability_registry: Arc::new(CapabilityRegistry::new()),
-        session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        postgres_pool: pool,
-    }
-}
-
-async fn start_server(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind loopback listener");
-    let addr = listener.local_addr().expect("local addr");
-    let app = handshake_core::api::loom::routes(state);
-    let server = tokio::spawn(async move {
-        axum::serve(listener, app).await.expect("loom api server");
-    });
-    (format!("http://{addr}"), server)
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
-    let pg = pg_or_skip!();
-    let seeded = seed_workspace(&pg).await;
-    let compiler = compiler_for(&pg).await;
+    eprintln!("MT242 serve backend begin");
+    let pg = manual_test_backend().await.expect("embedded test backend");
+    eprintln!("MT242 serve backend ready");
+    let account = AccountFixture::install(pg.db.storage()).await;
+    eprintln!("MT242 serve account ready");
+    let owned_workspace_id = account.create_workspace(&app_state_for(&pg.db).await).await;
+    eprintln!("MT242 serve workspace ready");
+    let seeded = seed_workspace_in(&pg, owned_workspace_id).await;
+    eprintln!("MT242 serve sources ready");
+    let compiler = compiler_for(&pg);
     let outcome = compiler
-        .bootstrap(&wiki_ctx(), &seeded.workspace_id, &WikiBootstrapOptions::default())
+        .bootstrap(
+            &wiki_ctx(),
+            &seeded.workspace_id,
+            &WikiBootstrapOptions::default(),
+        )
         .await
         .expect("bootstrap");
+    eprintln!("MT242 serve bootstrap ready");
     let ws = seeded.workspace_id.clone();
 
     // A legacy UNSTAMPED row (pre-0300 shape, written through the old upsert).
@@ -537,12 +448,96 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
         })
         .await
         .expect("legacy unstamped row");
+    eprintln!("MT242 serve legacy ready");
 
-    let state = app_state_for(&pg.schema_url).await;
-    let (base, _server) = start_server(state).await;
-    let http = reqwest::Client::new();
+    let state = app_state_for(&pg.db).await;
+    let (base, _server) = start_server(handshake_core::api::loom::routes(state)).await;
+    eprintln!("MT242 serve server ready");
+    let http = account.client();
+
+    // Root-indexed fixtures have no source grants. A workspace grant alone must
+    // not make their unavailable hashes read as fresh on the record-user route.
+    let module_page = outcome
+        .pages
+        .iter()
+        .find(|p| p.title == "module: src/knowledge_code_index")
+        .expect("module page");
+    eprintln!("MT242 serve ungranted GET begin");
+    let ungranted_response = http
+        .get(format!(
+            "{base}/workspaces/{ws}/loom/wiki/{}",
+            module_page.projection_id
+        ))
+        .send()
+        .await
+        .expect("ungranted page send");
+    eprintln!("MT242 serve ungranted GET end");
+    assert_eq!(ungranted_response.status(), 200);
+    let ungranted: Value = ungranted_response
+        .json()
+        .await
+        .expect("ungranted page json");
+    assert_eq!(ungranted["staleness_verdict"]["state"], "stale");
+    assert!(
+        ungranted["staleness_verdict"]["reasons"]
+            .as_array()
+            .expect("unavailable-source reasons")
+            .iter()
+            .any(|reason| reason["kind"] == "source"
+                && reason["id"] == seeded.sources[EDIT_TARGET]
+                && reason["change"] == "source_deleted"
+                && reason["current_content_hash"].is_null()),
+        "ungranted source must remain unavailable: {ungranted}"
+    );
+
+    // Provision only exact read authority for the three seeded sources, using
+    // the product registry/grant API; keep record-user evaluation unchanged.
+    let identity = ProvisionedIdentity {
+        account_id: account.account_id.clone(),
+        principal_id: account.principal_id.clone(),
+        access_space_id: account.access_space_id.clone(),
+    };
+    let storage = pg.db.storage();
+    eprintln!("MT242 serve workspace resource begin");
+    let workspace_resource = storage
+        .register_workspace_resource(&identity, &ws)
+        .await
+        .expect("existing owner workspace resource");
+    eprintln!("MT242 serve workspace resource end");
+    for source_id in seeded.sources.values() {
+        eprintln!("MT242 serve source register begin");
+        let resource = storage
+            .register_protected_resource(
+                &identity,
+                ResourceKind::KnowledgeSource,
+                source_id,
+                Some(&workspace_resource.resource_id),
+                "private",
+            )
+            .await
+            .expect("register exact seeded source resource");
+        eprintln!("MT242 serve source register end");
+        eprintln!("MT242 serve source grant begin");
+        storage
+            .grant_resource(
+                &identity.account_id,
+                &identity.access_space_id,
+                ResourceGrantSpec {
+                    principal_id: identity.principal_id.clone(),
+                    resource_id: resource.resource_id,
+                    actions: vec![ResourceAction::Read],
+                    capability_ids: vec!["memory.read".to_string()],
+                    expires_at: None,
+                    delegation_chain: Vec::new(),
+                },
+            )
+            .await
+            .expect("grant owner exact source read");
+        eprintln!("MT242 serve source grant end");
+    }
 
     // ---- list serve path: EVERY page carries a verdict ----------------------
+    eprintln!("MT242 serve list GET begin");
     let list: Value = http
         .get(format!("{base}/workspaces/{ws}/loom/wiki"))
         .send()
@@ -551,6 +546,7 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
         .json()
         .await
         .expect("list json");
+    eprintln!("MT242 serve list GET end");
     let pages = list["pages"].as_array().expect("pages array");
     assert!(
         pages.len() >= outcome.pages.len(),
@@ -578,11 +574,7 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
     );
 
     // ---- single-page serve path ---------------------------------------------
-    let module_page = outcome
-        .pages
-        .iter()
-        .find(|p| p.title == "module: src/knowledge_code_index")
-        .expect("module page");
+    eprintln!("MT242 serve single GET begin");
     let single: Value = http
         .get(format!(
             "{base}/workspaces/{ws}/loom/wiki/{}",
@@ -594,10 +586,12 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
         .json()
         .await
         .expect("get json");
-    assert_eq!(single["staleness_verdict"]["state"], "fresh");
+    eprintln!("MT242 serve single GET end");
+    assert_eq!(single["staleness_verdict"]["state"], "fresh", "{single}");
     assert_eq!(single["page_type"], "module");
 
     // ---- stale endpoint (verdict + derived bool) ------------------------------
+    eprintln!("MT242 serve stale GET begin");
     let stale: Value = http
         .get(format!(
             "{base}/workspaces/{ws}/loom/wiki/{}/stale",
@@ -609,11 +603,15 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
         .json()
         .await
         .expect("stale json");
+    eprintln!("MT242 serve stale GET end");
     assert_eq!(stale["stale"], false);
     assert_eq!(stale["verdict"]["state"], "fresh");
 
     // ---- edit the real source -> the SERVED verdict flips to stale -----------
+    eprintln!("MT242 serve reindex begin");
     let (source_id, _new_hash) = edit_and_reindex(&seeded).await;
+    eprintln!("MT242 serve reindex end");
+    eprintln!("MT242 serve edited GET begin");
     let single_after: Value = http
         .get(format!(
             "{base}/workspaces/{ws}/loom/wiki/{}",
@@ -625,6 +623,7 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
         .json()
         .await
         .expect("get-after json");
+    eprintln!("MT242 serve edited GET end");
     assert_eq!(single_after["staleness_verdict"]["state"], "stale");
     let reasons = single_after["staleness_verdict"]["reasons"]
         .as_array()
@@ -637,6 +636,7 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
     );
 
     // ---- legacy unstamped single serve + stale endpoint ------------------------
+    eprintln!("MT242 serve legacy GET begin");
     let legacy_single: Value = http
         .get(format!(
             "{base}/workspaces/{ws}/loom/wiki/{}",
@@ -648,7 +648,9 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
         .json()
         .await
         .expect("legacy get json");
+    eprintln!("MT242 serve legacy GET end");
     assert_eq!(legacy_single["staleness_verdict"]["state"], "unstamped");
+    eprintln!("MT242 serve legacy stale GET begin");
     let legacy_stale: Value = http
         .get(format!(
             "{base}/workspaces/{ws}/loom/wiki/{}/stale",
@@ -660,45 +662,41 @@ async fn mt242_verdict_attached_on_every_serve_path_fail_closed() {
         .json()
         .await
         .expect("legacy stale json");
+    eprintln!("MT242 serve legacy stale GET end");
     assert_eq!(
         legacy_stale["stale"], true,
         "unstamped pages are fail-closed stale, never fresh"
     );
 
     // ---- compile serve path (POST returns the page WITH its verdict) ----------
-    let ctx = WriteContext::human(None);
-    let mut derived = LoomBlockDerived::default();
-    derived.full_text_index = Some("wiki drift api test block".to_string());
-    let block = pg
-        .db
-        .create_loom_block(
-            &ctx,
-            NewLoomBlock {
-                block_id: None,
-                workspace_id: ws.clone(),
-                content_type: LoomBlockContentType::Note,
-                document_id: None,
-                asset_id: None,
-                title: Some("Drift API note".to_string()),
-                original_filename: None,
-                content_hash: None,
-                pinned: false,
-                journal_date: None,
-                imported_at: None,
-                derived,
-            },
-        )
+    // MT-109 C3: the compile route runs as the account record user, so its cited block is created
+    // by the account through the product route (a root-created block has no account grant).
+    eprintln!("MT242 serve block POST begin");
+    let block_json: Value = http
+        .post(format!("{base}/workspaces/{ws}/loom/blocks"))
+        .json(&json!({"content_type": "note", "title": "Drift API note wiki drift api test block"}))
+        .send()
         .await
-        .expect("create block");
+        .expect("account block send")
+        .json()
+        .await
+        .expect("account block json");
+    eprintln!("MT242 serve block POST end");
+    let block_id = block_json["block_id"]
+        .as_str()
+        .expect("account block id")
+        .to_owned();
+    eprintln!("MT242 serve compile POST begin");
     let compiled: Value = http
         .post(format!("{base}/workspaces/{ws}/loom/wiki"))
-        .json(&json!({"title": "Drift API topic", "block_ids": [block.block_id]}))
+        .json(&json!({"title": "Drift API topic", "block_ids": [block_id]}))
         .send()
         .await
         .expect("compile send")
         .json()
         .await
         .expect("compile json");
+    eprintln!("MT242 serve compile POST end");
     assert_eq!(
         compiled["staleness_verdict"]["state"], "fresh",
         "the compile serve path attaches the verdict too"

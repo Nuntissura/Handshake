@@ -19,13 +19,17 @@
 //! The shell is built with `HandshakeApp::with_health(...)` (no runtime spawn, no network).
 
 use egui_kittest::kittest::{NodeT, Queryable};
-use egui_kittest::Harness;
+#[path = "native_gui_support/canonical_argus_driver.rs"]
+mod canonical_argus_driver;
+#[path = "native_gui_support/screenshot_harness.rs"]
+mod screenshot_harness;
 use handshake_native::app::{HandshakeApp, HealthDisplayState};
 use handshake_native::backend_client::HealthInfo;
 use handshake_native::command_palette::{
     PALETTE_DIALOG_AUTHOR_ID, PALETTE_LIST_AUTHOR_ID, PALETTE_SEARCH_AUTHOR_ID,
 };
 use handshake_native::pane_registry::PaneType;
+use screenshot_harness::ScreenshotHarness as Harness;
 
 fn ok_app() -> HandshakeApp {
     HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
@@ -39,15 +43,12 @@ fn shell_harness() -> Harness<'static, HandshakeApp> {
     Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), ok_app())
 }
 
-/// The palette's search box, disambiguated from the always-visible MT-022 bottom search rail input
-/// (which is ALSO a `Role::TextInput` in every frame). The rail input carries the stable author_id
-/// `bottom-rail.input`; the palette search box does not, so we pick the non-rail TextInput. (Before
-/// MT-022 the palette search was the only TextInput on screen, so this test used a bare
-/// `get_by_role(TextInput)`; the rail made that ambiguous, hence this narrowing helper.)
+/// The palette's search box, disambiguated from the always-visible bottom search rail and the mounted
+/// code editor, which are also `Role::TextInput` nodes in the default shell.
 fn palette_search<'h>(harness: &'h Harness<'_, HandshakeApp>) -> egui_kittest::Node<'h> {
     harness
         .query_all_by_role(egui::accesskit::Role::TextInput)
-        .find(|n| n.accesskit_node().author_id() != Some("bottom-rail.input"))
+        .find(|n| n.accesskit_node().author_id() == Some(PALETTE_SEARCH_AUTHOR_ID))
         .expect("the palette search TextInput (the non-rail one)")
 }
 
@@ -68,6 +69,83 @@ fn any_pane_has_usermanual_tab(app: &HandshakeApp) -> bool {
     app.tab_bar_states()
         .values()
         .any(|bar| bar.tabs.iter().any(|t| t.pane_type == PaneType::UserManual))
+}
+
+#[test]
+fn mt108_command_palette_canonical_argus_action() {
+    use canonical_argus_driver::{json_has_author_id, CanonicalArgusDriver};
+
+    let matrix_selected = std::env::var("HANDSHAKE_ARGUS_MATRIX_RUN_ID").is_ok();
+    let mut harness = shell_harness();
+    harness.run_steps(2);
+    harness.state_mut().open_command_palette();
+    harness.run_steps(2);
+    let target = "command-palette.option.hs-usermanual-palette-open";
+    if matrix_selected {
+        let _ = harness.render_proof_frame(
+            "MT-108 Command Palette matrix requires a material pre-action frame",
+        );
+    }
+    let mut argus = CanonicalArgusDriver::bind(harness.state(), "mt108-command-palette");
+    let before = argus.inspect(&mut harness);
+    assert!(json_has_author_id(&before, PALETTE_DIALOG_AUTHOR_ID));
+    assert!(json_has_author_id(&before, target));
+    let observation = argus.click_from_snapshot_and_reinspect(&mut harness, target, before);
+    assert!(matches!(
+        observation.receipt_status.as_str(),
+        "applied" | "indeterminate"
+    ));
+    // Bind the product-state assertions to the AUTHORITATIVE TERMINAL snapshot rather than to the
+    // click-time `observation.after`. `finish()` requires every canonical action to be rebound that
+    // way (canonical_argus_driver.rs:1057-1060) and only the predicate family calls
+    // `reinspect_latest_terminal`, which is what sets `terminal_refreshed` — so asserting from the
+    // provisional snapshot left the action unbound and failed the driver contract.
+    //
+    // This STRENGTHENS the test: the same two conditions are now checked against a freshly
+    // re-inspected tree and recorded as a named predicate on the trace row, instead of against a
+    // snapshot captured mid-action.
+    argus.assert_latest_terminal_predicate_with_app_evidence(
+        &mut harness,
+        "mt108.command-palette.usermanual-opened-and-dialog-dismissed",
+        serde_json::json!({
+            "clicked_target": target,
+            "dialog_author_id": PALETTE_DIALOG_AUTHOR_ID,
+        }),
+        |after, app| {
+            !json_has_author_id(after, PALETTE_DIALOG_AUTHOR_ID) && any_pane_has_usermanual_tab(app)
+        },
+    );
+    if matrix_selected {
+        let _ = harness.render_proof_frame(
+            "MT-108 Command Palette matrix requires a material post-action frame",
+        );
+    }
+    argus.finish();
+}
+
+/// A model's click on Launch Model Session is confirmed only when the launch dialog opened. Without a
+/// workspace folder the folder dialog opens instead.
+#[test]
+fn launch_model_session_click_is_applied_only_when_its_dialog_opens() {
+    use canonical_argus_driver::CanonicalArgusDriver;
+
+    for folder_bound in [true, false] {
+        let mut harness = shell_harness();
+        if folder_bound {
+            harness
+                .state_mut()
+                .bind_active_workspace_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+                .expect("bind a workspace folder");
+        }
+        harness.run_steps(2);
+        let mut argus = CanonicalArgusDriver::bind(harness.state(), "launch-model-session-click");
+        argus.click_expect_applied_and_reinspect(&mut harness, "menu-operator");
+        let click = argus.click_and_reinspect(&mut harness, "menu.operator.model-session-launch");
+
+        assert_eq!(click.receipt_status == "applied", folder_bound, "{}", click.receipt_status);
+        assert_eq!(harness.state().model_session_launch_dialog_open_for_test(), folder_bound);
+        assert_eq!(harness.state().workspace_root_dialog_open_for_test(), !folder_bound);
+    }
 }
 
 // ── AC1 / AC10 / AC11: opening via the flag renders the Dialog/SearchBox/ListBox in the live tree ─────
@@ -111,9 +189,10 @@ fn opening_palette_renders_dialog_searchbox_listbox() {
     // The full app command set renders as ListBoxOption rows (AC: list real commands). UserManual: Open
     // is present and addressable.
     assert!(
-        nodes
-            .iter()
-            .any(|(a, r, _)| a == "command-palette.option.hs-usermanual-palette-open" && r == "ListBoxOption"),
+        nodes.iter().any(
+            |(a, r, _)| a == "command-palette.option.hs-usermanual-palette-open"
+                && r == "ListBoxOption"
+        ),
         "UserManual: Open row present as ListBoxOption: {nodes:?}"
     );
 }
@@ -130,7 +209,10 @@ fn search_input_is_focused_on_open() {
 
     let search = palette_search(&harness);
     // The palette's search box is the only TextInput on screen and it requested focus on open.
-    assert!(search.is_focused(), "the search input has keyboard focus on open");
+    assert!(
+        search.is_focused(),
+        "the search input has keyboard focus on open"
+    );
 }
 
 // ── AC3: typing "manual" filters the list to the UserManual commands ─────────────────────────────────
@@ -155,8 +237,14 @@ fn typing_manual_filters_to_usermanual_rows() {
         .map(|(_, _, label)| label.as_deref().unwrap_or(""))
         .collect();
 
-    assert!(rows.contains(&"UserManual: Open"), "UserManual: Open shown for 'manual': {rows:?}");
-    assert!(rows.contains(&"UserManual: Search"), "UserManual: Search shown for 'manual': {rows:?}");
+    assert!(
+        rows.contains(&"UserManual: Open"),
+        "UserManual: Open shown for 'manual': {rows:?}"
+    );
+    assert!(
+        rows.contains(&"UserManual: Search"),
+        "UserManual: Search shown for 'manual': {rows:?}"
+    );
     // A non-matching command is filtered out.
     assert!(
         !rows.contains(&"View: Toggle Theme"),
@@ -170,7 +258,10 @@ fn typing_manual_filters_to_usermanual_rows() {
 fn enter_runs_selected_command_and_closes() {
     let mut harness = shell_harness();
     harness.run();
-    assert!(!any_pane_has_usermanual_tab(harness.state()), "no UserManual tab before");
+    assert!(
+        !any_pane_has_usermanual_tab(harness.state()),
+        "no UserManual tab before"
+    );
 
     harness.state_mut().open_command_palette();
     harness.run();
@@ -206,13 +297,19 @@ fn escape_closes_without_running() {
     harness.state_mut().open_command_palette();
     harness.run();
     harness.run();
-    assert!(harness.state().command_palette_open(), "palette open before Escape");
+    assert!(
+        harness.state().command_palette_open(),
+        "palette open before Escape"
+    );
 
     harness.key_press(egui::Key::Escape);
     harness.run();
     harness.run();
 
-    assert!(!harness.state().command_palette_open(), "Escape closed the palette");
+    assert!(
+        !harness.state().command_palette_open(),
+        "Escape closed the palette"
+    );
     // Nothing ran: no UserManual tab was opened.
     assert!(
         !any_pane_has_usermanual_tab(harness.state()),
@@ -240,7 +337,10 @@ fn close_button_closes_palette() {
     harness.run();
     harness.run();
 
-    assert!(!harness.state().command_palette_open(), "Close button closed the palette");
+    assert!(
+        !harness.state().command_palette_open(),
+        "Close button closed the palette"
+    );
 }
 
 // ── Re-open resets the query (red-team R1/MC1) ───────────────────────────────────────────────────────
@@ -298,9 +398,24 @@ fn disabled_editor_row_cannot_run() {
     harness.run();
     harness.run();
 
-    // The Bold row is present and marked disabled.
-    let bold = harness.get_by_label("Bold");
-    assert!(bold.accesskit_node().is_disabled(), "editor Bold row is disabled");
+    // Address the palette option by its stable row id. The mounted rich editor also exposes a live
+    // "Bold" checkbox, so a label-only query no longer identifies the command-palette consumer.
+    let bold = harness
+        .root()
+        .children_recursive()
+        .find(|node| {
+            node.accesskit_node().author_id()
+                == Some("command-palette.option.hs-editor-command-format-bold")
+        })
+        .expect("the disabled Bold command-palette option");
+    assert_eq!(
+        bold.accesskit_node().role(),
+        egui::accesskit::Role::ListBoxOption
+    );
+    assert!(
+        bold.accesskit_node().is_disabled(),
+        "editor Bold row is disabled"
+    );
 
     // Pressing Enter on the disabled selection does NOT run it: the palette stays open (no Run outcome).
     harness.key_press(egui::Key::Enter);

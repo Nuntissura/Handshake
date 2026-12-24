@@ -1,4 +1,4 @@
-//! WP-KERNEL-009 MT-259 MediaCacheTiers — REAL PostgreSQL + REAL HTTP proof.
+//! WP-KERNEL-009 MT-259 MediaCacheTiers — real embedded-store + HTTP proof.
 //!
 //! GAP-LM-009 (cache-tiered media) and the inherited MT-244 gaps:
 //!   * GAP-LM-009b — HTTP Range support on GET .../assets/:id/content (206 +
@@ -6,16 +6,24 @@
 //!   * GAP-LM-244a — a real backend album/slideshow list-source
 //!     (loom_collections + loom_collection_members), ordered enumeration.
 //!
-//! Authority = PostgreSQL (media_asset_tiers, loom_collections,
+//! Authority = the embedded store (media_asset_tiers, loom_collections,
 //! loom_collection_members) + the original asset blob on disk. Tiers are
-//! derived/regenerable; the original is authority. No SQLite, no mock, no
-//! synthetic proof. The HTTP routes are the actual `api::loom::routes` driven
-//! over a loopback listener (quiet — no foreground window).
+//! derived/regenerable; the original is authority. No mock, fallback authority,
+//! or synthetic proof is involved. The HTTP routes are the actual
+//! `api::loom::routes` driven over a loopback listener (quiet — no foreground
+//! window).
 
-mod knowledge_pg_support;
+#[path = "knowledge_ingestion_support/mod.rs"]
+mod knowledge_ingestion_support;
+
+// WP-KERNEL-012 MT-109 / LM-RLS-002: the HTTP proofs run as an authenticated record user
+// (persisted account session + live native-MCP channel binding) in an Owner-created workspace.
+#[path = "account_session_support/mod.rs"]
+mod account_session_support;
 
 use std::sync::Arc;
 
+use account_session_support::{AccountFixture, OwnerSession};
 use async_trait::async_trait;
 use handshake_core::api::loom as loom_api;
 use handshake_core::capabilities::CapabilityRegistry;
@@ -26,24 +34,18 @@ use handshake_core::flight_recorder::{
 use handshake_core::llm::{
     CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
 };
-use handshake_core::storage::postgres::PostgresDatabase;
+use handshake_core::storage::surreal::SurrealDatabase;
 use handshake_core::storage::{
     Database, JobKind, JobState, LoomBlockContentType, LoomBlockDerived, MediaTier,
     MediaTierStatus, MediaTierUpsert, NewAsset, NewLoomBlock, WriteContext,
 };
 use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 use handshake_core::AppState;
-use knowledge_pg_support::{knowledge_pg, KnowledgePg};
+use knowledge_ingestion_support::{open_embedded_store, EmbeddedKnowledgeStore};
 
-macro_rules! pg_or_skip {
+macro_rules! required_embedded_store {
     ($name:expr) => {{
-        match knowledge_pg().await {
-            Some(pg) => pg,
-            None => {
-                eprintln!("SKIP MT-259 {}: PostgreSQL unavailable", $name);
-                return;
-            }
-        }
+        open_embedded_store().await.expect(concat!("mandatory embedded store: ", $name))
     }};
 }
 
@@ -131,19 +133,11 @@ impl LlmClient for NoopLlmClient {
 
 /// Build a real AppState against the isolated schema, returning it plus the
 /// capturing recorder so tests can drive jobs AND assert receipts.
-async fn loom_state(pg: &KnowledgePg) -> (AppState, Arc<NoopRecorder>) {
-    let storage = PostgresDatabase::connect(&pg.schema_url, 5)
-        .await
-        .expect("connect AppState storage")
-        .into_arc();
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(5)
-        .connect(&pg.schema_url)
-        .await
-        .expect("connect AppState pool");
+async fn loom_state(store: &EmbeddedKnowledgeStore) -> (AppState, Arc<NoopRecorder>) {
     let recorder = Arc::new(NoopRecorder::default());
     let state = AppState {
-        storage,
+        storage: Arc::new(store.db.clone()),
+        surreal: store.storage.clone(),
         flight_recorder: recorder.clone(),
         diagnostics: recorder.clone(),
         llm_client: Arc::new(NoopLlmClient {
@@ -151,14 +145,17 @@ async fn loom_state(pg: &KnowledgePg) -> (AppState, Arc<NoopRecorder>) {
         }),
         capability_registry: Arc::new(CapabilityRegistry::new()),
         session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        postgres_pool: pool,
     };
     (state, recorder)
 }
 
-/// Boot the real loom routes over loopback against the isolated schema.
-async fn loom_server(pg: &KnowledgePg) -> (String, reqwest::Client, AppState, Arc<NoopRecorder>) {
-    let (state, recorder) = loom_state(pg).await;
+/// Boot the real loom routes over loopback against the isolated schema. The client carries
+/// `owner`'s account-session credentials on every request.
+async fn loom_server(
+    store: &EmbeddedKnowledgeStore,
+    owner: &OwnerSession,
+) -> (String, reqwest::Client, AppState, Arc<NoopRecorder>) {
+    let (state, recorder) = loom_state(store).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback listener");
@@ -167,17 +164,29 @@ async fn loom_server(pg: &KnowledgePg) -> (String, reqwest::Client, AppState, Ar
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("loom api server");
     });
-    (format!("http://{addr}"), reqwest::Client::new(), state, recorder)
+    (format!("http://{addr}"), owner.client(), state, recorder)
 }
 
 /// Create an `original` asset row AND write its blob to disk under the configured
 /// HANDSHAKE_WORKSPACE_ROOT, returning (asset_id, content_hash, blob_path).
 async fn make_original_asset(
-    db: &PostgresDatabase,
+    db: &SurrealDatabase,
     root: &std::path::Path,
     ws: &str,
     mime: &str,
     bytes: &[u8],
+) -> (String, String, std::path::PathBuf) {
+    make_original_asset_with_policy(db, root, ws, mime, bytes, "low", true).await
+}
+
+async fn make_original_asset_with_policy(
+    db: &SurrealDatabase,
+    root: &std::path::Path,
+    ws: &str,
+    mime: &str,
+    bytes: &[u8],
+    classification: &str,
+    exportable: bool,
 ) -> (String, String, std::path::PathBuf) {
     use sha2::{Digest, Sha256};
     let content_hash = {
@@ -198,8 +207,8 @@ async fn make_original_asset(
                 size_bytes: bytes.len() as i64,
                 width: None,
                 height: None,
-                classification: "low".to_string(),
-                exportable: true,
+                classification: classification.to_string(),
+                exportable,
                 is_proxy_of: None,
                 proxy_asset_id: None,
             },
@@ -224,22 +233,23 @@ async fn make_original_asset(
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt259_tier_rows_persist_and_delete_tiers_never_touches_original() {
-    let pg = pg_or_skip!("tier_rows_persist");
-    let ws = pg.create_workspace().await;
+    let store = required_embedded_store!("tier_rows_persist");
+    let ws = store.create_workspace().await;
     let tmp = tempfile::tempdir().expect("tempdir");
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", tmp.path());
 
     let original_bytes = vec![7u8; 4096];
     let (asset_id, original_hash, blob_path) =
-        make_original_asset(&pg.db, tmp.path(), &ws, "image/png", &original_bytes).await;
+        make_original_asset(&store.db, tmp.path(), &ws, "image/png", &original_bytes).await;
 
     // Create a small derived thumb blob + asset so the thumb tier points at it.
     let thumb_bytes = vec![1u8; 64];
     let (thumb_asset_id, thumb_hash, _) =
-        make_original_asset(&pg.db, tmp.path(), &ws, "image/png", &thumb_bytes).await;
+        make_original_asset(&store.db, tmp.path(), &ws, "image/png", &thumb_bytes).await;
 
     let ctx = WriteContext::human(None);
-    pg.db
+    store
+        .db
         .upsert_media_tier(
             &ctx,
             MediaTierUpsert {
@@ -254,7 +264,8 @@ async fn mt259_tier_rows_persist_and_delete_tiers_never_touches_original() {
         )
         .await
         .expect("upsert thumb tier");
-    pg.db
+    store
+        .db
         .upsert_media_tier(
             &ctx,
             MediaTierUpsert {
@@ -270,26 +281,25 @@ async fn mt259_tier_rows_persist_and_delete_tiers_never_touches_original() {
         .await
         .expect("upsert full tier");
 
-    let tiers = pg
+    let tiers = store
         .db
         .list_media_tiers(&ws, &asset_id)
         .await
         .expect("list tiers");
     assert_eq!(tiers.len(), 2, "thumb + full tier rows persisted");
-    assert!(tiers
-        .iter()
-        .all(|t| t.status == MediaTierStatus::Ready));
+    assert!(tiers.iter().all(|t| t.status == MediaTierStatus::Ready));
 
     // Negative proof: deleting derived tiers must NOT touch the original blob.
     let original_before = std::fs::read(&blob_path).expect("read original before");
-    let deleted = pg
+    let deleted = store
         .db
         .delete_media_tiers(&ctx, &ws, &asset_id)
         .await
         .expect("delete tiers");
     assert_eq!(deleted, 2, "both tier rows removed");
     assert!(
-        pg.db
+        store
+            .db
             .list_media_tiers(&ws, &asset_id)
             .await
             .expect("relist")
@@ -302,7 +312,11 @@ async fn mt259_tier_rows_persist_and_delete_tiers_never_touches_original() {
         "ORIGINAL blob byte-identical after delete_media_tiers"
     );
     // And the original asset row still exists.
-    let still = pg.db.get_asset(&ws, &asset_id).await.expect("original asset");
+    let still = store
+        .db
+        .get_asset(&ws, &asset_id)
+        .await
+        .expect("original asset");
     assert_eq!(still.content_hash, original_hash);
 }
 
@@ -311,17 +325,18 @@ async fn mt259_tier_rows_persist_and_delete_tiers_never_touches_original() {
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt259_failed_tier_retry_bumps_attempt_count_and_is_in_failed_queue() {
-    let pg = pg_or_skip!("failed_tier_retry");
-    let ws = pg.create_workspace().await;
+    let store = required_embedded_store!("failed_tier_retry");
+    let ws = store.create_workspace().await;
     let tmp = tempfile::tempdir().expect("tempdir");
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", tmp.path());
 
     let (asset_id, _hash, _blob) =
-        make_original_asset(&pg.db, tmp.path(), &ws, "video/mp4", &vec![9u8; 1024]).await;
+        make_original_asset(&store.db, tmp.path(), &ws, "video/mp4", &vec![9u8; 1024]).await;
 
     let ctx = WriteContext::human(None);
     // Honest video poster failure (no decoder bundled).
-    pg.db
+    store
+        .db
         .upsert_media_tier(
             &ctx,
             MediaTierUpsert {
@@ -338,7 +353,7 @@ async fn mt259_failed_tier_retry_bumps_attempt_count_and_is_in_failed_queue() {
         .expect("upsert failed poster");
 
     // It is in the visible retry queue.
-    let failed = pg
+    let failed = store
         .db
         .list_failed_media_tiers(&ws)
         .await
@@ -348,7 +363,7 @@ async fn mt259_failed_tier_retry_bumps_attempt_count_and_is_in_failed_queue() {
     assert_eq!(failed[0].attempt_count, 0);
 
     // Retry: failed -> pending bumps attempt_count.
-    let after = pg
+    let after = store
         .db
         .set_media_tier_status(
             &ctx,
@@ -365,7 +380,7 @@ async fn mt259_failed_tier_retry_bumps_attempt_count_and_is_in_failed_queue() {
     assert!(after.failure_reason.is_none(), "failure cleared on retry");
 
     // No longer in failed queue.
-    assert!(pg
+    assert!(store
         .db
         .list_failed_media_tiers(&ws)
         .await
@@ -373,7 +388,8 @@ async fn mt259_failed_tier_retry_bumps_attempt_count_and_is_in_failed_queue() {
         .is_empty());
 
     // A second failure then retry -> attempt_count == 2.
-    pg.db
+    store
+        .db
         .set_media_tier_status(
             &ctx,
             &ws,
@@ -384,7 +400,7 @@ async fn mt259_failed_tier_retry_bumps_attempt_count_and_is_in_failed_queue() {
         )
         .await
         .expect("fail again");
-    let again = pg
+    let again = store
         .db
         .set_media_tier_status(
             &ctx,
@@ -404,20 +420,20 @@ async fn mt259_failed_tier_retry_bumps_attempt_count_and_is_in_failed_queue() {
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt259_collection_enumerates_ordered_members_from_backend() {
-    let pg = pg_or_skip!("collection_ordered");
-    let ws = pg.create_workspace().await;
+    let store = required_embedded_store!("collection_ordered");
+    let ws = store.create_workspace().await;
     let tmp = tempfile::tempdir().expect("tempdir");
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", tmp.path());
 
     let mut ids = Vec::new();
     for i in 0..4u8 {
         let (id, _h, _p) =
-            make_original_asset(&pg.db, tmp.path(), &ws, "image/png", &vec![i; 128]).await;
+            make_original_asset(&store.db, tmp.path(), &ws, "image/png", &vec![i; 128]).await;
         ids.push(id);
     }
 
     let ctx = WriteContext::human(None);
-    let collection = pg
+    let collection = store
         .db
         .create_loom_collection(&ctx, &ws, Some("Album".to_string()))
         .await
@@ -425,12 +441,16 @@ async fn mt259_collection_enumerates_ordered_members_from_backend() {
 
     // Set order: reversed.
     let order: Vec<String> = ids.iter().rev().cloned().collect();
-    let with_members = pg
+    let with_members = store
         .db
         .set_loom_collection_order(&ctx, &ws, &collection.collection_id, &order)
         .await
         .expect("set order");
-    let got: Vec<String> = with_members.members.iter().map(|m| m.asset_id.clone()).collect();
+    let got: Vec<String> = with_members
+        .members
+        .iter()
+        .map(|m| m.asset_id.clone())
+        .collect();
     assert_eq!(got, order, "members enumerated in the set order");
     // Positions densely 0..n.
     for (i, m) in with_members.members.iter().enumerate() {
@@ -438,24 +458,30 @@ async fn mt259_collection_enumerates_ordered_members_from_backend() {
     }
 
     // Re-fetch from backend (no in-memory cache) -> still ordered.
-    let refetched = pg
+    let refetched = store
         .db
         .get_loom_collection(&ws, &collection.collection_id)
         .await
         .expect("get collection");
-    let refetched_ids: Vec<String> =
-        refetched.members.iter().map(|m| m.asset_id.clone()).collect();
+    let refetched_ids: Vec<String> = refetched
+        .members
+        .iter()
+        .map(|m| m.asset_id.clone())
+        .collect();
     assert_eq!(refetched_ids, order, "ordered enumeration is durable");
 
     // Reorder again (densification): drop one, swap two.
     let new_order = vec![ids[1].clone(), ids[3].clone(), ids[0].clone()];
-    let reordered = pg
+    let reordered = store
         .db
         .set_loom_collection_order(&ctx, &ws, &collection.collection_id, &new_order)
         .await
         .expect("reorder");
-    let reordered_ids: Vec<String> =
-        reordered.members.iter().map(|m| m.asset_id.clone()).collect();
+    let reordered_ids: Vec<String> = reordered
+        .members
+        .iter()
+        .map(|m| m.asset_id.clone())
+        .collect();
     assert_eq!(reordered_ids, new_order);
     assert_eq!(reordered.members.len(), 3);
 }
@@ -466,22 +492,25 @@ async fn mt259_collection_enumerates_ordered_members_from_backend() {
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt259_range_endpoint_and_tier_serving_over_http() {
-    let pg = pg_or_skip!("range_endpoint");
-    let ws = pg.create_workspace().await;
+    let store = required_embedded_store!("range_endpoint");
+    let account = AccountFixture::install_named_as_in_the_app(&store.storage).await;
+    let ws = account.create_workspace(&loom_state(&store).await.0).await;
     let tmp = tempfile::tempdir().expect("tempdir");
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", tmp.path());
 
     // Original is a 1000-byte ramp so a Range slice is byte-checkable.
+    // MT-109 C2: root seed (create_asset + upsert_media_tier) kept; the asset routes read it.
     let original_bytes: Vec<u8> = (0..1000u32).map(|i| (i % 256) as u8).collect();
-    let (asset_id, _hash, _blob) =
-        make_original_asset(&pg.db, tmp.path(), &ws, "video/mp4", &original_bytes).await;
+    let (asset_id, _hash, legacy_blob) =
+        make_original_asset(&store.db, tmp.path(), &ws, "video/mp4", &original_bytes).await;
 
     // A small derived thumb blob + tier row pointing at it.
     let thumb_bytes = vec![5u8; 50];
     let (thumb_asset_id, thumb_hash, _) =
-        make_original_asset(&pg.db, tmp.path(), &ws, "image/png", &thumb_bytes).await;
+        make_original_asset(&store.db, tmp.path(), &ws, "image/png", &thumb_bytes).await;
     let ctx = WriteContext::human(None);
-    pg.db
+    store
+        .db
         .upsert_media_tier(
             &ctx,
             MediaTierUpsert {
@@ -497,7 +526,7 @@ async fn mt259_range_endpoint_and_tier_serving_over_http() {
         .await
         .expect("upsert thumb tier");
 
-    let (base, http, _state, _recorder) = loom_server(&pg).await;
+    let (base, http, _state, _recorder) = loom_server(&store, &account).await;
     let content_url = format!("{base}/workspaces/{ws}/assets/{asset_id}/content");
 
     // (a) No Range -> 200 full + Accept-Ranges advertised.
@@ -512,6 +541,7 @@ async fn mt259_range_endpoint_and_tier_serving_over_http() {
     );
     let full = resp.bytes().await.expect("full bytes");
     assert_eq!(full.len(), 1000, "full body is the whole file");
+    assert_eq!(full.as_ref(), original_bytes.as_slice());
 
     // (b) Range bytes=100-199 -> 206 + correct Content-Range + correct slice.
     let resp = http
@@ -552,6 +582,27 @@ async fn mt259_range_endpoint_and_tier_serving_over_http() {
             .and_then(|v| v.to_str().ok()),
         Some("bytes 990-999/1000")
     );
+    assert_eq!(resp.bytes().await.unwrap().as_ref(), &original_bytes[990..]);
+
+    for (range, expected_start, expected_end) in [
+        ("bytes=950-", 950usize, 999usize),
+        ("bytes=950-5000", 950, 999),
+        ("bytes=-5000", 0, 999),
+    ] {
+        let response = http.get(&content_url).header("Range", range).send().await.unwrap();
+        assert_eq!(response.status(), 206, "{range}");
+        assert_eq!(response.headers()["content-type"], "video/mp4");
+        assert_eq!(response.headers()["accept-ranges"], "bytes");
+        assert_eq!(
+            response.headers()["content-range"].to_str().unwrap(),
+            format!("bytes {expected_start}-{expected_end}/1000")
+        );
+        assert_eq!(
+            response.headers()["content-length"].to_str().unwrap(),
+            (expected_end - expected_start + 1).to_string()
+        );
+        assert_eq!(response.bytes().await.unwrap().as_ref(), &original_bytes[expected_start..=expected_end]);
+    }
 
     // (d) Unsatisfiable bytes=5000-6000 -> 416 + Content-Range "*".
     let resp = http
@@ -596,6 +647,50 @@ async fn mt259_range_endpoint_and_tier_serving_over_http() {
     assert!(tiers
         .iter()
         .any(|t| t["tier"] == "thumb" && t["status"] == "ready"));
+
+    use handshake_core::storage::artifacts::{artifact_root_dir, ArtifactLayer};
+    let binding = store.db.get_loom_artifact_binding(&ws, &asset_id).await
+        .expect("read migrated original binding").expect("original migrated to ArtifactStore");
+    let payload_path = artifact_root_dir(tmp.path(), ArtifactLayer::L1, binding.artifact_id).join("payload");
+    assert!(!legacy_blob.exists(), "verified migration retires legacy input");
+    let mut corrupt = std::fs::read(&payload_path).unwrap();
+    corrupt[999] ^= 0xff;
+    std::fs::write(&payload_path, &corrupt).unwrap();
+    let response = http.get(&content_url).header("Range", "bytes=0-9").send().await.unwrap();
+    assert_eq!(response.status(), 500, "corruption outside requested range must fail whole-object verification");
+    assert_ne!(response.bytes().await.unwrap().as_ref(), &original_bytes[..10]);
+    std::fs::write(&payload_path, &original_bytes).unwrap();
+
+    // A new import must create only an ArtifactStore payload. Healthy dedup keeps IDs;
+    // the same request after corruption must not claim successful dedup.
+    use base64::Engine;
+    let imported_bytes: Vec<u8> = (0..128).map(|i| i ^ 0x5a).collect();
+    let request = serde_json::json!({
+        "bytes_b64": base64::engine::general_purpose::STANDARD.encode(&imported_bytes),
+        "original_filename": "mt068-import.bin", "mime": "application/octet-stream"
+    });
+    let import_url = format!("{base}/workspaces/{ws}/loom/import");
+    let response = http.post(&import_url).json(&request).send().await.unwrap();
+    assert!(response.status().is_success(), "new import must succeed");
+    let imported: serde_json::Value = response.json().await.unwrap();
+    let imported_id = imported["asset_id"].as_str().expect("new asset identity");
+    let duplicate_response = http.post(&import_url).json(&request).send().await.unwrap();
+    assert!(duplicate_response.status().is_success());
+    let duplicate: serde_json::Value = duplicate_response.json().await.unwrap();
+    assert_eq!(duplicate["asset_id"], imported["asset_id"]);
+    assert_eq!(duplicate["block_id"], imported["block_id"]);
+    assert_eq!(duplicate["dedup_hit"], true);
+    let imported_asset = store.db.get_asset(&ws, imported_id).await.unwrap();
+    let legacy_import = handshake_core::loom_fs::loom_asset_blob_path(
+        tmp.path(), &ws, &imported_asset.kind, &imported_asset.content_hash,
+    );
+    assert!(!legacy_import.exists(), "new import must not write the legacy blob tier");
+    let imported_binding = store.db.get_loom_artifact_binding(&ws, imported_id).await.unwrap().unwrap();
+    let imported_payload = artifact_root_dir(tmp.path(), ArtifactLayer::L1, imported_binding.artifact_id).join("payload");
+    assert_eq!(std::fs::read(&imported_payload).unwrap(), imported_bytes);
+    std::fs::write(&imported_payload, vec![0u8; imported_bytes.len()]).unwrap();
+    let corrupt_duplicate = http.post(&import_url).json(&request).send().await.unwrap();
+    assert_eq!(corrupt_duplicate.status(), 500, "corrupt dedup target cannot be returned as success");
 }
 
 /// Encode a real, decodable PNG of the given size so the generation job can
@@ -617,13 +712,26 @@ fn real_png(width: u32, height: u32) -> Vec<u8> {
 /// pointing at it, so the preview-generate job has a (block, asset) to operate
 /// on. Returns (block_id, asset_id, content_hash).
 async fn make_image_block(
-    db: &PostgresDatabase,
+    db: &SurrealDatabase,
     root: &std::path::Path,
     ws: &str,
+    high: bool,
 ) -> (String, String, String) {
     let bytes = real_png(800, 600);
     let (asset_id, content_hash, _path) =
-        make_original_asset(db, root, ws, "image/png", &bytes).await;
+        make_original_asset_with_policy(
+            db, root, ws, "image/png", &bytes,
+            if high { "high" } else { "low" }, !high,
+        ).await;
+    if high {
+        let asset = db.get_asset(ws, &asset_id).await.expect("High source asset");
+        assert_eq!(
+            handshake_core::loom_fs::migrate_loom_asset(
+                db, &WriteContext::human(None), root, &asset, Some(30),
+            ).await.expect("High source migrated with explicit TTL"),
+            bytes,
+        );
+    }
     let ctx = WriteContext::human(None);
     let mut derived = LoomBlockDerived::default();
     derived.full_text_index = Some("media tiers fixture".to_string());
@@ -672,23 +780,26 @@ async fn wait_for_job_done(state: &AppState, job_id: &str) -> JobState {
 // ---------------------------------------------------------------------------
 // 5. The REAL background generation JOB produces the thumb+preview+full pyramid
 //    and emits a LoomPreviewGenerated receipt carrying the per-tier dimension.
-//    (acceptance #1: tier generation job real-PG proven + receipts.)
+//    (acceptance #1: tier generation job proven on the real embedded store + receipts.)
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt259_preview_generate_job_builds_pyramid_and_receipt_carries_tiers() {
-    let pg = pg_or_skip!("preview_generate_job");
-    let ws = pg.create_workspace().await;
+    let store = required_embedded_store!("preview_generate_job");
+    let ws = store.create_workspace().await;
     let tmp = tempfile::tempdir().expect("tempdir");
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", tmp.path());
 
-    let (block_id, asset_id, _hash) = make_image_block(&pg.db, tmp.path(), &ws).await;
+    let (block_id, asset_id, _hash) = make_image_block(&store.db, tmp.path(), &ws, true).await;
 
-    let (state, recorder) = loom_state(&pg).await;
+    let (state, recorder) = loom_state(&store).await;
     // Dispatch the REAL job through the production protocol (create_job +
     // start_workflow_for_job), exactly as import does — no direct storage write.
     let profile = state
         .capability_registry
-        .profile_for_job_request(JobKind::LoomPreviewGenerate.as_str(), "hsk.loom.preview_generate@v1")
+        .profile_for_job_request(
+            JobKind::LoomPreviewGenerate.as_str(),
+            "hsk.loom.preview_generate@v1",
+        )
         .expect("profile");
     let job = handshake_core::jobs::create_job(
         &state,
@@ -705,7 +816,7 @@ async fn mt259_preview_generate_job_builds_pyramid_and_receipt_carries_tiers() {
     .await
     .expect("create job");
     let job_id = job.job_id.to_string();
-    handshake_core::workflows::start_workflow_for_job(&state, job)
+    handshake_core::workflows::start_workflow_for_job(&state, job, None)
         .await
         .expect("start workflow");
 
@@ -714,15 +825,29 @@ async fn mt259_preview_generate_job_builds_pyramid_and_receipt_carries_tiers() {
 
     // The pyramid is real: thumb + preview + full tier rows, all ready, each
     // pointing at a derived (or original) asset.
-    let tiers = pg.db.list_media_tiers(&ws, &asset_id).await.expect("tiers");
+    let tiers = store
+        .db
+        .list_media_tiers(&ws, &asset_id)
+        .await
+        .expect("tiers");
     let mut by_tier: std::collections::HashMap<MediaTier, _> = std::collections::HashMap::new();
     for t in tiers {
         assert_eq!(t.status, MediaTierStatus::Ready, "tier {:?} ready", t.tier);
-        assert!(t.tier_asset_id.is_some(), "tier {:?} has a blob asset", t.tier);
+        assert!(
+            t.tier_asset_id.is_some(),
+            "tier {:?} has a blob asset",
+            t.tier
+        );
         by_tier.insert(t.tier, t);
     }
-    assert!(by_tier.contains_key(&MediaTier::Thumb), "thumb tier produced");
-    assert!(by_tier.contains_key(&MediaTier::Preview), "preview tier produced");
+    assert!(
+        by_tier.contains_key(&MediaTier::Thumb),
+        "thumb tier produced"
+    );
+    assert!(
+        by_tier.contains_key(&MediaTier::Preview),
+        "preview tier produced"
+    );
     assert!(by_tier.contains_key(&MediaTier::Full), "full tier produced");
     // full tier points back at the ORIGINAL asset (tiers derived; original auth).
     assert_eq!(
@@ -731,8 +856,14 @@ async fn mt259_preview_generate_job_builds_pyramid_and_receipt_carries_tiers() {
         "full tier resolves to the original asset"
     );
     // thumb/preview point at DERIVED assets, not the original.
-    assert_ne!(by_tier[&MediaTier::Thumb].tier_asset_id.as_deref(), Some(asset_id.as_str()));
-    assert_ne!(by_tier[&MediaTier::Preview].tier_asset_id.as_deref(), Some(asset_id.as_str()));
+    assert_ne!(
+        by_tier[&MediaTier::Thumb].tier_asset_id.as_deref(),
+        Some(asset_id.as_str())
+    );
+    assert_ne!(
+        by_tier[&MediaTier::Preview].tier_asset_id.as_deref(),
+        Some(asset_id.as_str())
+    );
 
     // The receipt carries the tier dimension (thumb/preview/full), not a single
     // hardcoded slot.
@@ -740,7 +871,8 @@ async fn mt259_preview_generate_job_builds_pyramid_and_receipt_carries_tiers() {
     let receipt = events
         .iter()
         .find(|e| {
-            e.event_type == handshake_core::flight_recorder::FlightRecorderEventType::LoomPreviewGenerated
+            e.event_type
+                == handshake_core::flight_recorder::FlightRecorderEventType::LoomPreviewGenerated
         })
         .expect("LoomPreviewGenerated receipt emitted");
     let receipt_tiers = receipt.payload["tiers"]
@@ -758,6 +890,28 @@ async fn mt259_preview_generate_job_builds_pyramid_and_receipt_carries_tiers() {
         Some(asset_id.as_str()),
         "receipt asset_id is the original source asset"
     );
+    let original = store.db.get_asset(&ws, &asset_id).await.unwrap();
+    assert_eq!(original.classification, "high");
+    assert!(!original.exportable);
+    for tier in [MediaTier::Thumb, MediaTier::Preview, MediaTier::Full] {
+        let tier_id = by_tier[&tier].tier_asset_id.as_ref().unwrap();
+        let asset = store.db.get_asset(&ws, tier_id).await.unwrap();
+        assert_eq!(asset.classification, original.classification);
+        assert_eq!(asset.exportable, original.exportable);
+        let binding = store.db.get_loom_artifact_binding(&ws, tier_id).await.unwrap()
+            .expect("every production tier uses ArtifactStore");
+        assert_eq!(binding.state, handshake_core::storage::LoomArtifactBindingState::Ready);
+        assert_eq!(binding.retention_ttl_days, Some(30), "tier inherits source TTL");
+        let bytes = handshake_core::loom_fs::read_loom_asset_bytes(
+            &store.db, &WriteContext::human(None), tmp.path(), &asset,
+        ).await.expect("production tier has verified bytes");
+        assert_eq!(bytes.len() as i64, asset.size_bytes);
+        if tier != MediaTier::Full {
+            assert!(!handshake_core::loom_fs::loom_asset_blob_path(
+                tmp.path(), &ws, &asset.kind, &asset.content_hash,
+            ).exists(), "new derived tier must not write legacy storage");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -767,18 +921,42 @@ async fn mt259_preview_generate_job_builds_pyramid_and_receipt_carries_tiers() {
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt259_http_retry_endpoint_requeues_failed_tier() {
-    let pg = pg_or_skip!("http_retry");
-    let ws = pg.create_workspace().await;
+    let store = required_embedded_store!("http_retry");
+    let account = AccountFixture::install_named_as_in_the_app(&store.storage).await;
+    let ws = account.create_workspace(&loom_state(&store).await.0).await;
     let tmp = tempfile::tempdir().expect("tempdir");
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", tmp.path());
 
     // A real image block so find_loom_block_by_asset_id resolves (the retry
-    // endpoint requeues the job keyed by the owning block).
-    let (_block_id, asset_id, _hash) = make_image_block(&pg.db, tmp.path(), &ws).await;
+    // endpoint requeues the job keyed by the owning block). MT-109 C3: the retry route runs as
+    // the account record user, so the owning file block is created by the account through the
+    // import route (a root-created block has no account grant and stays invisible); the failed
+    // tier row stays a root seed because tiers are workspace-scoped.
+    let (base, http, _state, _recorder) = loom_server(&store, &account).await;
+    let imported: serde_json::Value = {
+        use base64::Engine as _;
+        let response = http
+            .post(format!("{base}/workspaces/{ws}/loom/import"))
+            .json(&serde_json::json!({
+                "bytes_b64": base64::engine::general_purpose::STANDARD.encode(real_png(800, 600)),
+                "original_filename": "media.png",
+                "mime": "image/png",
+            }))
+            .send()
+            .await
+            .expect("account import send");
+        assert_eq!(response.status(), 200, "account image import");
+        response.json().await.expect("account import json")
+    };
+    let asset_id = imported["asset_id"]
+        .as_str()
+        .expect("import returns asset_id")
+        .to_owned();
 
     // Seed a FAILED poster tier (the honest video-poster failure shape).
     let ctx = WriteContext::human(None);
-    pg.db
+    store
+        .db
         .upsert_media_tier(
             &ctx,
             MediaTierUpsert {
@@ -794,17 +972,22 @@ async fn mt259_http_retry_endpoint_requeues_failed_tier() {
         .await
         .expect("seed failed poster");
 
-    let (base, http, _state, _recorder) = loom_server(&pg).await;
-
     // It is in the failed queue before retry.
     assert_eq!(
-        pg.db.list_failed_media_tiers(&ws).await.expect("failed").len(),
+        store
+            .db
+            .list_failed_media_tiers(&ws)
+            .await
+            .expect("failed")
+            .len(),
         1
     );
 
     // POST the retry endpoint.
     let resp = http
-        .post(format!("{base}/workspaces/{ws}/assets/{asset_id}/tiers/poster/retry"))
+        .post(format!(
+            "{base}/workspaces/{ws}/assets/{asset_id}/tiers/poster/retry"
+        ))
         .send()
         .await
         .expect("retry send");
@@ -816,7 +999,7 @@ async fn mt259_http_retry_endpoint_requeues_failed_tier() {
     assert_eq!(body["requeued"], true, "a real job was requeued");
 
     // No longer in the failed queue (it is pending / requeued).
-    assert!(pg
+    assert!(store
         .db
         .list_failed_media_tiers(&ws)
         .await
@@ -824,7 +1007,7 @@ async fn mt259_http_retry_endpoint_requeues_failed_tier() {
         .is_empty());
 
     // The persisted row reflects pending + attempt_count == 1.
-    let row = pg
+    let row = store
         .db
         .get_media_tier(&ws, &asset_id, MediaTier::Poster)
         .await

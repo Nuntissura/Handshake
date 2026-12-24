@@ -1,32 +1,56 @@
-//! WP-KERNEL-009 MT-181 FolderTreeAndColorLabels — REAL PostgreSQL proof.
+//! WP-KERNEL-009 MT-181 FolderTreeAndColorLabels — embedded-store proof.
 //!
 //! §7.1.4.3 / MT-181: a persistent Loom folder hierarchy with color labels,
-//! sort modes, and project membership over PostgreSQL (loom_folders +
-//! loom_folder_members). An organizational overlay over LoomBlocks; never a
-//! second source of block truth. No parallel store.
+//! sort modes, and project membership over the embedded store. An
+//! organizational overlay over LoomBlocks; never a second source of block
+//! truth. No parallel store.
 
-mod knowledge_pg_support;
+#[path = "knowledge_ingestion_support/mod.rs"]
+mod knowledge_ingestion_support;
 
 use handshake_core::storage::{
     Database, LoomBlockContentType, LoomBlockDerived, LoomFolderSortMode, LoomFolderUpdate,
-    NewLoomBlock, NewLoomFolder, WriteContext,
+    NewLoomBlock, NewLoomFolder, StorageError, WriteContext,
 };
-use knowledge_pg_support::knowledge_pg;
+use knowledge_ingestion_support::open_embedded_store;
 
-macro_rules! pg_or_skip {
+macro_rules! embedded_store {
     () => {{
-        match knowledge_pg().await {
-            Some(pg) => pg,
+        match open_embedded_store().await {
+            Some(store) => store,
             None => {
-                eprintln!("SKIP MT-181 loom folder proof: PostgreSQL unavailable");
-                return;
+                panic!("embedded MT-181 Loom folder fixture is mandatory");
             }
         }
     }};
 }
 
+#[test]
+fn folder_update_json_distinguishes_absent_null_and_value_for_move_fields() {
+    let absent: LoomFolderUpdate =
+        serde_json::from_value(serde_json::json!({})).expect("empty folder PATCH body");
+    assert_eq!(absent.parent_folder_id, None);
+    assert_eq!(absent.sort_order, None);
+
+    let clear: LoomFolderUpdate = serde_json::from_value(serde_json::json!({
+        "parent_folder_id": null,
+        "sort_order": null
+    }))
+    .expect("explicit-null folder PATCH body");
+    assert_eq!(clear.parent_folder_id, Some(None));
+    assert_eq!(clear.sort_order, Some(None));
+
+    let set: LoomFolderUpdate = serde_json::from_value(serde_json::json!({
+        "parent_folder_id": "LFD-parent",
+        "sort_order": 7
+    }))
+    .expect("value-bearing folder PATCH body");
+    assert_eq!(set.parent_folder_id, Some(Some("LFD-parent".to_owned())));
+    assert_eq!(set.sort_order, Some(Some(7)));
+}
+
 async fn blk(
-    db: &handshake_core::storage::postgres::PostgresDatabase,
+    db: &handshake_core::storage::surreal::SurrealDatabase,
     ws: &str,
     title: &str,
 ) -> String {
@@ -54,7 +78,7 @@ async fn blk(
 }
 
 async fn folder(
-    db: &handshake_core::storage::postgres::PostgresDatabase,
+    db: &handshake_core::storage::surreal::SurrealDatabase,
     ws: &str,
     name: &str,
     parent: Option<&str>,
@@ -80,11 +104,18 @@ async fn folder(
 
 #[tokio::test]
 async fn folder_tree_persists_hierarchy_color_and_sort() {
-    let pg = pg_or_skip!();
+    let pg = embedded_store!();
     let ws = pg.create_workspace().await;
 
     let work = folder(&pg.db, &ws, "Work", None, LoomFolderSortMode::NameAsc).await;
-    let projects = folder(&pg.db, &ws, "Projects", Some(&work), LoomFolderSortMode::Manual).await;
+    let projects = folder(
+        &pg.db,
+        &ws,
+        "Projects",
+        Some(&work),
+        LoomFolderSortMode::Manual,
+    )
+    .await;
 
     // Recolor + rename Work via update.
     let updated = pg
@@ -114,8 +145,166 @@ async fn folder_tree_persists_hierarchy_color_and_sort() {
 }
 
 #[tokio::test]
+async fn duplicate_root_folder_names_are_rejected_per_workspace() {
+    let pg = embedded_store!();
+    let ws = pg.create_workspace().await;
+
+    let first = folder(
+        &pg.db,
+        &ws,
+        "Duplicate root",
+        None,
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
+    let error = pg
+        .db
+        .create_loom_folder(
+            &ws,
+            NewLoomFolder {
+                folder_id: None,
+                workspace_id: ws.clone(),
+                parent_folder_id: None,
+                name: "Duplicate root".to_owned(),
+                color: None,
+                sort_mode: LoomFolderSortMode::UpdatedDesc,
+                sort_order: None,
+                project_ref: None,
+            },
+        )
+        .await
+        .expect_err("duplicate root name must violate the root partial unique index");
+    assert!(
+        matches!(error, StorageError::Conflict("loom_folder_sibling_name")),
+        "duplicate roots must produce the typed sibling-name conflict, got {error}"
+    );
+
+    let rows = pg.db.list_loom_folders(&ws).await.expect("list folders");
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.parent_folder_id.is_none() && row.name == "Duplicate root")
+            .count(),
+        1,
+        "the rejected duplicate must not create a second ambiguous root"
+    );
+    assert!(rows.iter().any(|row| row.folder_id == first));
+}
+
+#[tokio::test]
+async fn duplicate_child_folder_names_are_rejected_per_parent() {
+    let pg = embedded_store!();
+    let ws = pg.create_workspace().await;
+    let first_parent = folder(
+        &pg.db,
+        &ws,
+        "First parent",
+        None,
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
+    let second_parent = folder(
+        &pg.db,
+        &ws,
+        "Second parent",
+        None,
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
+    let first_child = folder(
+        &pg.db,
+        &ws,
+        "Duplicate child",
+        Some(&first_parent),
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
+
+    let error = pg
+        .db
+        .create_loom_folder(
+            &ws,
+            NewLoomFolder {
+                folder_id: None,
+                workspace_id: ws.clone(),
+                parent_folder_id: Some(first_parent.clone()),
+                name: "Duplicate child".to_owned(),
+                color: None,
+                sort_mode: LoomFolderSortMode::UpdatedDesc,
+                sort_order: None,
+                project_ref: None,
+            },
+        )
+        .await
+        .expect_err("duplicate child name must be rejected within one parent");
+    assert!(
+        matches!(error, StorageError::Conflict("loom_folder_sibling_name")),
+        "duplicate children must produce the typed sibling-name conflict, got {error}"
+    );
+
+    let second_child = folder(
+        &pg.db,
+        &ws,
+        "Duplicate child",
+        Some(&second_parent),
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
+    let rows = pg.db.list_loom_folders(&ws).await.expect("list folders");
+    assert!(rows.iter().any(|row| row.folder_id == first_child));
+    assert!(rows.iter().any(|row| row.folder_id == second_child));
+    assert_eq!(
+        rows.iter()
+            .filter(|row| {
+                row.parent_folder_id.as_deref() == Some(first_parent.as_str())
+                    && row.name == "Duplicate child"
+            })
+            .count(),
+        1,
+        "the rejected duplicate must not create a second child under one parent"
+    );
+}
+
+#[test]
+fn mt141_retired_loom_folder_migration_probes_have_exact_dispositions() {
+    let dispositions = [
+        (
+            "loom_folder_uniqueness_forward_migration_installs_partial_indexes",
+            "retired adapter-specific index and nullable-parent constraint shape",
+            "MT-139 PT-139-2 exact live catalog proof plus duplicate_root_folder_names_are_rejected_per_workspace and duplicate_child_folder_names_are_rejected_per_parent typed active-behavior proofs",
+        ),
+        (
+            "loom_folder_uniqueness_forward_migration_recovers_preexisting_duplicate_roots",
+            "one-time repair of duplicate roots created by the retired nullable-parent schema, including generated-name collision suffixing",
+            "removed historical upgrade behavior; duplicate_root_folder_names_are_rejected_per_workspace supersedes only prevention of new duplicate roots",
+        ),
+    ];
+
+    assert_eq!(dispositions.len(), 2);
+    assert_eq!(
+        dispositions.map(|entry| entry.0),
+        [
+            "loom_folder_uniqueness_forward_migration_installs_partial_indexes",
+            "loom_folder_uniqueness_forward_migration_recovers_preexisting_duplicate_roots",
+        ]
+    );
+    assert!(dispositions[0].2.contains("MT-139 PT-139-2"));
+    assert!(dispositions[0]
+        .2
+        .contains("duplicate_root_folder_names_are_rejected_per_workspace"));
+    assert!(dispositions[0]
+        .2
+        .contains("duplicate_child_folder_names_are_rejected_per_parent"));
+    assert!(dispositions[1]
+        .1
+        .contains("generated-name collision suffixing"));
+    assert!(dispositions[1]
+        .2
+        .starts_with("removed historical upgrade behavior"));
+}
+
+#[tokio::test]
 async fn folder_membership_and_manual_sort() {
-    let pg = pg_or_skip!();
+    let pg = embedded_store!();
     let ws = pg.create_workspace().await;
     let f = folder(&pg.db, &ws, "Bucket", None, LoomFolderSortMode::Manual).await;
 
@@ -123,49 +312,100 @@ async fn folder_membership_and_manual_sort() {
     let b = blk(&pg.db, &ws, "Banana").await;
     let c = blk(&pg.db, &ws, "Cherry").await;
     // Add with manual order C=0, A=1, B=2 -> expected list order C, A, B.
-    pg.db.add_block_to_loom_folder(&ws, &f, &c, Some(0)).await.expect("add c");
-    pg.db.add_block_to_loom_folder(&ws, &f, &a, Some(1)).await.expect("add a");
-    pg.db.add_block_to_loom_folder(&ws, &f, &b, Some(2)).await.expect("add b");
+    pg.db
+        .add_block_to_loom_folder(&ws, &f, &c, Some(0))
+        .await
+        .expect("add c");
+    pg.db
+        .add_block_to_loom_folder(&ws, &f, &a, Some(1))
+        .await
+        .expect("add a");
+    pg.db
+        .add_block_to_loom_folder(&ws, &f, &b, Some(2))
+        .await
+        .expect("add b");
 
-    let blocks = pg.db.list_loom_folder_blocks(&ws, &f, 100, 0).await.expect("folder blocks");
+    let blocks = pg
+        .db
+        .list_loom_folder_blocks(&ws, &f, 100, 0)
+        .await
+        .expect("folder blocks");
     let ids: Vec<&str> = blocks.iter().map(|x| x.block_id.as_str()).collect();
     assert_eq!(ids, vec![c.as_str(), a.as_str(), b.as_str()]);
 
     // Re-add is idempotent (updates order). Move A to front.
-    pg.db.add_block_to_loom_folder(&ws, &f, &a, Some(-1)).await.expect("reorder a");
-    let blocks2 = pg.db.list_loom_folder_blocks(&ws, &f, 100, 0).await.expect("folder blocks2");
+    pg.db
+        .add_block_to_loom_folder(&ws, &f, &a, Some(-1))
+        .await
+        .expect("reorder a");
+    let blocks2 = pg
+        .db
+        .list_loom_folder_blocks(&ws, &f, 100, 0)
+        .await
+        .expect("folder blocks2");
     assert_eq!(blocks2[0].block_id, a, "A moved to front; no duplicate row");
     assert_eq!(blocks2.len(), 3, "still 3 members (idempotent add)");
 
     // Remove B.
-    pg.db.remove_block_from_loom_folder(&ws, &f, &b).await.expect("remove b");
-    let blocks3 = pg.db.list_loom_folder_blocks(&ws, &f, 100, 0).await.expect("folder blocks3");
+    pg.db
+        .remove_block_from_loom_folder(&ws, &f, &b)
+        .await
+        .expect("remove b");
+    let blocks3 = pg
+        .db
+        .list_loom_folder_blocks(&ws, &f, 100, 0)
+        .await
+        .expect("folder blocks3");
     assert_eq!(blocks3.len(), 2);
     assert!(!blocks3.iter().any(|x| x.block_id == b));
 }
 
 #[tokio::test]
 async fn folder_name_sort_mode_orders_by_title() {
-    let pg = pg_or_skip!();
+    let pg = embedded_store!();
     let ws = pg.create_workspace().await;
     let f = folder(&pg.db, &ws, "Alpha", None, LoomFolderSortMode::NameAsc).await;
     let zeb = blk(&pg.db, &ws, "Zebra").await;
     let ant = blk(&pg.db, &ws, "Ant").await;
-    pg.db.add_block_to_loom_folder(&ws, &f, &zeb, None).await.expect("add zeb");
-    pg.db.add_block_to_loom_folder(&ws, &f, &ant, None).await.expect("add ant");
+    pg.db
+        .add_block_to_loom_folder(&ws, &f, &zeb, None)
+        .await
+        .expect("add zeb");
+    pg.db
+        .add_block_to_loom_folder(&ws, &f, &ant, None)
+        .await
+        .expect("add ant");
 
-    let blocks = pg.db.list_loom_folder_blocks(&ws, &f, 100, 0).await.expect("name-sorted");
+    let blocks = pg
+        .db
+        .list_loom_folder_blocks(&ws, &f, 100, 0)
+        .await
+        .expect("name-sorted");
     assert_eq!(blocks[0].block_id, ant, "name_asc puts Ant before Zebra");
     assert_eq!(blocks[1].block_id, zeb);
 }
 
 #[tokio::test]
 async fn folder_move_into_own_subtree_is_rejected() {
-    let pg = pg_or_skip!();
+    let pg = embedded_store!();
     let ws = pg.create_workspace().await;
     let root = folder(&pg.db, &ws, "Root", None, LoomFolderSortMode::UpdatedDesc).await;
-    let child = folder(&pg.db, &ws, "Child", Some(&root), LoomFolderSortMode::UpdatedDesc).await;
-    let grandchild = folder(&pg.db, &ws, "Grand", Some(&child), LoomFolderSortMode::UpdatedDesc).await;
+    let child = folder(
+        &pg.db,
+        &ws,
+        "Child",
+        Some(&root),
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
+    let grandchild = folder(
+        &pg.db,
+        &ws,
+        "Grand",
+        Some(&child),
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
 
     // Moving Root under Grand (its own descendant) would create a cycle.
     let err = pg
@@ -195,31 +435,64 @@ async fn folder_move_into_own_subtree_is_rejected() {
         )
         .await
         .expect_err("self-parent rejected");
-    assert!(format!("{err2}").contains("own parent") || format!("{err2}").contains("cycle"), "{err2}");
+    assert!(
+        format!("{err2}").contains("own parent") || format!("{err2}").contains("cycle"),
+        "{err2}"
+    );
 }
 
 #[tokio::test]
 async fn deleting_folder_cascades_subtree_but_not_blocks() {
-    let pg = pg_or_skip!();
+    let pg = embedded_store!();
     let ws = pg.create_workspace().await;
-    let root = folder(&pg.db, &ws, "DelRoot", None, LoomFolderSortMode::UpdatedDesc).await;
-    let child = folder(&pg.db, &ws, "DelChild", Some(&root), LoomFolderSortMode::UpdatedDesc).await;
+    let root = folder(
+        &pg.db,
+        &ws,
+        "DelRoot",
+        None,
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
+    let child = folder(
+        &pg.db,
+        &ws,
+        "DelChild",
+        Some(&root),
+        LoomFolderSortMode::UpdatedDesc,
+    )
+    .await;
     let note = blk(&pg.db, &ws, "Survivor").await;
-    pg.db.add_block_to_loom_folder(&ws, &child, &note, None).await.expect("add");
+    pg.db
+        .add_block_to_loom_folder(&ws, &child, &note, None)
+        .await
+        .expect("add");
 
     // Delete the root -> child subtree + membership cascade.
-    pg.db.delete_loom_folder(&ws, &root).await.expect("delete root");
-    assert!(pg.db.get_loom_folder(&ws, &root).await.is_err(), "root gone");
-    assert!(pg.db.get_loom_folder(&ws, &child).await.is_err(), "child cascaded");
+    pg.db
+        .delete_loom_folder(&ws, &root)
+        .await
+        .expect("delete root");
+    assert!(
+        pg.db.get_loom_folder(&ws, &root).await.is_err(),
+        "root gone"
+    );
+    assert!(
+        pg.db.get_loom_folder(&ws, &child).await.is_err(),
+        "child cascaded"
+    );
 
     // The block itself survives (folders are an overlay, not ownership).
-    let survivor = pg.db.get_loom_block(&ws, &note).await.expect("block survives");
+    let survivor = pg
+        .db
+        .get_loom_block(&ws, &note)
+        .await
+        .expect("block survives");
     assert_eq!(survivor.block_id, note);
 }
 
 #[tokio::test]
 async fn folder_apis_fail_closed_on_missing_targets() {
-    let pg = pg_or_skip!();
+    let pg = embedded_store!();
     let ws = pg.create_workspace().await;
 
     // Create under a non-existent parent.
@@ -240,7 +513,10 @@ async fn folder_apis_fail_closed_on_missing_targets() {
         )
         .await
         .expect_err("missing parent");
-    assert!(format!("{err}").contains("loom_folder") || format!("{err}").contains("not"), "{err}");
+    assert!(
+        format!("{err}").contains("loom_folder") || format!("{err}").contains("not"),
+        "{err}"
+    );
 
     // Add a missing block to a real folder.
     let f = folder(&pg.db, &ws, "Real", None, LoomFolderSortMode::UpdatedDesc).await;
@@ -249,5 +525,8 @@ async fn folder_apis_fail_closed_on_missing_targets() {
         .add_block_to_loom_folder(&ws, &f, "loom-missing-block", None)
         .await
         .expect_err("missing block");
-    assert!(format!("{err2}").contains("loom_block") || format!("{err2}").contains("not"), "{err2}");
+    assert!(
+        format!("{err2}").contains("loom_block") || format!("{err2}").contains("not"),
+        "{err2}"
+    );
 }

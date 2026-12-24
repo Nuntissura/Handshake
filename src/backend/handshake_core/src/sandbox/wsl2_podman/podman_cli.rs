@@ -7,7 +7,7 @@ use std::{
 use bytes::Bytes;
 use tokio::{io::AsyncWriteExt, process::Command as TokioCommand};
 
-use super::adapter::Wsl2PodmanConfig;
+use super::adapter::{Wsl2PodmanConfig, PODMAN_PROCESS_OWNER_LABEL};
 use crate::sandbox::{
     AdapterId, BindMode, BindSpec, NetAllowlistEntry, NetPolicy, ProcessSpec, ProcessStatus,
     ResourceLimits, SandboxAdapterError, WSL2_PODMAN_ADAPTER_ID,
@@ -34,6 +34,20 @@ impl CliOutput {
 }
 
 pub fn podman_run_args(spec: &ProcessSpec) -> Result<Vec<String>, SandboxAdapterError> {
+    podman_run_args_inner(spec, None)
+}
+
+pub(super) fn podman_run_args_for_container(
+    spec: &ProcessSpec,
+    container_name: &str,
+) -> Result<Vec<String>, SandboxAdapterError> {
+    podman_run_args_inner(spec, Some(container_name))
+}
+
+fn podman_run_args_inner(
+    spec: &ProcessSpec,
+    container_name: Option<&str>,
+) -> Result<Vec<String>, SandboxAdapterError> {
     if spec.cmd.is_empty() {
         return Err(spawn_failed("ProcessSpec.cmd must not be empty"));
     }
@@ -53,6 +67,10 @@ pub fn podman_run_args(spec: &ProcessSpec) -> Result<Vec<String>, SandboxAdapter
         "--network".to_string(),
         network_mode(&spec.net_policy)?,
     ];
+
+    if let Some(container_name) = container_name {
+        args.extend(podman_container_identity_args(container_name));
+    }
 
     if let Some(cwd) = &spec.cwd {
         args.push("-w".to_string());
@@ -81,6 +99,45 @@ pub fn podman_run_args(spec: &ProcessSpec) -> Result<Vec<String>, SandboxAdapter
     args.push(spec.image_or_root.as_str().to_string());
     args.extend(spec.cmd.iter().cloned());
     Ok(args)
+}
+
+fn podman_container_identity_args(container_name: &str) -> [String; 4] {
+    [
+        "--name".to_string(),
+        container_name.to_string(),
+        "--label".to_string(),
+        format!("{PODMAN_PROCESS_OWNER_LABEL}={container_name}"),
+    ]
+}
+
+#[cfg(test)]
+mod container_identity_tests {
+    use super::*;
+
+    #[test]
+    fn mt172_a_lost_exit_code_proves_no_end() {
+        for state in ["exited\n", "stopped\n"] {
+            assert_eq!(parse_podman_status(state, Some(-1)), ProcessStatus::Orphaned);
+            for code in [0, 137, 255] {
+                assert_eq!(parse_podman_status(state, Some(code)), ProcessStatus::Exited { code });
+            }
+        }
+    }
+
+    #[test]
+    fn production_container_identity_args_bind_name_and_owner_label() {
+        let container_name = "hsk-018f4b49b2a87f1f9e1d0f3d2c1b0a9e";
+        let args = podman_container_identity_args(container_name);
+        assert_eq!(
+            args,
+            [
+                "--name",
+                container_name,
+                "--label",
+                "io.handshake.process-id=hsk-018f4b49b2a87f1f9e1d0f3d2c1b0a9e",
+            ]
+        );
+    }
 }
 
 fn validate_supported_resource_limits(limits: &ResourceLimits) -> Result<(), SandboxAdapterError> {
@@ -119,10 +176,12 @@ pub fn podman_exec_args(
 
 pub fn windows_path_to_wsl_mount_path(path: &Path) -> String {
     let raw = path.to_string_lossy().replace('\\', "/");
-    let bytes = raw.as_bytes();
+    // `std::fs::canonicalize` returns `\\?\D:\...` on Windows, which is the same drive path.
+    let drive_path = raw.strip_prefix("//?/").unwrap_or(&raw);
+    let bytes = drive_path.as_bytes();
     if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
         let drive = (bytes[0] as char).to_ascii_lowercase();
-        let rest = raw[2..].trim_start_matches('/');
+        let rest = drive_path[2..].trim_start_matches('/');
         if rest.is_empty() {
             format!("/mnt/{drive}")
         } else {
@@ -136,6 +195,9 @@ pub fn windows_path_to_wsl_mount_path(path: &Path) -> String {
 pub fn parse_podman_status(status: &str, exit_code: Option<i32>) -> ProcessStatus {
     match status.trim().to_ascii_lowercase().as_str() {
         "running" | "paused" | "restarting" => ProcessStatus::Running,
+        // Podman writes -1 when it lost the exit code, also when it could not prove the end
+        // (podman v5.4.0, libpod/container_internal.go). No process exits with -1.
+        "exited" | "stopped" if exit_code == Some(-1) => ProcessStatus::Orphaned,
         "exited" | "stopped" => ProcessStatus::Exited {
             code: exit_code.unwrap_or(0),
         },
@@ -302,6 +364,10 @@ fn network_mode(policy: &NetPolicy) -> Result<String, SandboxAdapterError> {
                 })
             }
         }
+        NetPolicy::HostInherited => Err(SandboxAdapterError::NetPolicyApplyFailed {
+            adapter_id: AdapterId::new(WSL2_PODMAN_ADAPTER_ID),
+            reason: "Podman cannot prove the attached HostInherited contract; refusing to reinterpret it as container host networking".to_string(),
+        }),
     }
 }
 
@@ -327,5 +393,19 @@ fn hide_command_window(command: &mut TokioCommand) {
     #[cfg(not(windows))]
     {
         let _ = command;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_canonical_drive_path_becomes_a_mount_path_and_a_unc_path_does_not() {
+        let mount = |path: &str| windows_path_to_wsl_mount_path(Path::new(path));
+        assert_eq!(mount(r"\\?\D:\canonical\worktree"), "/mnt/d/canonical/worktree");
+        assert_eq!(mount(r"\\?\D:\"), "/mnt/d");
+        assert_eq!(mount(r"D:\a\b"), "/mnt/d/a/b");
+        assert_eq!(mount(r"\\?\UNC\server\share"), "//?/UNC/server/share");
     }
 }

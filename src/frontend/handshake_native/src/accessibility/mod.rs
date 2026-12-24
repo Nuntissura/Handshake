@@ -35,19 +35,46 @@
 //! Chrome widgets get fixed ids declared here; panes derive their stable id from the registry-owned
 //! `PaneRenderContext::egui_id` (which is itself derived from the registry's monotonic NodeId).
 
+pub mod editor_action_registry;
+pub mod knowledge_action_registry;
+pub mod layout_projection;
 mod live;
+pub mod popup_projection;
 mod registry;
 mod snapshot;
 
+pub use editor_action_registry::{
+    AxRole, EditorActionNode, EditorActionRegistry, EditorActionState, PaneType,
+    RegistrationHandle, HEALTH_CANARY_AUTHOR_ID,
+};
+// MT-042 (E7) knowledge-surface action registry. Re-exported under disambiguated names where they would
+// otherwise shadow the MT-041 `editor_action_registry` re-exports (`AxRole`,
+// `HEALTH_CANARY_AUTHOR_ID`); those two stay module-qualified
+// (`knowledge_action_registry::{AxRole, HEALTH_CANARY_AUTHOR_ID}`) to avoid a name clash.
+pub use knowledge_action_registry::{
+    canvas_card_author_id, collection_lane_author_id, collection_row_author_id,
+    graph_node_author_id, KnowledgeActionNode, KnowledgeActionRegistry, KnowledgeNodeState,
+    KnowledgeSurface, CANVAS_CONTROL_CATALOG, COLLECTION_CONTROL_CATALOG, GRAPH_CONTROL_CATALOG,
+    VIEWPORT_LOOKAHEAD,
+};
+pub use layout_projection::{
+    capture_raw_input, is_capture_context, mark_capture_context, project_live_layout_memory,
+};
 pub use live::{
-    emit_chrome_node, emit_interactive_node, emit_pane_node, ChromeWidget, STATUS_BAR_NODE_ID,
-    TITLE_BAR_NODE_ID,
+    emit_chrome_node, emit_interactive_node, emit_pane_node, is_repeated_click, ChromeWidget,
+    STATUS_BAR_NODE_ID, TITLE_BAR_NODE_ID,
+};
+pub use popup_projection::{
+    apply_open_popup_projection, open_popup_projection, project_open_popup, OpenPopupProjection,
 };
 pub use registry::{
-    assert_no_unnamed_interactive, DeclaredIdentity, DECLARED_IDENTITIES, INTERACTIVE_ROLES,
+    assert_no_unnamed_interactive, DeclaredIdentity, DECLARED_HASHED_AUTHOR_IDS,
+    DECLARED_IDENTITIES, INTERACTIVE_ROLES,
     PALETTE_AUTHOR_IDS, PANE_NODE_ID_BASE, THEME_TOGGLE_AUTHOR_ID, THEME_TOGGLE_NODE_ID,
 };
 pub use snapshot::{
-    collect_tree_snapshot, collect_ui_tree_snapshot, AccessNodeSnapshot, AccessTreeSnapshot,
-    UiNodeBounds, UiTreeNode, UiTreeSnapshot, MAX_SNAPSHOT_NODES,
+    collect_tree_snapshot, collect_ui_tree_snapshot, collect_ui_tree_snapshot_with_viewport,
+    is_sensitive_author_id,
+    AccessNodeSnapshot, AccessTreeSnapshot, SnapshotViewport, UiNodeBounds, UiTreeNode,
+    UiTreeSnapshot, ViewportSource, MAX_SNAPSHOT_NODES, VIEWPORT_CONTAINMENT_EPSILON,
 };

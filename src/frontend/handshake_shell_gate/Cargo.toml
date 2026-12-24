@@ -1,0 +1,21 @@
+[package]
+name = "handshake-shell-gate"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "shell-gate"
+path = "src/main.rs"
+
+[dependencies]
+ash = { version = "=0.38.0", default-features = false, features = ["loaded", "std"] }
+handshake-vulkan-renderer = { version = "=0.1.0", path = "../handshake_native/vulkan-renderer" }
+handshake_shell_surface = { version = "=0.1.0", path = "../handshake_shell/surface" }
+handshake_shell_window = { version = "=0.1.0", path = "../handshake_shell/window" }
+# One Kumihimo revision for the whole gate.
+kumihimo-ui = { git = "https://github.com/Nuntissura/assets.git", rev = "95daa7d352ec9ceebe31513f351bff0132712953", version = "=0.1.0", default-features = false }
+kumihimo-vulkan = { git = "https://github.com/Nuntissura/assets.git", rev = "95daa7d352ec9ceebe31513f351bff0132712953", version = "=0.1.0", default-features = false }
+serde_json = "=1.0.151"

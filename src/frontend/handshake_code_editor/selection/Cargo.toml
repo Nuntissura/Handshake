@@ -1,0 +1,9 @@
+[package]
+name = "handshake_code_editor_selection"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free cursors and box-selection drag of the Handshake code editor."
+
+[dependencies]
+handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }

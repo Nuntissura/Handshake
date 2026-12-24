@@ -7,8 +7,9 @@
 //!     hash distance used for near-duplicate / similarity search.
 //!   * `app/backend/palette.js` dominant-palette projection persisted per asset.
 //!
-//! Storage authority is PostgreSQL (sqlx 0.8) ONLY. SQLite is forbidden in any
-//! form. Every mutation emits an atelier event from the new families defined
+//! Storage authority is the single embedded Handshake SurrealDB store. SQLite
+//! and PostgreSQL are forbidden in this runtime path.
+//! Every mutation emits an atelier event from the new families defined
 //! below so the operator surface, Locus, and replay can reconstruct history.
 //!
 //! Design notes mirrored from legacy source:
@@ -23,14 +24,28 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 use std::collections::HashMap;
+use surrealdb::types::{Datetime, RecordId, SurrealValue, Uuid as SurrealUuid};
 use uuid::Uuid;
 
-use super::{
-    event_ref_for_text, reject_legacy_runtime_ref, AtelierError, AtelierResult, AtelierStore,
-    BulkTagRequest,
+pub(crate) use handshake_ckc_search_metrics::normalize_tag;
+use handshake_ckc_search_metrics::{
+    ckc_candidate_matches_query_terms, ckc_fuzzy_score, ckc_query_terms,
+    compute_similarity_from_image_bytes, contains_all_tags, cosine_similarity_stored,
+    hamming_distance_hex64, is_hex64, join_search_text, merged_tag_sets,
+    normalized_search_tags, tags_text, text_snippet,
 };
+
+use super::refs::{
+    character_ref, collection_ref, media_asset_ref, parse_character_ref, parse_collection_ref,
+    parse_media_asset_ref, parse_sheet_version_ref, parse_tag_ref, sheet_version_ref, tag_ref,
+};
+use super::{
+    atelier_event_sql, event_ref_for_text, reject_legacy_runtime_ref, AtelierError, AtelierResult,
+    AtelierStore, BulkTagRequest,
+};
+use crate::llm::{EmbeddingRequest, LlmClient};
+use std::collections::BTreeSet;
 
 /// Event families emitted by the search/tags/similarity submodule (MT-005).
 ///
@@ -65,9 +80,12 @@ pub mod search_event_family {
     pub const SAVED_SEARCH_UPSERTED: &str = "atelier.search.saved_search_upserted";
     /// A saved search was deleted.
     pub const SAVED_SEARCH_DELETED: &str = "atelier.search.saved_search_deleted";
+    /// A rich CKC tag note was created or updated (WP-CKC-posekit-overhaul MT-011).
+    pub const TAG_NOTE_UPSERTED: &str = "atelier.tag.note_upserted";
 
     /// All search/tags/similarity event families (parity / coverage checks).
     pub const ALL: &[&str] = &[
+        TAG_NOTE_UPSERTED,
         CHARACTER_TAGGED,
         CHARACTER_UNTAGGED,
         TAG_RULE_UPSERTED,
@@ -336,6 +354,14 @@ pub enum LensContentTier {
 }
 
 impl LensContentTier {
+    fn as_token(self) -> &'static str {
+        match self {
+            Self::Sfw => "sfw",
+            Self::AdultSoft => "adult_soft",
+            Self::AdultExplicit => "adult_explicit",
+        }
+    }
+
     fn parse(raw: &str) -> AtelierResult<Self> {
         match raw {
             "sfw" => Ok(Self::Sfw),
@@ -449,6 +475,8 @@ pub struct SavedSearchProjectionHit {
     pub matched_color_hex: Option<String>,
     pub content_tier: Option<LensContentTier>,
     pub view_mode: LensViewMode,
+    /// Collections the asset belongs to; drives `SavedSearchScope::Collection`.
+    pub collection_ids: Vec<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -494,18 +522,6 @@ pub struct SimilarityRebuildJob {
     pub updated_at_utc: DateTime<Utc>,
 }
 
-/// dHash hex must be exactly 16 lowercase hex chars (64 bits). Mirrors legacy source
-/// `dhash.js::isHex64`.
-fn is_hex64(s: &str) -> bool {
-    let t = s.trim();
-    t.len() == 16 && t.chars().all(|c| c.is_ascii_hexdigit())
-}
-
-/// Normalize tag text: trim + lowercase so the dictionary dedupes case- and
-/// whitespace-insensitively, matching legacy source tag handling intent.
-pub(crate) fn normalize_tag(text: &str) -> String {
-    text.trim().to_ascii_lowercase()
-}
 
 fn normalized_saved_search_tags(field: &str, tags: &[String]) -> AtelierResult<Vec<String>> {
     let mut normalized = Vec::new();
@@ -573,102 +589,38 @@ fn saved_search_tags_from_json(value: serde_json::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Hamming distance between two 16-char hex (64-bit) hashes. Mirrors legacy source
-/// `dhash.js::hammingDistanceHex64`: invalid inputs return the max distance 64.
-fn hamming_distance_hex64(a: &str, b: &str) -> i32 {
-    let sa = a.trim().to_ascii_lowercase();
-    let sb = b.trim().to_ascii_lowercase();
-    if !is_hex64(&sa) || !is_hex64(&sb) {
-        return 64;
-    }
-    let na = u64::from_str_radix(&sa, 16).unwrap_or(u64::MAX);
-    let nb = u64::from_str_radix(&sb, 16).unwrap_or(0);
-    (na ^ nb).count_ones() as i32
-}
 
-fn compute_similarity_from_image_bytes(
-    image_bytes: &[u8],
-) -> AtelierResult<(String, serde_json::Value)> {
-    let image = image::load_from_memory(image_bytes).map_err(|err| {
-        AtelierError::Validation(format!("similarity image decode failed: {err}"))
-    })?;
-    let dhash_hex = compute_dhash_hex(&image);
-    let palette_json = compute_palette_json(&image);
-    Ok((dhash_hex, palette_json))
-}
-
-fn compute_dhash_hex(image: &image::DynamicImage) -> String {
-    let gray = image.to_luma8();
-    let resized = image::imageops::resize(&gray, 9, 8, image::imageops::FilterType::Triangle);
-    let mut hash = 0u64;
-    let mut bit = 0u32;
-    for y in 0..8 {
-        for x in 0..8 {
-            let left = resized.get_pixel(x, y)[0];
-            let right = resized.get_pixel(x + 1, y)[0];
-            if left > right {
-                hash |= 1u64 << (63 - bit);
-            }
-            bit += 1;
-        }
-    }
-    format!("{hash:016x}")
-}
-
-fn compute_palette_json(image: &image::DynamicImage) -> serde_json::Value {
-    let rgb = image.to_rgb8();
-    let sample = image::imageops::thumbnail(&rgb, 64, 64);
-    let mut counts: HashMap<[u8; 3], i64> = HashMap::new();
-    for pixel in sample.pixels() {
-        let [r, g, b] = pixel.0;
-        *counts.entry([r, g, b]).or_insert(0) += 1;
-    }
-    let sampled_pixels: i64 = counts.values().sum();
-    let mut entries: Vec<(String, i64)> = counts
-        .into_iter()
-        .map(|([r, g, b], count)| (format!("#{r:02x}{g:02x}{b:02x}"), count))
-        .collect();
-    entries.sort_by(|(hex_a, count_a), (hex_b, count_b)| {
-        count_b.cmp(count_a).then_with(|| hex_a.cmp(hex_b))
-    });
-    let dominant: Vec<serde_json::Value> = entries
-        .into_iter()
-        .take(8)
-        .map(|(hex, count)| {
-            serde_json::json!({
-                "hex": hex,
-                "count": count,
-                "ratio": if sampled_pixels == 0 {
-                    0.0
-                } else {
-                    count as f64 / sampled_pixels as f64
-                },
-            })
-        })
-        .collect();
-    serde_json::json!({
-        "algorithm": "rgb_exact_thumbnail_v1",
-        "sampled_pixels": sampled_pixels,
-        "dominant": dominant,
-    })
+#[derive(SurrealValue)]
+struct SimilarityRebuildJobRow {
+    job_id: SurrealUuid,
+    asset_internal_id: SurrealUuid,
+    status: String,
+    requested_by: String,
+    processed_count: i64,
+    failed_count: i64,
+    dhash_hex: Option<String>,
+    palette_json: Option<serde_json::Value>,
+    error_ref: Option<String>,
+    created_at_utc: Datetime,
+    updated_at_utc: Datetime,
 }
 
 fn similarity_rebuild_job_from_row(
-    row: &sqlx::postgres::PgRow,
+    row: SimilarityRebuildJobRow,
 ) -> AtelierResult<SimilarityRebuildJob> {
-    let status: String = row.get("status");
+    let status = row.status;
     Ok(SimilarityRebuildJob {
-        job_id: row.get("job_id"),
-        asset_internal_id: row.get("asset_internal_id"),
+        job_id: row.job_id.into(),
+        asset_internal_id: row.asset_internal_id.into(),
         status: SimilarityRebuildJobStatus::parse(&status)?,
-        requested_by: row.get("requested_by"),
-        processed_count: row.get("processed_count"),
-        failed_count: row.get("failed_count"),
-        dhash_hex: row.get("dhash_hex"),
-        palette_json: row.get("palette_json"),
-        error_ref: row.get("error_ref"),
-        created_at_utc: row.get("created_at_utc"),
-        updated_at_utc: row.get("updated_at_utc"),
+        requested_by: row.requested_by,
+        processed_count: row.processed_count,
+        failed_count: row.failed_count,
+        dhash_hex: row.dhash_hex,
+        palette_json: row.palette_json,
+        error_ref: row.error_ref,
+        created_at_utc: row.created_at_utc.into(),
+        updated_at_utc: row.updated_at_utc.into(),
     })
 }
 
@@ -724,36 +676,96 @@ fn bounded_search_snippet(value: &str, query: &str) -> String {
     }
 }
 
+#[derive(SurrealValue)]
+struct GlobalSearchCandidateRow {
+    target_kind: String,
+    target_id: String,
+    jump_target: String,
+    title: String,
+    search_text: String,
+    rank: i64,
+    sort_at: Datetime,
+}
+
+/// Lower-cases marker text and turns `_`, `-` and `=` into spaces so
+/// `lens_extraction_tier=tier2` / `content_tier=sfw` match the phrase markers.
+fn normalize_marker_text(text: &str) -> String {
+    text.to_ascii_lowercase().replace(['_', '-', '='], " ")
+}
+
+/// Content tier declared by marker text (`content_tier=sfw|adult_soft|adult_explicit`).
+fn content_tier_from_marker_text(text: &str) -> Option<&'static str> {
+    let normalized = normalize_marker_text(text);
+    if normalized.contains("content tier adult explicit") {
+        Some("adult_explicit")
+    } else if normalized.contains("content tier adult soft") {
+        Some("adult_soft")
+    } else if normalized.contains("content tier sfw") {
+        Some("sfw")
+    } else {
+        None
+    }
+}
+
 fn global_search_hit_from_row(
-    row: &sqlx::postgres::PgRow,
+    row: GlobalSearchCandidateRow,
     query: &str,
     view_mode: LensViewMode,
 ) -> AtelierResult<GlobalSearchHit> {
-    let search_text: String = row.get("search_text");
-    let extraction_tier_raw: String = row.get("extraction_tier");
-    let content_tier_raw: Option<String> = row.get("content_tier");
+    let search_text = row.search_text;
+    let normalized = normalize_marker_text(&search_text);
+    let extraction_tier_raw = if normalized.contains("extraction tier tier3")
+        || normalized.contains("extraction tier 3")
+    {
+        "tier3"
+    } else if normalized.contains("extraction tier tier2")
+        || normalized.contains("extraction tier 2")
+    {
+        "tier2"
+    } else {
+        "tier1"
+    };
+    let content_tier_raw = if normalized.contains("content tier adult explicit") {
+        Some("adult_explicit")
+    } else if normalized.contains("content tier adult soft") {
+        Some("adult_soft")
+    } else if normalized.contains("content tier sfw") {
+        Some("sfw")
+    } else {
+        None
+    };
     Ok(GlobalSearchHit {
-        target_kind: row.get("target_kind"),
-        target_id: row.get("target_id"),
-        jump_target: row.get("jump_target"),
-        title: row.get("title"),
+        target_kind: row.target_kind,
+        target_id: row.target_id,
+        jump_target: row.jump_target,
+        title: row.title,
         snippet: bounded_search_snippet(&search_text, query),
-        rank: row.get("rank"),
-        extraction_tier: LensExtractionTier::parse(&extraction_tier_raw)?,
-        content_tier: content_tier_raw
-            .as_deref()
-            .map(LensContentTier::parse)
-            .transpose()?,
+        rank: row.rank,
+        extraction_tier: LensExtractionTier::parse(extraction_tier_raw)?,
+        content_tier: content_tier_raw.map(LensContentTier::parse).transpose()?,
         view_mode,
     })
 }
 
-fn saved_search_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<SavedSearch> {
-    let include_tags_json: serde_json::Value = row.get("include_tags_json");
-    let exclude_tags_json: serde_json::Value = row.get("exclude_tags_json");
-    let scope_kind: String = row.get("scope_kind");
-    let scope_id: Option<Uuid> = row.get("scope_id");
-    let view_mode: String = row.get("view_mode");
+#[derive(SurrealValue)]
+struct SavedSearchRow {
+    saved_search_id: SurrealUuid,
+    name: String,
+    include_tags_json: serde_json::Value,
+    exclude_tags_json: serde_json::Value,
+    min_rating: Option<i64>,
+    favorite: Option<bool>,
+    color_hex: Option<String>,
+    scope_kind: String,
+    scope_id: Option<SurrealUuid>,
+    view_mode: String,
+    created_by: String,
+    created_at_utc: Datetime,
+    updated_at_utc: Datetime,
+}
+
+fn saved_search_from_row(row: SavedSearchRow) -> AtelierResult<SavedSearch> {
+    let view_mode = row.view_mode;
     let view_mode = match view_mode.as_str() {
         "NSFW" => LensViewMode::Nsfw,
         "SFW" => LensViewMode::Sfw,
@@ -764,73 +776,133 @@ fn saved_search_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<SavedSear
         }
     };
     Ok(SavedSearch {
-        saved_search_id: row.get("saved_search_id"),
-        name: row.get("name"),
+        saved_search_id: row.saved_search_id.into(),
+        name: row.name,
         filters: SavedSearchFilters {
-            include_tags: saved_search_tags_from_json(include_tags_json),
-            exclude_tags: saved_search_tags_from_json(exclude_tags_json),
-            min_rating: row.get("min_rating"),
-            favorite: row.get("favorite"),
-            color_hex: row.get("color_hex"),
-            scope: SavedSearchScope::from_parts(&scope_kind, scope_id)?,
+            include_tags: saved_search_tags_from_json(row.include_tags_json),
+            exclude_tags: saved_search_tags_from_json(row.exclude_tags_json),
+            min_rating: row.min_rating.map(i16::try_from).transpose().map_err(|_| {
+                AtelierError::Internal("saved search min_rating exceeds i16".into())
+            })?,
+            favorite: row.favorite,
+            color_hex: row.color_hex,
+            scope: SavedSearchScope::from_parts(&row.scope_kind, row.scope_id.map(Into::into))?,
             view_mode,
         },
-        created_by: row.get("created_by"),
-        created_at_utc: row.get("created_at_utc"),
-        updated_at_utc: row.get("updated_at_utc"),
+        created_by: row.created_by,
+        created_at_utc: row.created_at_utc.into(),
+        updated_at_utc: row.updated_at_utc.into(),
     })
 }
 
+#[derive(SurrealValue)]
+struct SavedSearchProjectionRow {
+    saved_search_id: SurrealUuid,
+    asset_id: SurrealUuid,
+    content_hash: String,
+    artifact_ref: String,
+    jump_target: String,
+    tags_json: serde_json::Value,
+    favorite: bool,
+    rating: i64,
+    source_provenance: Option<String>,
+    palette_json: Option<serde_json::Value>,
+    collection_ids: Vec<SurrealUuid>,
+    /// Projected only for the `ORDER BY` (SurrealDB 3 requires it; MT-141 R3 class).
+    #[allow(dead_code)]
+    created_at_utc: Datetime,
+}
+
+/// Palette hex values (`palette_json.dominant[].hex`) of a similarity projection.
+fn palette_hexes(palette: &serde_json::Value) -> Vec<String> {
+    palette
+        .get("dominant")
+        .and_then(serde_json::Value::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| entry.get("hex").and_then(serde_json::Value::as_str))
+                .map(str::to_ascii_lowercase)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// MT-141: the saved-search projection was ported without its colour, scope and view-mode
+/// narrowing (`NONE AS matched_color_hex`, `'NSFW' AS view_mode`); the row now carries the
+/// asset's provenance markers, palette and collection membership and the saved filters decide.
 fn saved_search_projection_hit_from_row(
-    row: &sqlx::postgres::PgRow,
+    row: SavedSearchProjectionRow,
+    filters: &SavedSearchFilters,
 ) -> AtelierResult<SavedSearchProjectionHit> {
-    let tags_json: serde_json::Value = row.get("tags_json");
-    let content_tier: Option<String> = row.get("content_tier");
-    let view_mode: String = row.get("view_mode");
-    let view_mode = match view_mode.as_str() {
-        "NSFW" => LensViewMode::Nsfw,
-        "SFW" => LensViewMode::Sfw,
-        other => {
-            return Err(AtelierError::Validation(format!(
-                "unknown saved search projection view_mode: {other}"
-            )));
-        }
-    };
+    let view_mode = filters.view_mode;
+    let content_tier = row
+        .source_provenance
+        .as_deref()
+        .and_then(content_tier_from_marker_text)
+        .map(LensContentTier::parse)
+        .transpose()?;
+    let matched_color_hex = filters.color_hex.as_ref().and_then(|wanted| {
+        let wanted = wanted.to_ascii_lowercase();
+        row.palette_json
+            .as_ref()
+            .map(palette_hexes)
+            .unwrap_or_default()
+            .contains(&wanted)
+            .then_some(wanted)
+    });
     Ok(SavedSearchProjectionHit {
-        saved_search_id: row.get("saved_search_id"),
-        asset_id: row.get("asset_id"),
-        content_hash: row.get("content_hash"),
-        artifact_ref: row.get("artifact_ref"),
-        jump_target: row.get("jump_target"),
-        tags: saved_search_tags_from_json(tags_json),
-        favorite: row.get("favorite"),
-        rating: row.get("rating"),
-        matched_color_hex: row.get("matched_color_hex"),
-        content_tier: content_tier
-            .as_deref()
-            .map(LensContentTier::parse)
-            .transpose()?,
+        saved_search_id: row.saved_search_id.into(),
+        asset_id: row.asset_id.into(),
+        content_hash: row.content_hash,
+        artifact_ref: row.artifact_ref,
+        jump_target: row.jump_target,
+        tags: saved_search_tags_from_json(row.tags_json),
+        favorite: row.favorite,
+        rating: i16::try_from(row.rating)
+            .map_err(|_| AtelierError::Internal("saved search rating exceeds i16".into()))?,
+        matched_color_hex,
+        content_tier,
         view_mode,
+        collection_ids: row.collection_ids.into_iter().map(Uuid::from).collect(),
     })
 }
 
-fn ai_tag_suggestion_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<AiTagSuggestion> {
-    let status: String = row.get("status");
+#[derive(SurrealValue)]
+struct AiTagSuggestionRow {
+    suggestion_id: SurrealUuid,
+    character_internal_id: SurrealUuid,
+    asset_id: Option<SurrealUuid>,
+    tag_text: String,
+    confidence: Option<f64>,
+    model_receipt_ref: String,
+    tool_receipt_ref: String,
+    suggested_by: String,
+    status: String,
+    decided_by: Option<String>,
+    decision_reason: Option<String>,
+    applied_tag_id: Option<SurrealUuid>,
+    created_at_utc: Datetime,
+    updated_at_utc: Datetime,
+}
+
+fn ai_tag_suggestion_from_row(row: AiTagSuggestionRow) -> AtelierResult<AiTagSuggestion> {
+    let status = row.status;
     Ok(AiTagSuggestion {
-        suggestion_id: row.get("suggestion_id"),
-        character_internal_id: row.get("character_internal_id"),
-        asset_id: row.get("asset_id"),
-        tag_text: row.get("tag_text"),
-        confidence: row.get("confidence"),
-        model_receipt_ref: row.get("model_receipt_ref"),
-        tool_receipt_ref: row.get("tool_receipt_ref"),
-        suggested_by: row.get("suggested_by"),
+        suggestion_id: row.suggestion_id.into(),
+        character_internal_id: row.character_internal_id.into(),
+        asset_id: row.asset_id.map(Into::into),
+        tag_text: row.tag_text,
+        confidence: row.confidence,
+        model_receipt_ref: row.model_receipt_ref,
+        tool_receipt_ref: row.tool_receipt_ref,
+        suggested_by: row.suggested_by,
         status: AiTagSuggestionStatus::parse(&status)?,
-        decided_by: row.get("decided_by"),
-        decision_reason: row.get("decision_reason"),
-        applied_tag_id: row.get("applied_tag_id"),
-        created_at_utc: row.get("created_at_utc"),
-        updated_at_utc: row.get("updated_at_utc"),
+        decided_by: row.decided_by,
+        decision_reason: row.decision_reason,
+        applied_tag_id: row.applied_tag_id.map(Into::into),
+        created_at_utc: row.created_at_utc.into(),
+        updated_at_utc: row.updated_at_utc.into(),
     })
 }
 
@@ -901,31 +973,256 @@ fn validate_ai_tag_receipt_ref(field: &str, value: &str) -> AtelierResult<()> {
     Ok(())
 }
 
-fn tag_from_row(row: &sqlx::postgres::PgRow) -> Tag {
+#[derive(SurrealValue)]
+struct TagRow {
+    tag_id: SurrealUuid,
+    text: String,
+    created_at_utc: Datetime,
+}
+
+fn tag_from_row(row: TagRow) -> Tag {
     Tag {
-        tag_id: row.get("tag_id"),
-        text: row.get("text"),
-        created_at_utc: row.get("created_at_utc"),
+        tag_id: row.tag_id.into(),
+        text: row.text,
+        created_at_utc: row.created_at_utc.into(),
     }
 }
 
-fn rule_from_row(row: &sqlx::postgres::PgRow) -> AtelierResult<TagRule> {
-    let match_type_raw: String = row.get("match_type");
+#[derive(SurrealValue)]
+struct TagRuleRow {
+    rule_id: SurrealUuid,
+    source_field_id: String,
+    match_type: String,
+    pattern: String,
+    emit_tag: String,
+    enabled: bool,
+    created_at_utc: Datetime,
+    updated_at_utc: Datetime,
+}
+
+fn rule_from_row(row: TagRuleRow) -> AtelierResult<TagRule> {
+    let match_type_raw = row.match_type;
     Ok(TagRule {
-        rule_id: row.get("rule_id"),
-        source_field_id: row.get("source_field_id"),
+        rule_id: row.rule_id.into(),
+        source_field_id: row.source_field_id,
         match_type: MatchType::parse(&match_type_raw)?,
-        pattern: row.get("pattern"),
-        emit_tag: row.get("emit_tag"),
-        enabled: row.get("enabled"),
-        created_at_utc: row.get("created_at_utc"),
-        updated_at_utc: row.get("updated_at_utc"),
+        pattern: row.pattern,
+        emit_tag: row.emit_tag,
+        enabled: row.enabled,
+        created_at_utc: row.created_at_utc.into(),
+        updated_at_utc: row.updated_at_utc.into(),
     })
 }
 
+#[derive(SurrealValue)]
+struct EmptyBindings {}
+
+#[derive(SurrealValue)]
+struct UuidBinding {
+    value: SurrealUuid,
+}
+
+#[derive(SurrealValue)]
+struct RecordBinding {
+    value: RecordId,
+}
+
+#[derive(SurrealValue)]
+struct OptionalRecordBinding {
+    value: Option<RecordId>,
+}
+
+#[derive(SurrealValue)]
+struct QueryLimitBindings {
+    query: String,
+    limit: i64,
+}
+
+#[derive(SurrealValue)]
+struct IdLimitBindings {
+    id: SurrealUuid,
+    limit: i64,
+}
+
+#[derive(SurrealValue)]
+struct TextBinding {
+    text: String,
+}
+
+#[derive(SurrealValue)]
+struct OptionalStringBinding {
+    value: Option<String>,
+}
+
+#[derive(SurrealValue)]
+struct CharacterTagRow {
+    character_internal_id: SurrealUuid,
+    tag_id: SurrealUuid,
+    text: String,
+    tag_type: String,
+}
+
+fn character_tag_from_row(row: CharacterTagRow) -> AtelierResult<CharacterTag> {
+    let tag_type = match row.tag_type.as_str() {
+        "manual" => TagType::Manual,
+        "derived" => TagType::Derived,
+        other => {
+            return Err(AtelierError::Validation(format!(
+                "unknown tag_type: {other}"
+            )))
+        }
+    };
+    Ok(CharacterTag {
+        character_internal_id: row.character_internal_id.into(),
+        tag_id: row.tag_id.into(),
+        text: row.text,
+        tag_type,
+    })
+}
+
+#[derive(SurrealValue)]
+struct SimilarityProjectionRow {
+    asset_internal_id: SurrealUuid,
+    dhash_hex: Option<String>,
+    palette_json: serde_json::Value,
+    updated_at_utc: Datetime,
+}
+
+impl From<SimilarityProjectionRow> for SimilarityProjection {
+    fn from(row: SimilarityProjectionRow) -> Self {
+        Self {
+            asset_internal_id: row.asset_internal_id.into(),
+            dhash_hex: row.dhash_hex,
+            palette_json: row.palette_json,
+            updated_at_utc: row.updated_at_utc.into(),
+        }
+    }
+}
+
+#[derive(SurrealValue)]
+struct SimilarityCandidateRow {
+    asset_internal_id: SurrealUuid,
+    dhash_hex: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct SavedSearchBindings {
+    rid: RecordId,
+    saved_search_id: SurrealUuid,
+    name: String,
+    include_tags_json: serde_json::Value,
+    exclude_tags_json: serde_json::Value,
+    min_rating: Option<i64>,
+    favorite: Option<bool>,
+    color_hex: Option<String>,
+    scope_kind: String,
+    scope_id: Option<SurrealUuid>,
+    view_mode: String,
+    created_by: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct TagCharacterBindings {
+    rid: RecordId,
+    character_ref: RecordId,
+    tag_ref: RecordId,
+    tag_type: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct AiSuggestionBindings {
+    rid: RecordId,
+    suggestion_id: SurrealUuid,
+    character_ref: RecordId,
+    asset_ref: Option<RecordId>,
+    tag_text: String,
+    confidence: Option<f64>,
+    model_receipt_ref: String,
+    tool_receipt_ref: String,
+    suggested_by: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct AiDecisionBindings {
+    rid: RecordId,
+    status: String,
+    decided_by: String,
+    decision_reason: Option<String>,
+}
+#[derive(Clone, SurrealValue)]
+struct ApplyAiBindings {
+    rid: RecordId,
+    link_rid: RecordId,
+    character_ref: RecordId,
+    tag_ref: RecordId,
+    applied_by: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct TagRuleBindings {
+    rid: RecordId,
+    rule_id: SurrealUuid,
+    source_field_id: String,
+    match_type: String,
+    pattern: String,
+    emit_tag: String,
+    enabled: bool,
+}
+
+#[derive(Clone, SurrealValue)]
+struct ProjectionBindings {
+    rid: RecordId,
+    asset_ref: RecordId,
+    dhash_hex: Option<String>,
+    palette_json: serde_json::Value,
+}
+
+#[derive(Clone, SurrealValue)]
+struct RebuildJobBindings {
+    rid: RecordId,
+    job_id: SurrealUuid,
+    asset_ref: RecordId,
+    requested_by: String,
+}
+
+#[derive(SurrealValue)]
+struct UpdateRebuildBindings {
+    rid: RecordId,
+    status: String,
+    processed_count: i64,
+    failed_count: i64,
+    dhash_hex: Option<String>,
+    palette_json: Option<serde_json::Value>,
+    error_ref: Option<String>,
+}
+#[derive(Clone, SurrealValue)]
+struct DerivedTagInput {
+    rid: RecordId,
+    tag_ref: RecordId,
+}
+#[derive(SurrealValue)]
+struct DerivedTagsBindings {
+    character_ref: RecordId,
+    items: Vec<DerivedTagInput>,
+}
+
+macro_rules! saved_search_select { () => { "saved_search_id, name, include_tags_json, exclude_tags_json, min_rating, favorite, color_hex, scope_kind, scope_id, view_mode, created_by, created_at_utc, updated_at_utc" }; }
+macro_rules! ai_suggestion_select { () => { "suggestion_id, record::id(character_internal_id) AS character_internal_id, IF asset_id = NONE { NONE } ELSE { record::id(asset_id) } AS asset_id, tag_text, confidence, model_receipt_ref, tool_receipt_ref, suggested_by, status, decided_by, decision_reason, IF applied_tag_id = NONE { NONE } ELSE { record::id(applied_tag_id) } AS applied_tag_id, created_at_utc, updated_at_utc" }; }
+macro_rules! rule_select { () => { "rule_id, source_field_id, match_type, pattern, emit_tag, enabled, created_at_utc, updated_at_utc" }; }
+macro_rules! projection_select { () => { "record::id(asset_internal_id) AS asset_internal_id, dhash_hex, palette_json, updated_at_utc" }; }
+macro_rules! rebuild_select { () => { "job_id, record::id(asset_internal_id) AS asset_internal_id, status, requested_by, processed_count, failed_count, dhash_hex, palette_json, error_ref, created_at_utc, updated_at_utc" }; }
+
+const UPSERT_SAVED_SEARCH: &str = concat!("RETURN { ", atelier_event_sql!(), " UPSERT $domain.rid SET saved_search_id=$domain.saved_search_id, name=$domain.name, include_tags_json=$domain.include_tags_json, exclude_tags_json=$domain.exclude_tags_json, min_rating=$domain.min_rating, favorite=$domain.favorite, color_hex=$domain.color_hex, scope_kind=$domain.scope_kind, scope_id=$domain.scope_id, view_mode=$domain.view_mode, created_by=$domain.created_by, updated_at_utc=time::now(); RETURN (SELECT ", saved_search_select!(), " FROM $domain.rid); };");
+const UPSERT_TAG_RULE: &str = concat!("RETURN { ", atelier_event_sql!(), " UPSERT $domain.rid SET rule_id=$domain.rule_id, source_field_id=$domain.source_field_id, match_type=$domain.match_type, pattern=$domain.pattern, emit_tag=$domain.emit_tag, enabled=$domain.enabled, updated_at_utc=time::now(); RETURN (SELECT ", rule_select!(), " FROM $domain.rid); };");
+const UPSERT_PROJECTION: &str = concat!("RETURN { ", atelier_event_sql!(), " UPSERT $domain.rid SET asset_internal_id=$domain.asset_ref, dhash_hex=$domain.dhash_hex, palette_json=$domain.palette_json, updated_at_utc=time::now(); RETURN (SELECT ", projection_select!(), " FROM $domain.rid); };");
+const TAG_CHARACTER_STATEMENT: &str = concat!("RETURN { ", atelier_event_sql!(), " UPSERT $domain.rid SET character_internal_id=$domain.character_ref, tag_id=$domain.tag_ref, tag_type=$domain.tag_type; RETURN true; };");
+const CREATE_AI_SUGGESTION: &str = concat!("RETURN { ",atelier_event_sql!()," CREATE $domain.rid CONTENT {suggestion_id:$domain.suggestion_id,character_internal_id:$domain.character_ref,asset_id:$domain.asset_ref,tag_text:$domain.tag_text,confidence:$domain.confidence,model_receipt_ref:$domain.model_receipt_ref,tool_receipt_ref:$domain.tool_receipt_ref,suggested_by:$domain.suggested_by,status:'proposed'}; RETURN (SELECT ",ai_suggestion_select!()," FROM $domain.rid); };");
+const DECIDE_AI_SUGGESTION: &str = concat!("RETURN { ",atelier_event_sql!()," UPDATE $domain.rid SET status=$domain.status,decided_by=$domain.decided_by,decision_reason=$domain.decision_reason,updated_at_utc=time::now(); RETURN (SELECT ",ai_suggestion_select!()," FROM $domain.rid); };");
+const APPLY_AI_SUGGESTION: &str = concat!("RETURN { ",atelier_event_sql!()," UPSERT $domain.link_rid SET character_internal_id=$domain.character_ref,tag_id=$domain.tag_ref,tag_type='manual'; UPDATE $domain.rid SET status='applied',decided_by=decided_by ?? $domain.applied_by,applied_tag_id=$domain.tag_ref,updated_at_utc=time::now(); RETURN (SELECT ",ai_suggestion_select!()," FROM $domain.rid); };");
+
 impl AtelierStore {
     /// Search across sheet text, character documents, moodboard snapshots, and
-    /// media rows with stable jump targets. This is PostgreSQL-backed pattern
+    /// media rows with stable jump targets. This is database-backed pattern
     /// matching over Handshake tables, not SQLite FTS or an external index.
     pub async fn global_search(
         &self,
@@ -949,102 +1246,35 @@ impl AtelierStore {
             ));
         }
         let limit = limit.clamp(1, 50);
-        let rows = sqlx::query(
-            r#"WITH candidates AS (
-                   SELECT 'sheet'::text AS target_kind,
-                          sv.version_id::text AS target_id,
-                          concat('atelier://sheet/', sv.character_internal_id::text, '/', sv.version_id::text) AS jump_target,
-                          concat('Sheet v', sv.seq::text, ' - ', c.display_name) AS title,
-                          sv.raw_text AS search_text,
-                          10::bigint AS rank,
-                          sv.created_at_utc AS sort_at
-                   FROM atelier_sheet_version sv
-                   JOIN atelier_character c
-                     ON c.internal_id = sv.character_internal_id
-
-                   UNION ALL
-
-                   SELECT CASE d.doc_type
-                              WHEN 'note' THEN 'note'
-                              WHEN 'story' THEN 'story_document'
-                              WHEN 'moodboard' THEN 'moodboard_document'
-                              ELSE 'document'
-                          END AS target_kind,
-                          d.document_id::text AS target_id,
-                          concat('atelier://document/', d.document_id::text) AS jump_target,
-                          v.title AS title,
-                          concat_ws(E'\n', v.title, v.body_raw_text, d.tags_json::text) AS search_text,
-                          20::bigint AS rank,
-                          v.created_at_utc AS sort_at
-                   FROM atelier_character_document d
-                   JOIN atelier_character_document_version v
-                     ON v.version_id = d.current_version_id
-
-                   UNION ALL
-
-                   SELECT 'moodboard_snapshot'::text AS target_kind,
-                          m.snapshot_id::text AS target_id,
-                          concat('atelier://moodboard/', m.snapshot_id::text) AS jump_target,
-                          COALESCE(NULLIF(m.moodboard_json->>'name', ''), 'Moodboard') AS title,
-                          m.raw_json_text AS search_text,
-                          30::bigint AS rank,
-                          m.created_at_utc AS sort_at
-                   FROM atelier_moodboard m
-
-                   UNION ALL
-
-                   SELECT 'image'::text AS target_kind,
-                          ma.asset_id::text AS target_id,
-                          concat('atelier://image/', ma.asset_id::text) AS jump_target,
-                          concat(ma.mime, ' ', left(ma.content_hash, 12)) AS title,
-                          concat_ws(' ', ma.mime, ma.content_hash, ma.source_provenance, ma.artifact_ref) AS search_text,
-                          40::bigint AS rank,
-                          ma.created_at_utc AS sort_at
-                   FROM atelier_media_asset ma
-               ),
-               annotated AS (
-                   SELECT target_kind, target_id, jump_target, title, search_text,
-                          lower(search_text) AS lower_search_text, rank, sort_at
-                   FROM candidates
-               ),
-               projected AS (
-                   SELECT target_kind, target_id, jump_target, title, search_text,
-                          rank, sort_at,
-                          CASE
-                              WHEN lower_search_text ~ '(lens[_ -]?)?extraction[_ -]?tier[^a-z0-9]+tier3' THEN 'tier3'
-                              WHEN lower_search_text ~ '(lens[_ -]?)?extraction[_ -]?tier[^a-z0-9]+tier2' THEN 'tier2'
-                              ELSE 'tier1'
-                          END AS extraction_tier,
-                          CASE
-                              WHEN lower_search_text ~ 'content[_ -]?tier[^a-z0-9]+adult[_ -]?explicit' THEN 'adult_explicit'
-                              WHEN lower_search_text ~ 'content[_ -]?tier[^a-z0-9]+adult[_ -]?soft' THEN 'adult_soft'
-                              WHEN lower_search_text ~ 'content[_ -]?tier[^a-z0-9]+sfw' THEN 'sfw'
-                              ELSE NULL
-                          END AS content_tier
-                   FROM annotated
-                   WHERE position(lower($1::text) in lower_search_text) > 0
-               )
-               SELECT target_kind, target_id, jump_target, title, search_text, rank,
-                      extraction_tier, content_tier
-               FROM projected
-               WHERE CASE extraction_tier
-                         WHEN 'tier1' THEN 1
-                         WHEN 'tier2' THEN 2
-                         ELSE 3
-                     END <= $2
-                 AND ($3::text <> 'SFW' OR content_tier = 'sfw')
-                ORDER BY rank ASC, sort_at DESC, target_id ASC
-                LIMIT $4"#,
-        )
-        .bind(trimmed)
-        .bind(filters.extraction_tier.rank())
-        .bind(filters.view_mode.as_str())
-        .bind(limit)
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter()
+        let bindings = QueryLimitBindings {
+            // `string::lowercase` in the statement folds Unicode; mirror it here (MT-141).
+            query: trimmed.to_lowercase(),
+            limit,
+        };
+        let rows: Vec<GlobalSearchCandidateRow> = self.store().with_data_operation(move |ctx| Box::pin(async move {
+            ctx.query_values("RETURN array::concat(array::concat(\
+              (SELECT 'sheet' AS target_kind, <string>version_id AS target_id, string::concat('atelier://sheet/', <string>record::id(character_internal_id), '/', <string>version_id) AS jump_target, string::concat('Sheet v', <string>seq, ' - ', character_internal_id.display_name) AS title, raw_text AS search_text, 10 AS rank, created_at_utc AS sort_at FROM atelier_sheet_version WHERE string::lowercase(raw_text) CONTAINS $query), \
+              (SELECT doc_type AS target_kind, <string>document_id AS target_id, string::concat('atelier://document/', <string>document_id) AS jump_target, type::record('atelier_character_document_version', current_version_id).title AS title, string::concat(type::record('atelier_character_document_version', current_version_id).title, ' ', type::record('atelier_character_document_version', current_version_id).body_raw_text, ' ', <string>tags_json) AS search_text, 20 AS rank, type::record('atelier_character_document_version', current_version_id).created_at_utc AS sort_at FROM atelier_character_document WHERE current_version_id != NONE AND string::lowercase(string::concat(type::record('atelier_character_document_version', current_version_id).title, ' ', type::record('atelier_character_document_version', current_version_id).body_raw_text, ' ', <string>tags_json)) CONTAINS $query)), array::concat( \
+              (SELECT 'moodboard_snapshot' AS target_kind, <string>snapshot_id AS target_id, string::concat('atelier://moodboard/', <string>snapshot_id) AS jump_target, moodboard_json.name ?? 'Moodboard' AS title, raw_json_text AS search_text, 30 AS rank, created_at_utc AS sort_at FROM atelier_moodboard WHERE string::lowercase(raw_json_text) CONTAINS $query), \
+              (SELECT 'image' AS target_kind, <string>asset_id AS target_id, string::concat('atelier://image/', <string>asset_id) AS jump_target, string::concat(mime, ' ', string::slice(content_hash, 0, 12)) AS title, string::concat(mime, ' ', content_hash, ' ', source_provenance ?? '', ' ', artifact_ref) AS search_text, 40 AS rank, created_at_utc AS sort_at FROM atelier_media_asset WHERE string::lowercase(string::concat(mime, ' ', content_hash, ' ', source_provenance ?? '', ' ', artifact_ref)) CONTAINS $query)\
+            ));", bindings).await
+        })).await?;
+        let mut hits: Vec<GlobalSearchHit> = rows
+            .into_iter()
             .map(|row| global_search_hit_from_row(row, trimmed, filters.view_mode))
-            .collect()
+            .collect::<AtelierResult<_>>()?;
+        hits.retain(|hit| {
+            hit.extraction_tier.rank() <= filters.extraction_tier.rank()
+                && (filters.view_mode != LensViewMode::Sfw
+                    || hit.content_tier == Some(LensContentTier::Sfw))
+        });
+        hits.sort_by(|a, b| {
+            a.rank
+                .cmp(&b.rank)
+                .then_with(|| a.target_id.cmp(&b.target_id))
+        });
+        hits.truncate(limit as usize);
+        Ok(hits)
     }
 
     pub async fn save_saved_search(&self, new: &NewSavedSearch) -> AtelierResult<SavedSearch> {
@@ -1062,13 +1292,24 @@ impl AtelierStore {
         }
         let filters = normalize_saved_search_filters(&new.filters)?;
         if let SavedSearchScope::Collection(collection_id) = filters.scope {
-            let exists: Option<Uuid> = sqlx::query_scalar(
-                "SELECT collection_id FROM atelier_collection WHERE collection_id = $1",
-            )
-            .bind(collection_id)
-            .fetch_optional(self.pool())
-            .await?;
-            if exists.is_none() {
+            let exists: Option<bool> = self
+                .store()
+                .with_data_operation(move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first(
+                            "RETURN record::exists($value);",
+                            RecordBinding {
+                                value: RecordId::new(
+                                    "atelier_collection",
+                                    SurrealUuid::from(collection_id),
+                                ),
+                            },
+                        )
+                        .await
+                    })
+                })
+                .await?;
+            if !exists.unwrap_or(false) {
                 return Err(AtelierError::NotFound(format!(
                     "saved search collection scope not found: {collection_id}"
                 )));
@@ -1077,97 +1318,94 @@ impl AtelierStore {
         let include_tags_json = serde_json::Value::from(filters.include_tags.clone());
         let exclude_tags_json = serde_json::Value::from(filters.exclude_tags.clone());
         let (scope_kind, scope_id) = filters.scope.into_parts();
-        let row = sqlx::query(
-            r#"INSERT INTO atelier_saved_search (
-                   name, include_tags_json, exclude_tags_json, min_rating,
-                   favorite, color_hex, scope_kind, scope_id, view_mode, created_by
-               )
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-               ON CONFLICT (name) DO UPDATE SET
-                   include_tags_json = EXCLUDED.include_tags_json,
-                   exclude_tags_json = EXCLUDED.exclude_tags_json,
-                   min_rating = EXCLUDED.min_rating,
-                   favorite = EXCLUDED.favorite,
-                   color_hex = EXCLUDED.color_hex,
-                   scope_kind = EXCLUDED.scope_kind,
-                   scope_id = EXCLUDED.scope_id,
-                   view_mode = EXCLUDED.view_mode,
-                   created_by = EXCLUDED.created_by,
-                   updated_at_utc = NOW()
-               RETURNING saved_search_id, name, include_tags_json, exclude_tags_json,
-                         min_rating, favorite, color_hex, scope_kind, scope_id,
-                         view_mode, created_by, created_at_utc, updated_at_utc"#,
+        let existing_id: Option<SurrealUuid> = self.store().with_data_operation({ let b=TextBinding{text:name.to_owned()}; move |ctx| Box::pin(async move { ctx.query_first("SELECT VALUE saved_search_id FROM atelier_saved_search WHERE name=$text LIMIT 1;",b).await })}).await?;
+        let saved_search_id: Uuid = existing_id.map(Into::into).unwrap_or_else(Uuid::now_v7);
+        let bindings = SavedSearchBindings {
+            rid: RecordId::new("atelier_saved_search", SurrealUuid::from(saved_search_id)),
+            saved_search_id: saved_search_id.into(),
+            name: name.to_owned(),
+            include_tags_json,
+            exclude_tags_json,
+            min_rating: filters.min_rating.map(i64::from),
+            favorite: filters.favorite,
+            color_hex: filters.color_hex.clone(),
+            scope_kind: scope_kind.to_owned(),
+            scope_id: scope_id.map(Into::into),
+            view_mode: filters.view_mode.as_str().to_owned(),
+            created_by: created_by.to_owned(),
+        };
+        let row: Option<SavedSearchRow> = self
+            .write_with_event(
+                UPSERT_SAVED_SEARCH,
+                bindings,
+                search_event_family::SAVED_SEARCH_UPSERTED,
+                "atelier_saved_search",
+                &saved_search_id.to_string(),
+                serde_json::json!({
+                    "saved_search_id": saved_search_id, "name": name,
+                    "include_tags": filters.include_tags, "exclude_tags": filters.exclude_tags,
+                    "min_rating": filters.min_rating, "favorite": filters.favorite,
+                    "color_hex": filters.color_hex, "scope": filters.scope,
+                    "view_mode": filters.view_mode,
+                    "created_by": created_by,
+                }),
+            )
+            .await?;
+        saved_search_from_row(
+            row.ok_or_else(|| {
+                AtelierError::Internal("saved search upsert returned no row".into())
+            })?,
         )
-        .bind(name)
-        .bind(&include_tags_json)
-        .bind(&exclude_tags_json)
-        .bind(filters.min_rating)
-        .bind(filters.favorite)
-        .bind(&filters.color_hex)
-        .bind(scope_kind)
-        .bind(scope_id)
-        .bind(filters.view_mode.as_str())
-        .bind(created_by)
-        .fetch_one(self.pool())
-        .await?;
-        let saved = saved_search_from_row(&row)?;
-        self.record_event(
-            search_event_family::SAVED_SEARCH_UPSERTED,
-            "atelier_saved_search",
-            &saved.saved_search_id.to_string(),
-            serde_json::json!({
-                "saved_search_id": saved.saved_search_id,
-                "name": saved.name,
-                "include_tags": saved.filters.include_tags,
-                "exclude_tags": saved.filters.exclude_tags,
-                "min_rating": saved.filters.min_rating,
-                "favorite": saved.filters.favorite,
-                "color_hex": saved.filters.color_hex,
-                "scope": saved.filters.scope,
-                "view_mode": saved.filters.view_mode,
-                "created_by": created_by,
-            }),
-        )
-        .await?;
-        Ok(saved)
     }
 
     pub async fn get_saved_search(
         &self,
         saved_search_id: Uuid,
     ) -> AtelierResult<Option<SavedSearch>> {
-        let row = sqlx::query(
-            r#"SELECT saved_search_id, name, include_tags_json, exclude_tags_json,
-                      min_rating, favorite, color_hex, scope_kind, scope_id,
-                      view_mode, created_by, created_at_utc, updated_at_utc
-               FROM atelier_saved_search
-               WHERE saved_search_id = $1"#,
-        )
-        .bind(saved_search_id)
-        .fetch_optional(self.pool())
-        .await?;
-        row.as_ref().map(saved_search_from_row).transpose()
+        let row: Option<SavedSearchRow> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_first(
+                        concat!(
+                            "SELECT ",
+                            saved_search_select!(),
+                            " FROM atelier_saved_search WHERE saved_search_id=$value LIMIT 1;"
+                        ),
+                        UuidBinding {
+                            value: saved_search_id.into(),
+                        },
+                    )
+                    .await
+                })
+            })
+            .await?;
+        row.map(saved_search_from_row).transpose()
     }
 
     pub async fn list_saved_searches(&self) -> AtelierResult<Vec<SavedSearch>> {
-        let rows = sqlx::query(
-            r#"SELECT saved_search_id, name, include_tags_json, exclude_tags_json,
-                      min_rating, favorite, color_hex, scope_kind, scope_id,
-                      view_mode, created_by, created_at_utc, updated_at_utc
-               FROM atelier_saved_search
-               ORDER BY updated_at_utc DESC, name ASC"#,
-        )
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter().map(saved_search_from_row).collect()
+        let rows: Vec<SavedSearchRow> = self
+            .store()
+            .with_data_operation(|ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        concat!(
+                            "SELECT ",
+                            saved_search_select!(),
+                            " FROM atelier_saved_search ORDER BY updated_at_utc DESC, name ASC;"
+                        ),
+                        EmptyBindings {},
+                    )
+                    .await
+                })
+            })
+            .await?;
+        rows.into_iter().map(saved_search_from_row).collect()
     }
 
     pub async fn delete_saved_search(&self, saved_search_id: Uuid) -> AtelierResult<bool> {
-        let removed = sqlx::query("DELETE FROM atelier_saved_search WHERE saved_search_id = $1")
-            .bind(saved_search_id)
-            .execute(self.pool())
-            .await?;
-        if removed.rows_affected() == 0 {
+        let removed: Option<bool> = self.store().with_data_operation(move |ctx| Box::pin(async move { ctx.query_first("RETURN { LET $rid=type::record('atelier_saved_search',$value); LET $exists=record::exists($rid); IF $exists { DELETE $rid; }; RETURN $exists; };",UuidBinding{value:saved_search_id.into()}).await })).await?;
+        if !removed.unwrap_or(false) {
             return Ok(false);
         }
         self.record_event(
@@ -1191,21 +1429,148 @@ impl AtelierStore {
             )));
         }
         let limit = limit.clamp(1, 100);
-        let rows = sqlx::query(
-            r#"SELECT saved_search_id, asset_id, content_hash, artifact_ref, jump_target,
-                      tags_json, favorite, rating, matched_color_hex, content_tier, view_mode
-               FROM atelier_saved_search_retrieval_projection
-               WHERE saved_search_id = $1
-               ORDER BY rating DESC, favorite DESC, created_at_utc DESC, asset_id ASC
-               LIMIT $2"#,
-        )
-        .bind(saved_search_id)
-        .bind(limit)
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter()
-            .map(saved_search_projection_hit_from_row)
-            .collect()
+        let saved = self
+            .get_saved_search(saved_search_id)
+            .await?
+            .ok_or_else(|| AtelierError::NotFound(format!("saved_search_id={saved_search_id}")))?;
+        #[derive(SurrealValue)]
+        struct RunSavedBindings {
+            saved_search_id: SurrealUuid,
+            limit: i64,
+        }
+        let rows: Vec<SavedSearchProjectionRow> = self.store().with_data_operation(move |ctx| Box::pin(async move {
+            ctx.query_values("SELECT $saved_search_id AS saved_search_id, asset_id, content_hash, artifact_ref, created_at_utc, string::concat('atelier://image/',<string>asset_id) AS jump_target, (SELECT VALUE tag_id.text FROM atelier_media_asset_tag WHERE asset_id=$parent.id) AS tags_json, (SELECT VALUE favorite FROM atelier_media_review_metadata WHERE asset_id=$parent.id LIMIT 1)[0] ?? false AS favorite, (SELECT VALUE rating FROM atelier_media_review_metadata WHERE asset_id=$parent.id LIMIT 1)[0] ?? 0 AS rating, source_provenance, (SELECT VALUE palette_json FROM atelier_similarity_projection WHERE asset_internal_id=$parent.id LIMIT 1)[0] AS palette_json, (SELECT VALUE record::id(collection_id) FROM atelier_collection_item WHERE asset_id=$parent.id) AS collection_ids FROM atelier_media_asset ORDER BY created_at_utc DESC LIMIT $limit;", RunSavedBindings{saved_search_id:saved_search_id.into(),limit}).await
+        })).await?;
+        let mut hits: Vec<SavedSearchProjectionHit> = rows
+            .into_iter()
+            .map(|row| saved_search_projection_hit_from_row(row, &saved.filters))
+            .collect::<AtelierResult<_>>()?;
+        hits.retain(|hit| {
+            (saved.filters.color_hex.is_none() || hit.matched_color_hex.is_some())
+                && match saved.filters.scope {
+                    SavedSearchScope::AllMedia => true,
+                    SavedSearchScope::Collection(collection_id) => {
+                        hit.collection_ids.contains(&collection_id)
+                    }
+                }
+                && (saved.filters.view_mode != LensViewMode::Sfw
+                    || hit.content_tier == Some(LensContentTier::Sfw))
+                && saved
+                    .filters
+                    .include_tags
+                    .iter()
+                    .all(|tag| hit.tags.contains(tag))
+                && saved
+                    .filters
+                    .exclude_tags
+                    .iter()
+                    .all(|tag| !hit.tags.contains(tag))
+                && saved
+                    .filters
+                    .min_rating
+                    .is_none_or(|rating| hit.rating >= rating)
+                && saved
+                    .filters
+                    .favorite
+                    .is_none_or(|favorite| hit.favorite == favorite)
+        });
+        hits.truncate(limit as usize);
+        self.refresh_saved_search_retrieval_projection(saved_search_id, &hits)
+            .await?;
+        Ok(hits)
+    }
+
+    /// MT-141: replace the durable `atelier_saved_search_retrieval_projection` rows of one saved
+    /// search with the hits just computed, so the database projection matches the API projection
+    /// (the PostgreSQL view the port dropped was defined over the same inputs).
+    async fn refresh_saved_search_retrieval_projection(
+        &self,
+        saved_search_id: Uuid,
+        hits: &[SavedSearchProjectionHit],
+    ) -> AtelierResult<()> {
+        #[derive(SurrealValue)]
+        struct ProjectionRowBinding {
+            record_id: RecordId,
+            projection_id: SurrealUuid,
+            // Denormalised id columns are strings (the projection is a read model keyed by text,
+            // like `jump_target`); the harness and API compare them as text.
+            saved_search_id: String,
+            asset_id: String,
+            content_hash: String,
+            artifact_ref: String,
+            jump_target: String,
+            tags_json: serde_json::Value,
+            favorite: bool,
+            rating: i64,
+            matched_color_hex: Option<String>,
+            content_tier: Option<String>,
+            view_mode: String,
+        }
+        #[derive(SurrealValue)]
+        struct RefreshBindings {
+            saved_search_id: String,
+            rows: Vec<ProjectionRowBinding>,
+        }
+        let rows = hits
+            .iter()
+            .map(|hit| {
+                let projection_id = Uuid::now_v7();
+                ProjectionRowBinding {
+                    record_id: RecordId::new(
+                        "atelier_saved_search_retrieval_projection",
+                        SurrealUuid::from(projection_id),
+                    ),
+                    projection_id: SurrealUuid::from(projection_id),
+                    saved_search_id: saved_search_id.to_string(),
+                    asset_id: hit.asset_id.to_string(),
+                    content_hash: hit.content_hash.clone(),
+                    artifact_ref: hit.artifact_ref.clone(),
+                    jump_target: hit.jump_target.clone(),
+                    tags_json: serde_json::Value::Array(
+                        hit.tags
+                            .iter()
+                            .cloned()
+                            .map(serde_json::Value::String)
+                            .collect(),
+                    ),
+                    favorite: hit.favorite,
+                    rating: i64::from(hit.rating),
+                    matched_color_hex: hit.matched_color_hex.clone(),
+                    content_tier: hit.content_tier.map(|tier| tier.as_token().to_owned()),
+                    view_mode: match hit.view_mode {
+                        LensViewMode::Sfw => "SFW".to_owned(),
+                        LensViewMode::Nsfw => "NSFW".to_owned(),
+                    },
+                }
+            })
+            .collect();
+        let bindings = RefreshBindings {
+            saved_search_id: saved_search_id.to_string(),
+            rows,
+        };
+        let _: Vec<surrealdb::types::Value> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        "BEGIN TRANSACTION; \
+                         DELETE atelier_saved_search_retrieval_projection \
+                           WHERE saved_search_id = $saved_search_id; \
+                         FOR $row IN $rows { CREATE $row.record_id CONTENT { \
+                           projection_id: $row.projection_id, saved_search_id: $row.saved_search_id, \
+                           asset_id: $row.asset_id, content_hash: $row.content_hash, \
+                           artifact_ref: $row.artifact_ref, jump_target: $row.jump_target, \
+                           tags_json: $row.tags_json, favorite: $row.favorite, rating: $row.rating, \
+                           matched_color_hex: $row.matched_color_hex, content_tier: $row.content_tier, \
+                           view_mode: $row.view_mode } RETURN NONE; }; \
+                         COMMIT TRANSACTION;",
+                        bindings,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        Ok(())
     }
 
     // ----- Tag dictionary -------------------------------------------------
@@ -1220,27 +1585,39 @@ impl AtelierStore {
                 "tag text must not be empty".into(),
             ));
         }
-        let row = sqlx::query(
-            r#"INSERT INTO atelier_tag (text)
-               VALUES ($1)
-               ON CONFLICT (text) DO UPDATE SET text = EXCLUDED.text
-               RETURNING tag_id, text, created_at_utc"#,
-        )
-        .bind(&norm)
-        .fetch_one(self.pool())
-        .await?;
-        Ok(tag_from_row(&row))
+        let existing: Option<TagRow> = self.store().with_data_operation({ let b=TextBinding{text:norm.clone()}; move |ctx| Box::pin(async move { ctx.query_first("SELECT tag_id,text,created_at_utc FROM atelier_tag WHERE text=$text LIMIT 1;",b).await })}).await?;
+        if let Some(row) = existing {
+            return Ok(tag_from_row(row));
+        }
+        let tag_id = Uuid::now_v7();
+        #[derive(SurrealValue)]
+        struct CreateTagBindings {
+            rid: RecordId,
+            tag_id: SurrealUuid,
+            text: String,
+        }
+        let row: Option<TagRow> = self.store().with_data_operation(move |ctx| Box::pin(async move { ctx.query_first("RETURN { CREATE $rid CONTENT {tag_id:$tag_id,text:$text}; RETURN (SELECT tag_id,text,created_at_utc FROM $rid); };",CreateTagBindings{rid:RecordId::new("atelier_tag",SurrealUuid::from(tag_id)),tag_id:tag_id.into(),text:norm}).await })).await?;
+        Ok(tag_from_row(row.ok_or_else(|| {
+            AtelierError::Internal("creating tag returned no row".into())
+        })?))
     }
 
     /// List every tag in the dictionary (ascending text). Mirrors the operator
     /// "all tags" picker in legacy source `listAllTags`.
     pub async fn list_all_tags(&self) -> AtelierResult<Vec<Tag>> {
-        let rows = sqlx::query(
-            r#"SELECT tag_id, text, created_at_utc FROM atelier_tag ORDER BY text ASC"#,
-        )
-        .fetch_all(self.pool())
-        .await?;
-        Ok(rows.iter().map(tag_from_row).collect())
+        let rows: Vec<TagRow> = self
+            .store()
+            .with_data_operation(|ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        "SELECT tag_id,text,created_at_utc FROM atelier_tag ORDER BY text ASC;",
+                        EmptyBindings {},
+                    )
+                    .await
+                })
+            })
+            .await?;
+        Ok(rows.into_iter().map(tag_from_row).collect())
     }
 
     // ----- Manual / bulk tagging -----------------------------------------
@@ -1255,33 +1632,39 @@ impl AtelierStore {
         tag_type: TagType,
     ) -> AtelierResult<CharacterTag> {
         let tag = self.ensure_tag(text).await?;
-        sqlx::query(
-            r#"INSERT INTO atelier_character_tag (character_internal_id, tag_id, tag_type)
-               VALUES ($1, $2, $3)
-               ON CONFLICT (character_internal_id, tag_id)
-               DO UPDATE SET tag_type = EXCLUDED.tag_type"#,
-        )
-        .bind(character_internal_id)
-        .bind(tag.tag_id)
-        .bind(tag_type.as_str())
-        .execute(self.pool())
-        .await?;
-
-        self.record_event(
-            search_event_family::CHARACTER_TAGGED,
-            "atelier_character_tag",
-            &event_ref_for_text(&format!(
-                "character-tag:{}:{}",
-                character_internal_id, tag.tag_id
-            )),
-            serde_json::json!({
-                "character_internal_id": character_internal_id,
-                "tag_id": tag.tag_id,
-                "text": tag.text,
-                "tag_type": tag_type.as_str(),
-            }),
-        )
-        .await?;
+        let bindings = TagCharacterBindings {
+            rid: RecordId::new(
+                "atelier_character_tag",
+                surrealdb::types::Array::from(vec![
+                    SurrealUuid::from(character_internal_id),
+                    SurrealUuid::from(tag.tag_id),
+                ]),
+            ),
+            character_ref: RecordId::new(
+                "atelier_character",
+                SurrealUuid::from(character_internal_id),
+            ),
+            tag_ref: RecordId::new("atelier_tag", SurrealUuid::from(tag.tag_id)),
+            tag_type: tag_type.as_str().to_owned(),
+        };
+        let _: Option<bool> = self
+            .write_with_event(
+                TAG_CHARACTER_STATEMENT,
+                bindings,
+                search_event_family::CHARACTER_TAGGED,
+                "atelier_character_tag",
+                &event_ref_for_text(&format!(
+                    "character-tag:{}:{}",
+                    character_internal_id, tag.tag_id
+                )),
+                serde_json::json!({
+                    "character_internal_id": character_internal_id,
+                    "tag_id": tag.tag_id,
+                    "text": tag.text,
+                    "tag_type": tag_type.as_str(),
+                }),
+            )
+            .await?;
 
         Ok(CharacterTag {
             character_internal_id,
@@ -1322,20 +1705,13 @@ impl AtelierStore {
         text: &str,
     ) -> AtelierResult<bool> {
         let norm = normalize_tag(text);
-        let removed = sqlx::query(
-            r#"DELETE FROM atelier_character_tag ct
-               USING atelier_tag t
-               WHERE ct.tag_id = t.tag_id
-                 AND ct.character_internal_id = $1
-                 AND t.text = $2
-                 AND ct.tag_type = 'manual'"#,
-        )
-        .bind(character_internal_id)
-        .bind(&norm)
-        .execute(self.pool())
-        .await?;
-
-        if removed.rows_affected() == 0 {
+        #[derive(SurrealValue)]
+        struct UntagBindings {
+            character_ref: RecordId,
+            text: String,
+        }
+        let removed: Option<bool> = self.store().with_data_operation({let b=UntagBindings{character_ref:RecordId::new("atelier_character",SurrealUuid::from(character_internal_id)),text:norm.clone()}; move |ctx| Box::pin(async move {ctx.query_first("RETURN { LET $tags=(SELECT VALUE id FROM atelier_tag WHERE text=$text); LET $rows=(SELECT VALUE id FROM atelier_character_tag WHERE character_internal_id=$character_ref AND tag_id IN $tags AND tag_type='manual'); IF array::len($rows)>0 { DELETE atelier_character_tag WHERE id IN $rows; }; RETURN array::len($rows)>0; };",b).await})}).await?;
+        if !removed.unwrap_or(false) {
             return Ok(false);
         }
 
@@ -1361,32 +1737,8 @@ impl AtelierStore {
         &self,
         character_internal_id: Uuid,
     ) -> AtelierResult<Vec<CharacterTag>> {
-        let rows = sqlx::query(
-            r#"SELECT ct.character_internal_id, ct.tag_id, t.text, ct.tag_type
-               FROM atelier_character_tag ct
-               JOIN atelier_tag t ON t.tag_id = ct.tag_id
-               WHERE ct.character_internal_id = $1
-               ORDER BY t.text ASC"#,
-        )
-        .bind(character_internal_id)
-        .fetch_all(self.pool())
-        .await?;
-
-        let mut out = Vec::with_capacity(rows.len());
-        for row in &rows {
-            let tag_type_raw: String = row.get("tag_type");
-            let tag_type = match tag_type_raw.as_str() {
-                "derived" => TagType::Derived,
-                _ => TagType::Manual,
-            };
-            out.push(CharacterTag {
-                character_internal_id: row.get("character_internal_id"),
-                tag_id: row.get("tag_id"),
-                text: row.get("text"),
-                tag_type,
-            });
-        }
-        Ok(out)
+        let rows:Vec<CharacterTagRow>=self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_values("SELECT record::id(character_internal_id) AS character_internal_id,record::id(tag_id) AS tag_id,tag_id.text AS text,tag_type FROM atelier_character_tag WHERE character_internal_id=$value ORDER BY text ASC;",RecordBinding{value:RecordId::new("atelier_character",SurrealUuid::from(character_internal_id))}).await})).await?;
+        rows.into_iter().map(character_tag_from_row).collect()
     }
 
     // ----- AI tag suggestions --------------------------------------------
@@ -1408,66 +1760,77 @@ impl AtelierStore {
         validate_ai_tag_receipt_ref("tool_receipt_ref", &new.tool_receipt_ref)?;
         let suggested_by = require_ai_tag_actor("suggested_by", &new.suggested_by)?;
 
-        let mut tx = self.pool().begin().await?;
-        let row = sqlx::query(
-            r#"INSERT INTO atelier_ai_tag_suggestion
-                 (character_internal_id, asset_id, tag_text, confidence,
-                  model_receipt_ref, tool_receipt_ref, suggested_by, status)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed')
-               RETURNING suggestion_id, character_internal_id, asset_id, tag_text,
-                         confidence, model_receipt_ref, tool_receipt_ref,
-                         suggested_by, status, decided_by, decision_reason,
-                         applied_tag_id, created_at_utc, updated_at_utc"#,
-        )
-        .bind(new.character_internal_id)
-        .bind(new.asset_id)
-        .bind(&tag_text)
-        .bind(confidence)
-        .bind(&new.model_receipt_ref)
-        .bind(&new.tool_receipt_ref)
-        .bind(suggested_by)
-        .fetch_one(&mut *tx)
-        .await?;
-        let suggestion = ai_tag_suggestion_from_row(&row)?;
-        self.record_event_in_tx(
-            &mut tx,
+        let suggestion_id = Uuid::now_v7();
+        let bindings = AiSuggestionBindings {
+            rid: RecordId::new(
+                "atelier_ai_tag_suggestion",
+                SurrealUuid::from(suggestion_id),
+            ),
+            suggestion_id: suggestion_id.into(),
+            character_ref: RecordId::new(
+                "atelier_character",
+                SurrealUuid::from(new.character_internal_id),
+            ),
+            asset_ref: new
+                .asset_id
+                .map(|id| RecordId::new("atelier_media_asset", SurrealUuid::from(id))),
+            tag_text: tag_text.clone(),
+            confidence,
+            model_receipt_ref: new.model_receipt_ref.clone(),
+            tool_receipt_ref: new.tool_receipt_ref.clone(),
+            suggested_by: suggested_by.to_owned(),
+        };
+        let row:Option<AiTagSuggestionRow>=self.write_with_event(
+            CREATE_AI_SUGGESTION,
+            bindings,
             search_event_family::AI_TAG_SUGGESTION_RECORDED,
             "atelier_ai_tag_suggestion",
-            &suggestion.suggestion_id.to_string(),
+            &suggestion_id.to_string(),
             serde_json::json!({
-                "suggestion_id": suggestion.suggestion_id,
-                "character_internal_id": suggestion.character_internal_id,
-                "asset_id": suggestion.asset_id,
-                "tag_text": suggestion.tag_text,
-                "confidence": suggestion.confidence,
-                "model_receipt_ref": suggestion.model_receipt_ref,
-                "tool_receipt_ref": suggestion.tool_receipt_ref,
-                "suggested_by": suggestion.suggested_by,
-                "status": suggestion.status.as_str(),
+                "suggestion_id": suggestion_id,"character_internal_id":new.character_internal_id,
+                "asset_id":new.asset_id,"tag_text":tag_text,"confidence":confidence,
+                "model_receipt_ref":new.model_receipt_ref,"tool_receipt_ref":new.tool_receipt_ref,
+                "suggested_by":suggested_by,"status":"proposed",
             }),
+        ).await?;
+        ai_tag_suggestion_from_row(
+            row.ok_or_else(|| {
+                AtelierError::Internal("AI suggestion create returned no row".into())
+            })?,
         )
-        .await?;
-        tx.commit().await?;
-        Ok(suggestion)
     }
 
     pub async fn list_ai_tag_suggestions_for_character(
         &self,
         character_internal_id: Uuid,
     ) -> AtelierResult<Vec<AiTagSuggestion>> {
-        let rows = sqlx::query(
-            r#"SELECT suggestion_id, character_internal_id, asset_id, tag_text,
-                      confidence, model_receipt_ref, tool_receipt_ref,
-                      suggested_by, status, decided_by, decision_reason,
-                      applied_tag_id, created_at_utc, updated_at_utc
-               FROM atelier_ai_tag_suggestion
-               WHERE character_internal_id = $1
-               ORDER BY created_at_utc ASC, suggestion_id ASC"#,
-        )
-        .bind(character_internal_id)
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter().map(ai_tag_suggestion_from_row).collect()
+        let rows:Vec<AiTagSuggestionRow>=self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_values(concat!("SELECT ",ai_suggestion_select!()," FROM atelier_ai_tag_suggestion WHERE character_internal_id=$value ORDER BY created_at_utc,suggestion_id;"),RecordBinding{value:RecordId::new("atelier_character",SurrealUuid::from(character_internal_id))}).await})).await?;
+        rows.into_iter().map(ai_tag_suggestion_from_row).collect()
+    }
+
+    async fn get_ai_tag_suggestion_record(
+        &self,
+        suggestion_id: Uuid,
+    ) -> AtelierResult<Option<AiTagSuggestion>> {
+        let row: Option<AiTagSuggestionRow> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_first(
+                        concat!(
+                            "SELECT ",
+                            ai_suggestion_select!(),
+                            " FROM atelier_ai_tag_suggestion WHERE suggestion_id=$value LIMIT 1;"
+                        ),
+                        UuidBinding {
+                            value: suggestion_id.into(),
+                        },
+                    )
+                    .await
+                })
+            })
+            .await?;
+        row.map(ai_tag_suggestion_from_row).transpose()
     }
 
     pub async fn accept_ai_tag_suggestion(
@@ -1502,66 +1865,43 @@ impl AtelierStore {
     ) -> AtelierResult<AiTagSuggestion> {
         let decided_by = require_ai_tag_actor("decided_by", &decision.decided_by)?;
         let reason = normalize_ai_tag_reason(&decision.reason)?;
-        let mut tx = self.pool().begin().await?;
-        let row = sqlx::query(
-            r#"UPDATE atelier_ai_tag_suggestion
-               SET status = $2,
-                   decided_by = $3,
-                   decision_reason = $4,
-                   updated_at_utc = NOW()
-               WHERE suggestion_id = $1
-                 AND status = 'proposed'
-               RETURNING suggestion_id, character_internal_id, asset_id, tag_text,
-                         confidence, model_receipt_ref, tool_receipt_ref,
-                         suggested_by, status, decided_by, decision_reason,
-                         applied_tag_id, created_at_utc, updated_at_utc"#,
-        )
-        .bind(decision.suggestion_id)
-        .bind(next_status.as_str())
-        .bind(decided_by)
-        .bind(&reason)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some(row) = row else {
-            let current_status: Option<String> = sqlx::query_scalar(
-                "SELECT status FROM atelier_ai_tag_suggestion WHERE suggestion_id = $1",
-            )
-            .bind(decision.suggestion_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-            return match current_status {
-                None => Err(AtelierError::NotFound(format!(
-                    "ai tag suggestion_id={}",
-                    decision.suggestion_id
-                ))),
-                Some(status) => Err(AtelierError::Validation(format!(
-                    "AI tag suggestion {} is not proposed (status={status})",
-                    decision.suggestion_id
-                ))),
-            };
+        let current = self
+            .get_ai_tag_suggestion_record(decision.suggestion_id)
+            .await?
+            .ok_or_else(|| {
+                AtelierError::NotFound(format!("ai tag suggestion_id={}", decision.suggestion_id))
+            })?;
+        if current.status != AiTagSuggestionStatus::Proposed {
+            return Err(AtelierError::Validation(format!(
+                "AI tag suggestion {} is not proposed (status={})",
+                decision.suggestion_id,
+                current.status.as_str()
+            )));
+        }
+        let bindings = AiDecisionBindings {
+            rid: RecordId::new(
+                "atelier_ai_tag_suggestion",
+                SurrealUuid::from(decision.suggestion_id),
+            ),
+            status: next_status.as_str().to_owned(),
+            decided_by: decided_by.to_owned(),
+            decision_reason: reason.clone(),
         };
-        let suggestion = ai_tag_suggestion_from_row(&row)?;
-        self.record_event_in_tx(
-            &mut tx,
+        let row:Option<AiTagSuggestionRow>=self.write_with_event(
+            DECIDE_AI_SUGGESTION,
+            bindings,
             event_family,
             "atelier_ai_tag_suggestion",
-            &suggestion.suggestion_id.to_string(),
+            &decision.suggestion_id.to_string(),
             serde_json::json!({
-                "suggestion_id": suggestion.suggestion_id,
-                "character_internal_id": suggestion.character_internal_id,
-                "asset_id": suggestion.asset_id,
-                "tag_text": suggestion.tag_text,
-                "status": suggestion.status.as_str(),
-                "decided_by": suggestion.decided_by,
-                "decision_reason_ref": suggestion
-                    .decision_reason
-                    .as_ref()
-                    .map(|reason| event_ref_for_text(reason)),
+                "suggestion_id":decision.suggestion_id,"character_internal_id":current.character_internal_id,
+                "asset_id":current.asset_id,"tag_text":current.tag_text,"status":next_status.as_str(),
+                "decided_by":decided_by,"decision_reason_ref":reason.as_ref().map(|value|event_ref_for_text(value)),
             }),
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(suggestion)
+        ).await?;
+        ai_tag_suggestion_from_row(row.ok_or_else(|| {
+            AtelierError::Internal("AI suggestion decision returned no row".into())
+        })?)
     }
 
     pub async fn apply_ai_tag_suggestion(
@@ -1570,26 +1910,14 @@ impl AtelierStore {
         applied_by: &str,
     ) -> AtelierResult<AiTagSuggestion> {
         let applied_by = require_ai_tag_actor("applied_by", applied_by)?;
-        let mut tx = self.pool().begin().await?;
-        let row = sqlx::query(
-            r#"SELECT suggestion_id, character_internal_id, asset_id, tag_text,
-                      confidence, model_receipt_ref, tool_receipt_ref,
-                      suggested_by, status, decided_by, decision_reason,
-                      applied_tag_id, created_at_utc, updated_at_utc
-               FROM atelier_ai_tag_suggestion
-               WHERE suggestion_id = $1
-               FOR UPDATE"#,
-        )
-        .bind(suggestion_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AtelierError::NotFound(format!("ai tag suggestion_id={suggestion_id}")))?;
-        let current = ai_tag_suggestion_from_row(&row)?;
+        let current = self
+            .get_ai_tag_suggestion_record(suggestion_id)
+            .await?
+            .ok_or_else(|| {
+                AtelierError::NotFound(format!("ai tag suggestion_id={suggestion_id}"))
+            })?;
         match current.status {
-            AiTagSuggestionStatus::Applied => {
-                tx.commit().await?;
-                return Ok(current);
-            }
+            AiTagSuggestionStatus::Applied => return Ok(current),
             AiTagSuggestionStatus::Accepted => {}
             status => {
                 return Err(AtelierError::Validation(format!(
@@ -1599,62 +1927,44 @@ impl AtelierStore {
             }
         }
 
-        let tag_id: Uuid = sqlx::query_scalar(
-            r#"INSERT INTO atelier_tag (text)
-               VALUES ($1)
-               ON CONFLICT (text) DO UPDATE SET text = EXCLUDED.text
-               RETURNING tag_id"#,
-        )
-        .bind(&current.tag_text)
-        .fetch_one(&mut *tx)
-        .await?;
-        sqlx::query(
-            r#"INSERT INTO atelier_character_tag
-                 (character_internal_id, tag_id, tag_type)
-               VALUES ($1, $2, 'manual')
-               ON CONFLICT (character_internal_id, tag_id)
-               DO UPDATE SET tag_type = 'manual'"#,
-        )
-        .bind(current.character_internal_id)
-        .bind(tag_id)
-        .execute(&mut *tx)
-        .await?;
-        let row = sqlx::query(
-            r#"UPDATE atelier_ai_tag_suggestion
-               SET status = 'applied',
-                   decided_by = COALESCE(decided_by, $2),
-                   applied_tag_id = $3,
-                   updated_at_utc = NOW()
-               WHERE suggestion_id = $1
-               RETURNING suggestion_id, character_internal_id, asset_id, tag_text,
-                         confidence, model_receipt_ref, tool_receipt_ref,
-                         suggested_by, status, decided_by, decision_reason,
-                         applied_tag_id, created_at_utc, updated_at_utc"#,
-        )
-        .bind(suggestion_id)
-        .bind(applied_by)
-        .bind(tag_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        let applied = ai_tag_suggestion_from_row(&row)?;
-        self.record_event_in_tx(
-            &mut tx,
+        let tag = self.ensure_tag(&current.tag_text).await?;
+        let tag_id = tag.tag_id;
+        let bindings = ApplyAiBindings {
+            rid: RecordId::new(
+                "atelier_ai_tag_suggestion",
+                SurrealUuid::from(suggestion_id),
+            ),
+            link_rid: RecordId::new(
+                "atelier_character_tag",
+                surrealdb::types::Array::from(vec![
+                    SurrealUuid::from(current.character_internal_id),
+                    SurrealUuid::from(tag_id),
+                ]),
+            ),
+            character_ref: RecordId::new(
+                "atelier_character",
+                SurrealUuid::from(current.character_internal_id),
+            ),
+            tag_ref: RecordId::new("atelier_tag", SurrealUuid::from(tag_id)),
+            applied_by: applied_by.to_owned(),
+        };
+        let row:Option<AiTagSuggestionRow>=self.write_with_event(
+            APPLY_AI_SUGGESTION,
+            bindings,
             search_event_family::AI_TAG_SUGGESTION_APPLIED,
             "atelier_ai_tag_suggestion",
-            &applied.suggestion_id.to_string(),
+            &suggestion_id.to_string(),
             serde_json::json!({
-                "suggestion_id": applied.suggestion_id,
-                "character_internal_id": applied.character_internal_id,
-                "asset_id": applied.asset_id,
-                "tag_id": tag_id,
-                "tag_text": applied.tag_text,
-                "status": applied.status.as_str(),
-                "applied_by": applied_by,
+                "suggestion_id":suggestion_id,"character_internal_id":current.character_internal_id,
+                "asset_id":current.asset_id,"tag_id":tag_id,"tag_text":current.tag_text,
+                "status":"applied","applied_by":applied_by,
             }),
+        ).await?;
+        ai_tag_suggestion_from_row(
+            row.ok_or_else(|| {
+                AtelierError::Internal("AI suggestion apply returned no row".into())
+            })?,
         )
-        .await?;
-        tx.commit().await?;
-        Ok(applied)
     }
 
     // ----- Saved tag rules -----------------------------------------------
@@ -1672,60 +1982,62 @@ impl AtelierStore {
                 "tag rule emit_tag must not be empty".into(),
             ));
         }
-        let row = sqlx::query(
-            r#"INSERT INTO atelier_tag_rule
-                 (source_field_id, match_type, pattern, emit_tag, enabled)
-               VALUES ($1, $2, $3, $4, $5)
-               RETURNING rule_id, source_field_id, match_type, pattern, emit_tag,
-                         enabled, created_at_utc, updated_at_utc"#,
+        let rule_id = Uuid::now_v7();
+        let emit_tag = normalize_tag(&new.emit_tag);
+        let bindings = TagRuleBindings {
+            rid: RecordId::new("atelier_tag_rule", SurrealUuid::from(rule_id)),
+            rule_id: rule_id.into(),
+            source_field_id: new.source_field_id.clone(),
+            match_type: new.match_type.as_str().to_owned(),
+            pattern: new.pattern.clone(),
+            emit_tag: emit_tag.clone(),
+            enabled: new.enabled,
+        };
+        let row: Option<TagRuleRow> = self
+            .write_with_event(
+                UPSERT_TAG_RULE,
+                bindings,
+                search_event_family::TAG_RULE_UPSERTED,
+                "atelier_tag_rule",
+                &rule_id.to_string(),
+                serde_json::json!({
+                    "rule_id":rule_id,"source_field_id":new.source_field_id,
+                    "match_type":new.match_type.as_str(),"emit_tag":emit_tag,"op":"create",
+                }),
+            )
+            .await?;
+        rule_from_row(
+            row.ok_or_else(|| AtelierError::Internal("tag rule create returned no row".into()))?,
         )
-        .bind(&new.source_field_id)
-        .bind(new.match_type.as_str())
-        .bind(&new.pattern)
-        .bind(normalize_tag(&new.emit_tag))
-        .bind(new.enabled)
-        .fetch_one(self.pool())
-        .await?;
-        let rule = rule_from_row(&row)?;
-
-        self.record_event(
-            search_event_family::TAG_RULE_UPSERTED,
-            "atelier_tag_rule",
-            &rule.rule_id.to_string(),
-            serde_json::json!({
-                "rule_id": rule.rule_id,
-                "source_field_id": rule.source_field_id,
-                "match_type": rule.match_type.as_str(),
-                "emit_tag": rule.emit_tag,
-                "op": "create",
-            }),
-        )
-        .await?;
-        Ok(rule)
     }
 
     /// List saved tag rules in deterministic order (`rule_id ASC`), matching the
     /// legacy source `_upsertDerivedTags` ordering so derived tags are reproducible.
     pub async fn list_tag_rules(&self) -> AtelierResult<Vec<TagRule>> {
-        let rows = sqlx::query(
-            r#"SELECT rule_id, source_field_id, match_type, pattern, emit_tag,
-                      enabled, created_at_utc, updated_at_utc
-               FROM atelier_tag_rule
-               ORDER BY rule_id ASC"#,
-        )
-        .fetch_all(self.pool())
-        .await?;
-        rows.iter().map(rule_from_row).collect()
+        let rows: Vec<TagRuleRow> = self
+            .store()
+            .with_data_operation(|ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        concat!(
+                            "SELECT ",
+                            rule_select!(),
+                            " FROM atelier_tag_rule ORDER BY rule_id ASC;"
+                        ),
+                        EmptyBindings {},
+                    )
+                    .await
+                })
+            })
+            .await?;
+        rows.into_iter().map(rule_from_row).collect()
     }
 
     /// Delete a saved tag rule. Emits `TAG_RULE_DELETED` when a row was removed.
     /// Mirrors legacy source `deleteTagRule`.
     pub async fn delete_tag_rule(&self, rule_id: Uuid) -> AtelierResult<bool> {
-        let removed = sqlx::query("DELETE FROM atelier_tag_rule WHERE rule_id = $1")
-            .bind(rule_id)
-            .execute(self.pool())
-            .await?;
-        if removed.rows_affected() == 0 {
+        let removed:Option<bool>=self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_first("RETURN { LET $rid=type::record('atelier_tag_rule',$value);LET $exists=record::exists($rid);IF $exists {DELETE $rid;};RETURN $exists;};",UuidBinding{value:rule_id.into()}).await})).await?;
+        if !removed.unwrap_or(false) {
             return Ok(false);
         }
         self.record_event(
@@ -1776,38 +2088,21 @@ impl AtelierStore {
             }
         }
 
-        let mut tx = self.pool().begin().await?;
-        sqlx::query(
-            r#"DELETE FROM atelier_character_tag
-               WHERE character_internal_id = $1 AND tag_type = 'derived'"#,
-        )
-        .bind(character_internal_id)
-        .execute(&mut *tx)
-        .await?;
-
+        let mut items = Vec::new();
         for text in &emitted {
-            let tag_id: Uuid = sqlx::query_scalar(
-                r#"INSERT INTO atelier_tag (text)
-                   VALUES ($1)
-                   ON CONFLICT (text) DO UPDATE SET text = EXCLUDED.text
-                   RETURNING tag_id"#,
-            )
-            .bind(text)
-            .fetch_one(&mut *tx)
-            .await?;
-            sqlx::query(
-                r#"INSERT INTO atelier_character_tag
-                     (character_internal_id, tag_id, tag_type)
-                   VALUES ($1, $2, 'derived')
-                   ON CONFLICT (character_internal_id, tag_id)
-                   DO UPDATE SET tag_type = 'derived'"#,
-            )
-            .bind(character_internal_id)
-            .bind(tag_id)
-            .execute(&mut *tx)
-            .await?;
+            let tag = self.ensure_tag(text).await?;
+            items.push(DerivedTagInput {
+                rid: RecordId::new(
+                    "atelier_character_tag",
+                    surrealdb::types::Array::from(vec![
+                        SurrealUuid::from(character_internal_id),
+                        SurrealUuid::from(tag.tag_id),
+                    ]),
+                ),
+                tag_ref: RecordId::new("atelier_tag", SurrealUuid::from(tag.tag_id)),
+            });
         }
-        tx.commit().await?;
+        self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_first::<bool,_>("RETURN { DELETE atelier_character_tag WHERE character_internal_id=$character_ref AND tag_type='derived';FOR $item IN $items {UPSERT $item.rid SET character_internal_id=$character_ref,tag_id=$item.tag_ref,tag_type='derived';};RETURN true;};",DerivedTagsBindings{character_ref:RecordId::new("atelier_character",SurrealUuid::from(character_internal_id)),items}).await})).await?;
 
         let derived: Vec<String> = emitted.into_iter().collect();
         self.record_event(
@@ -1849,40 +2144,33 @@ impl AtelierStore {
             None => None,
         };
 
-        let row = sqlx::query(
-            r#"INSERT INTO atelier_similarity_projection
-                 (asset_internal_id, dhash_hex, palette_json)
-               VALUES ($1, $2, $3)
-               ON CONFLICT (asset_internal_id)
-               DO UPDATE SET dhash_hex = EXCLUDED.dhash_hex,
-                             palette_json = EXCLUDED.palette_json,
-                             updated_at_utc = NOW()
-               RETURNING asset_internal_id, dhash_hex, palette_json, updated_at_utc"#,
-        )
-        .bind(asset_internal_id)
-        .bind(&normalized_hash)
-        .bind(&palette)
-        .fetch_one(self.pool())
-        .await?;
-
-        let projection = SimilarityProjection {
-            asset_internal_id: row.get("asset_internal_id"),
-            dhash_hex: row.get("dhash_hex"),
-            palette_json: row.get("palette_json"),
-            updated_at_utc: row.get("updated_at_utc"),
+        let bindings = ProjectionBindings {
+            rid: RecordId::new(
+                "atelier_similarity_projection",
+                SurrealUuid::from(asset_internal_id),
+            ),
+            asset_ref: RecordId::new("atelier_media_asset", SurrealUuid::from(asset_internal_id)),
+            dhash_hex: normalized_hash.clone(),
+            palette_json: palette,
         };
-
-        self.record_event(
-            search_event_family::SIMILARITY_PROJECTED,
-            "atelier_similarity_projection",
-            &asset_internal_id.to_string(),
-            serde_json::json!({
-                "asset_internal_id": asset_internal_id,
-                "has_dhash": projection.dhash_hex.is_some(),
-            }),
-        )
-        .await?;
-        Ok(projection)
+        let row: Option<SimilarityProjectionRow> = self
+            .write_with_event(
+                UPSERT_PROJECTION,
+                bindings,
+                search_event_family::SIMILARITY_PROJECTED,
+                "atelier_similarity_projection",
+                &asset_internal_id.to_string(),
+                serde_json::json!({
+                    "asset_internal_id": asset_internal_id,
+                    "has_dhash": normalized_hash.is_some(),
+                }),
+            )
+            .await?;
+        Ok(row
+            .ok_or_else(|| {
+                AtelierError::Internal("similarity projection upsert returned no row".into())
+            })?
+            .into())
     }
 
     /// Decode image bytes, compute a deterministic 64-bit dHash plus bounded
@@ -1892,7 +2180,7 @@ impl AtelierStore {
         asset_internal_id: Uuid,
         image_bytes: &[u8],
     ) -> AtelierResult<SimilarityProjection> {
-        let (dhash_hex, palette_json) = compute_similarity_from_image_bytes(image_bytes)?;
+        let (dhash_hex, palette_json) = compute_similarity_from_image_bytes(image_bytes).map_err(AtelierError::Validation)?;
         self.upsert_similarity_projection(asset_internal_id, Some(&dhash_hex), palette_json)
             .await
     }
@@ -1906,43 +2194,42 @@ impl AtelierStore {
         requested_by: &str,
     ) -> AtelierResult<SimilarityRebuildJob> {
         let requested_by = require_similarity_rebuild_actor(requested_by)?;
-        let row = sqlx::query(
-            r#"INSERT INTO atelier_similarity_rebuild_job
-                 (asset_internal_id, status, requested_by)
-               VALUES ($1, 'running', $2)
-               RETURNING job_id, asset_internal_id, status, requested_by,
-                         processed_count, failed_count, dhash_hex, palette_json,
-                         error_ref, created_at_utc, updated_at_utc"#,
-        )
-        .bind(asset_internal_id)
-        .bind(requested_by)
-        .fetch_one(self.pool())
-        .await?;
-        let running = similarity_rebuild_job_from_row(&row)?;
+        let job_id = Uuid::now_v7();
+        let create = RebuildJobBindings {
+            rid: RecordId::new("atelier_similarity_rebuild_job", SurrealUuid::from(job_id)),
+            job_id: job_id.into(),
+            asset_ref: RecordId::new("atelier_media_asset", SurrealUuid::from(asset_internal_id)),
+            requested_by: requested_by.to_owned(),
+        };
+        let row:Option<SimilarityRebuildJobRow>=self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_first(concat!("RETURN { CREATE $rid CONTENT {job_id:$job_id,asset_internal_id:$asset_ref,status:'running',requested_by:$requested_by};RETURN (SELECT ",rebuild_select!()," FROM $rid);};"),create).await})).await?;
+        let running = similarity_rebuild_job_from_row(row.ok_or_else(|| {
+            AtelierError::Internal("similarity rebuild create returned no row".into())
+        })?)?;
 
-        let computed = compute_similarity_from_image_bytes(image_bytes);
+        let computed = compute_similarity_from_image_bytes(image_bytes).map_err(AtelierError::Validation);
         let (dhash_hex, palette_json) = match computed {
             Ok(value) => value,
             Err(err) => {
                 let error_ref =
                     event_ref_for_text(&format!("similarity-rebuild:{}:{err}", running.job_id));
-                let row = sqlx::query(
-                    r#"UPDATE atelier_similarity_rebuild_job
-                       SET status = 'failed',
-                           processed_count = 0,
-                           failed_count = 1,
-                           error_ref = $2,
-                           updated_at_utc = NOW()
-                       WHERE job_id = $1
-                       RETURNING job_id, asset_internal_id, status, requested_by,
-                                 processed_count, failed_count, dhash_hex, palette_json,
-                                 error_ref, created_at_utc, updated_at_utc"#,
-                )
-                .bind(running.job_id)
-                .bind(&error_ref)
-                .fetch_one(self.pool())
-                .await?;
-                let failed = similarity_rebuild_job_from_row(&row)?;
+                let b = UpdateRebuildBindings {
+                    rid: RecordId::new(
+                        "atelier_similarity_rebuild_job",
+                        SurrealUuid::from(running.job_id),
+                    ),
+                    status: "failed".into(),
+                    processed_count: 0,
+                    failed_count: 1,
+                    dhash_hex: None,
+                    palette_json: None,
+                    error_ref: Some(error_ref.clone()),
+                };
+                let row:Option<SimilarityRebuildJobRow>=self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_first(concat!("RETURN { UPDATE $rid SET status=$status,processed_count=$processed_count,failed_count=$failed_count,dhash_hex=$dhash_hex,palette_json=$palette_json,error_ref=$error_ref,updated_at_utc=time::now();RETURN (SELECT ",rebuild_select!()," FROM $rid);};"),b).await})).await?;
+                let failed = similarity_rebuild_job_from_row(row.ok_or_else(|| {
+                    AtelierError::Internal(
+                        "similarity rebuild failure update returned no row".into(),
+                    )
+                })?)?;
                 self.record_event(
                     search_event_family::SIMILARITY_REBUILD_FAILED,
                     "atelier_similarity_rebuild_job",
@@ -1964,26 +2251,22 @@ impl AtelierStore {
         let projection = self
             .upsert_similarity_projection(asset_internal_id, Some(&dhash_hex), palette_json.clone())
             .await?;
-        let row = sqlx::query(
-            r#"UPDATE atelier_similarity_rebuild_job
-               SET status = 'completed',
-                   processed_count = 1,
-                   failed_count = 0,
-                   dhash_hex = $2,
-                   palette_json = $3,
-                   error_ref = NULL,
-                   updated_at_utc = NOW()
-               WHERE job_id = $1
-               RETURNING job_id, asset_internal_id, status, requested_by,
-                         processed_count, failed_count, dhash_hex, palette_json,
-                         error_ref, created_at_utc, updated_at_utc"#,
-        )
-        .bind(running.job_id)
-        .bind(&dhash_hex)
-        .bind(&projection.palette_json)
-        .fetch_one(self.pool())
-        .await?;
-        let completed = similarity_rebuild_job_from_row(&row)?;
+        let b = UpdateRebuildBindings {
+            rid: RecordId::new(
+                "atelier_similarity_rebuild_job",
+                SurrealUuid::from(running.job_id),
+            ),
+            status: "completed".into(),
+            processed_count: 1,
+            failed_count: 0,
+            dhash_hex: Some(dhash_hex.clone()),
+            palette_json: Some(projection.palette_json.clone()),
+            error_ref: None,
+        };
+        let row:Option<SimilarityRebuildJobRow>=self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_first(concat!("RETURN { UPDATE $rid SET status=$status,processed_count=$processed_count,failed_count=$failed_count,dhash_hex=$dhash_hex,palette_json=$palette_json,error_ref=$error_ref,updated_at_utc=time::now();RETURN (SELECT ",rebuild_select!()," FROM $rid);};"),b).await})).await?;
+        let completed = similarity_rebuild_job_from_row(row.ok_or_else(|| {
+            AtelierError::Internal("similarity rebuild completion returned no row".into())
+        })?)?;
         self.record_event(
             search_event_family::SIMILARITY_REBUILD_COMPLETED,
             "atelier_similarity_rebuild_job",
@@ -2013,26 +2296,14 @@ impl AtelierStore {
         &self,
         asset_internal_id: Uuid,
     ) -> AtelierResult<Option<SimilarityProjection>> {
-        let row = sqlx::query(
-            r#"SELECT asset_internal_id, dhash_hex, palette_json, updated_at_utc
-               FROM atelier_similarity_projection
-               WHERE asset_internal_id = $1"#,
-        )
-        .bind(asset_internal_id)
-        .fetch_optional(self.pool())
-        .await?;
-        Ok(row.map(|row| SimilarityProjection {
-            asset_internal_id: row.get("asset_internal_id"),
-            dhash_hex: row.get("dhash_hex"),
-            palette_json: row.get("palette_json"),
-            updated_at_utc: row.get("updated_at_utc"),
-        }))
+        let row:Option<SimilarityProjectionRow>=self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_first(concat!("SELECT ",projection_select!()," FROM atelier_similarity_projection WHERE asset_internal_id=$value LIMIT 1;"),RecordBinding{value:RecordId::new("atelier_media_asset",SurrealUuid::from(asset_internal_id))}).await})).await?;
+        Ok(row.map(Into::into))
     }
 
     /// Find media assets perceptually similar to `target_hash` within a Hamming
     /// `threshold` (0..=64), excluding the target asset, ordered nearest-first.
     /// Mirrors legacy source `image.similar.search`: candidate hashes are pulled from
-    /// Postgres and scored with [`hamming_distance_hex64`] in-process (the dHash
+    /// the store and scored with [`hamming_distance_hex64`] in-process (the dHash
     /// space is small and bounded by `limit` candidates fetched). A read-only
     /// query, so no event is recorded.
     pub async fn find_similar_assets(
@@ -2051,21 +2322,12 @@ impl AtelierStore {
         let thr = threshold.clamp(0, 64);
         let cap = if limit <= 0 { 50 } else { limit };
 
-        let rows = sqlx::query(
-            r#"SELECT asset_internal_id, dhash_hex
-               FROM atelier_similarity_projection
-               WHERE dhash_hex IS NOT NULL
-                 AND ($1::uuid IS NULL OR asset_internal_id <> $1)
-               ORDER BY asset_internal_id ASC"#,
-        )
-        .bind(exclude_asset_internal_id)
-        .fetch_all(self.pool())
-        .await?;
+        let rows:Vec<SimilarityCandidateRow>=self.store().with_data_operation(move|ctx|Box::pin(async move{ctx.query_values("SELECT record::id(asset_internal_id) AS asset_internal_id,dhash_hex FROM atelier_similarity_projection WHERE dhash_hex != NONE AND ($value=NONE OR asset_internal_id != $value) ORDER BY asset_internal_id;",OptionalRecordBinding{value:exclude_asset_internal_id.map(|id|RecordId::new("atelier_media_asset",SurrealUuid::from(id)))}).await})).await?;
 
         let mut hits: Vec<SimilarityHit> = Vec::new();
-        for row in &rows {
-            let asset_internal_id: Uuid = row.get("asset_internal_id");
-            let dhash_hex: String = row.get("dhash_hex");
+        for row in rows {
+            let asset_internal_id: Uuid = row.asset_internal_id.into();
+            let dhash_hex = row.dhash_hex;
             let distance = hamming_distance_hex64(&target, &dhash_hex);
             if distance <= thr {
                 hits.push(SimilarityHit {
@@ -2086,43 +2348,1341 @@ impl AtelierStore {
     }
 }
 
+// ---------------------------------------------------------------------------
+// WP-CKC-posekit-overhaul MT-011 on SurrealDB: CKC search (fuzzy / vector /
+// combined over characters, sheets, albums, media, tags) and rich tag notes.
+//
+// The PostgreSQL reference ran one UNION query scored with pg_trgm and ranked
+// pgvector `<=>` distances in SQL. Neither exists on the embedded store, so the
+// catalog rows are read through bound SurrealQL and the candidate assembly,
+// trigram scoring and cosine ranking run deterministically in Rust, the same
+// split `storage::surreal::search_store` uses for LoomSearchV2. Embeddings are
+// persisted on `atelier_ckc_search_projection` (typed `array<float>` of the
+// canonical dimensionality) keyed by the typed target ref.
+// ---------------------------------------------------------------------------
+
+/// Embedding dimensionality pinned by the `atelier_ckc_search_projection`
+/// schema (`array::len(embedding) = 768`), the same canonical width LoomSearchV2
+/// uses.
+pub const CKC_SEARCH_EMBEDDING_DIM: usize = 768;
+
+/// Trigram similarity floor below which a candidate is not a fuzzy match
+/// (mirrors the reference `atelier_trgm_similarity(...) > 0.08`).
+const CKC_FUZZY_THRESHOLD: f64 = 0.08;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CkcTagNote {
+    pub tag_note_id: Uuid,
+    pub tag_id: Uuid,
+    pub tag_ref: String,
+    pub tag_text: String,
+    /// `None` is the global note; the store keeps `''` for it so the
+    /// `(tag_id, scope_ref)` UNIQUE index never depends on NONE semantics.
+    pub scope_ref: Option<String>,
+    pub note: String,
+    pub updated_by: String,
+    pub created_at_utc: DateTime<Utc>,
+    pub updated_at_utc: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug)]
+pub struct UpsertCkcTagNote {
+    pub tag_text: String,
+    pub scope_ref: Option<String>,
+    pub note: String,
+    pub updated_by: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum CkcSearchMode {
+    Fuzzy,
+    Vector,
+    Combined,
+}
+
+impl CkcSearchMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fuzzy => "fuzzy",
+            Self::Vector => "vector",
+            Self::Combined => "combined",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "fuzzy" | "text" | "keyword" => Some(Self::Fuzzy),
+            "vector" | "semantic" => Some(Self::Vector),
+            "combined" | "combo" | "hybrid" => Some(Self::Combined),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CkcSearchRequest {
+    pub query: String,
+    pub modes: Vec<CkcSearchMode>,
+    pub tags: Vec<String>,
+    pub character_internal_id: Option<Uuid>,
+    pub collection_id: Option<Uuid>,
+    pub media_asset_id: Option<Uuid>,
+    pub similar_to_asset_id: Option<Uuid>,
+    pub similar_to_dhash_hex: Option<String>,
+    pub limit: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CkcSearchResponse {
+    pub query: String,
+    pub search_modes: Vec<String>,
+    pub semantic_available: bool,
+    pub vector_source: String,
+    pub result_count: usize,
+    pub results: Vec<CkcSearchHit>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CkcSearchHit {
+    pub target_kind: String,
+    pub target_ref: String,
+    pub title: String,
+    pub snippet: String,
+    pub character_ref: Option<String>,
+    pub sheet_version_ref: Option<String>,
+    pub collection_ref: Option<String>,
+    pub media_ref: Option<String>,
+    pub tag_ref: Option<String>,
+    pub tags: Vec<String>,
+    pub tag_notes: Vec<CkcTagNoteHit>,
+    pub match_modes: Vec<String>,
+    pub fuzzy_score: f64,
+    pub vector_score: f64,
+    pub similarity_distance: Option<i32>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CkcTagNoteHit {
+    pub tag_ref: String,
+    pub tag_text: String,
+    pub scope_ref: Option<String>,
+    pub note: String,
+}
+
+#[derive(Clone, Debug)]
+struct CkcSearchCandidate {
+    target_kind: &'static str,
+    target_ref: String,
+    title: String,
+    search_text: String,
+    fuzzy_score: f64,
+    character_internal_id: Option<Uuid>,
+    sheet_version_id: Option<Uuid>,
+    collection_id: Option<Uuid>,
+    asset_id: Option<Uuid>,
+    tag_id: Option<Uuid>,
+    tags: Vec<String>,
+}
+
+fn normalize_search_modes(modes: &[CkcSearchMode]) -> Vec<CkcSearchMode> {
+    if modes.is_empty() {
+        return vec![CkcSearchMode::Fuzzy];
+    }
+    let mut out = Vec::new();
+    for mode in modes {
+        if !out.contains(mode) {
+            out.push(*mode);
+        }
+    }
+    out
+}
+
+fn mode_strings(modes: &[CkcSearchMode]) -> Vec<String> {
+    modes.iter().map(|mode| mode.as_str().to_owned()).collect()
+}
+
+fn wants_vector(modes: &[CkcSearchMode]) -> bool {
+    modes
+        .iter()
+        .any(|mode| matches!(mode, CkcSearchMode::Vector | CkcSearchMode::Combined))
+}
+
+fn wants_fuzzy(modes: &[CkcSearchMode]) -> bool {
+    modes
+        .iter()
+        .any(|mode| matches!(mode, CkcSearchMode::Fuzzy | CkcSearchMode::Combined))
+}
+
+fn wants_combined(modes: &[CkcSearchMode]) -> bool {
+    modes.iter().any(|mode| *mode == CkcSearchMode::Combined)
+}
+
+async fn embed_ckc_text(llm: &dyn LlmClient, text: &str) -> AtelierResult<Option<Vec<f32>>> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let model_id = llm.profile().model_id.clone();
+    let req = EmbeddingRequest::new(Uuid::now_v7(), text.to_owned(), model_id);
+    match llm.embedding(req).await {
+        Ok(response) => {
+            if response.vector.len() != CKC_SEARCH_EMBEDDING_DIM {
+                return Err(AtelierError::Validation(format!(
+                    "CKC search embedding dimensionality mismatch: expected {}, got {}",
+                    CKC_SEARCH_EMBEDDING_DIM,
+                    response.vector.len()
+                )));
+            }
+            if response.vector.iter().any(|value| !value.is_finite()) {
+                return Err(AtelierError::Validation(
+                    "CKC search embedding values must be finite".to_owned(),
+                ));
+            }
+            Ok(Some(response.vector))
+        }
+        // Any typed LLM error means no embedding model is available: degrade
+        // to fuzzy/dHash, never fabricate a vector.
+        Err(_) => Ok(None),
+    }
+}
+
+fn candidate_scope_refs(candidate: &CkcSearchCandidate) -> Vec<String> {
+    let mut refs = vec![candidate.target_ref.clone()];
+    if let Some(id) = candidate.character_internal_id {
+        refs.push(character_ref(id));
+    }
+    if let Some(id) = candidate.collection_id {
+        refs.push(collection_ref(id));
+    }
+    if let (Some(character_id), Some(version_id)) =
+        (candidate.character_internal_id, candidate.sheet_version_id)
+    {
+        refs.push(sheet_version_ref(character_id, version_id));
+    }
+    if let Some(id) = candidate.asset_id {
+        refs.push(media_asset_ref(id));
+    }
+    if let Some(id) = candidate.tag_id {
+        refs.push(tag_ref(id));
+    }
+    refs.sort();
+    refs.dedup();
+    refs
+}
+
+fn tag_note_scope_from_stored(scope_ref: String) -> Option<String> {
+    if scope_ref.is_empty() {
+        None
+    } else {
+        Some(scope_ref)
+    }
+}
+
+#[derive(SurrealValue)]
+struct CkcCharacterRow {
+    internal_id: SurrealUuid,
+    public_id: String,
+    display_name: String,
+}
+
+#[derive(SurrealValue)]
+struct CkcSheetRow {
+    version_id: SurrealUuid,
+    character_internal_id: SurrealUuid,
+    seq: i64,
+    raw_text: String,
+}
+
+#[derive(SurrealValue)]
+struct CkcCharacterTagRow {
+    character_internal_id: SurrealUuid,
+    text: String,
+}
+
+#[derive(SurrealValue)]
+struct CkcCollectionRow {
+    collection_id: SurrealUuid,
+    name: String,
+    notes: String,
+    tags_json: Vec<String>,
+    character_internal_id: Option<SurrealUuid>,
+    sheet_version_id: Option<SurrealUuid>,
+}
+
+#[derive(SurrealValue)]
+struct CkcCollectionItemRow {
+    collection_id: SurrealUuid,
+    member_asset_id: SurrealUuid,
+    content_hash: String,
+    mime: String,
+    source_provenance: Option<String>,
+    artifact_ref: String,
+}
+
+#[derive(SurrealValue)]
+struct CkcReviewRow {
+    asset_id: SurrealUuid,
+    notes: Option<String>,
+    review_status: String,
+}
+
+#[derive(SurrealValue)]
+struct CkcMediaTagRow {
+    asset_id: SurrealUuid,
+    text: String,
+}
+
+#[derive(SurrealValue)]
+struct CkcTagDictRow {
+    tag_id: SurrealUuid,
+    text: String,
+}
+
+#[derive(SurrealValue)]
+struct CkcTagNoteRow {
+    tag_note_id: SurrealUuid,
+    tag_id: SurrealUuid,
+    tag_text: String,
+    scope_ref: String,
+    note: String,
+    updated_by: String,
+    created_at_utc: Datetime,
+    updated_at_utc: Datetime,
+}
+
+impl From<CkcTagNoteRow> for CkcTagNote {
+    fn from(row: CkcTagNoteRow) -> Self {
+        let tag_id: Uuid = row.tag_id.into();
+        Self {
+            tag_note_id: row.tag_note_id.into(),
+            tag_id,
+            tag_ref: tag_ref(tag_id),
+            tag_text: row.tag_text,
+            scope_ref: tag_note_scope_from_stored(row.scope_ref),
+            note: row.note,
+            updated_by: row.updated_by,
+            created_at_utc: row.created_at_utc.into(),
+            updated_at_utc: row.updated_at_utc.into(),
+        }
+    }
+}
+
+#[derive(SurrealValue)]
+struct CkcProjectionStateRow {
+    target_ref: String,
+    search_text_hash: String,
+    embedding_model: Option<String>,
+    has_embedding: bool,
+}
+
+#[derive(SurrealValue)]
+struct CkcProjectionEmbeddingRow {
+    target_ref: String,
+    embedding: Vec<f64>,
+}
+
+#[derive(SurrealValue)]
+struct TargetRefsBinding {
+    target_refs: Vec<String>,
+}
+
+#[derive(Clone, SurrealValue)]
+struct UpsertCkcProjectionBindings {
+    rid: RecordId,
+    target_ref: String,
+    target_kind: String,
+    search_text_hash: String,
+    embedding: Vec<f64>,
+    embedding_model: String,
+}
+
+#[derive(SurrealValue)]
+struct TagNoteLookupBindings {
+    tag_text: String,
+    scope_ref: String,
+}
+
+#[derive(Clone, SurrealValue)]
+struct UpsertCkcTagNoteBindings {
+    tag_rid: RecordId,
+    tag_id: SurrealUuid,
+    tag_text: String,
+    note_rid: RecordId,
+    tag_note_id: SurrealUuid,
+    scope_ref: String,
+    note: String,
+    updated_by: String,
+}
+
+#[derive(SurrealValue)]
+struct SheetScopeBindings {
+    version_rid: RecordId,
+    character_ref: RecordId,
+}
+
+macro_rules! ckc_tag_note_select {
+    () => {
+        "tag_note_id, record::id(tag_id) AS tag_id, tag_id.text AS tag_text, scope_ref, note, \
+         updated_by, created_at_utc, updated_at_utc"
+    };
+}
+
+const CKC_CHARACTERS_STATEMENT: &str =
+    "SELECT internal_id, public_id, display_name FROM atelier_character;";
+const CKC_SHEETS_STATEMENT: &str =
+    "SELECT version_id, record::id(character_internal_id) AS character_internal_id, seq, raw_text \
+     FROM atelier_sheet_version;";
+const CKC_CHARACTER_TAGS_STATEMENT: &str =
+    "SELECT record::id(character_internal_id) AS character_internal_id, tag_id.text AS text \
+     FROM atelier_character_tag;";
+const CKC_COLLECTIONS_STATEMENT: &str =
+    "SELECT collection_id, name, notes, tags_json, \
+       IF character_internal_id = NONE { NONE } ELSE { record::id(character_internal_id) } \
+         AS character_internal_id, \
+       IF sheet_version_id = NONE { NONE } ELSE { record::id(sheet_version_id) } \
+         AS sheet_version_id \
+     FROM atelier_collection WHERE character_internal_id != NONE;";
+const CKC_COLLECTION_ITEMS_STATEMENT: &str =
+    "SELECT record::id(collection_id) AS collection_id, record::id(asset_id) AS member_asset_id, \
+       asset_id.content_hash AS content_hash, asset_id.mime AS mime, \
+       asset_id.source_provenance AS source_provenance, asset_id.artifact_ref AS artifact_ref, \
+       sort_order \
+     FROM atelier_collection_item ORDER BY sort_order ASC, member_asset_id ASC;";
+const CKC_REVIEW_STATEMENT: &str =
+    "SELECT record::id(asset_id) AS asset_id, notes, review_status FROM atelier_media_review_metadata;";
+const CKC_MEDIA_TAGS_STATEMENT: &str =
+    "SELECT record::id(asset_id) AS asset_id, tag_id.text AS text FROM atelier_media_asset_tag;";
+const CKC_TAG_DICT_STATEMENT: &str = "SELECT tag_id, text FROM atelier_tag ORDER BY text ASC;";
+const CKC_TAG_NOTES_STATEMENT: &str = concat!(
+    "SELECT ",
+    ckc_tag_note_select!(),
+    " FROM atelier_tag_note;"
+);
+const CKC_PROJECTION_STATE_STATEMENT: &str =
+    "SELECT target_ref, search_text_hash, embedding_model, embedding != NONE AS has_embedding \
+     FROM atelier_ckc_search_projection WHERE target_ref IN $target_refs;";
+const CKC_PROJECTION_EMBEDDINGS_STATEMENT: &str =
+    "SELECT target_ref, embedding FROM atelier_ckc_search_projection \
+     WHERE embedding != NONE AND target_ref IN $target_refs;";
+const UPSERT_CKC_PROJECTION_STATEMENT: &str =
+    "UPSERT $rid SET target_ref = $target_ref, target_kind = $target_kind, \
+       search_text_hash = $search_text_hash, embedding = $embedding, \
+       embedding_model = $embedding_model, indexed_at_utc = time::now() RETURN NONE;";
+const CKC_TAG_NOTE_LOOKUP_STATEMENT: &str = concat!(
+    "SELECT ",
+    ckc_tag_note_select!(),
+    " FROM atelier_tag_note WHERE tag_id.text = $tag_text AND scope_ref = $scope_ref LIMIT 1;"
+);
+const SHEET_SCOPE_EXISTS_STATEMENT: &str =
+    "RETURN count(SELECT id FROM atelier_sheet_version \
+                  WHERE id = $version_rid AND character_internal_id = $character_ref) > 0;";
+const RECORD_EXISTS_STATEMENT: &str = "RETURN record::exists($value);";
+
+/// Tag dictionary row (created on demand) + tag note upsert + event in ONE
+/// statement, so a rejected write never leaves an orphan tag. `note_rid` is the
+/// existing note's id when the caller found one, otherwise a fresh id; a note
+/// that appeared for the same `(tag, scope)` in between throws so the unique
+/// index is never raced.
+const UPSERT_CKC_TAG_NOTE_STATEMENT: &str = concat!(
+    "RETURN { \
+       LET $existing_tag = (SELECT VALUE id FROM atelier_tag WHERE text = $domain.tag_text LIMIT 1); \
+       IF $existing_tag = [] { \
+         CREATE $domain.tag_rid CONTENT { tag_id: $domain.tag_id, text: $domain.tag_text }; \
+       }; \
+       LET $tag_ref = (SELECT VALUE id FROM atelier_tag WHERE text = $domain.tag_text LIMIT 1)[0]; \
+       LET $existing_note = (SELECT VALUE id FROM atelier_tag_note \
+                             WHERE tag_id = $tag_ref AND scope_ref = $domain.scope_ref LIMIT 1)[0]; \
+       IF $existing_note != NONE AND $existing_note != $domain.note_rid { \
+         THROW 'ckc_tag_note_concurrent_create'; \
+       }; ",
+    atelier_event_sql!(),
+    " IF $existing_note = NONE { \
+         CREATE $domain.note_rid CONTENT { tag_note_id: $domain.tag_note_id, tag_id: $tag_ref, \
+           scope_ref: $domain.scope_ref, note: $domain.note, updated_by: $domain.updated_by }; \
+       } ELSE { \
+         UPDATE $domain.note_rid SET note = $domain.note, updated_by = $domain.updated_by, \
+           updated_at_utc = time::now(); \
+       }; \
+       RETURN (SELECT ",
+    ckc_tag_note_select!(),
+    " FROM $domain.note_rid); };"
+);
+
+impl AtelierStore {
+    async fn ckc_record_exists(&self, record: RecordId) -> AtelierResult<bool> {
+        let exists: Option<bool> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_first(RECORD_EXISTS_STATEMENT, RecordBinding { value: record })
+                        .await
+                })
+            })
+            .await?;
+        Ok(exists.unwrap_or(false))
+    }
+
+    /// A tag note scope must be a typed atelier ref whose target exists:
+    /// `atelier://character`, `atelier://sheet` (version must belong to the
+    /// named character), `atelier://collection`, `atelier://media`, or
+    /// `atelier://tag`.
+    async fn validate_ckc_tag_note_scope_ref(&self, scope_ref: &str) -> AtelierResult<()> {
+        let exists = if let Some(id) = parse_character_ref(scope_ref) {
+            self.ckc_record_exists(RecordId::new("atelier_character", SurrealUuid::from(id)))
+                .await?
+        } else if let Some((character_id, version_id)) = parse_sheet_version_ref(scope_ref) {
+            let bindings = SheetScopeBindings {
+                version_rid: RecordId::new("atelier_sheet_version", SurrealUuid::from(version_id)),
+                character_ref: RecordId::new("atelier_character", SurrealUuid::from(character_id)),
+            };
+            let exists: Option<bool> = self
+                .store()
+                .with_data_operation(move |ctx| {
+                    Box::pin(async move { ctx.query_first(SHEET_SCOPE_EXISTS_STATEMENT, bindings).await })
+                })
+                .await?;
+            exists.unwrap_or(false)
+        } else if let Some(id) = parse_collection_ref(scope_ref) {
+            self.ckc_record_exists(RecordId::new("atelier_collection", SurrealUuid::from(id)))
+                .await?
+        } else if let Some(id) = parse_media_asset_ref(scope_ref) {
+            self.ckc_record_exists(RecordId::new("atelier_media_asset", SurrealUuid::from(id)))
+                .await?
+        } else if let Some(id) = parse_tag_ref(scope_ref) {
+            self.ckc_record_exists(RecordId::new("atelier_tag", SurrealUuid::from(id)))
+                .await?
+        } else {
+            return Err(AtelierError::Validation(
+                "tag note scope_ref must be a valid atelier://character, atelier://sheet, atelier://collection, atelier://media, or atelier://tag ref".into(),
+            ));
+        };
+        if !exists {
+            return Err(AtelierError::Validation(
+                "tag note scope_ref target does not exist".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Create or update the rich note for `(tag, scope)`. The tag dictionary
+    /// row is created on demand inside the same statement as the note and its
+    /// `TAG_NOTE_UPSERTED` event; every validation (including scope-target
+    /// existence) happens before any write.
+    pub async fn upsert_ckc_tag_note(&self, input: &UpsertCkcTagNote) -> AtelierResult<CkcTagNote> {
+        let tag_text = normalize_tag(&input.tag_text);
+        if tag_text.is_empty() {
+            return Err(AtelierError::Validation(
+                "tag note tag_text must not be empty".into(),
+            ));
+        }
+        let scope_ref = match input.scope_ref.as_deref() {
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() || trimmed != raw {
+                    return Err(AtelierError::Validation(
+                        "tag note scope_ref must not be empty or padded".into(),
+                    ));
+                }
+                reject_legacy_runtime_ref("tag note scope_ref", raw)?;
+                if !raw.starts_with("atelier://") {
+                    return Err(AtelierError::Validation(
+                        "tag note scope_ref must be an atelier:// typed ref".into(),
+                    ));
+                }
+                self.validate_ckc_tag_note_scope_ref(raw).await?;
+                Some(raw.to_owned())
+            }
+            None => None,
+        };
+        let note = input.note.trim();
+        if note.is_empty() || note != input.note {
+            return Err(AtelierError::Validation(
+                "tag note must not be empty or padded".into(),
+            ));
+        }
+        let updated_by = input.updated_by.trim();
+        if updated_by.is_empty() || updated_by != input.updated_by {
+            return Err(AtelierError::Validation(
+                "tag note updated_by must not be empty or padded".into(),
+            ));
+        }
+        let stored_scope = scope_ref.clone().unwrap_or_default();
+
+        let lookup = TagNoteLookupBindings {
+            tag_text: tag_text.clone(),
+            scope_ref: stored_scope.clone(),
+        };
+        let existing: Option<CkcTagNoteRow> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move { ctx.query_first(CKC_TAG_NOTE_LOOKUP_STATEMENT, lookup).await })
+            })
+            .await?;
+        let tag_note_id: Uuid = existing
+            .map(|row| row.tag_note_id.into())
+            .unwrap_or_else(Uuid::now_v7);
+        let candidate_tag_id = Uuid::now_v7();
+        let bindings = UpsertCkcTagNoteBindings {
+            tag_rid: RecordId::new("atelier_tag", SurrealUuid::from(candidate_tag_id)),
+            tag_id: SurrealUuid::from(candidate_tag_id),
+            tag_text: tag_text.clone(),
+            note_rid: RecordId::new("atelier_tag_note", SurrealUuid::from(tag_note_id)),
+            tag_note_id: SurrealUuid::from(tag_note_id),
+            scope_ref: stored_scope,
+            note: note.to_owned(),
+            updated_by: updated_by.to_owned(),
+        };
+        let row: Option<CkcTagNoteRow> = self
+            .write_with_event(
+                UPSERT_CKC_TAG_NOTE_STATEMENT,
+                bindings,
+                search_event_family::TAG_NOTE_UPSERTED,
+                "atelier_tag_note",
+                &tag_note_id.to_string(),
+                serde_json::json!({
+                    "tag_note_id": tag_note_id,
+                    "tag_text": tag_text,
+                    "scope_ref": scope_ref,
+                    "updated_by": updated_by,
+                }),
+            )
+            .await
+            .map_err(|error| {
+                let text = error.to_string();
+                if text.contains("ckc_tag_note_concurrent_create")
+                    || text.contains("uq_atelier_tag_note_tag_scope")
+                {
+                    AtelierError::Conflict(format!(
+                        "tag note for tag_text={tag_text:?} scope_ref={scope_ref:?} was created concurrently; retry"
+                    ))
+                } else {
+                    error
+                }
+            })?;
+        row.map(CkcTagNote::from).ok_or_else(|| {
+            AtelierError::Internal("upserting a tag note returned no row".to_owned())
+        })
+    }
+
+    /// Every tag note, newest catalog order irrelevant: callers filter by tag
+    /// text and scope.
+    async fn load_ckc_tag_notes(&self) -> AtelierResult<Vec<CkcTagNote>> {
+        let rows: Vec<CkcTagNoteRow> = self
+            .store()
+            .with_data_operation(|ctx| {
+                Box::pin(async move { ctx.query_values(CKC_TAG_NOTES_STATEMENT, EmptyBindings {}).await })
+            })
+            .await?;
+        let mut notes: Vec<CkcTagNote> = rows.into_iter().map(Into::into).collect();
+        notes.sort_by(|a, b| {
+            a.tag_text
+                .cmp(&b.tag_text)
+                .then_with(|| a.scope_ref.cmp(&b.scope_ref))
+        });
+        Ok(notes)
+    }
+
+    async fn ckc_rows<R>(&self, statement: &'static str) -> AtelierResult<Vec<R>>
+    where
+        R: SurrealValue + Send + 'static,
+    {
+        Ok(self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move { ctx.query_values(statement, EmptyBindings {}).await })
+            })
+            .await?)
+    }
+
+    /// Assemble the CKC candidate set (characters, sheets, character-scoped
+    /// albums, album media, tags) from the catalog rows and score it. This is
+    /// the reference UNION query executed in Rust: every table is read through
+    /// bound SurrealQL and joined by id here, the trigram score is computed per
+    /// candidate, and the same containment / similarity pre-filter and
+    /// `prefetch_limit` cap apply.
+    async fn ckc_search_candidates(
+        &self,
+        request: &CkcSearchRequest,
+        modes: &[CkcSearchMode],
+        prefetch_limit: usize,
+    ) -> AtelierResult<Vec<CkcSearchCandidate>> {
+        let query = request.query.trim();
+        let allow_vector_scan = wants_vector(modes);
+
+        let characters: Vec<CkcCharacterRow> = self.ckc_rows(CKC_CHARACTERS_STATEMENT).await?;
+        let sheets: Vec<CkcSheetRow> = self.ckc_rows(CKC_SHEETS_STATEMENT).await?;
+        let character_tag_rows: Vec<CkcCharacterTagRow> =
+            self.ckc_rows(CKC_CHARACTER_TAGS_STATEMENT).await?;
+        let collections: Vec<CkcCollectionRow> = self.ckc_rows(CKC_COLLECTIONS_STATEMENT).await?;
+        let items: Vec<CkcCollectionItemRow> = self.ckc_rows(CKC_COLLECTION_ITEMS_STATEMENT).await?;
+        let reviews: Vec<CkcReviewRow> = self.ckc_rows(CKC_REVIEW_STATEMENT).await?;
+        let media_tag_rows: Vec<CkcMediaTagRow> = self.ckc_rows(CKC_MEDIA_TAGS_STATEMENT).await?;
+        let tag_dict: Vec<CkcTagDictRow> = self.ckc_rows(CKC_TAG_DICT_STATEMENT).await?;
+        let tag_notes = self.load_ckc_tag_notes().await?;
+
+        let mut character_tags: HashMap<Uuid, Vec<String>> = HashMap::new();
+        for row in character_tag_rows {
+            character_tags
+                .entry(row.character_internal_id.into())
+                .or_default()
+                .push(row.text);
+        }
+        for tags in character_tags.values_mut() {
+            *tags = merged_tag_sets(&[tags.as_slice()]);
+        }
+        let mut media_tags: HashMap<Uuid, Vec<String>> = HashMap::new();
+        for row in media_tag_rows {
+            media_tags
+                .entry(row.asset_id.into())
+                .or_default()
+                .push(row.text);
+        }
+        for tags in media_tags.values_mut() {
+            *tags = merged_tag_sets(&[tags.as_slice()]);
+        }
+        let reviews: HashMap<Uuid, CkcReviewRow> = reviews
+            .into_iter()
+            .map(|row| (Uuid::from(row.asset_id), row))
+            .collect();
+        let characters: HashMap<Uuid, CkcCharacterRow> = characters
+            .into_iter()
+            .map(|row| (Uuid::from(row.internal_id), row))
+            .collect();
+        let mut latest_sheet: HashMap<Uuid, &CkcSheetRow> = HashMap::new();
+        for sheet in &sheets {
+            let character_id: Uuid = sheet.character_internal_id.into();
+            match latest_sheet.get(&character_id) {
+                Some(current) if current.seq >= sheet.seq => {}
+                _ => {
+                    latest_sheet.insert(character_id, sheet);
+                }
+            }
+        }
+        let collections_by_id: HashMap<Uuid, &CkcCollectionRow> = collections
+            .iter()
+            .map(|row| (Uuid::from(row.collection_id), row))
+            .collect();
+        let empty_tags: Vec<String> = Vec::new();
+
+        let mut candidates: Vec<CkcSearchCandidate> = Vec::new();
+
+        for (character_id, character) in &characters {
+            let tags = character_tags.get(character_id).unwrap_or(&empty_tags);
+            let sheet = latest_sheet.get(character_id);
+            let tags_json = tags_text(tags);
+            candidates.push(CkcSearchCandidate {
+                target_kind: "character",
+                target_ref: character_ref(*character_id),
+                title: character.display_name.clone(),
+                search_text: join_search_text(&[
+                    Some(&character.display_name),
+                    Some(&character.public_id),
+                    sheet.map(|sheet| sheet.raw_text.as_str()),
+                    tags_json.as_deref(),
+                ]),
+                fuzzy_score: 0.0,
+                character_internal_id: Some(*character_id),
+                sheet_version_id: sheet.map(|sheet| sheet.version_id.into()),
+                collection_id: None,
+                asset_id: None,
+                tag_id: None,
+                tags: tags.clone(),
+            });
+        }
+
+        for sheet in &sheets {
+            let character_id: Uuid = sheet.character_internal_id.into();
+            let Some(character) = characters.get(&character_id) else {
+                continue;
+            };
+            let version_id: Uuid = sheet.version_id.into();
+            let tags = character_tags.get(&character_id).unwrap_or(&empty_tags);
+            let tags_json = tags_text(tags);
+            candidates.push(CkcSearchCandidate {
+                target_kind: "sheet",
+                target_ref: sheet_version_ref(character_id, version_id),
+                title: format!("{} sheet v{}", character.display_name, sheet.seq),
+                search_text: join_search_text(&[
+                    Some(&character.display_name),
+                    Some(&character.public_id),
+                    Some(&sheet.raw_text),
+                    tags_json.as_deref(),
+                ]),
+                fuzzy_score: 0.0,
+                character_internal_id: Some(character_id),
+                sheet_version_id: Some(version_id),
+                collection_id: None,
+                asset_id: None,
+                tag_id: None,
+                tags: tags.clone(),
+            });
+        }
+
+        for collection in &collections {
+            let Some(character_id) = collection.character_internal_id.map(Uuid::from) else {
+                continue;
+            };
+            let collection_id: Uuid = collection.collection_id.into();
+            let character = characters.get(&character_id);
+            let sheet = latest_sheet.get(&character_id);
+            let char_tags = character_tags.get(&character_id).unwrap_or(&empty_tags);
+            let collection_tags_json = tags_text(&collection.tags_json);
+            let char_tags_json = tags_text(char_tags);
+            candidates.push(CkcSearchCandidate {
+                target_kind: "album",
+                target_ref: collection_ref(collection_id),
+                title: collection.name.clone(),
+                search_text: join_search_text(&[
+                    Some(&collection.name),
+                    Some(&collection.notes),
+                    collection_tags_json.as_deref(),
+                    character.map(|character| character.display_name.as_str()),
+                    sheet.map(|sheet| sheet.raw_text.as_str()),
+                    char_tags_json.as_deref(),
+                ]),
+                fuzzy_score: 0.0,
+                character_internal_id: Some(character_id),
+                sheet_version_id: collection.sheet_version_id.map(Uuid::from),
+                collection_id: Some(collection_id),
+                asset_id: None,
+                tag_id: None,
+                tags: merged_tag_sets(&[collection.tags_json.as_slice(), char_tags.as_slice()]),
+            });
+        }
+
+        // The same asset linked into several character albums is one search
+        // target: the first (album-ordered) membership supplies the title and
+        // every membership contributes its album context to the search text.
+        let mut media_index: HashMap<Uuid, usize> = HashMap::new();
+        for item in &items {
+            let collection_id: Uuid = item.collection_id.into();
+            let Some(collection) = collections_by_id.get(&collection_id) else {
+                continue;
+            };
+            let Some(character_id) = collection.character_internal_id.map(Uuid::from) else {
+                continue;
+            };
+            let asset_id: Uuid = item.member_asset_id.into();
+            let character = characters.get(&character_id);
+            let sheet = latest_sheet.get(&character_id);
+            let char_tags = character_tags.get(&character_id).unwrap_or(&empty_tags);
+            let asset_tags = media_tags.get(&asset_id).unwrap_or(&empty_tags);
+            let review = reviews.get(&asset_id);
+            let media_tags_json = tags_text(asset_tags);
+            let collection_tags_json = tags_text(&collection.tags_json);
+            let char_tags_json = tags_text(char_tags);
+            let context_text = join_search_text(&[
+                Some(&collection.name),
+                Some(&collection.notes),
+                collection_tags_json.as_deref(),
+                character.map(|character| character.display_name.as_str()),
+                sheet.map(|sheet| sheet.raw_text.as_str()),
+                char_tags_json.as_deref(),
+            ]);
+            let merged_tags = merged_tag_sets(&[
+                asset_tags.as_slice(),
+                collection.tags_json.as_slice(),
+                char_tags.as_slice(),
+            ]);
+            if let Some(index) = media_index.get(&asset_id) {
+                let existing = &mut candidates[*index];
+                if !context_text.is_empty() {
+                    existing.search_text.push('\n');
+                    existing.search_text.push_str(&context_text);
+                }
+                existing.tags = merged_tag_sets(&[existing.tags.as_slice(), merged_tags.as_slice()]);
+                continue;
+            }
+            let title_source = item
+                .source_provenance
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| item.content_hash.chars().take(16).collect());
+            media_index.insert(asset_id, candidates.len());
+            candidates.push(CkcSearchCandidate {
+                target_kind: "media",
+                target_ref: media_asset_ref(asset_id),
+                title: format!("{title_source} / {}", collection.name),
+                search_text: join_search_text(&[
+                    Some(&item.content_hash),
+                    Some(&item.mime),
+                    item.source_provenance.as_deref(),
+                    Some(&item.artifact_ref),
+                    review.and_then(|review| review.notes.as_deref()),
+                    review.map(|review| review.review_status.as_str()),
+                    media_tags_json.as_deref(),
+                    Some(&context_text),
+                ]),
+                fuzzy_score: 0.0,
+                character_internal_id: Some(character_id),
+                sheet_version_id: collection.sheet_version_id.map(Uuid::from),
+                collection_id: Some(collection_id),
+                asset_id: Some(asset_id),
+                tag_id: None,
+                tags: merged_tags,
+            });
+        }
+
+        for tag in &tag_dict {
+            let tag_id: Uuid = tag.tag_id.into();
+            let mut parts: Vec<Option<&str>> = vec![Some(tag.text.as_str())];
+            for note in tag_notes.iter().filter(|note| note.tag_id == tag_id) {
+                parts.push(Some(note.note.as_str()));
+                parts.push(note.scope_ref.as_deref());
+            }
+            candidates.push(CkcSearchCandidate {
+                target_kind: "tag",
+                target_ref: tag_ref(tag_id),
+                title: tag.text.clone(),
+                search_text: join_search_text(&parts),
+                fuzzy_score: 0.0,
+                character_internal_id: None,
+                sheet_version_id: None,
+                collection_id: None,
+                asset_id: None,
+                tag_id: Some(tag_id),
+                tags: vec![normalize_tag(&tag.text)],
+            });
+        }
+
+        let lower_query = query.to_ascii_lowercase();
+        let mut scored: Vec<CkcSearchCandidate> = candidates
+            .into_iter()
+            .filter(|candidate| {
+                request
+                    .character_internal_id
+                    .map_or(true, |id| candidate.character_internal_id == Some(id))
+                    && request
+                        .collection_id
+                        .map_or(true, |id| candidate.collection_id == Some(id))
+                    && request
+                        .media_asset_id
+                        .map_or(true, |id| candidate.asset_id == Some(id))
+            })
+            .map(|mut candidate| {
+                candidate.fuzzy_score =
+                    ckc_fuzzy_score(&candidate.title, &candidate.search_text, query);
+                candidate
+            })
+            .filter(|candidate| {
+                query.is_empty()
+                    || allow_vector_scan
+                    || candidate.search_text.to_ascii_lowercase().contains(&lower_query)
+                    || candidate.title.to_ascii_lowercase().contains(&lower_query)
+                    || candidate.fuzzy_score > CKC_FUZZY_THRESHOLD
+            })
+            .collect();
+        scored.sort_by(|a, b| {
+            b.fuzzy_score
+                .partial_cmp(&a.fuzzy_score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.target_kind.cmp(b.target_kind))
+                .then_with(|| a.target_ref.cmp(&b.target_ref))
+        });
+        scored.truncate(prefetch_limit);
+        Ok(scored)
+    }
+
+    /// Bring the semantic projection of every candidate up to date: a row whose
+    /// `search_text_hash` and `embedding_model` already match is left alone,
+    /// everything else is (re)embedded through the configured model runtime.
+    async fn refresh_ckc_semantic_projections(
+        &self,
+        candidates: &[CkcSearchCandidate],
+        llm: &dyn LlmClient,
+    ) -> AtelierResult<()> {
+        if candidates.is_empty() {
+            return Ok(());
+        }
+        let embedding_model = llm.profile().model_id.clone();
+        let target_refs: Vec<String> = candidates
+            .iter()
+            .map(|candidate| candidate.target_ref.clone())
+            .collect();
+        let state_rows: Vec<CkcProjectionStateRow> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        CKC_PROJECTION_STATE_STATEMENT,
+                        TargetRefsBinding { target_refs },
+                    )
+                    .await
+                })
+            })
+            .await?;
+        let state: HashMap<String, CkcProjectionStateRow> = state_rows
+            .into_iter()
+            .map(|row| (row.target_ref.clone(), row))
+            .collect();
+        for candidate in candidates {
+            let search_text_hash = event_ref_for_text(&candidate.search_text);
+            let is_current = state.get(&candidate.target_ref).is_some_and(|row| {
+                row.search_text_hash == search_text_hash
+                    && row.embedding_model.as_deref() == Some(embedding_model.as_str())
+                    && row.has_embedding
+            });
+            if is_current {
+                continue;
+            }
+            let Some(embedding) = embed_ckc_text(llm, &candidate.search_text).await? else {
+                continue;
+            };
+            let bindings = UpsertCkcProjectionBindings {
+                rid: RecordId::new("atelier_ckc_search_projection", candidate.target_ref.clone()),
+                target_ref: candidate.target_ref.clone(),
+                target_kind: candidate.target_kind.to_owned(),
+                search_text_hash,
+                embedding: embedding.iter().map(|value| f64::from(*value)).collect(),
+                embedding_model: embedding_model.clone(),
+            };
+            self.store()
+                .with_data_operation(move |ctx| {
+                    Box::pin(async move {
+                        ctx.execute_returning(UPSERT_CKC_PROJECTION_STATEMENT, bindings)
+                            .await
+                    })
+                })
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Cosine similarity of the query embedding against every stored candidate
+    /// projection, clamped at zero (the reference `GREATEST(0, 1 - <=>)`).
+    async fn ckc_semantic_scores_for_candidates(
+        &self,
+        candidates: &[CkcSearchCandidate],
+        query_embedding: &[f32],
+    ) -> AtelierResult<HashMap<String, f64>> {
+        if candidates.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let target_refs: Vec<String> = candidates
+            .iter()
+            .map(|candidate| candidate.target_ref.clone())
+            .collect();
+        let rows: Vec<CkcProjectionEmbeddingRow> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        CKC_PROJECTION_EMBEDDINGS_STATEMENT,
+                        TargetRefsBinding { target_refs },
+                    )
+                    .await
+                })
+            })
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let score = cosine_similarity_stored(&row.embedding, query_embedding).max(0.0);
+                (row.target_ref, score)
+            })
+            .collect())
+    }
+
+    fn ckc_tag_notes_for_candidate(
+        candidate: &CkcSearchCandidate,
+        tag_notes: &[CkcTagNote],
+    ) -> Vec<CkcTagNoteHit> {
+        if candidate.tags.is_empty() {
+            return Vec::new();
+        }
+        let scope_refs = candidate_scope_refs(candidate);
+        tag_notes
+            .iter()
+            .filter(|note| candidate.tags.iter().any(|tag| tag == &note.tag_text))
+            .filter(|note| match note.scope_ref.as_deref() {
+                None => true,
+                Some(scope) => scope_refs.iter().any(|candidate_scope| candidate_scope == scope),
+            })
+            .map(|note| CkcTagNoteHit {
+                tag_ref: note.tag_ref.clone(),
+                tag_text: note.tag_text.clone(),
+                scope_ref: note.scope_ref.clone(),
+                note: note.note.clone(),
+            })
+            .collect()
+    }
+
+    /// Fuzzy / vector / combined CKC search. `llm` supplies the embedding
+    /// runtime for the vector leg; `None` (or a runtime without an embedding
+    /// endpoint) degrades to trigram + dHash similarity with
+    /// `semantic_available = false`, never a fabricated vector.
+    pub async fn ckc_search(
+        &self,
+        request: CkcSearchRequest,
+        llm: Option<&dyn LlmClient>,
+    ) -> AtelierResult<CkcSearchResponse> {
+        let modes = normalize_search_modes(&request.modes);
+        let query = request.query.trim().to_owned();
+        let vector_requested = wants_vector(&modes);
+        let limit = request.limit.clamp(1, 100);
+        let prefetch_limit = if vector_requested {
+            5_000
+        } else {
+            (limit * 8).clamp(50, 500)
+        } as usize;
+        let required_tags = normalized_search_tags(&request.tags);
+        let query_terms = ckc_query_terms(&query);
+        let tag_notes = self.load_ckc_tag_notes().await?;
+        let mut candidates = self
+            .ckc_search_candidates(&request, &modes, prefetch_limit)
+            .await?;
+
+        if !required_tags.is_empty() {
+            candidates.retain(|candidate| contains_all_tags(&candidate.tags, &required_tags));
+        }
+
+        let mut similarity_distances: HashMap<Uuid, i32> = HashMap::new();
+        let target_hash = if let Some(hash) = request.similar_to_dhash_hex.as_deref() {
+            Some(hash.trim().to_ascii_lowercase())
+        } else if let Some(asset_id) = request.similar_to_asset_id {
+            self.get_similarity_projection(asset_id)
+                .await?
+                .and_then(|projection| projection.dhash_hex)
+        } else {
+            None
+        };
+        if let Some(hash) = target_hash.as_deref() {
+            for hit in self
+                .find_similar_assets(hash, 16, 100, request.similar_to_asset_id)
+                .await?
+            {
+                similarity_distances.insert(hit.asset_internal_id, hit.distance);
+            }
+            if let Some(asset_id) = request.similar_to_asset_id {
+                similarity_distances.insert(asset_id, 0);
+            }
+        }
+
+        let query_embedding = if vector_requested {
+            match llm {
+                Some(llm) => embed_ckc_text(llm, &query).await?,
+                None => None,
+            }
+        } else {
+            None
+        };
+        let semantic_available = query_embedding.is_some();
+        let semantic_scores = if let (Some(llm), Some(query_embedding)) = (llm, &query_embedding) {
+            self.refresh_ckc_semantic_projections(&candidates, llm)
+                .await?;
+            self.ckc_semantic_scores_for_candidates(&candidates, query_embedding)
+                .await?
+        } else {
+            HashMap::new()
+        };
+        let vector_source = match (vector_requested, semantic_available, target_hash.is_some()) {
+            (true, true, true) => "llm_embedding+surreal_vector_projection+dhash_similarity",
+            (true, true, false) => "llm_embedding+surreal_vector_projection",
+            (true, false, true) => "semantic_unavailable_no_embedding_model+dhash_similarity",
+            (true, false, false) => "semantic_unavailable_no_embedding_model",
+            (false, _, true) => "dhash_similarity",
+            (false, _, false) => "not_requested",
+        }
+        .to_owned();
+
+        let mut scored = Vec::new();
+        for candidate in candidates {
+            let token_match = ckc_candidate_matches_query_terms(&candidate.title, &candidate.search_text, &query_terms);
+            let fuzzy_matched =
+                query.is_empty() || token_match || candidate.fuzzy_score > CKC_FUZZY_THRESHOLD;
+            let fuzzy_score = if token_match && !query.is_empty() {
+                candidate.fuzzy_score.max(0.75)
+            } else {
+                candidate.fuzzy_score
+            };
+            let semantic_score = semantic_scores
+                .get(&candidate.target_ref)
+                .copied()
+                .unwrap_or(0.0);
+            let similarity_distance = candidate
+                .asset_id
+                .and_then(|asset_id| similarity_distances.get(&asset_id).copied());
+            let similarity_score = similarity_distance
+                .map(|distance| 1.0 - (f64::from(distance.clamp(0, 64)) / 64.0))
+                .unwrap_or(0.0);
+            let vector_score = semantic_score.max(similarity_score);
+            let mut match_modes = BTreeSet::new();
+            if wants_fuzzy(&modes) && fuzzy_matched {
+                match_modes.insert("fuzzy".to_owned());
+            }
+            if vector_requested && semantic_score > 0.0 {
+                match_modes.insert("vector".to_owned());
+            }
+            if vector_requested && similarity_distance.is_some() {
+                match_modes.insert("image_similarity".to_owned());
+            }
+            if wants_combined(&modes) {
+                match_modes.insert("combined".to_owned());
+            }
+            if wants_combined(&modes) && !query.is_empty() && !fuzzy_matched {
+                continue;
+            }
+            if wants_combined(&modes) && similarity_distance.is_none() && target_hash.is_some() {
+                continue;
+            }
+            if wants_combined(&modes)
+                && target_hash.is_none()
+                && semantic_available
+                && semantic_score <= 0.0
+            {
+                continue;
+            }
+            if modes.as_slice() == [CkcSearchMode::Vector]
+                && semantic_score <= 0.0
+                && similarity_distance.is_none()
+            {
+                continue;
+            }
+            let tag_note_hits = Self::ckc_tag_notes_for_candidate(&candidate, &tag_notes);
+            scored.push(CkcSearchHit {
+                target_kind: candidate.target_kind.to_owned(),
+                target_ref: candidate.target_ref.clone(),
+                title: candidate.title.clone(),
+                snippet: text_snippet(&candidate.search_text, &query),
+                character_ref: candidate.character_internal_id.map(character_ref),
+                sheet_version_ref: candidate.sheet_version_id.and_then(|version_id| {
+                    candidate
+                        .character_internal_id
+                        .map(|character_id| sheet_version_ref(character_id, version_id))
+                }),
+                collection_ref: candidate.collection_id.map(collection_ref),
+                media_ref: candidate.asset_id.map(media_asset_ref),
+                tag_ref: candidate.tag_id.map(tag_ref),
+                tags: candidate.tags.clone(),
+                tag_notes: tag_note_hits,
+                match_modes: match_modes.into_iter().collect(),
+                fuzzy_score,
+                vector_score,
+                similarity_distance,
+            });
+        }
+
+        scored.sort_by(|a, b| {
+            let a_score = a.fuzzy_score + a.vector_score;
+            let b_score = b.fuzzy_score + b.vector_score;
+            b_score
+                .partial_cmp(&a_score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.target_kind.cmp(&b.target_kind))
+                .then_with(|| a.target_ref.cmp(&b.target_ref))
+        });
+        scored.truncate(limit as usize);
+
+        Ok(CkcSearchResponse {
+            query,
+            search_modes: mode_strings(&modes),
+            semantic_available,
+            vector_source,
+            result_count: scored.len(),
+            results: scored,
+        })
+    }
+}
+
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+    use crate::storage::surreal::{bootstrap_schema, SurrealStorage, SurrealStorageConfig};
 
-    #[test]
-    fn hex64_validation() {
-        assert!(is_hex64("0123456789abcdef"));
-        assert!(is_hex64("FFFFFFFFFFFFFFFF"));
-        assert!(!is_hex64("0123456789abcde")); // 15 chars
-        assert!(!is_hex64("0123456789abcdeg")); // non-hex
-        assert!(!is_hex64(""));
-    }
 
-    #[test]
-    fn hamming_matches_legacy_source_semantics() {
-        // Identical hashes => 0.
-        assert_eq!(
-            hamming_distance_hex64("0000000000000000", "0000000000000000"),
-            0
-        );
-        // Single bit set => 1.
-        assert_eq!(
-            hamming_distance_hex64("0000000000000000", "0000000000000001"),
-            1
-        );
-        // All bits differ => 64.
-        assert_eq!(
-            hamming_distance_hex64("0000000000000000", "ffffffffffffffff"),
-            64
-        );
-        // Invalid input => max distance 64.
-        assert_eq!(hamming_distance_hex64("zzzz", "0000000000000000"), 64);
-    }
+    #[tokio::test]
+    async fn similarity_exclusion_uses_uuid_record_identity_in_embedded_surreal() {
+        #[derive(SurrealValue)]
+        struct SeedBindings {
+            excluded: RecordId,
+            included: RecordId,
+            excluded_hash: String,
+            included_hash: String,
+        }
 
-    #[test]
-    fn tag_normalization() {
-        assert_eq!(normalize_tag("  BlondE "), "blonde");
-        assert_eq!(normalize_tag("Red Hair"), "red hair");
+        let directory = tempfile::tempdir().expect("create isolated SurrealDB directory");
+        eprintln!("MT136_SIMILARITY_STEP open");
+        let storage = SurrealStorage::open(
+            SurrealStorageConfig::for_data_dir(directory.path()).expect("build storage config"),
+        )
+        .await
+        .expect("open embedded SurrealDB");
+        eprintln!("MT136_SIMILARITY_STEP bootstrap");
+        bootstrap_schema(&storage)
+            .await
+            .expect("bootstrap embedded SurrealDB schema");
+        eprintln!("MT136_SIMILARITY_STEP seed_assets");
+
+        let excluded_id = Uuid::now_v7();
+        let included_id = Uuid::now_v7();
+        let target_hash = "0000000000000000";
+        storage
+            .with_data_operation({
+                let bindings = SeedBindings {
+                    excluded: RecordId::new(
+                        "atelier_media_asset",
+                        SurrealUuid::from(excluded_id),
+                    ),
+                    included: RecordId::new(
+                        "atelier_media_asset",
+                        SurrealUuid::from(included_id),
+                    ),
+                    excluded_hash: format!("mt136-excluded-{excluded_id}"),
+                    included_hash: format!("mt136-included-{included_id}"),
+                };
+                move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_values::<surrealdb::types::Value, _>(
+                            "CREATE $excluded CONTENT { asset_id: record::id($excluded), content_hash: $excluded_hash, mime: 'image/png', byte_len: 1, artifact_ref: 'artifact://mt136/excluded' } RETURN NONE; CREATE $included CONTENT { asset_id: record::id($included), content_hash: $included_hash, mime: 'image/png', byte_len: 1, artifact_ref: 'artifact://mt136/included' } RETURN NONE;",
+                            bindings,
+                        )
+                        .await
+                        .map(|_| ())
+                    })
+                }
+            })
+            .await
+            .expect("seed UUID-keyed media assets");
+
+        let store = AtelierStore::new(storage.clone());
+        eprintln!("MT136_SIMILARITY_STEP upsert_excluded");
+        store
+            .upsert_similarity_projection(excluded_id, Some(target_hash), serde_json::json!({}))
+            .await
+            .expect("store excluded projection");
+        eprintln!("MT136_SIMILARITY_STEP upsert_included");
+        store
+            .upsert_similarity_projection(
+                included_id,
+                Some("0000000000000001"),
+                serde_json::json!({}),
+            )
+            .await
+            .expect("store included projection");
+
+        eprintln!("MT136_SIMILARITY_STEP query_exclusion");
+        let hits = store
+            .find_similar_assets(target_hash, 4, 50, Some(excluded_id))
+            .await
+            .expect("query similarity projection with exclusion");
+        assert!(
+            hits.iter().any(|hit| hit.asset_internal_id == included_id),
+            "the non-excluded UUID-keyed asset must remain visible"
+        );
+        assert!(
+            hits.iter().all(|hit| hit.asset_internal_id != excluded_id),
+            "the excluded UUID-keyed asset must be absent"
+        );
+
+        eprintln!("MT136_SIMILARITY_STEP shutdown");
+        drop(store);
+        storage.shutdown().await.expect("close embedded SurrealDB");
+        drop(storage);
+        directory
+            .close()
+            .expect("remove isolated SurrealDB directory");
+        eprintln!("MT136_SIMILARITY_STEP complete");
     }
 }

@@ -18,61 +18,134 @@ use handshake_core::kernel::crdt::yjs_bridge::{
     push_yjs_update, YjsPushOutcomeV1, YjsUpdateEnvelopeV1, YJS_UPDATE_ENCODING_V1,
     YJS_UPDATE_ENVELOPE_SCHEMA_ID,
 };
-use handshake_core::storage::tests::{postgres_backend_with_pool_from_env, PostgresTestBackend};
-use handshake_core::storage::StorageError;
+use handshake_core::storage::knowledge::{
+    KnowledgePermissionScope, KnowledgeRedactionState, KnowledgeSourceKind, KnowledgeSpanKind,
+    KnowledgeStore, NewKnowledgeSource, NewKnowledgeSpan,
+};
+use handshake_core::storage::surreal::{
+    bootstrap_schema, RowFilter, SurrealDatabase, SurrealStorage, SurrealStorageConfig,
+};
+use handshake_core::storage::tests::{embedded_test_backend, EmbeddedTestBackend};
+use handshake_core::storage::{Database, NewWorkspace, WriteContext};
+use serde_json::json;
+use yrs::{Doc, ReadTxn, Text, Transact};
 
-async fn backend_or_blocked() -> PostgresTestBackend {
-    match postgres_backend_with_pool_from_env().await {
+async fn embedded_backend_or_blocked() -> EmbeddedTestBackend {
+    match embedded_test_backend().await {
         Ok(backend) => backend,
-        Err(StorageError::Validation(msg)) if msg.contains("POSTGRES_TEST_URL not set") => {
-            panic!("ENVIRONMENT_BLOCKED: WP-009 CRDT proof tests require POSTGRES_TEST_URL; {msg}");
-        }
-        Err(err) => panic!("failed to init postgres backend: {err:?}"),
+        Err(err) => panic!("failed to init embedded backend: {err:?}"),
     }
+}
+
+async fn reopen_embedded_store(
+    backend: &EmbeddedTestBackend,
+) -> (SurrealStorage, std::sync::Arc<dyn Database>) {
+    backend
+        .storage
+        .shutdown()
+        .await
+        .expect("close original embedded CRDT proof store");
+    let reopened = SurrealStorage::open(
+        SurrealStorageConfig::for_data_dir(&backend.data_dir)
+            .expect("configure reopened embedded CRDT proof store"),
+    )
+    .await
+    .expect("reopen embedded CRDT proof store");
+    bootstrap_schema(&reopened)
+        .await
+        .expect("bootstrap reopened CRDT proof schema");
+    let database: std::sync::Arc<dyn Database> =
+        std::sync::Arc::new(SurrealDatabase::new(reopened.clone()));
+    (reopened, database)
+}
+
+async fn close_reopened_and_remove(reopened: SurrealStorage, backend: EmbeddedTestBackend) {
+    reopened
+        .shutdown()
+        .await
+        .expect("close reopened CRDT proof store");
+    drop(reopened);
+    backend
+        .close_and_remove()
+        .await
+        .expect("remove embedded CRDT proof store");
 }
 
 /// Authority-hardening #1 fixture: create a real workspace + source + span and
 /// return `(workspace_id, span_id)`. The span is a live (non-stale),
 /// same-workspace `KSP-` row, so a proposal in `workspace_id` citing `span_id`
 /// has promotable evidence. `stale` controls whether the source is retired.
-async fn live_span_fixture(pool: &sqlx::PgPool, label: &str, stale: bool) -> (String, String) {
-    let workspace_id = format!("ws-span-{label}");
-    let source_id = format!("KSRC-{}", uuid::Uuid::now_v7().simple());
-    let span_id = format!("KSP-{}", uuid::Uuid::now_v7().simple());
-    let hash = "a".repeat(64);
-
-    sqlx::query("INSERT INTO workspaces (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING")
-        .bind(&workspace_id)
-        .bind(format!("span-fixture-{label}"))
-        .execute(pool)
+async fn live_span_fixture(
+    backend: &EmbeddedTestBackend,
+    label: &str,
+    stale: bool,
+) -> (String, String) {
+    let db = SurrealDatabase::new(backend.storage.clone());
+    let workspace_id = db
+        .create_workspace(
+            &WriteContext::human(None),
+            NewWorkspace {
+                name: format!("span-fixture-{label}"),
+            },
+        )
         .await
-        .expect("insert workspace");
-    sqlx::query(
-        r#"INSERT INTO knowledge_sources
-           (source_id, workspace_id, source_kind, content_hash, stale)
-           VALUES ($1, $2, 'external_import', $3, $4)"#,
-    )
-    .bind(&source_id)
-    .bind(&workspace_id)
-    .bind(&hash)
-    .bind(stale)
-    .execute(pool)
-    .await
-    .expect("insert source");
-    sqlx::query(
-        r#"INSERT INTO knowledge_spans
-           (span_id, source_id, span_kind, range_start, range_end,
-            content_sha256, parser_version)
-           VALUES ($1, $2, 'byte', 0, 16, $3, 'v1')"#,
-    )
-    .bind(&span_id)
-    .bind(&source_id)
-    .bind(&hash)
-    .execute(pool)
-    .await
-    .expect("insert span");
+        .expect("create workspace")
+        .id;
+    let hash = "a".repeat(64);
+    let source = db
+        .upsert_knowledge_source(NewKnowledgeSource {
+            workspace_id: workspace_id.clone(),
+            root_id: None,
+            source_kind: KnowledgeSourceKind::ExternalImport,
+            relative_path: None,
+            asset_id: None,
+            loom_block_id: None,
+            document_id: None,
+            content_hash: hash.clone(),
+            size_bytes: Some(16),
+            provenance: json!({"fixture": "crdt_proof", "label": label}),
+            permission_scope: KnowledgePermissionScope::Workspace,
+            redaction_state: KnowledgeRedactionState::None,
+            source_modified_at: None,
+        })
+        .await
+        .expect("create source");
+    let span = db
+        .create_knowledge_span(NewKnowledgeSpan {
+            source_id: source.source_id.clone(),
+            span_kind: KnowledgeSpanKind::Byte,
+            range_start: 0,
+            range_end: 16,
+            line_start: None,
+            line_end: None,
+            section_path: None,
+            content_sha256: hash,
+            parser_version: "v1".to_string(),
+            extraction_receipt_event_id: None,
+            index_run_id: None,
+            display_snippet: Some("embedded CRDT proof span".to_string()),
+        })
+        .await
+        .expect("create span");
+    if stale {
+        db.mark_knowledge_source_stale(&source.source_id)
+            .await
+            .expect("mark source stale");
+    }
+    (workspace_id, span.span_id)
+}
 
-    (workspace_id, span_id)
+/// The first content of the Yjs client `client_id`, as an editor sends it.
+fn yjs_text_update(client_id: u32, payload: &[u8]) -> Vec<u8> {
+    let document = Doc::with_client_id(u64::from(client_id));
+    let body = document.get_or_insert_text("body");
+    let before = document.transact().state_vector();
+    body.push(
+        &mut document.transact_mut(),
+        String::from_utf8_lossy(payload).as_ref(),
+    );
+    let encoded = document.transact().encode_diff_v1(&before);
+    encoded
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -88,6 +161,7 @@ fn envelope(
     after: &KnowledgeStateVectorV1,
 ) -> YjsUpdateEnvelopeV1 {
     let site = derive_knowledge_site_id(workspace_id, crdt_document_id, actor);
+    let update = yjs_text_update(site.yjs_client_id, bytes);
     YjsUpdateEnvelopeV1 {
         schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.to_string(),
         workspace_id: workspace_id.to_string(),
@@ -99,8 +173,8 @@ fn envelope(
         session_id: session_id.to_string(),
         trace_id: format!("trace-{update_id}"),
         document_schema_id: "hsk.doc.rich_document@1".to_string(),
-        update_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
-        update_sha256: sha256_hex(bytes),
+        update_b64: base64::engine::general_purpose::STANDARD.encode(&update),
+        update_sha256: sha256_hex(&update),
         state_vector_before: before.encode(),
         state_vector_after: after.encode(),
         encoding: YJS_UPDATE_ENCODING_V1.to_string(),
@@ -128,14 +202,364 @@ mod mt_077_promotion_e2e {
     use serde_json::json;
     use uuid::Uuid;
 
+    /// The first update of `crdt_doc`, as one editor sends it.
+    fn first_update(ws: &str, doc: &str, crdt_doc: &str, update_id: &str) -> YjsUpdateEnvelopeV1 {
+        let actor =
+            KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op-atomic").expect("actor");
+        let site = derive_knowledge_site_id(ws, crdt_doc, &actor);
+        let base = KnowledgeStateVectorV1::new();
+        let mut after = base.clone();
+        after.increment(&site.site_id);
+        envelope(
+            ws,
+            doc,
+            crdt_doc,
+            update_id,
+            &actor,
+            "sr-atomic",
+            update_id.as_bytes(),
+            &base,
+            &after,
+        )
+    }
+
+    /// An event that no push writes, with a key of the caller's choice.
+    fn unrelated_event(idempotency_key: String) -> NewKernelEvent {
+        NewKernelEvent::builder(
+            "KTR-CRDT-ATOMIC",
+            "SR-CRDT-ATOMIC",
+            KernelEventType::ArtifactStored,
+            KernelActor::System("crdt-atomic-test".to_string()),
+        )
+        .aggregate("crdt_atomic_test", "unrelated")
+        .idempotency_key(idempotency_key)
+        .source_component("knowledge_crdt_proof_tests")
+        .payload(json!({"unrelated": true}))
+        .build()
+        .expect("unrelated event")
+    }
+
+    /// The API answers these texts with the constant 403.
+    fn assert_no_denial_text(message: &str) {
+        for text in ["HSK-403", "returned no row", "returned no record"] {
+            assert!(
+                !message.contains(text),
+                "a technical refusal is no denial: {message}"
+            );
+        }
+    }
+
+    /// WP-1 MT-018 AC-5: the store refuses the update, so the push leaves no event.
+    #[tokio::test]
+    async fn a_refused_update_leaves_no_event() {
+        use handshake_core::kernel::crdt::yjs_bridge::{
+            envelope_to_update_record, validate_yjs_update_envelope,
+        };
+
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-atomic-{suffix}");
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+
+        // An update of another document holds the bytes reference that the push needs.
+        let holder = first_update(&ws, "doc-holder", &crdt_doc, "u-1");
+        let holder_event = db
+            .append_kernel_event(unrelated_event(format!("crdt-atomic-holder:{suffix}")))
+            .await
+            .expect("holder event");
+        let validated = validate_yjs_update_envelope(&holder).expect("holder envelope");
+        let record = envelope_to_update_record(&holder, &validated, 1, &holder_event.event_id);
+        db.append_kernel_crdt_update(record, validated.update_bytes.clone())
+            .await
+            .expect("holder update");
+
+        let push = first_update(&ws, "doc-refused", &crdt_doc, "u-1");
+        let error = push_yjs_update(db.as_ref(), &push)
+            .await
+            .expect_err("the bytes reference is taken");
+        assert_no_denial_text(&error.to_string());
+
+        let events = db
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", &crdt_doc)
+            .await
+            .expect("events");
+        assert!(
+            events.is_empty(),
+            "the refused update left an event: {events:?}"
+        );
+        let updates = db
+            .list_kernel_crdt_updates(&ws, "doc-refused", &crdt_doc)
+            .await
+            .expect("updates");
+        assert!(updates.is_empty(), "{updates:?}");
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
+    #[tokio::test]
+    async fn a_refused_event_leaves_no_update() {
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-atomic-{suffix}");
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+        db.append_kernel_event(unrelated_event(format!(
+            "knowledge-crdt-update:{crdt_doc}:u-1"
+        )))
+        .await
+        .expect("another event under the key of the push");
+
+        let push = first_update(&ws, "doc-atomic", &crdt_doc, "u-1");
+        let error = push_yjs_update(db.as_ref(), &push)
+            .await
+            .expect_err("the event key is taken by other content");
+        assert_no_denial_text(&error.to_string());
+        let updates = db
+            .list_kernel_crdt_updates(&ws, "doc-atomic", &crdt_doc)
+            .await
+            .expect("updates");
+        assert!(
+            updates.is_empty(),
+            "the refused event left an update: {updates:?}"
+        );
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
+    /// The old order could stop between event and update. The repeated push uses that event, and
+    /// one more repeat writes nothing.
+    #[tokio::test]
+    async fn a_repeated_push_keeps_one_event_and_one_update() {
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-atomic-{suffix}");
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+        let push = first_update(&ws, "doc-atomic", &crdt_doc, "u-1");
+        let actor =
+            KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op-atomic").expect("actor");
+        let left_alone = db
+            .append_kernel_event(
+                NewKernelEvent::builder(
+                    format!("KTR-KNOWLEDGE-CRDT-{crdt_doc}"),
+                    push.session_id.clone(),
+                    KernelEventType::KnowledgeCrdtUpdateRecorded,
+                    actor.to_kernel_actor(),
+                )
+                .aggregate("knowledge_crdt_document", crdt_doc.clone())
+                .idempotency_key(format!("knowledge-crdt-update:{crdt_doc}:u-1"))
+                .correlation_id(push.trace_id.clone())
+                .source_component("knowledge_crdt_yjs_bridge")
+                .payload(json!({
+                    "workspace_id": push.workspace_id,
+                    "update_id": push.update_id,
+                    "update_seq": 1,
+                    "actor_id": push.actor_id,
+                    "site_id": push.site_id,
+                    "update_sha256": push.update_sha256,
+                    "state_vector_before": push.state_vector_before,
+                    "state_vector_after": push.state_vector_after,
+                }))
+                .build()
+                .expect("event of an interrupted push"),
+            )
+            .await
+            .expect("append the event alone");
+
+        match push_yjs_update(db.as_ref(), &push).await.expect("push") {
+            YjsPushOutcomeV1::Stored {
+                update_seq,
+                event_ledger_event_id,
+                ..
+            } => {
+                assert_eq!(update_seq, 1);
+                assert_eq!(event_ledger_event_id, left_alone.event_id);
+            }
+            other => panic!("the push after the interruption is stored, got {other:?}"),
+        }
+        match push_yjs_update(db.as_ref(), &push).await.expect("repeat") {
+            YjsPushOutcomeV1::AlreadyStored {
+                update_seq,
+                event_ledger_event_id,
+                ..
+            } => {
+                assert_eq!(update_seq, 1);
+                assert_eq!(event_ledger_event_id, left_alone.event_id);
+            }
+            other => panic!("the repeat finds the stored update, got {other:?}"),
+        }
+
+        let events = db
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", &crdt_doc)
+            .await
+            .expect("events");
+        assert_eq!(events.len(), 1, "{events:?}");
+        let updates = db
+            .list_kernel_crdt_updates(&ws, "doc-atomic", &crdt_doc)
+            .await
+            .expect("updates");
+        assert_eq!(updates.len(), 1, "{updates:?}");
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
+    /// Another process can take the sequence between the read and the write of a push. The store
+    /// then names the sequence index, which `push_yjs_update` answers with a retryable denial.
+    #[tokio::test]
+    async fn a_taken_sequence_is_named_and_a_repeated_write_returns_the_stored_update() {
+        use handshake_core::kernel::crdt::yjs_bridge::{
+            envelope_to_update_record, validate_yjs_update_envelope,
+        };
+
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-atomic-{suffix}");
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+        let write = |update_id: &str| {
+            let update = first_update(&ws, "doc-atomic", &crdt_doc, update_id);
+            let validated = validate_yjs_update_envelope(&update).expect("envelope");
+            let record = envelope_to_update_record(&update, &validated, 1, "");
+            let event = unrelated_event(format!("crdt-atomic:{suffix}:{update_id}"));
+            db.append_kernel_crdt_update_with_event(record, validated.update_bytes, event)
+        };
+
+        let first = write("u-1").await.expect("first write");
+        assert!(!first.event_ledger_event_id.is_empty());
+        assert_eq!(write("u-1").await.expect("repeated write"), first);
+        let error = write("u-2")
+            .await
+            .expect_err("sequence 1 is taken")
+            .to_string();
+        assert!(error.contains("idx_kernel_crdt_updates_seq"), "{error}");
+        assert_no_denial_text(&error);
+
+        let events = db
+            .list_kernel_events_for_aggregate("crdt_atomic_test", "unrelated")
+            .await
+            .expect("events");
+        assert_eq!(
+            events.len(),
+            1,
+            "only the stored update has an event: {events:?}"
+        );
+        assert_eq!(events[0].event_id, first.event_ledger_event_id);
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
+    /// Two pushes on one base start together. Either may win; the other one must leave no event.
+    #[tokio::test]
+    async fn two_concurrent_pushes_on_one_base_store_one_update_and_one_event() {
+        use handshake_core::kernel::crdt::yjs_bridge::YjsPushDenialReasonV1;
+
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-race-{suffix}");
+        let doc = format!("doc-race-{suffix}");
+        let crdt_doc = format!("crdt-race-{suffix}");
+        let base = KnowledgeStateVectorV1::new();
+        let push = |kind: KnowledgeActorKind, update_id: &str| {
+            let actor = KnowledgeActorIdV1::new(kind, "racer").expect("actor");
+            let site = derive_knowledge_site_id(&ws, &crdt_doc, &actor);
+            let mut after = base.clone();
+            after.increment(&site.site_id);
+            envelope(
+                &ws,
+                &doc,
+                &crdt_doc,
+                update_id,
+                &actor,
+                "sr-race",
+                update_id.as_bytes(),
+                &base,
+                &after,
+            )
+        };
+        let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+        let pushes = [
+            push(KnowledgeActorKind::Operator, "race-operator"),
+            push(KnowledgeActorKind::LocalModel, "race-model"),
+        ]
+        .map(|update| {
+            let (db, barrier) = (db.clone(), barrier.clone());
+            tokio::spawn(async move {
+                barrier.wait().await;
+                let outcome = push_yjs_update(db.as_ref(), &update).await.expect("push");
+                (update, outcome)
+            })
+        });
+        let mut stored = Vec::new();
+        let mut denied = Vec::new();
+        for task in pushes {
+            match task.await.expect("push task") {
+                (update, YjsPushOutcomeV1::Stored { update_seq, event_ledger_event_id, .. }) => {
+                    stored.push((update, update_seq, event_ledger_event_id));
+                }
+                (update, YjsPushOutcomeV1::Denied { denial }) => denied.push((update, denial)),
+                (_, other) => panic!("a new update is stored or denied, got {other:?}"),
+            }
+        }
+        assert_eq!((stored.len(), denied.len()), (1, 1), "{stored:?} {denied:?}");
+        let (winner, update_seq, event_id) = &stored[0];
+        let (loser, denial) = &denied[0];
+        assert_eq!(*update_seq, 1);
+        assert_eq!(denial.update_id, loser.update_id);
+        match &denial.reason {
+            YjsPushDenialReasonV1::StaleBase { head_update_seq, head_state_vector, .. } => {
+                assert_eq!(*head_update_seq, 1);
+                assert_eq!(head_state_vector, &winner.state_vector_after);
+            }
+            other => panic!("expected StaleBase, got {other:?}"),
+        }
+
+        let records = db
+            .list_kernel_crdt_updates(&ws, &doc, &crdt_doc)
+            .await
+            .expect("list updates");
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].update_id, winner.update_id);
+        assert_eq!(&records[0].event_ledger_event_id, event_id);
+        let events = db
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", &crdt_doc)
+            .await
+            .expect("events");
+        assert_eq!(events.len(), 1, "the denied push leaves no event: {events:?}");
+        assert_eq!(&events[0].event_id, event_id);
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
     /// End-to-end battery: draft updates -> snapshot -> promotion ->
     /// EventLedger events -> replay reconstructs identical state;
     /// duplicate/stale idempotency rejections proven on every leg.
     #[tokio::test]
     async fn drafts_snapshot_promote_replay_identically_with_idempotency() {
-        let backend = backend_or_blocked().await;
+        let backend = embedded_backend_or_blocked().await;
         let db = backend.database.clone();
-        let pool = backend.postgres_pool.clone();
+        let pool = backend.storage.clone();
         let suffix = Uuid::now_v7().simple().to_string();
         let ws = format!("ws-mt077-{suffix}");
         let doc = format!("doc-mt077-{suffix}");
@@ -351,7 +775,7 @@ mod mt_077_promotion_e2e {
         // A proposal grounded on a LIVE span promotes (stays green) and is the
         // subject of the exactly-once ledger assertions below.
         let (span_ws, live_span_id) =
-            live_span_fixture(&pool, &format!("mt077-{suffix}"), false).await;
+            live_span_fixture(&backend, &format!("mt077-{suffix}"), false).await;
         let proposal = match record_graph_proposal(
             db.as_ref(),
             &pool,
@@ -514,6 +938,70 @@ mod mt_077_promotion_e2e {
             restored.doc_json["content"][0]["content"][0]["text"],
             "e2e state"
         );
+
+        drop(pool);
+        drop(db);
+        let (reopened, reopened_db) = reopen_embedded_store(&backend).await;
+        let reopened_records = reopened_db
+            .list_kernel_crdt_updates(&ws, &doc, &crdt_doc)
+            .await
+            .expect("list CRDT updates after reopen");
+        assert_eq!(reopened_records.len(), 3);
+        let reopened_plan = build_crdt_replay_plan(&reopened_records)
+            .expect("build replay plan from reopened CRDT updates");
+        assert_eq!(reopened_plan.final_state_vector, final_sv);
+        for (env, step) in envelopes.iter().zip(reopened_plan.ordered_updates.iter()) {
+            let bytes = reopened_db
+                .read_kernel_crdt_update_bytes(&step.update_bytes_ref)
+                .await
+                .expect("read reopened CRDT update bytes");
+            assert_eq!(sha256_hex(&bytes), env.update_sha256);
+        }
+        let reopened_snapshots = reopened_db
+            .list_kernel_crdt_snapshots(&ws, &doc, &crdt_doc)
+            .await
+            .expect("list CRDT snapshots after reopen");
+        assert_eq!(reopened_snapshots.len(), 1);
+        let reopened_snapshot_bytes = reopened_db
+            .read_kernel_crdt_snapshot_bytes(&reopened_snapshots[0].snapshot_bytes_ref)
+            .await
+            .expect("read CRDT snapshot bytes after reopen");
+        let reopened_document =
+            restore_rich_document_snapshot(&reopened_snapshots[0], &reopened_snapshot_bytes)
+                .expect("restore CRDT snapshot after reopen");
+        assert_eq!(reopened_document.state_vector, final_sv);
+        assert_eq!(
+            reopened_document.doc_json["content"][0]["content"][0]["text"],
+            "e2e state"
+        );
+        let reopened_fact = handshake_core::storage::knowledge_crdt::get_promoted_fact_by_proposal(
+            &reopened,
+            &proposal.proposal_id,
+        )
+        .await
+        .expect("read promoted fact after reopen")
+        .expect("promoted fact survives reopen");
+        assert_eq!(reopened_fact.fact_id, fact.fact_id);
+        let reopened_promotion_events = reopened_db
+            .list_kernel_events_for_aggregate("knowledge_graph_promotion", &proposal.proposal_id)
+            .await
+            .expect("list promotion events after reopen");
+        assert_eq!(
+            reopened_promotion_events
+                .iter()
+                .filter(|event| event.event_type == KernelEventType::PromotionRequested)
+                .count(),
+            1
+        );
+        assert_eq!(
+            reopened_promotion_events
+                .iter()
+                .filter(|event| event.event_type == KernelEventType::PromotionAccepted)
+                .count(),
+            1
+        );
+        drop(reopened_db);
+        close_reopened_and_remove(reopened, backend).await;
     }
 }
 
@@ -539,13 +1027,14 @@ mod mt_069_atomic_promotion {
     /// no longer diverges).
     #[tokio::test]
     async fn promotion_is_atomic_and_converges_after_crash_window() {
-        let backend = backend_or_blocked().await;
+        let backend = embedded_backend_or_blocked().await;
         let db = backend.database.clone();
-        let pool = backend.postgres_pool.clone();
+        let pool = backend.storage.clone();
         let suffix = Uuid::now_v7().simple().to_string();
         let operator =
             KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "atomic-op").expect("actor");
-        let (ws, span_id) = live_span_fixture(&pool, &format!("mt069atom-{suffix}"), false).await;
+        let (ws, span_id) =
+            live_span_fixture(&backend, &format!("mt069atom-{suffix}"), false).await;
 
         let proposal = match record_graph_proposal(
             db.as_ref(),
@@ -744,6 +1233,15 @@ mod mt_069_atomic_promotion {
                 .count(),
             1
         );
+        // MT-141: close the store on the test runtime; the `Drop` cleanup guard runs the
+        // shutdown on a helper thread and the current-thread runtime that hosts the
+        // embedded engine cannot answer it while `join()` blocks this thread.
+        drop(db);
+        drop(pool);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
     }
 }
 
@@ -753,7 +1251,7 @@ mod mt_078_no_external_relay {
 
     /// Static proof: the WP-009 CRDT surface declares no external sync
     /// server, relay, or hosted CRDT service — not in Cargo dependencies and
-    /// not in the CRDT/API source. The draft path speaks PostgreSQL only.
+    /// not in the CRDT/API source. The draft path speaks only to embedded storage.
     #[test]
     fn static_scan_finds_no_external_relay_dependency() {
         let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -814,11 +1312,11 @@ mod mt_078_no_external_relay {
 
     /// Runtime proof: a complete multi-actor draft cycle (push, idempotent
     /// replay, stale rejection, pull-equivalent listing) completes against
-    /// local PostgreSQL alone — no relay process, no external sync service,
-    /// and every durable byte ref uses the postgres:// scheme.
+    /// local embedded storage alone — no relay process, no external sync service,
+    /// and every durable byte ref uses the surreal:// scheme.
     #[tokio::test]
-    async fn full_draft_cycle_needs_only_postgres() {
-        let backend = backend_or_blocked().await;
+    async fn full_draft_cycle_needs_only_embedded_storage() {
+        let backend = embedded_backend_or_blocked().await;
         let db = backend.database.clone();
         let suffix = Uuid::now_v7().simple().to_string();
         let ws = format!("ws-mt078-{suffix}");
@@ -862,8 +1360,8 @@ mod mt_078_no_external_relay {
         assert_eq!(records.len(), 2);
         for record in &records {
             assert!(
-                record.update_bytes_ref.starts_with("postgres://"),
-                "durable refs must be postgres://, found {}",
+                record.update_bytes_ref.starts_with("surreal://"),
+                "durable refs must be surreal://, found {}",
                 record.update_bytes_ref
             );
             assert_eq!(
@@ -871,6 +1369,14 @@ mod mt_078_no_external_relay {
                 format!("knowledge-crdt:{crdt_doc}")
             );
         }
+        // MT-141: close the store on the test runtime; the `Drop` cleanup guard runs the
+        // shutdown on a helper thread and the current-thread runtime that hosts the
+        // embedded engine cannot answer it while `join()` blocks this thread.
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
     }
 }
 
@@ -880,11 +1386,16 @@ mod mt_080_spec_compatibility {
         knowledge_offline_draft_boundary_contract, validate_offline_draft_boundary_contract,
     };
     use handshake_core::kernel::crdt::persistence::{
-        kernel_crdt_postgres_update_log_contract, validate_crdt_update_record,
+        kernel_crdt_surreal_update_log_contract, validate_crdt_update_record,
         CrdtStorageAuthorityPosture,
     };
     use handshake_core::kernel::crdt::yjs_bridge::validate_yjs_update_envelope;
     use handshake_core::kernel::KernelEventType;
+    use handshake_core::storage::knowledge_crdt::{
+        get_promoted_fact_by_proposal, insert_denial_receipt, new_denial_receipt_id,
+        NewKnowledgeCrdtDenialReceipt,
+    };
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -893,12 +1404,18 @@ mod mt_080_spec_compatibility {
     /// changes MUST flow through WriteBoxV1 and EventLedger promotion."
     /// Proven over the real implementation: draft rows exist without any
     /// authority fact; the only path that creates an authority fact appends
-    /// the EventLedger promotion pair first; direct authority inserts
-    /// without ledger events are refused by the database itself.
+    /// the EventLedger promotion pair first; and the database itself refuses a
+    /// directly written fact whose promotion receipt does not exist, also for
+    /// the store owner. The database does not ask whether an existing event is
+    /// a promotion receipt; the promotion transaction does that.
     #[tokio::test]
     async fn must_authority_changes_flow_through_event_ledger_promotion() {
-        let backend = backend_or_blocked().await;
-        let pool = backend.postgres_pool.clone();
+        use handshake_core::kernel::crdt::graph_proposal::{
+            decide_graph_proposal, record_graph_proposal, GraphMutationKind,
+            GraphMutationProposalRequestV1, RecordGraphProposalOutcomeV1,
+        };
+
+        let backend = embedded_backend_or_blocked().await;
         let suffix = Uuid::now_v7().simple().to_string();
         let ws = format!("ws-mt080a-{suffix}");
         let doc = format!("doc-mt080a-{suffix}");
@@ -922,39 +1439,183 @@ mod mt_080_spec_compatibility {
         ));
 
         // ...and produces NO authority facts by itself.
-        let fact_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM knowledge_crdt_promoted_facts WHERE workspace_id = $1",
-        )
-        .bind(&ws)
-        .fetch_one(&pool)
-        .await
-        .expect("count facts");
+        let inspector = backend.storage.test_inspector();
+        let facts = inspector
+            .table_selector("knowledge_crdt_promoted_facts")
+            .await
+            .expect("select promoted facts table");
+        let fact_count = inspector
+            .row_count(
+                &facts,
+                RowFilter::FieldEquals {
+                    field: facts.field("workspace_id").expect("select workspace field"),
+                    value: ws.as_str().into(),
+                },
+            )
+            .await
+            .expect("count facts");
         assert_eq!(fact_count, 0, "drafting must not create authority");
 
-        // A direct authority write outside the promotion path is invalid:
-        // the fact table's FK to kernel_event_ledger refuses fabricated
-        // promotion receipts.
-        let direct = sqlx::query(
-            r#"
-            INSERT INTO knowledge_crdt_promoted_facts (
-                fact_id, proposal_id, workspace_id, mutation_kind,
-                fact_payload, source_span_refs, confidence, proposed_by,
-                promoted_by, promotion_requested_event_id,
-                promotion_accepted_event_id
-            )
-            VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FAV', '01ARZ3NDEKTSV4RRFFQ69G5FAW',
-                    $1, 'add_claim', '{}'::jsonb, '["KSP-x"]'::jsonb, 0.5,
-                    'local_model:rogue', 'operator:rogue',
-                    'fabricated-event-1', 'fabricated-event-2')
-            "#,
+        // A direct write needs an approved proposal and two existing events.
+        let session = format!("sr-{suffix}");
+        let (fact_ws, span_id) =
+            live_span_fixture(&backend, &format!("mt080a-{suffix}"), false).await;
+        let proposal = match record_graph_proposal(
+            backend.database.as_ref(),
+            &backend.storage,
+            GraphMutationProposalRequestV1 {
+                workspace_id: fact_ws.clone(),
+                mutation_kind: GraphMutationKind::AddClaim,
+                mutation_payload: json!({"claim_text": "written past the promotion"}),
+                source_span_refs: vec![span_id],
+                confidence: 0.7,
+                actor: operator.clone(),
+                session_id: session.clone(),
+                correlation_id: format!("corr-{suffix}"),
+                lease_id: None,
+            },
         )
-        .bind(&ws)
-        .execute(&pool)
-        .await;
-        assert!(
-            direct.is_err(),
-            "direct authority write without EventLedger receipts must fail"
-        );
+        .await
+        .expect("record flow")
+        {
+            RecordGraphProposalOutcomeV1::Recorded(row) => *row,
+            other => panic!("expected recorded draft, got {other:?}"),
+        };
+        decide_graph_proposal(
+            backend.database.as_ref(),
+            &backend.storage,
+            &proposal.proposal_id,
+            true,
+            &operator,
+            &session,
+            "approved",
+        )
+        .await
+        .expect("decide flow")
+        .expect("approved");
+        let proposals = inspector
+            .table_selector("knowledge_crdt_graph_proposals")
+            .await
+            .expect("select proposals table");
+        let ledger = inspector
+            .table_selector("kernel_event_ledger")
+            .await
+            .expect("select ledger table");
+        let field = |name: &str| facts.field(name).expect("select fact field");
+        let fact_id = format!("fact-direct-{suffix}");
+        let write_fact = async |requested: &str, accepted: &str| {
+            let text = |value: &str| TestMutationValue::string(value);
+            backend
+                .storage
+                .test_mutator()
+                .create_row(
+                    &facts,
+                    fact_id.as_str(),
+                    &[
+                        TestFieldMutation::new(field("fact_id"), text(fact_id.as_str())),
+                        TestFieldMutation::new(
+                            field("proposal_id"),
+                            TestMutationValue::record(&proposals, proposal.proposal_id.as_str()),
+                        ),
+                        TestFieldMutation::new(field("workspace_id"), text(fact_ws.as_str())),
+                        TestFieldMutation::new(
+                            field("mutation_kind"),
+                            text(proposal.mutation_kind.as_str()),
+                        ),
+                        TestFieldMutation::new(
+                            field("fact_payload"),
+                            TestMutationValue::json(proposal.mutation_payload.clone()),
+                        ),
+                        TestFieldMutation::new(
+                            field("source_span_refs"),
+                            TestMutationValue::json(proposal.source_span_refs.clone()),
+                        ),
+                        TestFieldMutation::new(
+                            field("confidence"),
+                            TestMutationValue::f64(proposal.confidence),
+                        ),
+                        TestFieldMutation::new(
+                            field("proposed_by"),
+                            text(proposal.actor_id.as_str()),
+                        ),
+                        TestFieldMutation::new(field("promoted_by"), text("spec-op")),
+                        TestFieldMutation::new(
+                            field("promotion_requested_event_id"),
+                            TestMutationValue::record(&ledger, requested),
+                        ),
+                        TestFieldMutation::new(
+                            field("promotion_accepted_event_id"),
+                            TestMutationValue::record(&ledger, accepted),
+                        ),
+                    ],
+                )
+                .await
+        };
+        let existing = proposal.recorded_event_id.as_str();
+        for (requested, accepted, refused_field) in [
+            ("KE-forged", existing, "promotion_requested_event_id"),
+            (existing, "KE-forged", "promotion_accepted_event_id"),
+        ] {
+            let error = write_fact(requested, accepted)
+                .await
+                .expect_err("a fact without its promotion receipt is refused");
+            assert!(error.to_string().contains(refused_field), "{error}");
+            assert!(
+                get_promoted_fact_by_proposal(&backend.storage, &proposal.proposal_id)
+                    .await
+                    .expect("read the fact")
+                    .is_none(),
+                "{refused_field}: nothing is stored"
+            );
+        }
+        write_fact(existing, existing)
+            .await
+            .expect("the same row with existing events is accepted, so only the receipt was refused");
+
+        // MT-141: close the store on the test runtime; the `Drop` cleanup guard runs the
+        // shutdown on a helper thread and the current-thread runtime that hosts the
+        // embedded engine cannot answer it while `join()` blocks this thread.
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
+    /// One direct write of a row as the store owner, past every Rust check.
+    async fn write_row(
+        storage: &SurrealStorage,
+        table: &str,
+        row_id: &str,
+        values: Vec<(&str, TestMutationValue)>,
+    ) -> Result<(), String> {
+        let table = storage
+            .test_inspector()
+            .table_selector(table)
+            .await
+            .expect("select the table");
+        let fields: Vec<_> = values
+            .into_iter()
+            .map(|(name, value)| {
+                TestFieldMutation::new(table.field(name).expect("select the field"), value)
+            })
+            .collect();
+        storage
+            .test_mutator()
+            .create_row(&table, row_id, &fields)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn stored_rows(storage: &SurrealStorage, table: &str) -> u64 {
+        let inspector = storage.test_inspector();
+        let table = inspector
+            .table_selector(table)
+            .await
+            .expect("select the table");
+        inspector
+            .row_count(&table, RowFilter::All)
+            .await
+            .expect("count the rows")
     }
 
     /// Spec 2.3.13.11: "AI edit proposals, graph mutation proposals, ...
@@ -963,7 +1624,7 @@ mod mt_080_spec_compatibility {
     /// Proven receipt-by-receipt over the real rows and events.
     #[tokio::test]
     async fn must_every_edit_class_leaves_typed_receipts() {
-        let backend = backend_or_blocked().await;
+        let backend = embedded_backend_or_blocked().await;
         let db = backend.database.clone();
         let suffix = Uuid::now_v7().simple().to_string();
         let ws = format!("ws-mt080b-{suffix}");
@@ -1017,91 +1678,201 @@ mod mt_080_spec_compatibility {
             .any(|event| event.event_type == KernelEventType::KnowledgeCrdtUpdateRecorded));
 
         // Graph mutation + AI edit proposal receipts are proven on real rows
-        // in knowledge_crdt_proposal_tests (MT-068/MT-074); here we pin the
-        // SCHEMA-level guarantee: the tables refuse rows without actor or
-        // span evidence (fail-closed receipts).
-        let pool = backend.postgres_pool.clone();
-        let spanless_graph = sqlx::query(
-            r#"
-            INSERT INTO knowledge_crdt_graph_proposals (
-                proposal_id, workspace_id, mutation_kind, mutation_payload,
-                source_span_refs, confidence, actor_id, actor_kind,
-                session_id, correlation_id, recorded_event_id
-            )
-            VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FB0', $1, 'add_claim', '{}'::jsonb,
-                    '"not-an-array"'::jsonb, 0.5, 'local_model:rogue',
-                    'local_model', 'sr', 'corr', $2)
-            "#,
-        )
-        .bind(&ws)
-        .bind(&record.event_ledger_event_id)
-        .execute(&pool)
-        .await;
-        assert!(
-            spanless_graph.is_err(),
-            "span-evidence receipt is mandatory"
-        );
+        // in knowledge_crdt_proposal_tests (MT-068/MT-074); here the tables
+        // themselves refuse a direct write without that evidence. In each pair
+        // only the evidence differs, and the row with it is accepted.
+        let text = |value: &str| TestMutationValue::string(value);
+        let ledger = backend
+            .storage
+            .test_inspector()
+            .table_selector("kernel_event_ledger")
+            .await
+            .expect("select ledger table");
+        let recorded_event =
+            || TestMutationValue::record(&ledger, record.event_ledger_event_id.as_str());
 
-        let anonymous_ai_edit = sqlx::query(
-            r#"
-            INSERT INTO knowledge_crdt_ai_edit_proposals (
-                proposal_id, workspace_id, document_id, crdt_document_id,
-                base_update_seq, base_state_vector, proposed_diff, diff_sha256,
-                source_span_citations, actor_id, actor_kind, session_id,
-                correlation_id, recorded_event_id
-            )
-            VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FB1', $1, $2, $3, 0, 'hsk-sv1:',
-                    '{}'::jsonb, repeat('a', 64), '["KSP-x"]'::jsonb,
-                    'operator:not-a-model', 'operator', 'sr', 'corr', $4)
-            "#,
+        let graph_table = "knowledge_crdt_graph_proposals";
+        let graph_id = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
+        let graph_row = |span_refs: serde_json::Value| {
+            vec![
+                ("proposal_id", text(graph_id)),
+                ("workspace_id", text(&ws)),
+                ("mutation_kind", text("add_claim")),
+                ("mutation_payload", TestMutationValue::json(json!({}))),
+                ("source_span_refs", TestMutationValue::json(span_refs)),
+                ("confidence", TestMutationValue::f64(0.5)),
+                ("actor_id", text("local_model:rogue")),
+                ("actor_kind", text("local_model")),
+                ("session_id", text("sr")),
+                ("correlation_id", text("corr")),
+                ("recorded_event_id", recorded_event()),
+            ]
+        };
+        let spanless_graph = write_row(
+            &backend.storage,
+            graph_table,
+            graph_id,
+            graph_row(json!("not-an-array")),
         )
-        .bind(&ws)
-        .bind(&doc)
-        .bind(&crdt_doc)
-        .bind(&record.event_ledger_event_id)
-        .execute(&pool)
-        .await;
+        .await
+        .expect_err("span-evidence receipt is mandatory");
         assert!(
-            anonymous_ai_edit.is_err(),
-            "AI edit proposals must carry a MODEL actor receipt"
+            spanless_graph.contains("for field `source_span_refs`"),
+            "refused for another reason: {spanless_graph}"
         );
+        assert_eq!(stored_rows(&backend.storage, graph_table).await, 0);
+        write_row(
+            &backend.storage,
+            graph_table,
+            graph_id,
+            graph_row(json!(["KSP-x"])),
+        )
+        .await
+        .expect("the same graph proposal with a span list is accepted");
+
+        let edit_table = "knowledge_crdt_ai_edit_proposals";
+        let edit_id = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
+        let edit_row = |actor_kind: &str| {
+            vec![
+                ("proposal_id", text(edit_id)),
+                ("workspace_id", text(&ws)),
+                ("document_id", text(&doc)),
+                ("crdt_document_id", text(&crdt_doc)),
+                ("base_update_seq", TestMutationValue::i64(0)),
+                ("base_state_vector", text("hsk-sv1:")),
+                ("proposed_diff", TestMutationValue::json(json!({}))),
+                ("diff_sha256", text(&"a".repeat(64))),
+                (
+                    "source_span_citations",
+                    TestMutationValue::json(json!(["KSP-x"])),
+                ),
+                ("actor_id", text("operator:not-a-model")),
+                ("actor_kind", text(actor_kind)),
+                ("session_id", text("sr")),
+                ("correlation_id", text("corr")),
+                ("recorded_event_id", recorded_event()),
+            ]
+        };
+        let anonymous_ai_edit =
+            write_row(&backend.storage, edit_table, edit_id, edit_row("operator"))
+                .await
+                .expect_err("AI edit proposals must carry a MODEL actor receipt");
+        assert!(
+            anonymous_ai_edit.contains("for field `actor_kind`"),
+            "refused for another reason: {anonymous_ai_edit}"
+        );
+        assert_eq!(stored_rows(&backend.storage, edit_table).await, 0);
+        write_row(
+            &backend.storage,
+            edit_table,
+            edit_id,
+            edit_row("local_model"),
+        )
+        .await
+        .expect("the same edit proposal with a model kind is accepted");
+
+        // MT-141: close the store on the test runtime; the `Drop` cleanup guard runs the
+        // shutdown on a helper thread and the current-thread runtime that hosts the
+        // embedded engine cannot answer it while `join()` blocks this thread.
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
     }
 
-    /// Spec 2.3.13.11: denial receipts are first-class. A denied write MUST
-    /// leave a durable, typed denial receipt (proven end-to-end in MT-070/
-    /// MT-076 tests); here: the receipt table itself refuses anonymous or
-    /// ledger-less denials, so the receipt guarantee cannot erode.
+    /// Spec 2.3.13.11: denial receipts are durable and typed. The embedded
+    /// write boundary must reject both an untyped actor and a dangling
+    /// EventLedger reference, without persisting either attempted receipt.
     #[tokio::test]
     async fn must_denial_receipts_are_durable_and_ledger_paired() {
-        let backend = backend_or_blocked().await;
-        let pool = backend.postgres_pool.clone();
-        let anonymous = sqlx::query(
-            r#"
-            INSERT INTO knowledge_crdt_denial_receipts (
-                receipt_id, receipt_kind, workspace_id, scope_ref, actor_id,
-                actor_kind, session_id, correlation_id, denial_payload,
-                event_ledger_event_id, idempotency_key
-            )
-            VALUES ('KCDR-00000000000000000000000000000000', 'stale_draft_save',
-                    'ws', 'crdt_document:x', 'not-a-typed-actor', 'operator',
-                    'sr', 'corr', '{}'::jsonb, 'fabricated-event', 'key-1')
-            "#,
+        let backend = embedded_backend_or_blocked().await;
+        let suffix = Uuid::now_v7().simple().to_string();
+        let typed_actor = KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "denial-proof")
+            .expect("typed actor");
+        let untyped_receipt_id = new_denial_receipt_id();
+        let untyped_error = insert_denial_receipt(
+            &backend.storage,
+            NewKnowledgeCrdtDenialReceipt {
+                receipt_id: untyped_receipt_id.clone(),
+                receipt_kind: "stale_draft_save".to_string(),
+                workspace_id: format!("ws-denial-{suffix}"),
+                document_id: Some(format!("doc-denial-{suffix}")),
+                crdt_document_id: Some(format!("crdt-denial-{suffix}")),
+                scope_ref: format!("crdt_document:crdt-denial-{suffix}"),
+                actor_id: "not-a-typed-actor".to_string(),
+                actor_kind: "operator".to_string(),
+                session_id: format!("sr-denial-{suffix}"),
+                correlation_id: format!("corr-denial-{suffix}"),
+                denial_payload: json!({"reason": "proof"}),
+                event_ledger_event_id: format!("fabricated-event-{suffix}"),
+                idempotency_key: format!("denial-untyped-{suffix}"),
+            },
         )
-        .execute(&pool)
-        .await;
+        .await
+        .expect_err("untyped denial actor must be rejected before persistence");
         assert!(
-            anonymous.is_err(),
-            "denial receipts require typed actors and real ledger events"
+            untyped_error.to_string().contains("actor id is not typed"),
+            "unexpected untyped-actor error: {untyped_error}"
         );
+
+        let dangling_receipt_id = new_denial_receipt_id();
+        let dangling_error = insert_denial_receipt(
+            &backend.storage,
+            NewKnowledgeCrdtDenialReceipt {
+                receipt_id: dangling_receipt_id.clone(),
+                receipt_kind: "stale_draft_save".to_string(),
+                workspace_id: format!("ws-denial-{suffix}"),
+                document_id: Some(format!("doc-denial-{suffix}")),
+                crdt_document_id: Some(format!("crdt-denial-{suffix}")),
+                scope_ref: format!("crdt_document:crdt-denial-{suffix}"),
+                actor_id: typed_actor.canonical(),
+                actor_kind: typed_actor.kind().as_str().to_string(),
+                session_id: format!("sr-denial-{suffix}"),
+                correlation_id: format!("corr-denial-{suffix}"),
+                denial_payload: json!({"reason": "proof"}),
+                event_ledger_event_id: format!("fabricated-event-{suffix}"),
+                idempotency_key: format!("denial-dangling-{suffix}"),
+            },
+        )
+        .await
+        .expect_err("dangling denial ledger reference must be rejected");
+        assert!(
+            !dangling_error.to_string().trim().is_empty(),
+            "dangling ledger rejection must carry a diagnostic"
+        );
+
+        let inspector = backend.storage.test_inspector();
+        let receipts = inspector
+            .table_selector("knowledge_crdt_denial_receipts")
+            .await
+            .expect("select denial receipt table");
+        for receipt_id in [untyped_receipt_id, dangling_receipt_id] {
+            assert_eq!(
+                inspector
+                    .row_count(&receipts, RowFilter::IdEquals(receipt_id))
+                    .await
+                    .expect("count attempted denial receipt"),
+                0,
+                "rejected denial receipt must not persist"
+            );
+        }
+        // MT-141: close the store on the test runtime; the `Drop` cleanup guard runs the
+        // shutdown on a helper thread and the current-thread runtime that hosts the
+        // embedded engine cannot answer it while `join()` blocks this thread.
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
     }
 
     /// Spec 2.3.13.11: storage-authority MUSTs. Browser/file/memory state is
     /// never CRDT authority; the typed posture and the update-log contract
-    /// reject every non-Postgres authority claim.
+    /// reject every non-Surreal authority claim.
     #[test]
-    fn must_postgres_event_ledger_is_the_only_crdt_authority() {
+    fn must_surreal_event_ledger_is_the_only_crdt_authority() {
         // The update-log contract names the denied authority surfaces.
-        let contract = kernel_crdt_postgres_update_log_contract();
+        let contract = kernel_crdt_surreal_update_log_contract();
         assert_eq!(contract.table_name, "kernel_crdt_updates");
         assert!(contract
             .denied_authority_refs
@@ -1186,7 +1957,7 @@ mod mt_080_spec_compatibility {
 
     /// Spec 2.3.13.11: "KnowledgeClaim ... Claims MUST carry ... evidence
     /// spans." Authority-hardening #6: the evidence-span-existence MUST had
-    /// no guard test. Prove it end-to-end on real PostgreSQL: a promotion
+    /// no guard test. Prove it end-to-end on the real embedded store: a promotion
     /// citing a non-existent `KSP-` span is REFUSED with a durable receipt and
     /// creates no authority fact — the MUST is enforced, not merely declared.
     #[tokio::test]
@@ -1202,9 +1973,9 @@ mod mt_080_spec_compatibility {
             get_promoted_fact_by_proposal, list_denial_receipts_for_scope, PromotionSpanRejection,
         };
 
-        let backend = backend_or_blocked().await;
+        let backend = embedded_backend_or_blocked().await;
         let db = backend.database.clone();
-        let pool = backend.postgres_pool.clone();
+        let pool = backend.storage.clone();
         let suffix = Uuid::now_v7().simple().to_string();
         let ws = format!("ws-mt080-span-{suffix}");
         let operator =
@@ -1289,5 +2060,14 @@ mod mt_080_spec_compatibility {
                 .any(|r| r.receipt_kind == "graph_promotion_denied"),
             "a durable graph_promotion_denied receipt must exist"
         );
+        // MT-141: close the store on the test runtime; the `Drop` cleanup guard runs the
+        // shutdown on a helper thread and the current-thread runtime that hosts the
+        // embedded engine cannot answer it while `join()` blocks this thread.
+        drop(db);
+        drop(pool);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
     }
 }

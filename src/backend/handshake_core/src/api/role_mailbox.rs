@@ -44,10 +44,20 @@ pub struct AddTranscriptionApiRequest {
 }
 
 pub fn routes(state: AppState) -> Router {
+    use crate::storage::surreal::resource_authority::ResourceAction;
+    let guard = |capability_id, action, route| {
+        crate::api::authority::mounted_caller_only(
+            Some(crate::AccountBootstrapState::from(&state)), capability_id, action, route,
+        )
+    };
+    let write = |route| guard("fs.write", ResourceAction::Create, route);
     Router::new()
-        .route("/role_mailbox/index", get(read_index))
-        .route("/role_mailbox/messages", post(create_message))
-        .route("/role_mailbox/transcriptions", post(add_transcription_link))
+        .route(
+            "/role_mailbox/index",
+            guard("fs.read", ResourceAction::Read, get(read_index)),
+        )
+        .route("/role_mailbox/messages", write(post(create_message)))
+        .route("/role_mailbox/transcriptions", write(post(add_transcription_link)))
         .with_state(state)
 }
 

@@ -46,9 +46,7 @@ impl AccessTreeSnapshot {
 
     /// True when every supplied `author_id` is present in the live tree.
     pub fn contains_all(&self, author_ids: &[&str]) -> bool {
-        author_ids
-            .iter()
-            .all(|id| self.by_author_id(id).is_some())
+        author_ids.iter().all(|id| self.by_author_id(id).is_some())
     }
 
     /// All `author_id`s present, in snapshot (sorted) order.
@@ -132,6 +130,74 @@ pub struct UiNodeBounds {
     pub h: f32,
 }
 
+/// Where the viewport recorded on a [`UiTreeSnapshot`] came from (WP-KERNEL-012 MT-121).
+///
+/// Every [`UiNodeBounds`] value in a snapshot is measured in the egui point space of the viewport the
+/// capture pass laid out against. A model can only compare those coordinates to a rendered frame if it
+/// knows WHICH viewport they describe, so the producer names its source explicitly instead of leaving
+/// the reader to assume the window size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewportSource {
+    /// Measured from the live window's egui context (`Context::input(|i| i.viewport_rect())`). The
+    /// bounds describe the window the operator is actually looking at.
+    LiveWindow,
+    /// No live window viewport was available at capture time (headless capture, or the first snapshot
+    /// before the shell has rendered a frame), so the producer used its declared fallback size. The
+    /// bounds are internally consistent and describe a realistic window, but they are NOT measured
+    /// against a live window.
+    DeclaredFallback,
+}
+
+/// The viewport a [`UiTreeSnapshot`]'s bounds were laid out against, in egui points, plus the
+/// provenance of that measurement.
+///
+/// This exists because egui's `RawInput::screen_rect` defaults to `None`, which makes egui fall back
+/// to a synthetic 10000x10000 viewport (`egui-0.33.3/src/input_state/mod.rs:368`). A capture pass that
+/// never sets `screen_rect` therefore publishes geometry for a window that does not exist. Recording
+/// the viewport alongside the bounds makes that class of defect visible to a reader instead of silent.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotViewport {
+    /// Left edge of the viewport in egui points (normally `0.0`).
+    pub x: f32,
+    /// Top edge of the viewport in egui points (normally `0.0`).
+    pub y: f32,
+    /// Viewport width in egui points.
+    pub w: f32,
+    /// Viewport height in egui points.
+    pub h: f32,
+    /// Where `x`/`y`/`w`/`h` came from.
+    pub source: ViewportSource,
+}
+
+/// Sub-point slack allowed when testing containment. egui rounds widget rects to the UI grid
+/// (`Rect::round_ui`), so an edge-docked control can land a fraction of a point past the viewport edge
+/// without being off-screen.
+pub const VIEWPORT_CONTAINMENT_EPSILON: f32 = 1.0;
+
+impl SnapshotViewport {
+    /// True when the node's ORIGIN (`x`/`y`) lies inside the viewport.
+    ///
+    /// This is the containment predicate that catches an unsized capture: a control laid out for a
+    /// 10000pt-wide viewport reports an origin far beyond the real window. It deliberately does NOT
+    /// require the full rect to fit, because a legitimately clipped child of a scroll area can extend
+    /// past the visible edge while still being a correct, viewport-relative measurement.
+    pub fn contains_origin(&self, bounds: &UiNodeBounds) -> bool {
+        bounds.x >= self.x - VIEWPORT_CONTAINMENT_EPSILON
+            && bounds.y >= self.y - VIEWPORT_CONTAINMENT_EPSILON
+            && bounds.x <= self.x + self.w + VIEWPORT_CONTAINMENT_EPSILON
+            && bounds.y <= self.y + self.h + VIEWPORT_CONTAINMENT_EPSILON
+    }
+
+    /// True when the node's whole rect lies inside the viewport. Use for controls that are known to be
+    /// fully visible chrome; use [`Self::contains_origin`] for arbitrary tree nodes.
+    pub fn contains_rect(&self, bounds: &UiNodeBounds) -> bool {
+        self.contains_origin(bounds)
+            && bounds.x + bounds.w <= self.x + self.w + VIEWPORT_CONTAINMENT_EPSILON
+            && bounds.y + bounds.h <= self.y + self.h + VIEWPORT_CONTAINMENT_EPSILON
+    }
+}
+
 /// One node in the full UI-tree snapshot — everything a no-context model needs to identify, reason
 /// about, and (via MT-027) drive a single widget.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,6 +244,13 @@ pub struct UiTreeSnapshot {
     pub captured_at_utc: String,
     /// Total number of nodes in `root` (inclusive), so a reader can size the tree without walking it.
     pub widget_count: usize,
+    /// The viewport every [`UiNodeBounds`] in this tree was laid out against (WP-KERNEL-012 MT-121).
+    ///
+    /// `None` means the producer did not declare one — the coordinates are then uninterpretable
+    /// against a rendered frame and a consumer must not treat them as window-relative. The live MCP
+    /// capture path (`HandshakeApp::refresh_mcp_snapshot`) always declares it.
+    #[serde(default)]
+    pub viewport: Option<SnapshotViewport>,
 }
 
 impl UiTreeSnapshot {
@@ -205,6 +278,22 @@ impl UiTreeSnapshot {
     pub fn find_by_author_id(&self, author_id: &str) -> Option<&UiTreeNode> {
         self.iter_nodes()
             .find(|n| n.author_id.as_deref() == Some(author_id))
+    }
+
+    /// Resolve a stable author id only when it appears exactly once. Model actions must fail closed
+    /// on duplicate ids because choosing the first depth-first match makes behavior tree-order dependent.
+    pub fn find_unique_by_author_id(&self, author_id: &str) -> Option<&UiTreeNode> {
+        let mut matches = self
+            .iter_nodes()
+            .filter(|node| node.author_id.as_deref() == Some(author_id));
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
+    }
+
+    pub fn author_id_match_count(&self, author_id: &str) -> usize {
+        self.iter_nodes()
+            .filter(|node| node.author_id.as_deref() == Some(author_id))
+            .count()
     }
 }
 
@@ -247,9 +336,40 @@ fn node_actions(node: &accesskit::Node) -> Vec<String> {
         .collect()
 }
 
+/// Whether an AccessKit `author_id` denotes an input whose value must never be projected.
+///
+/// BYOK key inputs are intentionally addressable for visibility/click proof, but key material may
+/// cross only the dedicated OS-keychain submission path. Keeping this predicate beside snapshot
+/// projection gives reads, receipts and proof exports one classification rule. The account password
+/// explicitly accepts SetValue through its private production handler without publishing its value.
+pub fn is_sensitive_author_id(author_id: &str) -> bool {
+    if author_id == "account.password" { return true; }
+    let mut parts = author_id.split('.');
+    matches!(
+        (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ),
+        (
+            Some("settings"),
+            Some("cloud"),
+            Some("byok"),
+            Some(provider),
+            Some("key"),
+            None,
+        ) if !provider.is_empty()
+    )
+}
+
 /// Build a leaf [`UiTreeNode`] (no children yet) from a live AccessKit node + its id.
 fn leaf_node(node_id: accesskit::NodeId, node: &accesskit::Node) -> UiTreeNode {
     let author_id = node.author_id().map(|a| a.to_owned());
+    let sensitive = author_id.as_deref().is_some_and(is_sensitive_author_id);
+    let secret_set_value = author_id.as_deref() == Some("account.password");
     let id = author_id
         .clone()
         .unwrap_or_else(|| format!("node:{}", node_id.0));
@@ -277,9 +397,16 @@ fn leaf_node(node_id: accesskit::NodeId, node: &accesskit::Node) -> UiTreeNode {
         node_id: node_id.0,
         role: format!("{:?}", node.role()),
         label: node.label().map(|l| l.to_owned()),
-        value: node.value().map(|v| v.to_owned()),
+        value: if sensitive {
+            None
+        } else {
+            node.value().map(|v| v.to_owned())
+        },
         disabled: node.is_disabled(),
-        actions: node_actions(node),
+        actions: node_actions(node)
+            .into_iter()
+            .filter(|action| !(sensitive && !secret_set_value && action == "SetValue"))
+            .collect(),
         bounds,
         children: Vec::new(),
     }
@@ -323,6 +450,18 @@ fn now_utc_string() -> String {
 /// nodes at all — a degenerate case that does not occur on a real rendered frame but is handled
 /// without panicking so callers never have to guard the model-vision path.
 pub fn collect_ui_tree_snapshot(update: &accesskit::TreeUpdate) -> UiTreeSnapshot {
+    collect_ui_tree_snapshot_with_viewport(update, None)
+}
+
+/// [`collect_ui_tree_snapshot`], plus the viewport the caller laid the frame out against.
+///
+/// The live MCP capture path uses this so the published tree carries the coordinate space its bounds
+/// belong to. Callers that render on a context whose `screen_rect` they control should always declare
+/// it; passing `None` publishes coordinates a reader cannot compare to a window.
+pub fn collect_ui_tree_snapshot_with_viewport(
+    update: &accesskit::TreeUpdate,
+    viewport: Option<SnapshotViewport>,
+) -> UiTreeSnapshot {
     let by_id: HashMap<accesskit::NodeId, &accesskit::Node> =
         update.nodes.iter().map(|(id, node)| (*id, node)).collect();
 
@@ -353,6 +492,7 @@ pub fn collect_ui_tree_snapshot(update: &accesskit::TreeUpdate) -> UiTreeSnapsho
         root,
         captured_at_utc: now_utc_string(),
         widget_count,
+        viewport,
     }
 }
 
@@ -564,6 +704,57 @@ mod ui_tree_tests {
         assert_eq!(restored, snap);
     }
 
+    #[test]
+    fn secret_input_value_and_generic_mutation_are_redacted() {
+        let mut update = accesskit::TreeUpdate {
+            nodes: Vec::new(),
+            tree: Some(accesskit::Tree::new(accesskit::NodeId(1))),
+            focus: accesskit::NodeId(2),
+        };
+        let mut root = node(accesskit::Role::Window);
+        root.set_children([accesskit::NodeId(2)]);
+        update.nodes.push((accesskit::NodeId(1), root));
+
+        let canary = "argus-secret-canary-never-project";
+        let mut secret = node(accesskit::Role::TextInput);
+        secret.set_author_id("settings.cloud.byok.openai.key".to_owned());
+        secret.set_value(canary.to_owned());
+        secret.add_action(accesskit::Action::SetValue);
+        update.nodes.push((accesskit::NodeId(2), secret));
+
+        let snapshot = collect_ui_tree_snapshot(&update);
+        let secret = snapshot
+            .find_by_author_id("settings.cloud.byok.openai.key")
+            .expect("secret input remains inspectable by stable author_id");
+        assert_eq!(secret.value, None);
+        assert!(!secret.actions.iter().any(|action| action == "SetValue"));
+        assert!(!snapshot.to_json().contains(canary));
+        assert!(is_sensitive_author_id("settings.cloud.byok.anthropic.key"));
+        assert!(!is_sensitive_author_id("settings.cloud.byok.openai.save"));
+    }
+
+    #[test]
+    fn account_password_keeps_private_set_value_without_projecting_value() {
+        let mut root = node(accesskit::Role::Window);
+        root.set_children([accesskit::NodeId(2)]);
+        let mut password = node(accesskit::Role::PasswordInput);
+        password.set_author_id("account.password".to_owned());
+        password.set_value("account-password-projection-canary".to_owned());
+        password.add_action(accesskit::Action::SetValue);
+        let update = accesskit::TreeUpdate {
+            nodes: vec![(accesskit::NodeId(1), root), (accesskit::NodeId(2), password)],
+            tree: Some(accesskit::Tree::new(accesskit::NodeId(1))),
+            focus: accesskit::NodeId(2),
+        };
+        let snapshot = collect_ui_tree_snapshot(&update);
+        let password = snapshot.find_by_author_id("account.password").unwrap();
+        assert!(is_sensitive_author_id("account.password"));
+        assert!(!is_sensitive_author_id("account.name"));
+        assert_eq!(password.value, None);
+        assert!(password.actions.iter().any(|action| action == "SetValue"));
+        assert!(!snapshot.to_json().contains("account-password-projection-canary"));
+    }
+
     /// The node cap bounds output and appends a single visible overflow marker (no silent truncation,
     /// no stack overflow). A flat root with more than `MAX_SNAPSHOT_NODES` children is truncated.
     #[test]
@@ -575,8 +766,9 @@ mod ui_tree_tests {
         };
         let total_children = MAX_SNAPSHOT_NODES + 50;
         let mut root = node(accesskit::Role::Window);
-        let child_ids: Vec<accesskit::NodeId> =
-            (2..(2 + total_children as u64)).map(accesskit::NodeId).collect();
+        let child_ids: Vec<accesskit::NodeId> = (2..(2 + total_children as u64))
+            .map(accesskit::NodeId)
+            .collect();
         root.set_children(child_ids.clone());
         update.nodes.push((accesskit::NodeId(1), root));
         for id in &child_ids {

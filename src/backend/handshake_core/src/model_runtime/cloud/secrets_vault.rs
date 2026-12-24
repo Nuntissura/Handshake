@@ -18,8 +18,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use thiserror::Error;
+use zeroize::Zeroizing;
 
-use super::openai_byok::{ApiKeyProvider, OpenAiByokError};
+use super::openai_byok::{ApiKeyFetchCode, ApiKeyProvider, OpenAiByokError, TransientApiKey};
 
 #[derive(Debug, Error)]
 pub enum SecretsVaultError {
@@ -40,8 +41,16 @@ pub enum SecretsVaultError {
 /// - [`OsKeychainSecretsVault`] (this module; production, wraps the
 ///   `keyring` crate against the host OS credential store).
 pub trait SecretsVault: Send + Sync {
-    fn put(&self, lane: &str, secret: String) -> Result<(), SecretsVaultError>;
-    fn get(&self, lane: &str) -> Result<String, SecretsVaultError>;
+    /// Store `secret` under `lane`. Takes `&str` (not an owned `String`) so a
+    /// caller holding the key in a `secrecy::SecretString` can hand it straight
+    /// to the OS keychain without materialising an extra un-zeroized owned copy
+    /// on the store path (MT-015 F2).
+    fn put(&self, lane: &str, secret: &str) -> Result<(), SecretsVaultError>;
+    /// Read the secret for `lane`, wrapped in [`Zeroizing`] so the returned
+    /// plaintext is wiped on drop. Presence-probe callers (e.g. the enumeration
+    /// registry) that only need to know a key exists drop the value immediately
+    /// and never leave un-zeroized plaintext behind (MT-015 F1).
+    fn get(&self, lane: &str) -> Result<Zeroizing<String>, SecretsVaultError>;
     fn delete(&self, lane: &str) -> Result<(), SecretsVaultError>;
     fn list_lanes(&self) -> Result<Vec<String>, SecretsVaultError>;
 }
@@ -61,7 +70,7 @@ impl Default for InMemorySecretsVault {
 }
 
 impl SecretsVault for InMemorySecretsVault {
-    fn put(&self, lane: &str, secret: String) -> Result<(), SecretsVaultError> {
+    fn put(&self, lane: &str, secret: &str) -> Result<(), SecretsVaultError> {
         if lane.trim().is_empty() {
             return Err(SecretsVaultError::EmptyLaneId);
         }
@@ -72,11 +81,11 @@ impl SecretsVault for InMemorySecretsVault {
             .state
             .write()
             .map_err(|err| SecretsVaultError::LockPoisoned(err.to_string()))?;
-        guard.insert(lane.to_string(), secret);
+        guard.insert(lane.to_string(), secret.to_string());
         Ok(())
     }
 
-    fn get(&self, lane: &str) -> Result<String, SecretsVaultError> {
+    fn get(&self, lane: &str) -> Result<Zeroizing<String>, SecretsVaultError> {
         if lane.trim().is_empty() {
             return Err(SecretsVaultError::EmptyLaneId);
         }
@@ -86,7 +95,7 @@ impl SecretsVault for InMemorySecretsVault {
             .map_err(|err| SecretsVaultError::LockPoisoned(err.to_string()))?;
         guard
             .get(lane)
-            .cloned()
+            .map(|value| Zeroizing::new(value.clone()))
             .ok_or_else(|| SecretsVaultError::NoSecretForLane(lane.to_string()))
     }
 
@@ -141,10 +150,23 @@ impl<V: SecretsVault> std::fmt::Debug for VaultApiKeyProvider<V> {
 }
 
 impl<V: SecretsVault + 'static> ApiKeyProvider for VaultApiKeyProvider<V> {
-    fn fetch_api_key(&self) -> Result<String, OpenAiByokError> {
+    fn fetch_api_key(&self) -> Result<TransientApiKey, OpenAiByokError> {
         self.vault
             .get(&self.lane)
-            .map_err(|err| OpenAiByokError::ApiKeyFetch(format!("{err}")))
+            .map(TransientApiKey::from_zeroizing)
+            .map_err(map_vault_fetch_error)
+    }
+}
+
+fn map_vault_fetch_error(err: SecretsVaultError) -> OpenAiByokError {
+    OpenAiByokError::ApiKeyFetch {
+        code: match err {
+            SecretsVaultError::EmptyLaneId => ApiKeyFetchCode::VaultEmptyLaneId,
+            SecretsVaultError::EmptySecretValue => ApiKeyFetchCode::VaultEmptySecretValue,
+            SecretsVaultError::NoSecretForLane(_) => ApiKeyFetchCode::VaultNoSecretForLane,
+            SecretsVaultError::LockPoisoned(_) => ApiKeyFetchCode::VaultLockPoisoned,
+            SecretsVaultError::KeychainBackend(_) => ApiKeyFetchCode::VaultKeychainBackend,
+        },
     }
 }
 
@@ -210,7 +232,7 @@ impl OsKeychainSecretsVault {
 
 #[cfg(feature = "os-keychain")]
 impl SecretsVault for OsKeychainSecretsVault {
-    fn put(&self, lane: &str, secret: String) -> Result<(), SecretsVaultError> {
+    fn put(&self, lane: &str, secret: &str) -> Result<(), SecretsVaultError> {
         if lane.trim().is_empty() {
             return Err(SecretsVaultError::EmptyLaneId);
         }
@@ -218,18 +240,20 @@ impl SecretsVault for OsKeychainSecretsVault {
             return Err(SecretsVaultError::EmptySecretValue);
         }
         let entry = self.entry(lane)?;
+        // `secret` is borrowed straight into the keychain API; no owned,
+        // un-zeroized `String` copy is materialised on the store path.
         entry
-            .set_password(&secret)
+            .set_password(secret)
             .map_err(|err| SecretsVaultError::KeychainBackend(err.to_string()))
     }
 
-    fn get(&self, lane: &str) -> Result<String, SecretsVaultError> {
+    fn get(&self, lane: &str) -> Result<Zeroizing<String>, SecretsVaultError> {
         if lane.trim().is_empty() {
             return Err(SecretsVaultError::EmptyLaneId);
         }
         let entry = self.entry(lane)?;
         match entry.get_password() {
-            Ok(secret) => Ok(secret),
+            Ok(secret) => Ok(Zeroizing::new(secret)),
             Err(keyring::Error::NoEntry) => {
                 Err(SecretsVaultError::NoSecretForLane(lane.to_string()))
             }
@@ -259,9 +283,9 @@ impl SecretsVault for OsKeychainSecretsVault {
         // this abstraction layer, and the macOS / Linux backends
         // require platform-specific code paths outside the
         // crate's trait surface. Callers that need lane discovery
-        // should maintain a parallel lane registry (e.g. in the
-        // Postgres event ledger or a Handshake-owned file) and
-        // treat the vault as the secret-value store only.
+        // should maintain non-secret lane authority only through the embedded
+        // SurrealDB/EventLedger and treat the vault as the secret-value store.
+        // No alternate database or file compatibility fallback is supported.
         Ok(Vec::new())
     }
 }
@@ -273,9 +297,9 @@ mod tests {
     #[test]
     fn put_get_round_trips_secret_value() {
         let vault = InMemorySecretsVault::default();
-        vault.put("openai", "sk-test-value".to_string()).unwrap();
+        vault.put("openai", "sk-test-value").unwrap();
         let retrieved = vault.get("openai").unwrap();
-        assert_eq!(retrieved, "sk-test-value");
+        assert_eq!(retrieved.as_str(), "sk-test-value");
     }
 
     #[test]
@@ -289,7 +313,7 @@ mod tests {
     fn empty_lane_id_rejected_on_put_get_delete() {
         let vault = InMemorySecretsVault::default();
         assert!(matches!(
-            vault.put("", "x".to_string()).unwrap_err(),
+            vault.put("", "x").unwrap_err(),
             SecretsVaultError::EmptyLaneId
         ));
         assert!(matches!(
@@ -305,14 +329,14 @@ mod tests {
     #[test]
     fn empty_secret_value_rejected() {
         let vault = InMemorySecretsVault::default();
-        let err = vault.put("lane", "".to_string()).unwrap_err();
+        let err = vault.put("lane", "").unwrap_err();
         assert!(matches!(err, SecretsVaultError::EmptySecretValue));
     }
 
     #[test]
     fn delete_removes_secret() {
         let vault = InMemorySecretsVault::default();
-        vault.put("lane-a", "v".to_string()).unwrap();
+        vault.put("lane-a", "v").unwrap();
         vault.delete("lane-a").unwrap();
         assert!(matches!(
             vault.get("lane-a").unwrap_err(),
@@ -323,9 +347,9 @@ mod tests {
     #[test]
     fn list_lanes_returns_sorted_keys() {
         let vault = InMemorySecretsVault::default();
-        vault.put("b", "v".to_string()).unwrap();
-        vault.put("a", "v".to_string()).unwrap();
-        vault.put("c", "v".to_string()).unwrap();
+        vault.put("b", "v").unwrap();
+        vault.put("a", "v").unwrap();
+        vault.put("c", "v").unwrap();
         assert_eq!(
             vault.list_lanes().unwrap(),
             vec!["a".to_string(), "b".to_string(), "c".to_string()]
@@ -335,18 +359,17 @@ mod tests {
     #[test]
     fn vault_api_key_provider_proxies_to_lane() {
         let vault = Arc::new(InMemorySecretsVault::default());
-        vault.put("openai", "sk-proxy".to_string()).unwrap();
+        vault.put("openai", "sk-proxy").unwrap();
         let provider = VaultApiKeyProvider::new(vault.clone(), "openai");
         let fetched = provider.fetch_api_key().expect("fetch");
-        assert_eq!(fetched, "sk-proxy");
+        assert_eq!(fetched.expose_secret(), "sk-proxy");
+        assert_eq!(format!("{fetched:?}"), "TransientApiKey([REDACTED])");
     }
 
     #[test]
     fn vault_api_key_provider_debug_does_not_render_secret() {
         let vault = Arc::new(InMemorySecretsVault::default());
-        vault
-            .put("openai", "sk-DO-NOT-LOG-THIS".to_string())
-            .unwrap();
+        vault.put("openai", "sk-DO-NOT-LOG-THIS").unwrap();
         let provider = VaultApiKeyProvider::new(vault, "openai");
         let dbg = format!("{provider:?}");
         assert!(!dbg.contains("sk-DO-NOT-LOG-THIS"));
@@ -408,14 +431,10 @@ mod tests {
         fn os_keychain_vault_rejects_empty_lane_on_put() {
             install_mock_keyring_backend();
             let vault = OsKeychainSecretsVault::new("handshake-os-keychain-empty-lane-put");
-            let err = vault
-                .put("", "sk-value".to_string())
-                .expect_err("empty lane");
+            let err = vault.put("", "sk-value").expect_err("empty lane");
             assert!(matches!(err, SecretsVaultError::EmptyLaneId));
             // Whitespace-only lane is also rejected.
-            let err = vault
-                .put("   ", "sk-value".to_string())
-                .expect_err("whitespace lane");
+            let err = vault.put("   ", "sk-value").expect_err("whitespace lane");
             assert!(matches!(err, SecretsVaultError::EmptyLaneId));
         }
 
@@ -438,7 +457,7 @@ mod tests {
             install_mock_keyring_backend();
             let vault = OsKeychainSecretsVault::new("handshake-os-keychain-empty-secret");
             let err = vault
-                .put("openai-empty-secret", "".to_string())
+                .put("openai-empty-secret", "")
                 .expect_err("empty secret");
             assert!(matches!(err, SecretsVaultError::EmptySecretValue));
         }
@@ -491,7 +510,7 @@ mod tests {
             // `keyring::Entry` API. The full put/get/delete round
             // trip is covered by the platform-gated integration test.
             vault
-                .put("openai-put-ok", "sk-mock-stored".to_string())
+                .put("openai-put-ok", "sk-mock-stored")
                 .expect("put must succeed against mock backend");
         }
 
@@ -529,5 +548,315 @@ mod tests {
                 .expect_err("dyn dispatch on get must surface NoSecretForLane");
             assert!(matches!(err, SecretsVaultError::NoSecretForLane(_)));
         }
+    }
+}
+
+use crate::storage::surreal::{
+    MemberRecipientCredentialProvisionState as RecipientProvisionState,
+    SurrealStorage,
+    SurrealStorageError,
+};
+
+pub(crate) const MEMBER_ENROLLMENT_RECIPIENT_KEY_ID: &str =
+    "member-enrollment-recipient-v1";
+pub(crate) const MEMBER_ENROLLMENT_RECIPIENT_PURPOSE: &str = "identity_enrollment";
+const MEMBER_ENROLLMENT_RECIPIENT_VAULT_REF: &str =
+    "server/member-enrollment-recipient/admission-v1";
+const MEMBER_ENROLLMENT_RECIPIENT_VERIFIER_DOMAIN: &[u8] =
+    b"handshake-member-enrollment-recipient-admission-v1|";
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum MemberRecipientCredentialError {
+    #[error("recipient credential OS keychain support unavailable")]
+    KeychainUnavailable,
+    #[error("recipient credential storage identity encoding failed")]
+    Encoding(#[from] serde_json::Error),
+    #[error("recipient credential purpose lock unavailable")]
+    Lock(#[source] std::io::Error),
+    #[error("recipient credential provisioning query failed")]
+    Storage(#[from] SurrealStorageError),
+    #[error("recipient credential vault operation failed")]
+    Vault(#[from] SecretsVaultError),
+    #[error("recipient credential entropy unavailable")]
+    Entropy,
+    #[error("recipient credential canonical state differs")]
+    CanonicalStateMismatch,
+    #[error("recipient credential state is unknown; regeneration prohibited")]
+    UnknownNoRegeneration,
+    #[error("recipient credential secret exists without matching provisioning state")]
+    UnboundVaultEntry,
+    #[error("recipient credential vault secret has invalid encoding")]
+    InvalidSecretEncoding,
+    #[error("recipient credential verifier differs")]
+    VerifierMismatch,
+    #[error("recipient credential write readback differs")]
+    VaultReadbackMismatch,
+}
+
+pub(crate) struct MemberEnrollmentRecipientCredential {
+    secret_hex: Zeroizing<String>,
+    verifier_hex: String,
+    _purpose_lock: std::fs::File,
+}
+
+impl MemberEnrollmentRecipientCredential {
+    pub(crate) fn key_id(&self) -> &str {
+        MEMBER_ENROLLMENT_RECIPIENT_KEY_ID
+    }
+
+    pub(crate) fn verifier_hex(&self) -> &str {
+        &self.verifier_hex
+    }
+
+    pub(crate) fn with_signin_secret<R>(&self, use_secret: impl FnOnce(&str) -> R) -> R {
+        use_secret(self.secret_hex.as_str())
+    }
+}
+
+#[cfg(feature = "os-keychain")]
+fn recipient_credential_verifier(secret: &str) -> Result<String, MemberRecipientCredentialError> {
+    use sha2::Digest;
+    if secret.len() != 64
+        || !secret.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(MemberRecipientCredentialError::InvalidSecretEncoding);
+    }
+    let mut digest = sha2::Sha256::new();
+    digest.update(MEMBER_ENROLLMENT_RECIPIENT_VERIFIER_DOMAIN);
+    digest.update(MEMBER_ENROLLMENT_RECIPIENT_KEY_ID.as_bytes());
+    digest.update(b"|");
+    digest.update(secret.as_bytes());
+    Ok(hex::encode(digest.finalize()))
+}
+
+#[cfg(feature = "os-keychain")]
+fn recipient_vault_secret(
+    vault: &OsKeychainSecretsVault,
+) -> Result<Option<Zeroizing<String>>, MemberRecipientCredentialError> {
+    match vault.get(MEMBER_ENROLLMENT_RECIPIENT_VAULT_REF) {
+        Ok(value) => Ok(Some(value)),
+        Err(SecretsVaultError::NoSecretForLane(missing))
+            if missing == MEMBER_ENROLLMENT_RECIPIENT_VAULT_REF => Ok(None),
+        Err(error) => Err(MemberRecipientCredentialError::Vault(error)),
+    }
+}
+
+#[cfg(feature = "os-keychain")]
+fn recipient_credential_vault(
+    storage: &SurrealStorage,
+) -> Result<(OsKeychainSecretsVault, std::fs::File), MemberRecipientCredentialError> {
+    use sha2::Digest;
+    let config = storage.config();
+    let identity = serde_json::to_vec(&(
+        config.path().to_string_lossy(),
+        config.namespace(),
+        config.database(),
+    ))?;
+    let installation = hex::encode(sha2::Sha256::digest(identity));
+    let storage_parent = config.path().parent().ok_or_else(|| {
+        MemberRecipientCredentialError::Lock(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "recipient credential storage parent unavailable",
+        ))
+    })?;
+    let parent = std::fs::canonicalize(storage_parent)
+        .map_err(MemberRecipientCredentialError::Lock)?;
+    let lock_path = parent.join(format!("member-enrollment-recipient-{installation}.lock"));
+    match std::fs::symlink_metadata(&lock_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err(MemberRecipientCredentialError::Lock(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "recipient credential lock must be an ordinary file",
+            )));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(MemberRecipientCredentialError::Lock(error)),
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let purpose_lock = options.open(lock_path).map_err(MemberRecipientCredentialError::Lock)?;
+    fs2::FileExt::try_lock_exclusive(&purpose_lock)
+        .map_err(MemberRecipientCredentialError::Lock)?;
+    let vault = OsKeychainSecretsVault::new(
+        format!("handshake-member-enrollment-recipient-{installation}"),
+    );
+    Ok((vault, purpose_lock))
+}
+
+#[cfg(feature = "os-keychain")]
+async fn bind_recipient_credential(
+    storage: &SurrealStorage,
+    verifier_hex: &str,
+) -> Result<(), MemberRecipientCredentialError> {
+    match storage.member_recipient_provision_bind_verified(verifier_hex).await? {
+        RecipientProvisionState::Ready { verifier_hex: actual } if actual == verifier_hex => Ok(()),
+        _ => Err(MemberRecipientCredentialError::CanonicalStateMismatch),
+    }
+}
+
+#[cfg(feature = "os-keychain")]
+async fn create_reserved_recipient_secret(
+    storage: &SurrealStorage,
+    vault: &OsKeychainSecretsVault,
+) -> Result<(Zeroizing<String>, String), MemberRecipientCredentialError> {
+    if recipient_vault_secret(vault)?.is_some() {
+        return Err(MemberRecipientCredentialError::UnboundVaultEntry);
+    }
+    let (secret_hex, verifier_hex) = generate_recipient_secret()?;
+    let readback = write_reserved_recipient_secret(storage, vault, secret_hex, &verifier_hex).await?;
+    Ok((readback, verifier_hex))
+}
+
+#[cfg(feature = "os-keychain")]
+fn generate_recipient_secret() -> Result<(Zeroizing<String>, String), MemberRecipientCredentialError> {
+    let mut raw = Zeroizing::new([0_u8; 32]);
+    getrandom::getrandom(&mut raw[..]).map_err(|_| MemberRecipientCredentialError::Entropy)?;
+    let secret_hex = Zeroizing::new(hex::encode(&raw[..]));
+    let verifier_hex = recipient_credential_verifier(secret_hex.as_str())?;
+    Ok((secret_hex, verifier_hex))
+}
+
+#[cfg(feature = "os-keychain")]
+async fn write_reserved_recipient_secret(
+    storage: &SurrealStorage,
+    vault: &OsKeychainSecretsVault,
+    secret_hex: Zeroizing<String>,
+    verifier_hex: &str,
+) -> Result<Zeroizing<String>, MemberRecipientCredentialError> {
+    let expected = RecipientProvisionState::Reserved;
+    match storage.member_recipient_provision_mark_write_started(&expected, verifier_hex).await? {
+        RecipientProvisionState::WriteStarted { verifier_hex: actual }
+            if actual == verifier_hex => {}
+        _ => return Err(MemberRecipientCredentialError::CanonicalStateMismatch),
+    }
+    vault.put(MEMBER_ENROLLMENT_RECIPIENT_VAULT_REF, secret_hex.as_str())?;
+    let readback = recipient_vault_secret(vault)?
+        .ok_or(MemberRecipientCredentialError::UnknownNoRegeneration)?;
+    let readback_verifier = recipient_credential_verifier(readback.as_str())?;
+    let mut difference = 0_u8;
+    for (actual, expected) in readback.bytes().zip(secret_hex.bytes()) {
+        difference |= actual ^ expected;
+    }
+    if difference != 0 || readback_verifier != verifier_hex {
+        return Err(MemberRecipientCredentialError::VaultReadbackMismatch);
+    }
+    bind_recipient_credential(storage, verifier_hex).await?;
+    Ok(readback)
+}
+
+#[cfg(feature = "os-keychain")]
+pub(crate) async fn load_member_enrollment_recipient_credential(
+    storage: &SurrealStorage,
+) -> Result<Arc<MemberEnrollmentRecipientCredential>, MemberRecipientCredentialError> {
+    let (vault, purpose_lock) = recipient_credential_vault(storage)?;
+    let state = storage.member_recipient_provision_observe().await?;
+    let stored = recipient_vault_secret(&vault)?;
+    let (secret_hex, verifier_hex) = match (state, stored) {
+        (RecipientProvisionState::Absent, None) => {
+            match storage.member_recipient_provision_reserve().await? {
+                RecipientProvisionState::Reserved => {}
+                _ => return Err(MemberRecipientCredentialError::CanonicalStateMismatch),
+            }
+            create_reserved_recipient_secret(storage, &vault).await?
+        }
+        (RecipientProvisionState::Reserved, None) => {
+            create_reserved_recipient_secret(storage, &vault).await?
+        }
+        (RecipientProvisionState::Absent | RecipientProvisionState::Reserved, Some(_)) => {
+            return Err(MemberRecipientCredentialError::UnboundVaultEntry);
+        }
+        (RecipientProvisionState::WriteStarted { .. } | RecipientProvisionState::Ready { .. }, None) => {
+            return Err(MemberRecipientCredentialError::UnknownNoRegeneration);
+        }
+        (RecipientProvisionState::WriteStarted { verifier_hex: expected }, Some(secret)) => {
+            let actual = recipient_credential_verifier(secret.as_str())?;
+            if actual != expected {
+                return Err(MemberRecipientCredentialError::VerifierMismatch);
+            }
+            bind_recipient_credential(storage, &actual).await?;
+            (secret, actual)
+        }
+        (RecipientProvisionState::Ready { verifier_hex: expected }, Some(secret)) => {
+            let actual = recipient_credential_verifier(secret.as_str())?;
+            if actual != expected {
+                return Err(MemberRecipientCredentialError::VerifierMismatch);
+            }
+            (secret, actual)
+        }
+    };
+    Ok(Arc::new(MemberEnrollmentRecipientCredential {
+        secret_hex,
+        verifier_hex,
+        _purpose_lock: purpose_lock,
+    }))
+}
+
+#[cfg(not(feature = "os-keychain"))]
+pub(crate) async fn load_member_enrollment_recipient_credential(
+    _storage: &SurrealStorage,
+) -> Result<Arc<MemberEnrollmentRecipientCredential>, MemberRecipientCredentialError> {
+    Err(MemberRecipientCredentialError::KeychainUnavailable)
+}
+
+#[cfg(all(test, feature = "os-keychain"))]
+pub(crate) struct TestMemberRecipientVaultCustody {
+    storage: SurrealStorage,
+    verifier: Option<String>,
+}
+
+#[cfg(all(test, feature = "os-keychain"))]
+impl TestMemberRecipientVaultCustody {
+    pub(crate) fn new(storage: &SurrealStorage) -> Self {
+        Self { storage: storage.clone(), verifier: None }
+    }
+
+    pub(crate) async fn provision(&mut self) -> Result<Arc<MemberEnrollmentRecipientCredential>, MemberRecipientCredentialError> {
+        let (vault, purpose_lock) = recipient_credential_vault(&self.storage)?;
+        if self.verifier.is_some()
+            || !matches!(self.storage.member_recipient_provision_observe().await?, RecipientProvisionState::Absent)
+            || recipient_vault_secret(&vault)?.is_some()
+        {
+            return Err(MemberRecipientCredentialError::CanonicalStateMismatch);
+        }
+        let (secret_hex, verifier_hex) = generate_recipient_secret()?;
+        self.verifier = Some(verifier_hex.clone());
+        if !matches!(self.storage.member_recipient_provision_reserve().await?, RecipientProvisionState::Reserved) {
+            return Err(MemberRecipientCredentialError::CanonicalStateMismatch);
+        }
+        let readback = write_reserved_recipient_secret(&self.storage, &vault, secret_hex, &verifier_hex).await?;
+        Ok(Arc::new(MemberEnrollmentRecipientCredential {
+            secret_hex: readback, verifier_hex, _purpose_lock: purpose_lock,
+        }))
+    }
+
+    pub(crate) async fn retire(&self) -> Result<(), MemberRecipientCredentialError> {
+        let (vault, _purpose_lock) = recipient_credential_vault(&self.storage)?;
+        let state = self.storage.member_recipient_provision_observe().await?;
+        let stored = recipient_vault_secret(&vault)?;
+        match (self.verifier.as_deref(), state, stored) {
+            (_, RecipientProvisionState::Absent, None)
+            | (Some(_), RecipientProvisionState::Reserved, None) => {}
+            (Some(expected), RecipientProvisionState::WriteStarted { verifier_hex }
+                | RecipientProvisionState::Ready { verifier_hex }, secret) if verifier_hex == expected => {
+                if let Some(secret) = secret {
+                    if recipient_credential_verifier(secret.as_str())? != expected {
+                        return Err(MemberRecipientCredentialError::VerifierMismatch);
+                    }
+                    drop(secret);
+                    vault.delete(MEMBER_ENROLLMENT_RECIPIENT_VAULT_REF)?;
+                }
+            }
+            _ => return Err(MemberRecipientCredentialError::CanonicalStateMismatch),
+        }
+        if recipient_vault_secret(&vault)?.is_some() {
+            return Err(MemberRecipientCredentialError::VaultReadbackMismatch);
+        }
+        Ok(())
     }
 }

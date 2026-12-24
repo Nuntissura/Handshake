@@ -1,35 +1,798 @@
+//! Shared storage conformance suites and the embedded-store test harness.
+//!
+//! The conformance suites below take `Arc<dyn Database>` and are deliberately
+//! BACKEND-AGNOSTIC: they describe what Handshake storage must do, not how any
+//! one engine does it. That is why the PostgreSQL removal did not touch them -
+//! only the harness that produces a backend changed.
+//!
+//! Test isolation is now a DIRECTORY, not a schema. Each harness call opens a
+//! fresh embedded SurrealDB store under its own data dir inside the external
+//! artifacts root, so two suites running at once cannot see each other's rows
+//! and neither needs a server, a connection string, or a cleanup DROP SCHEMA.
+
+use super::surreal::{SurrealDatabase, SurrealStorage, SurrealStorageConfig};
 #[allow(unused_imports)]
 use super::{
-    postgres::PostgresDatabase, AccessMode, BlockUpdate, CalendarEventExportMode,
-    CalendarEventStatus, CalendarEventUpsert, CalendarEventVisibility, CalendarEventWindowQuery,
-    CalendarSourceProviderType, CalendarSourceSyncState, CalendarSourceUpsert,
-    CalendarSourceWritePolicy, ControlPlaneStorageConfig, ControlPlaneStorageMode, Database,
-    DefaultStorageGuard, EntityRef, GuardError, JobKind, JobMetrics, JobState, JobStatusUpdate,
-    LoomBlock, LoomBlockContentType, LoomBlockSearchResult, LoomEdgeCreatedBy, LoomEdgeType,
-    LoomSearchFilters, LoomSourceAnchor, LoomViewFilters, LoomViewResponse, LoomViewType, NewAiJob,
-    NewAsset, NewBlock, NewCanvas, NewCanvasEdge, NewCanvasNode, NewDocument, NewLoomBlock,
-    NewLoomEdge, NewNodeExecution, NewWorkspace, OperationType, PlannedOperation, SafetyMode,
-    StorageBackendKind, StorageCapabilityStore, StorageError, StorageGuard, StorageResult,
+    AccessMode, BlockUpdate, CalendarEventExportMode, CalendarEventStatus, CalendarEventUpsert,
+    CalendarEventVisibility, CalendarEventWindowQuery, CalendarSourceProviderType,
+    CalendarSourceSyncState, CalendarSourceUpsert, CalendarSourceWritePolicy,
+    ControlPlaneStorageConfig, ControlPlaneStorageMode, Database, DefaultStorageGuard, EntityRef,
+    GuardError, JobKind, JobMetrics, JobState, JobStatusUpdate, LoomBlock, LoomBlockContentType,
+    LoomBlockSearchResult, LoomEdgeCreatedBy, LoomEdgeType, LoomSearchFilters, LoomSourceAnchor,
+    LoomViewFilters, LoomViewResponse, LoomViewType, NewAiJob, NewAsset, NewBlock, NewCanvas,
+    NewCanvasEdge, NewCanvasNode, NewDocument, NewLoomBlock, NewLoomEdge, NewNodeExecution,
+    NewWorkspace, OperationType, PlannedOperation, SafetyMode, StorageBackendKind,
+    StorageCapabilityStore, StorageError, StorageGuard, StorageResult,
     StructuredCollaborationStore, WriteContext,
 };
-use chrono::Duration;
-use chrono::Utc;
+use crate::workflows::locus;
+use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use serde_json::json;
-use sqlx::Connection;
-#[cfg(test)]
-use sqlx::Row;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Instant;
+use surrealdb::types::SurrealValue;
 use uuid::Uuid;
+
+#[cfg(all(
+    windows,
+    feature = "os-keychain",
+    any(test, feature = "test-utils", feature = "surreal-test-support")
+))]
+mod owned_vault {
+    include!("owned_vault_test_support.rs");
+
+    #[cfg(test)]
+    mod owned_vault_tests {
+        use super::*;
+
+        /// However the data directory is spelled, the installation is the one of its canonical path.
+        #[cfg(windows)]
+        #[test]
+        fn spelling_of_the_data_directory_does_not_change_the_installation() {
+            let name = format!("Owned-Vault-{}", uuid::Uuid::now_v7());
+            let data_dir = std::env::temp_dir().join(&name);
+            std::fs::create_dir(&data_dir).unwrap();
+            let canonical = std::fs::canonicalize(&data_dir).unwrap();
+            let canonical = canonical.to_str().unwrap().trim_start_matches(r"\\?\");
+            let other_spelling = canonical.to_lowercase().replace('\\', "/");
+            let installation = OwnedVaultInstallation::of_data_dir(Path::new(&other_spelling));
+            std::fs::remove_dir(&data_dir).unwrap();
+            assert_ne!(canonical, other_spelling);
+            let store = Path::new(canonical).join("handshake-surreal");
+            assert_eq!(
+                installation.unwrap(),
+                OwnedVaultInstallation::new(&store, "handshake", "primary").unwrap()
+            );
+        }
+
+        /// A product lock file with another hash is an error, never "nothing to clean".
+        #[test]
+        fn a_foreign_recipient_lock_is_an_identity_error() {
+            let dir = std::env::temp_dir().join(format!("owned-vault-{}", uuid::Uuid::now_v7()));
+            std::fs::create_dir(&dir).unwrap();
+            let own = OwnedVaultInstallation::new(Path::new("own/store"), "ns", "db").unwrap();
+            let lock = |hash: &str| dir.join(format!("member-enrollment-recipient-{hash}.lock"));
+            let without_lock = own.verify_recipient_locks(&dir);
+            std::fs::write(lock(&own.hash), "").unwrap();
+            let own_lock = own.verify_recipient_locks(&dir);
+            std::fs::write(lock(&"0".repeat(64)), "").unwrap();
+            let foreign_lock = own.verify_recipient_locks(&dir);
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(without_lock, Ok(()));
+            assert_eq!(own_lock, Ok(()));
+            assert!(foreign_lock.is_err());
+        }
+
+        /// Only exact names of this installation are owned: not another hash, not a longer service name,
+        /// not an unknown lane.
+        #[test]
+        fn only_exact_names_of_the_own_installation_are_owned() {
+            let own = OwnedVaultInstallation::new(Path::new("own/store"), "ns", "db").unwrap();
+            let other = OwnedVaultInstallation::new(Path::new("other/store"), "ns", "db").unwrap();
+            let id = "0190b0a0-0000-7000-8000-000000000001";
+            let names = |hash: &str| {
+                [
+                    format!("{id}.handshake-local-accounts-{hash}"),
+                    format!("{RECIPIENT_LANE}.handshake-member-enrollment-recipient-{hash}"),
+                    format!(
+                        "{INVITATION_LANE_PREFIX}{id}.handshake-member-enrollment-invitations-{hash}"
+                    ),
+                ]
+            };
+            for name in names(&own.hash) {
+                assert_eq!(own.classify(&name), Ownership::Owned, "{name}");
+                assert_eq!(other.classify(&name), Ownership::Foreign, "{name}");
+                assert_eq!(
+                    own.classify(&format!("{name}-other")),
+                    Ownership::Foreign,
+                    "{name}"
+                );
+            }
+            for lane in ["", "not-a-session", "server/other"] {
+                for service in [
+                    "handshake-local-accounts",
+                    "handshake-member-enrollment-recipient",
+                    "handshake-member-enrollment-invitations",
+                ] {
+                    let name = format!("{lane}.{service}-{}", own.hash);
+                    assert_eq!(own.classify(&name), Ownership::Unexpected, "{name}");
+                }
+            }
+        }
+
+        #[test]
+        fn ambiguous_vault_names_and_preexisting_targets_fail_closed() {
+            let own = OwnedVaultInstallation::new(Path::new("store"), "ns", "db").unwrap();
+            let id = uuid::Uuid::now_v7();
+            for lane in [
+                id.simple().to_string(),
+                id.braced().to_string(),
+                id.urn().to_string(),
+                "0190B0A0-0000-7000-8000-000000000001".into(),
+            ] {
+                let name = format!("{lane}.handshake-local-accounts-{}", own.hash);
+                assert_eq!(own.classify(&name), Ownership::Unexpected);
+            }
+            assert!(FreshVault::require_empty(&BTreeSet::from(["existing".into()])).is_err());
+        }
+    }
+}
 
 #[cfg(test)]
 const NIL_EDIT_EVENT_ID: &str = "00000000-0000-0000-0000-000000000000";
 const LOOM_TRAVERSAL_PERF_TOTAL_BLOCKS: usize = 10_000;
 
+/// Root for per-test store directories.
+///
+/// Resolved only from explicit absolute artifact and owner-scoped store roots.
+/// Relative/current-directory fallbacks are forbidden because a fixture may be
+/// launched from several worktrees and must never create a second artifact root.
+pub(crate) fn test_store_root() -> StorageResult<PathBuf> {
+    let configured = std::env::var_os("HANDSHAKE_ARTIFACTS_ROOT").ok_or_else(|| {
+        StorageError::Database(
+            "HANDSHAKE_ARTIFACTS_ROOT must name the absolute _Artifacts root for embedded tests"
+                .to_owned(),
+        )
+    })?;
+    let configured = PathBuf::from(configured);
+    if !configured.is_absolute() {
+        return Err(StorageError::Database(format!(
+            "HANDSHAKE_ARTIFACTS_ROOT must be absolute, got {}",
+            configured.display()
+        )));
+    }
+    std::fs::create_dir_all(&configured).map_err(|error| {
+        StorageError::Database(format!(
+            "could not create embedded-test artifacts root {}: {error}",
+            configured.display()
+        ))
+    })?;
+    let artifacts_root = dunce::canonicalize(&configured).map_err(|error| {
+        StorageError::Database(format!(
+            "could not resolve embedded-test artifacts root {}: {error}",
+            configured.display()
+        ))
+    })?;
+    let configured_store =
+        std::env::var_os("HANDSHAKE_SURREAL_TEST_STORE_ROOT").ok_or_else(|| {
+            StorageError::Database(
+                "HANDSHAKE_SURREAL_TEST_STORE_ROOT must name an existing owner-scoped directory"
+                    .to_owned(),
+            )
+        })?;
+    let configured_store = PathBuf::from(configured_store);
+    if !configured_store.is_absolute() {
+        return Err(StorageError::Database(format!(
+            "HANDSHAKE_SURREAL_TEST_STORE_ROOT must be absolute, got {}",
+            configured_store.display()
+        )));
+    }
+    if !configured_store.try_exists().map_err(|error| {
+        StorageError::Database(format!(
+            "could not inspect embedded-test store root {}: {error}",
+            configured_store.display()
+        ))
+    })? {
+        return Err(StorageError::Database(format!(
+            "HANDSHAKE_SURREAL_TEST_STORE_ROOT must already exist: {}",
+            configured_store.display()
+        )));
+    }
+    let store_root = dunce::canonicalize(&configured_store).map_err(|error| {
+        StorageError::Database(format!(
+            "could not resolve embedded-test store root {}: {error}",
+            configured_store.display()
+        ))
+    })?;
+    if store_root == artifacts_root || !store_root.starts_with(&artifacts_root) {
+        return Err(StorageError::Database(format!(
+            "embedded-test store root must be a strict descendant of HANDSHAKE_ARTIFACTS_ROOT: {}",
+            store_root.display()
+        )));
+    }
+    Ok(store_root)
+}
+
+/// A live embedded store plus the `Database` handle over it.
+///
+/// `storage` is exposed so a test can close the store deterministically and
+/// prove restart behaviour by reopening the same directory.
+#[derive(Clone)]
+pub struct EmbeddedTestBackend {
+    pub database: Arc<dyn super::Database>,
+    pub storage: SurrealStorage,
+    pub data_dir: PathBuf,
+    cleanup: Arc<TestStoreCleanupGuard>,
+}
+
+struct TestStoreCleanupGuard {
+    storage: StdMutex<Option<SurrealStorage>>,
+    vault: Arc<TestVault>,
+    completed: std::sync::atomic::AtomicBool,
+    data_dir: PathBuf,
+}
+
+impl TestStoreCleanupGuard {
+    fn take_storage(&self) -> Option<SurrealStorage> {
+        match self.storage.lock() {
+            Ok(mut storage) => storage.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        }
+    }
+
+    async fn cleanup(&self) -> StorageResult<()> {
+        let Some(storage) = self.take_storage() else {
+            return require_completed_cleanup(
+                self.completed.load(std::sync::atomic::Ordering::Acquire),
+            );
+        };
+        close_owned_store(storage, self.data_dir.clone(), Some(&self.vault)).await?;
+        self.completed
+            .store(true, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+}
+
+/// Best-effort teardown for a backend that was dropped instead of closed
+/// through [`EmbeddedTestBackend::close_and_remove`].
+///
+/// This guard MUST NOT panic. A `Drop` that panics while another panic is
+/// unwinding is a double panic, which on Windows is a fail-fast abort
+/// (`0xC0000409`) that kills the whole test binary before libtest can print
+/// the failures section: the original failure loses its evidence and every
+/// test after it never runs (MT-141 validation_v2 V2-F01). A cleanup failure
+/// is therefore reported on stderr with the searchable marker
+/// `HANDSHAKE_TEST_STORE_CLEANUP_FAILURE` and the store directory is preserved
+/// as evidence; it never becomes a test verdict on its own.
+///
+/// The shutdown itself runs on a helper thread so a synchronous `Drop` can
+/// block on it. That is only sound because the store engine task lives on
+/// the harness-owned engine runtime (see [`test_engine_runtime`]) rather than
+/// on the test runtime: the dropping thread is usually the thread that drives
+/// a `current_thread` test runtime, and blocking it while the engine task
+/// needed that same thread was the drain stall that made every Drop-reliant
+/// test time out after `shutdown_wait`.
+impl Drop for TestStoreCleanupGuard {
+    fn drop(&mut self) {
+        let Some(storage) = self.take_storage() else {
+            return;
+        };
+        let data_dir = self.data_dir.clone();
+        let result =
+            blocking_shutdown_and_remove_test_store(storage, data_dir.clone(), self.vault.clone());
+        if let Err(error) = result {
+            eprintln!(
+                "HANDSHAKE_TEST_STORE_CLEANUP_FAILURE {error} (store preserved at {}; unwinding={})",
+                data_dir.display(),
+                std::thread::panicking()
+            );
+        }
+    }
+}
+
+/// Shuts a test store down and removes its directory from synchronous code.
+///
+/// Runs [`shutdown_and_remove_test_store`] to completion on a dedicated helper
+/// thread with its own `current_thread` runtime and joins it, so it may be
+/// called from `Drop` and from inside any test runtime. Never panics: a
+/// helper-thread panic is converted into an error.
+fn blocking_shutdown_and_remove_test_store(
+    storage: SurrealStorage,
+    data_dir: PathBuf,
+    vault: Arc<TestVault>,
+) -> StorageResult<()> {
+    let cleanup = std::thread::Builder::new()
+        .name("handshake-test-store-cleanup".to_owned())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| {
+                    StorageError::Database(format!(
+                        "could not build embedded-test cleanup runtime: {error}"
+                    ))
+                })?;
+            // The producer fixture may have already closed this same engine and removed
+            // the store through a clone. Its retained owner can only verify that outcome.
+            #[cfg(all(
+                windows,
+                feature = "os-keychain",
+                any(test, feature = "test-utils", feature = "surreal-test-support")
+            ))]
+            match std::fs::symlink_metadata(&data_dir) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    let config = storage.config();
+                    let root = test_store_root()?;
+                    if !runtime.block_on(storage.is_closed())
+                        || config != &vault.config
+                        || data_dir.parent() != Some(root.as_path())
+                        || config.path() != data_dir.join("handshake-surreal")
+                    {
+                        return Err(StorageError::Database(
+                            "removed fixture lacks verified closure or original identity".into(),
+                        ));
+                    }
+                    runtime.block_on(storage.shutdown_with_report())?;
+                    if !installation(config)
+                        .and_then(|identity| identity.targets())
+                        .map_err(StorageError::Database)?
+                        .is_empty()
+                        || !matches!(
+                            std::fs::symlink_metadata(&data_dir),
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                        )
+                    {
+                        return Err(StorageError::Database(
+                            "removed fixture directory or vault absence unverified".into(),
+                        ));
+                    }
+                    return Ok(());
+                }
+                Err(error) => return Err(StorageError::Database(error.to_string())),
+                Ok(_) => {}
+            }
+            runtime.block_on(close_owned_store(storage, data_dir, Some(&vault)))
+        });
+    match cleanup {
+        Ok(thread) => match thread.join() {
+            Ok(result) => result,
+            Err(_) => Err(StorageError::Database(
+                "embedded-test cleanup thread panicked".to_owned(),
+            )),
+        },
+        Err(error) => Err(StorageError::Database(format!(
+            "could not start embedded-test cleanup thread: {error}"
+        ))),
+    }
+}
+
+/// The runtime that hosts every embedded test store engine task.
+///
+/// `SurrealStorage::open` calls `Surreal::new::<RocksDb>`, and the pinned SDK
+/// spawns the embedded engine router task with `tokio::spawn` onto whichever
+/// runtime is current at that moment (`surrealdb-3.2.0/src/engine/local/
+/// native.rs:43`). Every later query is a message to that task, including the
+/// `RETURN true` flush barrier that `SurrealStorage::shutdown` sends before
+/// dropping the sole client. If the task is hosted by the test runtime
+/// (`#[tokio::test]` is `current_thread` by default) then any shutdown that
+/// blocks the test thread (the `Drop` guard above, or a helper thread joined
+/// from the test body) can never be answered: the only thread able to poll
+/// the router is the one waiting for it. That deadlock surfaced as
+/// `embedded database shutdown is still draining operations after 30000 ms`
+/// on every Drop-reliant test (MT-141 validation_v2 V2-F01).
+///
+/// Opening the store from this harness-owned multi-thread runtime pins the
+/// engine task to worker threads no test ever blocks, so shutdown completes
+/// from a synchronous `Drop`, from a `current_thread` test runtime, and
+/// during unwinding alike. Data operations are unaffected: they already
+/// crossed a channel to the router task. The runtime lives for the whole test
+/// process; it is intentionally never dropped.
+pub(crate) fn test_engine_runtime() -> &'static tokio::runtime::Runtime {
+    static ENGINE_RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    ENGINE_RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("handshake-test-store-engine")
+            // MT-164 remediation_v1: at least 10 MiB stack for recursive SurrealDB 3.2.0
+            // evaluation; a larger valid RUST_MIN_STACK raises it (MT-172 R172-20).
+            .thread_stack_size(
+                std::env::var("RUST_MIN_STACK")
+                    .ok()
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .map_or(10 * 1024 * 1024, |requested| requested.max(10 * 1024 * 1024)),
+            )
+            .enable_all()
+            .build()
+            .expect("build the embedded-test store engine runtime")
+    })
+}
+
+/// Opens a store whose engine task is hosted by [`test_engine_runtime`].
+pub(crate) async fn open_test_storage_on_engine_runtime(
+    config: SurrealStorageConfig,
+) -> StorageResult<SurrealStorage> {
+    match test_engine_runtime()
+        .spawn(SurrealStorage::open(config))
+        .await
+    {
+        Ok(opened) => opened.map_err(|error| StorageError::Database(error.to_string())),
+        Err(join_error) => Err(StorageError::Database(format!(
+            "embedded-test store open task failed on the engine runtime: {join_error}"
+        ))),
+    }
+}
+
+impl EmbeddedTestBackend {
+    pub(crate) async fn reopen_storage(&self) -> StorageResult<SurrealStorage> {
+        // While reopening, neither a racing close nor cancellation may consume a stale handle.
+        let current = self.cleanup.take_storage().ok_or_else(|| {
+            StorageError::Database("embedded store reopening lacks custody".into())
+        })?;
+        current.shutdown().await?;
+        let reopened = open_test_storage_on_engine_runtime(current.config().clone()).await?;
+        self.cleanup
+            .vault
+            .verify(reopened.config())
+            .map_err(StorageError::Database)?;
+        let mut owner = match self.cleanup.storage.lock() {
+            Ok(owner) => owner,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *owner = Some(reopened.clone());
+        Ok(reopened)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn close_and_preserve(self) -> StorageResult<()> {
+        let storage = self.cleanup.take_storage().ok_or_else(|| {
+            StorageError::Database("embedded test store cleanup custody unavailable".to_owned())
+        })?;
+        drop(self);
+        storage.shutdown().await?;
+        Ok(())
+    }
+
+    /// Close the store and remove its directory.
+    pub async fn close_and_remove(self) -> StorageResult<()> {
+        let EmbeddedTestBackend {
+            database,
+            storage,
+            data_dir: _,
+            cleanup,
+        } = self;
+        drop(database);
+        drop(storage);
+        cleanup.cleanup().await
+    }
+}
+
+/// The parts of a source file outside `#[cfg(test)] mod ... { ... }` blocks (brace-balanced),
+/// so source-audit tests judge production code even when test modules sit mid-file.
 #[cfg(test)]
-fn postgres_test_url() -> Option<String> {
-    std::env::var("POSTGRES_TEST_URL").ok()
+fn production_slices(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("#[cfg(test)]") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let Some(open) = after.find('{') else {
+            break;
+        };
+        let mut depth = 0usize;
+        let mut end = None;
+        for (offset, ch) in after[open..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(open + offset + 1);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        match end {
+            Some(end) => rest = &after[end..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn combine_test_body_and_cleanup(
+    body: StorageResult<()>,
+    cleanup: StorageResult<()>,
+) -> StorageResult<()> {
+    match (body, cleanup) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+        (Err(body_error), Err(cleanup_error)) => Err(StorageError::Database(format!(
+            "test body failed: {body_error}; cleanup also failed: {cleanup_error}"
+        ))),
+    }
+}
+
+/// Test-only record of every OS-vault lane a login wrote (api::authority `store_session_secret`):
+/// (store path, vault namespace, lane). Login tests rarely log out, so without this every test
+/// session left a `<session>.handshake-local-accounts-<hash>` credential behind until the Windows
+/// Credential Manager refused further writes (error 8).
+#[cfg(all(test, feature = "os-keychain"))]
+static TEST_VAULT_LANES: StdMutex<Vec<(PathBuf, String, String)>> = StdMutex::new(Vec::new());
+
+#[cfg(all(test, feature = "os-keychain"))]
+pub(crate) fn record_test_vault_lane(store_path: PathBuf, namespace: String, lane: String) {
+    if let Ok(mut lanes) = TEST_VAULT_LANES.lock() {
+        lanes.push((store_path, namespace, lane));
+    }
+}
+
+/// Recorded lanes on non-Windows platforms are the only available exact ownership proof.
+#[cfg(all(test, feature = "os-keychain"))]
+fn settle_recorded_lanes(store_path: &std::path::Path) -> Result<(), String> {
+    let mut lanes = TEST_VAULT_LANES
+        .lock()
+        .map_err(|_| "test vault log poisoned")?;
+    #[cfg(not(windows))]
+    for (_, namespace, lane) in lanes.iter().filter(|(path, _, _)| path == store_path) {
+        use crate::model_runtime::cloud::secrets_vault::{
+            OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
+        };
+        match OsKeychainSecretsVault::new(namespace.clone()).delete(lane) {
+            Ok(()) | Err(SecretsVaultError::NoSecretForLane(_)) => {}
+            Err(_) => return Err("recorded test session cleanup failed".into()),
+        }
+    }
+    lanes.retain(|(path, _, _)| path != store_path);
+    Ok(())
+}
+
+pub(crate) struct TestVault {
+    config: SurrealStorageConfig,
+    #[cfg(all(
+        windows,
+        feature = "os-keychain",
+        any(test, feature = "test-utils", feature = "surreal-test-support")
+    ))]
+    vault: owned_vault::FreshVault,
+}
+
+#[cfg(all(
+    windows,
+    feature = "os-keychain",
+    any(test, feature = "test-utils", feature = "surreal-test-support")
+))]
+fn installation(
+    config: &SurrealStorageConfig,
+) -> Result<owned_vault::OwnedVaultInstallation, String> {
+    owned_vault::OwnedVaultInstallation::new(config.path(), config.namespace(), config.database())
+}
+
+impl TestVault {
+    pub(crate) fn before_open(config: &SurrealStorageConfig) -> Result<Self, String> {
+        Ok(Self {
+            config: config.clone(),
+            #[cfg(all(
+                windows,
+                feature = "os-keychain",
+                any(test, feature = "test-utils", feature = "surreal-test-support")
+            ))]
+            vault: owned_vault::FreshVault::before_open(config.path(), installation(config)?)?,
+        })
+    }
+
+    pub(crate) fn verify(&self, opened: &SurrealStorageConfig) -> Result<(), String> {
+        if self.config != *opened {
+            return Err("test store differs from the pre-start configuration".into());
+        }
+        #[cfg(all(
+            windows,
+            feature = "os-keychain",
+            any(test, feature = "test-utils", feature = "surreal-test-support")
+        ))]
+        self.vault.verify(opened.path(), &installation(opened)?)?;
+        Ok(())
+    }
+
+    pub(crate) fn finish(&self, config: &SurrealStorageConfig) -> Result<(), String> {
+        self.verify(config)?;
+        #[cfg(all(
+            windows,
+            feature = "os-keychain",
+            any(test, feature = "test-utils", feature = "surreal-test-support")
+        ))]
+        self.vault.finish_after_close()?;
+        #[cfg(all(test, feature = "os-keychain"))]
+        settle_recorded_lanes(config.path())?;
+        Ok(())
+    }
+}
+
+fn require_completed_cleanup(complete: bool) -> StorageResult<()> {
+    if !complete {
+        return Err(StorageError::Database(
+            "test store closure failed, was cancelled or is still pending".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) async fn shutdown_and_remove_test_store(
+    storage: SurrealStorage,
+    data_dir: PathBuf,
+) -> StorageResult<()> {
+    close_owned_store(storage, data_dir, None).await
+}
+
+async fn close_owned_store(
+    storage: SurrealStorage,
+    data_dir: PathBuf,
+    vault: Option<&TestVault>,
+) -> StorageResult<()> {
+    let config = storage.config().clone();
+    storage.shutdown().await.map_err(|error| {
+        StorageError::Database(format!(
+            "shutdown failed for {}; store preserved because closure is unproven: {error}",
+            data_dir.display()
+        ))
+    })?;
+    drop(storage);
+    if let Some(vault) = vault {
+        let root = test_store_root()?;
+        if data_dir.parent() != Some(root.as_path())
+            || config.path() != data_dir.join("handshake-surreal")
+            || dunce::canonicalize(config.path()).as_deref().ok() != Some(config.path())
+        {
+            return Err(StorageError::Database(
+                "test store ownership changed".into(),
+            ));
+        }
+        vault.finish(&config).map_err(StorageError::Database)?;
+    } else {
+        // A caller with only a path and handle cannot prove a fresh Windows vault namespace.
+        #[cfg(all(
+            windows,
+            feature = "os-keychain",
+            any(test, feature = "test-utils", feature = "surreal-test-support")
+        ))]
+        if !installation(&config)
+            .and_then(|identity| identity.targets())
+            .map_err(StorageError::Database)?
+            .is_empty()
+        {
+            return Err(StorageError::Database(
+                "test vault entries require their original fixture owner".into(),
+            ));
+        }
+        #[cfg(all(test, feature = "os-keychain"))]
+        settle_recorded_lanes(config.path()).map_err(StorageError::Database)?;
+    }
+    let removal = std::fs::remove_dir_all(&data_dir);
+    let mut failures = Vec::new();
+    if let Err(error) = removal {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            failures.push(format!(
+                "cleanup failed for {}: {error}",
+                data_dir.display()
+            ));
+        }
+    }
+    match data_dir.try_exists() {
+        Ok(false) => {}
+        Ok(true) => failures.push(format!(
+            "embedded test store still exists after teardown: {}",
+            data_dir.display()
+        )),
+        Err(error) => failures.push(format!(
+            "could not verify embedded test store removal for {}: {error}",
+            data_dir.display()
+        )),
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(StorageError::Database(failures.join("; ")))
+    }
+}
+
+fn cleanup_unopened_test_store(data_dir: &PathBuf, error: impl std::fmt::Display) -> StorageError {
+    match std::fs::remove_dir_all(data_dir) {
+        Ok(()) => StorageError::Database(error.to_string()),
+        Err(cleanup_error) => StorageError::Database(format!(
+            "{error}; cleanup failed for {}: {cleanup_error}",
+            data_dir.display()
+        )),
+    }
+}
+
+/// Open an isolated embedded store for one test.
+///
+/// There is no environment variable to point this at a server and no skip
+/// condition: the store is created here, so a test either proves behaviour
+/// against a real engine or fails. That is the whole reason the PostgreSQL
+/// `POSTGRES_TEST_URL` / `DATABASE_URL` resolution chain is gone rather than
+/// ported - there is nothing left to resolve.
+pub async fn embedded_test_backend() -> StorageResult<EmbeddedTestBackend> {
+    open_embedded_test_backend(true, std::convert::identity).await
+}
+
+#[cfg(test)]
+pub(crate) async fn embedded_test_backend_compute_only() -> StorageResult<EmbeddedTestBackend> {
+    open_embedded_test_backend(true, SurrealStorageConfig::with_test_compute_only_planner).await
+}
+
+/// Open an isolated store with only the production resource-authority schema.
+///
+/// MT-109 exercises record-user permissions and protected-resource policy; it
+/// must not pay for or depend on the unrelated full product-schema migration.
+pub async fn embedded_resource_authority_test_backend() -> StorageResult<EmbeddedTestBackend> {
+    open_embedded_test_backend(false, std::convert::identity).await
+}
+
+async fn open_embedded_test_backend(
+    run_product_migrations: bool,
+    configure: fn(SurrealStorageConfig) -> SurrealStorageConfig,
+) -> StorageResult<EmbeddedTestBackend> {
+    let data_dir = test_store_root()?.join(format!("store-{}", Uuid::now_v7().simple()));
+    std::fs::create_dir(&data_dir).map_err(|error| {
+        StorageError::Database(format!(
+            "could not create embedded test store dir {}: {error}",
+            data_dir.display()
+        ))
+    })?;
+    let config = SurrealStorageConfig::for_data_dir(&data_dir)
+        .map_err(|error| cleanup_unopened_test_store(&data_dir, error))?;
+    #[cfg(any(test, feature = "surreal-test-support"))]
+    let config = config.with_test_sync_from_env();
+    let config = configure(config);
+    let vault = Arc::new(TestVault::before_open(&config).map_err(StorageError::Database)?);
+    let storage = open_test_storage_on_engine_runtime(config).await?;
+    if let Err(error) = vault.verify(storage.config()) {
+        storage.shutdown().await?;
+        return Err(StorageError::Database(error));
+    }
+    let database = SurrealDatabase::new(storage.clone());
+    let migration = if run_product_migrations {
+        database.run_migrations().await
+    } else {
+        async {
+            storage
+                .bootstrap_resource_authority_test_base_schema()
+                .await
+                .map_err(|error| StorageError::Migration(error.to_string()))?;
+            storage
+                .bootstrap_resource_authority_schema()
+                .await
+                .map_err(|error| StorageError::Migration(error.to_string()))
+        }
+        .await
+    };
+    if let Err(error) = migration {
+        drop(database);
+        let cleanup = close_owned_store(storage, data_dir, Some(&vault)).await;
+        return match cleanup {
+            Ok(()) => Err(error),
+            Err(cleanup_error) => Err(StorageError::Database(format!(
+                "{error}; cleanup also failed: {cleanup_error}"
+            ))),
+        };
+    }
+    let cleanup = Arc::new(TestStoreCleanupGuard {
+        storage: StdMutex::new(Some(storage.clone())),
+        vault,
+        completed: std::sync::atomic::AtomicBool::new(false),
+        data_dir: data_dir.clone(),
+    });
+    Ok(EmbeddedTestBackend {
+        database: Arc::new(database),
+        storage,
+        data_dir,
+        cleanup,
+    })
 }
 
 #[cfg(test)]
@@ -54,160 +817,6 @@ fn assert_metadata_matches_ctx(
         unreachable!("edit_event_id must be valid UUID");
     };
     assert_ne!(parsed, Uuid::nil());
-}
-
-#[cfg(test)]
-async fn postgres_schema_fingerprint(conn: &mut sqlx::PgConnection) -> StorageResult<Vec<String>> {
-    let mut fingerprint = Vec::new();
-
-    let column_rows = sqlx::query(
-        r#"
-        SELECT table_name, column_name, data_type, is_nullable, COALESCE(column_default, '') as column_default
-        FROM information_schema.columns
-        WHERE table_schema = current_schema()
-          AND table_name <> '_sqlx_migrations'
-        ORDER BY table_name, ordinal_position
-        "#,
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-
-    for row in column_rows {
-        let table_name = row.get::<String, _>("table_name");
-        let column_name = row.get::<String, _>("column_name");
-        let data_type = row.get::<String, _>("data_type");
-        let is_nullable = row.get::<String, _>("is_nullable");
-        let column_default = row.get::<String, _>("column_default");
-        fingerprint.push(format!(
-            "COL|{table_name}|{column_name}|{data_type}|{is_nullable}|{column_default}"
-        ));
-    }
-
-    let index_rows = sqlx::query(
-        r#"
-        SELECT indexname, indexdef
-        FROM pg_indexes
-        WHERE schemaname = current_schema()
-          AND tablename <> '_sqlx_migrations'
-        ORDER BY indexname
-        "#,
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-
-    for row in index_rows {
-        let indexname = row.get::<String, _>("indexname");
-        let indexdef = row.get::<String, _>("indexdef");
-        fingerprint.push(format!("IDX|{indexname}|{indexdef}"));
-    }
-
-    Ok(fingerprint)
-}
-
-#[cfg(test)]
-async fn postgres_user_table_names(conn: &mut sqlx::PgConnection) -> StorageResult<Vec<String>> {
-    let rows = sqlx::query(
-        r#"
-        SELECT table_name
-        FROM information_schema.tables
-        WHERE table_schema = current_schema()
-          AND table_type = 'BASE TABLE'
-          AND table_name <> '_sqlx_migrations'
-        ORDER BY table_name
-        "#,
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-
-    Ok(rows
-        .into_iter()
-        .map(|row| row.get::<String, _>("table_name"))
-        .collect())
-}
-
-#[derive(Clone)]
-pub struct PostgresTestBackend {
-    pub database: Arc<dyn super::Database>,
-    pub postgres_pool: sqlx::postgres::PgPool,
-}
-
-/// Build a PostgreSQL backend from POSTGRES_TEST_URL for test validation.
-#[allow(dead_code)]
-pub async fn postgres_backend_with_pool_from_env() -> StorageResult<PostgresTestBackend> {
-    let url = std::env::var("POSTGRES_TEST_URL")
-        .map_err(|_| StorageError::Validation("POSTGRES_TEST_URL not set for postgres tests"))?;
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("storage_test_{}", Uuid::now_v7().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    sqlx::query("CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public")
-        .execute(&mut conn)
-        .await?;
-    sqlx::query(&format!(
-        r#"
-        CREATE OR REPLACE FUNCTION {schema}.digest(input text, algorithm text)
-        RETURNS bytea
-        LANGUAGE SQL
-        IMMUTABLE
-        PARALLEL SAFE
-        AS $$ SELECT public.digest(input::bytea, algorithm) $$
-        "#
-    ))
-    .execute(&mut conn)
-    .await?;
-    sqlx::query(&format!(
-        r#"
-        CREATE OR REPLACE FUNCTION {schema}.digest(input bytea, algorithm text)
-        RETURNS bytea
-        LANGUAGE SQL
-        IMMUTABLE
-        PARALLEL SAFE
-        AS $$ SELECT public.digest(input, algorithm) $$
-        "#
-    ))
-    .execute(&mut conn)
-    .await?;
-    drop(conn);
-
-    let sep = if url.contains('?') { "&" } else { "?" };
-    let schema_url = format!("{url}{sep}options=-csearch_path%3D{schema}");
-
-    let db = PostgresDatabase::connect(&schema_url, 5).await?;
-    db.run_migrations().await?;
-    let postgres_pool = db.pool().clone();
-    Ok(PostgresTestBackend {
-        database: db.into_arc(),
-        postgres_pool,
-    })
-}
-
-/// Build a PostgreSQL backend from POSTGRES_TEST_URL for test validation.
-#[allow(dead_code)]
-pub async fn postgres_backend_from_env() -> StorageResult<Arc<dyn super::Database>> {
-    Ok(postgres_backend_with_pool_from_env().await?.database)
-}
-
-/// Build a PostgreSQL backend and pool for tests that may run without local Postgres.
-#[allow(dead_code)]
-pub async fn optional_postgres_backend_with_pool_from_env(
-) -> StorageResult<Option<PostgresTestBackend>> {
-    match postgres_backend_with_pool_from_env().await {
-        Ok(backend) => Ok(Some(backend)),
-        Err(StorageError::Validation("POSTGRES_TEST_URL not set for postgres tests")) => Ok(None),
-        Err(err) => Err(err),
-    }
-}
-
-/// Build a PostgreSQL backend for tests that may run without local Postgres.
-#[allow(dead_code)]
-pub async fn optional_postgres_backend_from_env() -> StorageResult<Option<Arc<dyn super::Database>>>
-{
-    match postgres_backend_from_env().await {
-        Ok(db) => Ok(Some(db)),
-        Err(StorageError::Validation("POSTGRES_TEST_URL not set for postgres tests")) => Ok(None),
-        Err(err) => Err(err),
-    }
 }
 
 /// Runs the shared storage conformance suite against the provided backend.
@@ -339,6 +948,38 @@ pub async fn run_storage_conformance(db: Arc<dyn super::Database>) -> StorageRes
 
     let canvases = db.list_canvases(&workspace.id).await?;
     assert!(canvases.iter().any(|c| c.id == canvas.id));
+
+    let renamed_canvas = db
+        .rename_canvas(
+            &ctx,
+            &canvas.id,
+            "Renamed Canvas",
+            Some(canvas.updated_at.clone()),
+        )
+        .await?;
+    assert_eq!(renamed_canvas.title, "Renamed Canvas");
+    let renamed_readback = db.get_canvas_with_graph(&canvas.id).await?;
+    assert_eq!(renamed_readback.canvas.title, "Renamed Canvas");
+
+    let stale = db
+        .rename_canvas(
+            &ctx,
+            &canvas.id,
+            "Stale overwrite",
+            Some(canvas.updated_at.clone()),
+        )
+        .await;
+    assert!(matches!(
+        stale,
+        Err(StorageError::Conflict("canvas_updated_at_conflict"))
+    ));
+    let after_conflict = db.get_canvas_with_graph(&canvas.id).await?;
+    assert_eq!(after_conflict.canvas.title, "Renamed Canvas");
+
+    let missing = db
+        .rename_canvas(&ctx, "missing-canvas", "No target", None)
+        .await;
+    assert!(matches!(missing, Err(StorageError::NotFound("canvas"))));
 
     let node_a = Uuid::now_v7().to_string();
     let node_b = Uuid::now_v7().to_string();
@@ -479,7 +1120,7 @@ pub async fn run_storage_conformance(db: Arc<dyn super::Database>) -> StorageRes
     let listed_sources = db.list_calendar_sources(&workspace.id).await?;
     assert!(listed_sources.iter().any(|item| item.id == source.id));
 
-    let event_start = Utc::now() + Duration::hours(2);
+    let event_start = Utc.with_ymd_and_hms(2026, 3, 6, 9, 0, 0).unwrap();
     let event_end = event_start + Duration::hours(1);
     let event = db
         .upsert_calendar_event(
@@ -499,7 +1140,10 @@ pub async fn run_storage_conformance(db: Arc<dyn super::Database>) -> StorageRes
                 end_local: Some("2026-03-06T11:00:00".into()),
                 tzid: "Europe/Brussels".into(),
                 all_day: false,
+                start_date: None,
+                end_date_exclusive: None,
                 was_floating: false,
+                normalization_note: None,
                 status: CalendarEventStatus::Confirmed,
                 visibility: CalendarEventVisibility::Private,
                 export_mode: CalendarEventExportMode::LocalOnly,
@@ -521,6 +1165,8 @@ pub async fn run_storage_conformance(db: Arc<dyn super::Database>) -> StorageRes
     let queried_events = db
         .query_calendar_events(CalendarEventWindowQuery {
             workspace_id: workspace.id.clone(),
+            query_start_date: NaiveDate::from_ymd_opt(2026, 3, 6).unwrap(),
+            query_end_date_exclusive: NaiveDate::from_ymd_opt(2026, 3, 7).unwrap(),
             window_start_utc: event_start - Duration::minutes(30),
             window_end_utc: event_end + Duration::minutes(30),
             source_ids: Vec::new(),
@@ -533,6 +1179,8 @@ pub async fn run_storage_conformance(db: Arc<dyn super::Database>) -> StorageRes
     let remaining_events = db
         .query_calendar_events(CalendarEventWindowQuery {
             workspace_id: workspace.id.clone(),
+            query_start_date: NaiveDate::from_ymd_opt(2026, 3, 6).unwrap(),
+            query_end_date_exclusive: NaiveDate::from_ymd_opt(2026, 3, 7).unwrap(),
             window_start_utc: event_start - Duration::minutes(30),
             window_end_utc: event_end + Duration::minutes(30),
             source_ids: Vec::new(),
@@ -895,6 +1543,32 @@ async fn loom_traverse_graph_depth_limit(
             (graph.leaf_block_id.clone(), 2),
             (graph.tag_block_id.clone(), 3),
         ]
+    );
+
+    let zero_depth = db
+        .traverse_graph(workspace_id, &graph.start_block_id, 0, &[])
+        .await?;
+    assert!(
+        zero_depth.is_empty(),
+        "zero-depth traversal returns no nodes"
+    );
+
+    let all_edge_types = db
+        .traverse_graph(workspace_id, &graph.start_block_id, 3, &[])
+        .await?;
+    assert_eq!(
+        loom_traversal_signature(&all_edge_types),
+        loom_traversal_signature(&depth_three),
+        "an empty edge filter includes every edge type"
+    );
+
+    let other_workspace = uuid::Uuid::new_v4().to_string();
+    let outside_workspace = db
+        .traverse_graph(&other_workspace, &graph.start_block_id, 3, &[])
+        .await?;
+    assert!(
+        outside_workspace.is_empty(),
+        "a valid start ID must not expose another workspace's graph"
     );
 
     Ok(())
@@ -1477,6 +2151,7 @@ pub async fn run_loom_storage_conformance(db: Arc<dyn super::Database>) -> Stora
                 favorite: None,
                 journal_date: Some("2026-03-14".into()),
                 pin_order: None,
+                expected_updated_at: None,
             },
         )
         .await?;
@@ -2237,7 +2912,7 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
         .ok_or(StorageError::NotFound("calendar_source"))?;
     assert_eq!(fetched_source.display_name, "Google / Updated");
 
-    let provider_start = Utc::now() + Duration::days(1);
+    let provider_start = Utc.with_ymd_and_hms(2026, 3, 7, 8, 0, 0).unwrap();
     let provider_end = provider_start + Duration::hours(1);
     let original_provider_event = db
         .upsert_calendar_event(
@@ -2257,7 +2932,10 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
                 end_local: Some("2026-03-07T10:00:00".into()),
                 tzid: "Europe/Brussels".into(),
                 all_day: false,
+                start_date: None,
+                end_date_exclusive: None,
                 was_floating: false,
+                normalization_note: None,
                 status: CalendarEventStatus::Confirmed,
                 visibility: CalendarEventVisibility::Private,
                 export_mode: CalendarEventExportMode::FullExport,
@@ -2294,7 +2972,10 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
                 end_local: Some("2026-03-07T10:30:00".into()),
                 tzid: "Europe/Brussels".into(),
                 all_day: false,
+                start_date: None,
+                end_date_exclusive: None,
                 was_floating: false,
+                normalization_note: None,
                 status: CalendarEventStatus::Tentative,
                 visibility: CalendarEventVisibility::BusyOnly,
                 export_mode: CalendarEventExportMode::BusyOnly,
@@ -2348,7 +3029,10 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
                 end_local: Some("2026-03-07T16:00:00".into()),
                 tzid: "Europe/Brussels".into(),
                 all_day: false,
+                start_date: None,
+                end_date_exclusive: None,
                 was_floating: true,
+                normalization_note: None,
                 status: CalendarEventStatus::Confirmed,
                 visibility: CalendarEventVisibility::Private,
                 export_mode: CalendarEventExportMode::LocalOnly,
@@ -2372,6 +3056,8 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
     let matching_events = db
         .query_calendar_events(CalendarEventWindowQuery {
             workspace_id: workspace.id.clone(),
+            query_start_date: NaiveDate::from_ymd_opt(2026, 3, 7).unwrap(),
+            query_end_date_exclusive: NaiveDate::from_ymd_opt(2026, 3, 8).unwrap(),
             window_start_utc: provider_start - Duration::minutes(15),
             window_end_utc: local_end + Duration::minutes(15),
             source_ids: vec![source.id.clone()],
@@ -2384,6 +3070,8 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
     let narrow_window = db
         .query_calendar_events(CalendarEventWindowQuery {
             workspace_id: workspace.id.clone(),
+            query_start_date: NaiveDate::from_ymd_opt(2026, 3, 7).unwrap(),
+            query_end_date_exclusive: NaiveDate::from_ymd_opt(2026, 3, 8).unwrap(),
             window_start_utc: provider_start - Duration::minutes(15),
             window_end_utc: provider_end + Duration::minutes(15),
             source_ids: Vec::new(),
@@ -2400,6 +3088,8 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
     let no_events = db
         .query_calendar_events(CalendarEventWindowQuery {
             workspace_id: workspace.id.clone(),
+            query_start_date: NaiveDate::from_ymd_opt(2026, 3, 7).unwrap(),
+            query_end_date_exclusive: NaiveDate::from_ymd_opt(2026, 3, 8).unwrap(),
             window_start_utc: provider_start - Duration::minutes(15),
             window_end_utc: local_end + Duration::minutes(15),
             source_ids: Vec::new(),
@@ -2490,7 +3180,7 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
         Some(wf_str.as_str())
     );
 
-    let ai_event_start = Utc::now() + Duration::days(10);
+    let ai_event_start = Utc.with_ymd_and_hms(2026, 3, 17, 9, 0, 0).unwrap();
     let ai_event_end = ai_event_start + Duration::hours(1);
     let ai_event = db
         .upsert_calendar_event(
@@ -2510,7 +3200,10 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
                 end_local: Some("2026-03-17T10:00:00".into()),
                 tzid: "UTC".into(),
                 all_day: false,
+                start_date: None,
+                end_date_exclusive: None,
                 was_floating: false,
+                normalization_note: None,
                 status: CalendarEventStatus::Confirmed,
                 visibility: CalendarEventVisibility::Public,
                 export_mode: CalendarEventExportMode::FullExport,
@@ -2537,6 +3230,8 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
     let queried_ai_events = db
         .query_calendar_events(CalendarEventWindowQuery {
             workspace_id: workspace.id.clone(),
+            query_start_date: NaiveDate::from_ymd_opt(2026, 3, 17).unwrap(),
+            query_end_date_exclusive: NaiveDate::from_ymd_opt(2026, 3, 18).unwrap(),
             window_start_utc: ai_event_start - Duration::minutes(15),
             window_end_utc: ai_event_end + Duration::minutes(15),
             source_ids: vec![ai_source_id.clone()],
@@ -2565,6 +3260,51 @@ pub async fn run_calendar_storage_conformance(db: Arc<dyn super::Database>) -> S
     Ok(())
 }
 
+/// TEST-ONLY sync switch (IV 2026-09-23): a store opened with `?sync=never` on the endpoint opens
+/// at the configured directory (the query string is engine config, never part of the path), and
+/// a write commits and reads back. Unset, the config keeps the engine default.
+#[tokio::test]
+async fn test_datastore_sync_never_reaches_the_engine_endpoint(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let root = test_store_root()?.join(format!("sync-never-{}", Uuid::now_v7().simple()));
+    std::fs::create_dir_all(&root)?;
+    let store_dir = root.join("store");
+    // Durable-pinned stores ignore HANDSHAKE_TEST_SURREAL_SYNC, so this holds whether or not the
+    // runner exported it; every other test-support store follows the env switch.
+    let default_config =
+        SurrealStorageConfig::with_path(&store_dir)?.with_test_datastore_sync_durable();
+    assert!(!default_config.test_datastore_sync_never());
+    let config = SurrealStorageConfig::with_path(&store_dir)?.with_test_datastore_sync_never();
+    assert!(config.test_datastore_sync_never());
+    let storage = SurrealStorage::open(config).await?;
+    storage
+        .test_admin_query("CREATE sync_probe:one SET value = 7;".to_owned())
+        .await?
+        .check()?;
+    let mut response = storage
+        .test_admin_query("RETURN sync_probe:one.value;".to_owned())
+        .await?;
+    let value: Option<i64> = response.take(0)?;
+    assert_eq!(
+        value,
+        Some(7),
+        "a write under sync=never commits and reads back"
+    );
+    storage.shutdown().await?;
+    assert!(store_dir.is_dir(), "the store lives at the configured path");
+    let stray = std::fs::read_dir(&root)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains('?') || name.contains("sync"))
+        .collect::<Vec<_>>();
+    assert!(
+        stray.is_empty(),
+        "the query string never becomes a path: {stray:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
 #[tokio::test]
 async fn guard_blocks_ai_without_context() {
     let guard = DefaultStorageGuard;
@@ -2574,458 +3314,193 @@ async fn guard_blocks_ai_without_context() {
 }
 
 #[tokio::test]
-async fn postgres_rejects_ai_writes_without_context_with_hsk_403_silent_edit() -> StorageResult<()>
-{
-    let Some(url) = postgres_test_url() else {
-        return Ok(());
-    };
-
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("wp1_trace_{}", Uuid::now_v7().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    drop(conn);
-
-    let sep = if url.contains('?') { "&" } else { "?" };
-    let schema_url = format!("{url}{sep}options=-csearch_path%3D{schema}");
-
-    let db = PostgresDatabase::connect(&schema_url, 5).await?;
-    db.run_migrations().await?;
-    let db = db.into_arc();
-
-    let ctx = WriteContext::ai(Some("ai-writer".into()), None, None);
-    let res = db
-        .create_workspace(
-            &ctx,
-            NewWorkspace {
-                name: format!("ws-{}", Uuid::now_v7()),
-            },
-        )
-        .await;
-    assert!(matches!(
-        res,
-        Err(StorageError::Guard("HSK-403-SILENT-EDIT"))
-    ));
-
-    drop(db);
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    sqlx::query(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE"))
-        .execute(&mut conn)
-        .await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn postgres_persists_mutation_traceability_metadata_on_writes() -> StorageResult<()> {
-    let Some(url) = postgres_test_url() else {
-        return Ok(());
-    };
-
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("wp1_trace_{}", Uuid::now_v7().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    drop(conn);
-
-    let sep = if url.contains('?') { "&" } else { "?" };
-    let schema_url = format!("{url}{sep}options=-csearch_path%3D{schema}");
-
-    let db = PostgresDatabase::connect(&schema_url, 5).await?;
-    db.run_migrations().await?;
-    let db = db.into_arc();
-
-    let contexts = vec![
-        WriteContext::human(Some("human-1".into())),
-        WriteContext::system(Some("system-1".into())),
-        WriteContext::ai(
-            Some("ai-1".into()),
-            Some(Uuid::now_v7()),
-            Some(Uuid::now_v7()),
-        ),
-    ];
-
-    for ctx in contexts {
-        let workspace = db
-            .create_workspace(
-                &ctx,
-                NewWorkspace {
-                    name: format!("ws-{}", Uuid::now_v7()),
-                },
-            )
-            .await?;
-
-        let workspace_row = db
-            .test_fetch_mutation_traceability_row("workspaces", &workspace.id)
-            .await?;
-        assert_metadata_matches_ctx(
-            &workspace_row.last_actor_kind,
-            workspace_row.last_actor_id,
-            workspace_row.last_job_id,
-            workspace_row.last_workflow_id,
-            &workspace_row.edit_event_id,
-            &ctx,
-        );
-
-        let document = db
-            .create_document(
-                &ctx,
-                NewDocument {
-                    workspace_id: workspace.id.clone(),
-                    title: format!("doc-{}", Uuid::now_v7()),
-                },
-            )
-            .await?;
-
-        let document_row = db
-            .test_fetch_mutation_traceability_row("documents", &document.id)
-            .await?;
-        assert_metadata_matches_ctx(
-            &document_row.last_actor_kind,
-            document_row.last_actor_id,
-            document_row.last_job_id,
-            document_row.last_workflow_id,
-            &document_row.edit_event_id,
-            &ctx,
-        );
-
-        let block = db
-            .create_block(
-                &ctx,
-                NewBlock {
-                    id: None,
-                    document_id: document.id.clone(),
-                    kind: "paragraph".into(),
-                    sequence: 1,
-                    raw_content: "hello".into(),
-                    display_content: None,
-                    derived_content: None,
-                    sensitivity: None,
-                    exportable: None,
-                },
-            )
-            .await?;
-
-        let block_row = db
-            .test_fetch_mutation_traceability_row("blocks", &block.id)
-            .await?;
-        assert_metadata_matches_ctx(
-            &block_row.last_actor_kind,
-            block_row.last_actor_id,
-            block_row.last_job_id,
-            block_row.last_workflow_id,
-            &block_row.edit_event_id,
-            &ctx,
-        );
-
-        let canvas = db
-            .create_canvas(
-                &ctx,
-                NewCanvas {
-                    workspace_id: workspace.id.clone(),
-                    title: format!("canvas-{}", Uuid::now_v7()),
-                },
-            )
-            .await?;
-
-        let node_a_id = Uuid::now_v7().to_string();
-        let node_b_id = Uuid::now_v7().to_string();
-        let edge_id = Uuid::now_v7().to_string();
-        db.update_canvas_graph(
-            &ctx,
-            &canvas.id,
-            vec![
-                NewCanvasNode {
-                    id: Some(node_a_id.clone()),
-                    kind: "text".into(),
-                    position_x: 0.0,
-                    position_y: 0.0,
-                    data: None,
-                },
-                NewCanvasNode {
-                    id: Some(node_b_id.clone()),
-                    kind: "text".into(),
-                    position_x: 1.0,
-                    position_y: 1.0,
-                    data: None,
-                },
-            ],
-            vec![NewCanvasEdge {
-                id: Some(edge_id.clone()),
-                from_node_id: node_a_id.clone(),
-                to_node_id: node_b_id.clone(),
-                kind: "direct".into(),
-            }],
-        )
-        .await?;
-
-        let canvas_row = db
-            .test_fetch_mutation_traceability_row("canvases", &canvas.id)
-            .await?;
-        assert_metadata_matches_ctx(
-            &canvas_row.last_actor_kind,
-            canvas_row.last_actor_id,
-            canvas_row.last_job_id,
-            canvas_row.last_workflow_id,
-            &canvas_row.edit_event_id,
-            &ctx,
-        );
-
-        let node_row = db
-            .test_fetch_mutation_traceability_row("canvas_nodes", &node_a_id)
-            .await?;
-        assert_metadata_matches_ctx(
-            &node_row.last_actor_kind,
-            node_row.last_actor_id,
-            node_row.last_job_id,
-            node_row.last_workflow_id,
-            &node_row.edit_event_id,
-            &ctx,
-        );
-
-        let edge_row = db
-            .test_fetch_mutation_traceability_row("canvas_edges", &edge_id)
-            .await?;
-        assert_metadata_matches_ctx(
-            &edge_row.last_actor_kind,
-            edge_row.last_actor_id,
-            edge_row.last_job_id,
-            edge_row.last_workflow_id,
-            &edge_row.edit_event_id,
-            &ctx,
-        );
-    }
-
-    drop(db);
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    sqlx::query(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE"))
-        .execute(&mut conn)
-        .await?;
-    Ok(())
-}
-
-#[tokio::test]
 async fn workflow_node_execution_persists_inputs_and_outputs() -> StorageResult<()> {
-    let Some(db) = optional_postgres_backend_from_env().await? else {
-        return Ok(());
-    };
-    let job = db
-        .create_ai_job(NewAiJob {
-            trace_id: Uuid::now_v7(),
-            job_kind: JobKind::WorkflowRun,
-            protocol_id: "p1".into(),
-            profile_id: "profile1".into(),
-            capability_profile_id: "cap1".into(),
-            access_mode: AccessMode::AnalysisOnly,
-            safety_mode: SafetyMode::Normal,
-            entity_refs: Vec::new(),
-            planned_operations: Vec::new(),
-            status_reason: "queued".to_string(),
-            metrics: JobMetrics::zero(),
-            job_inputs: Some(json!({"input": true})),
-        })
-        .await?;
-    let run = db
-        .create_workflow_run(job.job_id, JobState::Running, None)
-        .await?;
+    let backend = embedded_test_backend().await?;
+    let db = backend.database.clone();
+    let body = async {
+        let job = db
+            .create_ai_job(NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::WorkflowRun,
+                protocol_id: "p1".into(),
+                profile_id: "profile1".into(),
+                capability_profile_id: "cap1".into(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: Vec::new(),
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({"input": true})),
+            })
+            .await?;
+        let run = db
+            .create_workflow_run(job.job_id, JobState::Running, None)
+            .await?;
 
-    let exec = db
-        .create_workflow_node_execution(NewNodeExecution {
-            workflow_run_id: run.id,
-            node_id: "node-1".into(),
-            node_type: "test".into(),
-            status: JobState::Running,
-            sequence: 1,
-            input_payload: Some(json!({"input": true})),
-            started_at: Utc::now(),
-        })
-        .await?;
-
-    assert!(matches!(exec.status, JobState::Running));
-    assert_eq!(exec.node_id, "node-1");
-
-    let updated = db
-        .update_workflow_node_execution_status(
-            exec.id,
-            JobState::Completed,
-            Some(json!({"output": 42})),
-            None,
-        )
-        .await?;
-    assert!(matches!(updated.status, JobState::Completed));
-    assert_eq!(
-        updated
-            .output_payload
-            .as_ref()
-            .and_then(|v| v.get("output"))
-            .and_then(|v| v.as_i64()),
-        Some(42)
-    );
-
-    let executions = db.list_workflow_node_executions(run.id).await?;
-    assert_eq!(executions.len(), 1);
-    Ok(())
-}
-
-#[tokio::test]
-async fn workflow_node_execution_sets_finished_at_for_terminal_statuses() -> StorageResult<()> {
-    let Some(db) = optional_postgres_backend_from_env().await? else {
-        return Ok(());
-    };
-    let job = db
-        .create_ai_job(NewAiJob {
-            trace_id: Uuid::now_v7(),
-            job_kind: JobKind::WorkflowRun,
-            protocol_id: "p1".into(),
-            profile_id: "profile1".into(),
-            capability_profile_id: "cap1".into(),
-            access_mode: AccessMode::AnalysisOnly,
-            safety_mode: SafetyMode::Normal,
-            entity_refs: Vec::new(),
-            planned_operations: Vec::new(),
-            status_reason: "queued".to_string(),
-            metrics: JobMetrics::zero(),
-            job_inputs: Some(json!({"input": true})),
-        })
-        .await?;
-    let run = db
-        .create_workflow_run(job.job_id, JobState::Running, None)
-        .await?;
-
-    for (sequence, terminal_status) in [(1, JobState::CompletedWithIssues), (2, JobState::Poisoned)]
-    {
         let exec = db
             .create_workflow_node_execution(NewNodeExecution {
                 workflow_run_id: run.id,
-                node_id: format!("node-{sequence}"),
+                node_id: "node-1".into(),
                 node_type: "test".into(),
                 status: JobState::Running,
-                sequence,
+                sequence: 1,
                 input_payload: Some(json!({"input": true})),
                 started_at: Utc::now(),
             })
             .await?;
 
+        assert!(matches!(exec.status, JobState::Running));
+        assert_eq!(exec.node_id, "node-1");
+
         let updated = db
             .update_workflow_node_execution_status(
                 exec.id,
-                terminal_status.clone(),
+                JobState::Completed,
+                Some(json!({"output": 42})),
                 None,
-                Some("terminal".to_string()),
             )
             .await?;
-
-        assert_eq!(updated.status, terminal_status);
-        assert!(
-            updated.finished_at.is_some(),
-            "terminal workflow node status should set finished_at"
+        assert!(matches!(updated.status, JobState::Completed));
+        assert_eq!(
+            updated
+                .output_payload
+                .as_ref()
+                .and_then(|v| v.get("output"))
+                .and_then(|v| v.as_i64()),
+            Some(42)
         );
-    }
 
-    Ok(())
+        let executions = db.list_workflow_node_executions(run.id).await?;
+        assert_eq!(executions.len(), 1);
+        Ok::<(), StorageError>(())
+    }
+    .await;
+    drop(db);
+    let cleanup = backend.close_and_remove().await;
+    combine_test_body_and_cleanup(body, cleanup)
+}
+
+#[tokio::test]
+async fn workflow_node_execution_sets_finished_at_for_terminal_statuses() -> StorageResult<()> {
+    let backend = embedded_test_backend().await?;
+    let db = backend.database.clone();
+    let body = async {
+        let job = db
+            .create_ai_job(NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::WorkflowRun,
+                protocol_id: "p1".into(),
+                profile_id: "profile1".into(),
+                capability_profile_id: "cap1".into(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: Vec::new(),
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({"input": true})),
+            })
+            .await?;
+        let run = db
+            .create_workflow_run(job.job_id, JobState::Running, None)
+            .await?;
+
+        for (sequence, terminal_status) in
+            [(1, JobState::CompletedWithIssues), (2, JobState::Poisoned)]
+        {
+            let exec = db
+                .create_workflow_node_execution(NewNodeExecution {
+                    workflow_run_id: run.id,
+                    node_id: format!("node-{sequence}"),
+                    node_type: "test".into(),
+                    status: JobState::Running,
+                    sequence,
+                    input_payload: Some(json!({"input": true})),
+                    started_at: Utc::now(),
+                })
+                .await?;
+
+            let updated = db
+                .update_workflow_node_execution_status(
+                    exec.id,
+                    terminal_status.clone(),
+                    None,
+                    Some("terminal".to_string()),
+                )
+                .await?;
+
+            assert_eq!(updated.status, terminal_status);
+            assert!(
+                updated.finished_at.is_some(),
+                "terminal workflow node status should set finished_at"
+            );
+        }
+
+        Ok::<(), StorageError>(())
+    }
+    .await;
+    drop(db);
+    let cleanup = backend.close_and_remove().await;
+    combine_test_body_and_cleanup(body, cleanup)
 }
 
 #[tokio::test]
 async fn stalled_workflows_are_detected_by_heartbeat() -> StorageResult<()> {
-    let Some(db) = optional_postgres_backend_from_env().await? else {
-        return Ok(());
-    };
-    let job = db
-        .create_ai_job(NewAiJob {
-            trace_id: Uuid::now_v7(),
-            job_kind: JobKind::WorkflowRun,
-            protocol_id: "p1".into(),
-            profile_id: "profile1".into(),
-            capability_profile_id: "cap1".into(),
-            access_mode: AccessMode::AnalysisOnly,
-            safety_mode: SafetyMode::Normal,
-            entity_refs: Vec::new(),
-            planned_operations: Vec::new(),
-            status_reason: "queued".to_string(),
-            metrics: JobMetrics::zero(),
-            job_inputs: Some(json!({"input": true})),
-        })
-        .await?;
-    let stale_time = Utc::now() - Duration::seconds(120);
-    let run = db
-        .create_workflow_run(job.job_id, JobState::Running, Some(stale_time))
-        .await?;
+    let backend = embedded_test_backend().await?;
+    let db = backend.database.clone();
+    let body = async {
+        let job = db
+            .create_ai_job(NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::WorkflowRun,
+                protocol_id: "p1".into(),
+                profile_id: "profile1".into(),
+                capability_profile_id: "cap1".into(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: Vec::new(),
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({"input": true})),
+            })
+            .await?;
+        let stale_time = Utc::now() - Duration::seconds(120);
+        let run = db
+            .create_workflow_run(job.job_id, JobState::Running, Some(stale_time))
+            .await?;
 
-    let stalled = db.find_stalled_workflows(60).await?;
-    assert!(
-        stalled
-            .iter()
-            .any(|r| r.id == run.id && matches!(r.status, JobState::Running)),
-        "expected running workflow to be reported as stalled candidate"
-    );
+        let stalled = db.find_stalled_workflows(60).await?;
+        assert!(
+            stalled
+                .iter()
+                .any(|r| r.id == run.id && matches!(r.status, JobState::Running)),
+            "expected running workflow to be reported as stalled candidate"
+        );
 
-    // Refresh heartbeat and confirm it no longer appears stale
-    db.heartbeat_workflow(run.id, Utc::now()).await?;
-    let after = db.find_stalled_workflows(60).await?;
-    assert!(!after.iter().any(|r| r.id == run.id));
-    Ok(())
-}
-
-#[tokio::test]
-async fn migrations_are_replay_safe_postgres() -> StorageResult<()> {
-    let Some(url) = postgres_test_url() else {
-        return Ok(());
-    };
-
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("wp1_mig_{}", Uuid::now_v7().simple());
-
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    sqlx::query(&format!("SET search_path TO {schema}"))
-        .execute(&mut conn)
-        .await?;
-
-    let migrator = sqlx::migrate!("./migrations");
-
-    migrator.run(&mut conn).await?;
-    let before = postgres_schema_fingerprint(&mut conn).await?;
-
-    sqlx::query("DROP TABLE IF EXISTS _sqlx_migrations")
-        .execute(&mut conn)
-        .await?;
-
-    migrator.run(&mut conn).await?;
-    let after = postgres_schema_fingerprint(&mut conn).await?;
-
-    assert_eq!(before, after);
-
-    sqlx::query("SET search_path TO public")
-        .execute(&mut conn)
-        .await?;
-    sqlx::query(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE"))
-        .execute(&mut conn)
-        .await?;
-
-    Ok(())
+        // Refresh heartbeat and confirm it no longer appears stale
+        db.heartbeat_workflow(run.id, Utc::now()).await?;
+        let after = db.find_stalled_workflows(60).await?;
+        assert!(!after.iter().any(|r| r.id == run.id));
+        Ok::<(), StorageError>(())
+    }
+    .await;
+    drop(db);
+    let cleanup = backend.close_and_remove().await;
+    combine_test_body_and_cleanup(body, cleanup)
 }
 
 #[cfg(test)]
-async fn assert_postgres_structured_collab_artifacts_supported() -> StorageResult<()> {
-    let Some(url) = postgres_test_url() else {
-        return Ok(());
-    };
-
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("wp1_structured_collab_{}", Uuid::now_v7().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    drop(conn);
-
-    let sep = if url.contains('?') { "&" } else { "?" };
-    let schema_url = format!("{url}{sep}options=-csearch_path%3D{schema}");
-
-    let db = PostgresDatabase::connect(&schema_url, 5).await?;
-    db.run_migrations().await?;
-    let db = db.into_arc();
+async fn assert_structured_collab_artifacts_supported() -> StorageResult<()> {
+    // The PostgreSQL version of this helper hand-built an isolated SCHEMA with
+    // raw SQL and dropped it afterwards. The embedded store isolates by data
+    // DIRECTORY instead, so the setup and the teardown both disappear - what is
+    // being asserted (the capability flag and the empty-state reads) is
+    // unchanged, and it now runs against a real engine with no external
+    // database and no skip path.
+    let backend = embedded_test_backend().await?;
+    let db = backend.database.clone();
 
     assert!(db.supports_structured_collab_artifacts());
     assert!(db
@@ -3049,135 +3524,587 @@ async fn assert_postgres_structured_collab_artifacts_supported() -> StorageResul
     assert!(!db.locus_work_packet_exists("WP-TEST").await?);
 
     drop(db);
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    sqlx::query(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE"))
-        .execute(&mut conn)
+    backend.close_and_remove().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+fn mt136_sample_work_packet(wp_id: &str) -> locus::LocusCreateWpParams {
+    locus::LocusCreateWpParams {
+        wp_id: wp_id.to_owned(),
+        title: format!("MT-136 real-store proof for {wp_id}"),
+        description: "Exercise the embedded SurrealDB Locus storage surface".to_owned(),
+        priority: 1,
+        kind: locus::WorkPacketType::Test,
+        phase: locus::WorkPacketPhase::Phase1,
+        routing: locus::RoutingPolicy::GovStandard,
+        task_packet_path: Some(format!(".GOV/task_packets/{wp_id}/packet.json")),
+        assignee: Some("MT-136".to_owned()),
+        labels: Some(vec!["surreal".to_owned(), "durability".to_owned()]),
+        spec_session_id: Some("mt136-real-store".to_owned()),
+        reporter: "storage-conformance".to_owned(),
+    }
+}
+
+#[cfg(test)]
+fn mt136_sample_micro_task(wp_id: &str, mt_id: &str) -> locus::TrackedMicroTask {
+    locus::TrackedMicroTask {
+        schema_id: String::new(),
+        schema_version: String::new(),
+        record_id: String::new(),
+        record_kind: String::new(),
+        project_profile_kind: locus::ProjectProfileKind::SoftwareDelivery,
+        updated_at: Utc::now(),
+        mirror_state: locus::MirrorSyncState::CanonicalOnly,
+        authority_refs: vec![format!("authority:{wp_id}")],
+        evidence_refs: Vec::new(),
+        summary_record_path: None,
+        profile_extension: None,
+        mt_id: mt_id.to_owned(),
+        wp_id: wp_id.to_owned(),
+        name: "MT-136 embedded lifecycle".to_owned(),
+        scope: "Prove every ported Locus operation against a real store".to_owned(),
+        files: locus::MicroTaskFiles {
+            read: Vec::new(),
+            modify: vec!["src/backend/handshake_core/src/storage/".to_owned()],
+            create: Vec::new(),
+        },
+        done_criteria: vec!["close/reopen retains lifecycle state".to_owned()],
+        status: locus::MicroTaskStatus::Pending,
+        active_session_ids: Vec::new(),
+        iterations: Vec::new(),
+        current_iteration: 0,
+        max_iterations: 3,
+        validation_result: None,
+        escalation: locus::MicroTaskEscalation {
+            current_level: 0,
+            escalation_chain: Vec::new(),
+            escalations_count: 0,
+            drop_backs_count: 0,
+        },
+        started_at: None,
+        completed_at: None,
+        duration_ms: None,
+        depends_on: Vec::new(),
+        metadata: json!({"proof": "mt136-real-store"}),
+    }
+}
+
+#[derive(surrealdb::types::SurrealValue)]
+struct Mt136InvalidWorkPacketStateBindings {
+    record: surrealdb::types::RecordId,
+    invalid_state: String,
+}
+
+#[tokio::test]
+async fn locus_and_structured_collaboration_roundtrip_real_store_and_reopen() -> StorageResult<()> {
+    let backend = embedded_test_backend().await?;
+    let database = backend.database.clone();
+    let storage = backend.storage.clone();
+    let data_dir = backend.data_dir.clone();
+    let first_wp = "WP-MT136-A";
+    let second_wp = "WP-MT136-B";
+    let mt_id = "MT-MT136-1";
+
+    let missing_task_board_update = database
+        .locus_task_board_update_work_packet(
+            0,
+            "READY",
+            "READY",
+            &Utc::now().to_rfc3339(),
+            r#"{"proof":"missing-row"}"#,
+            "WP-MT136-MISSING",
+        )
+        .await;
+    assert!(matches!(
+        missing_task_board_update,
+        Err(StorageError::NotFound("work_packet"))
+    ));
+
+    database
+        .execute_locus_operation(locus::LocusOperation::CreateWp(mt136_sample_work_packet(
+            first_wp,
+        )))
+        .await?;
+    database
+        .execute_locus_operation(locus::LocusOperation::CreateWp(mt136_sample_work_packet(
+            second_wp,
+        )))
+        .await?;
+    let duplicate = database
+        .execute_locus_operation(locus::LocusOperation::CreateWp(mt136_sample_work_packet(
+            first_wp,
+        )))
+        .await;
+    assert!(matches!(duplicate, Err(StorageError::Conflict(_))));
+
+    for update in [
+        BTreeMap::from([("status".to_owned(), json!("invalid-state"))]),
+        BTreeMap::from([("task_board_status".to_owned(), json!("INVALID_STATE"))]),
+    ] {
+        let invalid = database
+            .execute_locus_operation(locus::LocusOperation::UpdateWp(
+                locus::LocusUpdateWpParams {
+                    wp_id: first_wp.to_owned(),
+                    updates: update,
+                    source: Some("mt136-invalid-state-proof".to_owned()),
+                },
+            ))
+            .await;
+        assert!(matches!(invalid, Err(StorageError::Validation(_))));
+    }
+    let invalid_task_board_state = database
+        .locus_task_board_update_work_packet(
+            1,
+            "ready",
+            "INVALID_STATE",
+            &Utc::now().to_rfc3339(),
+            r#"{"proof":"invalid-task-board-state"}"#,
+            first_wp,
+        )
+        .await;
+    assert!(matches!(
+        invalid_task_board_state,
+        Err(StorageError::Validation(_))
+    ));
+
+    for statement in [
+        "UPDATE $record SET status = $invalid_state RETURN AFTER;",
+        "UPDATE $record SET task_board_status = $invalid_state RETURN AFTER;",
+    ] {
+        let bindings = Mt136InvalidWorkPacketStateBindings {
+            record: surrealdb::types::RecordId::new("work_packets", first_wp.to_owned()),
+            invalid_state: "invalid-state".to_owned(),
+        };
+        let direct_schema_write = storage
+            .with_data_operation(move |surreal| {
+                Box::pin(async move {
+                    surreal
+                        .query_values_at::<surrealdb::types::Value, _>(statement, bindings, 0)
+                        .await
+                })
+            })
+            .await;
+        assert!(
+            direct_schema_write.is_err(),
+            "work-packet state domains must fail closed in the embedded schema"
+        );
+    }
+    let unchanged = database
+        .execute_locus_operation(locus::LocusOperation::GetWpStatus(
+            locus::LocusGetWpStatusParams {
+                wp_id: first_wp.to_owned(),
+            },
+        ))
+        .await?;
+    assert_eq!(unchanged["status"], "stub");
+    assert_eq!(unchanged["task_board_status"], "STUB");
+
+    for wp_id in [first_wp, second_wp] {
+        database
+            .execute_locus_operation(locus::LocusOperation::UpdateWp(
+                locus::LocusUpdateWpParams {
+                    wp_id: wp_id.to_owned(),
+                    updates: BTreeMap::from([
+                        ("status".to_owned(), json!("ready")),
+                        ("task_board_status".to_owned(), json!("READY")),
+                    ]),
+                    source: Some("mt136-real-store".to_owned()),
+                },
+            ))
+            .await?;
+    }
+    database
+        .execute_locus_operation(locus::LocusOperation::GateWp(locus::LocusGateWpParams {
+            wp_id: first_wp.to_owned(),
+            gate: locus::LocusGateKind::PreWork,
+            result: locus::GateStatus {
+                status: locus::GateStatusKind::Pass,
+                validated_at: Some(Utc::now()),
+                validated_by: Some("mt136-real-store".to_owned()),
+                notes: Some("real embedded gate proof".to_owned()),
+                validation_report_ref: Some(json!({"proof": "surreal"})),
+            },
+        }))
         .await?;
 
-    Ok(())
+    let registered_task = mt136_sample_micro_task(first_wp, mt_id);
+    database
+        .execute_locus_operation(locus::LocusOperation::RegisterMts(
+            locus::LocusRegisterMtsParams {
+                wp_id: first_wp.to_owned(),
+                micro_tasks: vec![registered_task.clone()],
+            },
+        ))
+        .await?;
+    database
+        .execute_locus_operation(locus::LocusOperation::RegisterMts(
+            locus::LocusRegisterMtsParams {
+                wp_id: first_wp.to_owned(),
+                micro_tasks: vec![registered_task.clone()],
+            },
+        ))
+        .await?;
+    let mut divergent_task = registered_task;
+    divergent_task.name = "divergent retry must fail closed".to_owned();
+    let divergent_retry = database
+        .execute_locus_operation(locus::LocusOperation::RegisterMts(
+            locus::LocusRegisterMtsParams {
+                wp_id: first_wp.to_owned(),
+                micro_tasks: vec![divergent_task],
+            },
+        ))
+        .await;
+    assert!(matches!(divergent_retry, Err(StorageError::Conflict(_))));
+    assert_eq!(
+        database
+            .structured_collab_work_packet_row(first_wp)
+            .await?
+            .expect("created work packet")
+            .wp_id,
+        first_wp
+    );
+    assert_eq!(
+        database.structured_collab_work_packet_rows().await?.len(),
+        2
+    );
+    assert_eq!(
+        database
+            .structured_collab_micro_task_status_rows(first_wp)
+            .await?
+            .len(),
+        1
+    );
+    assert_eq!(
+        database
+            .structured_collab_micro_task_rows(first_wp)
+            .await?
+            .len(),
+        1
+    );
+    assert!(database
+        .structured_collab_micro_task_metadata(first_wp, mt_id)
+        .await?
+        .expect("registered micro-task metadata")
+        .contains("mt136-real-store"));
+
+    database
+        .execute_locus_operation(locus::LocusOperation::StartMt(locus::LocusStartMtParams {
+            wp_id: first_wp.to_owned(),
+            mt_id: mt_id.to_owned(),
+            model_id: "gpt-mt136".to_owned(),
+            lora_id: None,
+            escalation_level: 0,
+        }))
+        .await?;
+    database
+        .execute_locus_operation(locus::LocusOperation::BindSession(
+            locus::LocusBindSessionParams {
+                wp_id: first_wp.to_owned(),
+                mt_id: mt_id.to_owned(),
+                session_id: "session-mt136".to_owned(),
+                model_id: Some("gpt-mt136".to_owned()),
+                lora_id: None,
+                escalation_level: 0,
+            },
+        ))
+        .await?;
+    database
+        .execute_locus_operation(locus::LocusOperation::UnbindSession(
+            locus::LocusUnbindSessionParams {
+                wp_id: first_wp.to_owned(),
+                mt_id: mt_id.to_owned(),
+                session_id: "session-mt136".to_owned(),
+                reason: Some("proof complete".to_owned()),
+            },
+        ))
+        .await?;
+
+    let iteration = locus::MicroTaskIterationRecord {
+        iteration: 3,
+        model_id: "gpt-mt136".to_owned(),
+        lora_id: None,
+        escalation_level: 0,
+        started_at: Utc::now(),
+        completed_at: Utc::now(),
+        duration_ms: 12,
+        tokens_prompt: 10,
+        tokens_completion: 5,
+        claimed_complete: true,
+        validation_passed: Some(true),
+        outcome: locus::MicroTaskIterationOutcome::Success,
+        output_artifact_ref: json!({"artifact": "mt136"}),
+        validation_artifact_ref: Some(json!({"validation": "real-store"})),
+        error_summary: None,
+        failure_category: None,
+    };
+    database
+        .execute_locus_operation(locus::LocusOperation::RecordIteration(
+            locus::LocusRecordIterationParams {
+                wp_id: first_wp.to_owned(),
+                mt_id: mt_id.to_owned(),
+                iteration: iteration.clone(),
+            },
+        ))
+        .await?;
+    let mut escalated_iteration = iteration;
+    escalated_iteration.escalation_level = 1;
+    escalated_iteration.outcome = locus::MicroTaskIterationOutcome::Retry;
+    escalated_iteration.validation_passed = Some(false);
+    database
+        .execute_locus_operation(locus::LocusOperation::RecordIteration(
+            locus::LocusRecordIterationParams {
+                wp_id: first_wp.to_owned(),
+                mt_id: mt_id.to_owned(),
+                iteration: escalated_iteration,
+            },
+        ))
+        .await?;
+    let progress = database
+        .execute_locus_operation(locus::LocusOperation::GetMtProgress(
+            locus::LocusGetMtProgressParams {
+                mt_id: mt_id.to_owned(),
+            },
+        ))
+        .await?;
+    assert_eq!(progress["current_iteration"], 3);
+    assert_eq!(progress["escalation_level"], 1);
+    database
+        .execute_locus_operation(locus::LocusOperation::CompleteMt(
+            locus::LocusCompleteMtParams {
+                wp_id: first_wp.to_owned(),
+                mt_id: mt_id.to_owned(),
+                final_iteration: 3,
+            },
+        ))
+        .await?;
+
+    database
+        .execute_locus_operation(locus::LocusOperation::AddDependency(
+            locus::LocusAddDependencyParams {
+                dependency_id: "DEP-MT136-1".to_owned(),
+                from_wp_id: second_wp.to_owned(),
+                to_wp_id: first_wp.to_owned(),
+                kind: locus::DependencyType::Blocks,
+            },
+        ))
+        .await?;
+    let cycle = database
+        .execute_locus_operation(locus::LocusOperation::AddDependency(
+            locus::LocusAddDependencyParams {
+                dependency_id: "DEP-MT136-CYCLE".to_owned(),
+                from_wp_id: first_wp.to_owned(),
+                to_wp_id: second_wp.to_owned(),
+                kind: locus::DependencyType::Blocks,
+            },
+        ))
+        .await;
+    assert!(matches!(cycle, Err(StorageError::Validation(_))));
+    let ready_while_blocked = database
+        .execute_locus_operation(locus::LocusOperation::QueryReady(
+            locus::LocusQueryReadyParams { limit: Some(10) },
+        ))
+        .await?;
+    assert_eq!(ready_while_blocked["wp_ids"], json!([second_wp]));
+    database
+        .execute_locus_operation(locus::LocusOperation::RemoveDependency(
+            locus::LocusRemoveDependencyParams {
+                dependency_id: "DEP-MT136-1".to_owned(),
+            },
+        ))
+        .await?;
+    database
+        .execute_locus_operation(locus::LocusOperation::AddDependency(
+            locus::LocusAddDependencyParams {
+                dependency_id: "DEP-MT136-DEPENDS-ON".to_owned(),
+                from_wp_id: second_wp.to_owned(),
+                to_wp_id: first_wp.to_owned(),
+                kind: locus::DependencyType::DependsOn,
+            },
+        ))
+        .await?;
+    let ready_while_dependency_unfinished = database
+        .execute_locus_operation(locus::LocusOperation::QueryReady(
+            locus::LocusQueryReadyParams { limit: Some(10) },
+        ))
+        .await?;
+    assert_eq!(
+        ready_while_dependency_unfinished["wp_ids"],
+        json!([first_wp])
+    );
+    database
+        .execute_locus_operation(locus::LocusOperation::RemoveDependency(
+            locus::LocusRemoveDependencyParams {
+                dependency_id: "DEP-MT136-DEPENDS-ON".to_owned(),
+            },
+        ))
+        .await?;
+    let ready = database
+        .execute_locus_operation(locus::LocusOperation::QueryReady(
+            locus::LocusQueryReadyParams { limit: Some(10) },
+        ))
+        .await?;
+    assert_eq!(ready["wp_ids"].as_array().map(Vec::len), Some(2));
+
+    let (first_wp_version, _, _) = database
+        .locus_task_board_get_status_and_metadata(first_wp)
+        .await?
+        .expect("created work packet should exist before task-board update");
+    database
+        .locus_task_board_update_work_packet(
+            first_wp_version,
+            "READY",
+            "READY",
+            &Utc::now().to_rfc3339(),
+            r#"{"proof":"task-board-update"}"#,
+            first_wp,
+        )
+        .await?;
+    let status = database
+        .execute_locus_operation(locus::LocusOperation::GetWpStatus(
+            locus::LocusGetWpStatusParams {
+                wp_id: first_wp.to_owned(),
+            },
+        ))
+        .await?;
+    assert_eq!(status["status"], "ready");
+    let snapshot = database
+        .execute_locus_operation(locus::LocusOperation::SyncTaskBoard(
+            locus::LocusSyncTaskBoardParams {
+                dry_run: Some(true),
+            },
+        ))
+        .await?;
+    assert_eq!(snapshot["authority_rows"].as_array().map(Vec::len), Some(2));
+
+    database
+        .execute_locus_operation(locus::LocusOperation::CloseWp(locus::LocusCloseWpParams {
+            wp_id: first_wp.to_owned(),
+        }))
+        .await?;
+    database
+        .execute_locus_operation(locus::LocusOperation::DeleteWp(
+            locus::LocusDeleteWpParams {
+                wp_id: second_wp.to_owned(),
+            },
+        ))
+        .await?;
+
+    drop(database);
+    storage
+        .shutdown()
+        .await
+        .map_err(|error| StorageError::Database(error.to_string()))?;
+    drop(storage);
+
+    let config = SurrealStorageConfig::for_data_dir(&data_dir)
+        .map_err(|error| StorageError::Database(error.to_string()))?;
+    let reopened_storage = SurrealStorage::open(config)
+        .await
+        .map_err(|error| StorageError::Database(error.to_string()))?;
+    let reopened = SurrealDatabase::new(reopened_storage.clone());
+    reopened.run_migrations().await?;
+    let first_status = Database::execute_locus_operation(
+        &reopened,
+        locus::LocusOperation::GetWpStatus(locus::LocusGetWpStatusParams {
+            wp_id: first_wp.to_owned(),
+        }),
+    )
+    .await?;
+    let second_status = Database::execute_locus_operation(
+        &reopened,
+        locus::LocusOperation::GetWpStatus(locus::LocusGetWpStatusParams {
+            wp_id: second_wp.to_owned(),
+        }),
+    )
+    .await?;
+    assert_eq!(first_status["status"], "done");
+    assert_eq!(second_status["status"], "cancelled");
+    let durable_progress = Database::execute_locus_operation(
+        &reopened,
+        locus::LocusOperation::GetMtProgress(locus::LocusGetMtProgressParams {
+            mt_id: mt_id.to_owned(),
+        }),
+    )
+    .await?;
+    assert_eq!(durable_progress["status"], "completed");
+    assert_eq!(
+        Database::structured_collab_work_packet_rows(&reopened)
+            .await?
+            .len(),
+        2
+    );
+    assert_eq!(
+        Database::structured_collab_micro_task_rows(&reopened, first_wp)
+            .await?
+            .len(),
+        1
+    );
+
+    drop(reopened);
+    let reopened_shutdown = reopened_storage
+        .shutdown()
+        .await
+        .map_err(|error| StorageError::Database(error.to_string()));
+    drop(reopened_storage);
+    let cleanup = backend.close_and_remove().await;
+    match (reopened_shutdown, cleanup) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+        (Err(reopen_error), Err(cleanup_error)) => Err(StorageError::Database(format!(
+            "reopened store shutdown failed: {reopen_error}; cleanup also failed: {cleanup_error}"
+        ))),
+    }
 }
 
 #[tokio::test]
 async fn database_trait_purity() -> StorageResult<()> {
-    assert_postgres_structured_collab_artifacts_supported().await?;
+    assert_structured_collab_artifacts_supported().await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn locus_backend_capability() -> StorageResult<()> {
-    assert_postgres_structured_collab_artifacts_supported().await
+    assert_structured_collab_artifacts_supported().await
 }
 
 #[tokio::test]
-async fn postgres_structured_collab_artifacts_are_supported() -> StorageResult<()> {
-    assert_postgres_structured_collab_artifacts_supported().await
+async fn structured_collab_artifacts_are_supported() -> StorageResult<()> {
+    assert_structured_collab_artifacts_supported().await
 }
 
 #[tokio::test]
 async fn loom_search_graph_filter_backend_support() -> StorageResult<()> {
-    let Some(db) = optional_postgres_backend_from_env().await? else {
-        return Ok(());
-    };
+    let backend = embedded_test_backend().await?;
+    let db = backend.database.clone();
+    let body = async {
+        let ctx = WriteContext::human(Some("loom-search-proof".into()));
+        let workspace = db
+            .create_workspace(
+                &ctx,
+                NewWorkspace {
+                    name: format!("loom-search-proof-{}", Uuid::now_v7()),
+                },
+            )
+            .await?;
+        let document = db
+            .create_document(
+                &ctx,
+                NewDocument {
+                    workspace_id: workspace.id.clone(),
+                    title: format!("loom-search-proof-doc-{}", Uuid::now_v7()),
+                },
+            )
+            .await?;
+        let graph_fixture =
+            build_loom_graph_fixture(&db, &ctx, &workspace.id, &document.id).await?;
 
-    let ctx = WriteContext::human(Some("loom-search-proof".into()));
-    let workspace = db
-        .create_workspace(
-            &ctx,
-            NewWorkspace {
-                name: format!("loom-search-proof-{}", Uuid::now_v7()),
-            },
-        )
-        .await?;
-    let document = db
-        .create_document(
-            &ctx,
-            NewDocument {
-                workspace_id: workspace.id.clone(),
-                title: format!("loom-search-proof-doc-{}", Uuid::now_v7()),
-            },
-        )
-        .await?;
-    let graph_fixture = build_loom_graph_fixture(&db, &ctx, &workspace.id, &document.id).await?;
-
-    loom_search_graph_filter_when_supported(&db, &workspace.id, &graph_fixture).await
-}
-
-#[tokio::test]
-async fn loom_migration_schema_is_portable_postgres() -> StorageResult<()> {
-    let Some(url) = postgres_test_url() else {
-        return Ok(());
-    };
-
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("wp1_loom_mig_{}", Uuid::now_v7().simple());
-
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    sqlx::query(&format!("SET search_path TO {schema}"))
-        .execute(&mut conn)
-        .await?;
-
-    let migrator = sqlx::migrate!("./migrations");
-    migrator.run(&mut conn).await?;
-
-    let tables = postgres_user_table_names(&mut conn).await?;
-    assert!(tables.iter().any(|name| name == "assets"));
-    assert!(tables.iter().any(|name| name == "loom_blocks"));
-    assert!(tables.iter().any(|name| name == "loom_edges"));
-    assert!(
-        !tables.iter().any(|name| name == "loom_blocks_fts"),
-        "provider-local search structures must not be part of portable PostgreSQL migration DDL"
-    );
-
-    sqlx::query("SET search_path TO public")
-        .execute(&mut conn)
-        .await?;
-    sqlx::query(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE"))
-        .execute(&mut conn)
-        .await?;
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn migrations_can_undo_to_baseline_postgres() -> StorageResult<()> {
-    let Some(url) = postgres_test_url() else {
-        return Ok(());
-    };
-
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("wp1_mig_{}", Uuid::now_v7().simple());
-
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    sqlx::query(&format!("SET search_path TO {schema}"))
-        .execute(&mut conn)
-        .await?;
-
-    let migrator = sqlx::migrate!("./migrations");
-
-    migrator.run(&mut conn).await?;
-    migrator.undo(&mut conn, 0).await?;
-
-    let tables = postgres_user_table_names(&mut conn).await?;
-    assert!(tables.is_empty());
-
-    let applied_count_row = sqlx::query("SELECT COUNT(*) as count FROM _sqlx_migrations")
-        .fetch_one(&mut conn)
-        .await?;
-    let applied_count = applied_count_row.get::<i64, _>("count");
-    assert_eq!(applied_count, 0);
-
-    sqlx::query("SET search_path TO public")
-        .execute(&mut conn)
-        .await?;
-    sqlx::query(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE"))
-        .execute(&mut conn)
-        .await?;
-
-    Ok(())
+        loom_search_graph_filter_when_supported(&db, &workspace.id, &graph_fixture).await
+    }
+    .await;
+    drop(db);
+    let cleanup = backend.close_and_remove().await;
+    combine_test_body_and_cleanup(body, cleanup)
 }
 
 #[test]
@@ -3187,12 +4114,18 @@ fn database_trait_purity_source_regressions() {
         .split("#[cfg(test)]")
         .next()
         .unwrap_or_default();
-    let loom_api_prod = include_str!("../api/loom.rs")
-        .split("#[cfg(test)]")
-        .next()
-        .unwrap_or_default();
+    // `api/loom.rs` carries small `#[cfg(test)]` modules in the middle of its production
+    // code (MT-149 storage-error mapping tests); the production surface under audit is
+    // everything outside `#[cfg(test)]` modules, not the prefix before the first one.
+    let loom_api_source = include_str!("../api/loom.rs").replace(
+        "
+", "
+",
+    );
+    let loom_api_prod = production_slices(&loom_api_source);
+    let loom_api_prod = loom_api_prod.as_str();
     let retention_prod = include_str!("retention.rs");
-    let postgres_storage = include_str!("postgres.rs");
+    let surreal_storage = include_str!("surreal/database.rs");
     let database_trait_start = storage_mod
         .find("pub trait Database: Send + Sync {")
         .expect("Database trait should exist in storage/mod.rs");
@@ -3252,7 +4185,7 @@ fn database_trait_purity_source_regressions() {
     assert!(!loom_api_prod.contains("state.storage.loom_search_observability_tier()"));
     assert!(!retention_prod.contains(".as_any()"));
     assert!(retention_prod.contains(".test_update_ai_job_metadata("));
-    for backend_src in [postgres_storage] {
+    for backend_src in [surreal_storage] {
         assert!(backend_src.contains("fn supports_locus_runtime(&self) -> bool {"));
         assert!(backend_src.contains("fn supports_structured_collab_artifacts(&self) -> bool {"));
         assert!(backend_src.contains("fn loom_search_observability_tier(&self) -> u8 {"));
@@ -3265,34 +4198,45 @@ fn database_trait_purity_source_regressions() {
 }
 
 #[test]
-fn storage_mode_defaults_to_postgres_primary_when_required() -> StorageResult<()> {
-    let database_url = "postgres://handshake:handshake@localhost:5432/handshake";
-    let config = ControlPlaneStorageConfig::resolve(None, Some("true"), Some(database_url))?;
+fn storage_mode_defaults_to_surreal_embedded_when_unset() -> StorageResult<()> {
+    // SurrealDB is the only accepted authority, so an ABSENT mode resolves to it
+    // rather than failing. There is no DATABASE_URL to supply any more: the
+    // store location comes from HANDSHAKE_DATA_DIR, and leaving that unset is
+    // also valid because the platform-local application data directory is the
+    // documented fallback.
+    let config = ControlPlaneStorageConfig::resolve(None, None)?;
+    assert_eq!(config.mode, ControlPlaneStorageMode::SurrealEmbedded);
+    assert_eq!(config.mode.as_str(), "surreal_embedded");
+    assert_eq!(config.data_dir, None);
 
-    assert_eq!(config.mode, ControlPlaneStorageMode::PostgresPrimary);
-    assert_eq!(config.mode.as_str(), "postgres_primary");
-    assert_eq!(config.database_url, database_url);
+    let scoped = ControlPlaneStorageConfig::resolve(Some("surreal_embedded"), Some("/tmp/hsk"))?;
+    assert_eq!(scoped.mode, ControlPlaneStorageMode::SurrealEmbedded);
+    assert!(scoped.data_dir.is_some());
 
     Ok(())
 }
 
 #[test]
-fn storage_mode_fails_closed_when_postgres_required_without_url() {
-    for requires_postgres in [Some("true"), None] {
-        let err = ControlPlaneStorageConfig::resolve(None, requires_postgres, None).unwrap_err();
-
+fn storage_mode_fails_closed_on_a_stale_postgres_mode() {
+    // A leftover HANDSHAKE_STORAGE_MODE=postgres_primary in someone's
+    // environment must FAIL rather than be silently ignored. Ignoring it would
+    // start Handshake on the embedded store while the operator believed they had
+    // selected PostgreSQL - the config would be lying about which database holds
+    // their data, which is worse than refusing to start.
+    for stale in ["postgres_primary", "postgres", "sqlite"] {
+        let err = ControlPlaneStorageConfig::resolve(Some(stale), None).unwrap_err();
         match err {
             StorageError::Validation(message) => {
-                assert_eq!(message, "postgres_primary requires DATABASE_URL");
+                assert_eq!(message, "unsupported storage mode");
             }
-            other => panic!("expected validation error, got {other:?}"),
+            other => panic!("expected validation error for {stale}, got {other:?}"),
         }
     }
 }
 
 #[test]
 fn unsupported_storage_modes_fail_closed() {
-    let err = ControlPlaneStorageConfig::resolve(Some("legacy_cache"), None, None).unwrap_err();
+    let err = ControlPlaneStorageConfig::resolve(Some("legacy_cache"), None).unwrap_err();
     assert!(matches!(
         err,
         StorageError::Validation("unsupported storage mode")
@@ -3300,28 +4244,162 @@ fn unsupported_storage_modes_fail_closed() {
 }
 
 #[tokio::test]
-async fn database_trait_purity_capability_snapshot_reports_postgres() -> StorageResult<()> {
-    assert!(ControlPlaneStorageMode::PostgresPrimary.is_control_plane_authority());
+async fn database_trait_purity_capability_snapshot_reports_surreal() -> StorageResult<()> {
+    assert!(ControlPlaneStorageMode::SurrealEmbedded.is_control_plane_authority());
     assert_eq!(
-        ControlPlaneStorageMode::PostgresPrimary.authority_label(),
+        ControlPlaneStorageMode::SurrealEmbedded.authority_label(),
         "primary_authority"
     );
     assert_eq!(
-        ControlPlaneStorageMode::PostgresPrimary.freshness_label(),
+        ControlPlaneStorageMode::SurrealEmbedded.freshness_label(),
         "current_source_of_truth"
     );
 
-    if postgres_test_url().is_none() {
-        return Ok(());
-    }
-
-    let db = postgres_backend_from_env().await?;
+    let backend = embedded_test_backend().await?;
+    let db = backend.database.clone();
     let caps = db.storage_capabilities();
 
-    assert_eq!(caps.backend, StorageBackendKind::Postgres);
+    assert_eq!(caps.backend, StorageBackendKind::Surreal);
     assert!(caps.supports_structured_collab_artifacts);
     assert!(caps.supports_loom_graph_filtering);
     assert_eq!(caps.loom_search_observability_tier(), 2);
+    drop(db);
+    backend.close_and_remove().await
+}
 
+#[cfg(all(test, windows, feature = "os-keychain", feature = "runtime-full"))]
+#[tokio::test]
+async fn failed_shutdown_preserves_vault_and_retry_cannot_report_success() -> StorageResult<()> {
+    let backend = embedded_test_backend().await?;
+    let vault = write_vault_entries_like_the_product(&backend.storage).await;
+    let before = vault.targets().expect("fixture vault before shutdown");
+    let attempted = backend.clone();
+    let failure = backend
+        .storage
+        .with_data_operation(move |_| {
+            Box::pin(async move { Ok(attempted.close_and_remove().await) })
+        })
+        .await?;
+    let retry = backend.clone().close_and_remove().await;
+    let retained = backend.data_dir.is_dir();
+    let after = vault
+        .targets()
+        .expect("vault after refused reentrant close");
+
+    // The failed caller relinquished custody. The test retains the original owner for final teardown.
+    close_owned_store(
+        backend.storage.clone(),
+        backend.data_dir.clone(),
+        Some(&backend.cleanup.vault),
+    )
+    .await?;
+    assert!(failure
+        .expect_err("reentrant shutdown must fail")
+        .to_string()
+        .contains("shutdown cannot be called from inside an embedded database operation"));
+    assert!(retry.is_err(), "empty custody is not proof of closure");
+    assert!(retained);
+    assert_eq!(before.len(), 3);
+    assert_eq!(before, after);
+    assert!(vault
+        .targets()
+        .expect("vault after verified shutdown")
+        .is_empty());
     Ok(())
+}
+
+/// CX-GIT-003: closing a test store removes exactly its own OS-vault entries. Two stores write their
+/// recipient key, an invitation and a session key through the product's own vault names; closing one
+/// leaves the other's entries alone.
+#[cfg(all(test, windows, feature = "os-keychain", feature = "runtime-full"))]
+#[tokio::test]
+async fn closing_a_test_store_removes_exactly_its_own_vault_entries() -> StorageResult<()> {
+    let first = embedded_test_backend().await?;
+    let second = embedded_test_backend().await?;
+    let first_vault = write_vault_entries_like_the_product(&first.storage).await;
+    let second_vault = write_vault_entries_like_the_product(&second.storage).await;
+    assert_eq!(first_vault.targets().expect("read the vault").len(), 3);
+    let second_targets = second_vault.targets().expect("read the vault");
+    assert_eq!(second_targets.len(), 3);
+
+    first.close_and_remove().await?;
+    let left = first_vault.targets().expect("read the vault");
+    let untouched = second_vault.targets().expect("read the vault");
+    second.close_and_remove().await?;
+    let second_left = second_vault.targets().expect("read the vault");
+    assert!(left.is_empty(), "the closed store left entries: {left:?}");
+    assert_eq!(untouched, second_targets, "another store's entries changed");
+    assert!(
+        second_left.is_empty(),
+        "the closed store left entries: {second_left:?}"
+    );
+    Ok(())
+}
+
+/// The same teardown for the isolated scope fixture that the integration suites use.
+#[cfg(all(
+    test,
+    windows,
+    feature = "os-keychain",
+    feature = "runtime-full",
+    feature = "surreal-test-support"
+))]
+#[tokio::test]
+async fn cleaning_an_isolated_scope_removes_its_vault_entries() {
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+    let scope = IsolatedSurrealTestStore::create()
+        .await
+        .expect("create isolated scope");
+    let vault = write_vault_entries_like_the_product(scope.storage()).await;
+    assert_eq!(vault.targets().expect("read the vault").len(), 3);
+    scope
+        .shutdown_and_cleanup()
+        .await
+        .expect("clean up isolated scope");
+    let left = vault.targets().expect("read the vault");
+    assert!(left.is_empty(), "the cleaned scope left entries: {left:?}");
+}
+
+#[cfg(all(test, windows, feature = "os-keychain", feature = "runtime-full"))]
+async fn write_vault_entries_like_the_product(
+    storage: &SurrealStorage,
+) -> owned_vault::OwnedVaultInstallation {
+    use crate::model_runtime::cloud::secrets_vault::{
+        load_member_enrollment_recipient_credential, OsKeychainSecretsVault, SecretsVault,
+    };
+    let config = storage.config();
+    let installation = owned_vault::OwnedVaultInstallation::new(
+        config.path(),
+        config.namespace(),
+        config.database(),
+    )
+    .expect("owned vault installation");
+    assert!(installation.targets().expect("fresh vault").is_empty());
+    storage
+        .install_member_recipient_provisioning_schema()
+        .await
+        .expect("install recipient provisioning schema");
+    load_member_enrollment_recipient_credential(storage)
+        .await
+        .expect("provision the recipient key as backend startup does");
+    let invitations = storage
+        .member_invitation_vault_namespace()
+        .expect("invitation vault namespace");
+    // The session vault uses the same installation hash (`api::authority::store_session_secret`).
+    let sessions = invitations.replace(
+        "handshake-member-enrollment-invitations-",
+        "handshake-local-accounts-",
+    );
+    for (namespace, lane) in [
+        (
+            invitations,
+            format!("invitation/identity_enrollment/{}", Uuid::now_v7()),
+        ),
+        (sessions, Uuid::now_v7().to_string()),
+    ] {
+        OsKeychainSecretsVault::new(namespace)
+            .put(&lane, "owned-vault-cleanup-proof")
+            .expect("write a vault entry");
+    }
+    installation
 }

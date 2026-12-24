@@ -10,6 +10,18 @@ const MD_COOKIE_IMPORT_PROTOCOL_ID_V0: &str = "hsk.media_downloader.cookie_impor
 
 /// Canonical capability identifiers from Master Spec §11.1 (Capabilities & Consent Model).
 const CANONICAL_CAPABILITY_IDS: &[&str] = &[
+    // NEW selected eligibility, not a preexisting Spec capability. Intended
+    // AccountAdministration bindings: Create/identity_enrollment,
+    // Update/identity_enrollment_revocation, Update/member_profile_assignment.
+    // This registry does not enforce those bindings; each operation requires
+    // its own current explicit resource grant and fixed authority checks.
+    "account.identity.enroll",
+    "account.identity.enrollment.revoke",
+    "account.identity.member_profile.assign",
+    "artifact.read",
+    "device.gpu.shell",
+    "model_lane.navigation.read",
+    "model_lane.recovery.execute",
     "calendar.sync.read",
     "calendar.sync.write",
     "CALENDAR_READ_BASIC",
@@ -30,8 +42,25 @@ const CANONICAL_CAPABILITY_IDS: &[&str] = &[
     "export.debug_bundle",
     "export.governance_pack",
     "fr.read",
+    // WP-KERNEL-012 MT-109 (FAIL_V4 remediation): the flight-recorder HTTP route group is
+    // capability-gated. `fr.read` authorizes a WORKSPACE-SCOPED recorder read
+    // (`GET /flight_recorder?wsid=...` / `GET /events?wsid=...`). `fr.read.global` is the
+    // strictly higher capability required to omit the workspace scope and enumerate every
+    // workspace; it is deliberately granted to NO shipped profile, so unscoped recorder
+    // enumeration is fail-closed until an Operator-approved profile grants it.
+    "fr.read.global",
+    // Recorder ingestion capabilities. Separate axes so a native-editor client cannot reach the
+    // runtime-chat lane (and vice versa) and neither implies recorder read.
+    "fr.ingest.runtime_chat",
+    "fr.ingest.native_editor",
     "diagnostics.read",
+    "diagnostics.watcher.adopt_existing",
     "jobs.read",
+    "stage.jobs.enqueue",
+    "memory.read",
+    "memory.propose",
+    "memory.review",
+    "memory.commit",
     "export.include_payloads",
 ];
 
@@ -204,9 +233,49 @@ impl CapabilityRegistry {
             CapabilityProfile {
                 id: "Operator".to_string(),
                 allowed: vec![
+                    "diagnostics.watcher.adopt_existing".to_string(),
+                    "model_lane.navigation.read".to_string(),
+                    "model_lane.recovery.execute".to_string(),
                     "fs.read".to_string(),
                     "fs.write".to_string(),
                     "export.governance_pack".to_string(),
+                    "stage.jobs.enqueue".to_string(),
+                    "memory.read".to_string(),
+                    "memory.propose".to_string(),
+                    "memory.review".to_string(),
+                    "memory.commit".to_string(),
+                    // MT-109: the authenticated native shell may ingest its own editor and
+                    // runtime-chat recorder events and may read the recorder back for a workspace
+                    // it names explicitly. `fr.read.global` is intentionally NOT granted here:
+                    // omitting the workspace scope must stay denied for the Operator profile.
+                    "fr.read".to_string(),
+                    "fr.ingest.runtime_chat".to_string(),
+                    "fr.ingest.native_editor".to_string(),
+                ],
+            },
+        );
+
+        // Fixed eligibility only; assigning either profile requires the separately
+        // authorized NEW enrollment/first-Owner ceremony. Existing profiles stay unchanged.
+        profiles.insert(
+            "MemberEnrollment".to_string(),
+            CapabilityProfile {
+                id: "MemberEnrollment".to_string(),
+                allowed: vec![
+                    "model_lane.navigation.read".to_string(),
+                    "fs.write".to_string(),
+                    "diagnostics.read".to_string(),
+                ],
+            },
+        );
+        profiles.insert(
+            "MemberEnrollmentAdministrator".to_string(),
+            CapabilityProfile {
+                id: "MemberEnrollmentAdministrator".to_string(),
+                allowed: vec![
+                    "account.identity.enroll".to_string(),
+                    "account.identity.enrollment.revoke".to_string(),
+                    "account.identity.member_profile.assign".to_string(),
                 ],
             },
         );
@@ -322,8 +391,8 @@ impl CapabilityRegistry {
     /// Resolves if a requested capability is granted by a list of held capabilities.
     /// Returns true if allowed, false if denied or unknown.
     pub fn can_perform(&self, requested: &str, granted: &[String]) -> bool {
-        // 1. Sanity check: requested must be valid
-        if !self.is_valid(requested) {
+        // Shell bootstrap authority cannot come from a capability string.
+        if requested == "device.gpu.shell" || !self.is_valid(requested) {
             return false;
         }
 
@@ -378,6 +447,17 @@ impl CapabilityRegistry {
         self.enforce_can_perform(requested, &profile.allowed)
     }
 
+    /// Configuration prerequisite only. Issuance and use require persisted approval.
+    pub(crate) fn first_owner_diagnostics_configured(&self) -> bool {
+        self.valid_full_ids.contains("diagnostics.read")
+            && self.profiles.get("Operator").is_some_and(|profile| {
+                profile.id == "Operator"
+                    && profile.allowed.iter().all(|capability| {
+                        capability != "diagnostics.read" && !capability.contains('*')
+                    })
+            })
+    }
+
     /// Returns the CapabilityProfile associated with a specific Job Kind.
     pub fn profile_for_job(&self, job_kind: &str) -> Result<&CapabilityProfile, RegistryError> {
         let profile_id = self.job_profile_map.get(job_kind).ok_or_else(|| {
@@ -398,7 +478,9 @@ impl CapabilityRegistry {
             return self.profile_by_id("CalendarSync");
         }
 
-        if job_kind == "workflow_run" && protocol_id == GOVERNANCE_PACK_EXPORT_PROTOCOL_ID {
+        if job_kind == "workflow_run"
+            && (protocol_id == GOVERNANCE_PACK_EXPORT_PROTOCOL_ID
+                || protocol_id == "capability_registry_build") {
             return self.profile_by_id("Operator");
         }
 
@@ -525,6 +607,41 @@ mod tests {
 
         assert!(!registry.is_valid("magic.wand")); // Invalid axis
         assert!(!registry.is_valid("unknown_id")); // Invalid ID
+    }
+
+    #[test]
+    fn test_shell_gpu_capability_is_not_grantable_by_strings_or_profiles() {
+        let mut registry = CapabilityRegistry::new();
+        let capability = "device.gpu.shell";
+        assert!(registry.ids().contains(capability));
+        assert!(registry.is_valid(capability));
+        assert!(!registry.axes().contains(capability));
+
+        for granted in [
+            Vec::new(),
+            vec!["device".to_string()],
+            vec!["device:gpu".to_string()],
+            vec![capability.to_string()],
+        ] {
+            assert!(!registry.can_perform(capability, &granted));
+            assert!(matches!(
+                registry.enforce_can_perform(capability, &granted),
+                Ok(false)
+            ));
+        }
+
+        for profile in registry.profiles.values_mut() {
+            profile.allowed.push(capability.to_string());
+        }
+        for profile_id in registry.profiles.keys() {
+            assert!(matches!(registry.profile_can(profile_id, capability), Ok(false)), "{profile_id}");
+        }
+        for unknown in ["device.gpu.shell.unknown", "device.gpu.shell:unknown"] {
+            assert!(matches!(
+                registry.enforce_can_perform(unknown, &[capability.to_string()]),
+                Err(RegistryError::UnknownCapability(_))
+            ));
+        }
     }
 
     #[test]
@@ -709,6 +826,21 @@ mod tests {
     #[test]
     fn test_profile_resolution() {
         let registry = CapabilityRegistry::new();
+
+        let watcher_adoption = "diagnostics.watcher.adopt_existing";
+        assert!(registry.is_valid(watcher_adoption));
+        assert!(registry.profile_can("Operator", watcher_adoption).unwrap());
+        for profile_id in registry.profiles.keys().filter(|id| id.as_str() != "Operator") {
+            assert!(!registry.profile_can(profile_id, watcher_adoption).unwrap(), "{profile_id}");
+        }
+        assert!(registry.can_perform(watcher_adoption, &[watcher_adoption.to_string()]));
+        for broader_capability in ["proc.exec", "diagnostics.read"] {
+            assert!(!registry.can_perform(watcher_adoption, &[broader_capability.to_string()]));
+        }
+        assert!(matches!(
+            registry.enforce_can_perform("diagnostics.watcher.adopt_unknown", &[watcher_adoption.to_string()]),
+            Err(RegistryError::UnknownCapability(_))
+        ));
 
         // Analyst has fs.read
         assert!(matches!(

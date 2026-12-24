@@ -273,6 +273,8 @@ fn load_spec(provider: ProviderKind, runtime_kind: RuntimeKind) -> LoadSpec {
             supports_subquadratic: false,
             supports_speculative_draft: false,
             supports_eagle3: false,
+            supports_embedding: false,
+            embedding_dimension: None,
         },
         provider,
         engine_origin: None,
@@ -302,7 +304,7 @@ impl LedgerFixture {
         let (batcher, drain) = LedgerBatcher::manual_for_tests(
             LedgerBatcherConfig {
                 capacity,
-                batch_size: 8,
+                batch_size: capacity.min(8),
                 flush_interval: Duration::from_millis(100),
             },
             Arc::new(overflow.clone()),

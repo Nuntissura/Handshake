@@ -15,16 +15,33 @@
 //!
 //! The headless shell has no tokio runtime, so the PERSISTING backend calls (Stow/Pin/Discard) are not
 //! driven here; those are proven by the backend_client wire-capture unit tests (the REAL spawn path) and
-//! the `#[ignore]` real-PG integration test in `test_drawer_integration.rs` (PROOF-024-3). These kittests
+//! the `#[ignore]` real-SurrealDB integration test in `test_drawer_integration.rs` (PROOF-024-3). These kittests
 //! prove the UI / menu / AccessKit / local-action / dispatch-routing surface end-to-end.
 
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 use handshake_native::app::{HandshakeApp, HealthDisplayState};
 use handshake_native::backend_client::HealthInfo;
-use handshake_native::stash_shelf::{
-    DrawerActionTarget, DrawerCardAction, DrawerCardKind,
-};
+use handshake_native::stash_shelf::{DrawerActionTarget, DrawerCardAction, DrawerCardKind};
+
+/// MT-153 C3 / MT-154: the app's Loom, source-control and drawer clients require the account session.
+/// Explicit identity for this file's isolated capture servers only.
+fn mock_account_context(
+    base: &str,
+) -> std::sync::Arc<handshake_native::local_account::AuthenticatedContext> {
+    let context: handshake_native::local_account::AuthenticatedContext =
+        serde_json::from_value(serde_json::json!({
+            "account_id": "mock-account", "principal_id": "mock-principal",
+            "session_id": "mock-session", "access_space_id": "mock-space",
+            "session_token": "a".repeat(64)
+        }))
+        .expect("mock identity");
+    std::sync::Arc::new(
+        context
+            .bind(base, "b".repeat(64))
+            .expect("mock origin and channel"),
+    )
+}
 
 fn ok_app() -> HandshakeApp {
     HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
@@ -146,7 +163,9 @@ fn right_click_card_also_opens_the_action_menu() {
 
     let nodes = author_nodes(&harness);
     assert!(
-        nodes.iter().any(|(a, _)| a == "ctx-menu.drawer.action.stow"),
+        nodes
+            .iter()
+            .any(|(a, _)| a == "ctx-menu.drawer.action.stow"),
         "right-click opened the action menu: {nodes:?}"
     );
 }
@@ -185,7 +204,10 @@ fn promote_writes_a_concurrency_safe_intent() {
     // AC-024-6 + HBR-SWARM: Promote makes NO backend call and writes a swarm-readable PromoteIntent.
     let mut harness = open_app_with_notes_target();
 
-    assert!(harness.state().drawer_intents().promote_block_id.is_none(), "no intent before");
+    assert!(
+        harness.state().drawer_intents().promote_block_id.is_none(),
+        "no intent before"
+    );
 
     harness.get_by_label("Notes actions").click();
     harness.run();
@@ -262,7 +284,11 @@ fn choosing_discard_arms_confirm_window_and_makes_no_call() {
 
     // The confirm Window + its OK/Cancel nodes are LIVE in the tree (HBR-QUIET in-app modal).
     let nodes = author_nodes(&harness);
-    for aid in ["hsk.drawer.confirm.window", "hsk.drawer.confirm.ok", "hsk.drawer.confirm.cancel"] {
+    for aid in [
+        "hsk.drawer.confirm.window",
+        "hsk.drawer.confirm.ok",
+        "hsk.drawer.confirm.cancel",
+    ] {
         assert!(
             nodes.iter().any(|(a, _)| a == aid),
             "confirm node {aid} missing from LIVE tree: {nodes:?}"
@@ -280,7 +306,10 @@ fn choosing_discard_arms_confirm_window_and_makes_no_call() {
 fn cancel_clears_the_arm_with_no_call() {
     // PROOF-024-2(d): Cancel clears the arm and makes NO backend call.
     let mut harness = arm_discard_on_notes();
-    assert!(harness.state().confirm_discard_block_id().is_some(), "armed before Cancel");
+    assert!(
+        harness.state().confirm_discard_block_id().is_some(),
+        "armed before Cancel"
+    );
 
     harness.get_by_label("Cancel").click();
     harness.run();
@@ -311,9 +340,12 @@ struct CapturedReq {
     request_line: String,
 }
 
-fn capture_one(listener: std::net::TcpListener) -> CapturedReq {
+fn capture_one_connection(listener: &std::net::TcpListener) -> CapturedReq {
     use std::io::{Read, Write};
     let (mut stream, _) = listener.accept().expect("accept");
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .expect("bound capture read timeout");
     let mut buf = [0u8; 8192];
     let mut data = Vec::new();
     loop {
@@ -330,7 +362,8 @@ fn capture_one(listener: std::net::TcpListener) -> CapturedReq {
                 .lines()
                 .find_map(|l| {
                     let l = l.to_ascii_lowercase();
-                    l.strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().ok())
+                    l.strip_prefix("content-length:")
+                        .map(|v| v.trim().parse::<usize>().ok())
                 })
                 .flatten()
                 .unwrap_or(0);
@@ -344,6 +377,20 @@ fn capture_one(listener: std::net::TcpListener) -> CapturedReq {
     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
     let _ = stream.flush();
     CapturedReq { request_line }
+}
+
+fn capture_until(listener: std::net::TcpListener, expected_request_line: &str) -> CapturedReq {
+    // `set_backend_base_url_for_test` deliberately binds every mounted-shell client to one backend.
+    // A frame may therefore start an unrelated document/resolver read before the drawer action reaches
+    // the wire. Respond to those real requests and keep reading until the exact action under proof
+    // arrives; never mistake "first connection" for "action connection".
+    for _ in 0..16 {
+        let captured = capture_one_connection(&listener);
+        if captured.request_line == expected_request_line {
+            return captured;
+        }
+    }
+    panic!("expected request {expected_request_line:?} was not observed within 16 connections");
 }
 
 fn capture_server() -> (std::net::TcpListener, String) {
@@ -368,13 +415,15 @@ fn confirm_ok_fires_the_real_delete_on_the_wire() {
     let rt = test_runtime();
     let (listener, base) = capture_server();
 
-    let mut harness =
-        egui_kittest::Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
+    let mut harness = egui_kittest::Harness::builder()
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
     harness.run();
     {
         let app = harness.state_mut();
         // Point the drawer-action client at the capture server on a real runtime (the production dispatch
         // path), and bind the Notes card to a concrete block so Discard has a real target.
+        app.bind_initial_account(mock_account_context(&base))
+            .expect("bind the capture server's mock account");
         app.set_backend_base_url_for_test(&base, rt.handle().clone());
         app.set_bottom_drawer_open(true);
         if let Some(card) = app.drawer_mut().card_mut(DrawerCardKind::Notes) {
@@ -405,7 +454,12 @@ fn confirm_ok_fires_the_real_delete_on_the_wire() {
 
     // Capture the wire request on a background thread so the UI thread can keep pumping frames while the
     // off-thread tokio DELETE task connects (avoids a deadlock if accept() blocked the test thread).
-    let cap_handle = std::thread::spawn(move || capture_one(listener));
+    let cap_handle = std::thread::spawn(move || {
+        capture_until(
+            listener,
+            "DELETE /workspaces/ws-1/loom/blocks/blk-del HTTP/1.1",
+        )
+    });
 
     // Press OK: the SINGLE DELETE call site fires the real request. The menu is closed, so the only
     // "Discard"-labelled live node is the confirm window's OK button.
@@ -437,11 +491,13 @@ fn successful_action_clears_error_and_shows_success_state() {
     let rt = test_runtime();
     let (listener, base) = capture_server();
 
-    let mut harness =
-        egui_kittest::Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
+    let mut harness = egui_kittest::Harness::builder()
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
     harness.run();
     {
         let app = harness.state_mut();
+        app.bind_initial_account(mock_account_context(&base))
+            .expect("bind the capture server's mock account");
         app.set_backend_base_url_for_test(&base, rt.handle().clone());
         app.set_bottom_drawer_open(true);
         if let Some(card) = app.drawer_mut().card_mut(DrawerCardKind::Notes) {
@@ -468,9 +524,18 @@ fn successful_action_clears_error_and_shows_success_state() {
 
     // The capture server replies 200 {}; the off-thread task delivers Ok into the cell. Pump frames so
     // the receipt drain runs and folds the success in.
-    let _cap = capture_one(listener);
-    for _ in 0..8 {
+    let cap = capture_until(listener, "POST /workspaces/ws-1/loom/edges HTTP/1.1");
+    assert_eq!(
+        cap.request_line, "POST /workspaces/ws-1/loom/edges HTTP/1.1",
+        "the real Stow request reached the wire"
+    );
+    // Pump until the off-thread result is folded in (bounded): a fixed frame count raced the
+    // delivery under load (run 51).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while harness.state().drawer_action_success().is_none() && std::time::Instant::now() < deadline
+    {
         harness.run();
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 
     assert_eq!(
@@ -507,5 +572,8 @@ fn type_cards_disable_block_requiring_actions() {
         .iter()
         .filter(|(a, _)| a.starts_with("ctx-menu.drawer.action."))
         .count();
-    assert_eq!(action_items, 8, "all eight items render even when some are disabled: {nodes:?}");
+    assert_eq!(
+        action_items, 8,
+        "all eight items render even when some are disabled: {nodes:?}"
+    );
 }

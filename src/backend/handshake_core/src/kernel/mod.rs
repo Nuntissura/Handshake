@@ -18,7 +18,7 @@
 //!
 //! Rejected: container-only or microVM-only MVP (host portability + Windows
 //! constraints from reset brief §6.5); raw shell adapter without ToolGate
-//! (KB002 conflict register); non-Postgres authority backends (CX-503R).
+//! (KB002 conflict register); non-SurrealDB authority backends (CX-503R).
 //!
 //! ## Module topology (MT-006 placement decision)
 //!
@@ -29,9 +29,9 @@
 //! - `kernel/validation/` — `ValidationRun*`, descriptors, deterministic checks (MT-030+).
 //! - `kernel/promotion/` — `PromotionGate`, `PromotionDecision`, receipts (MT-040+).
 //!
-//! Storage extensions land in `storage/postgres.rs` (rows + migrations for
+//! Storage extensions land in `storage/surreal/` (rows + schema for
 //! SandboxRunV1, SandboxArtifactBundleV1, ValidationRunV1, PromotionDecisionV1,
-//! PromotionReceiptV1). No non-Postgres authority paths (CX-503R, reset brief §4.1).
+//! PromotionReceiptV1). No non-SurrealDB authority paths (CX-503R, reset brief §4.1).
 //!
 //! EventLedger consumption stays through the existing `KernelActor` →
 //! `EventLedger` path; KB003 adds new typed event names, not a new ledger.
@@ -108,7 +108,6 @@ pub mod mte_retry_budget;
 pub mod mte_validation_report_projection;
 pub mod overlay_coordination_records;
 pub mod overlay_lifecycle_recovery;
-pub mod postgres_control_plane_residual;
 pub mod pre_use_kernel_acceptance_run;
 pub mod product_screenshot_capture;
 #[cfg(feature = "runtime-full")]
@@ -155,11 +154,13 @@ pub use session_broker::*;
 #[cfg(feature = "runtime-full")]
 pub use trace_projection::*;
 
+pub const SURREAL_EVENT_LEDGER_AUTHORITY_SOURCE: &str = "surreal_event_ledger";
+
 #[derive(Debug, Error)]
 pub enum KernelError {
     #[cfg(feature = "runtime-full")]
-    #[error("Kernel V1 authority requires PostgresPrimary storage mode, got {mode}")]
-    NonPostgresAuthority { mode: ControlPlaneStorageMode },
+    #[error("Kernel V1 authority requires SurrealEmbedded storage mode, got {mode}")]
+    NonSurrealAuthority { mode: ControlPlaneStorageMode },
     #[error("invalid kernel event: {0}")]
     InvalidEvent(&'static str),
     #[error("invalid kernel event type: {0}")]
@@ -197,13 +198,22 @@ pub fn assert_kernel_authority_storage_mode(mode: ControlPlaneStorageMode) -> Ke
     if mode.is_control_plane_authority() {
         Ok(())
     } else {
-        Err(KernelError::NonPostgresAuthority { mode })
+        Err(KernelError::NonSurrealAuthority { mode })
     }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum KernelEventType {
+    LocalAccountSetup,
+    WorkspaceDiagnosticsReadDecision,
+    LocalAccountLogin,
+    LocalAccountLoginDenied,
+    LocalAccountLogout,
+    MemberEnrollmentCreated,
+    MemberEnrollmentRedeemed,
+    MemberEnrollmentRevoked,
+    MemberEnrollmentDenied,
     TaskIntentRecorded,
     SessionQueued,
     SessionClaimed,
@@ -217,6 +227,9 @@ pub enum KernelEventType {
     ContextBundleRecorded,
     ModelAdapterInvoked,
     ModelResponseRecorded,
+    ModelRuntimeSelectionRecorded,
+    ModelRuntimeSelectionRebound,
+    EngineProfileMutationRecorded,
     ToolRequestRecorded,
     ToolDecisionRecorded,
     ToolResultRecorded,
@@ -227,6 +240,7 @@ pub enum KernelEventType {
     PromotionRequested,
     PromotionAccepted,
     PromotionRejected,
+    FlightRecorderMirrorPending,
     FlightRecorderMirrorRecorded,
     TraceReplayed,
     InspectorReplayDrive,
@@ -252,7 +266,7 @@ pub enum KernelEventType {
     GraphMutationProposalDecided,
     AiEditProposalRecorded,
     AiEditProposalDecided,
-    // WP-KERNEL-009 PostgresEventLedgerCore (MT-061) event families.
+    // WP-KERNEL-009 SurrealEventLedgerCore (MT-061) event families.
     // Spec 2.3.13.11: index runs, claim lifecycle/conflicts, retrieval
     // traces, editor (RichDocument) saves/promotions, Loom blocks,
     // projections, UserManual entries, and knowledge validation MUST leave
@@ -271,6 +285,7 @@ pub enum KernelEventType {
     KnowledgeRetrievalTraceRecorded,
     KnowledgeRichDocumentSaved,
     KnowledgeRichDocumentPromoted,
+    KnowledgeRichDocumentDeleted,
     KnowledgeLoomBlockIndexed,
     KnowledgeProjectionRebuilt,
     KnowledgeUserManualEntryRecorded,
@@ -282,11 +297,42 @@ pub enum KernelEventType {
     KnowledgeWorkspaceSearchBookmarkStateRecorded,
     KnowledgeLoomCanvasBoardRecorded,
     SourceControlOperationRecorded,
+    // WP-KERNEL-012 E3 (MT-022/MT-023) durable Loom-surface mutation receipts.
+    // Spec 2.3.13.11: Loom mutations MUST leave EventLedger receipts. Folder
+    // tree (MT-181) and tag-edge (MT-182) mutations are appended atomically in
+    // the same embedded SurrealDB transaction as the domain write so a committed
+    // mutation can never lack durable evidence.
+    KnowledgeLoomFolderMutated,
+    KnowledgeLoomTagMutated,
+    // WP-KERNEL-012 E3 (MT-024/MT-025) durable Loom-surface mutation receipts.
+    // FAIL_V2 remediation: block pin/favorite mutations (MT-024) and wiki
+    // projection overlay mutations (MT-025) previously persisted their domain
+    // write WITHOUT a transactional EventLedger append, so a committed mutation
+    // (or a two-call pin removal that partially applied) could lack durable
+    // evidence and reliable recovery. These receipts are appended atomically in
+    // the same embedded SurrealDB transaction as the domain write.
+    KnowledgeLoomBlockMutated,
+    KnowledgeLoomWikiMutated,
+    // WP-KERNEL-012 MT-072 (Settings & Preferences domain, Master Spec §10.17 SET-EVT-001):
+    // every set/reset/import/migration of a PreferenceRecord appends this EventLedger receipt,
+    // which is also the Flight-Recorder-backed durable change evidence (SET-EVT-003).
+    PreferenceRecordChanged,
+    /// Parallel-swarm session checkpoint receipt (WP-1 state recovery).
+    SessionCheckpointed,
 }
 
 impl KernelEventType {
     pub fn as_str(&self) -> &'static str {
         match self {
+            Self::LocalAccountSetup => "LOCAL_ACCOUNT_SETUP",
+            Self::WorkspaceDiagnosticsReadDecision => "WORKSPACE_DIAGNOSTICS_READ_DECISION",
+            Self::LocalAccountLogin => "LOCAL_ACCOUNT_LOGIN",
+            Self::LocalAccountLoginDenied => "LOCAL_ACCOUNT_LOGIN_DENIED",
+            Self::LocalAccountLogout => "LOCAL_ACCOUNT_LOGOUT",
+            Self::MemberEnrollmentCreated => "MEMBER_ENROLLMENT_CREATED",
+            Self::MemberEnrollmentRedeemed => "MEMBER_ENROLLMENT_REDEEMED",
+            Self::MemberEnrollmentRevoked => "MEMBER_ENROLLMENT_REVOKED",
+            Self::MemberEnrollmentDenied => "MEMBER_ENROLLMENT_DENIED",
             Self::TaskIntentRecorded => "TASK_INTENT_RECORDED",
             Self::SessionQueued => "SESSION_QUEUED",
             Self::SessionClaimed => "SESSION_CLAIMED",
@@ -300,6 +346,9 @@ impl KernelEventType {
             Self::ContextBundleRecorded => "CONTEXT_BUNDLE_RECORDED",
             Self::ModelAdapterInvoked => "MODEL_ADAPTER_INVOKED",
             Self::ModelResponseRecorded => "MODEL_RESPONSE_RECORDED",
+            Self::ModelRuntimeSelectionRecorded => "MODEL_RUNTIME_SELECTION_RECORDED",
+            Self::ModelRuntimeSelectionRebound => "MODEL_RUNTIME_SELECTION_REBOUND",
+            Self::EngineProfileMutationRecorded => "ENGINE_PROFILE_MUTATION_RECORDED",
             Self::ToolRequestRecorded => "TOOL_REQUEST_RECORDED",
             Self::ToolDecisionRecorded => "TOOL_DECISION_RECORDED",
             Self::ToolResultRecorded => "TOOL_RESULT_RECORDED",
@@ -310,6 +359,7 @@ impl KernelEventType {
             Self::PromotionRequested => "PROMOTION_REQUESTED",
             Self::PromotionAccepted => "PROMOTION_ACCEPTED",
             Self::PromotionRejected => "PROMOTION_REJECTED",
+            Self::FlightRecorderMirrorPending => "FLIGHT_RECORDER_MIRROR_PENDING",
             Self::FlightRecorderMirrorRecorded => "FLIGHT_RECORDER_MIRROR_RECORDED",
             Self::TraceReplayed => "TRACE_REPLAYED",
             Self::InspectorReplayDrive => "INSPECTOR_REPLAY_DRIVE",
@@ -345,6 +395,7 @@ impl KernelEventType {
             Self::KnowledgeRetrievalTraceRecorded => "KNOWLEDGE_RETRIEVAL_TRACE_RECORDED",
             Self::KnowledgeRichDocumentSaved => "KNOWLEDGE_RICH_DOCUMENT_SAVED",
             Self::KnowledgeRichDocumentPromoted => "KNOWLEDGE_RICH_DOCUMENT_PROMOTED",
+            Self::KnowledgeRichDocumentDeleted => "KNOWLEDGE_RICH_DOCUMENT_DELETED",
             Self::KnowledgeLoomBlockIndexed => "KNOWLEDGE_LOOM_BLOCK_INDEXED",
             Self::KnowledgeProjectionRebuilt => "KNOWLEDGE_PROJECTION_REBUILT",
             Self::KnowledgeUserManualEntryRecorded => "KNOWLEDGE_USER_MANUAL_ENTRY_RECORDED",
@@ -366,11 +417,26 @@ impl KernelEventType {
             }
             Self::KnowledgeLoomCanvasBoardRecorded => "KNOWLEDGE_LOOM_CANVAS_BOARD_RECORDED",
             Self::SourceControlOperationRecorded => "SOURCE_CONTROL_OPERATION_RECORDED",
+            Self::KnowledgeLoomFolderMutated => "KNOWLEDGE_LOOM_FOLDER_MUTATED",
+            Self::KnowledgeLoomTagMutated => "KNOWLEDGE_LOOM_TAG_MUTATED",
+            Self::KnowledgeLoomBlockMutated => "KNOWLEDGE_LOOM_BLOCK_MUTATED",
+            Self::KnowledgeLoomWikiMutated => "KNOWLEDGE_LOOM_WIKI_MUTATED",
+            Self::PreferenceRecordChanged => "PREFERENCE_RECORD_CHANGED",
+            Self::SessionCheckpointed => "SESSION_CHECKPOINTED",
         }
     }
 
     pub fn required_first_slice_events() -> &'static [KernelEventType] {
         &[
+            KernelEventType::LocalAccountSetup,
+            KernelEventType::WorkspaceDiagnosticsReadDecision,
+            KernelEventType::LocalAccountLogin,
+            KernelEventType::LocalAccountLoginDenied,
+            KernelEventType::LocalAccountLogout,
+            KernelEventType::MemberEnrollmentCreated,
+            KernelEventType::MemberEnrollmentRedeemed,
+            KernelEventType::MemberEnrollmentRevoked,
+            KernelEventType::MemberEnrollmentDenied,
             KernelEventType::TaskIntentRecorded,
             KernelEventType::SessionQueued,
             KernelEventType::SessionClaimed,
@@ -384,6 +450,9 @@ impl KernelEventType {
             KernelEventType::ContextBundleRecorded,
             KernelEventType::ModelAdapterInvoked,
             KernelEventType::ModelResponseRecorded,
+            KernelEventType::ModelRuntimeSelectionRecorded,
+            KernelEventType::ModelRuntimeSelectionRebound,
+            KernelEventType::EngineProfileMutationRecorded,
             KernelEventType::ToolRequestRecorded,
             KernelEventType::ToolDecisionRecorded,
             KernelEventType::ToolResultRecorded,
@@ -394,6 +463,7 @@ impl KernelEventType {
             KernelEventType::PromotionRequested,
             KernelEventType::PromotionAccepted,
             KernelEventType::PromotionRejected,
+            KernelEventType::FlightRecorderMirrorPending,
             KernelEventType::FlightRecorderMirrorRecorded,
             KernelEventType::TraceReplayed,
             KernelEventType::InspectorReplayDrive,
@@ -427,6 +497,7 @@ impl KernelEventType {
             KernelEventType::KnowledgeRetrievalTraceRecorded,
             KernelEventType::KnowledgeRichDocumentSaved,
             KernelEventType::KnowledgeRichDocumentPromoted,
+            KernelEventType::KnowledgeRichDocumentDeleted,
             KernelEventType::KnowledgeLoomBlockIndexed,
             KernelEventType::KnowledgeProjectionRebuilt,
             KernelEventType::KnowledgeUserManualEntryRecorded,
@@ -438,7 +509,19 @@ impl KernelEventType {
             KernelEventType::KnowledgeWorkspaceSearchBookmarkStateRecorded,
             KernelEventType::KnowledgeLoomCanvasBoardRecorded,
             KernelEventType::SourceControlOperationRecorded,
+            KernelEventType::KnowledgeLoomFolderMutated,
+            KernelEventType::KnowledgeLoomTagMutated,
+            KernelEventType::KnowledgeLoomBlockMutated,
+            KernelEventType::KnowledgeLoomWikiMutated,
+            KernelEventType::PreferenceRecordChanged,
+            KernelEventType::SessionCheckpointed,
         ]
+    }
+}
+
+impl std::fmt::Display for KernelEventType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -708,7 +791,7 @@ pub fn flight_recorder_mirror_event(
         Uuid::now_v7(),
         json!({
             "diagnostic_id": "kernel_event_mirror",
-            "authority_source": "postgres_event_ledger",
+            "authority_source": SURREAL_EVENT_LEDGER_AUTHORITY_SOURCE,
             "projection_only": true,
             "kernel_event_id": event.event_id,
             "kernel_event_sequence": event.event_sequence,
@@ -737,3 +820,5 @@ fn payload_hash(payload: &Value) -> String {
 fn is_sha256_hex(value: &str) -> bool {
     value.len() == 64 && value.chars().all(|character| character.is_ascii_hexdigit())
 }
+
+pub mod local_execution_authority;

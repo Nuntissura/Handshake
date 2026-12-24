@@ -173,6 +173,9 @@ pub enum NetPolicy {
     DenyAll,
     LoopbackOnly,
     Allowlist(Vec<NetAllowlistEntry>),
+    /// The child inherits the host network namespace unchanged. Adapters must
+    /// explicitly support this policy; it is not equivalent to an allowlist.
+    HostInherited,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -224,6 +227,9 @@ pub enum ProcessStatus {
     Running,
     Exited { code: i32 },
     Killed { by_signal: Signal },
+    /// Proven to have ended; nobody can tell its exit code any more.
+    Ended,
+    /// Unknown: nothing was proven, neither that it runs nor that it ended.
     Orphaned,
     FailedToStart { reason: String },
 }
@@ -291,6 +297,8 @@ pub struct Command {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Error)]
 pub enum SandboxAdapterError {
+    #[error("attached sandbox operation unsupported: {operation}")]
+    AttachedOperationUnsupported { operation: String },
     #[error("sandbox image or root missing: {image_or_root}")]
     ImageMissing { image_or_root: ImageRef },
     #[error("sandbox bind host path missing: {}", host_path.display())]

@@ -1,13 +1,13 @@
-//! WP-KERNEL-009 MT-258 NoteTransclusion — REAL PostgreSQL route-level proof.
+//! WP-KERNEL-009 MT-258 NoteTransclusion — real embedded-store route-level proof.
 //!
 //! Obsidian-parity note transclusion on LoomBlock authority. Drives the actual
 //! Axum routes (`api::loom::routes` + `api::knowledge_documents::routes`) over a
-//! loopback listener against the Handshake-managed PostgreSQL cluster (no
-//! Docker, no SQLite, no mock). Proves the three transclusion invariants the
+//! loopback listener against the Handshake-managed embedded store (no Docker,
+//! mock, or fallback authority). Proves the three transclusion invariants the
 //! reviewers hunt for:
 //!
 //!   1. READ-THROUGH: GET /loom/blocks/:id/transclusion resolves a block to its
-//!      SOURCE rich document (`loom_blocks.document_id` -> the rich document) and
+//!      SOURCE rich document (the same-ID LoomBlock projection) and
 //!      returns the SOURCE content_json + version (`resolved=true`).
 //!   2. EDIT-ROUTES-TO-SOURCE: editing the transcluded content via
 //!      `PUT /knowledge/documents/:source/save` mutates the SOURCE document, and
@@ -17,10 +17,18 @@
 //!      atom node (`attrs.refValue` = source block id) persists ONLY that atom
 //!      node on save/reload — the host never absorbs the source body.
 
-mod knowledge_pg_support;
+#[path = "knowledge_ingestion_support/mod.rs"]
+mod knowledge_ingestion_support;
+
+// WP-KERNEL-012 MT-109 / LM-RLS-002: the Loom + document routes run as an authenticated
+// record user (persisted account session + live native-MCP channel binding) in an Owner-created
+// workspace.
+#[path = "account_session_support/mod.rs"]
+mod account_session_support;
 
 use std::sync::Arc;
 
+use account_session_support::{AccountFixture, OwnerSession};
 use async_trait::async_trait;
 use handshake_core::api::knowledge_documents as docs_api;
 use handshake_core::api::loom as loom_api;
@@ -32,13 +40,9 @@ use handshake_core::flight_recorder::{
 use handshake_core::llm::{
     CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
 };
-use handshake_core::storage::knowledge::{KnowledgeStore, NewKnowledgeRichDocument};
-use handshake_core::storage::postgres::PostgresDatabase;
-use handshake_core::storage::{Database, NewDocument, NewLoomBlock, WriteContext};
-use handshake_core::storage::{LoomBlockContentType, LoomBlockDerived};
 use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 use handshake_core::AppState;
-use knowledge_pg_support::{knowledge_pg, KnowledgePg};
+use knowledge_ingestion_support::{open_embedded_store, EmbeddedKnowledgeStore};
 use serde_json::{json, Value};
 
 #[derive(Default)]
@@ -78,7 +82,9 @@ impl DiagnosticsStore for NoopRecorder {
         &self,
         _id: uuid::Uuid,
     ) -> Result<Diagnostic, handshake_core::storage::StorageError> {
-        Err(handshake_core::storage::StorageError::NotFound("diagnostic"))
+        Err(handshake_core::storage::StorageError::NotFound(
+            "diagnostic",
+        ))
     }
     async fn list_diagnostics(
         &self,
@@ -111,21 +117,13 @@ impl LlmClient for NoopLlmClient {
 }
 
 /// Boot the real loom + document routes over loopback against the isolated
-/// schema. Both route groups share one AppState so a loom block's
-/// `document_id` resolves to a rich document created through the docs API.
-async fn server(pg: &KnowledgePg) -> (String, reqwest::Client) {
-    let storage = PostgresDatabase::connect(&pg.schema_url, 5)
-        .await
-        .expect("connect AppState storage")
-        .into_arc();
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(5)
-        .connect(&pg.schema_url)
-        .await
-        .expect("connect AppState pool");
+/// schema. Both route groups share one AppState so the same-ID LoomBlock
+/// projection resolves to a rich document created through the docs API.
+async fn test_state(store: &EmbeddedKnowledgeStore) -> AppState {
     let recorder = Arc::new(NoopRecorder);
-    let state = AppState {
-        storage,
+    AppState {
+        storage: Arc::new(store.db.clone()),
+        surreal: store.storage.clone(),
         flight_recorder: recorder.clone(),
         diagnostics: recorder,
         llm_client: Arc::new(NoopLlmClient {
@@ -133,17 +131,23 @@ async fn server(pg: &KnowledgePg) -> (String, reqwest::Client) {
         }),
         capability_registry: Arc::new(CapabilityRegistry::new()),
         session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        postgres_pool: pool,
-    };
+    }
+}
+
+/// The client carries `owner`'s account-session credentials on every request.
+async fn server(store: &EmbeddedKnowledgeStore, owner: &OwnerSession) -> (String, reqwest::Client) {
+    let state = test_state(store).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback listener");
     let addr = listener.local_addr().expect("local addr");
     let app = loom_api::routes(state.clone()).merge(docs_api::routes(state));
     tokio::spawn(async move {
-        axum::serve(listener, app).await.expect("transclusion api server");
+        axum::serve(listener, app)
+            .await
+            .expect("transclusion api server");
     });
-    (format!("http://{addr}"), reqwest::Client::new())
+    (format!("http://{addr}"), owner.client())
 }
 
 fn doc_headers(req: reqwest::RequestBuilder, label: &str) -> reqwest::RequestBuilder {
@@ -153,87 +157,41 @@ fn doc_headers(req: reqwest::RequestBuilder, label: &str) -> reqwest::RequestBui
         .header("x-hsk-actor-kind", "operator")
 }
 
-/// Build a storage handle on the isolated schema for setup that the HTTP
-/// surface cannot express (the legacy `documents` anchor + a rich document
-/// anchored to it). This is REAL Postgres, no mock.
-async fn storage_for(pg: &KnowledgePg) -> PostgresDatabase {
-    PostgresDatabase::connect(&pg.schema_url, 5)
-        .await
-        .expect("connect test storage")
-}
-
-/// Set up a SOURCE: a legacy `documents` row, a rich document anchored to it
-/// (the transclusion authority), and a LoomBlock whose `document_id` is that
-/// same legacy anchor. Returns (block_id, source_rich_document_id, version).
+/// Create the SOURCE and its same-ID Loom projection through the owner's real
+/// document route, which atomically grants access to that authority document.
+/// Returns (block_id, source_rich_document_id, version).
 async fn setup_source(
-    db: &PostgresDatabase,
+    base: &str,
+    http: &reqwest::Client,
     workspace_id: &str,
     text: &str,
 ) -> (String, String, i64) {
-    let ctx = WriteContext::human(None);
-    // 1. Legacy documents anchor (the FK target of loom_blocks.document_id).
-    let document = db
-        .create_document(
-            &ctx,
-            NewDocument {
-                workspace_id: workspace_id.to_string(),
-                title: "Transclusion source anchor".to_string(),
-            },
-        )
-        .await
-        .expect("create documents anchor");
-
-    // 2. The authority rich document anchored to that documents row.
-    let rich = db
-        .create_knowledge_rich_document(NewKnowledgeRichDocument {
-            workspace_id: workspace_id.to_string(),
-            document_id: Some(document.id.clone()),
-            title: "Transclusion source note".to_string(),
-            schema_version: "hsk_richdoc_v1".to_string(),
-            content_json: json!({
+    let response = doc_headers(http.post(format!("{base}/knowledge/documents")), "source")
+        .json(&json!({
+            "workspace_id": workspace_id,
+            "title": "Transclusion source note",
+            "content_json": {
                 "type": "doc",
                 "content": [
                     { "type": "paragraph", "content": [{ "type": "text", "text": text }] }
                 ]
-            }),
-            crdt_document_id: None,
-            crdt_snapshot_id: None,
-            promotion_receipt_event_id: None,
-            project_ref: None,
-            folder_ref: None,
-            authority_label: None,
-            owner_actor_kind: None,
-            owner_actor_id: None,
-        })
+            }
+        }))
+        .send()
         .await
-        .expect("create source rich document");
+        .expect("create owner-authorized source document");
+    let status = response.status();
+    let body = response.text().await.expect("source create response");
+    assert_eq!(status, 200, "source create must succeed: {body}");
+    let created: Value = serde_json::from_str(&body).expect("source create json");
+    let rich = &created["document"];
+    let document_id = rich["rich_document_id"]
+        .as_str()
+        .expect("source rich_document_id")
+        .to_string();
+    let version = rich["doc_version"].as_i64().expect("source doc_version");
 
-    // 3. The LoomBlock backed by that anchor (note resolves through it).
-    let block = db
-        .create_loom_block(
-            &ctx,
-            NewLoomBlock {
-                block_id: None,
-                workspace_id: workspace_id.to_string(),
-                content_type: LoomBlockContentType::Note,
-                document_id: Some(document.id.clone()),
-                asset_id: None,
-                title: Some("Transclusion source block".to_string()),
-                original_filename: None,
-                content_hash: None,
-                pinned: false,
-                journal_date: None,
-                imported_at: None,
-                derived: LoomBlockDerived::default(),
-            },
-        )
-        .await
-        .expect("create loom block backed by source doc");
-    db.bridge_loom_block_to_knowledge(&ctx, workspace_id, &block.block_id)
-        .await
-        .expect("bridge loom block");
-
-    (block.block_id, rich.rich_document_id, rich.doc_version)
+    (document_id.clone(), document_id, version)
 }
 
 async fn get_transclusion(
@@ -279,21 +237,25 @@ fn count_node_type(node: &Value, node_type: &str, count: &mut usize) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt258_transclusion_read_through_edit_routes_to_source_and_host_stays_copy_free() {
-    let Some(pg) = knowledge_pg().await else {
-        eprintln!("SKIP mt258 transclusion proof: PostgreSQL unavailable");
+    let Some(store) = open_embedded_store().await else {
+        eprintln!("SKIP mt258 transclusion proof: embedded store unavailable");
         return;
     };
-    let workspace_id = pg.create_workspace().await;
-    let db = storage_for(&pg).await;
-    let (base, http) = server(&pg).await;
+    let account = AccountFixture::install(&store.storage).await;
+    let workspace_id = account.create_workspace(&test_state(&store).await).await;
+    let (base, http) = server(&store, &account).await;
 
     // --- Source authority document + a LoomBlock that resolves to it ---------
     let (block_id, source_document_id, source_v1) =
-        setup_source(&db, &workspace_id, "ORIGINAL source body").await;
+        setup_source(&base, &http, &workspace_id, "ORIGINAL source body").await;
 
     // --- 1. READ-THROUGH: resolves to the SOURCE document content ------------
     let resolved = get_transclusion(&base, &http, &workspace_id, &block_id).await;
-    assert_eq!(resolved["resolved"], json!(true), "read-through must resolve");
+    assert_eq!(
+        resolved["resolved"],
+        json!(true),
+        "read-through must resolve"
+    );
     assert_eq!(
         resolved["source_document_id"].as_str(),
         Some(source_document_id.as_str()),
@@ -392,7 +354,11 @@ async fn mt258_transclusion_read_through_edit_routes_to_source_and_host_stays_co
     let host_content_json = &host_loaded["document"]["content_json"];
 
     let mut transclusion_nodes = 0usize;
-    count_node_type(host_content_json, "loomTransclusion", &mut transclusion_nodes);
+    count_node_type(
+        host_content_json,
+        "loomTransclusion",
+        &mut transclusion_nodes,
+    );
     assert_eq!(
         transclusion_nodes, 1,
         "host persists exactly one loomTransclusion atom node"
@@ -441,12 +407,13 @@ async fn mt258_transclusion_read_through_edit_routes_to_source_and_host_stays_co
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt258_transclusion_unresolved_block_without_source_is_typed_not_blank() {
-    let Some(pg) = knowledge_pg().await else {
-        eprintln!("SKIP mt258 transclusion unresolved proof: PostgreSQL unavailable");
+    let Some(store) = open_embedded_store().await else {
+        eprintln!("SKIP mt258 transclusion unresolved proof: embedded store unavailable");
         return;
     };
-    let workspace_id = pg.create_workspace().await;
-    let (base, http) = server(&pg).await;
+    let account = AccountFixture::install(&store.storage).await;
+    let workspace_id = account.create_workspace(&test_state(&store).await).await;
+    let (base, http) = server(&store, &account).await;
 
     // A loom block with NO document_id (e.g. an asset/tag block) cannot resolve
     // to a source document; the read-through is a typed unresolved state.
@@ -462,9 +429,13 @@ async fn mt258_transclusion_unresolved_block_without_source_is_typed_not_blank()
 
     let resolved = get_transclusion(&base, &http, &workspace_id, &block_id).await;
     assert_eq!(resolved["resolved"], json!(false));
+    // The resolver treats a block without a legacy `document_id` as a
+    // possible native RichDocument projection (same-id lookup); when no source
+    // RichDocument exists either way the one typed reason is
+    // `source_rich_document_missing` (`api/loom.rs` transclusion read-through).
     assert_eq!(
         resolved["unresolved_reason"].as_str(),
-        Some("loom_block_has_no_source_document")
+        Some("source_rich_document_missing")
     );
     assert!(resolved["content_json"].is_null());
 }

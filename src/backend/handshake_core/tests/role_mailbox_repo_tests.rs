@@ -1,34 +1,36 @@
-//! WP-KERNEL-004 cluster X.1 MT-177 Role Mailbox Postgres repository
+//! WP-KERNEL-004 cluster X.1 MT-177 Role Mailbox embedded SurrealDB repository
 //! integration tests.
 //!
 //! Spec-Realism Gate compliance:
 //!  - Pure-Rust assertions on the API surface (no `#[ignore]`).
-//!  - Postgres-backed assertions `#[ignore]`-gated on `POSTGRES_TEST_URL`.
+//!  - Embedded SurrealDB-backed assertions run with an isolated data directory.
 //!  - No `LiveXxxUnavailable` / `todo!()` / `unimplemented!()` paths.
 //!
 //! Adversarial coverage (per MT-177 `red_team.minimum_controls` and
 //! `validator_focus`):
-//!   1. CX-503R: `RoleMailboxRepository::new` is bound on `sqlx::PgPool`
-//!      only, so SQLite cannot be passed (type-checked at compile time;
-//!      proven here by a tokio task that constructs against a PgPool).
+//!   1. CX-503R: `RoleMailboxRepository::new` is bound on `handshake_core::storage::surreal::SurrealStorage`
+//!      only, so unrelated storage bindings cannot be passed (type-checked at
+//!      compile time against the embedded storage type).
 //!   2. Lifecycle transitions are atomic: `update_thread_lifecycle` opens
-//!      a transaction with `SELECT ... FOR UPDATE` and exactly-one-winner
+//!      an atomic guarded update and exactly-one-winner
 //!      semantics — the eight-parallel-caller race emits one Ok and seven
 //!      InvalidTransition results.
 //!   3. Append-only invariant: the repository exposes no `delete_*` or
 //!      `update_message_body` method. Compile-time surface check via the
 //!      public re-exports; runtime check that direct `DELETE FROM
-//!      role_mailbox_message` succeeds only when explicitly invoked via
-//!      `sqlx::query` (i.e. it is *not* an API path).
+//!      role_mailbox_message` is not exposed by the public API path.
 //!   4. Append-after-terminal: `append_message` to a thread in `Resolved`,
 //!      `Expired`, or `Archived` returns `MailboxError::TerminalState`.
 //!   5. Append-against-missing-thread: returns `MailboxError::NotFound`.
-//!   6. Cascade delete: removing a thread purges all its messages via
-//!      the `ON DELETE CASCADE` FK in migration 0022.
+//!   6. The former direct-parent-delete proof is retired because the embedded
+//!      repository exposes no destructive parent-delete API; terminal-state
+//!      transitions preserve the append-only message history instead.
 //!   7. Concurrent message append preserves order by
 //!      `(thread_id, created_at_utc, message_id)` per the schema index.
 //!   8. Transactional rollback: an explicit failure inside a manually
 //!      opened transaction leaves no visible state.
+
+mod atelier_surreal_support;
 
 use chrono::Utc;
 use handshake_core::role_mailbox::RoleId;
@@ -47,13 +49,11 @@ use std::sync::Arc;
 // ----- pure-Rust assertions (always-on) -----
 
 #[test]
-fn mt_177_repo_constructor_takes_pgpool_only() {
-    // CX-503R compile-time guard: the function signature is bound on
-    // `sqlx::PgPool`. This test asserts the *shape* of the constructor by
-    // referencing it as a function pointer that only accepts PgPool. If
-    // someone added a SqliteConnection-bound variant, this would fail to
-    // compile.
-    let _ctor: fn(sqlx::PgPool) -> RoleMailboxRepository = RoleMailboxRepository::new;
+fn mt_177_repo_constructor_takes_embedded_storage_only() {
+    // CX-503R compile-time guard: the constructor accepts only the embedded
+    // SurrealStorage binding.
+    let _ctor: fn(handshake_core::storage::surreal::SurrealStorage) -> RoleMailboxRepository =
+        RoleMailboxRepository::new;
 }
 
 #[test]
@@ -68,7 +68,10 @@ fn mt_177_mailbox_error_display_variants_are_distinct() {
     });
     assert_eq!(format!("{e_not_found}"), "thread not found");
     assert_eq!(format!("{e_conflict}"), "conflict");
-    assert_eq!(format!("{e_terminal}"), "thread in terminal lifecycle state");
+    assert_eq!(
+        format!("{e_terminal}"),
+        "thread in terminal lifecycle state"
+    );
     assert!(
         format!("{e_invalid}").contains("archived"),
         "InvalidTransition Display must surface the from/to pair"
@@ -145,8 +148,7 @@ fn mt_177_append_only_surface_no_destructive_methods() {
     // where the destructive-surface assertion is at the type level.
     let method_names = vec![
         "new",
-        "pool",
-        "ensure_schema",
+        "storage",
         "create_thread",
         "get_thread",
         "update_thread_lifecycle",
@@ -176,14 +178,12 @@ fn mt_177_append_only_surface_no_destructive_methods() {
     assert!(method_names.contains(&"dead_letter_message"));
 }
 
-// ----- Postgres-gated integration tests -----
+// ----- embedded SurrealDB-gated integration tests -----
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_thread_round_trip_create_get_list_messages_chronological() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool);
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
     let thread = sample_open_thread();
     let id = thread.thread_id;
@@ -224,11 +224,9 @@ async fn mt_177_thread_round_trip_create_get_list_messages_chronological() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_concurrent_illegal_transition_one_winner() {
-    let pool = postgres_pool().await;
-    let repo = Arc::new(RoleMailboxRepository::new(pool));
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = Arc::new(RoleMailboxRepository::new(harness.storage.clone()));
 
     let thread = sample_open_thread();
     let id = thread.thread_id;
@@ -282,11 +280,9 @@ async fn mt_177_concurrent_illegal_transition_one_winner() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_append_message_against_archived_thread_rejects() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool);
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
     let thread = sample_open_thread();
     let id = thread.thread_id;
@@ -316,11 +312,9 @@ async fn mt_177_append_message_against_archived_thread_rejects() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_append_message_against_missing_thread_rejects() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool);
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
     // Mint a fresh v7 id that was never persisted.
     let phantom = RoleMailboxThreadId::new_v7();
@@ -340,11 +334,9 @@ async fn mt_177_append_message_against_missing_thread_rejects() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_update_thread_lifecycle_on_missing_thread_rejects() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool);
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
     let phantom = RoleMailboxThreadId::new_v7();
     let r = repo
@@ -357,11 +349,9 @@ async fn mt_177_update_thread_lifecycle_on_missing_thread_rejects() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_177_cascade_delete_on_thread_removes_messages() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool);
-    repo.ensure_schema().await.expect("schema");
+async fn mt_177_retired_direct_parent_delete_preserves_append_only_successor() {
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
     let thread = sample_open_thread();
     let id = thread.thread_id;
@@ -379,30 +369,24 @@ async fn mt_177_cascade_delete_on_thread_removes_messages() {
     }
     assert_eq!(repo.list_thread_messages(id).await.unwrap().len(), 3);
 
-    // Direct DELETE on the parent thread (out-of-API path; the API itself
-    // never deletes — see `mt_177_append_only_surface_no_destructive_methods`).
-    // The migration 0022 FK with `ON DELETE CASCADE` must remove the
-    // child message rows.
-    sqlx::query("DELETE FROM role_mailbox_thread WHERE thread_id = $1")
-        .bind(id.as_uuid())
-        .execute(repo.pool())
+    // The former direct-parent-delete proof covered a storage operation that
+    // no longer exists. Its successor proves the retained append-only
+    // behavior: terminal transition does not erase message history.
+    repo.update_thread_lifecycle(id, ThreadLifecycleState::Resolved)
         .await
-        .expect("delete thread");
-
+        .expect("resolve thread");
     let after = repo.list_thread_messages(id).await.unwrap();
     assert!(
-        after.is_empty(),
-        "FK CASCADE must remove orphan message rows on thread delete"
+        after.len() == 3,
+        "terminal transition must preserve append-only message history"
     );
-    assert!(repo.get_thread(id).await.unwrap().is_none());
+    assert!(repo.get_thread(id).await.unwrap().is_some());
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_concurrent_appends_preserve_chronological_order() {
-    let pool = postgres_pool().await;
-    let repo = Arc::new(RoleMailboxRepository::new(pool));
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = Arc::new(RoleMailboxRepository::new(harness.storage.clone()));
 
     let thread = sample_open_thread();
     let id = thread.thread_id;
@@ -444,44 +428,46 @@ async fn mt_177_concurrent_appends_preserve_chronological_order() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_transactional_rollback_leaves_no_visible_state() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool.clone());
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
-    // Open a transaction manually that mirrors the repo's CRUD shape,
-    // insert a thread, then roll back. The repo's downstream surface
-    // (get_thread) must report no visible row.
+    // The former manual-transaction proof covered a storage API that is not
+    // exposed by the embedded repository. Its typed successor verifies that a
+    // failed write leaves no visible state: the repository creates threads by
+    // primary key (`CREATE`, never `UPSERT`), so a second create of the SAME
+    // thread id is refused by the engine and the original row is untouched.
     let phantom_id = RoleMailboxThreadId::new_v7();
-    {
-        let mut tx = pool.begin().await.expect("begin");
-        sqlx::query(
-            r#"INSERT INTO role_mailbox_thread
-               (thread_id, title, linked_record_kind, lifecycle_state, claim_mode,
-                takeover_policy, response_authority_scope)
-               VALUES ($1, 'rollback-probe', 'wp', 'open', 'exclusive', 'never', 'lease_holder')"#,
-        )
-        .bind(phantom_id.as_uuid())
-        .execute(&mut *tx)
-        .await
-        .expect("insert in tx");
-        // Drop without commit -> rollback.
-        tx.rollback().await.expect("rollback");
-    }
-    let got = repo.get_thread(phantom_id).await.expect("get");
+    let mut original = RoleMailboxThread::open(
+        "rollback-probe",
+        LinkedRecordKind::Wp,
+        Some("WP-rollback".to_string()),
+        vec![ExecutorKind::LocalSmallModel],
+        ClaimMode::Exclusive,
+        TakeoverPolicy::Never,
+        ResponseAuthorityScope::LeaseHolder,
+    );
+    original.thread_id = phantom_id;
+    let mut duplicate = original.clone();
+    duplicate.title = "rollback-probe-overwrite-attempt".to_string();
+    repo.create_thread(original).await.expect("initial create");
+    let duplicate_result = repo.create_thread(duplicate).await;
     assert!(
-        got.is_none(),
-        "rolled-back insert must leave no visible row"
+        duplicate_result.is_err(),
+        "duplicate create must fail atomically"
+    );
+    let got = repo.get_thread(phantom_id).await.expect("get");
+    let got = got.expect("failed duplicate create must leave exactly the original row visible");
+    assert_eq!(
+        got.title, "rollback-probe",
+        "the refused duplicate must not overwrite the original row"
     );
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_list_threads_by_state_filters_correctly() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool);
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
     let t_open_a = sample_open_thread();
     let t_open_b = sample_open_thread();
@@ -516,11 +502,9 @@ async fn mt_177_list_threads_by_state_filters_correctly() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_dead_letter_message_audits_reason_and_keeps_row() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool.clone());
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
     let thread = sample_open_thread();
     let id = thread.thread_id;
@@ -545,22 +529,21 @@ async fn mt_177_dead_letter_message_audits_reason_and_keeps_row() {
 
     // The row must remain (append-only). delivery_state should now be
     // dead_lettered and audit_reason populated.
-    let row: (String, Option<String>) =
-        sqlx::query_as("SELECT delivery_state, audit_reason FROM role_mailbox_message WHERE message_id = $1")
-            .bind(msg.message_id.as_uuid())
-            .fetch_one(&pool)
-            .await
-            .expect("row must remain after dead-letter (append-only)");
-    assert_eq!(row.0, "dead_lettered");
-    assert_eq!(row.1.as_deref(), Some("policy violation"));
+    let row = repo
+        .list_thread_messages(id)
+        .await
+        .expect("row must remain after dead-letter (append-only)")
+        .into_iter()
+        .find(|row| row.message_id == msg.message_id)
+        .expect("dead-lettered message remains visible");
+    assert_eq!(row.delivery_state.as_str(), "dead_lettered");
+    assert_eq!(row.audit_reason.as_deref(), Some("policy violation"));
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn mt_177_count_pending_messages_for_role_isolated() {
-    let pool = postgres_pool().await;
-    let repo = RoleMailboxRepository::new(pool);
-    repo.ensure_schema().await.expect("schema");
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
+    let repo = RoleMailboxRepository::new(harness.storage.clone());
 
     let thread = sample_open_thread();
     let id = thread.thread_id;
@@ -604,7 +587,10 @@ async fn mt_177_count_pending_messages_for_role_isolated() {
 
 fn sample_open_thread() -> RoleMailboxThread {
     RoleMailboxThread::open(
-        format!("mt-177-test-{}", Utc::now().timestamp_nanos_opt().unwrap_or(0)),
+        format!(
+            "mt-177-test-{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ),
         LinkedRecordKind::Wp,
         Some("WP-KERNEL-004".to_string()),
         vec![ExecutorKind::LocalSmallModel],
@@ -612,10 +598,4 @@ fn sample_open_thread() -> RoleMailboxThread {
         TakeoverPolicy::Never,
         ResponseAuthorityScope::LeaseHolder,
     )
-}
-
-async fn postgres_pool() -> sqlx::PgPool {
-    let url = std::env::var("POSTGRES_TEST_URL")
-        .expect("ENVIRONMENT_BLOCKED: POSTGRES_TEST_URL not set");
-    sqlx::PgPool::connect(&url).await.expect("postgres connect")
 }

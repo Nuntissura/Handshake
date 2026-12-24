@@ -4,28 +4,29 @@ use handshake_core::kernel::crdt::persistence::{
     CrdtUpdateRecordInputV1, CrdtUpdateRecordV1,
 };
 use handshake_core::kernel::crdt::snapshot::{
-    build_snapshot_bounded_replay_plan, new_crdt_snapshot_record, plan_crdt_compaction,
-    validate_crdt_snapshot_record, CrdtCompactionAuditMode, CrdtCompactionDisposition,
-    CrdtCompactionPolicyV1, CrdtSnapshotRecordInputV1, CrdtSnapshotReplayError,
+    apply_crdt_compaction, build_snapshot_bounded_replay_plan, new_crdt_snapshot_record,
+    plan_crdt_compaction, validate_crdt_snapshot_record, CrdtCompactionAuditMode,
+    CrdtCompactionDisposition, CrdtCompactionPolicyV1, CrdtSnapshotRecordInputV1,
+    CrdtSnapshotReplayError, CRDT_APPLIED_COMPACTION_SCHEMA_ID,
+    CRDT_COMPACTED_UPDATE_AUDIT_SCHEMA_ID,
 };
 use handshake_core::kernel::{KernelActor, KernelEventType, NewKernelEvent};
-use handshake_core::storage::{tests::postgres_backend_from_env, StorageError};
+use handshake_core::storage::{
+    tests::{embedded_test_backend, EmbeddedTestBackend},
+    StorageError,
+};
 use serde_json::json;
 use uuid::Uuid;
 
-async fn postgres_or_environment_blocked() -> std::sync::Arc<dyn handshake_core::storage::Database>
-{
-    match postgres_backend_from_env().await {
-        Ok(db) => db,
-        Err(StorageError::Validation(msg)) if msg.contains("POSTGRES_TEST_URL not set") => {
-            panic!("ENVIRONMENT_BLOCKED: Kernel002 CRDT snapshot tests require POSTGRES_TEST_URL; {msg}");
-        }
-        Err(err) => panic!("failed to init postgres backend: {err:?}"),
+async fn surreal_or_environment_blocked() -> EmbeddedTestBackend {
+    match embedded_test_backend().await {
+        Ok(backend) => backend,
+        Err(err) => panic!("failed to init embedded SurrealDB backend: {err:?}"),
     }
 }
 
 #[test]
-fn kernel_crdt_snapshot_record_carries_state_vector_hash_and_postgres_authority() {
+fn kernel_crdt_snapshot_record_carries_state_vector_hash_and_surreal_authority() {
     let snapshot = sample_snapshot(3, &["crdt-update-2"]);
 
     assert_eq!(snapshot.schema_id, "hsk.kernel.crdt_snapshot_record@1");
@@ -33,9 +34,9 @@ fn kernel_crdt_snapshot_record_carries_state_vector_hash_and_postgres_authority(
     assert_eq!(snapshot.state_vector, "sv-3");
     assert_eq!(
         snapshot.storage_authority,
-        CrdtStorageAuthorityPosture::PostgresEventLedger
+        CrdtStorageAuthorityPosture::SurrealEventLedger
     );
-    assert!(snapshot.snapshot_bytes_ref.starts_with("postgres://"));
+    assert!(snapshot.snapshot_bytes_ref.starts_with("surreal://"));
     assert_eq!(
         snapshot.promotion_evidence_update_ids,
         vec!["crdt-update-2".to_string()]
@@ -144,9 +145,9 @@ fn kernel_crdt_compaction_policy_cannot_drop_promotion_evidence() {
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn kernel_crdt_snapshot_persists_in_postgres_and_bounds_replay_after_restart() {
-    let db = postgres_or_environment_blocked().await;
+async fn kernel_crdt_snapshot_persists_in_surreal_and_bounds_replay_after_restart() {
+    let backend = surreal_or_environment_blocked().await;
+    let db = backend.database.clone();
     let suffix = Uuid::now_v7().simple().to_string();
     let mut update =
         sample_update_for_workspace(&suffix, 4, "crdt-update-4", b"update-4", "sv-3", "sv-4");
@@ -158,7 +159,7 @@ async fn kernel_crdt_snapshot_persists_in_postgres_and_bounds_replay_after_resta
 
     db.append_kernel_crdt_snapshot(snapshot.clone(), b"snapshot-state-3".to_vec())
         .await
-        .expect("append CRDT snapshot to Postgres");
+        .expect("append CRDT snapshot to SurrealDB");
     db.append_kernel_crdt_update(update.clone(), b"update-4".to_vec())
         .await
         .expect("append CRDT update after snapshot");
@@ -201,9 +202,9 @@ async fn kernel_crdt_snapshot_persists_in_postgres_and_bounds_replay_after_resta
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
 async fn kernel_crdt_snapshot_persistence_rejects_missing_eventledger_ref() {
-    let db = postgres_or_environment_blocked().await;
+    let backend = surreal_or_environment_blocked().await;
+    let db = backend.database.clone();
     let suffix = Uuid::now_v7().simple().to_string();
     let missing_event = sample_snapshot_for_workspace(&suffix, 3, &["crdt-update-2"]);
 
@@ -216,6 +217,256 @@ async fn kernel_crdt_snapshot_persistence_rejects_missing_eventledger_ref() {
         StorageError::Validation(message)
             if message.contains("kernel CRDT EventLedger event ref is missing")
     ));
+}
+
+// ---------------------------------------------------------------------------
+// MT-172 batch-11 item 6: apply_crdt_compaction plan validation (WP-1 98efa4d0
+// kernel/crdt/snapshot.rs:391-525). Pure plan validation plus the embedded
+// SurrealDB path (the WP-1 consumer was a retired PostgreSQL test).
+// ---------------------------------------------------------------------------
+
+fn four_sample_updates() -> Vec<CrdtUpdateRecordV1> {
+    vec![
+        sample_update(1, "crdt-update-1", b"update-1", "sv-0", "sv-1"),
+        sample_update(2, "crdt-update-2", b"update-2", "sv-1", "sv-2"),
+        sample_update(3, "crdt-update-3", b"update-3", "sv-2", "sv-3"),
+        sample_update(4, "crdt-update-4", b"update-4", "sv-3", "sv-4"),
+    ]
+}
+
+#[test]
+fn kernel_crdt_apply_compaction_drops_only_audited_covered_updates() {
+    let snapshot = sample_snapshot(3, &["crdt-update-2"]);
+    let updates = four_sample_updates();
+    let plan = plan_crdt_compaction(&snapshot, &updates, &sample_policy()).expect("plan");
+
+    let applied = apply_crdt_compaction(&snapshot, &updates, &plan).expect("valid plan applies");
+
+    assert_eq!(applied.schema_id, CRDT_APPLIED_COMPACTION_SCHEMA_ID);
+    assert_eq!(applied.snapshot_id, snapshot.snapshot_id);
+    assert_eq!(applied.snapshot_sha256, snapshot.snapshot_sha256);
+    assert_eq!(
+        applied
+            .retained_updates
+            .iter()
+            .map(|update| update.update_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["crdt-update-2", "crdt-update-4"],
+        "promotion evidence and replay-required updates are retained"
+    );
+    assert_eq!(
+        applied
+            .compacted_update_audits
+            .iter()
+            .map(|audit| audit.update_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["crdt-update-1", "crdt-update-3"]
+    );
+    for audit in &applied.compacted_update_audits {
+        assert_eq!(audit.schema_id, CRDT_COMPACTED_UPDATE_AUDIT_SCHEMA_ID);
+        assert_eq!(
+            audit.audit_ref,
+            format!(
+                "eventledger://{}/{}",
+                audit.event_ledger_stream_id, audit.event_ledger_event_id
+            )
+        );
+    }
+    assert_eq!(applied.final_state_vector, "sv-4");
+}
+
+#[test]
+fn kernel_crdt_apply_compaction_rejects_invalid_plans_before_dropping_updates() {
+    let snapshot = sample_snapshot(3, &["crdt-update-2"]);
+    let updates = four_sample_updates();
+    let plan = plan_crdt_compaction(&snapshot, &updates, &sample_policy()).expect("plan");
+
+    let mut wrong_schema = plan.clone();
+    wrong_schema.schema_id = "hsk.kernel.crdt_compaction_plan@0".to_string();
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &wrong_schema),
+        Err(CrdtSnapshotReplayError::InvalidCompactionPlan { field: "schema_id", .. })
+    ));
+
+    let mut wrong_snapshot = plan.clone();
+    wrong_snapshot.snapshot_id = "snapshot-forged".to_string();
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &wrong_snapshot),
+        Err(CrdtSnapshotReplayError::InvalidCompactionPlan { field: "snapshot_id", .. })
+    ));
+
+    let mut duplicate = plan.clone();
+    duplicate.decisions.push(duplicate.decisions[0].clone());
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &duplicate),
+        Err(CrdtSnapshotReplayError::DuplicateCompactionDecision { update_id })
+            if update_id == "crdt-update-1"
+    ));
+
+    let mut missing = plan.clone();
+    missing.decisions.retain(|decision| decision.update_id != "crdt-update-3");
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &missing),
+        Err(CrdtSnapshotReplayError::InvalidCompactionPlan { field: "decisions", .. })
+    ));
+
+    let mut renamed = plan.clone();
+    for decision in &mut renamed.decisions {
+        if decision.update_id == "crdt-update-3" {
+            decision.update_id = "crdt-update-unknown".to_string();
+        }
+    }
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &renamed),
+        Err(CrdtSnapshotReplayError::MissingCompactionDecision { update_id })
+            if update_id == "crdt-update-3"
+    ));
+
+    let mut wrong_seq = plan.clone();
+    wrong_seq.decisions[0].update_seq = 99;
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &wrong_seq),
+        Err(CrdtSnapshotReplayError::InvalidCompactionPlan {
+            field: "decisions[].update_seq",
+            ..
+        })
+    ));
+
+    let mut forged_audit = plan.clone();
+    forged_audit.decisions[0].audit_ref = "eventledger://forged/evt-forged".to_string();
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &forged_audit),
+        Err(CrdtSnapshotReplayError::InvalidCompactionPlan {
+            field: "decisions[].audit_ref",
+            ..
+        })
+    ));
+
+    let mut drops_evidence = plan.clone();
+    for decision in &mut drops_evidence.decisions {
+        if decision.update_id == "crdt-update-2" {
+            decision.disposition = CrdtCompactionDisposition::CompactWithAudit;
+        }
+    }
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &drops_evidence),
+        Err(CrdtSnapshotReplayError::PromotionEvidenceWouldBeDropped { update_id })
+            if update_id == "crdt-update-2"
+    ));
+
+    let mut compacts_replay_required = plan.clone();
+    for decision in &mut compacts_replay_required.decisions {
+        if decision.update_id == "crdt-update-4" {
+            decision.disposition = CrdtCompactionDisposition::CompactWithAudit;
+        }
+    }
+    assert!(matches!(
+        apply_crdt_compaction(&snapshot, &updates, &compacts_replay_required),
+        Err(CrdtSnapshotReplayError::InvalidCompactionPlan {
+            field: "decisions[].disposition",
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
+async fn kernel_crdt_apply_compaction_validates_plans_over_persisted_surreal_records() {
+    let backend = surreal_or_environment_blocked().await;
+    let db = backend.database.clone();
+    let suffix = Uuid::now_v7().simple().to_string();
+    for (seq, update_id, bytes, before, after) in [
+        (1u64, "crdt-update-1", b"update-1".as_slice(), "sv-0", "sv-1"),
+        (2, "crdt-update-2", b"update-2".as_slice(), "sv-1", "sv-2"),
+        (3, "crdt-update-3", b"update-3".as_slice(), "sv-2", "sv-3"),
+        (4, "crdt-update-4", b"update-4".as_slice(), "sv-3", "sv-4"),
+    ] {
+        let mut update =
+            sample_update_for_workspace(&suffix, seq, update_id, bytes, before, after);
+        update.event_ledger_event_id =
+            append_kernel_crdt_event(db.as_ref(), &suffix, update_id, "update").await;
+        db.append_kernel_crdt_update(update, bytes.to_vec())
+            .await
+            .expect("append CRDT update to SurrealDB");
+    }
+    let mut snapshot = sample_snapshot_for_workspace(&suffix, 3, &["crdt-update-2"]);
+    snapshot.event_ledger_event_id =
+        append_kernel_crdt_event(db.as_ref(), &suffix, &snapshot.snapshot_id, "snapshot").await;
+    db.append_kernel_crdt_snapshot(snapshot.clone(), b"snapshot-state-3".to_vec())
+        .await
+        .expect("append CRDT snapshot to SurrealDB");
+
+    let snapshots = db
+        .list_kernel_crdt_snapshots(
+            &snapshot.workspace_id,
+            &snapshot.document_id,
+            &snapshot.crdt_document_id,
+        )
+        .await
+        .expect("list persisted CRDT snapshots");
+    let updates = db
+        .list_kernel_crdt_updates(
+            &snapshot.workspace_id,
+            &snapshot.document_id,
+            &snapshot.crdt_document_id,
+        )
+        .await
+        .expect("list persisted CRDT updates");
+    assert_eq!(updates.len(), 4);
+    let plan = plan_crdt_compaction(&snapshots[0], &updates, &sample_policy())
+        .expect("plan over persisted records");
+
+    let applied = apply_crdt_compaction(&snapshots[0], &updates, &plan)
+        .expect("valid plan applies over persisted records");
+    assert_eq!(
+        applied
+            .retained_updates
+            .iter()
+            .map(|update| update.update_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["crdt-update-2", "crdt-update-4"]
+    );
+    assert_eq!(applied.compacted_update_audits.len(), 2);
+    for audit in &applied.compacted_update_audits {
+        let persisted = updates
+            .iter()
+            .find(|update| update.update_id == audit.update_id)
+            .expect("audit names a persisted update");
+        assert_eq!(audit.update_sha256, persisted.update_sha256);
+        assert_eq!(
+            audit.audit_ref,
+            format!(
+                "eventledger://{}/{}",
+                persisted.event_ledger_stream_id, persisted.event_ledger_event_id
+            ),
+            "audit ref binds the persisted EventLedger event"
+        );
+    }
+    assert_eq!(applied.final_state_vector, "sv-4");
+
+    let mut forged = plan.clone();
+    forged.decisions[0].audit_ref = format!("eventledger://event-ledger-stream-{suffix}/evt-forged");
+    assert!(matches!(
+        apply_crdt_compaction(&snapshots[0], &updates, &forged),
+        Err(CrdtSnapshotReplayError::InvalidCompactionPlan {
+            field: "decisions[].audit_ref",
+            ..
+        })
+    ));
+    let mut cross_snapshot = plan.clone();
+    cross_snapshot.snapshot_id = format!("snapshot-{suffix}-forged");
+    assert!(matches!(
+        apply_crdt_compaction(&snapshots[0], &updates, &cross_snapshot),
+        Err(CrdtSnapshotReplayError::InvalidCompactionPlan { field: "snapshot_id", .. })
+    ));
+    let after = db
+        .list_kernel_crdt_updates(
+            &snapshot.workspace_id,
+            &snapshot.document_id,
+            &snapshot.crdt_document_id,
+        )
+        .await
+        .expect("re-list persisted CRDT updates");
+    assert_eq!(after, updates, "rejected plans leave the persisted update set unchanged");
 }
 
 async fn append_kernel_crdt_event(
@@ -258,7 +509,7 @@ fn sample_snapshot(
         covered_update_seq,
         snapshot_bytes: format!("snapshot-state-{covered_update_seq}").as_bytes(),
         snapshot_bytes_ref: &format!(
-            "postgres://kernel_crdt_snapshots/snapshot-{covered_update_seq}/snapshot_bytes"
+            "surreal://kernel_crdt_snapshots/snapshot-{covered_update_seq}/snapshot_bytes"
         ),
         state_vector: &format!("sv-{covered_update_seq}"),
         event_ledger_event_id: &format!("evt-snapshot-{covered_update_seq}"),
@@ -279,7 +530,7 @@ fn sample_update(
         update_id,
         update_seq,
         update_bytes,
-        update_bytes_ref: &format!("postgres://kernel_crdt_updates/{update_id}/update_bytes"),
+        update_bytes_ref: &format!("surreal://kernel_crdt_updates/{update_id}/update_bytes"),
         session_id: "session-kernel-builder",
         trace_id: &format!("trace-{update_id}"),
         state_vector_before,
@@ -310,7 +561,7 @@ fn sample_snapshot_for_workspace(
         covered_update_seq,
         snapshot_bytes: format!("snapshot-state-{covered_update_seq}").as_bytes(),
         snapshot_bytes_ref: &format!(
-            "postgres://kernel_crdt_snapshots/{}/snapshot-{covered_update_seq}/snapshot_bytes",
+            "surreal://kernel_crdt_snapshots/{}/snapshot-{covered_update_seq}/snapshot_bytes",
             identity.crdt_document_id
         ),
         state_vector: &format!("sv-{covered_update_seq}"),
@@ -338,7 +589,7 @@ fn sample_update_for_workspace(
         update_seq,
         update_bytes,
         update_bytes_ref: &format!(
-            "postgres://kernel_crdt_updates/{}/{update_id}/update_bytes",
+            "surreal://kernel_crdt_updates/{}/{update_id}/update_bytes",
             identity.crdt_document_id
         ),
         session_id: "session-kernel-builder",

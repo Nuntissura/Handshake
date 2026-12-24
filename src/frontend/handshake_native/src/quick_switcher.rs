@@ -3,7 +3,7 @@
 //! ## What this provides (no-context model navigation — HBR-VIS / HBR-SWARM)
 //!
 //! A modal, centred, always-on-top floating panel (the Ctrl+P quick switcher): a search text input, a
-//! live-search list over the **Loom graph** backed by the REAL PostgreSQL backend, keyboard navigation
+//! live-search list over the **Loom graph** backed by the REAL SurrealDB backend, keyboard navigation
 //! (ArrowUp/ArrowDown/Enter/Escape), and jump-on-Enter or click. It is a direct port of the React
 //! `app/src/components/QuickSwitcher.tsx`: it searches documents, blocks, symbols, work packets,
 //! microtasks, user-manual pages, wiki pages, files and tag hubs across the project graph and jumps the
@@ -12,7 +12,7 @@
 //! ### Source of the rows (NOT faked, NOT local panes)
 //!
 //! Every row is a REAL hit from `GET /workspaces/{id}/loom/graph-search?q=...&source_kinds=...&limit=25`
-//! against handshake_core + PostgreSQL — the same endpoint the React app uses
+//! against handshake_core + its embedded SurrealDB store — the same endpoint the React app uses
 //! ([`LoomGraphSearchTransport`] is the synchronous seam; [`LoomGraphSearchClient`] is the production
 //! reqwest implementation bridged onto the app's tokio runtime, the MT-009 `WorkbenchLayoutClient`
 //! pattern). When the query is empty the list is empty and a hint is shown; when no workspace is
@@ -21,7 +21,7 @@
 //! the ordered rows from the AccessKit ListBox/Option tree, and presses Enter to jump — no screen
 //! scraping, no live-server dependency for the unit/kittest proofs (the seam is stubbable).
 //!
-//! ### Recents ordering (durable PostgreSQL store)
+//! ### Recents ordering (durable SurrealDB store)
 //!
 //! On open the switcher loads `GET /workspaces/{id}/loom/quick-switcher/recents?limit=20` and stores the
 //! returned `hit_key` list (`"{source_kind}:{ref_id}"`, most-recent first). Any visible hit whose
@@ -79,6 +79,11 @@ pub const SWITCHER_LIST_NODE_ID: u64 = 16;
 pub const SWITCHER_DIALOG_AUTHOR_ID: &str = "quick-switcher.dialog";
 /// Stable out-of-process author_id for the switcher search box.
 pub const SWITCHER_SEARCH_AUTHOR_ID: &str = "quick-switcher.search";
+/// Payload-capable model-facing search action. Its closed JSON payload contains `query` and
+/// `expected_result_author_id`, allowing app-owned completion to bind the query to its mounted row.
+pub const SWITCHER_SEARCH_ACTION_AUTHOR_ID: &str = "quick-switcher.search-submit";
+pub const SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR: &str =
+    "quick-switcher search payload must contain only non-empty query and expected_result_author_id";
 /// Stable out-of-process author_id for the switcher list container.
 pub const SWITCHER_LIST_AUTHOR_ID: &str = "quick-switcher.list";
 /// Stable out-of-process author_id for the switcher header Close button. Like the result rows and the
@@ -91,6 +96,34 @@ pub const SWITCHER_CLOSE_AUTHOR_ID: &str = "quick-switcher.close";
 /// The author_id prefix for a result ROW (a `ListBoxOption`). Each row's full author_id is
 /// `{ROW_AUTHOR_ID_PREFIX}{source_kind}.{stable(ref_id)}`, in egui's hashed id space (dynamic count).
 pub const ROW_AUTHOR_ID_PREFIX: &str = "quick-switcher.option.";
+
+/// Closed-schema payload accepted by the model-facing Quick Switcher search action. Parsing lives
+/// beside the UI boundary so the renderer and the app-owned completion observer cannot disagree
+/// about whether an action is valid.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuickSwitcherSearchActionPayload {
+    pub query: String,
+    pub expected_result_author_id: String,
+}
+
+pub fn parse_search_action_payload(
+    raw: &str,
+) -> Result<QuickSwitcherSearchActionPayload, &'static str> {
+    let mut payload = serde_json::from_str::<QuickSwitcherSearchActionPayload>(raw)
+        .map_err(|_| SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR)?;
+    payload.query = payload.query.trim().to_owned();
+    if payload.query.is_empty()
+        || payload.query.len() > 256
+        || !payload
+            .expected_result_author_id
+            .starts_with(ROW_AUTHOR_ID_PREFIX)
+        || payload.expected_result_author_id.len() > 512
+    {
+        return Err(SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR);
+    }
+    Ok(payload)
+}
 
 /// The nine Loom-graph source kinds the quick switcher searches, in the React
 /// `QUICK_SWITCHER_SOURCE_KINDS` order. Passed verbatim as the `source_kinds` query param.
@@ -183,12 +216,17 @@ pub enum QuickSwitcherTarget {
     Document { document_id: String },
     /// Open a Loom block / file / tag hub by id (`PaneType::LoomBlock`, content_id = block_id).
     LoomBlock { block_id: String },
+    /// Open a saved Loom block collection view (`content_type='view_def'`) in the mounted collection host.
+    BlockCollectionView { view_block_id: String },
     /// Open a code symbol by entity id (`PaneType::CodeSymbol`, content_id = symbol_entity_id).
     CodeSymbol { symbol_entity_id: String },
     /// Open a work packet in the Kernel DCC (`PaneType::KernelDcc`, content_id = "WP:{wp_id}").
     WorkPacket { wp_id: String },
     /// Open a microtask in the Kernel DCC (`PaneType::KernelDcc`, content_id = "MT:{wp_id?}:{mt_id}").
-    MicroTask { mt_id: String, wp_id: Option<String> },
+    MicroTask {
+        mt_id: String,
+        wp_id: Option<String>,
+    },
     /// No supported app target yet — the row renders disabled and cannot be activated.
     Unsupported,
 }
@@ -206,12 +244,206 @@ impl QuickSwitcherTarget {
             QuickSwitcherTarget::UserManual { .. } => "Open UserManual page",
             QuickSwitcherTarget::Document { .. } => "Open document",
             QuickSwitcherTarget::LoomBlock { .. } => "Open Loom block",
+            QuickSwitcherTarget::BlockCollectionView { .. } => "Open block collection view",
             QuickSwitcherTarget::CodeSymbol { .. } => "Open code symbol",
             QuickSwitcherTarget::WorkPacket { .. } => "Open Kernel DCC work packet",
             QuickSwitcherTarget::MicroTask { .. } => "Open Kernel DCC microtask",
             QuickSwitcherTarget::Unsupported => "No direct app target yet",
         }
     }
+}
+
+// ===========================================================================
+// MT-030: the ShellNavigator bus + typed dispatch seam (the integration core).
+//
+// MT-017 shipped the overlay + search + `open_target_for_hit`; the navigation
+// was dispatched INLINE in `app.rs`. MT-030 extracts that into a reusable
+// `ShellNavigator` trait so the E5 interconnection MTs (MT-031+) and the E11
+// GUI-continuation MTs (MT-069) drive editor/panel navigation through ONE
+// stable interface instead of re-reaching into `app.rs` internals. The quick
+// switcher itself is just the FIRST caller of this bus.
+//
+// The editor-pane targets (`open_document` -> the rich-text editor MT-012,
+// `open_code_symbol` -> the code editor MT-001) are a deliberate TYPED SEAM:
+// those editor panes are NOT yet mounted in the shell (E11/MT-069 owns that),
+// so the navigator returns `NavDispatchOutcome::EditorPaneNotMounted` rather
+// than silently faking the open. That honest typed status is what the overlay
+// surfaces and what E11 replaces with a real editor mount (carry-forward to
+// MT-069). The non-editor targets (loom block, wiki page, user-manual page,
+// work packet, microtask) open real shell tabs NOW.
+// ===========================================================================
+
+/// The typed outcome of dispatching a [`QuickSwitcherTarget`] through a [`ShellNavigator`].
+///
+/// This is an explicit enum (not a bare `bool`) so the editor-pane seam stays HONEST: a
+/// `Document` / `CodeSymbol` target routed before E11 mounts the editor panes returns
+/// [`EditorPaneNotMounted`](NavDispatchOutcome::EditorPaneNotMounted) — a visible "not wired yet"
+/// status, never a silent success or a faked placeholder open. The quick switcher reads this to set
+/// its status line; E11/MT-069 makes those two arms return [`Opened`](NavDispatchOutcome::Opened).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NavDispatchOutcome {
+    /// The navigator opened the target on a real shell surface. Carries the human/agent-readable name
+    /// of the surface it opened on (e.g. `"Loom Block"`, `"Kernel DCC"`) for status/diagnostics.
+    Opened { surface: String },
+    /// The target is an EDITOR-pane target (rich-text document or code symbol) whose pane is not yet
+    /// mounted in the shell (E11/MT-069 owns mounting the MT-012 / MT-001 editor panes). The caller
+    /// surfaces this as a typed status; it is NOT a silent no-op and NOT a faked open. Carries the
+    /// editor kind so the status message is specific.
+    EditorPaneNotMounted { editor: NavEditorKind },
+    /// There was no pane to open the target on (an empty work surface). A safe no-op, surfaced as a
+    /// status rather than a panic. (The seeded shell always has a pane, so this is the headless edge.)
+    NoTargetPane,
+    /// The target was [`QuickSwitcherTarget::Unsupported`] — the row was disabled and should never have
+    /// been dispatched. Carried as a typed value so a mis-dispatch is observable in tests, not a panic.
+    Unsupported,
+}
+
+impl NavDispatchOutcome {
+    /// True when the dispatch landed on a real surface (the jump succeeded).
+    pub fn opened(&self) -> bool {
+        matches!(self, NavDispatchOutcome::Opened { .. })
+    }
+
+    /// The operator/agent-facing status string for this outcome (shown on the switcher status line and
+    /// readable by a swarm agent that just dispatched a hit).
+    pub fn status_text(&self) -> String {
+        match self {
+            NavDispatchOutcome::Opened { surface } => format!("Opened on {surface}"),
+            NavDispatchOutcome::EditorPaneNotMounted { editor } => format!(
+                "{} editor pane not mounted yet (E11/MT-069)",
+                editor.label()
+            ),
+            NavDispatchOutcome::NoTargetPane => "No pane to open the target on".to_owned(),
+            NavDispatchOutcome::Unsupported => "No direct app target yet".to_owned(),
+        }
+    }
+}
+
+/// Which not-yet-mounted editor pane an [`EditorPaneNotMounted`](NavDispatchOutcome::EditorPaneNotMounted)
+/// outcome refers to (the MT-012 rich-text editor or the MT-001 code editor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavEditorKind {
+    /// The rich-text / document editor (MT-012 surface), target of `open_document`.
+    RichText,
+    /// The code editor (MT-001 surface), target of `open_code_symbol`.
+    Code,
+}
+
+impl NavEditorKind {
+    /// The human label used in the typed "not mounted yet" status.
+    pub fn label(self) -> &'static str {
+        match self {
+            NavEditorKind::RichText => "Rich-text",
+            NavEditorKind::Code => "Code",
+        }
+    }
+}
+
+/// The shell navigation bus the quick switcher (and, later, the E5/E11 interconnection MTs) drive to
+/// open a resolved target on the correct editor or panel. Extracting this from the inline `app.rs`
+/// dispatch is the MT-030 "integration core": ONE extensible interface every navigation caller shares.
+///
+/// Each method opens one target kind and returns a typed [`NavDispatchOutcome`]. The two editor-pane
+/// methods (`open_document`, `open_code_symbol`) MAY return
+/// [`EditorPaneNotMounted`](NavDispatchOutcome::EditorPaneNotMounted) until E11/MT-069 mounts the real
+/// MT-012 / MT-001 editor panes — that is the honest typed seam, not a faked open. Implementors must
+/// NOT panic and must NOT silently no-op on a missing surface; they return the typed outcome.
+///
+/// The trait is object-safe (`&dyn ShellNavigator` / `&mut dyn ShellNavigator`) so the quick switcher
+/// and tests can drive it without monomorphizing on the concrete shell.
+pub trait ShellNavigator {
+    /// Focus an already-open pane by its stable id without changing its active content. The default is
+    /// fail-closed for navigators that do not expose pane identity; pane-addressed callers must never
+    /// silently fall back to a different open pane.
+    fn focus_pane_by_id(&mut self, _pane_id: &str) -> NavDispatchOutcome {
+        NavDispatchOutcome::NoTargetPane
+    }
+    /// Open a code symbol in one exact pane. Implementors without exact-pane routing fail closed.
+    fn open_code_symbol_in_pane(
+        &mut self,
+        _pane_id: &str,
+        _symbol_entity_id: &str,
+    ) -> NavDispatchOutcome {
+        NavDispatchOutcome::NoTargetPane
+    }
+    /// Open a code symbol and place the caret/viewport at one exact byte offset in one exact pane.
+    fn open_code_location_in_pane(
+        &mut self,
+        _pane_id: &str,
+        _symbol_entity_id: &str,
+        _byte_offset: usize,
+    ) -> NavDispatchOutcome {
+        NavDispatchOutcome::NoTargetPane
+    }
+    /// Reveal a Loom node/block in one exact pane. Implementors without exact-pane routing fail closed.
+    fn open_loom_block_in_pane(&mut self, _pane_id: &str, _block_id: &str) -> NavDispatchOutcome {
+        NavDispatchOutcome::NoTargetPane
+    }
+    /// Open a rich-text document by its `KRD-`-prefixed id (the MT-012 rich-text editor surface).
+    fn open_document(&mut self, document_id: &str) -> NavDispatchOutcome;
+    /// Open a Loom block / file / tag-hub by its block id (the Loom block viewer, mounted now).
+    fn open_loom_block(&mut self, block_id: &str) -> NavDispatchOutcome;
+    /// Open a saved block-collection view by its `view_def` block id.
+    fn open_block_collection_view(&mut self, view_block_id: &str) -> NavDispatchOutcome;
+    /// Open a code symbol by its entity id (the MT-001 code editor surface).
+    fn open_code_symbol(&mut self, symbol_entity_id: &str) -> NavDispatchOutcome;
+    /// Open a work packet in the Kernel DCC by its WP id (mounted now).
+    fn open_work_packet(&mut self, wp_id: &str) -> NavDispatchOutcome;
+    /// Open a microtask in the Kernel DCC by its MT id (+ optional WP id) (mounted now).
+    fn open_micro_task(&mut self, mt_id: &str, wp_id: Option<&str>) -> NavDispatchOutcome;
+    /// Open a built-in UserManual page by its slug (mounted now).
+    fn open_user_manual_page(&mut self, slug: &str) -> NavDispatchOutcome;
+    /// Open a Loom wiki page by its projection id (mounted now).
+    fn open_wiki_page(&mut self, projection_id: &str) -> NavDispatchOutcome;
+}
+
+/// Dispatch a resolved [`QuickSwitcherTarget`] through a [`ShellNavigator`] (the extensible mapping the
+/// quick switcher and the E5/E11 MTs share). This is the single place that knows which navigator method
+/// realizes which target variant — adding a new target kind or a new navigator implementor does not
+/// require touching the switcher render path. An [`Unsupported`](QuickSwitcherTarget::Unsupported)
+/// target (a disabled row that should never have been activated) returns
+/// [`NavDispatchOutcome::Unsupported`] rather than panicking.
+pub fn dispatch_target(
+    navigator: &mut dyn ShellNavigator,
+    target: &QuickSwitcherTarget,
+) -> NavDispatchOutcome {
+    match target {
+        QuickSwitcherTarget::Document { document_id } => navigator.open_document(document_id),
+        QuickSwitcherTarget::LoomBlock { block_id } => navigator.open_loom_block(block_id),
+        QuickSwitcherTarget::BlockCollectionView { view_block_id } => {
+            navigator.open_block_collection_view(view_block_id)
+        }
+        QuickSwitcherTarget::CodeSymbol { symbol_entity_id } => {
+            navigator.open_code_symbol(symbol_entity_id)
+        }
+        QuickSwitcherTarget::WorkPacket { wp_id } => navigator.open_work_packet(wp_id),
+        QuickSwitcherTarget::MicroTask { mt_id, wp_id } => {
+            navigator.open_micro_task(mt_id, wp_id.as_deref())
+        }
+        QuickSwitcherTarget::UserManual { slug } => navigator.open_user_manual_page(slug),
+        QuickSwitcherTarget::WikiPage { projection_id } => navigator.open_wiki_page(projection_id),
+        QuickSwitcherTarget::Unsupported => NavDispatchOutcome::Unsupported,
+    }
+}
+
+/// Resolve a [`LoomGraphSearchHit`] to its typed [`QuickSwitcherTarget`]. The MT-030 contract names this
+/// `resolve_open_target`; it is the same exhaustive 9-source-kind mapping as [`open_target_for_hit`]
+/// (the MT-017 name), kept as the canonical implementation. This alias exists so the contract-named
+/// symbol resolves and the E5/E11 MTs have a stable, intention-revealing entry point.
+pub fn resolve_open_target(hit: &LoomGraphSearchHit) -> QuickSwitcherTarget {
+    open_target_for_hit(hit)
+}
+
+/// A note is found twice, as its Loom block and as its document, mostly with the same id. One note has one
+/// line: the block's stays.
+pub(crate) fn is_doubled_note(hit: &LoomGraphSearchHit, all: &[LoomGraphSearchHit]) -> bool {
+    if hit.source_kind != "document" {
+        return false;
+    }
+    let target = resolve_open_target(hit);
+    target.enabled()
+        && all.iter().any(|other| other.source_kind == "loom_block"
+            && (other.ref_id.trim() == hit.ref_id.trim() || resolve_open_target(other) == target))
 }
 
 /// Read a non-empty trimmed STRING field out of a hit's `metadata` object (port of the React
@@ -236,6 +468,18 @@ fn block_document_id(hit: &LoomGraphSearchHit) -> Option<String> {
     } else {
         Some(t.to_owned())
     }
+}
+
+/// Read the Loom block `content_type` from either the raw block payload or metadata. Saved
+/// block-collection views are ordinary `loom_block` hits with `content_type='view_def'`.
+fn content_type_from_hit(hit: &LoomGraphSearchHit) -> Option<String> {
+    hit.block
+        .get("content_type")
+        .and_then(|v| v.as_str())
+        .or_else(|| hit.metadata.get("content_type").and_then(|v| v.as_str()))
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
 }
 
 /// Resolve the rich-document id for a hit, requiring the `KRD-` prefix (port of the React
@@ -354,45 +598,55 @@ pub fn open_target_for_hit(hit: &LoomGraphSearchHit) -> QuickSwitcherTarget {
     if let Some(slug) = user_manual_slug(hit) {
         return QuickSwitcherTarget::UserManual { slug };
     }
-    // 3. rich document id (KRD-prefixed).
+    // 3. saved block-collection view (`LoomBlock(content_type='view_def')`) opens the mounted
+    // collection host, not the generic Loom-block viewer.
+    if hit.source_kind == "loom_block"
+        && content_type_from_hit(hit).as_deref() == Some("view_def")
+        && !hit.ref_id.trim().is_empty()
+    {
+        return QuickSwitcherTarget::BlockCollectionView {
+            view_block_id: hit.ref_id.trim().to_owned(),
+        };
+    }
+    // 4. rich document id (KRD-prefixed).
     if let Some(document_id) = document_id_from_hit(hit) {
         return QuickSwitcherTarget::Document { document_id };
     }
-    // 4. a loom_block hit whose block carries a (non-KRD) source document_id.
+    // 5. a loom_block hit whose block carries a (non-KRD) source document_id.
     if hit.source_kind == "loom_block" {
         if let Some(document_id) = block_document_id(hit) {
             return QuickSwitcherTarget::Document { document_id };
         }
     }
-    // 5. loom_block by ref_id.
+    // 6. loom_block by ref_id.
     if hit.source_kind == "loom_block" && !hit.ref_id.trim().is_empty() {
         return QuickSwitcherTarget::LoomBlock {
             block_id: hit.ref_id.trim().to_owned(),
         };
     }
-    // 6. file -> open as a Loom block.
+    // 7. file -> open as a Loom block.
     if hit.source_kind == "file" && !hit.ref_id.trim().is_empty() {
         return QuickSwitcherTarget::LoomBlock {
             block_id: hit.ref_id.trim().to_owned(),
         };
     }
-    // 7. tag_hub -> open as a Loom block.
+    // 8. tag_hub -> open as a Loom block.
     if hit.source_kind == "tag_hub" && !hit.ref_id.trim().is_empty() {
         return QuickSwitcherTarget::LoomBlock {
             block_id: hit.ref_id.trim().to_owned(),
         };
     }
-    // 8. symbol -> code symbol.
+    // 9. symbol -> code symbol.
     if hit.source_kind == "symbol" && !hit.ref_id.trim().is_empty() {
         return QuickSwitcherTarget::CodeSymbol {
             symbol_entity_id: hit.ref_id.trim().to_owned(),
         };
     }
-    // 9. work_packet.
+    // 10. work_packet.
     if let Some(wp_id) = work_packet_id(hit) {
         return QuickSwitcherTarget::WorkPacket { wp_id };
     }
-    // 10. micro_task.
+    // 11. micro_task.
     if let Some((mt_id, wp_id)) = micro_task_target(hit) {
         return QuickSwitcherTarget::MicroTask { mt_id, wp_id };
     }
@@ -408,10 +662,7 @@ pub fn ordered_results(hits: &[LoomGraphSearchHit], recents: &[String]) -> Vec<L
     let mut ordered = hits.to_vec();
     ordered.sort_by_key(|h| {
         let key = hit_key(h);
-        recents
-            .iter()
-            .position(|r| r == &key)
-            .unwrap_or(usize::MAX)
+        recents.iter().position(|r| r == &key).unwrap_or(usize::MAX)
     });
     ordered
 }
@@ -441,8 +692,12 @@ fn stable_part(value: &str) -> String {
 }
 
 /// The author_id of a result row: `quick-switcher.option.{source_kind}.{stable(ref_id)}`.
-fn row_author_id(hit: &LoomGraphSearchHit) -> String {
-    format!("{ROW_AUTHOR_ID_PREFIX}{}.{}", hit.source_kind, stable_part(&hit.ref_id))
+pub(crate) fn row_author_id(hit: &LoomGraphSearchHit) -> String {
+    format!(
+        "{ROW_AUTHOR_ID_PREFIX}{}.{}",
+        hit.source_kind,
+        stable_part(&hit.ref_id)
+    )
 }
 
 // ===========================================================================
@@ -452,7 +707,8 @@ fn row_author_id(hit: &LoomGraphSearchHit) -> String {
 
 /// A transient transport failure (network down, non-success status, parse error). Carried into the
 /// switcher's `error` / `recents_error` status fields so the operator sees it without a crash
-/// (red-team MC3). Distinct from "no results".
+/// (red-team MC3). Distinct from "no results". The production client puts a plain sentence for the person
+/// here and writes the technical reason to the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchTransportError(pub String);
 
@@ -486,7 +742,7 @@ pub trait LoomGraphSearchTransport: Send + Sync {
     ) -> Result<String, SearchTransportError>;
 }
 
-/// Production transport: the backend's PostgreSQL-authoritative Loom graph-search + quick-switcher
+/// Production transport: the backend's SurrealDB-authoritative Loom graph-search + quick-switcher
 /// recents REST surface, bridged onto the app's tokio runtime handle (the MT-009
 /// `WorkbenchLayoutClient` pattern). reqwest is async; this holds a runtime [`Handle`] and bridges with
 /// `Handle::block_on` so the transport stays a synchronous seam, and the app calls it ONLY from a
@@ -498,7 +754,24 @@ pub struct LoomGraphSearchClient {
     client: reqwest::Client,
     base_url: String,
     runtime: tokio::runtime::Handle,
+    authenticated_context: Option<Arc<crate::local_account::AuthenticatedContext>>,
 }
+
+/// What the person reads when one of the switcher's requests does not succeed.
+struct RequestFailureText {
+    refused: &'static str,
+    failed: &'static str,
+}
+
+const SEARCH_FAILURE: RequestFailureText = RequestFailureText {
+    refused: "Search needs your account. Log in again, then repeat the search.",
+    failed: "Search did not work. Repeat it in a moment.",
+};
+
+const RECENTS_FAILURE: RequestFailureText = RequestFailureText {
+    refused: "Recently opened items need your account. Log in again to see them.",
+    failed: "Recently opened items are not available right now.",
+};
 
 /// Per-request timeout. A slow/absent backend must surface as a transient error, never hang a worker.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -508,10 +781,63 @@ impl LoomGraphSearchClient {
     /// onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: crate::backend_client::shared_http_client(),
             base_url: base_url.into(),
             runtime,
+            authenticated_context: None,
         }
+    }
+
+    pub fn with_authenticated_context(
+        mut self,
+        context: Option<Arc<crate::local_account::AuthenticatedContext>>,
+    ) -> Self {
+        self.authenticated_context = context;
+        self
+    }
+
+    /// Send `request` with the account session and read the JSON answer.
+    fn request_json<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &'static str,
+        request: reqwest::RequestBuilder,
+        text: &RequestFailureText,
+    ) -> Result<T, SearchTransportError> {
+        use crate::local_account::{AuthenticatedRequest, AuthenticatedRequestError};
+
+        let request = AuthenticatedRequest::new(
+            self.client.clone(),
+            self.authenticated_context.clone(),
+            request.timeout(REQUEST_TIMEOUT),
+        );
+        self.runtime.block_on(async move {
+            let resp = request.send_classified().await.map_err(|error| match error {
+                AuthenticatedRequestError::Rejected(reason) => {
+                    tracing::warn!(request = name, %reason, "quick switcher request not sent");
+                    SearchTransportError(text.refused.to_owned())
+                }
+                // The transport detail holds the URL with the words searched for: not for the log.
+                AuthenticatedRequestError::Transport(_) => {
+                    tracing::warn!(request = name, "quick switcher request got no answer");
+                    SearchTransportError(text.failed.to_owned())
+                }
+            })?;
+            let status = resp.status();
+            if !status.is_success() {
+                tracing::warn!(request = name, %status, "quick switcher request refused or failed");
+                let sentence = if matches!(status.as_u16(), 401 | 403) {
+                    text.refused
+                } else {
+                    text.failed
+                };
+                return Err(SearchTransportError(sentence.to_owned()));
+            }
+            resp.json::<T>().await.map_err(|error| {
+                let reason = error.without_url();
+                tracing::warn!(request = name, %reason, "quick switcher answer not readable");
+                SearchTransportError(text.failed.to_owned())
+            })
+        })
     }
 
     /// The production client: the hardcoded backend base URL, bridging onto the app's runtime handle.
@@ -555,60 +881,31 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
             urlencode(workspace_id)
         );
         let source_kinds = QUICK_SWITCHER_SOURCE_KINDS.join(",");
-        let q = query.to_owned();
-        let client = self.client.clone();
-        self.runtime.block_on(async move {
-            let resp = client
-                .get(&url)
-                .query(&[
-                    ("q", q.as_str()),
-                    ("source_kinds", source_kinds.as_str()),
-                    ("limit", "25"),
-                ])
-                .timeout(REQUEST_TIMEOUT)
-                .send()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            if !resp.status().is_success() {
-                return Err(SearchTransportError(format!(
-                    "graph-search non-success status {}",
-                    resp.status()
-                )));
-            }
-            // The backend returns a bare JSON ARRAY of LoomGraphSearchResult.
-            resp.json::<Vec<LoomGraphSearchHit>>()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))
-        })
+        // The backend returns a bare JSON ARRAY of LoomGraphSearchResult.
+        self.request_json(
+            "graph-search",
+            self.client.get(url).query(&[
+                ("q", query),
+                ("source_kinds", source_kinds.as_str()),
+                ("limit", "25"),
+            ]),
+            &SEARCH_FAILURE,
+        )
     }
 
     fn list_recents(&self, workspace_id: &str) -> Result<Vec<String>, SearchTransportError> {
-        let url = self.recents_url(workspace_id);
-        let client = self.client.clone();
-        self.runtime.block_on(async move {
-            let resp = client
-                .get(&url)
-                .query(&[("limit", "20")])
-                .timeout(REQUEST_TIMEOUT)
-                .send()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            if !resp.status().is_success() {
-                return Err(SearchTransportError(format!(
-                    "recents GET non-success status {}",
-                    resp.status()
-                )));
-            }
-            // The backend returns a bare JSON ARRAY of QuickSwitcherRecent; we only need the hit_key.
-            let recents: Vec<Value> = resp
-                .json()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            Ok(recents
-                .into_iter()
-                .filter_map(|r| r.get("hit_key").and_then(|k| k.as_str()).map(str::to_owned))
-                .collect())
-        })
+        // The backend returns a bare JSON ARRAY of QuickSwitcherRecent; we only need the hit_key.
+        let recents: Vec<Value> = self.request_json(
+            "recents list",
+            self.client
+                .get(self.recents_url(workspace_id))
+                .query(&[("limit", "20")]),
+            &RECENTS_FAILURE,
+        )?;
+        Ok(recents
+            .into_iter()
+            .filter_map(|r| r.get("hit_key").and_then(|k| k.as_str()).map(str::to_owned))
+            .collect())
     }
 
     fn record_recent(
@@ -616,7 +913,6 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
         workspace_id: &str,
         hit: &LoomGraphSearchHit,
     ) -> Result<String, SearchTransportError> {
-        let url = self.recents_url(workspace_id);
         // POST body = QuickSwitcherRecentInput { result_kind, source_kind, ref_id, title, excerpt,
         // metadata }. Mirror the React recordQuickSwitcherRecent payload exactly.
         let body = serde_json::json!({
@@ -627,31 +923,19 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
             "excerpt": hit.excerpt,
             "metadata": if hit.metadata.is_null() { serde_json::json!({}) } else { hit.metadata.clone() },
         });
-        let client = self.client.clone();
-        self.runtime.block_on(async move {
-            let resp = client
-                .post(&url)
-                .timeout(REQUEST_TIMEOUT)
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            if !resp.status().is_success() {
-                return Err(SearchTransportError(format!(
-                    "recents POST non-success status {}",
-                    resp.status()
-                )));
-            }
-            let recorded: Value = resp
-                .json()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            recorded
-                .get("hit_key")
-                .and_then(|k| k.as_str())
-                .map(str::to_owned)
-                .ok_or_else(|| SearchTransportError("recents POST response missing hit_key".into()))
-        })
+        let recorded: Value = self.request_json(
+            "recents record",
+            self.client.post(self.recents_url(workspace_id)).json(&body),
+            &RECENTS_FAILURE,
+        )?;
+        recorded
+            .get("hit_key")
+            .and_then(|k| k.as_str())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                tracing::warn!("quick switcher recents answer has no hit_key");
+                SearchTransportError(RECENTS_FAILURE.failed.to_owned())
+            })
     }
 }
 
@@ -701,6 +985,9 @@ pub struct SearchManager {
     loading: bool,
     /// The last transient search error message (cleared on a fresh successful fold-in).
     error: Option<String>,
+    /// Sequence of the latest accepted delivery. Search-action completion uses this to distinguish a
+    /// result delivered after its own dispatch from a matching row left over by an earlier search.
+    completed_sequence: Option<u64>,
 }
 
 impl SearchManager {
@@ -751,6 +1038,26 @@ impl SearchManager {
         SearchAction::Idle
     }
 
+    /// Immediately dispatch an explicit Search-button submission. Unlike [`Self::tick`], this does
+    /// not wait for the debounce and always creates a fresh sequence, including when the submitted
+    /// text equals the last query. That makes the visible button a real operator control and gives a
+    /// parameterized model action a distinct causal request generation.
+    pub fn submit(&mut self, query: &str, has_workspace: bool) -> SearchAction {
+        if query.is_empty() || !has_workspace {
+            return SearchAction::Idle;
+        }
+        self.pending_query = Some(query.to_owned());
+        self.pending_since = None;
+        self.last_query_sent = query.to_owned();
+        self.sequence = self.sequence.wrapping_add(1);
+        self.loading = true;
+        self.error = None;
+        SearchAction::Fire {
+            query: query.to_owned(),
+            sequence: self.sequence,
+        }
+    }
+
     /// Fold a delivered search result into the manager IFF its sequence is the latest dispatched one
     /// (red-team MC2). A stale delivery (an earlier, slower request) is dropped. Returns `true` when a
     /// delivery was accepted (so the app can request a repaint).
@@ -758,10 +1065,11 @@ impl SearchManager {
         if delivery.sequence != self.sequence {
             return false; // stale: a newer query has since been dispatched.
         }
+        self.completed_sequence = Some(delivery.sequence);
         self.loading = false;
         match delivery.outcome {
             Ok(hits) => {
-                self.results = hits;
+                self.results = hits.iter().filter(|hit| !is_doubled_note(hit, &hits)).cloned().collect();
                 self.error = None;
             }
             Err(msg) => {
@@ -791,6 +1099,10 @@ impl SearchManager {
     /// dropped by [`drain`]).
     pub fn sequence(&self) -> u64 {
         self.sequence
+    }
+
+    pub fn completed_sequence(&self) -> Option<u64> {
+        self.completed_sequence
     }
 
     /// True when a query change is waiting on the debounce timer to elapse (i.e. a `Fire` is still
@@ -862,6 +1174,9 @@ pub struct SwitcherFrame {
     pub outcome: SwitcherOutcome,
     /// The current (untrimmed) query text this frame, for the shell's debounce tick.
     pub query: String,
+    /// A valid explicit Search-button submission. The shell bypasses debounce and creates a fresh
+    /// search generation when this is true.
+    pub search_submitted: bool,
 }
 
 /// Render the quick-switcher overlay and return the [`SwitcherFrame`] for this frame.
@@ -902,9 +1217,7 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
     ctx.input(|i| {
         for event in &i.events {
             if let egui::Event::Key {
-                key,
-                pressed: true,
-                ..
+                key, pressed: true, ..
             } = event
             {
                 match key {
@@ -933,6 +1246,7 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
         return SwitcherFrame {
             outcome: SwitcherOutcome::Close,
             query: state.query,
+            search_submitted: false,
         };
     }
 
@@ -964,6 +1278,7 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
         return SwitcherFrame {
             outcome: SwitcherOutcome::Close,
             query: state.query,
+            search_submitted: false,
         };
     }
 
@@ -973,6 +1288,7 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
     let list_egui_id = unsafe { egui::Id::from_high_entropy_bits(SWITCHER_LIST_NODE_ID) };
 
     let mut close_clicked = false;
+    let mut search_submitted = false;
     let mut clicked_open: Option<LoomGraphSearchHit> = None;
     let mut hovered_index: Option<usize> = None;
 
@@ -1005,11 +1321,57 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
 
             // Search input pinned to the fixed search id so its AccessKit NodeId is stable. Focus on the
             // first frame after (re-)open only (port of the React focus-on-open setTimeout(0)).
-            let edit = egui::TextEdit::singleline(&mut state.query)
-                .id(search_egui_id)
-                .hint_text("Open by title, block, symbol, WP, MT, manual, or wiki page")
-                .desired_width(f32::INFINITY);
-            let edit_response = ui.add(edit);
+            let mut payload_query = None;
+            let edit_response = ui
+                .horizontal(|ui| {
+                    let edit = egui::TextEdit::singleline(&mut state.query)
+                        .id(search_egui_id)
+                        .hint_text("Open by title, block, symbol, WP, MT, manual, or wiki page")
+                        .desired_width(f32::INFINITY);
+                    let edit_response = ui.add(edit);
+                    let submit = ui
+                        .push_id(SWITCHER_SEARCH_ACTION_AUTHOR_ID, |ui| {
+                            ui.add_enabled(view.has_workspace, egui::Button::new("Search"))
+                        })
+                        .inner;
+                    ui.ctx().accesskit_node_builder(submit.id, |node| {
+                        node.set_author_id(SWITCHER_SEARCH_ACTION_AUTHOR_ID.to_owned());
+                        node.set_label("Search the quick switcher".to_owned());
+                        if view.has_workspace {
+                            // A fresh modal snapshot can inherit Disabled from the backdrop. The
+                            // product's workspace binding is authoritative for this control.
+                            node.clear_disabled();
+                            node.add_action(accesskit::Action::Click);
+                        } else {
+                            node.set_disabled();
+                            node.remove_action(accesskit::Action::Click);
+                        }
+                    });
+                    let mut payload_action_seen = false;
+                    ui.input(|input| {
+                        for request in
+                            input.accesskit_action_requests(submit.id, accesskit::Action::Click)
+                        {
+                            if let Some(accesskit::ActionData::Value(value)) = &request.data {
+                                payload_action_seen = true;
+                                payload_query = parse_search_action_payload(value)
+                                    .ok()
+                                    .map(|payload| payload.query);
+                            }
+                        }
+                    });
+                    search_submitted = if payload_action_seen {
+                        payload_query.is_some()
+                    } else {
+                        submit.clicked() && view.has_workspace
+                    };
+                    edit_response
+                })
+                .inner;
+            if let Some(query) = payload_query {
+                state.query = query;
+                state.selected_index = 0;
+            }
             if edit_response.changed() {
                 state.selected_index = 0;
             }
@@ -1034,7 +1396,7 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
                 let n = rows.len();
                 let mut s = format!("{n} result{}", if n == 1 { "" } else { "s" });
                 if let Some(re) = view.recents_error {
-                    s.push_str(&format!("; durable recents unavailable: {re}"));
+                    s.push_str(&format!(". {re}"));
                 }
                 s
             };
@@ -1046,7 +1408,10 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
             // List container node (Role::ListBox) reserved at the fixed list id; vertical scroll of rows.
             // red-team R6/MC6: row count is capped at the search limit (25), well under the 0xFF (255)
             // author-id budget; this assert catches a future limit increase.
-            debug_assert!(rows.len() <= 255, "quick-switcher row count must stay <= 255");
+            debug_assert!(
+                rows.len() <= 255,
+                "quick-switcher row count must stay <= 255"
+            );
             ui.push_id(list_egui_id, |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(340.0)
@@ -1086,12 +1451,32 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
 
     let query = state.query.clone();
     persist(ctx, state_id, &state);
-    SwitcherFrame { outcome, query }
+    SwitcherFrame {
+        outcome,
+        query,
+        search_submitted,
+    }
 }
 
 /// Persist the transient switcher UI state back into egui memory.
 fn persist(ctx: &egui::Context, state_id: egui::Id, state: &UiState) {
     ctx.data_mut(|d| d.insert_temp(state_id, state.clone()));
+}
+
+/// Seed a newly opened switcher with a truthful, visible query. The wiki-projection menu route uses
+/// this only when there is no concrete mounted projection to reopen, so it lands on discovery instead
+/// of creating an unusable empty wiki pane.
+pub fn prime_query(ctx: &egui::Context, open_count: u64, query: impl Into<String>) {
+    persist(
+        ctx,
+        egui::Id::new("quick-switcher.state"),
+        &UiState {
+            open_count,
+            query: query.into(),
+            selected_index: 0,
+            focus_requested: false,
+        },
+    );
 }
 
 /// Render one result row as a full-width selectable button: a kind chip (the source label), the title
@@ -1167,6 +1552,12 @@ fn switcher_row(ui: &mut egui::Ui, hit: &LoomGraphSearchHit, is_selected: bool) 
         }
         if !enabled {
             node.set_disabled();
+            node.remove_action(accesskit::Action::Click);
+        } else {
+            // Fresh canonical snapshot contexts can inherit disabled state from the modal backdrop.
+            // The row's typed target is the authority: explicitly restore its steerable semantics.
+            node.clear_disabled();
+            node.add_action(accesskit::Action::Click);
         }
     });
 
@@ -1258,7 +1649,10 @@ mod tests {
                 "switcher id {id} below pane base {}",
                 crate::accessibility::PANE_NODE_ID_BASE
             );
-            assert!(!(11..=13).contains(&id), "switcher id {id} not in palette band");
+            assert!(
+                !(11..=13).contains(&id),
+                "switcher id {id} not in palette band"
+            );
         }
         assert_ne!(SWITCHER_DIALOG_NODE_ID, SWITCHER_SEARCH_NODE_ID);
         assert_ne!(SWITCHER_SEARCH_NODE_ID, SWITCHER_LIST_NODE_ID);
@@ -1302,9 +1696,15 @@ mod tests {
     #[test]
     fn row_author_id_is_stable_slug() {
         let h = hit("work_packet", "WP-KERNEL-011");
-        assert_eq!(row_author_id(&h), "quick-switcher.option.work_packet.wp-kernel-011");
+        assert_eq!(
+            row_author_id(&h),
+            "quick-switcher.option.work_packet.wp-kernel-011"
+        );
         let h2 = hit("document", "KRD 12/34");
-        assert_eq!(row_author_id(&h2), "quick-switcher.option.document.krd-12-34");
+        assert_eq!(
+            row_author_id(&h2),
+            "quick-switcher.option.document.krd-12-34"
+        );
     }
 
     // ── ordered_results (recents-first) ────────────────────────────────────────────────────────────
@@ -1337,7 +1737,10 @@ mod tests {
         let hits = vec![hit("document", "KRD-a"), hit("symbol", "s1")];
         let ordered = ordered_results(&hits, &[]);
         let keys: Vec<String> = ordered.iter().map(hit_key).collect();
-        assert_eq!(keys, vec!["document:KRD-a".to_owned(), "symbol:s1".to_owned()]);
+        assert_eq!(
+            keys,
+            vec!["document:KRD-a".to_owned(), "symbol:s1".to_owned()]
+        );
     }
 
     // ── open_target_for_hit (faithful port) ────────────────────────────────────────────────────────
@@ -1347,7 +1750,9 @@ mod tests {
         let h = hit("wiki_page", "PROJ-42");
         assert_eq!(
             open_target_for_hit(&h),
-            QuickSwitcherTarget::WikiPage { projection_id: "PROJ-42".to_owned() }
+            QuickSwitcherTarget::WikiPage {
+                projection_id: "PROJ-42".to_owned()
+            }
         );
     }
 
@@ -1357,13 +1762,17 @@ mod tests {
         h.metadata = json!({ "page_slug": "getting-started" });
         assert_eq!(
             open_target_for_hit(&h),
-            QuickSwitcherTarget::UserManual { slug: "getting-started".to_owned() }
+            QuickSwitcherTarget::UserManual {
+                slug: "getting-started".to_owned()
+            }
         );
         // Without metadata, falls back to ref_id.
         let h2 = hit("user_manual_page", "ref-slug");
         assert_eq!(
             open_target_for_hit(&h2),
-            QuickSwitcherTarget::UserManual { slug: "ref-slug".to_owned() }
+            QuickSwitcherTarget::UserManual {
+                slug: "ref-slug".to_owned()
+            }
         );
     }
 
@@ -1374,7 +1783,9 @@ mod tests {
         // metadata rich_document_id wins over ref_id.
         assert_eq!(
             open_target_for_hit(&h),
-            QuickSwitcherTarget::Document { document_id: "KRD-99".to_owned() }
+            QuickSwitcherTarget::Document {
+                document_id: "KRD-99".to_owned()
+            }
         );
         // A document hit whose ref_id is NOT KRD-prefixed and has no metadata -> Unsupported.
         let h2 = hit("document", "plain-id");
@@ -1388,13 +1799,17 @@ mod tests {
         // block.document_id (non-KRD) -> Document target via branch 4.
         assert_eq!(
             open_target_for_hit(&h),
-            QuickSwitcherTarget::Document { document_id: "doc-xyz".to_owned() }
+            QuickSwitcherTarget::Document {
+                document_id: "doc-xyz".to_owned()
+            }
         );
         // Without a block document_id, falls through to a LoomBlock target by ref_id.
         let h2 = hit("loom_block", "blk-2");
         assert_eq!(
             open_target_for_hit(&h2),
-            QuickSwitcherTarget::LoomBlock { block_id: "blk-2".to_owned() }
+            QuickSwitcherTarget::LoomBlock {
+                block_id: "blk-2".to_owned()
+            }
         );
     }
 
@@ -1402,11 +1817,15 @@ mod tests {
     fn target_file_and_tag_hub_open_as_loom_block() {
         assert_eq!(
             open_target_for_hit(&hit("file", "f-1")),
-            QuickSwitcherTarget::LoomBlock { block_id: "f-1".to_owned() }
+            QuickSwitcherTarget::LoomBlock {
+                block_id: "f-1".to_owned()
+            }
         );
         assert_eq!(
             open_target_for_hit(&hit("tag_hub", "t-1")),
-            QuickSwitcherTarget::LoomBlock { block_id: "t-1".to_owned() }
+            QuickSwitcherTarget::LoomBlock {
+                block_id: "t-1".to_owned()
+            }
         );
     }
 
@@ -1414,7 +1833,9 @@ mod tests {
     fn target_symbol_opens_code_symbol() {
         assert_eq!(
             open_target_for_hit(&hit("symbol", "sym-9")),
-            QuickSwitcherTarget::CodeSymbol { symbol_entity_id: "sym-9".to_owned() }
+            QuickSwitcherTarget::CodeSymbol {
+                symbol_entity_id: "sym-9".to_owned()
+            }
         );
     }
 
@@ -1424,14 +1845,18 @@ mod tests {
         let h = hit("work_packet", "loom://WP-KERNEL-011/node");
         assert_eq!(
             open_target_for_hit(&h),
-            QuickSwitcherTarget::WorkPacket { wp_id: "WP-KERNEL-011".to_owned() }
+            QuickSwitcherTarget::WorkPacket {
+                wp_id: "WP-KERNEL-011".to_owned()
+            }
         );
         // metadata work_packet_id wins.
         let mut h2 = hit("work_packet", "ignored");
         h2.metadata = json!({ "work_packet_id": "WP-007" });
         assert_eq!(
             open_target_for_hit(&h2),
-            QuickSwitcherTarget::WorkPacket { wp_id: "WP-007".to_owned() }
+            QuickSwitcherTarget::WorkPacket {
+                wp_id: "WP-007".to_owned()
+            }
         );
     }
 
@@ -1450,7 +1875,10 @@ mod tests {
         let h2 = hit("micro_task", "ref MT-042 here");
         assert_eq!(
             open_target_for_hit(&h2),
-            QuickSwitcherTarget::MicroTask { mt_id: "MT-042".to_owned(), wp_id: None }
+            QuickSwitcherTarget::MicroTask {
+                mt_id: "MT-042".to_owned(),
+                wp_id: None
+            }
         );
     }
 
@@ -1468,7 +1896,10 @@ mod tests {
     fn first_id_match_finds_boundary_ids_only() {
         assert_eq!(first_id_match(Some("WP-1"), "WP-"), Some("WP-1".to_owned()));
         assert_eq!(first_id_match(Some("xWP-1"), "WP-"), None); // not a boundary
-        assert_eq!(first_id_match(Some("see WP-KERNEL-011!"), "WP-"), Some("WP-KERNEL-011".to_owned()));
+        assert_eq!(
+            first_id_match(Some("see WP-KERNEL-011!"), "WP-"),
+            Some("WP-KERNEL-011".to_owned())
+        );
         assert_eq!(first_id_match(Some("WP-"), "WP-"), None); // bare prefix, no trailing id
         assert_eq!(first_id_match(Some("no ids"), "MT-"), None);
         assert_eq!(first_id_match(None, "WP-"), None);
@@ -1505,14 +1936,18 @@ mod tests {
         assert_eq!(hits[0].excerpt, "the design...");
         assert_eq!(
             open_target_for_hit(&hits[0]),
-            QuickSwitcherTarget::Document { document_id: "KRD-123".to_owned() }
+            QuickSwitcherTarget::Document {
+                document_id: "KRD-123".to_owned()
+            }
         );
         // Defaults: excerpt empty, metadata null, block null.
         assert_eq!(hits[1].excerpt, "");
         assert!(hits[1].metadata.is_null());
         assert_eq!(
             open_target_for_hit(&hits[1]),
-            QuickSwitcherTarget::WorkPacket { wp_id: "WP-KERNEL-011".to_owned() }
+            QuickSwitcherTarget::WorkPacket {
+                wp_id: "WP-KERNEL-011".to_owned()
+            }
         );
     }
 
@@ -1533,7 +1968,10 @@ mod tests {
         let action = mgr.tick("doc", true, t0 + Duration::from_millis(160));
         assert_eq!(
             action,
-            SearchAction::Fire { query: "doc".to_owned(), sequence: 1 }
+            SearchAction::Fire {
+                query: "doc".to_owned(),
+                sequence: 1
+            }
         );
         assert!(mgr.loading());
         // A subsequent tick with the SAME query does not re-fire.
@@ -1556,7 +1994,10 @@ mod tests {
         let action = mgr.tick("doc", true, t1 + Duration::from_millis(160));
         assert_eq!(
             action,
-            SearchAction::Fire { query: "doc".to_owned(), sequence: 1 }
+            SearchAction::Fire {
+                query: "doc".to_owned(),
+                sequence: 1
+            }
         );
     }
 
@@ -1572,7 +2013,10 @@ mod tests {
         mgr2.tick("doc", true, t0 + Duration::from_millis(200)); // fires
         assert!(mgr2.loading());
         // Empty query clears everything.
-        assert_eq!(mgr2.tick("", true, t0 + Duration::from_millis(300)), SearchAction::Idle);
+        assert_eq!(
+            mgr2.tick("", true, t0 + Duration::from_millis(300)),
+            SearchAction::Idle
+        );
         assert!(!mgr2.loading());
         assert!(mgr2.results().is_empty());
         // No workspace also clears + suppresses firing.
@@ -1620,6 +2064,56 @@ mod tests {
     }
 
     #[test]
+    fn explicit_submit_creates_fresh_sequence_even_for_same_query() {
+        let mut manager = SearchManager::default();
+        let first = manager.submit("proof", true);
+        let first_sequence = match first {
+            SearchAction::Fire { sequence, .. } => sequence,
+            SearchAction::Idle => panic!("enabled explicit submit must fire"),
+        };
+        assert!(manager.drain(SearchDelivery {
+            sequence: first_sequence,
+            outcome: Ok(vec![hit("loom_block", "proof-1")]),
+        }));
+
+        let second = manager.submit("proof", true);
+        let second_sequence = match second {
+            SearchAction::Fire { sequence, .. } => sequence,
+            SearchAction::Idle => panic!("repeated explicit submit must refire"),
+        };
+        assert!(second_sequence > first_sequence);
+        assert_eq!(manager.completed_sequence(), Some(first_sequence));
+        assert!(manager.loading());
+    }
+
+    #[test]
+    fn model_search_payload_schema_rejects_unknown_keys() {
+        let valid = serde_json::json!({
+            "query": "proof",
+            "expected_result_author_id": "quick-switcher.option.loom_block.proof-1",
+        })
+        .to_string();
+        assert_eq!(
+            parse_search_action_payload(&valid).expect("closed valid payload"),
+            QuickSwitcherSearchActionPayload {
+                query: "proof".to_owned(),
+                expected_result_author_id: "quick-switcher.option.loom_block.proof-1".to_owned(),
+            }
+        );
+
+        let unknown_key = serde_json::json!({
+            "query": "proof",
+            "expected_result_author_id": "quick-switcher.option.loom_block.proof-1",
+            "unexpected": true,
+        })
+        .to_string();
+        assert_eq!(
+            parse_search_action_payload(&unknown_key),
+            Err(SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR)
+        );
+    }
+
+    #[test]
     fn search_manager_records_error_delivery() {
         let mut mgr = SearchManager::default();
         let t0 = Instant::now();
@@ -1642,7 +2136,7 @@ mod tests {
 
     /// An in-memory [`LoomGraphSearchTransport`] stub for unit tests: canned search results, a recents
     /// list, and a record-recent that returns the hit's key. Proves the seam is driveable without a
-    /// live backend (the same property the kittest + the gated live-PG test rely on).
+    /// live backend (the same property the kittest + the gated live-backend test rely on).
     struct StubTransport {
         results: Vec<LoomGraphSearchHit>,
         recents: Vec<String>,
@@ -1682,10 +2176,15 @@ mod tests {
         // recents-first ordering puts WP-2 ahead of KRD-1.
         let ordered = ordered_results(&results, &recents);
         let keys: Vec<String> = ordered.iter().map(hit_key).collect();
-        assert_eq!(keys, vec!["work_packet:WP-2".to_owned(), "document:KRD-1".to_owned()]);
+        assert_eq!(
+            keys,
+            vec!["work_packet:WP-2".to_owned(), "document:KRD-1".to_owned()]
+        );
 
         // record_recent returns the picked hit's key.
-        let recorded = transport.record_recent("ws", &results[0]).expect("record ok");
+        let recorded = transport
+            .record_recent("ws", &results[0])
+            .expect("record ok");
         assert_eq!(recorded, "document:KRD-1");
     }
 

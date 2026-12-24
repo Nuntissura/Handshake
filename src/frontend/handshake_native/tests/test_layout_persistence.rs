@@ -9,7 +9,7 @@
 //!
 //! ## No live backend needed (transport stub)
 //!
-//! The real persistence path is the backend's PostgreSQL-authoritative
+//! The real persistence path is the backend's SurrealDB-authoritative
 //! `GET`/`PUT /workspaces/:id/workbench/layout` REST endpoint (see
 //! `layout_persistence::WorkbenchLayoutClient`). To prove the app's capture/apply/lifecycle logic
 //! WITHOUT a running `handshake_core`, these tests inject an in-memory [`MemoryTransport`] (a public
@@ -19,17 +19,45 @@
 //! the bottom of this file.
 
 use egui_kittest::Harness;
-use handshake_native::app::{HandshakeApp, HealthDisplayState, DEFAULT_PROJECT_ID, LAYOUT_SAVE_DEBOUNCE};
+use handshake_native::app::{
+    HandshakeApp, HealthDisplayState, DEFAULT_PROJECT_ID, LAYOUT_SAVE_DEBOUNCE,
+};
 use handshake_native::backend_client::HealthInfo;
 use handshake_native::layout_persistence::{
-    LayoutError, LayoutPersistenceManager, LayoutTransport,
+    LayoutError, LayoutPersistenceManager, LayoutSnapshot, LayoutTransport,
 };
+use handshake_native::module_switcher::ModuleId;
 use handshake_native::pane_registry::{PaneId, PaneType};
 use handshake_native::split_layout::SplitWeights;
 use handshake_native::tab_bar::TabState;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+
+
+/// Compare every persisted logical field while proving that restore creates a fresh runtime fence.
+fn assert_restored_snapshot(saved:Value,restored:Value) {
+    use handshake_layout_snapshot::KumihimoLayoutState;
+    let mut expected:LayoutSnapshot=serde_json::from_value(saved).unwrap();
+    let mut actual:LayoutSnapshot=serde_json::from_value(restored).unwrap();
+    match (expected.kumihimo.take(),actual.kumihimo.take()) {
+        (Some(KumihimoLayoutState::Captured {layout:before}),Some(KumihimoLayoutState::Captured {layout:after}))=>{
+            assert_eq!(serde_json::to_value(&before.windows).unwrap(),serde_json::to_value(&after.windows).unwrap());
+            assert_eq!(serde_json::to_value(&before.views).unwrap(),serde_json::to_value(&after.views).unwrap());
+            let before_model=kumihimo_layout_json::decode(before.model_json.as_bytes()).unwrap();
+            let mut after_model=kumihimo_layout_json::decode(after.model_json.as_bytes()).unwrap();
+            assert_ne!(before_model.source.incarnation,after_model.source.incarnation,"restored runtime incarnation must be fresh");
+            assert_eq!(before_model.source.lineage,after_model.source.lineage);
+            // These two fields fence the current runtime, rather than describing durable layout.
+            after_model.source=before_model.source.clone();
+            after_model.source_generation=before_model.source_generation;
+            assert_eq!(before_model,after_model,"all canonical layout/view/resource records must survive restore");
+        }
+        (None,None)=>(),
+        _=>panic!("restoration lost or failed to capture the canonical layout model"),
+    }
+    assert_eq!(expected.to_layout_state(),actual.to_layout_state(),"all legacy shell fields must survive restore");
+}
 
 fn ok_app() -> HandshakeApp {
     HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
@@ -50,7 +78,7 @@ fn big_desktop() -> egui::Rect {
 }
 
 /// In-memory `LayoutTransport` backed by a shared map keyed by workspace id. Stands in for the
-/// backend's PostgreSQL layout table so two shells sharing one map mirror a real app restart against
+/// backend's SurrealDB layout table so two shells sharing one map mirror a real app restart against
 /// the same backend, with no live server.
 #[derive(Clone, Default)]
 struct MemoryTransport {
@@ -116,21 +144,28 @@ fn full_layout_round_trips_through_the_app() {
         bar.stabilize_pins();
     }
 
-    // MT-008: pop pane-c out. request_pop_out is consumed at the top of the next ui() frame.
-    h1.state_mut().request_pop_out(pid("pane-c"));
+    // MT-008: pop pane-b out. request_pop_out is consumed at the top of the next ui() frame.
+    h1.state_mut().request_pop_out(pid("pane-b"));
     h1.run();
     assert!(
-        h1.state().is_popped_out(&pid("pane-c")),
-        "pane-c should be popped out before save"
+        h1.state().is_popped_out(&pid("pane-b")),
+        "pane-b should be popped out before save"
     );
 
-    let saved_json = serde_json::to_value(h1.state().capture_layout_snapshot()).unwrap();
+    let mut expected = h1.state().capture_layout_snapshot();
+    assert!(expected.active_pane.is_none());
+    assert_eq!(expected.active_module, ModuleId::Main);
+    assert!(expected.pane_modules.is_empty());
     h1.state().save_layout_now();
 
-    // The blob is now in the shared backing store under the default workspace id.
+    let saved = transport
+        .load(DEFAULT_PROJECT_ID)
+        .expect("load layout from memory transport")
+        .expect("layout saved for default workspace");
+    let saved_fields = saved.as_object().expect("saved layout is a JSON object");
     assert!(
-        transport.store.lock().unwrap().contains_key(DEFAULT_PROJECT_ID),
-        "expected layout blob stored for {DEFAULT_PROJECT_ID}"
+        !saved_fields.contains_key("pane_modules"),
+        "the stored layout must exercise legacy pane binding on restore"
     );
 
     // ── Shell #2: fresh defaults, then load+apply the saved layout. ─────────────────────────────
@@ -144,10 +179,10 @@ fn full_layout_round_trips_through_the_app() {
         .load_layout(DEFAULT_PROJECT_ID, big_desktop());
     assert!(applied, "a stored snapshot should have been applied");
 
-    // The restored shell's captured snapshot must equal the saved one (serialized-form equality, the
-    // persisted contract — see layout_persistence.rs PaneRecord/Instant note).
-    let restored_json = serde_json::to_value(h2.state().capture_layout_snapshot()).unwrap();
-    assert_eq!(saved_json, restored_json, "restored layout must equal saved layout");
+    // Legacy restore binds the active module to the first tab-bar pane when no pane is active.
+    expected.pane_modules.insert(pid("pane-a"), ModuleId::Main);
+    let restored = h2.state().capture_layout_snapshot();
+    assert_restored_snapshot(expected.to_layout_state(), restored.to_layout_state());
 
     // Spot-check the individual composed pieces too (so a future serde change can't make the whole
     // blob match by coincidence while a sub-piece is wrong).
@@ -156,11 +191,123 @@ fn full_layout_round_trips_through_the_app() {
         changed_weights,
         "MT-006 split weights restored"
     );
-    assert!(h2.state().is_popped_out(&pid("pane-c")), "MT-008 pop-out restored");
+    assert!(
+        h2.state().is_popped_out(&pid("pane-b")),
+        "MT-008 pop-out restored"
+    );
     let app2 = h2.state();
-    let bar_a = app2.tab_bar_states().get(&pid("pane-a")).expect("pane-a bar");
-    assert_eq!(bar_a.tabs.len(), 2, "MT-007 pane-a has its second tab restored");
-    assert!(bar_a.tabs.iter().any(|t| t.pinned), "MT-007 pinned flag restored");
+    let bar_a = app2
+        .tab_bar_states()
+        .get(&pid("pane-a"))
+        .expect("pane-a bar");
+    assert_eq!(
+        bar_a.tabs.len(),
+        2,
+        "MT-007 pane-a has its second tab restored"
+    );
+    assert!(
+        bar_a.tabs.iter().any(|t| t.pinned),
+        "MT-007 pinned flag restored"
+    );
+}
+
+#[test]
+fn ckc_and_canvas_pane_routes_round_trip_through_the_app() {
+    let transport = MemoryTransport::new();
+    let mut h1 = shell(transport.clone());
+    h1.run();
+
+    h1.state_mut().set_active_pane_for_test(Some(pid("pane-a")));
+    assert!(h1.state_mut().set_module(ModuleId::Ckc));
+    h1.state_mut().set_active_pane_for_test(Some(pid("pane-b")));
+    assert!(h1.state_mut().set_module(ModuleId::Main));
+    {
+        let bar = h1
+            .state_mut()
+            .tab_bar_states_mut()
+            .get_mut(&pid("pane-b"))
+            .expect("Canvas pane bar");
+        let mut canvas = TabState::new(PaneType::AtelierEditor);
+        canvas.content_id = Some("layout-persistence-canvas".to_owned());
+        bar.tabs.push(canvas);
+        bar.activate(bar.tabs.len() - 1);
+    }
+    let saved_canvas_bar = h1.state().tab_bar_states()[&pid("pane-b")].clone();
+    h1.state_mut().set_active_pane_for_test(Some(pid("pane-a")));
+    assert!(h1.state_mut().set_module(ModuleId::Ckc));
+
+    let saved = h1.state().capture_layout_snapshot();
+    assert_eq!(saved.pane_modules.get(&pid("pane-a")), Some(&ModuleId::Ckc));
+    assert_eq!(saved.pane_modules.get(&pid("pane-b")), Some(&ModuleId::Main));
+    let saved_json = saved.to_layout_state();
+    h1.state().save_layout_now();
+
+    let mut h2 = shell(transport);
+    h2.run();
+    assert!(h2.state_mut().load_layout(DEFAULT_PROJECT_ID, big_desktop()));
+    let restored = h2.state().capture_layout_snapshot();
+    assert_eq!(h2.state().active_module(), ModuleId::Ckc);
+    assert_eq!(restored.active_pane, Some(pid("pane-a")));
+    assert_eq!(
+        restored.pane_modules.get(&pid("pane-a")),
+        Some(&ModuleId::Ckc)
+    );
+    assert_eq!(
+        restored.pane_modules.get(&pid("pane-b")),
+        Some(&ModuleId::Main)
+    );
+    let ckc_tab = restored.tab_bars[&pid("pane-a")].active().expect("CKC tab");
+    assert_eq!(ckc_tab.pane_type, PaneType::AtelierEditor);
+    assert_eq!(ckc_tab.content_id, None);
+    let canvas_bar = &restored.tab_bars[&pid("pane-b")];
+    assert_eq!(canvas_bar, &saved_canvas_bar);
+    let canvas_tab = canvas_bar.active().expect("Canvas tab");
+    assert_eq!(canvas_tab.pane_type, PaneType::AtelierEditor);
+    assert_eq!(
+        canvas_tab.content_id.as_deref(),
+        Some("layout-persistence-canvas")
+    );
+    assert_restored_snapshot(saved_json,restored.to_layout_state());
+}
+
+#[test]
+fn legacy_layout_replaces_ckc_routes_with_active_pane_main_fallback() {
+    let mut h = shell(MemoryTransport::new());
+    h.run();
+    h.state_mut().set_active_pane_for_test(Some(pid("pane-a")));
+    assert!(h.state_mut().set_module(ModuleId::Ckc));
+    assert_eq!(
+        h.state()
+            .capture_layout_snapshot()
+            .pane_modules
+            .get(&pid("pane-a")),
+        Some(&ModuleId::Ckc)
+    );
+
+    let mut legacy_json = h.state().capture_layout_snapshot().to_layout_state();
+    let fields = legacy_json.as_object_mut().expect("snapshot object");
+    assert!(fields.remove("pane_modules").is_some());
+    assert!(fields.remove("active_module").is_some());
+    let legacy = LayoutSnapshot::from_layout_state(legacy_json).expect("legacy snapshot");
+    assert!(legacy.pane_modules.is_empty());
+    assert_eq!(legacy.active_module, ModuleId::Main);
+
+    h.state_mut()
+        .apply_layout_snapshot(legacy, big_desktop())
+        .expect("apply legacy layout");
+    let restored = h.state().capture_layout_snapshot();
+    assert_eq!(h.state().active_module(), ModuleId::Main);
+    assert_eq!(restored.pane_modules.len(), 1);
+    assert_eq!(
+        restored.pane_modules.get(&pid("pane-a")),
+        Some(&ModuleId::Main)
+    );
+    assert!(
+        !restored
+            .pane_modules
+            .values()
+            .any(|module| *module == ModuleId::Ckc)
+    );
 }
 
 /// First run for a project (no blob) keeps the seeded default layout and reports `false` (default
@@ -175,11 +322,11 @@ fn first_run_keeps_default_layout() {
         .state_mut()
         .load_layout("brand-new-project", big_desktop());
     assert!(!applied, "no stored snapshot -> default layout used");
-    assert_eq!(h.state().split_weights(), SplitWeights::default());
+    assert_eq!(h.state().split_weights(), SplitWeights::WORK_SURFACE_START);
 }
 
 /// Structurally-corrupt-but-schema-valid blob through the app (MT-009 AC#3): a blob that passes the
-/// schema_id + version checks but is MISSING a canonical pane (pane-c) must NOT be applied. With no
+/// schema_id + version checks but is MISSING a canonical pane (pane-b) must NOT be applied. With no
 /// last-known-good held, the load path keeps the seeded default layout and reports `false` (did not
 /// apply persisted) — the validate-before-restore pane-completeness gate. Mirrors the corrupt-blob /
 /// fallback assertion style of the module-level `load_corrupt_blob_*` tests.
@@ -187,16 +334,16 @@ fn first_run_keeps_default_layout() {
 fn load_blob_missing_pane_falls_back_to_default() {
     let transport = MemoryTransport::new();
 
-    // Shell #1: capture a VALID snapshot, then drop pane-c so the stored blob is schema-valid but
+    // Shell #1: capture a VALID snapshot, then drop pane-b so the stored blob is schema-valid but
     // structurally corrupt, and store it directly under the default workspace id.
     let mut h1 = shell(transport.clone());
     h1.run();
     let mut snap = h1.state().capture_layout_snapshot();
     assert!(
-        snap.panes.contains_key(&pid("pane-c")),
-        "captured snapshot should seed pane-c before we remove it"
+        snap.panes.contains_key(&pid("pane-b")),
+        "captured snapshot should seed pane-b before we remove it"
     );
-    snap.panes.remove(&pid("pane-c"));
+    snap.panes.remove(&pid("pane-b"));
     transport
         .store
         .lock()
@@ -206,23 +353,95 @@ fn load_blob_missing_pane_falls_back_to_default() {
     // Shell #2 (fresh, no LKG): loading the corrupt blob must NOT apply the 3-pane layout.
     let mut h2 = shell(transport.clone());
     h2.run();
-    let applied = h2.state_mut().load_layout(DEFAULT_PROJECT_ID, big_desktop());
+    let applied = h2
+        .state_mut()
+        .load_layout(DEFAULT_PROJECT_ID, big_desktop());
     assert!(
         !applied,
         "a schema-valid but pane-incomplete blob must fall back to default, not be applied"
     );
-    // The default seed has all four canonical panes; prove the corrupt 3-pane layout was not applied.
+    // The default seed has all canonical panes; prove the corrupt short layout was not applied.
     let app2 = h2.state();
-    for id in ["pane-a", "pane-b", "pane-c", "pane-d"] {
+    for id in ["pane-a", "pane-b", "pane-c"] {
         assert!(
             app2.tab_bar_states().contains_key(&pid(id)),
-            "default layout (with {id}) kept, corrupt 3-pane layout rejected"
+            "default layout (with {id}) kept, corrupt one-pane layout rejected"
         );
     }
     assert_eq!(
         app2.split_weights(),
-        SplitWeights::default(),
+        SplitWeights::WORK_SURFACE_START,
         "fallback keeps the seeded default split weights"
+    );
+}
+
+#[test]
+fn load_mt097_two_pane_snapshot_rejects_and_restores_runtime_chat_default() {
+    let transport = MemoryTransport::new();
+
+    let mut h1 = shell(transport.clone());
+    h1.run();
+    let mut snap = h1.state().capture_layout_snapshot();
+    assert!(
+        snap.panes.contains_key(&pid("pane-c")),
+        "MT-098 snapshot should seed Runtime Chat before we simulate an MT-097 layout"
+    );
+    snap.panes.remove(&pid("pane-c"));
+    snap.tab_bars.remove(&pid("pane-c"));
+    transport
+        .store
+        .lock()
+        .unwrap()
+        .insert(DEFAULT_PROJECT_ID.to_owned(), snap.to_layout_state());
+
+    let mut h2 = shell(transport.clone());
+    h2.run();
+    let applied = h2
+        .state_mut()
+        .load_layout(DEFAULT_PROJECT_ID, big_desktop());
+    assert!(
+        !applied,
+        "stale MT-097 two-pane snapshot must be rejected, not applied over Runtime Chat"
+    );
+    assert!(
+        h2.state().tab_bar_states().contains_key(&pid("pane-c")),
+        "fallback default restores pane-c Runtime Chat"
+    );
+}
+
+#[test]
+fn load_snapshot_missing_runtime_chat_tab_bar_rejects_and_restores_default() {
+    let transport = MemoryTransport::new();
+
+    let mut h1 = shell(transport.clone());
+    h1.run();
+    let mut snap = h1.state().capture_layout_snapshot();
+    assert!(
+        snap.panes.contains_key(&pid("pane-c")),
+        "test setup: pane-c Runtime Chat remains present"
+    );
+    assert!(
+        snap.tab_bars.remove(&pid("pane-c")).is_some(),
+        "test setup removes only the pane-c tab/status surface"
+    );
+    transport
+        .store
+        .lock()
+        .unwrap()
+        .insert(DEFAULT_PROJECT_ID.to_owned(), snap.to_layout_state());
+
+    let mut h2 = shell(transport.clone());
+    h2.run();
+    let applied = h2
+        .state_mut()
+        .load_layout(DEFAULT_PROJECT_ID, big_desktop());
+    assert!(
+        !applied,
+        "a pane-c snapshot missing tabbar-pane-c must be rejected, not silently restored"
+    );
+    assert!(
+        h2.state().tab_bar_states().contains_key(&pid("pane-c")),
+        "fallback default restores pane-c tab/status state"
     );
 }
 
@@ -290,7 +509,11 @@ fn lifecycle_loads_then_autosaves_a_change() {
 
     // No blob should have been written yet (nothing changed).
     assert!(
-        !transport.store.lock().unwrap().contains_key(DEFAULT_PROJECT_ID),
+        !transport
+            .store
+            .lock()
+            .unwrap()
+            .contains_key(DEFAULT_PROJECT_ID),
         "no autosave before any change"
     );
 
@@ -309,13 +532,21 @@ fn lifecycle_loads_then_autosaves_a_change() {
     // The worker thread does the actual store insert; poll briefly for it to land.
     let mut saved = false;
     for _ in 0..200 {
-        if transport.store.lock().unwrap().contains_key(DEFAULT_PROJECT_ID) {
+        if transport
+            .store
+            .lock()
+            .unwrap()
+            .contains_key(DEFAULT_PROJECT_ID)
+        {
             saved = true;
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(saved, "a layout-affecting change autosaved via the debounced lifecycle");
+    assert!(
+        saved,
+        "a layout-affecting change autosaved via the debounced lifecycle"
+    );
 
     // The autosaved blob reflects the changed split weights.
     let blob = transport
@@ -327,17 +558,26 @@ fn lifecycle_loads_then_autosaves_a_change() {
         .unwrap();
     // Compare against the f32-widened JSON the snapshot actually serializes (f32 0.2 -> a slightly
     // longer f64 in JSON), not the literal 0.2_f64, so the assertion is exact, not float-fuzzy.
-    assert_eq!(blob["split_weights"]["vertical"], serde_json::json!(0.2_f32));
-    assert_eq!(blob["split_weights"]["horizontal"], serde_json::json!(0.8_f32));
+    assert_eq!(
+        blob["split_weights"]["vertical"],
+        serde_json::json!(0.2_f32)
+    );
+    assert_eq!(
+        blob["split_weights"]["horizontal"],
+        serde_json::json!(0.8_f32)
+    );
 
     // Sanity on the debounce constant the app uses (documents the wired value).
-    assert!(LAYOUT_SAVE_DEBOUNCE.as_millis() > 0, "production debounce is non-zero");
+    assert!(
+        LAYOUT_SAVE_DEBOUNCE.as_millis() > 0,
+        "production debounce is non-zero"
+    );
 }
 
-// ── Live-backend round trip (cfg-gated; needs managed-postgres + handshake_core running) ─────────
+// ── Live-backend round trip (cfg-gated; needs managed-surrealdb + handshake_core running) ─────────
 //
 // This is the ONLY test that exercises the REAL `WorkbenchLayoutClient` against a running
-// `handshake_core` (which must be started with managed PostgreSQL, migration 0323 applied) listening
+// `handshake_core` (which must be started with managed SurrealDB, migration 0323 applied) listening
 // on 127.0.0.1:37501, with a workspace whose id is set in the HSK_LIVE_WORKSPACE_ID env var.
 //
 // It is gated behind the `integration_tests` feature (NOT run in the default `cargo test`) because it
@@ -345,16 +585,16 @@ fn lifecycle_loads_then_autosaves_a_change() {
 //   cargo test --features integration_tests --test test_layout_persistence live_backend_ -- --ignored --nocapture
 //
 // The unit-level mapping + manager logic (above and in `layout_persistence.rs`) is the REAL,
-// always-run proof; this test documents + exercises the genuine PostgreSQL path when the operator
+// always-run proof; this test documents + exercises the genuine SurrealDB path when the operator
 // provides the infrastructure.
 #[cfg(feature = "integration_tests")]
 #[test]
-#[ignore = "needs managed-postgres + handshake_core on 127.0.0.1:37501 and HSK_LIVE_WORKSPACE_ID"]
-fn live_backend_layout_round_trips_through_postgres() {
+#[ignore = "needs managed-surrealdb + handshake_core on 127.0.0.1:37501 and HSK_LIVE_WORKSPACE_ID"]
+fn live_backend_layout_round_trips_through_surrealdb() {
     use handshake_native::backend_client::WorkbenchLayoutClient;
 
-    let workspace_id = std::env::var("HSK_LIVE_WORKSPACE_ID")
-        .expect("set HSK_LIVE_WORKSPACE_ID to an existing workspace id");
+    let live = backend_proof_support::require_live_backend();
+    let workspace_id = live.workspace_id.clone();
 
     // A real runtime for the blocking transport to bridge onto.
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -362,12 +602,16 @@ fn live_backend_layout_round_trips_through_postgres() {
         .enable_all()
         .build()
         .expect("runtime");
-    let client = WorkbenchLayoutClient::production(rt.handle().clone());
+    let client = WorkbenchLayoutClient::new(live.base.clone(), rt.handle().clone())
+        .with_authenticated_context(Some(live.account_context.clone()));
 
     // Build a non-default snapshot, PUT it, GET it back, assert the layout_state round-trips.
     let mut app = ok_app();
     app.set_layout_manager(LayoutPersistenceManager::new(
-        Box::new(WorkbenchLayoutClient::production(rt.handle().clone())),
+        Box::new(
+            WorkbenchLayoutClient::new(live.base.clone(), rt.handle().clone())
+                .with_authenticated_context(Some(live.account_context.clone())),
+        ),
         std::time::Duration::ZERO,
     ));
     *app.split_weights_mut() = SplitWeights {
@@ -386,5 +630,11 @@ fn live_backend_layout_round_trips_through_postgres() {
         .load(&workspace_id)
         .expect("GET layout from live backend")
         .expect("backend returned a stored layout");
-    assert_eq!(got, expected, "live PostgreSQL layout_state round-trips identically");
+    assert_eq!(
+        got, expected,
+        "live SurrealDB layout_state round-trips identically"
+    );
 }
+
+#[path = "backend_proof_support/mod.rs"]
+mod backend_proof_support;

@@ -2,28 +2,25 @@
 //!
 //! ## What this provides
 //!
-//! A fixed 2x2 pane grid partitioned by exactly two dividers:
-//! - one **horizontal** divider that splits top/bottom at `weights.vertical * available_height`;
-//! - one **vertical** divider that splits left/right at `weights.horizontal * available_width`.
+//! A pane grid partitioned by split dividers:
+//! - one **horizontal** divider that splits top/bottom at `weights.horizontal * available_height`;
+//! - one **vertical** divider that splits left/right at `weights.vertical * available_width`.
 //!
-//! The four resulting rects host `pane-a` (top-left), `pane-b` (top-right), `pane-c` (bottom-left),
-//! `pane-d` (bottom-right) from the MT-005 [`PaneRegistry`]. Each divider is:
+//! Four-pane/restored layouts use the original 2x2 shape: `pane-a` (top-left), `pane-b` (top-right),
+//! `pane-c` (bottom-left), `pane-d` (bottom-right) from the MT-005 [`PaneRegistry`]. A workspace with
+//! only `pane-a` expands it to the full work surface. MT-097's fresh notes-only default contains only
+//! `pane-a` and `pane-b`, so that case uses a full-height two-column layout. MT-098's default contains
+//! `pane-a`, `pane-b`, and `pane-c`, so that case uses full-height code/notes/chat columns instead of
+//! falling back to a half-empty 2x2 grid. Each live divider is:
 //! - draggable by pointer (drag delta -> weight delta, clamped),
 //! - resizable by keyboard (Arrow keys, ±[`SPLIT_STEP`]) **only when the divider is focused**,
 //! - addressable out-of-process as an AccessKit [`accesskit::Role::Splitter`] node with a stable
 //!   `author_id` (`divider-horizontal` / `divider-vertical`) and a `SetValue` action whose incoming
 //!   value is clamped to `[SPLIT_MIN, SPLIT_MAX]` so an agent cannot collapse a pane to zero size.
 //!
-//! ## Why a hand-rolled 2x2 splitter and not `egui_tiles`
-//!
-//! `egui_tiles` owns its own internal tile tree + per-container `Share` weights and reflows on
-//! drag; it does not expose the contract's explicit `SplitWeights { vertical, horizontal }` model
-//! with the React field names, nor does it emit per-divider `Role::Splitter` AccessKit nodes with
-//! the exact `author_id`s and clamped `SetValue` semantics the MT-006 acceptance criteria assert by
-//! string. The MT-006 contract is specifically about that fixed 2x2 model (ported from
-//! `app/src/App.tsx`), so a focused widget over the existing registry is the correct fit; bending
-//! `egui_tiles` to it would fight every acceptance criterion. `egui_tiles` remains the intended
-//! engine for free-form docking work (MT-007/008) where its tree model is the right tool.
+//! Kumihimo owns the live plan, projection, pointer capture, shared-edge resize and docking.
+//! This adapter retains pane content factories, public IDs, menus and legacy split JSON fields.
+//! The pure legacy rectangle helpers remain for their existing callers and proof fixtures.
 //!
 //! ## Clamp ordering (RISK: zero-size pane)
 //!
@@ -38,12 +35,11 @@ use std::sync::{Arc, Mutex};
 use egui::accesskit;
 
 use crate::module_switcher::ModuleId;
-use crate::pane_header::{PaneHeader, PaneHeaderColors, PANE_HEADER_HEIGHT};
+use crate::pane_header::{PaneHeader, PaneHeaderColors, PaneStatus, PANE_HEADER_HEIGHT};
 use crate::pane_registry::{
     LockState, PaneFactory, PaneId, PaneRegistry, PaneRenderContext, PaneType,
 };
 use crate::popout_window::PopOutPlaceholder;
-use crate::rails::{RailColors, RailDimensions, RailOrientation, SplitterRail};
 use crate::tab_bar::{
     apply_drop, apply_drop_same_pane, TabBar, TabBarColors, TabBarState, TAB_BAR_HEIGHT,
 };
@@ -81,6 +77,45 @@ const PANE_B: &str = "pane-b"; // top-right
 const PANE_C: &str = "pane-c"; // bottom-left
 const PANE_D: &str = "pane-d"; // bottom-right
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PaneLayoutKind {
+    Single,
+    TwoColumn,
+    ThreeColumn,
+    LegacyGrid,
+}
+
+fn pane_layout_kind(registry: &PaneRegistry) -> PaneLayoutKind {
+    let pane_a: PaneId = Arc::from(PANE_A);
+    let pane_b: PaneId = Arc::from(PANE_B);
+    let pane_c: PaneId = Arc::from(PANE_C);
+    let pane_d: PaneId = Arc::from(PANE_D);
+    if registry.len() == 1
+        && registry.get(&pane_a).is_some()
+        && registry.get(&pane_b).is_none()
+        && registry.get(&pane_c).is_none()
+        && registry.get(&pane_d).is_none()
+    {
+        PaneLayoutKind::Single
+    } else if registry.len() == 2
+        && registry.get(&pane_a).is_some()
+        && registry.get(&pane_b).is_some()
+        && registry.get(&pane_c).is_none()
+        && registry.get(&pane_d).is_none()
+    {
+        PaneLayoutKind::TwoColumn
+    } else if registry.len() == 3
+        && registry.get(&pane_a).is_some()
+        && registry.get(&pane_b).is_some()
+        && registry.get(&pane_c).is_some()
+        && registry.get(&pane_d).is_none()
+    {
+        PaneLayoutKind::ThreeColumn
+    } else {
+        PaneLayoutKind::LegacyGrid
+    }
+}
+
 /// Which divider line this is. The variant names the LINE's orientation (matching React's
 /// `aria-orientation` and `DragAxis` union in `app/src/App.tsx`), and each line controls the weight
 /// of the SAME name — exactly as React does:
@@ -115,6 +150,15 @@ pub struct SplitWeights {
     pub horizontal: f32,
 }
 
+impl SplitWeights {
+    /// Where a fresh or reset work surface puts its divider: code 35 %, notes 35 %, chat 30 % of the width
+    /// (MT-098). [`SplitWeights::default`] stays the React value of the old 2x2 grid.
+    pub const WORK_SURFACE_START: Self = Self {
+        vertical: 0.7,
+        horizontal: 0.55,
+    };
+}
+
 impl Default for SplitWeights {
     /// `DEFAULT_SPLIT_WEIGHTS` from `app/src/App.tsx`: `{ vertical: 0.5, horizontal: 0.55 }`.
     fn default() -> Self {
@@ -123,15 +167,6 @@ impl Default for SplitWeights {
             horizontal: 0.55,
         }
     }
-}
-
-/// Per-frame pointer-drag state. **Deliberately NOT part of [`SplitWeights`]** (which is
-/// serialized): persisting transient drag flags would corrupt layout snapshots (red-team RISK-5).
-/// Held as a separate non-persisted field in `HandshakeApp`.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SplitDragState {
-    pub dragging_horizontal: bool,
-    pub dragging_vertical: bool,
 }
 
 /// Clamp a split fraction to `[SPLIT_MIN, SPLIT_MAX]`. Ported from the React
@@ -164,6 +199,35 @@ pub struct SplitRects {
     pub divider_h: egui::Rect,
     /// Full-height hit rect for the vertical divider (centered on the left/right boundary).
     pub divider_v: egui::Rect,
+}
+
+/// The three full-height pane rects used by the MT-098 editor + Runtime Chat default. The existing
+/// persisted `vertical` weight controls the boundary between the editor pair and chat; the two editor
+/// panes split the editor group equally so no second persisted divider is introduced.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThreeColumnRects {
+    pub left: egui::Rect,
+    pub middle: egui::Rect,
+    pub right: egui::Rect,
+    pub divider_v: egui::Rect,
+}
+
+pub fn compute_three_column_rects(area: egui::Rect, weights: SplitWeights) -> ThreeColumnRects {
+    let split_x = area.left() + area.width() * weights.vertical;
+    let editor_mid_x = area.left() + (split_x - area.left()) * 0.5;
+    let half_hit = DIVIDER_HIT_THICKNESS / 2.0;
+    ThreeColumnRects {
+        left: egui::Rect::from_min_max(area.min, egui::pos2(editor_mid_x, area.bottom())),
+        middle: egui::Rect::from_min_max(
+            egui::pos2(editor_mid_x, area.top()),
+            egui::pos2(split_x, area.bottom()),
+        ),
+        right: egui::Rect::from_min_max(egui::pos2(split_x, area.top()), area.max),
+        divider_v: egui::Rect::from_min_max(
+            egui::pos2(split_x - half_hit, area.top()),
+            egui::pos2(split_x + half_hit, area.bottom()),
+        ),
+    }
 }
 
 /// Compute the four pane rects and the two divider hit-rects from an available `area` and the
@@ -249,6 +313,15 @@ pub struct DividerColors {
 /// owns nothing, so it is safe to construct per frame (mirrors [`crate::pane_registry::PaneHostWidget`]).
 pub struct SplitLayoutWidget;
 
+/// Tab-close intent emitted by the stateless split host for the app to reconcile. The app owns
+/// dirty confirmation, save/discard, editor-panel lifetime, and LSP `didClose`; removing the tab in
+/// this layout widget would bypass those document responsibilities.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabCloseRequest {
+    pub pane_id: PaneId,
+    pub tab_index: usize,
+}
+
 impl SplitLayoutWidget {
     /// Fixed `egui::Id` for a divider. `from_high_entropy_bits` (NOT `Id::new`, which hashes) so the
     /// live AccessKit `NodeId` equals the fixed `node_id` — the same convention chrome (20/21) and
@@ -308,16 +381,17 @@ impl SplitLayoutWidget {
     pub fn show<'f, F, A, P>(
         ui: &mut egui::Ui,
         weights: &mut SplitWeights,
-        drag_state: &mut SplitDragState,
         active_pane: &mut Option<PaneId>,
         registry: &Arc<Mutex<PaneRegistry>>,
-        divider_colors: DividerColors,
         tab_bars: &mut HashMap<PaneId, TabBarState>,
         tab_colors: TabBarColors,
         active_module: ModuleId,
         header_colors: PaneHeaderColors,
+        header_palette: &crate::theme::HsPalette,
+        pane_status: &HashMap<PaneId, PaneStatus>,
         lock_requests: &mut Vec<PaneId>,
         pop_out_requests: &mut Vec<PaneId>,
+        tab_close_requests: &mut Vec<TabCloseRequest>,
         is_popped_out: P,
         merge_requests: &mut Vec<PaneId>,
         placeholder_text: egui::Color32,
@@ -340,29 +414,27 @@ impl SplitLayoutWidget {
             return;
         }
 
-        let rects = compute_split_rects(area, *weights);
-
-        // ── Pane bodies + tab bars ─────────────────────────────────────────────────────────────────
-        // Each pane is looked up by its spatial id and rendered into its rect. A missing pane (e.g.
-        // a registry that does not seed the full 2x2) degrades to an empty rect rather than a panic.
-        // A TAB_BAR_HEIGHT-tall strip is carved off the TOP of each pane rect for the MT-007 tab bar;
-        // the pane body renders in the remaining rect below it. Tab interactions are collected here and
-        // reconciled into `tab_bars` AFTER the loop (a drop needs two distinct &mut bars, which is not
-        // possible while iterating).
+        let owner = match crate::kumihimo::owner(ui.ctx()) {
+            Ok(owner) => owner,
+            Err(error) => { ui.label(error); return; }
+        };
+        let mut kumihimo = owner.lock().unwrap_or_else(|error|error.into_inner());
         let registry_guard = registry.lock().expect("pane registry mutex poisoned");
-        let pane_slots = [
-            (PANE_A, rects.top_left),
-            (PANE_B, rects.top_right),
-            (PANE_C, rects.bottom_left),
-            (PANE_D, rects.bottom_right),
-        ];
+        let mut panes = registry_guard.pane_ids();
+        panes.sort();
+        let committed = match kumihimo.project(ui.ctx().viewport_id(), &panes, area, *weights) {
+            Ok(projection) => projection,
+            Err(error) => {
+                ui.label(error);
+                return;
+            }
+        };
+        if let Err(error) = kumihimo.reconcile_tabs(ui.ctx().viewport_id(), tab_bars) { ui.label(error); return; }
         // (pane_id, TabBarResponse) collected per pane this frame, reconciled below.
         let mut tab_responses: Vec<(PaneId, crate::tab_bar::TabBarResponse)> = Vec::new();
-        for (pane_key, pane_rect) in pane_slots {
-            let pane_id: PaneId = Arc::from(pane_key);
-            let Some(record) = registry_guard.get(&pane_id) else {
-                continue;
-            };
+        let render_result = kumihimo.render(ui, &panes, weights, header_palette, |ui, pane_id, pane_rect| {
+            let pane_id = pane_id.clone();
+            let Some(record) = registry_guard.get(&pane_id) else { return; };
             // Stable egui id from the registry-owned monotonic NodeId (same derivation as
             // PaneHostWidget) so child widget ids and the live AccessKit node id stay stable.
             let node_id = registry_guard
@@ -391,7 +463,7 @@ impl SplitLayoutWidget {
                 if clicked {
                     merge_requests.push(pane_id.clone());
                 }
-                continue;
+                return;
             }
 
             // Carve, from the TOP of the pane rect: the MT-013 binding header strip, then the MT-007
@@ -403,7 +475,8 @@ impl SplitLayoutWidget {
                 egui::pos2(pane_rect.right(), pane_rect.top() + header_height),
             );
             let after_header_top = pane_rect.top() + header_height;
-            let tab_bar_height = TAB_BAR_HEIGHT.min((pane_rect.bottom() - after_header_top).max(0.0));
+            let tab_bar_height =
+                TAB_BAR_HEIGHT.min((pane_rect.bottom() - after_header_top).max(0.0));
             let tab_bar_rect = egui::Rect::from_min_max(
                 egui::pos2(pane_rect.left(), after_header_top),
                 egui::pos2(pane_rect.right(), after_header_top + tab_bar_height),
@@ -424,10 +497,20 @@ impl SplitLayoutWidget {
                     .and_then(|bar| bar.active().map(|t| t.label()))
                     .unwrap_or_default();
                 let locked = record.lock_state == LockState::Locked;
+                // The pane list button lies over the top right header: the Lock ends before it.
+                let mut header_end = header_rect.right();
+                if let Some(button) = crate::kumihimo::pane_list_button(ui.ctx()).filter(|b| b.intersects(header_rect)) {
+                    header_end = (button.left() - ui.spacing().item_spacing.x).max(header_rect.left() + 12.0);
+                    let under = egui::Rect::from_min_max(egui::pos2(header_end, header_rect.top()), header_rect.max);
+                    ui.painter().rect_filled(under, 0.0, header_colors.bg);
+                }
                 let mut header_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .id_salt(("pane-header", node_id))
-                        .max_rect(header_rect)
+                        .max_rect(egui::Rect::from_min_max(
+                            header_rect.min + egui::vec2(12.0, 0.0),
+                            egui::pos2(header_end, header_rect.bottom()),
+                        ))
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
                 header_ui.set_clip_rect(header_rect);
@@ -439,6 +522,9 @@ impl SplitLayoutWidget {
                     locked,
                     is_last_pane,
                     header_colors,
+                    pane_status.get(&pane_id).copied().unwrap_or_default(),
+                    header_palette,
+                    true,
                 );
                 if header_resp.lock_toggled {
                     lock_requests.push(pane_id.clone());
@@ -448,6 +534,10 @@ impl SplitLayoutWidget {
                 }
                 if header_resp.focus_requested {
                     *active_pane = Some(pane_id.clone());
+                    let bus = crate::interop::InteractionBus::get_or_init(ui.ctx());
+                    crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
+                        bus.set_undo_focus_owner(pane_id.clone(), false);
+                    });
                 }
             }
 
@@ -464,11 +554,24 @@ impl SplitLayoutWidget {
                 tab_responses.push((pane_id.clone(), resp));
             }
 
-            let factory = factory_for(&record.pane_type);
-            let role = factory.accesskit_role();
-            let label = record.pane_type.label();
+            let mut effective_record = record.clone();
+            let active_tab = tab_bars.get(&pane_id).and_then(|bar| bar.active());
+            if let Some(active_tab) = active_tab {
+                effective_record.pane_type = active_tab.pane_type.clone();
+                effective_record.content_id = active_tab.content_id.clone();
+            }
+            // A pane whose last tab was closed is empty: the record's own content is not shown again.
+            let closed = tab_bars.get(&pane_id).is_some_and(|bar| bar.tabs.is_empty())
+                || (active_tab.is_none() && effective_record.pane_type == PaneType::SwarmLaneDiagnostics);
+
+            let factory = factory_for(&effective_record.pane_type);
+            let (role, label) = if closed {
+                (egui::accesskit::Role::Pane, "Empty pane".to_owned())
+            } else {
+                (factory.accesskit_role(), effective_record.pane_type.label())
+            };
             let render_ctx = PaneRenderContext {
-                record,
+                record: &effective_record,
                 egui_id: pane_egui_id,
             };
 
@@ -479,14 +582,30 @@ impl SplitLayoutWidget {
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             child.set_clip_rect(body_rect);
-            factory.render(&mut child, &render_ctx);
-            // Register the pane's stable id on its content rect so the live AccessKit node attaches
-            // under this scope, and capture a click so the operator can activate a pane.
+            // Register the pane activation hit target BEFORE rendering child controls. The pane is the
+            // background interaction: child buttons, editor rows, and context-menu surfaces registered
+            // later in this same layer must remain topmost. Registering the full-body click target after
+            // `factory.render` shadowed secondary clicks on every nested context surface while still
+            // exposing those dead surfaces in AccessKit.
             let pane_response = child.interact(body_rect, pane_egui_id, egui::Sense::click());
-            if pane_response.clicked() {
+            if pane_response.clicked() || (child.rect_contains_pointer(body_rect) && child.input(|input| input.pointer.any_pressed())) {
                 *active_pane = Some(pane_id.clone());
+                    let bus = crate::interop::InteractionBus::get_or_init(ui.ctx());
+                    crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
+                        bus.set_undo_focus_owner(pane_id.clone(), false);
+                    });
+            }
+            if !closed {
+                factory.render(&mut child, &render_ctx);
             }
             emit_accesskit(ui.ctx(), pane_egui_id, pane_id.as_ref(), role, &label);
+        });
+        let (projection, diagnostic) = match render_result {
+            Ok(rendered) => rendered,
+            Err(error) => (committed, Some(error)),
+        };
+        if let Some(error) = diagnostic {
+            ui.colored_label(header_palette.text_subtle, error);
         }
         drop(registry_guard);
 
@@ -495,11 +614,16 @@ impl SplitLayoutWidget {
         // close/activate this frame does not shift indices a drop relies on. A drop is the only
         // interaction that touches TWO bars, so it is the only one that needs the cross-bar
         // `apply_drop`; everything else mutates the one owning bar.
+        if let Err(error)=kumihimo.apply_asset_selection(ui.ctx().viewport_id(),tab_bars) {ui.label(error);}
         for (pane_id, resp) in &tab_responses {
             if let Some(bar) = tab_bars.get_mut(pane_id) {
                 if let Some(idx) = resp.activated_index {
                     bar.activate(idx);
                     *active_pane = Some(pane_id.clone());
+                    let bus = crate::interop::InteractionBus::get_or_init(ui.ctx());
+                    crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
+                        bus.set_undo_focus_owner(pane_id.clone(), false);
+                    });
                 }
                 if let Some((idx, pin)) = resp.pin_toggled {
                     if pin {
@@ -509,7 +633,10 @@ impl SplitLayoutWidget {
                     }
                 }
                 if let Some(idx) = resp.closed_index {
-                    bar.close_tab(idx);
+                    tab_close_requests.push(TabCloseRequest {
+                        pane_id: pane_id.clone(),
+                        tab_index: idx,
+                    });
                 }
                 // MT-020 "Close Others": close every tab EXCEPT the right-clicked one. Iterate from the
                 // highest index downward so each removal does not shift the indices still to be visited,
@@ -517,14 +644,20 @@ impl SplitLayoutWidget {
                 if let Some(keep) = resp.close_others_index {
                     for idx in (0..bar.tabs.len()).rev() {
                         if idx != keep {
-                            bar.close_tab(idx);
+                            tab_close_requests.push(TabCloseRequest {
+                                pane_id: pane_id.clone(),
+                                tab_index: idx,
+                            });
                         }
                     }
                 }
                 // MT-020 "Close All": close every tab (highest-index-first so indices stay valid).
                 if resp.close_all {
                     for idx in (0..bar.tabs.len()).rev() {
-                        bar.close_tab(idx);
+                        tab_close_requests.push(TabCloseRequest {
+                            pane_id: pane_id.clone(),
+                            tab_index: idx,
+                        });
                     }
                 }
             }
@@ -567,66 +700,30 @@ impl SplitLayoutWidget {
             }
         }
 
-        // ── Dividers ─────────────────────────────────────────────────────────────────────────────
-        // CANONICAL (React): the horizontal LINE controls `weights.horizontal` (top/bottom row split,
-        // Y); the vertical LINE controls `weights.vertical` (left/right column split, X). Line-name
-        // and weight-name match — see `SplitAxis` doc and `app/src/App.tsx`.
-        Self::divider(
-            ui,
-            SplitAxis::Horizontal,
-            area,
-            rects.divider_h,
-            &mut weights.horizontal,
-            &mut drag_state.dragging_horizontal,
-            divider_colors,
-        );
-        Self::divider(
-            ui,
-            SplitAxis::Vertical,
-            area,
-            rects.divider_v,
-            &mut weights.vertical,
-            &mut drag_state.dragging_vertical,
-            divider_colors,
-        );
+        if let Err(error) = kumihimo.reconcile_tabs(ui.ctx().viewport_id(), tab_bars) { ui.label(error); }
+        // Stable legacy keyboard/AccessKit controls remain host intentions over the Kumihimo plan.
+        let before = *weights;
+        if let Some(hit) = projection.horizontal {
+            Self::divider(ui, SplitAxis::Horizontal, hit, &mut weights.horizontal);
+        }
+        if let Some(hit) = projection.vertical {
+            Self::divider(ui, SplitAxis::Vertical, hit, &mut weights.vertical);
+        }
+        if *weights != before {
+            if let Err(error) = kumihimo.resize(ui.ctx().viewport_id(), *weights) { *weights=before;ui.label(error); }
+        }
     }
 
-    /// Render one divider: pointer drag, keyboard resize, AccessKit `Splitter` node, and the painted
-    /// line. `weight` is the split fraction this divider controls — CANONICAL React mapping:
-    /// `weights.horizontal` for the horizontal LINE (top/bottom, Y), `weights.vertical` for the
-    /// vertical LINE (left/right, X). `dragging` is the per-frame drag flag for hover/grab coloring.
-    #[allow(clippy::too_many_arguments)]
-    fn divider(
-        ui: &mut egui::Ui,
-        axis: SplitAxis,
-        area: egui::Rect,
-        hit_rect: egui::Rect,
-        weight: &mut f32,
-        dragging: &mut bool,
-        colors: DividerColors,
-    ) {
+    fn divider(ui: &mut egui::Ui, axis: SplitAxis, hit_rect: egui::Rect, weight: &mut f32) {
         let id = Self::divider_id(axis);
-        let response = ui.interact(hit_rect, id, egui::Sense::click_and_drag());
+        let response = ui.interact(hit_rect, id, egui::Sense::focusable_noninteractive());
 
-        // Cursor affordance on hover/drag.
-        if response.hovered() || response.dragged() {
+        if response.hovered() {
             let cursor = match axis {
                 SplitAxis::Horizontal => egui::CursorIcon::ResizeVertical,
                 SplitAxis::Vertical => egui::CursorIcon::ResizeHorizontal,
             };
             ui.ctx().set_cursor_icon(cursor);
-        }
-
-        // ── Pointer drag ───────────────────────────────────────────────────────────────────────
-        *dragging = response.dragged();
-        if response.dragged() {
-            let delta = match axis {
-                // +y drag moves the horizontal line down -> larger top fraction.
-                SplitAxis::Horizontal => response.drag_delta().y / area.height(),
-                // +x drag moves the vertical line right -> larger left fraction.
-                SplitAxis::Vertical => response.drag_delta().x / area.width(),
-            };
-            *weight = clamp_split(*weight + delta);
         }
 
         // Clicking the divider focuses it so the keyboard resize path below engages.
@@ -698,44 +795,8 @@ impl SplitLayoutWidget {
             node.add_action(accesskit::Action::Focus);
         });
 
-        // ── Paint the divider through the integrated rail primitive (MT-010) ─────────────────────
-        // The divider now paints via the SHARED `SplitterRail`/`RailWidget` so it renders with the
-        // SAME thin-strip-in-wider-hit geometry, corner radius, and idle/hover/grab state model as
-        // the scrollbar rails — the "integrated rail" look the C2 contract asks for. After MT-010
-        // there is ZERO direct `painter.rect_filled` for dividers in this file; all divider painting
-        // flows through `SplitterRail::paint`.
-        //
-        // COLOR NOTE: the divider keeps the MT-003 `divider_idle/hover/grab` theme tokens (mapped
-        // into a `RailColors` below), NOT the scrollbar rail palette. MT-006's contract + tests pin
-        // the divider to those tokens; MT-010 unifies the rail SHAPE/STATE-MODEL, not the divider's
-        // color identity. `disabled` is unused for dividers (they are always draggable) — set to the
-        // idle token as an inert placeholder.
-        let rail_colors = RailColors {
-            idle: colors.idle,
-            hover: colors.hover,
-            grab: colors.grab,
-            disabled: colors.idle,
-        };
-        // The painted strip is the contract's DIVIDER_THICKNESS (4px) centered in DIVIDER_HIT_THICKNESS
-        // (8px), expressed as rail dimensions so the divider and scrollbar share one geometry source.
-        let rail_dims = RailDimensions {
-            visual_thickness: DIVIDER_THICKNESS,
-            hit_thickness: DIVIDER_HIT_THICKNESS,
-            ..RailDimensions::default()
-        };
-        let orientation = match axis {
-            SplitAxis::Horizontal => RailOrientation::Horizontal,
-            SplitAxis::Vertical => RailOrientation::Vertical,
-        };
-        SplitterRail::paint(
-            ui,
-            orientation,
-            hit_rect,
-            response.hovered() || response.has_focus(),
-            *dragging,
-            rail_colors,
-            rail_dims,
-        );
+        // Pointer handles and paint belong to Kumihimo. This node only preserves the host's
+        // stable keyboard/AccessKit resize address and its existing persistence field semantics.
     }
 }
 
@@ -749,7 +810,11 @@ impl SplitLayoutWidget {
 /// oracle the unit tests assert against, hence `#[cfg(test)]`.
 #[cfg(test)]
 #[inline]
-fn divider_line_color(colors: DividerColors, hovered_or_focused: bool, dragging: bool) -> egui::Color32 {
+fn divider_line_color(
+    colors: DividerColors,
+    hovered_or_focused: bool,
+    dragging: bool,
+) -> egui::Color32 {
     if dragging {
         colors.grab
     } else if hovered_or_focused {
@@ -795,12 +860,54 @@ fn hash_pane_id(pane_id: &PaneId) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane_registry::{DirtyState, PaneAuthority, PaneRecord};
 
     const EPS: f32 = 1e-4;
 
     fn area_600() -> egui::Rect {
         // 800 wide x 600 tall, origin at (0,0) for easy arithmetic.
         egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0))
+    }
+
+    fn registry_with_panes(ids: &[&str]) -> PaneRegistry {
+        let mut registry = PaneRegistry::new();
+        for id in ids {
+            registry.insert(PaneRecord::new(
+                PaneId::from(*id),
+                PaneType::CodeSymbol,
+                "split-layout-test",
+                None,
+                LockState::Unlocked,
+                DirtyState::Clean,
+                PaneAuthority::System,
+            ));
+        }
+        registry
+    }
+
+    #[test]
+    fn one_pane_uses_single_layout_while_existing_shapes_are_preserved() {
+        assert_eq!(
+            pane_layout_kind(&registry_with_panes(&[PANE_A])),
+            PaneLayoutKind::Single
+        );
+        assert_eq!(
+            pane_layout_kind(&registry_with_panes(&[PANE_A, PANE_B])),
+            PaneLayoutKind::TwoColumn
+        );
+        assert_eq!(
+            pane_layout_kind(&registry_with_panes(&[PANE_A, PANE_B, PANE_C])),
+            PaneLayoutKind::ThreeColumn
+        );
+        assert_eq!(
+            pane_layout_kind(&registry_with_panes(&[PANE_A, PANE_B, PANE_C, PANE_D])),
+            PaneLayoutKind::LegacyGrid
+        );
+        assert_eq!(
+            pane_layout_kind(&registry_with_panes(&[PANE_B])),
+            PaneLayoutKind::LegacyGrid,
+            "only the canonical pane-a singleton collapses; restored sparse layouts stay legacy"
+        );
     }
 
     /// AC: the four pane rects tile the full area with no gap and no overlap, for several weight
@@ -822,13 +929,19 @@ mod tests {
             assert!((r.bottom_right.bottom() - area.bottom()).abs() < EPS);
 
             // Shared vertical boundary (left column right edge == right column left edge).
-            assert!((r.top_left.right() - r.top_right.left()).abs() < EPS, "v boundary top");
+            assert!(
+                (r.top_left.right() - r.top_right.left()).abs() < EPS,
+                "v boundary top"
+            );
             assert!(
                 (r.bottom_left.right() - r.bottom_right.left()).abs() < EPS,
                 "v boundary bottom"
             );
             // Shared horizontal boundary (top row bottom edge == bottom row top edge).
-            assert!((r.top_left.bottom() - r.bottom_left.top()).abs() < EPS, "h boundary left");
+            assert!(
+                (r.top_left.bottom() - r.bottom_left.top()).abs() < EPS,
+                "h boundary left"
+            );
             assert!(
                 (r.top_right.bottom() - r.bottom_right.top()).abs() < EPS,
                 "h boundary right"
@@ -856,14 +969,26 @@ mod tests {
     #[test]
     fn axis_semantics_match_react_grid() {
         let area = area_600(); // 800 x 600 at origin
-        let base = SplitWeights { vertical: 0.5, horizontal: 0.5 };
+        let base = SplitWeights {
+            vertical: 0.5,
+            horizontal: 0.5,
+        };
         let r0 = compute_split_rects(area, base);
         // Baseline: split_x at 0.5*800=400, split_y at 0.5*600=300.
-        assert!((r0.top_left.right() - 400.0).abs() < EPS, "baseline split_x");
-        assert!((r0.top_left.bottom() - 300.0).abs() < EPS, "baseline split_y");
+        assert!(
+            (r0.top_left.right() - 400.0).abs() < EPS,
+            "baseline split_x"
+        );
+        assert!(
+            (r0.top_left.bottom() - 300.0).abs() < EPS,
+            "baseline split_y"
+        );
 
         // Increase ONLY `vertical`: the COLUMN (X) split must move right; the ROW (Y) split must NOT.
-        let more_vertical = SplitWeights { vertical: 0.7, horizontal: 0.5 };
+        let more_vertical = SplitWeights {
+            vertical: 0.7,
+            horizontal: 0.5,
+        };
         let rv = compute_split_rects(area, more_vertical);
         assert!(
             (rv.top_left.right() - 0.7 * 800.0).abs() < EPS,
@@ -879,7 +1004,10 @@ mod tests {
         );
 
         // Increase ONLY `horizontal`: the ROW (Y) split must move down; the COLUMN (X) split must NOT.
-        let more_horizontal = SplitWeights { vertical: 0.5, horizontal: 0.7 };
+        let more_horizontal = SplitWeights {
+            vertical: 0.5,
+            horizontal: 0.7,
+        };
         let rh = compute_split_rects(area, more_horizontal);
         assert!(
             (rh.top_left.bottom() - 0.7 * 600.0).abs() < EPS,
@@ -920,9 +1048,15 @@ mod tests {
         assert!((clamp_split(0.5) - 0.5).abs() < EPS, "in-range unchanged");
         // Drag a near-min weight further down: clamps, never goes below SPLIT_MIN.
         let dragged = clamp_split(0.21 + (-200.0 / 600.0));
-        assert!((dragged - SPLIT_MIN).abs() < EPS, "over-drag down clamps to min");
+        assert!(
+            (dragged - SPLIT_MIN).abs() < EPS,
+            "over-drag down clamps to min"
+        );
         let dragged_up = clamp_split(0.79 + (200.0 / 600.0));
-        assert!((dragged_up - SPLIT_MAX).abs() < EPS, "over-drag up clamps to max");
+        assert!(
+            (dragged_up - SPLIT_MAX).abs() < EPS,
+            "over-drag up clamps to max"
+        );
     }
 
     /// AC: keyboard step is ±SPLIT_STEP, clamped. On the horizontal LINE, ArrowDown grows
@@ -956,8 +1090,7 @@ mod tests {
         assert!((apply_set_value(0.5) - 0.5).abs() < EPS, "0.5 -> 0.5");
     }
 
-    /// SplitWeights serializes with the exact React field names and round-trips; SplitDragState is a
-    /// separate non-serialized type (it derives no Serialize, enforced by the absence of the bound).
+    /// SplitWeights serializes with the exact React field names and round-trips.
     #[test]
     fn split_weights_serde_uses_react_field_names() {
         let w = SplitWeights {
@@ -966,7 +1099,10 @@ mod tests {
         };
         let json = serde_json::to_string(&w).expect("serialize");
         assert!(json.contains("\"vertical\""), "has vertical field: {json}");
-        assert!(json.contains("\"horizontal\""), "has horizontal field: {json}");
+        assert!(
+            json.contains("\"horizontal\""),
+            "has horizontal field: {json}"
+        );
         let back: SplitWeights = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, w);
     }
@@ -1075,17 +1211,35 @@ mod tests {
             ..RailDimensions::default()
         };
         let area = area_600();
-        let r = compute_split_rects(area, SplitWeights { vertical: 0.5, horizontal: 0.5 });
+        let r = compute_split_rects(
+            area,
+            SplitWeights {
+                vertical: 0.5,
+                horizontal: 0.5,
+            },
+        );
 
         let old_h = divider_visible_rect(SplitAxis::Horizontal, r.divider_h);
         let rail_h = RailWidget::visual_rect(RailOrientation::Horizontal, r.divider_h, dims);
-        assert!((old_h.min - rail_h.min).length() < EPS, "horizontal visual min matches rail");
-        assert!((old_h.max - rail_h.max).length() < EPS, "horizontal visual max matches rail");
+        assert!(
+            (old_h.min - rail_h.min).length() < EPS,
+            "horizontal visual min matches rail"
+        );
+        assert!(
+            (old_h.max - rail_h.max).length() < EPS,
+            "horizontal visual max matches rail"
+        );
 
         let old_v = divider_visible_rect(SplitAxis::Vertical, r.divider_v);
         let rail_v = RailWidget::visual_rect(RailOrientation::Vertical, r.divider_v, dims);
-        assert!((old_v.min - rail_v.min).length() < EPS, "vertical visual min matches rail");
-        assert!((old_v.max - rail_v.max).length() < EPS, "vertical visual max matches rail");
+        assert!(
+            (old_v.min - rail_v.min).length() < EPS,
+            "vertical visual min matches rail"
+        );
+        assert!(
+            (old_v.max - rail_v.max).length() < EPS,
+            "vertical visual max matches rail"
+        );
     }
 
     /// Divider node ids stay below the pane id base and are disjoint from the chrome ids, preserving
@@ -1107,4 +1261,44 @@ mod tests {
             assert_ne!(v, chrome);
         }
     }
+    #[test]
+    fn stacked_canonical_panes_use_horizontal_setvalue_without_replacing_the_plan() {
+        use std::sync::Arc;
+        let mut owner=crate::kumihimo::NativeHost::new().unwrap();
+        let panes:Vec<PaneId>=vec![Arc::from("pane-a"),Arc::from("pane-b")];
+        let area=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1000.0,600.0));
+        let mut weights=SplitWeights::default();owner.project(egui::ViewportId::ROOT,&panes,area,weights).unwrap();
+        owner.dock(egui::ViewportId::ROOT,&panes[0],&panes[1],kumihimo_core::Edge::Bottom).unwrap();
+        let before=owner.capture().unwrap().unwrap();
+        let projection=owner.project(egui::ViewportId::ROOT,&panes,area,weights).unwrap();
+        assert!(projection.vertical.is_none());let hit=projection.horizontal.unwrap();
+        assert!(hit.center().y>area.top()&&hit.center().y<area.bottom());
+        let ctx=egui::Context::default();
+        let _=ctx.run(egui::RawInput {screen_rect:Some(area),events:vec![egui::Event::AccessKitActionRequest(accesskit::ActionRequest {
+            action:accesskit::Action::SetValue,target:accesskit::NodeId(DIVIDER_H_NODE_ID),
+            data:Some(accesskit::ActionData::NumericValue(0.7))})],..Default::default()},|ctx| {
+            egui::CentralPanel::default().show(ctx,|ui|SplitLayoutWidget::divider(ui,SplitAxis::Horizontal,hit,
+                &mut weights.horizontal));
+        });
+        assert!((weights.horizontal-0.7).abs()<0.001);
+        owner.resize(egui::ViewportId::ROOT,weights).unwrap();
+        let after=owner.capture().unwrap().unwrap();
+        let before=kumihimo_layout_json::decode(before.model_json.as_bytes()).unwrap();
+        let after=kumihimo_layout_json::decode(after.model_json.as_bytes()).unwrap();
+        assert_eq!(before.frames,after.frames);
+        assert_eq!(before.layouts[0].plan.nodes.keys().collect::<Vec<_>>(),after.layouts[0].plan.nodes.keys().collect::<Vec<_>>());
+        // Kumihimo keeps the emptied side-by-side split as the one-child root (kumihimo-core `LayoutPlan::remove`).
+        let plan=&after.layouts[0].plan;
+        assert!(matches!(&plan.nodes[&plan.root.unwrap()],kumihimo_core::LayoutNode::Split {axis:kumihimo_core::Axis::Horizontal,children}
+            if children.len()==1&&matches!(&plan.nodes[&children[0].node],kumihimo_core::LayoutNode::Split {axis:kumihimo_core::Axis::Vertical,..})));
+        let resized=owner.project(egui::ViewportId::ROOT,&panes,area,weights).unwrap();
+        // Kumihimo 8eadc5b5 product/README.md:307: minimums and gaps are reserved first, then weights divide the spare extent.
+        // WP-KERNEL-012 packet.json#/operator_professional_desktop_ui_20261024/requirements/2: "Preserve usable minimum sizes".
+        // The host asks for a 48 px pane minimum (`NativeHost::project`) and Kumihimo's default gap of 0.
+        let minimum=48.0;
+        let expected=area.top()+minimum+weights.horizontal*(area.height()-2.0*minimum);
+        assert!((resized.horizontal.unwrap().center().y-expected).abs()<1.0);
+        assert!(resized.vertical.is_none());
+    }
+
 }

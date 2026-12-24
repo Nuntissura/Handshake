@@ -28,8 +28,8 @@ use crate::model_runtime::{
 };
 use crate::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, LedgerEvent, NoopOverflowSink, ProcessEngineKind,
-    ProcessLedgerDrain, ProcessLedgerError, ProcessLedgerStore, ProcessOwnershipRecordId,
-    ProcessStart,
+    ProcessLedgerError, ProcessLedgerStore, ProcessOwnershipRecordId, ProcessStart,
+    PumpedProcessLedgerDrain,
 };
 use crate::swarm_orchestration::{
     LiveSession, ModelInstanceId, ModelSessionFactory, RecordingSwarmSink, RunBudget, SpawnRequest,
@@ -210,8 +210,15 @@ impl ModelSessionFactory for ControllableFactory {
         }
         let record_id = ProcessOwnershipRecordId::new_v7();
         let os_pid = 41000 + request.instance_id.instance;
+        // The coordinator derives the session STOP from this START and requires
+        // its engine kind to match the requested binding (capture_session_stop
+        // in coordinator.rs); production records Candle sessions as Candle.
+        let engine_kind = match request.runtime_binding {
+            RuntimeBinding::Candle => ProcessEngineKind::Candle,
+            _ => ProcessEngineKind::LlamaCpp,
+        };
         let start = ProcessStart::new(
-            ProcessEngineKind::LlamaCpp,
+            engine_kind,
             request.owner_role.clone(),
             request.owner_wp.clone(),
         )
@@ -249,9 +256,13 @@ impl ModelSessionFactory for ControllableFactory {
             .unwrap()
             .insert(request.instance_id, (shared.clone(), model_id));
 
-        let teardown: crate::swarm_orchestration::SessionTeardown = Box::new(move || {
+        let owned = Arc::new(tokio::sync::Mutex::new(owned));
+        let teardown: crate::swarm_orchestration::SessionTeardown = Arc::new(move || {
+            let owned = Arc::clone(&owned);
             Box::pin(async move {
                 owned
+                    .lock()
+                    .await
                     .unload(model_id)
                     .await
                     .map_err(|e| SwarmError::Internal(e.to_string()))
@@ -268,23 +279,15 @@ impl ModelSessionFactory for ControllableFactory {
     }
 }
 
-/// Resolver backed by the factory's `handed_out` map: returns exactly the
-/// runtime the coordinator registered for the session. This is a REAL resolver
-/// (it hands back the live worker the coordinator drives), standing in for the
-/// production coordinator accessor the platform gap calls for.
+/// Resolver backed by the factory's `handed_out` map: returns the model id paired
+/// with exactly the runtime the coordinator registered for the session. Runtime
+/// generation and scoring remain coordinator-managed, matching production.
 struct FactoryRuntimeResolver {
     handed_out:
         Arc<Mutex<std::collections::HashMap<ModelInstanceId, (Arc<dyn ModelRuntime>, ModelId)>>>,
 }
 
 impl SessionRuntimeResolver for FactoryRuntimeResolver {
-    fn runtime_for(&self, instance_id: ModelInstanceId) -> Option<Arc<dyn ModelRuntime>> {
-        self.handed_out
-            .lock()
-            .unwrap()
-            .get(&instance_id)
-            .map(|(rt, _)| rt.clone())
-    }
     fn model_id_for(&self, instance_id: ModelInstanceId) -> Option<ModelId> {
         self.handed_out
             .lock()
@@ -309,17 +312,21 @@ impl ProcessLedgerStore for InMemoryStore {
         Ok(())
     }
 }
-fn ledger_pair() -> (LedgerBatcher, ProcessLedgerDrain) {
-    LedgerBatcher::manual_for_tests(
+/// Session STOP rows are persisted with a store-level durable ACK by the
+/// coordinator, so the test ledger is pumped like the production background
+/// writer; `drain` still observes each row exactly once.
+fn ledger_pair() -> (LedgerBatcher, PumpedProcessLedgerDrain) {
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
             capacity: 4096,
             ..LedgerBatcherConfig::default()
         },
         Arc::new(NoopOverflowSink),
     )
-    .expect("manual ledger")
+    .expect("manual ledger");
+    (ledger, PumpedProcessLedgerDrain::start(drain))
 }
-async fn drain(drain: &ProcessLedgerDrain, store: Arc<InMemoryStore>) -> Vec<LedgerEvent> {
+async fn drain(drain: &PumpedProcessLedgerDrain, store: Arc<InMemoryStore>) -> Vec<LedgerEvent> {
     drain.drain_available_to(store.clone()).await.unwrap();
     store.events.lock().unwrap().clone()
 }
@@ -387,7 +394,7 @@ fn build(
     Arc<SwarmCoordinator>,
     Arc<ControllableFactory>,
     ParallelDistillOrchestrator,
-    ProcessLedgerDrain,
+    PumpedProcessLedgerDrain,
 ) {
     let (ledger, drain_h) = ledger_pair();
     let mut factory = ControllableFactory::new(ledger.clone(), work_delay);
@@ -399,7 +406,7 @@ fn build(
     let budget = RunBudget::defaulted(4)
         .with_concurrency(4)
         .with_lifetime_spawns(1000);
-    let coordinator = Arc::new(SwarmCoordinator::new(
+    let coordinator = Arc::new(SwarmCoordinator::new_legacy_without_dexterity_for_tests(
         SwarmConfig::new(budget),
         factory.clone(),
         sink,
@@ -657,7 +664,12 @@ async fn real_parallel_tinyllama_teacher_student_generates() {
     let (ledger, drain_h) = ledger_pair();
     let store = Arc::new(InMemoryStore::default());
     let sink = Arc::new(RecordingSwarmSink::new());
-    let prod_factory = Arc::new(ProductionModelSessionFactory::local_only(ledger.clone()));
+    let prod_factory = Arc::new(
+        ProductionModelSessionFactory::local_only(ledger.clone()).with_durable_worktree_vm_store(
+            &crate::swarm_orchestration::production_factory::tests::scoped_test_model_lane_store()
+                .await,
+        ),
+    );
     // A resolver over the production factory is the platform gap (the production
     // coordinator has no public runtime accessor). For the real proof we drive
     // the production FACTORY directly to obtain the two live runtimes, spawn the
@@ -665,7 +677,7 @@ async fn real_parallel_tinyllama_teacher_student_generates() {
     // teacher generate on the factory-provided runtime. This proves real
     // parallel teacher+student generation end-to-end.
     let budget = RunBudget::defaulted(4).with_concurrency(4);
-    let coordinator = Arc::new(SwarmCoordinator::new(
+    let coordinator = Arc::new(SwarmCoordinator::new_legacy_without_dexterity_for_tests(
         SwarmConfig::new(budget),
         prod_factory.clone(),
         sink,

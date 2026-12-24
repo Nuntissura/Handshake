@@ -1,15 +1,16 @@
 use std::sync::Arc;
 
+use futures::future::BoxFuture;
 use tracing::warn;
 
 use crate::process_ledger::LedgerBatcher;
 
 use super::{
     AdapterId, CloudHypervisorAdapter, CloudHypervisorConfig, DockerAdapter, DockerConfig,
-    GvisorAdapter, GvisorConfig, LedgerDecorator, SandboxAdapter, SandboxAdapterError,
-    SandboxAdapterRegistry, SandboxSettings, Wsl2PodmanAdapter, Wsl2PodmanConfig,
-    CLOUD_HYPERVISOR_ADAPTER_ID, DOCKER_ADAPTER_ID, GVISOR_ADAPTER_ID,
-    WINDOWS_NATIVE_JAIL_ADAPTER_ID, WSL2_PODMAN_ADAPTER_ID,
+    GvisorAdapter, GvisorConfig, HandshakeNativeSandboxAdapter, LedgerDecorator, SandboxAdapter,
+    SandboxAdapterError, SandboxAdapterRegistry, SandboxSettings, Wsl2PodmanAdapter,
+    Wsl2PodmanConfig, CLOUD_HYPERVISOR_ADAPTER_ID, DOCKER_ADAPTER_ID, GVISOR_ADAPTER_ID,
+    HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID, WINDOWS_NATIVE_JAIL_ADAPTER_ID, WSL2_PODMAN_ADAPTER_ID,
 };
 
 pub const WINDOWS_NATIVE_JAIL_MT045_DECISION_RECORD: &str =
@@ -27,64 +28,12 @@ pub fn build_default_registry() -> Result<SandboxAdapterRegistry, SandboxAdapter
 }
 
 pub async fn build_default_registry_async() -> Result<SandboxAdapterRegistry, SandboxAdapterError> {
-    let mut adapters: Vec<Arc<dyn SandboxAdapter>> = Vec::new();
+    default_registry_from(probe_available_adapters().await)
+}
 
-    match Wsl2PodmanAdapter::try_new(Wsl2PodmanConfig::default()).await {
-        Ok(adapter) => adapters.push(Arc::new(adapter)),
-        Err(error) => warn!(
-            adapter_id = WSL2_PODMAN_ADAPTER_ID,
-            error = %error,
-            "skipping unavailable sandbox adapter during bootstrap"
-        ),
-    }
-
-    match super::WindowsNativeJailAdapter::try_new().await {
-        Ok(adapter) => adapters.push(Arc::new(adapter)),
-        Err(error) => warn!(
-            adapter_id = WINDOWS_NATIVE_JAIL_ADAPTER_ID,
-            decision_record = WINDOWS_NATIVE_JAIL_MT045_DECISION_RECORD,
-            error = %error,
-            "skipping unavailable sandbox adapter during bootstrap"
-        ),
-    }
-
-    match DockerAdapter::try_new(DockerConfig::default()).await {
-        Ok(adapter) => adapters.push(Arc::new(adapter)),
-        Err(error) => warn!(
-            adapter_id = DOCKER_ADAPTER_ID,
-            error = %error,
-            "skipping unavailable sandbox adapter during bootstrap"
-        ),
-    }
-
-    // Tier-2 syscall-isolation (gVisor / runsc) sandbox. Available only on WSL2
-    // hosts where runsc can actually start a sandbox; try_new performs a real
-    // availability probe (binary present + a live smoke sandbox) and returns
-    // AdapterUnavailable elsewhere so this block silently skips. It is never the
-    // implicit default adapter; selection reaches it only via a Tier-2
-    // isolation requirement.
-    match GvisorAdapter::try_new(GvisorConfig::default()).await {
-        Ok(adapter) => adapters.push(Arc::new(adapter)),
-        Err(error) => warn!(
-            adapter_id = GVISOR_ADAPTER_ID,
-            error = %error,
-            "skipping unavailable sandbox adapter during bootstrap"
-        ),
-    }
-
-    // Tier-3 hardware-virtualized microVM. Available only on WSL2 + KVM hosts;
-    // try_new performs a real availability probe and returns AdapterUnavailable
-    // elsewhere so this block silently skips. It is never the default adapter;
-    // selection reaches it only via a Tier-3 isolation requirement.
-    match CloudHypervisorAdapter::try_new(CloudHypervisorConfig::default()).await {
-        Ok(adapter) => adapters.push(Arc::new(adapter)),
-        Err(error) => warn!(
-            adapter_id = CLOUD_HYPERVISOR_ADAPTER_ID,
-            error = %error,
-            "skipping unavailable sandbox adapter during bootstrap"
-        ),
-    }
-
+fn default_registry_from(
+    adapters: Vec<Arc<dyn SandboxAdapter>>,
+) -> Result<SandboxAdapterRegistry, SandboxAdapterError> {
     let settings = SandboxSettings {
         docker_explicit_opt_in: docker_explicit_opt_in_from_env(),
         ..SandboxSettings::default()
@@ -95,6 +44,232 @@ pub async fn build_default_registry_async() -> Result<SandboxAdapterRegistry, Sa
         adapters,
         settings.docker_explicit_opt_in,
     )
+}
+
+/// The sandboxes found by one round of probes. Opening a workspace probes once and builds both of
+/// its registries from this value.
+///
+/// The registries share the adapters. Recovery only calls `cleanup_after_restart`, which works from
+/// the stored process row and records nothing in the adapter. An adapter that is no longer available
+/// when it is used refuses there, as it does later in the life of a registry.
+#[cfg(any(test, feature = "app-runtime"))]
+pub(crate) struct ProbedSandboxes(Vec<Arc<dyn SandboxAdapter>>);
+
+#[cfg(any(test, feature = "app-runtime"))]
+impl ProbedSandboxes {
+    #[cfg(feature = "app-runtime")]
+    pub(crate) async fn probe() -> Self {
+        Self(probe_available_adapters().await)
+    }
+
+    /// The adapter lookup used only by restart recovery.
+    ///
+    /// Recovery resolves the adapter recorded on each durable process row. It does
+    /// not select an execution default, so a host whose only available adapter is
+    /// explicit-only must still be able to recover its matching prior processes.
+    /// Normal execution uses [`ProbedSandboxes::into_process_registry`] and its
+    /// default-selection restrictions.
+    pub(crate) fn startup_recovery_registry(&self) -> SandboxAdapterRegistry {
+        build_startup_recovery_registry_from_adapters(
+            self.0.clone(),
+            docker_explicit_opt_in_from_env(),
+        )
+    }
+
+    /// What `production_process_sandbox_registry_async` builds, without probing again.
+    ///
+    /// Takes the probed set, so that afterwards only the registry keeps the adapters alive.
+    pub(crate) fn into_process_registry(
+        self,
+    ) -> Result<SandboxAdapterRegistry, SandboxAdapterError> {
+        let mut registry = default_registry_from(self.0)?;
+        registry.register(Arc::new(super::palmistry_watcher::PalmistryWatcherAdapter));
+        Ok(registry)
+    }
+}
+
+/// Probes the sandboxes and builds only the lookup of restart recovery. Opening a workspace uses
+/// [`ProbedSandboxes`] instead, so that it probes once for both registries.
+pub async fn build_startup_recovery_registry_async() -> SandboxAdapterRegistry {
+    build_startup_recovery_registry_from_adapters(
+        probe_available_adapters().await,
+        docker_explicit_opt_in_from_env(),
+    )
+}
+
+pub fn build_startup_recovery_registry_from_adapters(
+    adapters: Vec<Arc<dyn SandboxAdapter>>,
+    docker_explicit_opt_in: bool,
+) -> SandboxAdapterRegistry {
+    // The registry type requires a default ID, but restart recovery never uses
+    // it: RegistryStartupProcessCleanup performs exact durable adapter lookup.
+    // Keep the ordinary configured default identity as an inert sentinel so no
+    // explicit-only adapter is accidentally promoted to an execution default.
+    let mut registry = SandboxAdapterRegistry::new(AdapterId::new(WSL2_PODMAN_ADAPTER_ID));
+    registry.set_docker_explicit_opt_in(docker_explicit_opt_in);
+    for adapter in adapters {
+        registry.register(adapter);
+    }
+    registry
+}
+
+/// Every sandbox that is available, each probed once, or twice when its first probe was late.
+async fn probe_available_adapters() -> Vec<Arc<dyn SandboxAdapter>> {
+    SandboxProbes::of_this_host().run().await
+}
+
+type ProbeResult = Result<Arc<dyn SandboxAdapter>, SandboxAdapterError>;
+
+/// Starts one availability probe. A late probe is started a second time.
+type SandboxProbe = Box<dyn Fn() -> BoxFuture<'static, ProbeResult> + Send + Sync>;
+
+/// The availability probes. None of them starts before [`SandboxProbes::run`].
+struct SandboxProbes {
+    podman: SandboxProbe,
+    windows_native_jail: SandboxProbe,
+    docker: SandboxProbe,
+    gvisor: SandboxProbe,
+    cloud_hypervisor: SandboxProbe,
+}
+
+impl SandboxProbes {
+    fn of_this_host() -> Self {
+        Self {
+            podman: Box::new(|| {
+                Box::pin(async {
+                    let adapter = Wsl2PodmanAdapter::try_new(Wsl2PodmanConfig::default()).await?;
+                    Ok(Arc::new(adapter) as Arc<dyn SandboxAdapter>)
+                })
+            }),
+            // This probe blocks its thread while it waits for the file rights lock. On a thread of
+            // its own it does not hold up the others.
+            windows_native_jail: Box::new(|| {
+                Box::pin(async {
+                    let runtime = tokio::runtime::Handle::current();
+                    let adapter = tokio::task::spawn_blocking(move || {
+                        runtime.block_on(super::WindowsNativeJailAdapter::try_new())
+                    })
+                    .await
+                    .map_err(|error| {
+                        SandboxAdapterError::AdapterUnavailable {
+                            adapter_id: AdapterId::new(WINDOWS_NATIVE_JAIL_ADAPTER_ID),
+                            reason: format!("the probe ended without a result: {error}"),
+                        }
+                    })??;
+                    Ok(Arc::new(adapter) as Arc<dyn SandboxAdapter>)
+                })
+            }),
+            docker: Box::new(|| {
+                Box::pin(async {
+                    let adapter = DockerAdapter::try_new(DockerConfig::default()).await?;
+                    Ok(Arc::new(adapter) as Arc<dyn SandboxAdapter>)
+                })
+            }),
+            // Tier-2 syscall-isolation (gVisor / runsc) sandbox. Available only on WSL2
+            // hosts where runsc can actually start a sandbox; try_new performs a real
+            // availability probe (binary present + a live smoke sandbox) and returns
+            // AdapterUnavailable elsewhere. It is never the implicit default adapter;
+            // selection reaches it only via a Tier-2 isolation requirement.
+            gvisor: Box::new(|| {
+                Box::pin(async {
+                    let adapter = GvisorAdapter::try_new(GvisorConfig::default()).await?;
+                    Ok(Arc::new(adapter) as Arc<dyn SandboxAdapter>)
+                })
+            }),
+            // Tier-3 hardware-virtualized microVM. Available only on WSL2 + KVM hosts;
+            // try_new performs a real availability probe and returns AdapterUnavailable
+            // elsewhere. It is never the default adapter; selection reaches it only via
+            // a Tier-3 isolation requirement.
+            cloud_hypervisor: Box::new(|| {
+                Box::pin(async {
+                    let adapter =
+                        CloudHypervisorAdapter::try_new(CloudHypervisorConfig::default()).await?;
+                    Ok(Arc::new(adapter) as Arc<dyn SandboxAdapter>)
+                })
+            }),
+        }
+    }
+
+    /// Runs the probes and returns the available adapters in one fixed order, whichever probe
+    /// answers first: the default falls back to the first one that is allowed.
+    ///
+    /// The three probes inside WSL run one after another. The first can have to start WSL. Side by
+    /// side, the shorter time limit of the gVisor probe would also have to cover that start, and an
+    /// installed gVisor could be reported as unavailable.
+    async fn run(self) -> Vec<Arc<dyn SandboxAdapter>> {
+        let Self {
+            podman,
+            windows_native_jail,
+            docker,
+            gvisor,
+            cloud_hypervisor,
+        } = self;
+        let in_wsl = async {
+            let podman = probed(WSL2_PODMAN_ADAPTER_ID, &podman).await;
+            let gvisor = probed(GVISOR_ADAPTER_ID, &gvisor).await;
+            let cloud_hypervisor = probed(CLOUD_HYPERVISOR_ADAPTER_ID, &cloud_hypervisor).await;
+            (podman, gvisor, cloud_hypervisor)
+        };
+        let windows_native_jail =
+            async { probed(WINDOWS_NATIVE_JAIL_ADAPTER_ID, &windows_native_jail).await };
+        let docker = async { probed(DOCKER_ADAPTER_ID, &docker).await };
+        let ((podman, gvisor, cloud_hypervisor), windows_native_jail, docker) =
+            tokio::join!(in_wsl, windows_native_jail, docker);
+
+        // Attached Official-CLI execution is a distinct capability from the
+        // detached Windows-native jail. Register the Handshake-owned attached
+        // adapter in the process-wide registry; request routing still selects it
+        // explicitly and never changes the configured default adapter.
+        let attached: Arc<dyn SandboxAdapter> = Arc::new(HandshakeNativeSandboxAdapter::new());
+        [
+            Some(attached),
+            podman,
+            windows_native_jail,
+            docker,
+            gvisor,
+            cloud_hypervisor,
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+/// The adapter of a probe that succeeded. Every other result is logged and counts as unavailable.
+/// Only a probe that ran into its time limit is made once more, with the same limit.
+async fn probed(adapter_id: &'static str, probe: &SandboxProbe) -> Option<Arc<dyn SandboxAdapter>> {
+    let mut result = probe().await;
+    let late = result.as_ref().err().filter(|error| ran_out_of_time(error));
+    if let Some(error) = late {
+        warn!(adapter_id, error = %error, "sandbox probe ran out of time; probing once more");
+        result = probe().await;
+    }
+    let error = match result {
+        Ok(adapter) => return Some(adapter),
+        Err(error) => error,
+    };
+    if adapter_id == WINDOWS_NATIVE_JAIL_ADAPTER_ID {
+        warn!(
+            adapter_id,
+            decision_record = WINDOWS_NATIVE_JAIL_MT045_DECISION_RECORD,
+            error = %error,
+            "skipping unavailable sandbox adapter during bootstrap"
+        );
+    } else {
+        warn!(
+            adapter_id,
+            error = %error,
+            "skipping unavailable sandbox adapter during bootstrap"
+        );
+    }
+    None
+}
+
+/// The adapters report a passed time limit only in the text of their error: `timed out after` for a
+/// command, `mutex exceeded` for the locks of the Windows jail.
+fn ran_out_of_time(error: &SandboxAdapterError) -> bool {
+    let error = error.to_string();
+    error.contains("timed out after ") || error.contains("mutex exceeded ")
 }
 
 pub fn build_registry_from_adapters(
@@ -143,18 +318,23 @@ pub fn build_registry_from_adapters_with_ledger(
         let fallback = available_adapter_ids
             .iter()
             .find(|adapter_id| implicit_default_fallback_allowed(adapter_id))
-            .ok_or_else(|| SandboxAdapterError::AdapterUnavailable {
-                adapter_id: preferred_default_adapter_id.clone(),
-                reason: format!(
-                    "no implicit default sandbox adapter available during bootstrap; {DOCKER_ADAPTER_ID} remains compat-only and {WINDOWS_NATIVE_JAIL_ADAPTER_ID} requires explicit Win32-native selection"
-                ),
-            })?
-            .clone();
-        warn!(
-            adapter_id = %fallback,
-            "preferred sandbox adapter unavailable; using first available fallback as registry default"
-        );
-        fallback
+            .cloned();
+        match fallback {
+            Some(fallback) => {
+                warn!(
+                    adapter_id = %fallback,
+                    "preferred sandbox adapter unavailable; using first available fallback as registry default"
+                );
+                fallback
+            }
+            None => {
+                warn!(
+                    adapter_id = %preferred_default_adapter_id,
+                    "only explicit-selection sandbox adapters are available; preserving the unavailable preferred default so implicit jobs fail closed"
+                );
+                preferred_default_adapter_id
+            }
+        }
     };
 
     let mut registry = SandboxAdapterRegistry::new(default_adapter_id);
@@ -177,6 +357,7 @@ fn implicit_default_fallback_allowed(adapter_id: &AdapterId) -> bool {
     !matches!(
         adapter_id.as_str(),
         DOCKER_ADAPTER_ID
+            | HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID
             | WINDOWS_NATIVE_JAIL_ADAPTER_ID
             | CLOUD_HYPERVISOR_ADAPTER_ID
             | GVISOR_ADAPTER_ID
@@ -210,6 +391,8 @@ fn docker_explicit_opt_in_from_env() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sandbox::GpuPassthrough;
+    use std::sync::Mutex;
 
     #[test]
     fn empty_adapter_registry_bootstraps_without_outside_app_dependency() {
@@ -223,5 +406,147 @@ mod tests {
             WSL2_PODMAN_ADAPTER_ID
         );
         assert!(registry.get(registry.default_adapter_id()).is_none());
+    }
+
+    #[test]
+    fn attached_native_adapter_is_registered_but_never_becomes_implicit_default() {
+        let registry = build_registry_from_adapters(
+            AdapterId::new(WSL2_PODMAN_ADAPTER_ID),
+            vec![Arc::new(HandshakeNativeSandboxAdapter::new())],
+            false,
+        )
+        .expect("explicit-selection attached adapter should not block bootstrap");
+
+        assert!(registry
+            .get(&AdapterId::new(HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID))
+            .is_some());
+        assert_eq!(
+            registry.default_adapter_id().as_str(),
+            WSL2_PODMAN_ADAPTER_ID
+        );
+    }
+
+    fn not_available(adapter_id: &str, reason: &str) -> SandboxAdapterError {
+        SandboxAdapterError::AdapterUnavailable {
+            adapter_id: AdapterId::new(adapter_id),
+            reason: reason.to_owned(),
+        }
+    }
+
+    /// A probe that writes down that it was asked and then fails with `reason`.
+    fn asked_probe(
+        adapter_id: &'static str,
+        asked: &Arc<Mutex<Vec<&'static str>>>,
+        reason: &'static str,
+    ) -> SandboxProbe {
+        let asked = Arc::clone(asked);
+        Box::new(move || {
+            asked.lock().expect("asked").push(adapter_id);
+            Box::pin(async move { Err(not_available(adapter_id, reason)) })
+        })
+    }
+
+    /// Podman is late once and then waits for Docker, gVisor is late twice, the others are absent.
+    #[tokio::test]
+    async fn sandboxes_are_probed_side_by_side_once_more_when_late_and_listed_in_a_fixed_order() {
+        let asked: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+        let docker_answered = Arc::new(tokio::sync::Notify::new());
+        let probes = SandboxProbes {
+            podman: {
+                let asked = Arc::clone(&asked);
+                let docker_answered = Arc::clone(&docker_answered);
+                Box::new(move || {
+                    let mut asked = asked.lock().expect("asked");
+                    let late = !asked.contains(&WSL2_PODMAN_ADAPTER_ID);
+                    asked.push(WSL2_PODMAN_ADAPTER_ID);
+                    let docker_answered = Arc::clone(&docker_answered);
+                    Box::pin(async move {
+                        if late {
+                            let reason = "command timed out after 30000ms";
+                            return Err(not_available(WSL2_PODMAN_ADAPTER_ID, reason));
+                        }
+                        docker_answered.notified().await;
+                        Ok(Arc::new(Wsl2PodmanAdapter::with_config_and_gpu_for_tests(
+                            Wsl2PodmanConfig::default(),
+                            GpuPassthrough::None,
+                        )) as Arc<dyn SandboxAdapter>)
+                    })
+                })
+            },
+            windows_native_jail: asked_probe(
+                WINDOWS_NATIVE_JAIL_ADAPTER_ID,
+                &asked,
+                "not on this host",
+            ),
+            docker: Box::new(move || {
+                docker_answered.notify_one();
+                Box::pin(async {
+                    Ok(Arc::new(DockerAdapter::with_config_and_gpu_for_tests(
+                        DockerConfig::default(),
+                        GpuPassthrough::None,
+                    )) as Arc<dyn SandboxAdapter>)
+                })
+            }),
+            gvisor: asked_probe(
+                GVISOR_ADAPTER_ID,
+                &asked,
+                "wsl runsc binary probe failed: gvisor sandbox exec timed out after 20000ms",
+            ),
+            cloud_hypervisor: asked_probe(CLOUD_HYPERVISOR_ADAPTER_ID, &asked, "not on this host"),
+        };
+        let adapters = tokio::time::timeout(std::time::Duration::from_secs(10), probes.run())
+            .await
+            .expect("the docker probe does not wait for the podman probe");
+        let found: Vec<AdapterId> = adapters
+            .iter()
+            .map(|adapter| adapter.capabilities().adapter_id)
+            .collect();
+        assert_eq!(
+            found,
+            [
+                HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID,
+                WSL2_PODMAN_ADAPTER_ID,
+                DOCKER_ADAPTER_ID
+            ]
+            .map(AdapterId::new)
+        );
+
+        let mut asked = asked.lock().expect("asked").clone();
+        let jail_asked = asked.len();
+        asked.retain(|adapter_id| *adapter_id != WINDOWS_NATIVE_JAIL_ADAPTER_ID);
+        assert_eq!(jail_asked - asked.len(), 1, "an absent jail is asked once");
+        assert_eq!(
+            asked,
+            [
+                WSL2_PODMAN_ADAPTER_ID,
+                WSL2_PODMAN_ADAPTER_ID,
+                GVISOR_ADAPTER_ID,
+                GVISOR_ADAPTER_ID,
+                CLOUD_HYPERVISOR_ADAPTER_ID
+            ]
+        );
+    }
+
+    #[test]
+    fn both_registries_of_an_opening_use_the_adapters_of_one_probe() {
+        let sandboxes = ProbedSandboxes(vec![Arc::new(
+            Wsl2PodmanAdapter::with_config_and_gpu_for_tests(
+                Wsl2PodmanConfig::default(),
+                GpuPassthrough::None,
+            ),
+        )]);
+        let recovery = sandboxes.startup_recovery_registry();
+        let process = sandboxes.into_process_registry().expect("process registry");
+
+        let podman = AdapterId::new(WSL2_PODMAN_ADAPTER_ID);
+        assert!(Arc::ptr_eq(
+            &recovery.get(&podman).expect("podman for recovery"),
+            &process.get(&podman).expect("podman for new processes"),
+        ));
+        let docker = AdapterId::new(DOCKER_ADAPTER_ID);
+        assert!(recovery.get(&docker).is_none() && process.get(&docker).is_none());
+        let watcher =
+            AdapterId::new(crate::sandbox::palmistry_watcher::PALMISTRY_WATCHER_ADAPTER_ID);
+        assert!(process.get(&watcher).is_some());
     }
 }

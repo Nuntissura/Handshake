@@ -20,7 +20,7 @@
 //!    default emitter in untouched call sites.
 //!  - [`InMemoryStubFrRecorder`] — async-capable in-memory recorder for
 //!    integration assertions.
-//!  - [`PostgresFrRecorder`] — production sink. Adapts MT-191's batched-
+//!  - [`SurrealFrRecorder`] — production sink. Adapts MT-191's batched-
 //!    channel pattern: every `record` call non-blockingly sends onto a
 //!    bounded mpsc; a background flusher drains the channel into
 //!    `kernel_event_ledger` in batched inserts. The recorder's [`Drop`]
@@ -47,6 +47,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::fmt;
 use std::future::Future;
 use std::hash::{Hash, Hasher};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -54,8 +55,9 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
+use surrealdb::types::SurrealValue;
 use thiserror::Error;
+use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -63,6 +65,7 @@ use uuid::Uuid;
 
 use super::fr_event_registry::FrEventId;
 use super::spans::SpanId;
+use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
 
 /// Default sample rate when [`SpanFrEmitterConfig::default`] is used.
 /// `1.0` means "emit every span boundary".
@@ -73,19 +76,20 @@ pub const DEFAULT_SAMPLE_RATE: f32 = 1.0;
 /// "failures are never silently dropped".
 pub const DEFAULT_FORCE_EMIT_FAILURES: bool = true;
 
-/// Default mpsc capacity for [`PostgresFrRecorder`]. Sized for ~1k
+/// Default mpsc capacity for [`SurrealFrRecorder`]. Sized for ~1k
 /// in-flight span events; producers `try_send` and fall back to
 /// dropping with [`FrRecorderError::Backpressure`] when full so a
-/// slow Postgres does not block span Drop.
-pub const DEFAULT_POSTGRES_CHANNEL_CAPACITY: usize = 1024;
+/// slow store does not block span Drop.
+pub const DEFAULT_LEDGER_CHANNEL_CAPACITY: usize = 1024;
 
 /// Default batch size for the background flusher.
-pub const DEFAULT_POSTGRES_BATCH_SIZE: usize = 64;
+pub const DEFAULT_LEDGER_BATCH_SIZE: usize = 64;
 
 /// Default flush interval (events are flushed at the earlier of
 /// batch_size reached OR interval elapsed since the first queued
 /// event in the current batch).
-pub const DEFAULT_POSTGRES_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
+pub const DEFAULT_LEDGER_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
+const DROP_ABORT_JOIN_GRACE: Duration = Duration::from_millis(250);
 
 /// Source-component string written into `kernel_event_ledger.source_component`.
 pub const FR_EMITTER_SOURCE_COMPONENT: &str = "flight_recorder.span_fr_emitter";
@@ -102,16 +106,23 @@ pub enum FrRecorderError {
     /// [`SpanFrEmitter`] before the recorder is even called.
     #[error("recorder backpressure: in-flight channel full")]
     Backpressure,
-    /// Underlying Postgres write failed; the flusher logs and
+    /// Underlying embedded-store write failed; the flusher logs and
     /// continues (does not poison the recorder).
-    #[error("sqlx error: {0}")]
-    Sqlx(#[from] sqlx::Error),
+    #[error("embedded store error: {0}")]
+    Storage(#[from] SurrealStorageError),
     /// JSON serialisation failed.
     #[error("serde_json error: {0}")]
     Serde(#[from] serde_json::Error),
     /// Recorder was already shut down (Drop signalled the flusher).
     #[error("recorder is shut down")]
     Shutdown,
+    /// Cooperative shutdown exceeded its bounded wait and the flusher was
+    /// aborted. The caller must treat all unconfirmed queued events as lost.
+    #[error("recorder shutdown timed out after {waited_ms} ms")]
+    ShutdownTimeout { waited_ms: u64 },
+    /// The background flusher panicked or was cancelled.
+    #[error("recorder flusher join failed: {0}")]
+    Join(String),
 }
 
 // ---------------- SpanContextRef ----------------
@@ -164,11 +175,11 @@ impl SpanContextRef {
 pub type RecordFuture<'a> = Pin<Box<dyn Future<Output = Result<(), FrRecorderError>> + Send + 'a>>;
 
 /// MT-199 canonical recorder trait. Async by construction so a
-/// Postgres-backed recorder can lean on tokio mpsc + sqlx without
-/// blocking the Drop path.
+/// store-backed recorder can lean on tokio mpsc + the embedded
+/// SurrealDB store without blocking the Drop path.
 ///
 /// Implementations MUST be cheap on the calling thread; the
-/// [`PostgresFrRecorder`] satisfies this by `try_send`-ing onto a
+/// [`SurrealFrRecorder`] satisfies this by `try_send`-ing onto a
 /// bounded channel and returning immediately.
 pub trait FrRecorder: Send + Sync {
     fn record<'a>(
@@ -588,10 +599,10 @@ pub fn current_span_emitter() -> Option<Arc<SpanFrEmitter>> {
     CURRENT_SPAN_EMITTER.try_with(|e| Arc::clone(e)).ok()
 }
 
-// ---------------- PostgresFrRecorder ----------------
+// ---------------- SurrealFrRecorder ----------------
 
 #[derive(Debug, Clone)]
-pub struct PostgresFrRecorderConfig {
+pub struct SurrealFrRecorderConfig {
     pub channel_capacity: usize,
     pub batch_size: usize,
     pub flush_interval: Duration,
@@ -599,28 +610,31 @@ pub struct PostgresFrRecorderConfig {
     pub session_run_id: String,
 }
 
-impl Default for PostgresFrRecorderConfig {
+impl Default for SurrealFrRecorderConfig {
     fn default() -> Self {
         Self {
-            channel_capacity: DEFAULT_POSTGRES_CHANNEL_CAPACITY,
-            batch_size: DEFAULT_POSTGRES_BATCH_SIZE,
-            flush_interval: DEFAULT_POSTGRES_FLUSH_INTERVAL,
+            channel_capacity: DEFAULT_LEDGER_CHANNEL_CAPACITY,
+            batch_size: DEFAULT_LEDGER_BATCH_SIZE,
+            flush_interval: DEFAULT_LEDGER_FLUSH_INTERVAL,
             kernel_task_run_id: "mt199-default-task-run".to_string(),
             session_run_id: "mt199-default-session-run".to_string(),
         }
     }
 }
 
-struct PostgresFrRecorderEnvelope {
+#[derive(Clone)]
+struct SurrealFrRecorderEnvelope {
+    event_uuid: Uuid,
+    idempotency_key: String,
     event_id: FrEventId,
     payload: JsonValue,
     span_context: Option<SpanContextRef>,
     queued_at: DateTime<Utc>,
 }
 
-/// Postgres-backed `FrRecorder`. Adapts MT-191's batched channel
-/// pattern: producers `try_send` onto a bounded mpsc; a background
-/// flusher drains the queue into `kernel_event_ledger`.
+/// Embedded-SurrealDB-backed `FrRecorder`. Adapts MT-191's batched
+/// channel pattern: producers `try_send` onto a bounded mpsc; a
+/// background flusher drains the queue into `kernel_event_ledger`.
 ///
 /// Span Drop is non-blocking: a full channel returns
 /// [`FrRecorderError::Backpressure`] which the span path treats as a
@@ -629,21 +643,24 @@ struct PostgresFrRecorderEnvelope {
 /// — failures are dropped only if the channel is full AND the
 /// flusher cannot keep up, which is a system-level back-pressure
 /// signal worth surfacing on its own.
-pub struct PostgresFrRecorder {
-    tx: mpsc::Sender<PostgresFrRecorderEnvelope>,
-    flusher: Option<JoinHandle<()>>,
+pub struct SurrealFrRecorder {
+    tx: mpsc::Sender<SurrealFrRecorderEnvelope>,
+    flusher: Option<JoinHandle<Result<(), FrRecorderError>>>,
     shutdown_tx: Option<mpsc::Sender<()>>,
+    origin_runtime: Handle,
 }
 
-impl PostgresFrRecorder {
-    pub fn spawn(pool: PgPool, cfg: PostgresFrRecorderConfig) -> Self {
-        let (tx, rx) = mpsc::channel::<PostgresFrRecorderEnvelope>(cfg.channel_capacity);
+impl SurrealFrRecorder {
+    pub fn spawn(storage: SurrealStorage, cfg: SurrealFrRecorderConfig) -> Self {
+        let (tx, rx) = mpsc::channel::<SurrealFrRecorderEnvelope>(cfg.channel_capacity);
         let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>(1);
-        let flusher = tokio::spawn(flusher_loop(pool, cfg, rx, shutdown_rx));
+        let origin_runtime = Handle::current();
+        let flusher = origin_runtime.spawn(flusher_loop(storage, cfg, rx, shutdown_rx));
         Self {
             tx,
             flusher: Some(flusher),
             shutdown_tx: Some(shutdown_tx),
+            origin_runtime,
         }
     }
 
@@ -654,24 +671,38 @@ impl PostgresFrRecorder {
     }
 
     /// Cooperative shutdown: signal flusher, then join. Idempotent.
-    pub async fn shutdown(&mut self) {
+    pub async fn shutdown(&mut self) -> Result<(), FrRecorderError> {
         if let Some(s) = self.shutdown_tx.take() {
             let _ = s.send(()).await;
         }
         if let Some(handle) = self.flusher.take() {
-            let _ = timeout(Duration::from_secs(5), handle).await;
+            let mut handle = handle;
+            match timeout(Duration::from_secs(5), &mut handle).await {
+                Ok(Ok(result)) => result,
+                Ok(Err(error)) => Err(FrRecorderError::Join(error.to_string())),
+                Err(_) => {
+                    handle.abort();
+                    let _ = handle.await;
+                    Err(FrRecorderError::ShutdownTimeout { waited_ms: 5_000 })
+                }
+            }
+        } else {
+            Ok(())
         }
     }
 }
 
-impl FrRecorder for PostgresFrRecorder {
+impl FrRecorder for SurrealFrRecorder {
     fn record<'a>(
         &'a self,
         event_id: FrEventId,
         payload: JsonValue,
         span_context: Option<SpanContextRef>,
     ) -> RecordFuture<'a> {
-        let envelope = PostgresFrRecorderEnvelope {
+        let event_uuid = Uuid::now_v7();
+        let envelope = SurrealFrRecorderEnvelope {
+            event_uuid,
+            idempotency_key: format!("mt199:{}:{}", event_id.as_str(), event_uuid),
             event_id,
             payload,
             span_context,
@@ -688,7 +719,7 @@ impl FrRecorder for PostgresFrRecorder {
     }
 }
 
-impl Drop for PostgresFrRecorder {
+impl Drop for SurrealFrRecorder {
     fn drop(&mut self) {
         // Best-effort shutdown signal; the flusher will see the
         // mpsc closure when `tx` drops and exit on its own loop
@@ -698,22 +729,91 @@ impl Drop for PostgresFrRecorder {
             let _ = s.try_send(());
         }
         if let Some(handle) = self.flusher.take() {
-            if let Ok(rt) = tokio::runtime::Handle::try_current() {
-                rt.spawn(async move {
-                    let _ = timeout(Duration::from_secs(2), handle).await;
-                });
+            let abort = handle.abort_handle();
+            let cleanup = finish_guarded_flusher_on_drop(
+                AbortFlusherOnDrop::new(handle),
+                Duration::from_secs(2),
+            );
+            if catch_unwind(AssertUnwindSafe(|| self.origin_runtime.spawn(cleanup))).is_err() {
+                // `Drop` may run on a plain thread or while the originating
+                // runtime is tearing down. If it cannot accept the bounded
+                // cleanup future, cancellation is still mandatory.
+                abort.abort();
+            }
+        }
+    }
+}
+
+struct AbortFlusherOnDrop {
+    handle: Option<JoinHandle<Result<(), FrRecorderError>>>,
+}
+
+impl AbortFlusherOnDrop {
+    fn new(handle: JoinHandle<Result<(), FrRecorderError>>) -> Self {
+        Self {
+            handle: Some(handle),
+        }
+    }
+
+    fn handle_mut(&mut self) -> &mut JoinHandle<Result<(), FrRecorderError>> {
+        self.handle
+            .as_mut()
+            .expect("Flight Recorder flusher handle")
+    }
+}
+
+impl Drop for AbortFlusherOnDrop {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.as_ref() {
+            if !handle.is_finished() {
+                handle.abort();
+            }
+        }
+    }
+}
+
+async fn finish_flusher_on_drop(handle: JoinHandle<Result<(), FrRecorderError>>, wait: Duration) {
+    finish_guarded_flusher_on_drop(AbortFlusherOnDrop::new(handle), wait).await;
+}
+
+async fn finish_guarded_flusher_on_drop(mut guarded: AbortFlusherOnDrop, wait: Duration) {
+    let handle = guarded.handle_mut();
+    match timeout(wait, &mut *handle).await {
+        Ok(Ok(Ok(()))) => {}
+        Ok(Ok(Err(error))) => tracing::error!(
+            target: FR_EMITTER_SOURCE_COMPONENT,
+            error = %error,
+            "Flight Recorder flusher failed during Drop"
+        ),
+        Ok(Err(error)) => tracing::error!(
+            target: FR_EMITTER_SOURCE_COMPONENT,
+            error = %error,
+            "Flight Recorder flusher join failed during Drop"
+        ),
+        Err(_) => {
+            handle.abort();
+            match timeout(DROP_ABORT_JOIN_GRACE, &mut *handle).await {
+                Ok(_) => tracing::error!(
+                    target: FR_EMITTER_SOURCE_COMPONENT,
+                    "Flight Recorder flusher timed out and was aborted during Drop"
+                ),
+                Err(_) => tracing::error!(
+                    target: FR_EMITTER_SOURCE_COMPONENT,
+                    waited_ms = DROP_ABORT_JOIN_GRACE.as_millis(),
+                    "Flight Recorder flusher remained pending after Drop abort"
+                ),
             }
         }
     }
 }
 
 async fn flusher_loop(
-    pool: PgPool,
-    cfg: PostgresFrRecorderConfig,
-    mut rx: mpsc::Receiver<PostgresFrRecorderEnvelope>,
+    pool: SurrealStorage,
+    cfg: SurrealFrRecorderConfig,
+    mut rx: mpsc::Receiver<SurrealFrRecorderEnvelope>,
     mut shutdown_rx: mpsc::Receiver<()>,
-) {
-    let mut batch: Vec<PostgresFrRecorderEnvelope> = Vec::with_capacity(cfg.batch_size);
+) -> Result<(), FrRecorderError> {
+    let mut batch: Vec<SurrealFrRecorderEnvelope> = Vec::with_capacity(cfg.batch_size);
     loop {
         let collected = tokio::select! {
             _ = shutdown_rx.recv() => {
@@ -722,9 +822,9 @@ async fn flusher_loop(
                     batch.push(env);
                 }
                 if !batch.is_empty() {
-                    let _ = flush_batch(&pool, &cfg, &mut batch).await;
+                    flush_batch(&pool, &cfg, &mut batch).await?;
                 }
-                return;
+                return Ok(());
             }
             envelope = rx.recv() => {
                 match envelope {
@@ -735,9 +835,9 @@ async fn flusher_loop(
                     None => {
                         // sender side dropped; final drain and exit
                         if !batch.is_empty() {
-                            let _ = flush_batch(&pool, &cfg, &mut batch).await;
+                            flush_batch(&pool, &cfg, &mut batch).await?;
                         }
-                        return;
+                        return Ok(());
                     }
                 }
             }
@@ -755,29 +855,62 @@ async fn flusher_loop(
         }
 
         if batch.len() >= cfg.batch_size || (!collected && !batch.is_empty()) {
-            let _ = flush_batch(&pool, &cfg, &mut batch).await;
+            flush_batch(&pool, &cfg, &mut batch).await?;
         }
     }
 }
 
+/// Table this recorder appends to.
+const KERNEL_EVENT_LEDGER_TABLE: &str = "kernel_event_ledger";
+
+/// One `kernel_event_ledger` record.
+///
+/// Field-for-field the column list the previous `INSERT` wrote. The schema's
+/// `event_sequence` carries `DEFAULT sequence::nextval('kernel_event_sequence')`
+/// and is therefore assigned by the store, which is what keeps ledger ordering
+/// monotonic and owned by the database rather than by this emitter.
+#[derive(Debug, Clone, SurrealValue)]
+struct KernelEventLedgerRow {
+    event_id: String,
+    event_version: String,
+    kernel_task_run_id: String,
+    session_run_id: String,
+    aggregate_type: String,
+    aggregate_id: String,
+    idempotency_key: String,
+    event_type: String,
+    actor_kind: String,
+    actor_id: String,
+    causation_id: Option<String>,
+    correlation_id: Option<String>,
+    payload_hash: String,
+    source_component: String,
+    payload: JsonValue,
+    /// MT-109 authority scope of the event (`array<string>`, SCHEMAFULL, no
+    /// DEFAULT): Flight Recorder system events carry no workspace scope, so
+    /// the array is present and empty, exactly as `storage/surreal/event_ledger.rs`
+    /// writes an unscoped append (MT-141 V2-R2 / N1B-P3-F500).
+    wsids: Vec<String>,
+    created_at: DateTime<Utc>,
+}
+
 async fn flush_batch(
-    pool: &PgPool,
-    cfg: &PostgresFrRecorderConfig,
-    batch: &mut Vec<PostgresFrRecorderEnvelope>,
+    pool: &SurrealStorage,
+    cfg: &SurrealFrRecorderConfig,
+    batch: &mut Vec<SurrealFrRecorderEnvelope>,
 ) -> Result<(), FrRecorderError> {
     if batch.is_empty() {
         return Ok(());
     }
-    // Multi-row INSERT into kernel_event_ledger. Idempotency key
-    // is unique-per-event so concurrent flushers cannot double-write.
-    // Note: this is a best-effort path — sqlx errors are logged and
-    // the batch is dropped (we have no retry queue yet). The contract
-    // for failures being preserved at the SOURCE is held by the
-    // SpanGuard Drop emitting an in-process recorder before any
-    // batched recorder is touched.
-    let mut tx = pool.begin().await?;
+    // Appends into kernel_event_ledger. The idempotency key is unique per
+    // emitted event, so concurrent flushers cannot double-write and the
+    // schema's UNIQUE idempotency index is never contended.
+    // Each accepted envelope owns a stable record id and idempotency key before
+    // the first write attempt. Ambiguous commits and bounded retries therefore
+    // converge on the same row rather than duplicating an event.
+    let mut written = 0usize;
     for env in batch.iter() {
-        let event_uuid = Uuid::now_v7();
+        let event_uuid = env.event_uuid;
         let event_id_str = env.event_id.as_str();
         let aggregate_type = "flight_recorder_span";
         let aggregate_id = env
@@ -785,7 +918,6 @@ async fn flush_batch(
             .as_ref()
             .map(|s| s.span_id.as_uuid().to_string())
             .unwrap_or_else(|| "unknown_span".to_string());
-        let idempotency_key = format!("mt199:{}:{}", event_id_str, event_uuid);
         let payload_hash = blake3_hash_of_payload(&env.payload);
         let correlation_id = env
             .span_context
@@ -797,42 +929,86 @@ async fn flush_batch(
             .as_ref()
             .and_then(|s| s.parent_span_id)
             .map(|s| s.as_uuid().to_string());
-        sqlx::query(
-            r#"
-            INSERT INTO kernel_event_ledger (
-                event_id, event_version, kernel_task_run_id, session_run_id,
-                aggregate_type, aggregate_id, idempotency_key, event_type,
-                actor_kind, actor_id, causation_id, correlation_id,
-                payload_hash, source_component, payload, created_at
-            )
-            VALUES ($1,'1', $2, $3, $4, $5, $6, $7, 'system', 'mt199_fr_emitter',
-                    $8, $9, $10, $11, $12, $13)
-            ON CONFLICT (idempotency_key) DO NOTHING
-            "#,
-        )
-        .bind(event_uuid.to_string())
-        .bind(&cfg.kernel_task_run_id)
-        .bind(&cfg.session_run_id)
-        .bind(aggregate_type)
-        .bind(&aggregate_id)
-        .bind(&idempotency_key)
-        .bind(event_id_str)
-        .bind(causation_id)
-        .bind(correlation_id)
-        .bind(&payload_hash)
-        .bind(FR_EMITTER_SOURCE_COMPONENT)
-        .bind(&env.payload)
-        .bind(env.queued_at)
-        .execute(&mut *tx)
-        .await?;
+        let record_id = event_uuid.to_string();
+        let row = KernelEventLedgerRow {
+            event_id: record_id.clone(),
+            event_version: "1".to_string(),
+            kernel_task_run_id: cfg.kernel_task_run_id.clone(),
+            session_run_id: cfg.session_run_id.clone(),
+            aggregate_type: aggregate_type.to_string(),
+            aggregate_id,
+            idempotency_key: env.idempotency_key.clone(),
+            event_type: event_id_str.to_string(),
+            actor_kind: "system".to_string(),
+            actor_id: "mt199_fr_emitter".to_string(),
+            causation_id,
+            correlation_id,
+            payload_hash,
+            source_component: FR_EMITTER_SOURCE_COMPONENT.to_string(),
+            payload: env.payload.clone(),
+            wsids: Vec::new(),
+            created_at: env.queued_at,
+        };
+        let mut final_error = None;
+        for attempt in 0..5u32 {
+            let record_id = record_id.clone();
+            let row = row.clone();
+            let outcome = pool
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        // A retry after an ambiguous commit must not issue
+                        // CONTENT against the existing row: SurrealDB would
+                        // replace store-generated fields such as
+                        // `event_sequence` with NONE. The stable UUID lets a
+                        // retry recognize the already-durable append. A race
+                        // between two first attempts is resolved by the outer
+                        // bounded retry: one CREATE wins and the loser observes
+                        // that same record on its next attempt.
+                        if database
+                            .select_one::<KernelEventLedgerRow>(
+                                KERNEL_EVENT_LEDGER_TABLE,
+                                &record_id,
+                            )
+                            .await?
+                            .is_some()
+                        {
+                            return Ok(());
+                        }
+                        let _: Option<KernelEventLedgerRow> = database
+                            .create_one(KERNEL_EVENT_LEDGER_TABLE, &record_id, row)
+                            .await?;
+                        Ok(())
+                    })
+                })
+                .await;
+            match outcome {
+                Ok(()) => {
+                    final_error = None;
+                    break;
+                }
+                Err(error) if attempt < 4 => {
+                    final_error = Some(error);
+                    let cap_ms = 1u64 << attempt;
+                    let jitter_ms = (event_uuid.as_u128() as u64 % cap_ms).saturating_add(1);
+                    tokio::time::sleep(Duration::from_millis(jitter_ms)).await;
+                }
+                Err(error) => {
+                    final_error = Some(error);
+                    break;
+                }
+            }
+        }
+        if let Some(error) = final_error {
+            batch.drain(..written);
+            return Err(error.into());
+        }
+        written += 1;
     }
-    tx.commit().await?;
     batch.clear();
     Ok(())
 }
 
 fn blake3_hash_of_payload(payload: &JsonValue) -> String {
-    use std::io::Write;
     let mut hasher = DefaultHasher::new();
     let bytes = serde_json::to_vec(payload).unwrap_or_default();
     let _ = hasher.write(&bytes);
@@ -844,6 +1020,29 @@ fn blake3_hash_of_payload(payload: &JsonValue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flight_recorder::spans::{Limit, SessionAggregateQueries};
+    use crate::storage::surreal::{bootstrap_schema, SurrealStorageConfig};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[derive(Debug, SurrealValue)]
+    struct KernelEventLedgerProofRow {
+        event_id: String,
+        event_sequence: i64,
+        session_run_id: String,
+        event_type: String,
+    }
+
+    async fn open(path: &std::path::Path) -> SurrealStorage {
+        let storage = SurrealStorage::open(
+            SurrealStorageConfig::with_path(path).expect("valid Flight Recorder test path"),
+        )
+        .await
+        .expect("open embedded Flight Recorder store");
+        bootstrap_schema(&storage)
+            .await
+            .expect("bootstrap Flight Recorder schema");
+        storage
+    }
 
     fn ctx(span_id: SpanId, is_session: bool) -> SpanContextRef {
         if is_session {
@@ -1017,5 +1216,223 @@ mod tests {
         };
         // Overflow clamps to 1 -> always sample
         assert!(cfg2.should_sample(SpanId::new_v7()));
+    }
+
+    #[tokio::test]
+    async fn mt137_surreal_append_is_visible_through_consumer_query_after_reopen() {
+        let directory = tempfile::tempdir().expect("temporary Flight Recorder root");
+        let path = directory.path().join("store");
+        let storage = open(&path).await;
+        let session_id = Uuid::now_v7();
+        let from_utc = Utc::now() - chrono::Duration::seconds(1);
+        let mut recorder = SurrealFrRecorder::spawn(
+            storage.clone(),
+            SurrealFrRecorderConfig {
+                channel_capacity: 4,
+                batch_size: 1,
+                flush_interval: Duration::from_secs(5),
+                kernel_task_run_id: "mt137-flight-recorder-proof".to_owned(),
+                session_run_id: session_id.to_string(),
+            },
+        );
+        recorder
+            .record(
+                FrEventId::SpanStarted,
+                json!({"proof":"mt137","span_id":Uuid::now_v7().to_string()}),
+                None,
+            )
+            .await
+            .expect("queue Flight Recorder event");
+        recorder
+            .record(
+                FrEventId::SpanEnded,
+                json!({"proof":"mt137-order","span_id":Uuid::now_v7().to_string()}),
+                None,
+            )
+            .await
+            .expect("queue second Flight Recorder event");
+        recorder
+            .shutdown()
+            .await
+            .expect("flush Flight Recorder event");
+        storage
+            .shutdown()
+            .await
+            .expect("close Flight Recorder store");
+        drop(recorder);
+        drop(storage);
+
+        let reopened = open(&path).await;
+        let timeline = SessionAggregateQueries::new(reopened.clone())
+            .session_timeline(
+                session_id,
+                from_utc,
+                Utc::now() + chrono::Duration::seconds(1),
+                Limit::new(10),
+            )
+            .await
+            .expect("query reopened Flight Recorder timeline");
+        assert!(timeline.entries.iter().any(|entry| {
+            entry.kind == "event" && entry.summary == FrEventId::SpanStarted.as_str()
+        }));
+        let rows: Vec<KernelEventLedgerProofRow> = reopened
+            .with_data_operation(move |database| {
+                Box::pin(async move { database.select_all(KERNEL_EVENT_LEDGER_TABLE).await })
+            })
+            .await
+            .expect("read reopened Flight Recorder sequences");
+        let mut rows = rows
+            .into_iter()
+            .filter(|row| row.session_run_id == session_id.to_string())
+            .collect::<Vec<_>>();
+        rows.sort_by_key(|row| row.event_sequence);
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].event_sequence > 0);
+        assert!(rows[0].event_sequence < rows[1].event_sequence);
+        assert_eq!(rows[0].event_type, FrEventId::SpanStarted.as_str());
+        assert_eq!(rows[1].event_type, FrEventId::SpanEnded.as_str());
+        reopened.shutdown().await.expect("close reopened store");
+    }
+
+    #[tokio::test]
+    async fn mt137_retried_envelope_keeps_one_durable_identity() {
+        let directory = tempfile::tempdir().expect("temporary Flight Recorder retry root");
+        let storage = open(&directory.path().join("store")).await;
+        let event_uuid = Uuid::now_v7();
+        let envelope = SurrealFrRecorderEnvelope {
+            event_uuid,
+            idempotency_key: format!("mt137-retry:{event_uuid}"),
+            event_id: FrEventId::SpanStarted,
+            payload: json!({"proof":"stable-envelope"}),
+            span_context: None,
+            queued_at: Utc::now(),
+        };
+        let cfg = SurrealFrRecorderConfig {
+            kernel_task_run_id: "mt137-retry-task".to_owned(),
+            session_run_id: Uuid::now_v7().to_string(),
+            ..SurrealFrRecorderConfig::default()
+        };
+
+        let mut first = vec![envelope.clone()];
+        flush_batch(&storage, &cfg, &mut first)
+            .await
+            .expect("first envelope write");
+        let before_retry: Vec<KernelEventLedgerProofRow> = storage
+            .with_data_operation(move |database| {
+                Box::pin(async move { database.select_all(KERNEL_EVENT_LEDGER_TABLE).await })
+            })
+            .await
+            .expect("read first durable Flight Recorder event");
+        let before_retry = before_retry
+            .into_iter()
+            .find(|row| row.event_id == event_uuid.to_string())
+            .expect("first durable event exists");
+        assert!(before_retry.event_sequence > 0);
+        let mut ambiguous_retry = vec![envelope];
+        flush_batch(&storage, &cfg, &mut ambiguous_retry)
+            .await
+            .expect("same envelope retry");
+
+        let rows: Vec<KernelEventLedgerProofRow> = storage
+            .with_data_operation(move |database| {
+                Box::pin(async move { database.select_all(KERNEL_EVENT_LEDGER_TABLE).await })
+            })
+            .await
+            .expect("read Flight Recorder ledger");
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.event_id == event_uuid.to_string())
+                .count(),
+            1
+        );
+        let after_retry = rows
+            .iter()
+            .find(|row| row.event_id == event_uuid.to_string())
+            .expect("retried durable event exists");
+        assert_eq!(after_retry.event_sequence, before_retry.event_sequence);
+        storage.shutdown().await.expect("close retry store");
+    }
+
+    #[tokio::test]
+    async fn mt137_drop_timeout_aborts_the_flusher_task() {
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let dropped = Arc::new(AtomicBool::new(false));
+        let task_dropped = Arc::clone(&dropped);
+        let handle = tokio::spawn(async move {
+            let _flag = DropFlag(task_dropped);
+            std::future::pending::<()>().await;
+            #[allow(unreachable_code)]
+            Ok(())
+        });
+        finish_flusher_on_drop(handle, Duration::from_millis(10)).await;
+        assert!(
+            dropped.load(Ordering::SeqCst),
+            "timed-out Drop helper must abort and drain the flusher"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt137_drop_from_standard_thread_terminates_actual_flusher() {
+        let directory = tempfile::tempdir().expect("temporary Flight Recorder Drop root");
+        let storage = open(&directory.path().join("store")).await;
+        let recorder = SurrealFrRecorder::spawn(
+            storage.clone(),
+            SurrealFrRecorderConfig {
+                flush_interval: Duration::from_secs(60),
+                ..SurrealFrRecorderConfig::default()
+            },
+        );
+        let flusher = recorder
+            .flusher
+            .as_ref()
+            .expect("actual flusher exists")
+            .abort_handle();
+
+        std::thread::spawn(move || drop(recorder))
+            .join()
+            .expect("drop recorder on standard thread");
+        timeout(Duration::from_secs(2), async {
+            while !flusher.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("originating runtime terminates dropped recorder flusher");
+        storage.shutdown().await.expect("close Drop proof store");
+    }
+
+    #[tokio::test]
+    async fn mt137_shutdown_reports_durable_sink_failure() {
+        let directory = tempfile::tempdir().expect("temporary Flight Recorder failure root");
+        let storage = open(&directory.path().join("store")).await;
+        storage.shutdown().await.expect("close store before write");
+        let mut recorder = SurrealFrRecorder::spawn(
+            storage,
+            SurrealFrRecorderConfig {
+                channel_capacity: 1,
+                batch_size: 1,
+                flush_interval: Duration::from_millis(1),
+                ..SurrealFrRecorderConfig::default()
+            },
+        );
+        recorder
+            .record(
+                FrEventId::SpanStarted,
+                json!({"proof":"sink-failure"}),
+                None,
+            )
+            .await
+            .expect("queue event before flusher observes closed store");
+        let error = recorder
+            .shutdown()
+            .await
+            .expect_err("shutdown must surface the durable sink failure");
+        assert!(matches!(error, FrRecorderError::Storage(_)));
     }
 }

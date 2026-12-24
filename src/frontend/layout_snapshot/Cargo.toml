@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "handshake-layout-snapshot"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+
+kumihimo-core = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "0.3.0" }
+kumihimo-layout-json = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "0.1.0" }
+uuid = { version = "1", features = ["v4"] }

@@ -34,22 +34,17 @@
 //!
 //! ## Stable AccessKit ids (out-of-process steering)
 //!
-//! The lock button is the header's one interactive control. The four fixed grid panes (pane-a..d) map
-//! to a FRESH fixed `NodeId` band ([`PANE_LOCK_NODE_ID_BASE`] = 70..73), disjoint from every other
-//! declared identity (theme toggle 10, chrome 20/21, dividers 30/31, scrollbar rails 40..43,
-//! project-tab strip 50, module buttons 51..56, tab-bar containers 60..63, merge-back 64..67, panes at
-//! 100 and above). The collision test in [`crate::accessibility::registry`] proves the disjointness across
-//! the whole declared set. Each lock button is a `Role::Button` node with `Action::Click`/
-//! `Action::Focus` and an `author_id` equal to `pane-{pane_id}-lock` — the same stable key the React
-//! `data-stable-id` used — so an out-of-process model toggles a pane's lock by a stable id, not a frame
-//! counter. The title label is presentational (a `Role::Label`, no author_id), exactly like the pane
-//! body label, so it does NOT trip the MT-025 `assert_no_unnamed_interactive` gate.
+//! The lock button, title label, and header strip all carry stable AccessKit identity. The four fixed
+//! grid panes (pane-a..d) map lock/title controls to fixed `NodeId` bands, disjoint from every other
+//! declared identity; the header strip itself is a dynamic right-click target addressed by
+//! `pane-{pane_id}-header`. The title remains presentational (`Role::Label`), while the lock button and
+//! header strip are the interactive surfaces.
 
 use egui::accesskit;
 
 use crate::context_menu::ContextMenu;
 use crate::context_menu_surfaces::{
-    pane_header_action_for_id, pane_header_context_items, PaneHeaderMenuAction,
+    pane_header_action_for_id, pane_header_context_items_with_popout, PaneHeaderMenuAction,
 };
 use crate::module_switcher::{ModuleId, MODULE_DEFINITIONS};
 use crate::pane_registry::PaneType;
@@ -183,16 +178,49 @@ pub fn module_label_for_tab(tab: &PaneType, active_module: ModuleId) -> &'static
     // 1. Prefer the active pane module if it owns this tab (disambiguation for multi-module tabs).
     let active_def = active_module.definition();
     if active_def.tabs.iter().any(|t| t == tab) {
-        return active_def.label;
+        return active_module.menu_label();
     }
     // 2. Else the first module whose tab list contains it (its home/primary module).
     for def in MODULE_DEFINITIONS.iter() {
         if def.tabs.iter().any(|t| t == tab) {
-            return def.label;
+            return def.id.menu_label();
         }
     }
     // 3. In no module: no badge.
     ""
+}
+
+/// How far the text of the note in a pane is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteSaveState {
+    Saved,
+    Saving,
+    NotSaved,
+    Failed,
+}
+
+impl NoteSaveState {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Saved => "Saved",
+            Self::Saving => "Saving…",
+            Self::NotSaved => "Not saved",
+            Self::Failed => "Save failed",
+        }
+    }
+}
+
+/// What a header shows beside the title of its pane.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PaneStatus {
+    pub undo_count: usize,
+    /// `None` for a pane without a loaded note.
+    pub note_save: Option<NoteSaveState>,
+}
+
+/// Stable author_id of the save state in a pane header.
+pub fn pane_save_state_author_id(pane_id: &str) -> String {
+    format!("pane-{pane_id}-save-state")
 }
 
 /// The interactions a single frame of a pane header produced, surfaced to the caller so the app /
@@ -242,17 +270,21 @@ impl PaneHeader {
     /// - `is_last_pane`: whether this is the only pane (drives the header context menu's `Close Pane`
     ///   disable reason; red-team: never offer to close the only pane).
     /// - `colors`: the MT-003 theme-token colors the header paints with.
+    /// - `status`: the pane's current MT-035 local undo depth, rendered as a stable model-readable
+    ///   `undo-count-{pane_id}` label, and the save state of its note.
+    /// - `pop_out_enabled`: whether the context-menu "Pop Out Pane" action is actionable. Detached
+    ///   pop-out headers pass `false` so the menu discloses that the pane is already popped out.
     ///
     /// Layout: a horizontal row — the active-tab title on the LEFT (a presentational `Role::Label`),
-    /// the Lock/Unlock button right-aligned (`right_to_left`), mirroring the React `.main-pane__header`
-    /// flex row. The title is a label (NOT interactive) so it does not need a stable author_id; the
-    /// lock button is the one interactive control and carries its fixed id + author_id.
+    /// the undo-count label next to it, and the Lock/Unlock button right-aligned (`right_to_left`),
+    /// mirroring the React `.main-pane__header` flex row.
     ///
     /// MT-020: the whole header strip is a SECONDARY-clickable target carrying the stable author_id
     /// `pane-{pane_id}-header` (`Role::Group`); right-clicking it (or Shift+F10 while focused) opens the
-    /// shared MT-019 context menu (Lock/Unlock + Pop Out enabled; split/set-type/close future-target,
-    /// disabled+disclosed). A confirmed item is recorded into the returned [`PaneHeaderResponse`] for
-    /// the caller to apply (single source of truth for pane state).
+    /// shared MT-019 context menu (Lock/Unlock + Pop Out when enabled; split/set-type/close
+    /// future-target, disabled+disclosed). A confirmed item is recorded into the returned
+    /// [`PaneHeaderResponse`] for the caller to apply (single source of truth for pane state).
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         ui: &mut egui::Ui,
         pane_id: &str,
@@ -260,6 +292,9 @@ impl PaneHeader {
         locked: bool,
         is_last_pane: bool,
         colors: PaneHeaderColors,
+        status: PaneStatus,
+        palette: &crate::theme::HsPalette,
+        pop_out_enabled: bool,
     ) -> PaneHeaderResponse {
         let mut response = PaneHeaderResponse::default();
 
@@ -289,11 +324,41 @@ impl PaneHeader {
             node.set_author_id(pane_header_author_id(pane_id));
             node.set_label(format!("Pane header {pane_id}"));
         });
+        let effect_context = format!(
+            "{:?}:{pane_id}:{active_tab_label}:{locked}:{is_last_pane}:{pop_out_enabled}",
+            ui.id()
+        );
+        let effect_state_id = header_id.with(("argus-context-menu", &effect_context));
+        let (mut generation, mut pending_open) = ui.ctx().data_mut(|data| {
+            data.get_temp::<(u64, bool)>(effect_state_id)
+                .unwrap_or_default()
+        });
+        let requested = ui.input(|input| {
+            input
+                .accesskit_action_requests(header_id, accesskit::Action::ShowContextMenu)
+                .next()
+                .is_some()
+        });
+        if requested && !crate::context_menu::is_open(ui.ctx(), header_resp.id) {
+            if let Some(next) = generation.checked_add(1) {
+                generation = next;
+                pending_open = true;
+                crate::context_menu::request_open(
+                    ui.ctx(),
+                    header_resp.id,
+                    header_resp.rect.left_bottom(),
+                );
+            }
+        }
         // Build + show the header context menu on the strip's response. CLOSED by default (so the
         // MT-025 default snapshot only grows by the four header TARGET nodes, not menu items).
-        let menu = ContextMenu::new("pane")
-            .items(pane_header_context_items(locked, is_last_pane));
-        if let Some(confirmed_id) = menu.show_on(&header_resp) {
+        let menu = ContextMenu::new("pane").items(pane_header_context_items_with_popout(
+            locked,
+            is_last_pane,
+            pop_out_enabled,
+        ));
+        let (confirmed_id, menu_rendered) = menu.show_on_with_render_observation(&header_resp);
+        if let Some(confirmed_id) = confirmed_id {
             if let Some(action) = pane_header_action_for_id(confirmed_id) {
                 match action {
                     PaneHeaderMenuAction::ToggleLock => {
@@ -307,12 +372,41 @@ impl PaneHeader {
                 }
             }
         }
+        let menu_open = crate::context_menu::is_open(ui.ctx(), header_resp.id);
+        let effect_state = if pending_open && menu_rendered && menu_open {
+            pending_open = false;
+            crate::mcp::action::ClickCompletionState::Applied
+        } else if pending_open {
+            crate::mcp::action::ClickCompletionState::Pending
+        } else if menu_rendered && menu_open && generation > 0 {
+            crate::mcp::action::ClickCompletionState::Applied
+        } else {
+            crate::mcp::action::ClickCompletionState::Ready
+        };
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(effect_state_id, (generation, pending_open)));
+        let effect_value = crate::mcp::action::serialize_same_target_click_completion(
+            "pane-header-context-menu",
+            &effect_context,
+            generation,
+            effect_state,
+        );
+        ui.ctx().accesskit_node_builder(header_id, |node| {
+            node.add_action(accesskit::Action::ShowContextMenu);
+            if let Some(value) = effect_value {
+                node.set_value(value);
+            }
+        });
         // Shift+F10 opens the header menu when the strip is focused (keyboard parity; gate on focus so
         // it never leaks to global shortcuts — red-team control).
         if header_resp.has_focus()
             && ui.input(|i| i.key_pressed(egui::Key::F10) && i.modifiers.shift)
         {
-            crate::context_menu::request_open(ui.ctx(), header_resp.id, header_resp.rect.left_bottom());
+            crate::context_menu::request_open(
+                ui.ctx(),
+                header_resp.id,
+                header_resp.rect.left_bottom(),
+            );
         }
         if header_resp.clicked() {
             response.focus_requested = true;
@@ -330,7 +424,21 @@ impl PaneHeader {
             } else {
                 active_tab_label
             };
-            Self::title_label(ui, pane_id, title, colors);
+            let trailing_reserved =
+                Self::trailing_controls_reserved_width(ui, locked, status, colors, palette);
+            Self::title_label(ui, pane_id, title, colors, trailing_reserved);
+            ui.add_space(8.0);
+            if let Some(save) = status.note_save {
+                let color = if save == NoteSaveState::Failed { palette.error_text } else { palette.text_subtle };
+                let label = ui.colored_label(color, save.text());
+                ui.ctx().accesskit_node_builder(label.id, |node| {
+                    node.set_role(accesskit::Role::Label);
+                    node.set_author_id(pane_save_state_author_id(pane_id));
+                    node.set_label(save.text().to_owned());
+                });
+                ui.add_space(8.0);
+            }
+            crate::interop::render_undo_count_indicator(ui, pane_id, status.undo_count, palette);
 
             // ── Lock button (right-aligned) ─────────────────────────────────────────────────────────
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -349,19 +457,28 @@ impl PaneHeader {
     /// auto-generated and whose AccessKit emission egui may coalesce away under clipping) so the title
     /// node is reliably in the live tree with a stable `NodeId` + `author_id` — the same id discipline
     /// the chrome title/status widgets use (`app::title_identity`).
-    fn title_label(ui: &mut egui::Ui, pane_id: &str, title: &str, colors: PaneHeaderColors) {
+    fn title_label(
+        ui: &mut egui::Ui,
+        pane_id: &str,
+        title: &str,
+        colors: PaneHeaderColors,
+        trailing_reserved_width: f32,
+    ) {
         let id = pane_title_egui_id(pane_id);
         let font = egui::FontId::proportional(13.0);
-        let galley = ui.painter().layout_no_wrap(title.to_owned(), font, colors.title);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(title.to_owned(), font, colors.title);
         // Clamp the title width to the available header width so a long title never pushes the lock
         // button off-strip (the lock is rendered right_to_left after this, so reserving less here keeps
         // it visible). The galley itself is laid out no-wrap; the allocation is what bounds the click box.
         let avail_w = ui.available_width();
-        let alloc_w = galley.size().x.min((avail_w - 4.0).max(0.0));
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(alloc_w, galley.size().y),
-            egui::Sense::hover(),
-        );
+        let alloc_w = galley
+            .size()
+            .x
+            .min((avail_w - trailing_reserved_width - 4.0).max(0.0));
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(alloc_w, galley.size().y), egui::Sense::hover());
         if ui.is_rect_visible(rect) {
             ui.painter().galley(rect.min, galley, colors.title);
         }
@@ -373,6 +490,39 @@ impl PaneHeader {
             node.set_author_id(pane_title_author_id(pane_id));
             node.set_label(title.to_owned());
         });
+    }
+
+    fn trailing_controls_reserved_width(
+        ui: &egui::Ui,
+        locked: bool,
+        status: PaneStatus,
+        colors: PaneHeaderColors,
+        palette: &crate::theme::HsPalette,
+    ) -> f32 {
+        let body_width = |text: String| {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            ui.painter().layout_no_wrap(text, font, palette.text_subtle).size().x
+        };
+        let undo_width = body_width(format!("Undo ({})", status.undo_count));
+        let save_width = status.note_save.map_or(0.0, |save| {
+            body_width(save.text().to_owned()) + 8.0 + 2.0 * ui.spacing().item_spacing.x
+        });
+        let lock_label = if locked { "Unlock" } else { "Lock" };
+        let lock_galley = ui.painter().layout_no_wrap(
+            lock_label.to_owned(),
+            egui::FontId::proportional(12.0),
+            colors.lock_text,
+        );
+
+        let title_to_count_gap = 8.0;
+        let count_to_lock_gap = 8.0;
+        let lock_button_pad_x = 16.0;
+        title_to_count_gap
+            + save_width
+            + undo_width
+            + count_to_lock_gap
+            + lock_galley.size().x
+            + lock_button_pad_x
     }
 
     /// Render the Lock/Unlock button as a real interactive egui widget at its FIXED AccessKit id and
@@ -389,9 +539,15 @@ impl PaneHeader {
         let label = if locked { "Unlock" } else { "Lock" };
         let button_id = pane_lock_egui_id(pane_id);
 
-        let text_color = if locked { colors.locked_accent } else { colors.lock_text };
+        let text_color = if locked {
+            colors.locked_accent
+        } else {
+            colors.lock_text
+        };
         let font = egui::FontId::proportional(12.0);
-        let galley = ui.painter().layout_no_wrap(label.to_owned(), font, text_color);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), font, text_color);
 
         let pad_x = 8.0;
         let pad_y = 2.0;
@@ -480,10 +636,10 @@ mod tests {
             "MAIN",
             "tab not in active module falls back to its home module label"
         );
-        // AtelierEditor's home module is CKC (it is the CKC default tab, not in MAIN).
+        // AtelierEditor's home module is CastKit (it is its default tab, not in MAIN).
         assert_eq!(
             module_label_for_tab(&PaneType::AtelierEditor, ModuleId::Main),
-            "CKC",
+            "CastKit",
         );
     }
 
@@ -524,9 +680,15 @@ mod tests {
         // accessibility::registry's collision test.
         let pane_base = crate::accessibility::PANE_NODE_ID_BASE;
         for (slot, id) in PANE_LOCK_SLOTS {
-            assert!((70..=73).contains(&id), "lock id {id} for {slot} in the 70..73 band");
+            assert!(
+                (70..=73).contains(&id),
+                "lock id {id} for {slot} in the 70..73 band"
+            );
             assert!(id < pane_base, "lock id {id} below pane base {pane_base}");
-            for fixed in [10_u64, 20, 21, 30, 31, 40, 41, 42, 43, 50, 51, 52, 53, 54, 55, 56, 60, 61, 62, 63, 64, 65, 66, 67] {
+            for fixed in [
+                10_u64, 20, 21, 30, 31, 40, 41, 42, 43, 50, 51, 52, 53, 54, 55, 56, 60, 61, 62, 63,
+                64, 65, 66, 67,
+            ] {
                 assert_ne!(id, fixed, "lock id {id} collides with fixed id {fixed}");
             }
         }
@@ -543,9 +705,15 @@ mod tests {
         // The four title ids are 74..=77: above the lock band (70..73), below the pane id base (100).
         let pane_base = crate::accessibility::PANE_NODE_ID_BASE;
         for (slot, id) in PANE_TITLE_SLOTS {
-            assert!((74..=77).contains(&id), "title id {id} for {slot} in the 74..77 band");
+            assert!(
+                (74..=77).contains(&id),
+                "title id {id} for {slot} in the 74..77 band"
+            );
             assert!(id < pane_base, "title id {id} below pane base {pane_base}");
-            for fixed in [10_u64, 20, 21, 30, 31, 40, 41, 42, 43, 50, 51, 52, 53, 54, 55, 56, 60, 61, 62, 63, 64, 65, 66, 67, 70, 71, 72, 73] {
+            for fixed in [
+                10_u64, 20, 21, 30, 31, 40, 41, 42, 43, 50, 51, 52, 53, 54, 55, 56, 60, 61, 62, 63,
+                64, 65, 66, 67, 70, 71, 72, 73,
+            ] {
                 assert_ne!(id, fixed, "title id {id} collides with fixed id {fixed}");
             }
         }

@@ -50,6 +50,9 @@ use crate::pane_registry::{PaneId, PaneType};
 
 /// Tab bar height in logical pixels. Matches the React CSS tab bar (`app/src/App.css`).
 pub const TAB_BAR_HEIGHT: f32 = 32.0;
+/// Height of one tab inside the bar.
+const TAB_HEIGHT: f32 = TAB_BAR_HEIGHT - 6.0;
+const OVERFLOW_BUTTON_WIDTH: f32 = 24.0;
 
 /// Radius of the unsaved-state dirty-dot painted to the left of a dirty tab's label.
 const DIRTY_DOT_RADIUS: f32 = 2.5;
@@ -113,6 +116,31 @@ pub fn tab_author_id_for(pane_id: &str, index: usize, pane_type: &PaneType) -> S
     }
 }
 
+/// Whether an AccessKit author id is one emitted by the production tab-bar contract.
+///
+/// Consumers must use this instead of inventing a prefix: ordinary tabs are
+/// `tab-{pane_id}-{index}`, while the User Manual has one deliberate stable-id override.
+pub fn is_tab_author_id(author_id: &str) -> bool {
+    if author_id == USERMANUAL_DIAGNOSTICS_TAB_STABLE_ID {
+        return true;
+    }
+    if author_id.starts_with("tab-close-") {
+        return false;
+    }
+    let Some(rest) = author_id.strip_prefix("tab-") else {
+        return false;
+    };
+    let Some((pane_id, index)) = rest.rsplit_once('-') else {
+        return false;
+    };
+    !pane_id.is_empty() && index.parse::<usize>().is_ok()
+}
+
+/// Stable author_id of the button that lists every tab of a bar; its entries add `-{index}`.
+pub fn tab_overflow_author_id(pane_id: &str) -> String {
+    format!("tabbar-overflow-{pane_id}")
+}
+
 /// Stable out-of-process author_id for a tab's close button (`tab-close-{pane_id}-{index}`).
 pub fn tab_close_author_id(pane_id: &str, index: usize) -> String {
     format!("tab-close-{pane_id}-{index}")
@@ -130,6 +158,9 @@ pub fn tabbar_egui_id(pane_id: &str) -> egui::Id {
         None => egui::Id::new(tabbar_author_id(pane_id)),
     }
 }
+
+/// The name of a note whose title is not known.
+pub const UNTITLED_NOTE: &str = "Untitled note";
 
 /// A single open tab within a pane region. Ported from the React `OpenDocumentTab`
 /// (`app/src/App.tsx`): `documentId` is generalized to `content_id` so a tab can address any pane
@@ -161,8 +192,16 @@ impl TabState {
         }
     }
 
-    /// The display label: the override if set, else the surface's default label.
+    /// The display label: the override if set, else the surface's default label. A note goes by its title; its id is
+    /// never shown.
     pub fn label(&self) -> String {
+        if self.pane_type == PaneType::LoomWikiPage {
+            return self
+                .label_override
+                .clone()
+                .filter(|title| !title.trim().is_empty() && self.content_id.as_ref() != Some(title))
+                .unwrap_or_else(|| UNTITLED_NOTE.to_owned());
+        }
         self.label_override
             .clone()
             .unwrap_or_else(|| self.pane_type.default_label().to_owned())
@@ -341,8 +380,10 @@ impl TabBarState {
         // Identity-track the active tab so we can recover its new index after the stable partition.
         // We tag each tab with its original index, partition, then find where the active one landed.
         let active = self.active_index.min(self.tabs.len() - 1);
-        let mut tagged: Vec<(usize, TabState)> =
-            std::mem::take(&mut self.tabs).into_iter().enumerate().collect();
+        let mut tagged: Vec<(usize, TabState)> = std::mem::take(&mut self.tabs)
+            .into_iter()
+            .enumerate()
+            .collect();
         // Stable partition: pinned first. `sort_by_key` is stable in std, so relative order within
         // each group is preserved.
         tagged.sort_by_key(|(_, t)| !t.pinned); // false(pinned)=0 sorts before true(unpinned)=1
@@ -372,6 +413,23 @@ impl TabBarState {
             .iter()
             .position(|t| t.dedup_key() == key)
             .unwrap_or(appended)
+    }
+
+    /// Give every tab the page that shows its content. Tabs that become the same one are one tab.
+    pub(crate) fn retype_tabs(&mut self, page_of: fn(PaneType, Option<&str>) -> PaneType) {
+        let active = self.active_index;
+        let mut kept: Vec<TabState> = Vec::with_capacity(self.tabs.len());
+        for (index, mut tab) in std::mem::take(&mut self.tabs).into_iter().enumerate() {
+            tab.pane_type = page_of(tab.pane_type, tab.content_id.as_deref());
+            let position = kept.iter().position(|other| other.dedup_key() == tab.dedup_key());
+            if index == active {
+                self.active_index = position.unwrap_or(kept.len());
+            }
+            if position.is_none() {
+                kept.push(tab);
+            }
+        }
+        self.tabs = kept;
     }
 
     /// Insert a tab at a SPECIFIC position (used by inter-pane drop). De-duplicates by key; if the
@@ -517,8 +575,14 @@ pub fn apply_drop(
     source_bar: &mut TabBarState,
     target_bar: &mut TabBarState,
 ) -> bool {
-    debug_assert_eq!(source_bar.pane_id, payload.source_pane_id, "source bar must match payload");
-    debug_assert_eq!(target_bar.pane_id, target.target_pane_id, "target bar must match target");
+    debug_assert_eq!(
+        source_bar.pane_id, payload.source_pane_id,
+        "source bar must match payload"
+    );
+    debug_assert_eq!(
+        target_bar.pane_id, target.target_pane_id,
+        "target bar must match target"
+    );
 
     if payload.source_pane_id == target.target_pane_id {
         // Same pane: a reorder, not a cross-pane move. (Callers normally pass the SAME bar twice via
@@ -536,7 +600,11 @@ pub fn apply_drop(
 
 /// Apply a same-pane reorder drop (source and target are the one bar). Separate entry point because
 /// [`apply_drop`] needs two distinct `&mut` borrows, which Rust forbids for the same bar.
-pub fn apply_drop_same_pane(payload: &TabDragPayload, target: &TabDropTarget, bar: &mut TabBarState) {
+pub fn apply_drop_same_pane(
+    payload: &TabDragPayload,
+    target: &TabDropTarget,
+    bar: &mut TabBarState,
+) {
     bar.reorder_tab(payload.tab_index, target.insert_before_index);
 }
 
@@ -646,12 +714,56 @@ impl TabBar {
         let (_, dropped) = ui.dnd_drop_zone::<TabDragPayload, _>(frame, |ui| {
             ui.set_min_width((bar_width - 8.0).max(0.0)); // minus inner margin so it fits the strip
             ui.set_min_height((bar_height - 4.0).max(0.0));
+            // A row starts as high as one control and grows with its content. Rows lower than a tab
+            // would put every next tab below the middle of the one before.
+            ui.spacing_mut().interact_size.y = TAB_HEIGHT;
             ui.horizontal(|ui| {
-                egui::ScrollArea::horizontal()
-                    .id_salt(("tab-bar-scroll", &pane_id))
-                    .show(ui, |ui| {
-                        Self::render_tabs(ui, state, &pane_id, colors, active_module, &mut response);
+                let overflow_id = bar_egui_id.with("overflow");
+                let overflows = ui.data(|data| data.get_temp(overflow_id)).unwrap_or(false);
+                let free_width = ui.available_width();
+                let list_width = OVERFLOW_BUTTON_WIDTH + ui.spacing().item_spacing.x;
+                let scroll_width = if overflows {
+                    free_width - list_width
+                } else {
+                    free_width
+                };
+                let content_width = ui
+                    .scope(|ui| {
+                        // A non-floating horizontal scrollbar consumes most of this fixed 32px strip,
+                        // clipping tab/close hit targets to a few pixels whenever the tabs overflow.
+                        // Overlay the scrollbar so the full-height controls remain visible and usable.
+                        ui.style_mut().spacing.scroll.floating = true;
+                        // A plain mouse wheel moves the tabs too.
+                        ui.style_mut().always_scroll_the_only_direction = true;
+                        egui::ScrollArea::horizontal()
+                            .id_salt(("tab-bar-scroll", &pane_id))
+                            .max_width(scroll_width.max(0.0))
+                            .show(ui, |ui| {
+                                Self::render_tabs(
+                                    ui,
+                                    state,
+                                    &pane_id,
+                                    colors,
+                                    active_module,
+                                    &mut response,
+                                );
+                            })
+                            .content_size
+                            .x
+                    })
+                    .inner;
+                if overflows {
+                    Self::render_overflow_list(ui, state, &pane_id, &mut response);
+                }
+                let overflows_now = content_width > free_width;
+                if overflows_now != overflows {
+                    ui.data_mut(|data| {
+                        data.insert_temp(overflow_id, overflows_now);
+                        // The width of the row changes: bring the active tab into view again.
+                        data.remove::<usize>(bar_egui_id.with("shown-tab"));
                     });
+                    ui.ctx().request_repaint();
+                }
             });
         });
 
@@ -704,7 +816,11 @@ impl TabBar {
         // ── Live AccessKit: the bar container is a TabList ───────────────────────────────────────
         // Register the bar id on its rect first so the node attaches under the correct parent, then
         // enrich it (Role::TabList + author_id). Sense::focusable so keyboard nav can land on the bar.
-        ui.interact(bar_rect, bar_egui_id, egui::Sense::focusable_noninteractive());
+        ui.interact(
+            bar_rect,
+            bar_egui_id,
+            egui::Sense::focusable_noninteractive(),
+        );
         ui.ctx().accesskit_node_builder(bar_egui_id, |node| {
             node.set_role(accesskit::Role::TabList);
             node.set_author_id(tabbar_author_id(&pane_id));
@@ -728,6 +844,38 @@ impl TabBar {
         egui::Id::new(tab_close_author_id(pane_id, index))
     }
 
+    /// The button at the end of a bar whose tabs do not all fit: it lists every tab by name.
+    fn render_overflow_list(
+        ui: &mut egui::Ui,
+        state: &TabBarState,
+        pane_id: &str,
+        response: &mut TabBarResponse,
+    ) {
+        let size = egui::vec2(OVERFLOW_BUTTON_WIDTH, TAB_HEIGHT);
+        let button = ui
+            .add(egui::Button::new("\u{00BB}").min_size(size))
+            .on_hover_text("All tabs of this pane");
+        crate::accessibility::emit_interactive_node(
+            ui.ctx(),
+            button.id,
+            &tab_overflow_author_id(pane_id),
+        );
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_label("All tabs of this pane"));
+        egui::Popup::menu(&button).show(|ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for (index, tab) in state.tabs.iter().enumerate() {
+                    let entry = ui.selectable_label(index == state.active_index, tab.label());
+                    let author_id = format!("{}-{index}", tab_overflow_author_id(pane_id));
+                    crate::accessibility::emit_interactive_node(ui.ctx(), entry.id, &author_id);
+                    if entry.clicked() {
+                        response.activated_index = Some(index);
+                    }
+                }
+            });
+        });
+    }
+
     /// Render every tab button into the (already horizontal) `ui`, recording interactions into
     /// `response`.
     fn render_tabs(
@@ -738,6 +886,10 @@ impl TabBar {
         active_module: ModuleId,
         response: &mut TabBarResponse,
     ) {
+        // A tab that becomes the active one is brought into view.
+        let shown_id = tabbar_egui_id(pane_id).with("shown-tab");
+        let shown = ui.data(|data| data.get_temp::<usize>(shown_id));
+        ui.data_mut(|data| data.insert_temp(shown_id, state.active_index));
         for (index, tab) in state.tabs.iter().enumerate() {
             let is_active = index == state.active_index;
             // The MT-013 module/type badge for this tab: derived from the tab's PaneType + the pane's
@@ -747,14 +899,25 @@ impl TabBar {
             // Each tab is a horizontal group: [drag-source body] [close button]. The close button is
             // rendered as a SIBLING widget OUTSIDE the drag source so a click on it is never swallowed
             // by the body's drag/click sense (the two rects do not overlap).
-            ui.horizontal(|ui| {
+            let row = ui.horizontal(|ui| {
                 Self::render_tab_body(
-                    ui, state, tab, index, is_active, pane_id, colors, module_badge, response,
+                    ui,
+                    state,
+                    tab,
+                    index,
+                    is_active,
+                    pane_id,
+                    colors,
+                    module_badge,
+                    response,
                 );
                 if !tab.pinned {
                     Self::render_close_button(ui, &tab.label(), index, pane_id, colors, response);
                 }
             });
+            if is_active && shown != Some(index) {
+                row.response.scroll_to_me(None);
+            }
         }
     }
 
@@ -770,18 +933,23 @@ impl TabBar {
         response: &mut TabBarResponse,
     ) {
         let close_w = 16.0;
-        let height = TAB_BAR_HEIGHT - 6.0;
+        let height = TAB_HEIGHT;
         let close_id = Self::close_egui_id(pane_id, index);
         // Reserve the space, then interact at the FIXED close_id so the Response, its widget_info
         // (Role::Button + label + Action::Click), the AccessKit bounding box, and the author_id all
         // land on the SAME node — otherwise `allocate_exact_size`'s auto-generated id would carry the
         // label+bbox while a separate empty node carried the author_id (and the close button would be
         // unaddressable / lack a bounding box for pointer clicks).
-        let (close_rect, _) = ui.allocate_exact_size(egui::vec2(close_w, height), egui::Sense::hover());
+        let (close_rect, _) =
+            ui.allocate_exact_size(egui::vec2(close_w, height), egui::Sense::hover());
         let close_resp = ui.interact(close_rect, close_id, egui::Sense::click());
 
         if ui.is_rect_visible(close_rect) {
-            let close_color = if close_resp.hovered() { colors.accent } else { colors.text };
+            let close_color = if close_resp.hovered() {
+                colors.accent
+            } else {
+                colors.text
+            };
             let cg = ui.painter().layout_no_wrap(
                 CLOSE_GLYPH.to_owned(),
                 egui::FontId::proportional(14.0),
@@ -802,7 +970,11 @@ impl TabBar {
         }
         // AccessKit: the close button is a Role::Button (from widget_info) addressable out-of-process.
         close_resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), format!("Close {label}"))
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                ui.is_enabled(),
+                format!("Close {label}"),
+            )
         });
         ui.ctx().accesskit_node_builder(close_id, |node| {
             node.set_author_id(tab_close_author_id(pane_id, index));
@@ -828,7 +1000,9 @@ impl TabBar {
 
         // Width of the body content = [pin glyph] [dirty dot] [label] [module badge suffix].
         let font = egui::FontId::proportional(13.0);
-        let label_galley = ui.painter().layout_no_wrap(label.clone(), font, colors.text);
+        let label_galley = ui
+            .painter()
+            .layout_no_wrap(label.clone(), font, colors.text);
         // MT-013 module/type badge, painted as a smaller, subtler `(LAB)` suffix after the label
         // (the contract's "shorter suffix format for space efficiency"). Empty -> no badge, no width.
         let badge_text = if module_badge.is_empty() {
@@ -848,12 +1022,20 @@ impl TabBar {
         let badge_w = badge_galley.as_ref().map(|g| g.size().x).unwrap_or(0.0);
         let pad = 6.0;
         let glyph_w = if tab.pinned { 12.0 } else { 0.0 };
-        let dot_w = if tab.dirty { DIRTY_DOT_RADIUS * 2.0 + 4.0 } else { 0.0 };
+        let dot_w = if tab.dirty {
+            DIRTY_DOT_RADIUS * 2.0 + 4.0
+        } else {
+            0.0
+        };
         let content_w = pad + glyph_w + dot_w + label_galley.size().x + badge_w + pad;
-        let height = TAB_BAR_HEIGHT - 6.0;
+        let height = TAB_HEIGHT;
 
         // The body is the drag SOURCE: dragging it produces a TabDragPayload the drop zone consumes.
         let payload = TabDragPayload::from_tab(state.pane_id.clone(), index, tab);
+        let body_payload = payload.clone();
+        // Reuse `tab_id` for the drag wrapper and the addressable child response. egui merges repeated
+        // same-id senses into one click+drag hit target; a distinct drag-only wrapper would sit above the
+        // clickable Tab response and suppress real pointer clicks at the tab's centre.
         let inner = ui.dnd_drag_source(tab_id, payload, |ui| {
             // Allocate the body rect for painting only (Sense::hover, NOT click): the dnd_drag_source
             // wrapper adds drag sense at `tab_id`, and the explicit `ui.interact(.., tab_id,
@@ -863,7 +1045,11 @@ impl TabBar {
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(content_w, height), egui::Sense::hover());
             if ui.is_rect_visible(rect) {
-                let bg = if is_active { colors.active_bg } else { colors.inactive_bg };
+                let bg = if is_active {
+                    colors.active_bg
+                } else {
+                    colors.inactive_bg
+                };
                 ui.painter().rect_filled(rect, 3.0, bg);
 
                 let mut cursor_x = rect.left() + pad;
@@ -876,15 +1062,21 @@ impl TabBar {
                         egui::FontId::proportional(10.0),
                         colors.accent,
                     );
-                    ui.painter()
-                        .galley(egui::pos2(cursor_x, mid_y - g.size().y * 0.5), g, colors.accent);
+                    ui.painter().galley(
+                        egui::pos2(cursor_x, mid_y - g.size().y * 0.5),
+                        g,
+                        colors.accent,
+                    );
                     cursor_x += glyph_w;
                 }
                 // Dirty-dot: a filled circle in the accent color, left of the label.
                 if tab.dirty {
                     let dot_x = cursor_x + DIRTY_DOT_RADIUS;
-                    ui.painter()
-                        .circle_filled(egui::pos2(dot_x, mid_y), DIRTY_DOT_RADIUS, colors.accent);
+                    ui.painter().circle_filled(
+                        egui::pos2(dot_x, mid_y),
+                        DIRTY_DOT_RADIUS,
+                        colors.accent,
+                    );
                     cursor_x += dot_w;
                 }
                 // Label.
@@ -903,19 +1095,21 @@ impl TabBar {
                     );
                 }
             }
+            let response = ui.interact(rect, tab_id, egui::Sense::click_and_drag());
+            response.dnd_set_drag_payload(body_payload.clone());
+            response
         });
-        let drag_resp = inner.response;
-        if drag_resp.drag_started() {
+        let tab_resp = inner.inner;
+        if tab_resp.drag_started() {
             response.drag_started = Some(index);
         }
-
-        // `dnd_drag_source` senses ONLY drag, so its response never reports `clicked()`. Re-interact
-        // the SAME rect and id with click_and_drag so a press-release that did NOT become a drag
-        // activates the tab, AND egui derives `Action::Click`/`Action::Focus` on the Tab node for
-        // out-of-process steering — WITHOUT dropping the drag sense (click_and_drag keeps both, so the
-        // dnd_drag_source drag path above still engages).
-        let tab_resp = ui.interact(drag_resp.rect, tab_id, egui::Sense::click_and_drag());
-        if tab_resp.clicked() {
+        let accesskit_clicked = ui.input(|input| {
+            input
+                .accesskit_action_requests(tab_resp.id, accesskit::Action::Click)
+                .next()
+                .is_some()
+        });
+        if tab_resp.clicked() || accesskit_clicked {
             response.activated_index = Some(index);
         }
         // ── MT-020 right-click context menu (replaces the MT-019 ad-hoc stub) ────────────────────────
@@ -937,9 +1131,7 @@ impl TabBar {
                     TabMenuAction::Close => response.closed_index = Some(index),
                     TabMenuAction::CloseOthers => response.close_others_index = Some(index),
                     TabMenuAction::CloseAll => response.close_all = true,
-                    TabMenuAction::TogglePin => {
-                        response.pin_toggled = Some((index, !tab.pinned))
-                    }
+                    TabMenuAction::TogglePin => response.pin_toggled = Some((index, !tab.pinned)),
                     TabMenuAction::PopOut => response.pop_out_requested = true,
                 }
             }
@@ -950,8 +1142,7 @@ impl TabBar {
         // trigger). Red-team control: gate on `has_focus()` so the key never fires for an unfocused
         // surface and never leaks to global shortcuts. `request_open` uses the SAME popup id `show_on`
         // reads, so the keyboard-opened menu is the identical popup the right-click opens.
-        if tab_resp.has_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::F10) && i.modifiers.shift)
+        if tab_resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::F10) && i.modifiers.shift)
         {
             crate::context_menu::request_open(ui.ctx(), tab_resp.id, tab_resp.rect.left_bottom());
         }
@@ -960,8 +1151,12 @@ impl TabBar {
         // derived Action::Click/Action::Focus from Sense::click(), so we only ADD identity here
         // (mirrors `emit_interactive_node` for the theme toggle).
         tab_resp.widget_info(|| {
-            let mut info =
-                egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), is_active, &label);
+            let mut info = egui::WidgetInfo::selected(
+                egui::WidgetType::Button,
+                ui.is_enabled(),
+                is_active,
+                &label,
+            );
             info.label = Some(label.clone());
             info
         });
@@ -1007,6 +1202,151 @@ mod tests {
     }
 
     #[test]
+    fn accesskit_click_activates_inactive_tab() {
+        let mut bar = named_bar(&[PaneType::CodeSymbol, PaneType::LoomWikiPage]);
+        bar.activate(1);
+        let target = TabBar::tab_egui_id("pane-a", 0, &bar.tabs[0].pane_type);
+        let palette = crate::theme::HsPalette::dark();
+        let colors = TabBarColors {
+            active_bg: palette.accent_soft,
+            inactive_bg: palette.surface,
+            text: palette.text,
+            accent: palette.accent,
+            drop_highlight: palette.accent_soft,
+        };
+        let ctx = egui::Context::default();
+
+        let render = |input| {
+            let mut response = TabBarResponse::default();
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    response = TabBar::show(ui, &bar, colors, ModuleId::Main);
+                });
+            });
+            drop(output);
+            response
+        };
+        render(egui::RawInput::default());
+        let response = render(egui::RawInput {
+            events: vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Click,
+                    target: egui::accesskit::NodeId(target.value()),
+                    data: None,
+                },
+            )],
+            ..Default::default()
+        });
+
+        assert_eq!(response.activated_index, Some(0));
+    }
+
+    #[test]
+    fn nine_tabs_stand_on_one_line_and_each_can_be_reached_in_a_narrow_window() {
+        let tabs = (0..9).map(|i| {
+            let mut tab = TabState::new(PaneType::LoomWikiPage);
+            tab.content_id = Some(format!("page-{i}"));
+            tab.label_override = Some(format!("A page with a name {i}"));
+            tab
+        });
+        let mut bar = TabBarState::new(pid(), tabs.collect());
+        bar.activate(0);
+        let palette = crate::theme::HsPalette::dark();
+        let colors = TabBarColors {
+            active_bg: palette.accent_soft,
+            inactive_bg: palette.surface,
+            text: palette.text,
+            accent: palette.accent,
+            drop_highlight: palette.accent_soft,
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let window = egui::vec2(800.0, 600.0);
+        let render = |bar: &TabBarState, events: Vec<egui::Event>| {
+            let mut response = TabBarResponse::default();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, window)),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        ui.set_max_height(TAB_BAR_HEIGHT);
+                        response = TabBar::show(ui, bar, colors, ModuleId::Main);
+                    });
+            });
+            let nodes = output
+                .platform_output
+                .accesskit_update
+                .expect("accessibility tree")
+                .nodes;
+            let click = |author_id: &str| {
+                let node = nodes
+                    .iter()
+                    .find(|(_, node)| node.author_id() == Some(author_id));
+                egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Click,
+                    target: node.unwrap_or_else(|| panic!("{author_id} is missing")).0,
+                    data: None,
+                })
+            };
+            let list = tab_overflow_author_id("pane-a");
+            let last = format!("{list}-8");
+            let shown = |author_id: &str| {
+                nodes
+                    .iter()
+                    .any(|(_, node)| node.author_id() == Some(author_id))
+            };
+            (
+                response,
+                shown(&list).then(|| click(&list)),
+                shown(&last).then(|| click(&last)),
+            )
+        };
+        let rect = |index: usize| {
+            let id = TabBar::tab_egui_id("pane-a", index, &PaneType::LoomWikiPage);
+            ctx.read_response(id).expect("tab is drawn").rect
+        };
+
+        render(&bar, vec![]);
+        let (_, open, _) = render(&bar, vec![]);
+        for index in 0..9 {
+            assert_eq!(rect(index).y_range(), rect(0).y_range(), "tab {index}");
+        }
+        assert!(rect(0).top() >= 0.0 && rect(0).bottom() <= TAB_BAR_HEIGHT);
+        assert!(rect(8).left() > window.x, "the last tab does not fit");
+
+        // The list at the end of the bar names every tab.
+        render(&bar, vec![open.expect("the list button is shown")]);
+        render(&bar, vec![]);
+        let (_, _, entry) = render(&bar, vec![]);
+        let (response, _, _) = render(&bar, vec![entry.expect("the list names the last tab")]);
+        assert_eq!(response.activated_index, Some(8));
+
+        // The tab that becomes active is brought into view.
+        bar.activate(8);
+        for _ in 0..60 {
+            render(&bar, vec![]);
+        }
+        assert!(
+            rect(8).left() >= 0.0 && rect(8).right() <= window.x,
+            "{:?}",
+            rect(8)
+        );
+    }
+
+    #[test]
+    fn production_tab_author_id_recognizer_matches_both_emission_paths() {
+        assert!(is_tab_author_id(&tab_author_id("pane-a", 12)));
+        assert!(is_tab_author_id(USERMANUAL_DIAGNOSTICS_TAB_STABLE_ID));
+        assert!(!is_tab_author_id("shell.tab.pane-a.12"));
+        assert!(!is_tab_author_id("tab-close-pane-a-12"));
+        assert!(!is_tab_author_id("tab-pane-a-not-an-index"));
+    }
+
+    #[test]
     fn new_clamps_active_and_dedups() {
         // Duplicate (Workspace, None) collapses to one tab.
         let bar = TabBarState::new(
@@ -1017,7 +1357,11 @@ mod tests {
                 tab(PaneType::Workspace), // dup of #0
             ],
         );
-        assert_eq!(bar.tabs.len(), 2, "duplicate (pane_type, content_id) removed");
+        assert_eq!(
+            bar.tabs.len(),
+            2,
+            "duplicate (pane_type, content_id) removed"
+        );
         assert_eq!(bar.active_index, 0);
     }
 
@@ -1068,9 +1412,12 @@ mod tests {
     fn close_pinned_is_noop() {
         let mut bar = named_bar(&[PaneType::Workspace, PaneType::InferenceLab]);
         bar.pin_tab(1); // pins InferenceLab; stabilize moves it to front
-        // After pin, InferenceLab is index 0. Closing it must be a no-op.
+                        // After pin, InferenceLab is index 0. Closing it must be a no-op.
         let pinned_idx = bar.tabs.iter().position(|t| t.pinned).unwrap();
-        assert!(!bar.close_tab(pinned_idx), "closing a pinned tab is a no-op");
+        assert!(
+            !bar.close_tab(pinned_idx),
+            "closing a pinned tab is a no-op"
+        );
         assert_eq!(bar.tabs.len(), 2, "no tab removed");
     }
 
@@ -1097,7 +1444,10 @@ mod tests {
         assert!(bar.tabs[0].pinned);
         assert_eq!(bar.tabs[1].pane_type, PaneType::Workspace);
         assert_eq!(bar.tabs[2].pane_type, PaneType::InferenceLab);
-        assert_eq!(bar.active_index, 0, "active follows the previously-active tab (C) to its new slot");
+        assert_eq!(
+            bar.active_index, 0,
+            "active follows the previously-active tab (C) to its new slot"
+        );
     }
 
     #[test]
@@ -1166,7 +1516,7 @@ mod tests {
         assert_eq!(
             order,
             vec![
-                PaneType::Workspace,   // pinned, first-seen
+                PaneType::Workspace,     // pinned, first-seen
                 PaneType::AtelierEditor, // pinned, second-seen
                 PaneType::InferenceLab,  // unpinned, first-seen
                 PaneType::Swarm,         // unpinned, second-seen
@@ -1186,10 +1536,7 @@ mod tests {
                 tab(PaneType::AtelierEditor),
             ],
         );
-        let mut target = TabBarState::new(
-            Arc::from("pane-b"),
-            vec![tab(PaneType::Problems)],
-        );
+        let mut target = TabBarState::new(Arc::from("pane-b"), vec![tab(PaneType::Problems)]);
 
         let payload = TabDragPayload::from_tab(source.pane_id.clone(), 1, &source.tabs[1]);
         let drop = TabDropTarget {
@@ -1200,12 +1547,19 @@ mod tests {
 
         assert_eq!(source.tabs.len(), 2, "source lost exactly one tab");
         assert!(
-            !source.tabs.iter().any(|t| t.pane_type == PaneType::InferenceLab),
+            !source
+                .tabs
+                .iter()
+                .any(|t| t.pane_type == PaneType::InferenceLab),
             "moved tab no longer in source"
         );
         assert_eq!(target.tabs.len(), 2, "target gained exactly one tab");
         assert_eq!(
-            target.tabs.iter().filter(|t| t.pane_type == PaneType::InferenceLab).count(),
+            target
+                .tabs
+                .iter()
+                .filter(|t| t.pane_type == PaneType::InferenceLab)
+                .count(),
             1,
             "moved tab appears exactly once in target (no duplication)"
         );
@@ -1247,14 +1601,21 @@ mod tests {
             insert_before_index: 2,
         };
         apply_drop_same_pane(&payload, &drop, &mut bar);
-        assert_eq!(bar.tabs[2].pane_type, PaneType::Workspace, "tab moved to the end");
+        assert_eq!(
+            bar.tabs[2].pane_type,
+            PaneType::Workspace,
+            "tab moved to the end"
+        );
     }
 
     #[test]
     fn default_label_matches_react_tab_label_map() {
         // Spot-check the React TAB_LABEL_BY_ID strings the contract enumerates.
         assert_eq!(PaneType::Workspace.default_label(), "Workspace");
-        assert_eq!(PaneType::MediaDownloader.default_label(), "Media Downloader");
+        assert_eq!(
+            PaneType::MediaDownloader.default_label(),
+            "Media Downloader"
+        );
         assert_eq!(PaneType::FontManager.default_label(), "Fonts");
         assert_eq!(PaneType::FlightRecorder.default_label(), "Flight Recorder");
         assert_eq!(PaneType::KernelDcc.default_label(), "Kernel DCC");
@@ -1307,9 +1668,15 @@ mod tests {
         // chrome (10/20/21) and dividers (30/31).
         let pane_base = crate::accessibility::PANE_NODE_ID_BASE;
         for (slot, id) in TABBAR_SLOTS {
-            assert!(id < pane_base, "tabbar id {id} for {slot} below pane base {pane_base}");
+            assert!(
+                id < pane_base,
+                "tabbar id {id} for {slot} below pane base {pane_base}"
+            );
             for fixed in [10_u64, 20, 21, 30, 31] {
-                assert_ne!(id, fixed, "tabbar id {id} collides with fixed chrome/divider id {fixed}");
+                assert_ne!(
+                    id, fixed,
+                    "tabbar id {id} collides with fixed chrome/divider id {fixed}"
+                );
             }
         }
         // The four ids are distinct.

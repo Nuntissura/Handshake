@@ -1,7 +1,7 @@
 use crate::storage::{
-    CalendarEventUpsert, CalendarMutationAction, CalendarSourceSyncState, CalendarSourceUpsert,
-    CalendarSourceWritePolicy, CalendarSyncEventUpsert, CalendarSyncInput, CalendarSyncStateStage,
-    WriteContext,
+    normalize_calendar_sync_event, CalendarEventUpsert, CalendarMutationAction,
+    CalendarSourceSyncState, CalendarSourceUpsert, CalendarSourceWritePolicy,
+    CalendarSyncEventUpsert, CalendarSyncInput, CalendarSyncStateStage, WriteContext,
 };
 use crate::{
     ace::{
@@ -26,8 +26,8 @@ use crate::{
     bundles::{BundleScope, DebugBundleRequest, DefaultDebugBundleExporter, RedactionMode},
     capabilities::{RegistryError, GOVERNANCE_PACK_EXPORT_PROTOCOL_ID},
     capability_registry_workflow::{
-        repo_root_from_manifest_dir, run_capability_registry_workflow,
-        CapabilityRegistryWorkflowParams,
+        repo_root_from_manifest_dir, run_approved_capability_registry_workflow,
+        ApprovedRegistryInput, CapabilityRegistryWorkflowParams,
     },
     flight_recorder::{
         canonical_json_sha256_hex, model_run_activity_span_id, model_session_span_id, EventFilter,
@@ -44,9 +44,9 @@ use crate::{
         openai_compat_canonical_request_bytes, CompletionRequest, LlmError, ModelTier,
     },
     memory::{
-        bitemporal::PostgresBitemporalMemoryIndex,
+        bitemporal::SurrealBitemporalMemoryIndex,
         hygiene::{HygieneConfig, HygieneJobRunner},
-        PostgresKernelActionSubmitter,
+        SurrealKernelActionSubmitter,
     },
     mex::gates::evaluate_session_safety_gates,
     mex::runtime::{
@@ -85,6 +85,7 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use surrealdb::types::SurrealValue;
 use std::{
     collections::BTreeMap,
     collections::HashMap,
@@ -120,8 +121,12 @@ mod spec_router;
 pub enum WorkflowError {
     #[error("Storage error: {0}")]
     Storage(#[from] StorageError),
+    #[error("Surreal storage error: {0}")]
+    SurrealStorage(#[from] crate::storage::surreal::SurrealStorageError),
     #[error("LLM error: {0}")]
     Llm(#[from] LlmError),
+    #[error(transparent)]
+    OwnedModelRun(OperatorChatOwnedFailure),
     #[error("Terminal error: {0}")]
     Terminal(String),
     #[error("Capability error: {0}")]
@@ -132,6 +137,37 @@ pub enum WorkflowError {
     SecurityViolation(#[from] AceError),
     #[error("Serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
+    #[error("Resource authority error: {0}")]
+    ResourceAuthority(#[from] crate::storage::surreal::resource_authority::ResourceAuthorityError),
+    #[error(transparent)]
+    ArtifactPublicationUnresolved(ArtifactPublicationUnresolved),
+}
+
+pub struct ArtifactPublicationUnresolved {
+    source: Box<WorkflowError>,
+    authority: Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>,
+    _observation: crate::storage::surreal::AuthenticatedTransactionContextObservation,
+}
+
+impl std::fmt::Debug for ArtifactPublicationUnresolved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArtifactPublicationUnresolved")
+            .field("operation_id", &self.authority.operation_id())
+            .field("source", &self.source)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Display for ArtifactPublicationUnresolved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "artifact publication unresolved: {}", self.source)
+    }
+}
+
+impl std::error::Error for ArtifactPublicationUnresolved {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.source.as_ref())
+    }
 }
 
 #[derive(Error, Debug)]
@@ -507,15 +543,963 @@ pub struct MultiModelSession {
     pub last_swap_event: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum RegistrySessionKey { PendingJob(Uuid), Session(String) }
+
+enum RegistrySessionSlot {
+    PendingAdmission { operation_id: Uuid, job_id: Uuid, parent_session_id: Option<String> },
+    Observed(ModelSession),
+    Unknown { retained: Box<RegistrySessionSlot>, incoming: ModelSession },
+}
+
+type RegistryEntry = handshake_workflow_lifecycle::Entry<Arc<RwLock<RegistrySessionSlot>>, ()>;
+type RegistryEntryPin = handshake_workflow_lifecycle::EntryPin<Arc<RwLock<RegistrySessionSlot>>, ()>;
+
+struct RegistryModelSession {
+    entry: RegistryEntry,
+    observation: std::sync::Weak<RwLock<RegistrySessionSlot>>,
+    owner: Option<std::sync::Weak<()>>,
+    invocation: Option<OperatorChatOwnedRunAccess>,
+}
+
+impl std::fmt::Debug for RegistryModelSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RegistryModelSession").field("owned", &self.owner.is_some()).finish()
+    }
+}
+
+impl RegistryModelSession {
+    fn new(slot: RegistrySessionSlot) -> Self {
+        let actual = Arc::new(RwLock::new(slot));
+        Self { observation: Arc::downgrade(&actual), entry: RegistryEntry::new(actual), owner: None, invocation: None }
+    }
+
+    fn disposition(&self) -> handshake_workflow_lifecycle::DispatchDisposition {
+        match self.entry.payload() {
+            Ok(guard) => guard.dispatch_disposition(),
+            Err(_) => handshake_workflow_lifecycle::DispatchDisposition::Unknown,
+        }
+    }
+
+    fn claim(&mut self, owner: &Arc<()>) -> Result<RegistryEntryPin, handshake_workflow_lifecycle::EntryError> {
+        if let Some(existing) = &self.owner {
+            let existing = existing.upgrade().ok_or(handshake_workflow_lifecycle::EntryError::Unknown)?;
+            if !Arc::ptr_eq(&existing, owner) { return Err(handshake_workflow_lifecycle::EntryError::OwnerMismatch); }
+            return self.entry.pin(owner).map_err(|_| handshake_workflow_lifecycle::EntryError::Unknown);
+        }
+        let pin = self.entry.claim_existing(owner).map_err(|_| handshake_workflow_lifecycle::EntryError::AlreadyOwned)?;
+        self.owner = Some(Arc::downgrade(owner));
+        Ok(pin)
+    }
+
+    async fn observed(&self) -> Option<ModelSession> {
+        let actual = self.observation.upgrade()?;
+        let guard = actual.read().await;
+        match &*guard { RegistrySessionSlot::Observed(session) => Some(session.clone()), _ => None }
+    }
+}
+
+#[derive(Debug)]
+struct RegistryMultiModelSession {
+    session_id: String,
+    active_sessions: HashMap<RegistrySessionKey, RegistryModelSession>,
+    routing_policy: RoutingPolicy,
+    spawn_limits: SpawnLimits,
+    scheduler_config: SessionSchedulerConfig,
+    last_swap_event: Option<String>,
+}
+
+
 #[derive(Debug, Clone)]
 pub struct SessionRegistry {
     inner: Arc<RwLock<SessionRegistryInner>>,
     dispatch_lock: Arc<TokioMutex<()>>,
+    pub(crate) registry_extractions: Arc<crate::capability_registry_workflow::extraction::InvocationRegistry>,
+}
+
+struct OperatorChatAdmissionOwner {
+    operation_id: Uuid,
+    job_id: Uuid,
+    cancellation: Arc<crate::storage::surreal::ContextOperationCancellation>,
+    _retention: crate::storage::surreal::resource_authority::JobAdmissionTransactionRetention,
+}
+
+impl OperatorChatAdmissionOwner {
+    fn capture(admission: &crate::jobs::JobAdmission) -> Self {
+        Self {
+            operation_id: admission.operation_id(),
+            job_id: admission.job_id(),
+            cancellation: admission.cancellation().clone(),
+            _retention: admission.retention().clone(),
+        }
+    }
+
+    fn matches(&self, admission: &crate::jobs::JobAdmission) -> bool {
+        self.operation_id == admission.operation_id()
+            && self.job_id == admission.job_id()
+            && Arc::ptr_eq(&self.cancellation, admission.cancellation())
+    }
+}
+
+type OperatorChatCompletionResult = Result<Result<crate::llm::CompletionResponse, LlmError>, tokio::task::JoinError>;
+
+enum OperatorChatCapture {
+    NotAttempted,
+    Captured(MergeBackArtifact),
+    Failed(std::io::Error),
+}
+
+#[derive(Debug)]
+struct OperatorChatAllocationMismatch {
+    expected: SessionWorktreeAllocation,
+    current: Option<SessionWorktreeAllocation>,
+}
+
+struct OperatorChatFinalizerCache {
+    job_id: Uuid,
+    repo_root: Option<PathBuf>,
+    worktree_path: Option<Option<PathBuf>>,
+    expected_allocation: Option<SessionWorktreeAllocation>,
+    capture: OperatorChatCapture,
+    terminal_session: Option<ModelSession>,
+    result: Option<Result<(), WorkflowError>>,
+    started: bool,
+    panic: Option<Box<dyn std::any::Any + Send>>,
+    cleanup_started: bool,
+    cleanup_result: Option<std::io::Result<()>>,
+    allocation_clear_started: bool,
+    allocation_clear_task: Option<tokio::task::JoinHandle<Result<SessionWorktreeAllocation, OperatorChatAllocationMismatch>>>,
+    allocation_clear_error: Option<tokio::task::JoinError>,
+    cleared_allocation: Option<Result<SessionWorktreeAllocation, OperatorChatAllocationMismatch>>,
+}
+impl OperatorChatFinalizerCache {
+    fn new(job_id: Uuid) -> Self {
+        Self { job_id, repo_root: None, worktree_path: None, expected_allocation: None, capture: OperatorChatCapture::NotAttempted,
+            terminal_session: None, result: None, started: false, panic: None, cleanup_started: false,
+            cleanup_result: None, allocation_clear_started: false, allocation_clear_task: None, allocation_clear_error: None, cleared_allocation: None }
+    }
+}
+
+struct OperatorChatOwnedJob {
+    job_id: Uuid,
+    submission_reserved: bool,
+    setup_task: Option<tokio::task::JoinHandle<Result<(), WorkflowError>>>,
+    setup_result: Option<Result<Result<(), WorkflowError>, tokio::task::JoinError>>,
+    workflow_task: Option<tokio::task::JoinHandle<Result<WorkflowRun, WorkflowError>>>,
+    workflow_result: Option<Result<Result<WorkflowRun, WorkflowError>, tokio::task::JoinError>>,
+    completion_task: Option<tokio::task::JoinHandle<Result<crate::llm::CompletionResponse, LlmError>>>,
+    completion_result: Option<Arc<OperatorChatCompletionResult>>,
+    completion_control: Option<crate::llm::LlmInvocationControl>,
+    control_cancel_attempted: bool,
+    cancel_panic: Option<Box<dyn std::any::Any + Send>>,
+    drain_panic: Option<Box<dyn std::any::Any + Send>>,
+    drain: Option<crate::llm::InvocationDrainOutcome>,
+    drain_history: Vec<crate::llm::InvocationDrainOutcome>,
+    cancellation_task: Option<tokio::task::JoinHandle<Result<(Uuid, ModelRunMetadata), WorkflowError>>>,
+    cancellation_result: Option<Result<Result<(Uuid, ModelRunMetadata), WorkflowError>, tokio::task::JoinError>>,
+    workflow_run: Option<WorkflowRun>,
+    node: Option<crate::storage::WorkflowNodeExecution>,
+    completed_run: Option<WorkflowRun>,
+    finalizer: Arc<Mutex<OperatorChatFinalizerCache>>,
+    stored_message: Option<crate::storage::SessionMessage>,
+    session_update: Option<ModelSession>,
+}
+
+impl OperatorChatOwnedJob {
+    fn new(job_id: Uuid) -> Self {
+        Self { job_id, submission_reserved: false, setup_task: None, setup_result: None, workflow_task: None,
+            workflow_result: None, completion_task: None, completion_result: None,
+            completion_control: None, control_cancel_attempted: false,
+            cancel_panic: None, drain_panic: None, drain: None, drain_history: Vec::new(), cancellation_task: None, cancellation_result: None, workflow_run: None,
+            node: None, completed_run: None, finalizer: Arc::new(Mutex::new(OperatorChatFinalizerCache::new(job_id))), stored_message: None, session_update: None }
+    }
+}
+
+struct OperatorChatEngineResources {
+    original_deadline: Instant,
+    jobs: Vec<OperatorChatOwnedJob>,
+    cancel_requested: bool,
+    cancel_reason: Option<String>,
+    unknown: bool,
+}
+
+#[derive(Debug)]
+struct OperatorChatEngineDriver;
+
+impl handshake_workflow_lifecycle::ExecutionDriver<Arc<Mutex<OperatorChatEngineResources>>> for OperatorChatEngineDriver {
+    type Output = ();
+    type Error = WorkflowReserveError;
+
+    fn poll_advance(
+        self: Pin<&mut Self>,
+        resources: Pin<&mut Arc<Mutex<OperatorChatEngineResources>>>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), WorkflowReserveError>> {
+        poll_operator_chat_tasks(resources.get_mut(), cx)
+    }
+
+    fn request_cancel(self: Pin<&mut Self>, resources: Pin<&mut Arc<Mutex<OperatorChatEngineResources>>>) {
+        cancel_operator_chat_invocations(resources.get_mut());
+    }
+}
+
+fn poll_operator_chat_tasks(
+    engine: &Arc<Mutex<OperatorChatEngineResources>>,
+    cx: &mut std::task::Context<'_>,
+) -> std::task::Poll<Result<(), WorkflowReserveError>> {
+    let mut resources = match engine.lock() {
+        Ok(resources) => resources,
+        Err(_) => return std::task::Poll::Ready(Err(WorkflowReserveError::RegistryUnknown)),
+    };
+    let mut pending = false;
+    let cancel_requested = resources.cancel_requested;
+    for job in &mut resources.jobs {
+        if !job.submission_reserved { continue; }
+        if let Some(task) = job.setup_task.as_mut() {
+            match Future::poll(Pin::new(task), cx) {
+                std::task::Poll::Pending => pending = true,
+                std::task::Poll::Ready(result) => { job.setup_result = Some(result); job.setup_task = None; }
+            }
+        }
+        if let Some(task) = job.workflow_task.as_mut() {
+            match Future::poll(Pin::new(task), cx) {
+                std::task::Poll::Pending => pending = true,
+                std::task::Poll::Ready(result) => { job.workflow_result = Some(result); job.workflow_task = None; }
+            }
+        }
+        if job.setup_result.is_none() && !cancel_requested { pending = true; }
+    }
+    if pending { return std::task::Poll::Pending; }
+    if resources.unknown || resources.jobs.iter().filter(|job| job.submission_reserved).any(|job|
+        !(job.setup_task.is_none() && job.setup_result.is_none() && cancel_requested && matches!(job.cancellation_result.as_ref(), Some(Ok(Ok(_)))))
+        && (!matches!(job.setup_result.as_ref(), Some(Ok(Ok(()))))
+        || !matches!(job.workflow_result.as_ref(), Some(Ok(Ok(_))))))
+    { return std::task::Poll::Ready(Err(WorkflowReserveError::RegistryUnknown)); }
+    std::task::Poll::Ready(Ok(()))
+}
+
+fn cancel_operator_chat_invocations(engine: &Arc<Mutex<OperatorChatEngineResources>>) {
+    let (controls, aborts) = {
+        let mut resources = match engine.lock() { Ok(resources) => resources, Err(poisoned) => poisoned.into_inner() };
+        resources.cancel_requested = true;
+        resources.cancel_reason.get_or_insert_with(|| "operator_chat_cancelled".to_owned());
+        let mut controls = Vec::new();
+        let mut aborts = Vec::new();
+        for (slot, job) in resources.jobs.iter_mut().enumerate() {
+            if !job.control_cancel_attempted {
+                if let Some(control) = &job.completion_control {
+                    controls.push((slot, control.clone()));
+                    job.control_cancel_attempted = true;
+                }
+            }
+            if let Some(task) = &job.completion_task { aborts.push(task.abort_handle()); }
+        }
+        (controls, aborts)
+    };
+    for (slot, control) in controls {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| control.cancel())) {
+            let mut resources = match engine.lock() { Ok(resources) => resources, Err(poisoned) => poisoned.into_inner() };
+            resources.unknown = true;
+            resources.jobs[slot].cancel_panic = Some(payload);
+        }
+    }
+    for abort in aborts { abort.abort(); }
+}
+
+#[derive(Clone)]
+struct OperatorChatOwnedRunAccess {
+    engine: std::sync::Weak<Mutex<OperatorChatEngineResources>>,
+    slot: usize,
+    job_id: Uuid,
+}
+
+tokio::task_local! { static OPERATOR_CHAT_OWNED_RUN: OperatorChatOwnedRunAccess; }
+
+impl OperatorChatOwnedRunAccess {
+    async fn finalizer_invocation_settled(&self) -> bool {
+        let Some(engine) = self.engine.upgrade() else { return false };
+        let control = {
+            let resources = match engine.lock() { Ok(resources) => resources, Err(_) => return false };
+            let Some(job) = resources.jobs.get(self.slot).filter(|job| job.job_id == self.job_id) else { return false };
+            if job.drain_panic.is_some() || job.completion_task.is_some() { return false; }
+            if matches!(job.drain.as_ref(), Some(crate::llm::InvocationDrainOutcome::NeverSubmitted)
+                | Some(crate::llm::InvocationDrainOutcome::LocalResourcesSettled { .. })) { return true; }
+            job.completion_control.clone()
+        };
+        let Some(control) = control else {
+            let resources = match engine.lock() { Ok(resources) => resources, Err(_) => return false };
+            let job = &resources.jobs[self.slot];
+            return job.completion_task.is_none() && job.completion_result.is_none();
+        };
+        let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(control.drain())).await;
+        let mut resources = match engine.lock() { Ok(resources) => resources, Err(poisoned) => poisoned.into_inner() };
+        let job = &mut resources.jobs[self.slot];
+        match outcome {
+            Ok(outcome) => {
+                let settled = matches!(&outcome, crate::llm::InvocationDrainOutcome::NeverSubmitted
+                    | crate::llm::InvocationDrainOutcome::LocalResourcesSettled { .. });
+                job.drain_history.reserve(1);
+                if let Some(previous) = job.drain.replace(outcome) { job.drain_history.push(previous); }
+                settled
+            }
+            Err(payload) => { job.drain_panic = Some(payload); resources.unknown = true; false }
+        }
+    }
+
+    fn finalizer(&self) -> Result<Arc<Mutex<OperatorChatFinalizerCache>>, WorkflowError> {
+        let engine = self.engine.upgrade().ok_or_else(|| WorkflowError::Terminal("operator chat engine owner unavailable".to_owned()))?;
+        let resources = engine.lock().map_err(|_| WorkflowError::Terminal("operator chat engine resources unknown".to_owned()))?;
+        let job = resources.jobs.get(self.slot).filter(|job| job.job_id == self.job_id)
+            .ok_or_else(|| WorkflowError::Terminal("operator chat invocation owner mismatch".to_owned()))?;
+        Ok(job.finalizer.clone())
+    }
+
+    fn check_cancelled(&self) -> Result<(), WorkflowError> {
+        let engine = self.engine.upgrade().ok_or_else(|| WorkflowError::Terminal("operator chat invocation custody unknown".to_owned()))?;
+        let resources = engine.lock().map_err(|_| WorkflowError::Terminal("operator chat invocation custody unknown".to_owned()))?;
+        if resources.cancel_requested { Err(WorkflowError::Terminal("operator chat invocation cancelled before dispatch".to_owned())) } else { Ok(()) }
+    }
+
+    fn cache(&self, update: impl FnOnce(&mut OperatorChatOwnedJob)) -> Result<(), WorkflowError> {
+        let engine = self.engine.upgrade().ok_or_else(|| WorkflowError::Terminal("operator chat engine owner unavailable".to_owned()))?;
+        let mut resources = engine.lock().map_err(|_| WorkflowError::Terminal("operator chat engine resources unknown".to_owned()))?;
+        let job = resources.jobs.get_mut(self.slot).filter(|job| job.job_id == self.job_id)
+            .ok_or_else(|| WorkflowError::Terminal("operator chat invocation owner mismatch".to_owned()))?;
+        update(job);
+        Ok(())
+    }
+
+    async fn completion(&self, client: Arc<dyn crate::llm::LlmClient>, request: CompletionRequest)
+        -> Result<Arc<OperatorChatCompletionResult>, WorkflowError>
+    {
+        let engine = self.engine.upgrade().ok_or_else(|| WorkflowError::Terminal("operator chat engine owner unavailable".to_owned()))?;
+        let deadline = {
+            let resources = engine.lock().map_err(|_| WorkflowError::Terminal("operator chat engine resources unknown".to_owned()))?;
+            let job = resources.jobs.get(self.slot).filter(|job| job.job_id == self.job_id)
+                .ok_or_else(|| WorkflowError::Terminal("operator chat invocation owner mismatch".to_owned()))?;
+            if let Some(result) = &job.completion_result { return Ok(result.clone()); }
+            resources.original_deadline
+        };
+        let (future, control) = client.owned_completion(request, deadline).into_parts();
+        let cancel = {
+            let mut resources = engine.lock().map_err(|_| WorkflowError::Terminal("operator chat engine resources unknown".to_owned()))?;
+            let cancel = resources.cancel_requested;
+            let job = &mut resources.jobs[self.slot];
+            if job.completion_control.is_some() || job.completion_task.is_some() || job.completion_result.is_some() {
+                return Err(WorkflowError::Terminal("operator chat completion already started".to_owned()));
+            }
+            job.completion_control = Some(control.clone());
+            job.completion_task = Some(tokio::spawn(future));
+            cancel
+        };
+        if cancel { cancel_operator_chat_invocations(&engine); }
+        std::future::poll_fn(|cx| {
+            let mut resources = match engine.lock() {
+                Ok(resources) => resources,
+                Err(_) => return std::task::Poll::Ready(Err(WorkflowError::Terminal("operator chat engine resources unknown".to_owned()))),
+            };
+            let job = &mut resources.jobs[self.slot];
+            if let Some(result) = &job.completion_result { return std::task::Poll::Ready(Ok(result.clone())); }
+            let Some(task) = job.completion_task.as_mut() else {
+                return std::task::Poll::Ready(Err(WorkflowError::Terminal("operator chat completion handle unavailable".to_owned())));
+            };
+            match Future::poll(Pin::new(task), cx) {
+                std::task::Poll::Pending => std::task::Poll::Pending,
+                std::task::Poll::Ready(result) => {
+                    let result = Arc::new(result);
+                    job.completion_result = Some(result.clone());
+                    job.completion_task = None;
+                    std::task::Poll::Ready(Ok(result))
+                }
+            }
+        }).await
+    }
+}
+
+enum OperatorChatOwnedFailureKind {
+    Completion(Arc<OperatorChatCompletionResult>),
+    Finalizer(Arc<Mutex<OperatorChatFinalizerCache>>),
+}
+pub struct OperatorChatOwnedFailure(OperatorChatOwnedFailureKind);
+impl OperatorChatOwnedFailure {
+    fn completion(result: Arc<OperatorChatCompletionResult>) -> Self { Self(OperatorChatOwnedFailureKind::Completion(result)) }
+    fn finalizer(cache: Arc<Mutex<OperatorChatFinalizerCache>>) -> Self { Self(OperatorChatOwnedFailureKind::Finalizer(cache)) }
+}
+impl std::fmt::Debug for OperatorChatOwnedFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let phase = match &self.0 { OperatorChatOwnedFailureKind::Completion(_) => "completion", OperatorChatOwnedFailureKind::Finalizer(_) => "finalizer" };
+        f.debug_struct("OperatorChatOwnedFailure").field("phase", &phase).finish_non_exhaustive()
+    }
+}
+impl std::fmt::Display for OperatorChatOwnedFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            OperatorChatOwnedFailureKind::Completion(result) => match result.as_ref() {
+                Ok(Err(error)) => write!(f, "LLM error: {error}"),
+                Err(error) => write!(f, "Terminal error: completion task did not return: {error}"),
+                Ok(Ok(_)) => f.write_str("Terminal error: completion error observation is inconsistent"),
+            },
+            OperatorChatOwnedFailureKind::Finalizer(cache) => {
+                let cache = match cache.lock() { Ok(cache) => cache, Err(_) => return f.write_str("Terminal error: finalizer resources unknown") };
+                if let Some(Err(error)) = &cache.result { return std::fmt::Display::fmt(error, f); }
+                if let OperatorChatCapture::Failed(error) = &cache.capture { return write!(f, "Terminal error: merge-back capture failed: {error}"); }
+                if let Some(Err(error)) = &cache.cleanup_result { return write!(f, "Terminal error: worktree cleanup failed: {error}"); }
+                f.write_str("Terminal error: finalizer resources unknown")
+            }
+        }
+    }
+}
+impl std::error::Error for OperatorChatOwnedFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.0 {
+            OperatorChatOwnedFailureKind::Completion(result) => match result.as_ref() { Ok(Err(error)) => Some(error), Err(error) => Some(error), Ok(Ok(_)) => None },
+            OperatorChatOwnedFailureKind::Finalizer(_) => None,
+        }
+    }
+}
+
+impl OwnedOperatorChatEngineOwner {
+    fn start_owned_jobs(&mut self) -> Result<(), WorkflowReserveError> {
+        if !matches!(self.reservation_phase, WorkflowReservationPhase::FirstReserved | WorkflowReservationPhase::SecondBound | WorkflowReservationPhase::Reserved) {
+            return Err(WorkflowReserveError::RegistryUnknown);
+        }
+        if Instant::now() >= self.original_deadline { return Err(WorkflowReserveError::Deadline); }
+        let submitted_slots = if matches!(self.reservation_phase, WorkflowReservationPhase::Reserved) { 2 } else { 1 };
+        let engine = self.engine.upgrade().ok_or(WorkflowReserveError::RegistryUnknown)?;
+        {
+            let mut resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+            if resources.cancel_requested { return Err(WorkflowReserveError::RegistryUnknown); }
+            let deadline = resources.original_deadline;
+            for (slot, job) in resources.jobs.iter_mut().take(submitted_slots).enumerate() {
+                if job.setup_task.is_some() || job.setup_result.is_some() { continue; }
+                let state = self.state.as_ref().clone();
+                let job_id = job.job_id;
+                let access = OperatorChatOwnedRunAccess { engine: self.engine.clone(), slot, job_id };
+                job.setup_task = Some(tokio::spawn(OPERATOR_CHAT_OWNED_RUN.scope(access, async move {
+                    let _dispatch = tokio::time::timeout_at(deadline, state.session_registry.dispatch_lock.clone().lock_owned()).await
+                        .map_err(|_| WorkflowError::Terminal("operator chat original deadline expired".to_owned()))?;
+                    OPERATOR_CHAT_OWNED_RUN.with(|access| access.check_cancelled())?;
+                    let job = state.storage.get_ai_job(job_id.to_string().as_str()).await?;
+                    if job.job_id != job_id || !matches!(job.job_kind, JobKind::ModelRun) || !matches!(job.state, JobState::Queued) {
+                        return Err(WorkflowError::Terminal("operator chat reserved job is not queued".to_owned()));
+                    }
+                    if Instant::now() >= deadline { return Err(WorkflowError::Terminal("operator chat original deadline expired".to_owned())); }
+                    let actual = state.session_registry.get_model_session_by_job_id(&state, job_id).await?;
+                    let metadata = parse_model_run_metadata(&job)?;
+                    if actual.job_id != Some(job_id) || actual.session_id != metadata.session_id
+                        || actual.parent_session_id != metadata.parent_session_id || actual.spawn_depth != metadata.spawn_depth {
+                        return Err(WorkflowError::Terminal("operator chat canonical session lineage mismatch".to_owned()));
+                    }
+                    if Instant::now() >= deadline { return Err(WorkflowError::Terminal("operator chat original deadline expired".to_owned())); }
+                    OPERATOR_CHAT_OWNED_RUN.with(|access| access.check_cancelled())?;
+                    dispatch_model_run_job(&state, job).await
+                })));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn advance_until(&mut self) -> Result<(), WorkflowReserveError> {
+        if !matches!(self.reservation_phase, WorkflowReservationPhase::Reserved) { return Err(WorkflowReserveError::RegistryUnknown); }
+        self.start_owned_jobs()?;
+        match self.execution.advance_until().await {
+            Ok(handshake_workflow_lifecycle::ExecutionObservation::Returned(Ok(()))) => Ok(()),
+            Ok(handshake_workflow_lifecycle::ExecutionObservation::Returned(Err(_))) => Err(WorkflowReserveError::RegistryUnknown),
+            Ok(handshake_workflow_lifecycle::ExecutionObservation::PanickedUnknown)
+            | Err(handshake_workflow_lifecycle::ExecutionAdvanceError::PanickedUnknown) => Err(WorkflowReserveError::PanickedUnknown),
+            Err(handshake_workflow_lifecycle::ExecutionAdvanceError::Deadline) => Err(WorkflowReserveError::Deadline),
+            Ok(handshake_workflow_lifecycle::ExecutionObservation::Pending) => Err(WorkflowReserveError::RegistryUnknown),
+        }
+    }
+
+    pub(crate) fn request_cancel(&mut self) -> Result<(), WorkflowReserveError> {
+        let result = self.execution.request_cancel();
+        let engine = self.engine.upgrade().ok_or(WorkflowReserveError::RegistryUnknown)?;
+        cancel_operator_chat_invocations(&engine);
+        if result.is_err() { return Err(WorkflowReserveError::PanickedUnknown); }
+        let resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+        if resources.unknown { Err(WorkflowReserveError::PanickedUnknown) } else { Ok(()) }
+    }
+
+    pub(crate) async fn drain(&mut self) -> Result<(), WorkflowReserveError> {
+        let cancel_result = self.request_cancel();
+        let engine = self.engine.upgrade().ok_or(WorkflowReserveError::RegistryUnknown)?;
+        {
+            let mut resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+            for job in &mut resources.jobs {
+                if job.submission_reserved && job.cancellation_task.is_none() && job.cancellation_result.is_none() {
+                    let state = self.state.as_ref().clone();
+                    let job_id = job.job_id;
+                    job.cancellation_task = Some(tokio::spawn(async move {
+                        let current = state.storage.get_ai_job(job_id.to_string().as_str()).await?;
+                        if matches!(current.state, JobState::Completed | JobState::Failed | JobState::Cancelled | JobState::Poisoned) {
+                            return Ok((derive_trace_id(&current, None), parse_model_run_metadata(&current)?));
+                        }
+                        cancel_model_run_job_no_cascade(&state, job_id, "operator", "operator_chat_cancelled").await
+                    }));
+                }
+            }
+        }
+        std::future::poll_fn(|cx| {
+            let mut resources = match engine.lock() { Ok(resources) => resources, Err(poisoned) => poisoned.into_inner() };
+            let mut pending = false;
+            for job in &mut resources.jobs {
+                if let Some(task) = job.cancellation_task.as_mut() {
+                    match Future::poll(Pin::new(task), cx) {
+                        std::task::Poll::Pending => pending = true,
+                        std::task::Poll::Ready(result) => { job.cancellation_result = Some(result); job.cancellation_task = None; }
+                    }
+                }
+            }
+            if pending { std::task::Poll::Pending } else { std::task::Poll::Ready(()) }
+        }).await;
+        if let Some(task) = self.parent_read_task.as_mut() {
+            let result = task.await;
+            self.parent_read_result = Some(result);
+            self.parent_read_task = None;
+        }
+        if let Some(task) = self.second_read_task.as_mut() {
+            let result = task.await;
+            self.second_read_result = Some(result);
+            self.second_read_task = None;
+        }
+        // The original deadline is not reset. Joining retained outer tasks is cleanup,
+        // while provider drain separately reports actual resource settlement times.
+        let task_result = std::future::poll_fn(|cx| poll_operator_chat_tasks(&engine, cx)).await;
+        let slot_count = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?.jobs.len();
+        for slot in 0..slot_count {
+            // A workflow panic can leave its completion handle retained. Only after
+            // that workflow has joined may cleanup become the handle's sole poller.
+            std::future::poll_fn(|cx| {
+                let mut resources = match engine.lock() { Ok(resources) => resources, Err(poisoned) => poisoned.into_inner() };
+                let job = &mut resources.jobs[slot];
+                if let Some(task) = job.completion_task.as_mut() {
+                    match Future::poll(Pin::new(task), cx) {
+                        std::task::Poll::Pending => return std::task::Poll::Pending,
+                        std::task::Poll::Ready(result) => { job.completion_result = Some(Arc::new(result)); job.completion_task = None; }
+                    }
+                }
+                std::task::Poll::Ready(())
+            }).await;
+            let control = {
+                let resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+                let job = &resources.jobs[slot];
+                if job.drain_panic.is_some() { return Err(WorkflowReserveError::PanickedUnknown); }
+                if matches!(job.drain.as_ref(), Some(crate::llm::InvocationDrainOutcome::NeverSubmitted)
+                    | Some(crate::llm::InvocationDrainOutcome::LocalResourcesSettled { .. })) { None } else { job.completion_control.clone() }
+            };
+            if let Some(control) = control {
+                let observed = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(control.drain())).await;
+                let mut resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+                match observed {
+                    Ok(outcome) => {
+                        let job = &mut resources.jobs[slot];
+                        job.drain_history.reserve(1);
+                        if let Some(previous) = job.drain.replace(outcome) { job.drain_history.push(previous); }
+                    }
+                    Err(payload) => { resources.unknown = true; resources.jobs[slot].drain_panic = Some(payload); }
+                }
+            }
+        }
+        let finalizers = {
+            let resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+            resources.jobs.iter().filter(|job| job.completion_control.is_none() || matches!(job.drain.as_ref(),
+                Some(crate::llm::InvocationDrainOutcome::NeverSubmitted)
+                | Some(crate::llm::InvocationDrainOutcome::LocalResourcesSettled { .. })))
+                .map(|job| job.finalizer.clone()).collect::<Vec<_>>()
+        };
+        for cache in finalizers { finish_operator_chat_worktree_cleanup(self.state.as_ref(), &cache).await; }
+        let resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+        for job in &resources.jobs {
+            let cache = job.finalizer.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+            if cache.panic.is_some() || cache.allocation_clear_error.is_some()
+                || (matches!(cache.worktree_path.as_ref(), Some(Some(_)))
+                    && (!matches!(cache.cleanup_result.as_ref(), Some(Ok(()))) || !matches!(cache.cleared_allocation.as_ref(), Some(Ok(_))))) {
+                return Err(WorkflowReserveError::RegistryUnknown);
+            }
+        }
+        if resources.unknown || resources.jobs.iter().any(|job| (job.submission_reserved && !matches!(job.cancellation_result.as_ref(), Some(Ok(Ok(_))))) || job.drain_panic.is_some()
+            || (job.completion_control.is_some() && !matches!(job.drain.as_ref(),
+                Some(crate::llm::InvocationDrainOutcome::NeverSubmitted)
+                | Some(crate::llm::InvocationDrainOutcome::LocalResourcesSettled { .. })))) {
+            return Err(WorkflowReserveError::RegistryUnknown);
+        }
+        cancel_result?;
+        task_result
+    }
+}
+
+pub(crate) struct OperatorChatParentObservation {
+    _entry: RegistryEntryPin,
+    observed: ModelSession,
+}
+impl OperatorChatParentObservation {
+    pub(crate) fn session_id(&self) -> &str { &self.observed.session_id }
+    pub(crate) fn spawn_depth(&self) -> i32 { self.observed.spawn_depth }
+    pub(crate) fn is_active(&self) -> bool { matches!(self.observed.state, ModelSessionState::Active) }
+}
+
+impl OwnedOperatorChatEngineOwner {
+    pub(crate) fn from_first_owner(first: crate::swarm_orchestration::operator_chat::OperatorChatFirstOwnerRef<'_>) -> Self {
+        let resources = Arc::new(Mutex::new(OperatorChatEngineResources {
+            original_deadline: first.original_deadline(),
+            jobs: vec![OperatorChatOwnedJob::new(first.first_admission().job_id())],
+            cancel_requested: false, cancel_reason: None, unknown: false,
+        }));
+        let engine = Arc::downgrade(&resources);
+        let execution = handshake_workflow_lifecycle::OwnedExecution::new(resources, OperatorChatEngineDriver, first.original_deadline());
+        Self {
+            state: first.state().clone(), registry: first.registry().clone(),
+            first: OperatorChatAdmissionOwner::capture(first.first_admission()), second: None,
+            original_deadline: first.original_deadline(), registry_owner: Arc::new(()), registry_pins: Vec::new(),
+            reservation_phase: WorkflowReservationPhase::New, reserve_storage_error: None, reserve_panic: None, drop_panic: None,
+            parent_read_task: None, parent_read_result: None, second_binding: None,
+            second_read_task: None, second_read_result: None, engine, execution,
+        }
+    }
+
+    pub(crate) fn matches_first_owner(&self, first: crate::swarm_orchestration::operator_chat::OperatorChatFirstOwnerRef<'_>) -> bool {
+        self.matches_first_owner_ref(&first)
+    }
+
+    fn matches_first_owner_ref(&self, first: &crate::swarm_orchestration::operator_chat::OperatorChatFirstOwnerRef<'_>) -> bool {
+        Arc::ptr_eq(&self.state, first.state()) && Arc::ptr_eq(&self.registry, first.registry())
+            && Arc::ptr_eq(&first.state().session_registry, first.registry())
+            && self.first.matches(first.first_admission()) && self.original_deadline == first.original_deadline()
+    }
+
+    pub(crate) async fn first_parent_observation(
+        &mut self,
+        first: crate::swarm_orchestration::operator_chat::OperatorChatFirstOwnerRef<'_>,
+    ) -> Result<OperatorChatParentObservation, WorkflowReserveError> {
+        if !self.matches_first_owner(first) { return Err(WorkflowReserveError::OwnerMismatch); }
+        if !matches!(self.reservation_phase, WorkflowReservationPhase::FirstReserved) { return Err(WorkflowReserveError::RegistryUnknown); }
+        self.start_owned_jobs()?;
+        if self.parent_read_task.is_none() && self.parent_read_result.is_none() {
+            let state = self.state.clone();
+            let job_id = self.first.job_id;
+            let deadline = self.original_deadline;
+            self.parent_read_task = Some(tokio::spawn(async move {
+                tokio::time::timeout_at(deadline, async {
+                    loop {
+                        let actual = state.storage.get_model_session_by_job_id(job_id).await?;
+                        if actual.job_id != Some(job_id) { return Err(WorkflowError::Terminal("operator chat first session job mismatch".to_owned())); }
+                        match actual.state {
+                            ModelSessionState::Active => return Ok(actual),
+                            ModelSessionState::Completed | ModelSessionState::Failed | ModelSessionState::Cancelled =>
+                                return Err(WorkflowError::Terminal("operator chat parent is already terminal".to_owned())),
+                            _ => sleep(Duration::from_millis(10)).await,
+                        }
+                    }
+                }).await.map_err(|_| WorkflowError::Terminal("operator chat original deadline expired".to_owned()))?
+            }));
+        }
+        if let Some(task) = self.parent_read_task.as_mut() {
+            let result = task.await;
+            self.parent_read_result = Some(result);
+            self.parent_read_task = None;
+        }
+        if Instant::now() >= self.original_deadline { return Err(WorkflowReserveError::Deadline); }
+        let observed = match self.parent_read_result.as_ref() {
+            Some(Ok(Ok(actual))) => actual.clone(),
+            Some(Err(_)) => return Err(WorkflowReserveError::PanickedUnknown),
+            _ => return Err(WorkflowReserveError::RegistryUnknown),
+        };
+        let mut inner = self.registry.inner.write().await;
+        let entry = inner.multi_model_session.active_sessions.get_mut(&RegistrySessionKey::Session(observed.session_id.clone()))
+            .ok_or(WorkflowReserveError::RegistryUnknown)?;
+        if entry.disposition() != handshake_workflow_lifecycle::DispatchDisposition::Owned { return Err(WorkflowReserveError::RegistryUnknown); }
+        let current = entry.observed().await.ok_or(WorkflowReserveError::RegistryUnknown)?;
+        if current.job_id != Some(self.first.job_id) || current.session_id != observed.session_id
+            || !matches!(current.state, ModelSessionState::Active) { return Err(WorkflowReserveError::RegistryUnknown); }
+        let pin = entry.claim(&self.registry_owner).map_err(|_| WorkflowReserveError::OwnerMismatch)?;
+        Ok(OperatorChatParentObservation { _entry: pin, observed: current })
+    }
+
+    pub(crate) async fn extend_second_owner(
+        &mut self,
+        first: crate::swarm_orchestration::operator_chat::OperatorChatFirstOwnerRef<'_>,
+        second: &crate::jobs::JobAdmission,
+    ) -> Result<(), WorkflowReserveError> {
+        if !self.matches_first_owner(first) { return Err(WorkflowReserveError::OwnerMismatch); }
+        if let Some(existing) = &self.second {
+            return if existing.matches(second) { Ok(()) } else { Err(WorkflowReserveError::OwnerMismatch) };
+        }
+        if !matches!(self.reservation_phase, WorkflowReservationPhase::FirstReserved) { return Err(WorkflowReserveError::RegistryUnknown); }
+        if Instant::now() >= self.original_deadline { return Err(WorkflowReserveError::Deadline); }
+        if second.job_id() == self.first.job_id || !second.can_submit()
+            || !matches!(&second.command().input().job_kind, JobKind::ModelRun) { return Err(WorkflowReserveError::OwnerMismatch); }
+        if let Some(pending) = &self.second_binding {
+            if !pending.matches(second) { return Err(WorkflowReserveError::OwnerMismatch); }
+        } else {
+            self.second_binding = Some(OperatorChatAdmissionOwner::capture(second));
+        }
+        if self.second_read_task.is_none() && self.second_read_result.is_none() {
+            let inputs = second.command().input().job_inputs.as_ref();
+            let parent = inputs.and_then(|value| value.get("parent_session_id")).and_then(Value::as_str).map(str::trim).map(str::to_owned);
+            let depth = inputs.and_then(|value| value.get("spawn_depth")).and_then(Value::as_i64).and_then(|value| i32::try_from(value).ok());
+            let state = self.state.clone();
+            let job_id = self.first.job_id;
+            let deadline = self.original_deadline;
+            self.second_read_task = Some(tokio::spawn(async move {
+                tokio::time::timeout_at(deadline, async {
+                    let actual = state.storage.get_model_session_by_job_id(job_id).await?;
+                    if actual.job_id != Some(job_id) || !matches!(actual.state, ModelSessionState::Active)
+                        || parent.as_deref() != Some(actual.session_id.as_str())
+                        || !matches!((depth, actual.spawn_depth.checked_add(1)), (Some(actual), Some(expected)) if actual == expected) {
+                        return Err(WorkflowError::Terminal("operator chat child canonical parent lineage mismatch".to_owned()));
+                    }
+                    Ok(actual)
+                }).await.map_err(|_| WorkflowError::Terminal("operator chat original deadline expired".to_owned()))?
+            }));
+        }
+        if let Some(task) = self.second_read_task.as_mut() {
+            let result = task.await;
+            self.second_read_result = Some(result);
+            self.second_read_task = None;
+        }
+        match self.second_read_result.as_ref() {
+            Some(Ok(Ok(_))) => {},
+            Some(Err(_)) => return Err(WorkflowReserveError::PanickedUnknown),
+            _ => return Err(WorkflowReserveError::RegistryUnknown),
+        }
+        if Instant::now() >= self.original_deadline { return Err(WorkflowReserveError::Deadline); }
+        let engine = self.engine.upgrade().ok_or(WorkflowReserveError::RegistryUnknown)?;
+        let mut resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+        if resources.cancel_requested || resources.jobs.len() != 1 { return Err(WorkflowReserveError::RegistryUnknown); }
+        resources.jobs.push(OperatorChatOwnedJob::new(second.job_id()));
+        self.second = self.second_binding.take();
+        self.reservation_phase = WorkflowReservationPhase::SecondBound;
+        Ok(())
+    }
+}
+
+#[must_use = "retain the original engine owner while its operation is unsettled"]
+pub(crate) struct OwnedOperatorChatEngineOwner {
+    state: Arc<AppState>,
+    registry: Arc<SessionRegistry>,
+    first: OperatorChatAdmissionOwner,
+    second: Option<OperatorChatAdmissionOwner>,
+    original_deadline: Instant,
+    registry_owner: Arc<()>,
+    registry_pins: Vec<RegistryEntryPin>,
+    reservation_phase: WorkflowReservationPhase,
+    reserve_storage_error: Option<StorageError>,
+    reserve_panic: Option<Box<dyn std::any::Any + Send>>,
+    drop_panic: Option<Box<dyn std::any::Any + Send>>,
+    parent_read_task: Option<tokio::task::JoinHandle<Result<ModelSession, WorkflowError>>>,
+    parent_read_result: Option<Result<Result<ModelSession, WorkflowError>, tokio::task::JoinError>>,
+    second_binding: Option<OperatorChatAdmissionOwner>,
+    second_read_task: Option<tokio::task::JoinHandle<Result<ModelSession, WorkflowError>>>,
+    second_read_result: Option<Result<Result<ModelSession, WorkflowError>, tokio::task::JoinError>>,
+    engine: std::sync::Weak<Mutex<OperatorChatEngineResources>>,
+    execution: handshake_workflow_lifecycle::OwnedExecution<Arc<Mutex<OperatorChatEngineResources>>, OperatorChatEngineDriver>,
+}
+
+impl OwnedOperatorChatEngineOwner {
+    pub(crate) fn from_initial_owners(
+        owners: crate::swarm_orchestration::operator_chat::OperatorChatInitialOwnersRef<'_>,
+    ) -> Self {
+        let resources = Arc::new(Mutex::new(OperatorChatEngineResources {
+            original_deadline: owners.original_deadline(),
+            jobs: vec![OperatorChatOwnedJob::new(owners.first_admission().job_id()), OperatorChatOwnedJob::new(owners.second_admission().job_id())],
+            cancel_requested: false, cancel_reason: None, unknown: false,
+        }));
+        let engine = Arc::downgrade(&resources);
+        let execution = handshake_workflow_lifecycle::OwnedExecution::new(resources, OperatorChatEngineDriver, owners.original_deadline());
+        Self {
+            state: owners.state().clone(),
+            registry: owners.registry().clone(),
+            first: OperatorChatAdmissionOwner::capture(owners.first_admission()),
+            second: Some(OperatorChatAdmissionOwner::capture(owners.second_admission())),
+            original_deadline: owners.original_deadline(),
+            registry_owner: Arc::new(()),
+            registry_pins: Vec::new(),
+            reservation_phase: WorkflowReservationPhase::New,
+            reserve_storage_error: None,
+            reserve_panic: None,
+            drop_panic: None,
+            parent_read_task: None, parent_read_result: None, second_binding: None,
+            second_read_task: None, second_read_result: None,
+            engine,
+            execution,
+        }
+    }
+
+    pub(crate) fn matches_initial_owners(
+        &self,
+        state: &Arc<AppState>,
+        registry: &Arc<SessionRegistry>,
+        first: &crate::jobs::JobAdmission,
+        second: &crate::jobs::JobAdmission,
+        original_deadline: Instant,
+    ) -> bool {
+        Arc::ptr_eq(&self.state, state)
+            && Arc::ptr_eq(&self.registry, registry)
+            && Arc::ptr_eq(&state.session_registry, registry)
+            && self.first.matches(first)
+            && self.second.as_ref().map(|owner| owner.matches(second)).unwrap_or(false)
+            && self.original_deadline == original_deadline
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum WorkflowReserveError {
+    OwnerNotInstalled, OwnerMismatch, Deadline, AlreadyConsumed, RegistryUnknown, PanickedUnknown,
+}
+
+enum WorkflowReservationPhase { New, Acquiring, FirstReserved, SecondBound, Reserved, Unknown }
+
+pub(crate) struct WorkflowSubmissionAccess<'capsule> {
+    _dispatch: tokio::sync::OwnedMutexGuard<()>,
+    _capsule: &'capsule mut OwnedOperatorChatEngineOwner,
+}
+
+impl Drop for OwnedOperatorChatEngineOwner {
+    fn drop(&mut self) {
+        // Drop can request cancellation, but cannot join or certify settlement.
+        // Callers retain the original operation on Unknown and use borrowed drain.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = self.request_cancel();
+            if let Some(engine) = self.engine.upgrade() {
+                let mut resources = match engine.lock() { Ok(resources) => resources, Err(poisoned) => poisoned.into_inner() };
+                resources.unknown = true;
+                for job in &mut resources.jobs {
+                    if let Some(task) = &job.completion_task { task.abort(); }
+                    if let Some(task) = &job.setup_task { task.abort(); }
+                    if let Some(task) = &job.workflow_task { task.abort(); }
+                }
+            }
+            if let Some(task) = &self.parent_read_task { task.abort(); }
+            if let Some(task) = &self.second_read_task { task.abort(); }
+        }));
+        if let Err(payload) = result { self.drop_panic = Some(payload); }
+    }
+}
+
+fn operator_chat_pending_admission(admission: &crate::jobs::JobAdmission) -> Result<(Uuid, Uuid, Option<String>), WorkflowReserveError> {
+    if !admission.can_submit() { return Err(WorkflowReserveError::AlreadyConsumed); }
+    if !matches!(&admission.command().input().job_kind, JobKind::ModelRun) { return Err(WorkflowReserveError::OwnerMismatch); }
+    let parent = admission.command().input().job_inputs.as_ref()
+        .and_then(Value::as_object).and_then(|map| map.get("parent_session_id"))
+        .and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned);
+    Ok((admission.operation_id(), admission.job_id(), parent))
+}
+
+impl OwnedOperatorChatEngineOwner {
+    pub(crate) async fn reserve_initial_submission<'capsule>(
+        &'capsule mut self,
+        initial: crate::swarm_orchestration::operator_chat::OperatorChatInitialOwnersRef<'_>,
+    ) -> Result<WorkflowSubmissionAccess<'capsule>, WorkflowReserveError> {
+        if !self.matches_initial_owners(initial.state(), initial.registry(), initial.first_admission(), initial.second_admission(), initial.original_deadline()) {
+            return Err(WorkflowReserveError::OwnerMismatch);
+        }
+        if !matches!(self.reservation_phase, WorkflowReservationPhase::New) { return Err(WorkflowReserveError::AlreadyConsumed); }
+        if initial.first_admission().job_id() == initial.second_admission().job_id() { return Err(WorkflowReserveError::OwnerMismatch); }
+        let pending = vec![operator_chat_pending_admission(initial.first_admission())?, operator_chat_pending_admission(initial.second_admission())?];
+        self.reserve_pending_admissions(pending, WorkflowReservationPhase::Reserved).await
+    }
+
+    pub(crate) async fn reserve_first_submission<'capsule>(
+        &'capsule mut self,
+        first: crate::swarm_orchestration::operator_chat::OperatorChatFirstOwnerRef<'_>,
+    ) -> Result<WorkflowSubmissionAccess<'capsule>, WorkflowReserveError> {
+        if !self.matches_first_owner_ref(&first) || self.second.is_some() { return Err(WorkflowReserveError::OwnerMismatch); }
+        if !matches!(self.reservation_phase, WorkflowReservationPhase::New) { return Err(WorkflowReserveError::AlreadyConsumed); }
+        let pending = vec![operator_chat_pending_admission(first.first_admission())?];
+        self.reserve_pending_admissions(pending, WorkflowReservationPhase::FirstReserved).await
+    }
+
+    pub(crate) async fn reserve_second_submission<'capsule>(
+        &'capsule mut self,
+        initial: crate::swarm_orchestration::operator_chat::OperatorChatInitialOwnersRef<'_>,
+    ) -> Result<WorkflowSubmissionAccess<'capsule>, WorkflowReserveError> {
+        if !self.matches_initial_owners(initial.state(), initial.registry(), initial.first_admission(), initial.second_admission(), initial.original_deadline()) {
+            return Err(WorkflowReserveError::OwnerMismatch);
+        }
+        if !matches!(self.reservation_phase, WorkflowReservationPhase::SecondBound) { return Err(WorkflowReserveError::AlreadyConsumed); }
+        let pending = vec![operator_chat_pending_admission(initial.second_admission())?];
+        self.reserve_pending_admissions(pending, WorkflowReservationPhase::Reserved).await
+    }
+
+    async fn reserve_pending_admissions<'capsule>(
+        &'capsule mut self,
+        pending: Vec<(Uuid, Uuid, Option<String>)>,
+        success_phase: WorkflowReservationPhase,
+    ) -> Result<WorkflowSubmissionAccess<'capsule>, WorkflowReserveError> {
+        self.reservation_phase = WorkflowReservationPhase::Acquiring;
+        let deadline = self.original_deadline;
+        let registry = self.registry.clone();
+        let state = self.state.clone();
+        let guarded = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(async {
+            let dispatch = registry.dispatch_lock.clone().lock_owned().await;
+            for (_, _, parent) in &pending {
+                if let Some(parent) = parent {
+                    match state.storage.get_model_session(parent).await {
+                        Ok(actual) => {
+                            if !matches!(actual.state, ModelSessionState::Active) { return Err(WorkflowReserveError::RegistryUnknown); }
+                            registry.upsert_session(actual).await;
+                        }
+                        Err(error) => { self.reserve_storage_error = Some(error); return Err(WorkflowReserveError::RegistryUnknown); }
+                    }
+                }
+            }
+            let mut inner = registry.inner.write().await;
+            self.registry_pins.reserve(pending.len() * 2);
+            for (operation_id, job_id, parent) in pending {
+                if inner.session_id_by_job_id.contains_key(&job_id)
+                    || inner.multi_model_session.active_sessions.contains_key(&RegistrySessionKey::PendingJob(job_id))
+                { return Err(WorkflowReserveError::AlreadyConsumed); }
+                if let Some(parent) = &parent {
+                    let parent_entry = inner.multi_model_session.active_sessions
+                        .get_mut(&RegistrySessionKey::Session(parent.clone()))
+                        .ok_or(WorkflowReserveError::RegistryUnknown)?;
+                    let observed_parent = parent_entry.observed().await.ok_or(WorkflowReserveError::RegistryUnknown)?;
+                    if observed_parent.session_id != *parent || !matches!(observed_parent.state, ModelSessionState::Active) {
+                        return Err(WorkflowReserveError::RegistryUnknown);
+                    }
+                    let pin = parent_entry.claim(&self.registry_owner)
+                        .map_err(|_| WorkflowReserveError::OwnerMismatch)?;
+                    self.registry_pins.push(pin);
+                }
+                let mut entry = RegistryModelSession::new(RegistrySessionSlot::PendingAdmission {
+                    operation_id, job_id, parent_session_id: parent,
+                });
+                entry.invocation = Some(OperatorChatOwnedRunAccess {
+                    engine: self.engine.clone(),
+                    slot: if job_id == self.first.job_id { 0 } else { 1 },
+                    job_id,
+                });
+                let pin = entry.claim(&self.registry_owner).map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+                self.registry_pins.push(pin);
+                inner.multi_model_session.active_sessions.insert(RegistrySessionKey::PendingJob(job_id), entry);
+                let engine = self.engine.upgrade().ok_or(WorkflowReserveError::RegistryUnknown)?;
+                let mut resources = engine.lock().map_err(|_| WorkflowReserveError::RegistryUnknown)?;
+                let job = resources.jobs.iter_mut().find(|job| job.job_id == job_id).ok_or(WorkflowReserveError::OwnerMismatch)?;
+                job.submission_reserved = true;
+            }
+            drop(inner);
+            Ok(dispatch)
+        }));
+        match tokio::time::timeout_at(deadline, guarded).await {
+            Ok(Ok(Ok(dispatch))) => {
+                self.reservation_phase = success_phase;
+                Ok(WorkflowSubmissionAccess { _dispatch: dispatch, _capsule: self })
+            }
+            Ok(Ok(Err(error))) => { self.reservation_phase = WorkflowReservationPhase::Unknown; Err(error) }
+            Ok(Err(payload)) => {
+                self.reserve_panic = Some(payload);
+                self.reservation_phase = WorkflowReservationPhase::Unknown;
+                Err(WorkflowReserveError::PanickedUnknown)
+            }
+            Err(_) => { self.reservation_phase = WorkflowReservationPhase::Unknown; Err(WorkflowReserveError::Deadline) }
+        }
+    }
 }
 
 #[derive(Debug)]
 struct SessionRegistryInner {
-    multi_model_session: MultiModelSession,
+    multi_model_session: RegistryMultiModelSession,
     children_by_parent: HashMap<String, HashSet<String>>,
     session_id_by_job_id: HashMap<Uuid, String>,
     worktree_registry: SessionWorktreeRegistry,
@@ -526,7 +1510,7 @@ impl SessionRegistry {
     pub fn new(scheduler_config: SessionSchedulerConfig) -> Self {
         let spawn_limits = SpawnLimits::from_scheduler_config(&scheduler_config);
         let routing_policy = RoutingPolicy::default();
-        let multi_model_session = MultiModelSession {
+        let multi_model_session = RegistryMultiModelSession {
             session_id: "registry-global".to_string(),
             active_sessions: HashMap::new(),
             routing_policy,
@@ -546,6 +1530,7 @@ impl SessionRegistry {
                 ),
             })),
             dispatch_lock: Arc::new(TokioMutex::new(())),
+            registry_extractions: Arc::new(crate::capability_registry_workflow::extraction::InvocationRegistry::default()),
         }
     }
 
@@ -575,21 +1560,27 @@ impl SessionRegistry {
 
     pub async fn active_children_for_parent(&self, parent_session_id: &str) -> usize {
         let inner = self.inner.read().await;
-        inner
-            .children_by_parent
-            .get(parent_session_id)
-            .map(|children| {
-                children
-                    .iter()
-                    .filter(|child_id| {
-                        inner
-                            .multi_model_session
-                            .active_sessions
-                            .contains_key(child_id.as_str())
-                    })
-                    .count()
-            })
-            .unwrap_or(0)
+        let mut count = inner.children_by_parent.get(parent_session_id).map(|children| {
+            children.iter().filter(|child_id| inner.multi_model_session.active_sessions
+                .contains_key(&RegistrySessionKey::Session(child_id.to_string()))).count()
+        }).unwrap_or(0);
+        for (key, row) in &inner.multi_model_session.active_sessions {
+            if !matches!(key, RegistrySessionKey::PendingJob(_)) { continue; }
+            let Some(actual) = row.observation.upgrade() else { continue; };
+            let actual = actual.read().await;
+            let mut slot = &*actual;
+            loop {
+                match slot {
+                    RegistrySessionSlot::Unknown { retained, .. } => slot = retained.as_ref(),
+                    RegistrySessionSlot::PendingAdmission { parent_session_id: Some(parent), .. } => {
+                        if parent == parent_session_id { count += 1; }
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+        }
+        count
     }
 
     pub async fn children_for_parent(&self, parent_session_id: &str) -> Vec<String> {
@@ -603,44 +1594,67 @@ impl SessionRegistry {
 
     pub async fn snapshot(&self) -> MultiModelSession {
         let inner = self.inner.read().await;
-        inner.multi_model_session.clone()
+        let source = &inner.multi_model_session;
+        let mut active_sessions = HashMap::new();
+        for row in source.active_sessions.values() {
+            if let Some(session) = row.observed().await {
+                if !matches!(session.state, ModelSessionState::Completed | ModelSessionState::Failed | ModelSessionState::Cancelled) {
+                    active_sessions.insert(session.session_id.clone(), session);
+                }
+            }
+        }
+        MultiModelSession { session_id: source.session_id.clone(), active_sessions,
+            routing_policy: source.routing_policy.clone(), spawn_limits: source.spawn_limits.clone(),
+            scheduler_config: source.scheduler_config.clone(), last_swap_event: source.last_swap_event.clone() }
     }
-
+    
     pub async fn upsert_session(&self, session: ModelSession) {
         let mut inner = self.inner.write().await;
-        let session_id = session.session_id.clone();
-
-        // Maintain indices
-        if let Some(job_id) = session.job_id {
-            inner
-                .session_id_by_job_id
-                .insert(job_id, session.session_id.clone());
-        }
-        if let Some(parent) = session.parent_session_id.as_deref() {
-            inner
-                .children_by_parent
-                .entry(parent.to_string())
-                .or_default()
-                .insert(session.session_id.clone());
-        }
-
-        // Track active sessions only (per spec language).
-        if matches!(
-            session.state,
-            ModelSessionState::Completed | ModelSessionState::Failed | ModelSessionState::Cancelled
-        ) {
-            inner
-                .multi_model_session
-                .active_sessions
-                .remove(&session_id);
+        let observed_key = RegistrySessionKey::Session(session.session_id.clone());
+        let pending_key = session.job_id.map(RegistrySessionKey::PendingJob);
+        let existing_key = if inner.multi_model_session.active_sessions.contains_key(&observed_key) {
+            Some(observed_key.clone())
         } else {
-            inner
-                .multi_model_session
-                .active_sessions
-                .insert(session_id, session);
+            pending_key.filter(|key| inner.multi_model_session.active_sessions.contains_key(key))
+        };
+        let terminal = matches!(session.state, ModelSessionState::Completed | ModelSessionState::Failed | ModelSessionState::Cancelled);
+        if let Some(key) = existing_key {
+            let row = &inner.multi_model_session.active_sessions[&key];
+            let Some(actual) = row.observation.upgrade() else { return; };
+            let mut actual = actual.write().await;
+            let unmanaged = row.disposition() == handshake_workflow_lifecycle::DispatchDisposition::Unmanaged;
+            let matches = unmanaged || match &*actual {
+                RegistrySessionSlot::PendingAdmission { job_id, parent_session_id, .. } =>
+                    session.job_id == Some(*job_id) && session.parent_session_id == *parent_session_id,
+                RegistrySessionSlot::Observed(previous) => previous.session_id == session.session_id
+                    && previous.job_id == session.job_id && previous.parent_session_id == session.parent_session_id,
+                RegistrySessionSlot::Unknown { .. } => false,
+            };
+            if !matches {
+                let retained = std::mem::replace(&mut *actual, RegistrySessionSlot::Observed(session.clone()));
+                *actual = RegistrySessionSlot::Unknown { retained: Box::new(retained), incoming: session };
+                return;
+            }
+            *actual = RegistrySessionSlot::Observed(session.clone());
+            drop(actual);
+            if terminal && unmanaged {
+                inner.multi_model_session.active_sessions.remove(&key);
+            } else if key != observed_key {
+                // Existing capacity is reused; there is no intervening await after removal.
+                let row = inner.multi_model_session.active_sessions.remove(&key).expect("same locked entry");
+                inner.multi_model_session.active_sessions.insert(observed_key, row);
+            }
+        } else if !terminal {
+            inner.multi_model_session.active_sessions.insert(observed_key, RegistryModelSession::new(RegistrySessionSlot::Observed(session.clone())));
+        }
+        if let Some(job_id) = session.job_id {
+            inner.session_id_by_job_id.insert(job_id, session.session_id.clone());
+        }
+        if let Some(parent) = session.parent_session_id.as_ref() {
+            inner.children_by_parent.entry(parent.clone()).or_default().insert(session.session_id.clone());
         }
     }
-
+    
     pub async fn register_session_worktree_allocation(
         &self,
         allocation: SessionWorktreeAllocation,
@@ -667,60 +1681,46 @@ impl SessionRegistry {
         inner.worktree_registry.remove(session_id)
     }
 
-    pub async fn get_model_session(
+    async fn clear_session_worktree_allocation_if_expected(
         &self,
-        state: &AppState,
-        session_id: &str,
-    ) -> Result<ModelSession, StorageError> {
-        if let Some(found) = self
-            .inner
-            .read()
-            .await
-            .multi_model_session
-            .active_sessions
-            .get(session_id)
-            .cloned()
-        {
-            return Ok(found);
+        expected: SessionWorktreeAllocation,
+    ) -> Result<SessionWorktreeAllocation, OperatorChatAllocationMismatch> {
+        let mut inner = self.inner.write().await;
+        let current = inner.worktree_registry.get(&expected.session_id)
+            .map(|path| SessionWorktreeAllocation::new(expected.session_id.clone(), path.clone()));
+        if current.as_ref() != Some(&expected) {
+            return Err(OperatorChatAllocationMismatch { expected, current });
         }
+        inner.worktree_registry.remove(&expected.session_id)
+            .ok_or(OperatorChatAllocationMismatch { expected, current: None })
+    }
 
-        // Hydrate from storage on cache-miss; registry remains the scheduler/UI read surface.
+    pub async fn get_model_session(&self, state: &AppState, session_id: &str) -> Result<ModelSession, StorageError> {
+        {
+            let inner = self.inner.read().await;
+            if let Some(row) = inner.multi_model_session.active_sessions.get(&RegistrySessionKey::Session(session_id.to_owned())) {
+                if let Some(session) = row.observed().await { return Ok(session); }
+            }
+        }
         let session = state.storage.get_model_session(session_id).await?;
         self.upsert_session(session.clone()).await;
         Ok(session)
     }
-
-    pub async fn get_model_session_by_job_id(
-        &self,
-        state: &AppState,
-        job_id: Uuid,
-    ) -> Result<ModelSession, StorageError> {
-        if let Some(session_id) = self
-            .inner
-            .read()
-            .await
-            .session_id_by_job_id
-            .get(&job_id)
-            .cloned()
+    
+    pub async fn get_model_session_by_job_id(&self, state: &AppState, job_id: Uuid) -> Result<ModelSession, StorageError> {
         {
-            if let Some(found) = self
-                .inner
-                .read()
-                .await
-                .multi_model_session
-                .active_sessions
-                .get(&session_id)
-                .cloned()
-            {
-                return Ok(found);
+            let inner = self.inner.read().await;
+            if let Some(session_id) = inner.session_id_by_job_id.get(&job_id) {
+                if let Some(row) = inner.multi_model_session.active_sessions.get(&RegistrySessionKey::Session(session_id.clone())) {
+                    if let Some(session) = row.observed().await { return Ok(session); }
+                }
             }
         }
-
         let session = state.storage.get_model_session_by_job_id(job_id).await?;
         self.upsert_session(session.clone()).await;
         Ok(session)
     }
-
+    
     pub async fn try_acquire_rate_limit(
         &self,
         provider: &str,
@@ -1098,6 +2098,71 @@ fn string_vec_opt(map: Option<&serde_json::Map<String, Value>>, key: &str) -> Op
     Some(out)
 }
 
+fn native_workspace_model_launch_contract_touched(
+    inputs: Option<&serde_json::Map<String, Value>>,
+) -> bool {
+    inputs.is_some_and(|inputs| {
+        inputs.contains_key("launch_surface") || inputs.contains_key("launch_mode")
+    })
+}
+
+fn required_native_workspace_model_launch_input(
+    inputs: Option<&serde_json::Map<String, Value>>,
+    key: &str,
+) -> Result<String, WorkflowError> {
+    string_opt(inputs, key).ok_or_else(|| {
+        WorkflowError::Terminal(format!(
+            "native workspace model_session model_run requires explicit {key}"
+        ))
+    })
+}
+
+fn validate_native_workspace_model_launch_contract(
+    inputs: Option<&serde_json::Map<String, Value>>,
+) -> Result<(), WorkflowError> {
+    if !native_workspace_model_launch_contract_touched(inputs) {
+        return Ok(());
+    }
+
+    let launch_surface = required_native_workspace_model_launch_input(inputs, "launch_surface")?;
+    if launch_surface != "handshake_native" {
+        return Err(WorkflowError::Terminal(
+            "native workspace model_session model_run requires launch_surface=handshake_native"
+                .to_string(),
+        ));
+    }
+    let launch_mode = required_native_workspace_model_launch_input(inputs, "launch_mode")?;
+    if launch_mode != "workspace_model_session" {
+        return Err(WorkflowError::Terminal(
+            "native workspace model_session model_run requires launch_mode=workspace_model_session"
+                .to_string(),
+        ));
+    }
+
+    required_native_workspace_model_launch_input(inputs, "session_id")?;
+    let workspace_folder =
+        required_native_workspace_model_launch_input(inputs, "workspace_folder")?;
+    let working_dir = required_native_workspace_model_launch_input(inputs, "working_dir")?;
+    if workspace_folder != working_dir {
+        return Err(WorkflowError::Terminal(
+            "native workspace model_session model_run requires working_dir to match workspace_folder"
+                .to_string(),
+        ));
+    }
+    required_native_workspace_model_launch_input(inputs, "wrapper")?;
+    let model_provider = required_native_workspace_model_launch_input(inputs, "model_provider")?;
+    required_native_workspace_model_launch_input(inputs, "model_id")?;
+    let backend = required_native_workspace_model_launch_input(inputs, "backend")?;
+    if !model_provider.eq_ignore_ascii_case(&backend) {
+        return Err(WorkflowError::Terminal(
+            "native workspace model_session model_run requires model_provider to match backend"
+                .to_string(),
+        ));
+    }
+
+    Ok(())
+}
+
 fn parse_session_message_inputs(job: &AiJob) -> Result<Vec<SessionMessageInput>, WorkflowError> {
     let Some(inputs) = model_run_inputs(job) else {
         return Ok(Vec::new());
@@ -1304,6 +2369,7 @@ fn parse_session_message_inputs(job: &AiJob) -> Result<Vec<SessionMessageInput>,
 
 fn parse_model_run_metadata(job: &AiJob) -> Result<ModelRunMetadata, WorkflowError> {
     let inputs = model_run_inputs(job);
+    validate_native_workspace_model_launch_contract(inputs)?;
     let lane_raw = string_opt(inputs, "lane").unwrap_or_else(|| "PRIMARY".to_string());
     let lane = SessionSchedulerLane::try_from(lane_raw.as_str())?;
     let retry_backoff = string_opt(inputs, "retry_backoff")
@@ -1319,9 +2385,13 @@ fn parse_model_run_metadata(job: &AiJob) -> Result<ModelRunMetadata, WorkflowErr
         string_opt(inputs, "model_id").unwrap_or_else(|| "default-model".to_string());
     let backend_default =
         string_opt(inputs, "backend").unwrap_or_else(|| "default-backend".to_string());
+    let session_id = match string_opt(inputs, "session_id") {
+        Some(session_id) => session_id,
+        None => Uuid::now_v7().to_string(),
+    };
 
     Ok(ModelRunMetadata {
-        session_id: string_opt(inputs, "session_id").unwrap_or_else(|| Uuid::now_v7().to_string()),
+        session_id,
         parent_session_id: string_opt(inputs, "parent_session_id"),
         spawn_depth: int_opt(inputs, "spawn_depth").unwrap_or(0) as i32,
         lane,
@@ -1497,7 +2567,7 @@ async fn execute_locus_sync_task_board(
                     .locus_task_board_get_status_and_metadata(&entry.wp_id)
                     .await?;
 
-                let Some((db_task_board_status, metadata_raw)) = row else {
+                let Some((expected_version, db_task_board_status, metadata_raw)) = row else {
                     unknown_wp_ids.push(entry.wp_id.clone());
                     record_event_safely(
                         state,
@@ -1542,6 +2612,7 @@ async fn execute_locus_sync_task_board(
                     let metadata = serde_json::to_string(&metadata)
                         .map_err(crate::storage::StorageError::from)?;
                     db.locus_task_board_update_work_packet(
+                        expected_version,
                         work_packet_status_db(entry.status),
                         task_board_status_db(entry.status),
                         &now,
@@ -1947,12 +3018,40 @@ struct PendingModelSwapV0_4 {
     context_compile_rel: PathBuf,
 }
 
-fn model_swap_min_budgets_mb_for_model_id(model_id: &str) -> Option<(u64, u64)> {
-    match model_id {
-        "qwen2.5-coder:7b" => Some((4096, 16384)),
-        "qwen2.5-coder:13b" => Some((8192, 32768)),
-        "qwen2.5-coder:32b" => Some((24576, 65536)),
-        _ => None,
+/// Local model ids are new at every app start. A chain can name a model by its artifact_sha256
+/// instead; that name becomes the id of this run here. Every other name stays as it is.
+fn resolve_micro_task_model_names(
+    catalog: Option<&crate::model_runtime::ModelCatalog>,
+    chain: &mut [EscalationLevel],
+) {
+    let Some(catalog) = catalog else { return };
+    for level in chain.iter_mut().filter(|level| !level.is_cloud) {
+        if let Some(entry) = catalog.entry_for_stable_anchor(&level.model_id) {
+            level.model_id = entry.model_id;
+        }
+    }
+}
+
+/// Why a micro task cannot use this model, or None. A loaded model needs no more memory than it
+/// already has. The need of any other model is unknown, so it is refused and never guessed.
+fn micro_task_model_refusal(
+    catalog: Option<&crate::model_runtime::ModelCatalog>,
+    model_id: &str,
+    is_cloud: bool,
+) -> Option<String> {
+    if is_cloud {
+        return Some(format!(
+            "cloud_model_not_supported: a micro task cannot use the cloud model {model_id}"
+        ));
+    }
+    match catalog.and_then(|catalog| catalog.entry(model_id)) {
+        Some(entry) if entry.ready && entry.default_selectable => None,
+        Some(entry) if entry.ready => Some(format!(
+            "model_not_usable: {model_id} is loaded, but it does not write answers"
+        )),
+        _ => Some(format!(
+            "model_not_loaded: {model_id} is not loaded in this run, so its memory need is unknown"
+        )),
     }
 }
 
@@ -2030,7 +3129,7 @@ async fn record_model_swap_event_v0_4(
 }
 
 impl ModelSwapRequestV0_4 {
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         if self.schema_version != MODEL_SWAP_SCHEMA_VERSION_V0_4 {
             let msg = format!(
                 "invalid model swap schema_version: expected={}, got={}",
@@ -4931,12 +6030,26 @@ fn build_spec_router_locus_create_wp_params(
     }))
 }
 
+// Static labels survive the publication worker boundary without exposing request data.
+macro_rules! spec_router_stage {
+    ($stage:literal) => {
+        #[cfg(feature = "test-utils")]
+        if std::env::var_os("HANDSHAKE_SPEC_ROUTER_PROBE").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), concat!("SpecRouter stage=", $stage));
+        }
+    };
+}
+
 async fn run_child_locus_operation(
     state: &AppState,
     parent_job: &AiJob,
     protocol_id: &str,
     job_inputs: Value,
 ) -> Result<Option<Value>, WorkflowError> {
+    spec_router_stage!("child.create");
     let child_job = state
         .storage
         .create_ai_job(crate::storage::NewAiJob {
@@ -4947,7 +6060,19 @@ async fn run_child_locus_operation(
             capability_profile_id: "Coder".to_string(),
             access_mode: parent_job.access_mode.clone(),
             safety_mode: parent_job.safety_mode.clone(),
-            entity_refs: Vec::new(),
+            // MT-158: under an account session the child is written by the record user, so it
+            // carries the parent's authorized workspace (fn::mt154_job_access); root/system runs
+            // keep the previous unbound child.
+            entity_refs: if crate::storage::surreal::current_record_user_scope().is_some() {
+                parent_job
+                    .entity_refs
+                    .iter()
+                    .filter(|entity| entity.entity_kind == "workspace")
+                    .cloned()
+                    .collect()
+            } else {
+                Vec::new()
+            },
             planned_operations: Vec::new(),
             status_reason: "queued".to_string(),
             metrics: crate::storage::JobMetrics::zero(),
@@ -4956,8 +6081,10 @@ async fn run_child_locus_operation(
         .await?;
 
     let child_job_id = child_job.job_id;
+    spec_router_stage!("child.start");
     start_workflow_for_job_boxed(state, child_job).await?;
 
+    spec_router_stage!("child.read");
     let child_job = state.storage.get_ai_job(&child_job_id.to_string()).await?;
     match child_job.state {
         JobState::Completed | JobState::CompletedWithIssues => Ok(child_job.job_outputs),
@@ -6582,6 +7709,21 @@ pub async fn build_dcc_control_plane_snapshot(
     })
 }
 
+/// Reads the session behind `scope` again, so that a job does not outlive its login.
+async fn session_of_the_request(
+    state: &AppState,
+    scope: &crate::storage::surreal::resource_authority::RecordUserScope,
+) -> Result<crate::storage::surreal::local_accounts::LocalSessionContext, WorkflowError> {
+    let refused = || WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into());
+    let channel = scope.channel_binding_hash.as_deref().ok_or_else(refused)?;
+    let session = state.surreal.authenticate_local_session(&scope.session_token, channel)
+        .await.map_err(|_| refused())?;
+    if session.session_id != scope.session_id {
+        return Err(refused());
+    }
+    Ok(session)
+}
+
 fn build_dcc_workflow_summary_from_task_board_entry(
     entry: &locus::task_board::TaskBoardEntryRecordV1,
     workflow_run_id: Option<String>,
@@ -7097,7 +8239,7 @@ async fn resolve_job_session_id(
 /// Per ┬º2.6.6.7.11.0, security violations trigger immediate job poisoning
 /// to prevent any further processing of potentially compromised content.
 #[allow(clippy::too_many_arguments)] // Explicit args keep FR payload + state transitions clear
-pub async fn handle_security_violation(
+async fn record_security_violation(
     state: &AppState,
     job: &AiJob,
     workflow_run: &WorkflowRun,
@@ -7107,7 +8249,8 @@ pub async fn handle_security_violation(
     trace_id: Uuid,
     offset: Option<usize>,
     context: Option<String>,
-) -> Result<(), WorkflowError> {
+    poisoned: bool,
+) -> &'static str {
     let violation_type_str = match violation_type {
         SecurityViolationType::PromptInjection => "prompt_injection",
         SecurityViolationType::CloudLeakage => "cloud_leakage",
@@ -7130,8 +8273,8 @@ pub async fn handle_security_violation(
         guard_name: guard_name.to_string(),
         offset,
         context: context.clone(),
-        action_taken: "poisoned".to_string(),
-        job_state_transition: Some("poisoned".to_string()),
+        action_taken: if poisoned { "poisoned" } else { "blocked" }.to_string(),
+        job_state_transition: poisoned.then(|| "poisoned".to_string()),
     };
 
     record_event_safely(
@@ -7156,8 +8299,26 @@ pub async fn handle_security_violation(
         guard = %guard_name,
         offset = ?offset,
         context = ?context,
-        "Security violation detected - poisoning job"
+        "{}", if poisoned { "Security violation detected - poisoning job" } else { "Security violation detected - publication unresolved" }
     );
+
+    violation_type_str
+}
+
+pub async fn handle_security_violation(
+    state: &AppState,
+    job: &AiJob,
+    workflow_run: &WorkflowRun,
+    violation: &AceError,
+    violation_type: SecurityViolationType,
+    guard_name: &str,
+    trace_id: Uuid,
+    offset: Option<usize>,
+    context: Option<String>,
+) -> Result<(), WorkflowError> {
+    let violation_type_str = record_security_violation(
+        state, job, workflow_run, violation, violation_type, guard_name, trace_id, offset, context, true,
+    ).await;
 
     // 2. Terminate all workflow nodes atomically
     let nodes = state
@@ -7266,6 +8427,7 @@ pub async fn create_session_checkpoint(
     let session = state
         .storage
         .upsert_model_session(NewModelSession {
+            engine_profile_binding: session.engine_profile_binding,
             session_id: session.session_id,
             parent_session_id: session.parent_session_id,
             spawn_depth: session.spawn_depth,
@@ -7335,6 +8497,7 @@ pub async fn recover_session_from_checkpoint(
     let session = state
         .storage
         .upsert_model_session(NewModelSession {
+            engine_profile_binding: checkpointed_session.engine_profile_binding,
             session_id: checkpointed_session.session_id,
             parent_session_id: checkpointed_session.parent_session_id,
             spawn_depth: checkpointed_session.spawn_depth,
@@ -8022,6 +9185,7 @@ async fn ensure_model_session_artifact_refs(
     let session = state
         .storage
         .upsert_model_session(NewModelSession {
+            engine_profile_binding: None,
             session_id: metadata.session_id.clone(),
             parent_session_id: metadata.parent_session_id.clone(),
             spawn_depth: metadata.spawn_depth,
@@ -8045,31 +9209,11 @@ async fn ensure_model_session_artifact_refs(
             // MT-142: durable session identity -- the model that runs the
             // session, acting in its declared role.
             agent: Some(format!("{}:{}", metadata.role, metadata.model_id)),
-            purpose: metadata
-                .mt_id
-                .clone()
-                .or_else(|| metadata.wp_id.clone()),
+            purpose: metadata.mt_id.clone().or_else(|| metadata.wp_id.clone()),
         })
         .await?;
     state.session_registry.upsert_session(session).await;
     emit_session_created_event(state, derive_trace_id(job, None), job, metadata).await?;
-
-    if state
-        .session_registry
-        .get_session_worktree_path(&metadata.session_id)
-        .await
-        .is_none()
-    {
-        let repo_root =
-            repo_root_from_manifest_dir().map_err(|e| WorkflowError::Terminal(e.to_string()))?;
-        let allocation =
-            ensure_session_worktree_allocation(&repo_root, metadata.session_id.as_str())
-                .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
-        state
-            .session_registry
-            .register_session_worktree_allocation(allocation)
-            .await;
-    }
 
     for entry in &metadata.session_messages {
         let mut role = entry.role.clone();
@@ -8141,6 +9285,30 @@ async fn ensure_model_session_artifact_refs(
             &stored_message,
         )
         .await?;
+    }
+
+    Ok(())
+}
+
+async fn ensure_model_session_worktree_allocation(
+    state: &AppState,
+    metadata: &ModelRunMetadata,
+) -> Result<(), WorkflowError> {
+    if state
+        .session_registry
+        .get_session_worktree_path(&metadata.session_id)
+        .await
+        .is_none()
+    {
+        let repo_root =
+            repo_root_from_manifest_dir().map_err(|e| WorkflowError::Terminal(e.to_string()))?;
+        let allocation =
+            ensure_session_worktree_allocation(&repo_root, metadata.session_id.as_str())
+                .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
+        state
+            .session_registry
+            .register_session_worktree_allocation(allocation)
+            .await;
     }
 
     Ok(())
@@ -8266,6 +9434,23 @@ fn kick_model_run_dispatcher(state: AppState) {
     });
 }
 
+pub async fn repair_model_run_workflow_bindings(state: &AppState) -> Result<u64, WorkflowError> {
+    let queued = list_queued_model_run_jobs(state).await?;
+    let mut repaired = 0;
+
+    for job in queued {
+        if job.workflow_run_id.is_some() {
+            continue;
+        }
+
+        let trace_id = derive_trace_id(&job, None);
+        ensure_model_run_workflow_run(state, &job, trace_id).await?;
+        repaired += 1;
+    }
+
+    Ok(repaired)
+}
+
 #[derive(Debug, Clone)]
 struct ModelRunDispatchDenied {
     provider: String,
@@ -8280,6 +9465,12 @@ enum ModelRunDispatchGate {
         reservation: Option<RateLimitReservation>,
     },
     Denied(ModelRunDispatchDenied),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModelRunDispatchStep {
+    Continue,
+    Stop,
 }
 
 async fn model_run_dispatch_gate(
@@ -8393,6 +9584,9 @@ async fn dispatch_model_run_job(state: &AppState, job: AiJob) -> Result<(), Work
             .create_workflow_run(job.job_id, JobState::Running, Some(now))
             .await?
     };
+    if let Ok(access) = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone) {
+        access.cache(|slot| slot.workflow_run = Some(workflow_run.clone()))?;
+    }
     state
         .storage
         .heartbeat_workflow(workflow_run.id, now)
@@ -8410,6 +9604,10 @@ async fn dispatch_model_run_job(state: &AppState, job: AiJob) -> Result<(), Work
             started_at: now,
         })
         .await?;
+
+    if let Ok(access) = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone) {
+        access.cache(|slot| slot.node = Some(node_exec.clone()))?;
+    }
 
     state
         .storage
@@ -8433,6 +9631,9 @@ async fn dispatch_model_run_job(state: &AppState, job: AiJob) -> Result<(), Work
             Some(job.job_id),
         )
         .await?;
+    if let Ok(access) = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone) {
+        access.cache(|slot| slot.session_update = Some(session.clone()))?;
+    }
     state.session_registry.upsert_session(session).await;
     emit_session_state_change_event(
         state,
@@ -8446,6 +9647,25 @@ async fn dispatch_model_run_job(state: &AppState, job: AiJob) -> Result<(), Work
 
     emit_session_scheduler_dispatch_event(state, trace_id, &job, &metadata, queue_wait_ms).await?;
 
+    if let Ok(access) = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone) {
+        access.cache(|slot| {
+            slot.workflow_run = Some(workflow_run.clone());
+            slot.node = Some(node_exec.clone());
+        })?;
+        let state_for_run = state.clone();
+        let scoped_access = access.clone();
+        let engine = access.engine.upgrade().ok_or_else(|| WorkflowError::Terminal("operator chat engine owner unavailable".to_owned()))?;
+        let mut resources = engine.lock().map_err(|_| WorkflowError::Terminal("operator chat engine resources unknown".to_owned()))?;
+        let slot = &mut resources.jobs[access.slot];
+        if slot.workflow_task.is_some() || slot.workflow_result.is_some() {
+            return Err(WorkflowError::Terminal("operator chat workflow already started".to_owned()));
+        }
+        slot.workflow_task = Some(tokio::spawn(OPERATOR_CHAT_OWNED_RUN.scope(scoped_access, async move {
+            run_and_finalize_workflow_job(state_for_run, job, workflow_run, node_exec, trace_id, None, None).await
+        })));
+        return Ok(());
+    }
+
     let state_for_run = state.clone();
     let state_for_failure = state.clone();
     let job_id = job.job_id;
@@ -8453,7 +9673,7 @@ async fn dispatch_model_run_job(state: &AppState, job: AiJob) -> Result<(), Work
     let node_exec_id = node_exec.id;
     tokio::spawn(async move {
         if let Err(err) =
-            run_and_finalize_workflow_job(state_for_run, job, workflow_run, node_exec, trace_id)
+            run_and_finalize_workflow_job(state_for_run, job, workflow_run, node_exec, trace_id, None, None)
                 .await
         {
             mark_workflow_job_failed_if_non_terminal(
@@ -8477,86 +9697,135 @@ async fn run_model_run_dispatch_loop(state: AppState) -> Result<(), WorkflowErro
 
     loop {
         let queued = list_queued_model_run_jobs(&state).await?;
-        let Some(next_job) = queued.into_iter().next() else {
+        let next_job = {
+            let inner = state.session_registry.inner.read().await;
+            queued.into_iter().find(|job| {
+                let observed = inner.session_id_by_job_id.get(&job.job_id)
+                    .map(|session_id| RegistrySessionKey::Session(session_id.clone()));
+                let row = observed.as_ref()
+                    .and_then(|key| inner.multi_model_session.active_sessions.get(key))
+                    .or_else(|| inner.multi_model_session.active_sessions.get(&RegistrySessionKey::PendingJob(job.job_id)));
+                row.map(|row| row.disposition() == handshake_workflow_lifecycle::DispatchDisposition::Unmanaged)
+                    .unwrap_or(true)
+            })
+        };
+        let Some(next_job) = next_job else {
             break;
         };
+        if matches!(
+            dispatch_queued_model_run_job(&state, next_job, &config).await?,
+            ModelRunDispatchStep::Stop
+        ) {
+            break;
+        }
+    }
 
-        let metadata = match parse_model_run_metadata(&next_job) {
-            Ok(metadata) => metadata,
-            Err(err) => {
+    Ok(())
+}
+
+async fn dispatch_queued_model_run_job(
+    state: &AppState,
+    next_job: AiJob,
+    config: &SessionSchedulerConfig,
+) -> Result<ModelRunDispatchStep, WorkflowError> {
+    let trace_id = derive_trace_id(&next_job, None);
+    let workflow_run = ensure_model_run_workflow_run(state, &next_job, trace_id).await?;
+    let next_job = state
+        .storage
+        .get_ai_job(&next_job.job_id.to_string())
+        .await?;
+
+    let metadata = match parse_model_run_metadata(&next_job) {
+        Ok(metadata) => metadata,
+        Err(err) => {
+            state
+                .storage
+                .update_workflow_run_status(
+                    workflow_run.id,
+                    JobState::Failed,
+                    Some(err.to_string()),
+                )
+                .await?;
+            state
+                .storage
+                .update_ai_job_status(JobStatusUpdate {
+                    job_id: next_job.job_id,
+                    state: JobState::Failed,
+                    error_message: Some(err.to_string()),
+                    status_reason: err.to_string(),
+                    metrics: None,
+                    workflow_run_id: Some(workflow_run.id),
+                    trace_id: Some(trace_id),
+                    job_outputs: None,
+                })
+                .await?;
+            return Ok(ModelRunDispatchStep::Continue);
+        }
+    };
+
+    match model_run_dispatch_gate(state, &next_job, &metadata, config).await? {
+        ModelRunDispatchGate::Allowed { reservation, .. } => {
+            if let Err(err) = dispatch_model_run_job(state, next_job).await {
+                if let Some(reservation) = reservation {
+                    state.session_registry.refund_rate_limit(reservation).await;
+                }
+                return Err(err);
+            }
+        }
+        ModelRunDispatchGate::Denied(denied) => {
+            if denied.reason == "session_not_dispatchable" {
+                state
+                    .storage
+                    .update_workflow_run_status(
+                        workflow_run.id,
+                        JobState::Failed,
+                        Some(denied.reason.clone()),
+                    )
+                    .await?;
                 state
                     .storage
                     .update_ai_job_status(JobStatusUpdate {
                         job_id: next_job.job_id,
                         state: JobState::Failed,
-                        error_message: Some(err.to_string()),
-                        status_reason: err.to_string(),
+                        error_message: Some(denied.reason.clone()),
+                        status_reason: denied.reason,
                         metrics: None,
-                        workflow_run_id: next_job.workflow_run_id,
-                        trace_id: None,
+                        workflow_run_id: Some(workflow_run.id),
+                        trace_id: Some(trace_id),
                         job_outputs: None,
                     })
                     .await?;
-                continue;
+                return Ok(ModelRunDispatchStep::Continue);
             }
-        };
 
-        match model_run_dispatch_gate(&state, &next_job, &metadata, &config).await? {
-            ModelRunDispatchGate::Allowed { reservation, .. } => {
-                if let Err(err) = dispatch_model_run_job(&state, next_job).await {
-                    if let Some(reservation) = reservation {
-                        state.session_registry.refund_rate_limit(reservation).await;
-                    }
-                    return Err(err);
-                }
-            }
-            ModelRunDispatchGate::Denied(denied) => {
-                if denied.reason == "session_not_dispatchable" {
-                    state
-                        .storage
-                        .update_ai_job_status(JobStatusUpdate {
-                            job_id: next_job.job_id,
-                            state: JobState::Failed,
-                            error_message: Some(denied.reason.clone()),
-                            status_reason: denied.reason,
-                            metrics: None,
-                            workflow_run_id: next_job.workflow_run_id,
-                            trace_id: None,
-                            job_outputs: None,
-                        })
-                        .await?;
-                    continue;
-                }
+            let wait_ms = Utc::now()
+                .signed_duration_since(next_job.created_at)
+                .num_milliseconds()
+                .max(0) as u64;
+            emit_session_scheduler_rate_limited_event(
+                state,
+                derive_trace_id(&next_job, None),
+                &next_job,
+                &metadata,
+                denied.provider.as_str(),
+                wait_ms,
+                denied.backoff_ms,
+                denied.reason.as_str(),
+            )
+            .await?;
 
-                let wait_ms = Utc::now()
-                    .signed_duration_since(next_job.created_at)
-                    .num_milliseconds()
-                    .max(0) as u64;
-                emit_session_scheduler_rate_limited_event(
-                    &state,
-                    derive_trace_id(&next_job, None),
-                    &next_job,
-                    &metadata,
-                    denied.provider.as_str(),
-                    wait_ms,
-                    denied.backoff_ms,
-                    denied.reason.as_str(),
-                )
-                .await?;
+            let retry_ms = denied.backoff_ms.max(100);
+            let state_clone = state.clone();
+            tokio::spawn(async move {
+                sleep(Duration::from_millis(retry_ms)).await;
+                kick_model_run_dispatcher(state_clone);
+            });
 
-                let retry_ms = denied.backoff_ms.max(100);
-                let state_clone = state.clone();
-                tokio::spawn(async move {
-                    sleep(Duration::from_millis(retry_ms)).await;
-                    kick_model_run_dispatcher(state_clone);
-                });
-
-                break;
-            }
+            return Ok(ModelRunDispatchStep::Stop);
         }
     }
 
-    Ok(())
+    Ok(ModelRunDispatchStep::Continue)
 }
 
 async fn is_model_run_cancel_requested(
@@ -8597,6 +9866,9 @@ async fn persist_model_run_session_state(
             Some(job.job_id),
         )
         .await?;
+    if let Ok(access) = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone) {
+        access.cache(|slot| slot.session_update = Some(session.clone()))?;
+    }
     state.session_registry.upsert_session(session).await;
     Ok(())
 }
@@ -8607,7 +9879,75 @@ async fn run_model_run_job(
     trace_id: Uuid,
 ) -> Result<RunJobOutcome, WorkflowError> {
     let metadata = parse_model_run_metadata(job)?;
+    if OPERATOR_CHAT_OWNED_RUN.try_with(|_| ()).is_ok() {
+        return run_model_run_job_inner(state, job, trace_id, metadata).await;
+    }
+    let timeout_duration = model_run_timeout_duration(metadata.timeout_ms);
+    match tokio::time::timeout(
+        timeout_duration,
+        run_model_run_job_inner(state, job, trace_id, metadata.clone()),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => model_run_timeout_outcome(state, job, trace_id, &metadata).await,
+    }
+}
 
+fn model_run_timeout_duration(timeout_ms: i64) -> Duration {
+    Duration::from_millis(timeout_ms.max(1) as u64)
+}
+
+async fn model_run_timeout_outcome(
+    state: &AppState,
+    job: &AiJob,
+    trace_id: Uuid,
+    metadata: &ModelRunMetadata,
+) -> Result<RunJobOutcome, WorkflowError> {
+    let timeout_ms = metadata.timeout_ms.max(1);
+    let reason = format!("model_run_timeout after {timeout_ms}ms");
+    let output = json!({
+        "session_id": metadata.session_id.as_str(),
+        "timeout_ms": timeout_ms,
+        "error": "model_run_timeout",
+    });
+    persist_model_run_session_state(state, job, metadata, ModelSessionState::Failed).await?;
+    emit_session_state_change_event(
+        state,
+        trace_id,
+        job,
+        &metadata.session_id,
+        "ACTIVE",
+        "FAILED",
+    )
+    .await?;
+    emit_session_completed_observability_events(state, trace_id, job, metadata, Some(&output))
+        .await?;
+    if metadata.parent_session_id.is_some() {
+        emit_session_spawn_announce_back_event(
+            state,
+            trace_id,
+            job,
+            metadata,
+            &JobState::Failed,
+            None,
+        )
+        .await?;
+    }
+    Ok(RunJobOutcome {
+        state: JobState::Failed,
+        status_reason: "timeout".to_string(),
+        output: Some(output),
+        error_message: Some(reason),
+    })
+}
+
+async fn run_model_run_job_inner(
+    state: &AppState,
+    job: &AiJob,
+    trace_id: Uuid,
+    metadata: ModelRunMetadata,
+) -> Result<RunJobOutcome, WorkflowError> {
     if is_model_run_cancel_requested(state, job.job_id).await? {
         let reason = model_run_cancel_reason(state, job.job_id).await?;
         return Ok(RunJobOutcome {
@@ -8798,7 +10138,7 @@ async fn run_model_run_job(
         }
 
         let resolved_model_id = if request.model_id.trim().is_empty() {
-            state.llm_client.profile().model_id.clone()
+            state.llm_client.selected_model_id()
         } else {
             request.model_id.clone()
         };
@@ -8872,6 +10212,8 @@ async fn run_model_run_job(
         request.cloud_escalation = Some(bundle);
     }
 
+    ensure_model_session_worktree_allocation(state, &metadata).await?;
+
     if is_model_run_cancel_requested(state, job.job_id).await? {
         let reason = model_run_cancel_reason(state, job.job_id).await?;
         return Ok(RunJobOutcome {
@@ -8882,7 +10224,23 @@ async fn run_model_run_job(
         });
     }
 
-    let completion = match state.llm_client.completion(request).await {
+    let completion_result = if let Ok(access) = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone) {
+        let retained = access.completion(state.llm_client.clone(), request).await?;
+        match retained.as_ref() {
+            Ok(Ok(result)) => Ok(result.clone()),
+            Ok(Err(LlmError::RateLimit)) => Err(LlmError::RateLimit),
+            Err(error) if error.is_cancelled() => {
+                let engine = access.engine.upgrade().ok_or_else(|| WorkflowError::Terminal("operator chat invocation custody unknown".to_owned()))?;
+                let reason = engine.lock().map_err(|_| WorkflowError::Terminal("operator chat invocation custody unknown".to_owned()))?
+                    .cancel_reason.clone().unwrap_or_else(|| "operator_chat_cancelled".to_owned());
+                return Ok(RunJobOutcome { state: JobState::Cancelled, status_reason: reason.clone(), output: None, error_message: Some(reason) });
+            }
+            _ => return Err(WorkflowError::OwnedModelRun(OperatorChatOwnedFailure::completion(retained))),
+        }
+    } else {
+        state.llm_client.completion(request).await
+    };
+    let completion = match completion_result {
         Ok(result) => result,
         Err(LlmError::RateLimit) => {
             emit_session_scheduler_rate_limited_event(
@@ -8924,6 +10282,9 @@ async fn run_model_run_job(
             attachments: Vec::new(),
         })
         .await?;
+    if let Ok(access) = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone) {
+        access.cache(|slot| slot.stored_message = Some(stored_message.clone()))?;
+    }
     emit_session_message_event(state, trace_id, job, &metadata.session_id, &stored_message).await?;
 
     let output = json!({
@@ -8982,6 +10343,102 @@ async fn finalize_model_run_after_terminal(
     trace_id: Uuid,
     output_payload: Option<&Value>,
 ) -> Result<(), WorkflowError> {
+    let access = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone).ok();
+    let Some(access) = access else {
+        return finalize_model_run_after_terminal_inner(state, job, final_status, status_reason, trace_id, output_payload).await;
+    };
+    let cache = access.finalizer()?;
+    {
+        let mut retained = cache.lock().map_err(|_| WorkflowError::Terminal("operator chat finalizer resources unknown".to_owned()))?;
+        if retained.started { return Err(WorkflowError::OwnedModelRun(OperatorChatOwnedFailure::finalizer(cache.clone()))); }
+        retained.started = true;
+    }
+    let result = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
+        finalize_model_run_after_terminal_inner(state, job, final_status, status_reason, trace_id, output_payload),
+    )).await;
+    {
+        let mut retained = match cache.lock() { Ok(retained) => retained, Err(poisoned) => poisoned.into_inner() };
+        match result {
+            Ok(result) => retained.result = Some(result),
+            Err(payload) => retained.panic = Some(payload),
+        }
+    }
+    if access.finalizer_invocation_settled().await {
+        finish_operator_chat_worktree_cleanup(state, &cache).await;
+    }
+    let failed = {
+        let retained = match cache.lock() { Ok(retained) => retained, Err(_) => return Err(WorkflowError::OwnedModelRun(OperatorChatOwnedFailure::finalizer(cache.clone()))) };
+        retained.panic.is_some() || !matches!(retained.result.as_ref(), Some(Ok(())))
+            || matches!(retained.cleanup_result.as_ref(), Some(Err(_)))
+            || (matches!(retained.worktree_path.as_ref(), Some(Some(_)))
+                && (!matches!(retained.cleanup_result.as_ref(), Some(Ok(()))) || !matches!(retained.cleared_allocation.as_ref(), Some(Ok(_)))))
+    };
+    if failed { Err(WorkflowError::OwnedModelRun(OperatorChatOwnedFailure::finalizer(cache))) } else { Ok(()) }
+}
+
+async fn finish_operator_chat_worktree_cleanup(state: &AppState, cache: &Arc<Mutex<OperatorChatFinalizerCache>>) {
+    let action = {
+        let mut retained = match cache.lock() { Ok(retained) => retained, Err(_) => return };
+        if retained.panic.is_some() { return; }
+        let copied = match (&retained.capture, &retained.terminal_session) {
+            (OperatorChatCapture::Captured(artifact), Some(session)) => session.merge_back_artifact.as_ref() == Some(artifact),
+            (OperatorChatCapture::NotAttempted, Some(_)) => matches!(retained.worktree_path.as_ref(), Some(None)),
+            _ => false,
+        };
+        let terminal = retained.terminal_session.as_ref().map(|session| session.job_id == Some(retained.job_id)
+            && matches!(session.state, ModelSessionState::Completed | ModelSessionState::Failed | ModelSessionState::Cancelled | ModelSessionState::Blocked)).unwrap_or(false);
+        if !copied || !terminal { return; }
+        if retained.cleanup_started { None } else {
+            let (Some(repo), Some(Some(path))) = (&retained.repo_root, &retained.worktree_path) else { return };
+            let action = (repo.clone(), path.clone());
+            retained.cleanup_started = true;
+            Some(action)
+        }
+    };
+    if let Some(action) = action {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cleanup_session_worktree(&action.0, &action.1)));
+        let mut retained = match cache.lock() { Ok(retained) => retained, Err(poisoned) => poisoned.into_inner() };
+        match result {
+            Ok(result) => retained.cleanup_result = Some(result),
+            Err(payload) => { retained.panic = Some(payload); return; }
+        }
+    }
+    {
+        let mut retained = match cache.lock() { Ok(retained) => retained, Err(_) => return };
+        if !matches!(retained.cleanup_result.as_ref(), Some(Ok(()))) || retained.allocation_clear_error.is_some() { return; }
+        if !retained.allocation_clear_started {
+            let expected = match &retained.expected_allocation { Some(expected) => expected.clone(), None => return };
+            let registry = state.session_registry.clone();
+            retained.allocation_clear_task = Some(tokio::spawn(async move {
+                registry.clear_session_worktree_allocation_if_expected(expected).await
+            }));
+            retained.allocation_clear_started = true;
+        }
+    }
+    std::future::poll_fn(|cx| {
+        let mut retained = match cache.lock() { Ok(retained) => retained, Err(_) => return std::task::Poll::Ready(()) };
+        if let Some(task) = retained.allocation_clear_task.as_mut() {
+            match Future::poll(Pin::new(task), cx) {
+                std::task::Poll::Pending => return std::task::Poll::Pending,
+                std::task::Poll::Ready(result) => {
+                    match result { Ok(allocation) => retained.cleared_allocation = Some(allocation), Err(error) => retained.allocation_clear_error = Some(error) }
+                    retained.allocation_clear_task = None;
+                }
+            }
+        }
+        std::task::Poll::Ready(())
+    }).await;
+}
+
+async fn finalize_model_run_after_terminal_inner(
+    state: &AppState,
+    job: &AiJob,
+    final_status: &JobState,
+    status_reason: &str,
+    trace_id: Uuid,
+    output_payload: Option<&Value>,
+) -> Result<(), WorkflowError> {
+    let finalizer_cache = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone).ok().map(|access| access.finalizer()).transpose()?;
     let metadata = parse_model_run_metadata(job)?;
     let mut session_state = match final_status {
         JobState::Completed | JobState::CompletedWithIssues => ModelSessionState::Completed,
@@ -9000,14 +10457,20 @@ async fn finalize_model_run_after_terminal(
 
     let repo_root =
         repo_root_from_manifest_dir().map_err(|e| WorkflowError::Terminal(e.to_string()))?;
+    if let Some(cache) = &finalizer_cache {
+        cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).repo_root = Some(repo_root.clone());
+    }
     let worktree_registry = state.session_registry.snapshot_worktree_registry().await;
     let mut merge_back_artifact = None;
     let mut worktree_path_for_cleanup = None;
-    if let Some(worktree_path) = state
-        .session_registry
-        .get_session_worktree_path(&metadata.session_id)
-        .await
-    {
+    let actual_worktree_path = state.session_registry.get_session_worktree_path(&metadata.session_id).await;
+    if let Some(cache) = &finalizer_cache {
+        let mut retained = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        retained.expected_allocation = actual_worktree_path.as_ref()
+            .map(|path| SessionWorktreeAllocation::new(metadata.session_id.clone(), path.clone()));
+        retained.worktree_path = Some(actual_worktree_path.clone());
+    }
+    if let Some(worktree_path) = actual_worktree_path {
         worktree_path_for_cleanup = Some(worktree_path.clone());
         let workspace_denial = evaluate_session_safety_gates(
             metadata.session_id.as_str(),
@@ -9062,17 +10525,22 @@ async fn finalize_model_run_after_terminal(
         } else {
             match collect_merge_back_artifact(&worktree_path, metadata.session_id.as_str()) {
                 Ok(artifact) => {
-                    if artifact.has_conflicts() {
-                        session_state = ModelSessionState::Blocked;
-                    }
+                    let artifact = if let Some(cache) = &finalizer_cache {
+                        let mut retained = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                        retained.capture = OperatorChatCapture::Captured(artifact);
+                        match &retained.capture { OperatorChatCapture::Captured(actual) => actual.clone(), _ => unreachable!("capture just retained") }
+                    } else { artifact };
+                    if artifact.has_conflicts() { session_state = ModelSessionState::Blocked; }
                     merge_back_artifact = Some(artifact);
                 }
                 Err(err) => {
-                    tracing::warn!(
-                        "collect_merge_back_artifact failed for session_id={}: {}",
-                        metadata.session_id,
-                        err,
-                    );
+                    if let Some(cache) = &finalizer_cache {
+                        cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).capture = OperatorChatCapture::Failed(err);
+                        session_state = ModelSessionState::Blocked;
+                        tracing::warn!("collect_merge_back_artifact failed for owned session_id={}; original error retained", metadata.session_id);
+                    } else {
+                        tracing::warn!("collect_merge_back_artifact failed for session_id={}: {}", metadata.session_id, err);
+                    }
                 }
             }
         }
@@ -9098,6 +10566,9 @@ async fn finalize_model_run_after_terminal(
             merge_back_artifact,
         )
         .await?;
+    if let Some(cache) = &finalizer_cache {
+        cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).terminal_session = Some(session.clone());
+    }
     state.session_registry.upsert_session(session).await;
     emit_session_state_change_event(
         state,
@@ -9192,6 +10663,7 @@ async fn finalize_model_run_after_terminal(
     }
 
     kick_model_run_dispatcher(state.clone());
+    if finalizer_cache.is_some() { return Ok(()); }
     if let Some(worktree_path) = worktree_path_for_cleanup {
         if let Err(err) = cleanup_session_worktree(&repo_root, &worktree_path) {
             tracing::warn!(
@@ -9235,6 +10707,28 @@ async fn cancel_model_run_job_no_cascade(
         return Err(WorkflowError::Terminal(
             "cancel_model_run_job only supports job_kind=model_run".to_string(),
         ));
+    }
+    let invocation = {
+        let inner = state.session_registry.inner.read().await;
+        let observed = inner.session_id_by_job_id.get(&job_id).map(|id| RegistrySessionKey::Session(id.clone()));
+        observed.as_ref().and_then(|key| inner.multi_model_session.active_sessions.get(key))
+            .or_else(|| inner.multi_model_session.active_sessions.get(&RegistrySessionKey::PendingJob(job_id)))
+            .and_then(|row| row.invocation.clone())
+    };
+    let owned_invocation = invocation.is_some();
+    if let Some(access) = invocation {
+        let engine = access.engine.upgrade().ok_or_else(|| WorkflowError::Terminal("operator chat invocation custody unknown".to_owned()))?;
+        {
+            let mut resources = engine.lock().map_err(|_| WorkflowError::Terminal("operator chat invocation custody unknown".to_owned()))?;
+            resources.cancel_reason = Some(reason.to_owned());
+        }
+        cancel_operator_chat_invocations(&engine);
+    }
+    let _dispatch = if owned_invocation {
+        Some(state.session_registry.dispatch_lock.clone().lock_owned().await)
+    } else { None };
+    if owned_invocation {
+        job = state.storage.get_ai_job(job_id.to_string().as_str()).await?;
     }
     let trace_id = derive_trace_id(&job, None);
 
@@ -9493,19 +10987,71 @@ fn start_workflow_for_job_boxed<'a>(
     state: &'a AppState,
     job: AiJob,
 ) -> Pin<Box<dyn Future<Output = Result<WorkflowRun, WorkflowError>> + Send + 'a>> {
-    Box::pin(start_workflow_for_job(state, job))
+    let authority = WORKFLOW_MEMORY_PACK_AUTHORITY.try_with(Clone::clone).ok().flatten();
+    Box::pin(start_workflow_for_job(state, job, authority))
+}
+
+#[derive(Clone)]
+pub struct WorkflowMemoryPackAuthority(crate::api::authority::AuthorizedResourceContext);
+
+impl WorkflowMemoryPackAuthority {
+    pub(crate) fn from_authorized(authority: crate::api::authority::AuthorizedResourceContext) -> Self {
+        Self(authority)
+    }
+}
+
+tokio::task_local! {
+    static WORKFLOW_MEMORY_PACK_AUTHORITY: Option<WorkflowMemoryPackAuthority>;
 }
 
 pub async fn start_workflow_for_job(
     state: &AppState,
     job: AiJob,
+    memory_pack_authority: Option<WorkflowMemoryPackAuthority>,
+) -> Result<WorkflowRun, WorkflowError> {
+    start_workflow_for_job_inner(state, job, memory_pack_authority, None).await
+}
+
+pub async fn start_workflow_for_job_with_artifact_authority(
+    state: &AppState,
+    job: AiJob,
+    memory_pack_authority: Option<WorkflowMemoryPackAuthority>,
+    artifact_authority: Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>,
+) -> Result<WorkflowRun, WorkflowError> {
+    start_workflow_for_job_inner(state, job, memory_pack_authority, Some(artifact_authority)).await
+}
+
+async fn start_workflow_for_job_inner(
+    state: &AppState,
+    job: AiJob,
+    memory_pack_authority: Option<WorkflowMemoryPackAuthority>,
+    artifact_authority: Option<Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>>,
 ) -> Result<WorkflowRun, WorkflowError> {
     let trace_id = derive_trace_id(&job, None);
 
     if let Err(err) = enforce_capabilities(state, &job, trace_id).await {
         let err_text = err.to_string();
+        let failed_workflow_run_id = if let Some(run_id) = job.workflow_run_id {
+            state
+                .storage
+                .update_workflow_run_status(run_id, JobState::Failed, Some(err_text.clone()))
+                .await?;
+            Some(run_id)
+        } else if matches!(job.job_kind, JobKind::ModelRun) {
+            let run = state
+                .storage
+                .create_workflow_run(job.job_id, JobState::Failed, Some(Utc::now()))
+                .await?;
+            Some(run.id)
+        } else {
+            None
+        };
         let denied_output = if is_calendar_sync_job(&job) {
-            Some(calendar_sync_denied_output(&job, None, &err_text))
+            Some(calendar_sync_denied_output(
+                &job,
+                failed_workflow_run_id,
+                &err_text,
+            ))
         } else {
             None
         };
@@ -9517,7 +11063,7 @@ pub async fn start_workflow_for_job(
                 error_message: Some(err_text.clone()),
                 status_reason: err_text,
                 metrics: None,
-                workflow_run_id: None,
+                workflow_run_id: failed_workflow_run_id,
                 trace_id: Some(trace_id),
                 job_outputs: denied_output,
             })
@@ -9598,33 +11144,50 @@ pub async fn start_workflow_for_job(
         let job_id = job.job_id;
         let workflow_run_id = workflow_run.id;
         let node_exec_id = node_exec.id;
+        // MT-153/MT-156 (Master Spec 02-system-architecture.md:2773): a job started by an account
+        // request keeps running as that account's record user in the background task.
+        let account_authority = crate::storage::surreal::event_ledger::capture_account_authority();
+        let authority_storage = state.surreal.clone();
 
         tokio::spawn(async move {
-            if let Err(err) = run_and_finalize_workflow_job(
-                state_for_run,
-                job_clone,
-                workflow_run_clone,
-                node_exec_clone,
-                trace_id,
+            crate::storage::surreal::event_ledger::with_captured_account_authority(
+                &authority_storage,
+                account_authority,
+                async move {
+                    if let Err(err) = run_and_finalize_workflow_job(
+                        state_for_run,
+                        job_clone,
+                        workflow_run_clone,
+                        node_exec_clone,
+                        trace_id,
+                        memory_pack_authority,
+                        artifact_authority,
+                    )
+                    .await
+                    {
+                        if matches!(&err, WorkflowError::ArtifactPublicationUnresolved(_)) {
+                            tracing::error!(job_id = %job_id, error = ?err, "artifact publication remains unresolved");
+                        } else {
+                            mark_workflow_job_failed_if_non_terminal(
+                                &state_for_failure,
+                                job_id,
+                                workflow_run_id,
+                                node_exec_id,
+                                trace_id,
+                                err.to_string(),
+                            )
+                            .await;
+                        }
+                    }
+                },
             )
-            .await
-            {
-                mark_workflow_job_failed_if_non_terminal(
-                    &state_for_failure,
-                    job_id,
-                    workflow_run_id,
-                    node_exec_id,
-                    trace_id,
-                    err.to_string(),
-                )
-                .await;
-            }
+            .await;
         });
 
         return Ok(workflow_run);
     }
 
-    run_and_finalize_workflow_job(state.clone(), job, workflow_run, node_exec, trace_id).await
+    run_and_finalize_workflow_job(state.clone(), job, workflow_run, node_exec, trace_id, memory_pack_authority, artifact_authority).await
 }
 
 fn is_terminal_job_state(state: &JobState) -> bool {
@@ -9759,8 +11322,38 @@ async fn run_and_finalize_workflow_job(
     workflow_run: WorkflowRun,
     node_exec: crate::storage::WorkflowNodeExecution,
     trace_id: Uuid,
+    memory_pack_authority: Option<WorkflowMemoryPackAuthority>,
+    artifact_authority: Option<Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>>,
 ) -> Result<WorkflowRun, WorkflowError> {
-    let result = run_job(&state, &job, workflow_run.id, trace_id).await;
+    let storage = state.surreal.clone();
+    let retained_authority = artifact_authority.clone();
+    let result = run_and_finalize_workflow_job_inner(
+        state, job, workflow_run, node_exec, trace_id, memory_pack_authority, artifact_authority,
+    ).await;
+    match (result, retained_authority) {
+        (Err(source), Some(authority)) => {
+            let observation = storage.workspace_artifact_publication_observation(&authority);
+            Err(WorkflowError::ArtifactPublicationUnresolved(ArtifactPublicationUnresolved {
+                source: Box::new(source), authority, _observation: observation,
+            }))
+        }
+        (result, _) => result,
+    }
+}
+
+async fn run_and_finalize_workflow_job_inner(
+    state: AppState,
+    job: AiJob,
+    workflow_run: WorkflowRun,
+    node_exec: crate::storage::WorkflowNodeExecution,
+    trace_id: Uuid,
+    memory_pack_authority: Option<WorkflowMemoryPackAuthority>,
+    artifact_authority: Option<Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>>,
+) -> Result<WorkflowRun, WorkflowError> {
+    let result = WORKFLOW_MEMORY_PACK_AUTHORITY.scope(
+        memory_pack_authority.clone(),
+        run_job(&state, &job, workflow_run.id, trace_id, memory_pack_authority, artifact_authority.clone()),
+    ).await;
 
     let (final_status, error_message, status_reason, output_payload, captured_error) = match result
     {
@@ -9779,20 +11372,28 @@ async fn run_and_finalize_workflow_job(
                 } => (Some(*offset), Some(context.clone())),
                 _ => (None, None),
             };
-            handle_security_violation(
-                &state,
-                &job,
-                &workflow_run,
-                &ace_err,
-                violation_type,
-                "PromptInjectionGuard",
-                trace_id,
-                offset,
-                context,
-            )
-            .await?;
+            if artifact_authority.is_some() {
+                record_security_violation(
+                    &state, &job, &workflow_run, &ace_err, violation_type,
+                    "PromptInjectionGuard", trace_id, offset, context, false,
+                ).await;
+            } else {
+                handle_security_violation(
+                    &state,
+                    &job,
+                    &workflow_run,
+                    &ace_err,
+                    violation_type,
+                    "PromptInjectionGuard",
+                    trace_id,
+                    offset,
+                    context,
+                )
+                .await?;
+            }
             return Err(WorkflowError::SecurityViolation(ace_err));
         }
+        Err(error) if artifact_authority.is_some() => return Err(error),
         Err(e) => {
             let msg = e.to_string();
             (
@@ -9805,6 +11406,7 @@ async fn run_and_finalize_workflow_job(
         }
     };
 
+    spec_router_stage!("finalize.node");
     let updated_node = state
         .storage
         .update_workflow_node_execution_status(
@@ -9815,11 +11417,13 @@ async fn run_and_finalize_workflow_job(
         )
         .await?;
 
+    spec_router_stage!("finalize.heartbeat");
     state
         .storage
         .heartbeat_workflow(workflow_run.id, Utc::now())
         .await?;
 
+    spec_router_stage!("finalize.job");
     state
         .storage
         .update_ai_job_status(JobStatusUpdate {
@@ -9834,10 +11438,15 @@ async fn run_and_finalize_workflow_job(
         })
         .await?;
 
+    spec_router_stage!("finalize.run");
     let completed_run = state
         .storage
         .update_workflow_run_status(workflow_run.id, final_status.clone(), error_message.clone())
         .await?;
+
+    if let Ok(access) = OPERATOR_CHAT_OWNED_RUN.try_with(Clone::clone) {
+        access.cache(|slot| slot.completed_run = Some(completed_run.clone()))?;
+    }
 
     if matches!(job.job_kind, JobKind::ModelRun) {
         finalize_model_run_after_terminal(
@@ -10278,6 +11887,8 @@ async fn run_job(
     job: &AiJob,
     workflow_run_id: Uuid,
     trace_id: Uuid,
+    memory_pack_authority: Option<WorkflowMemoryPackAuthority>,
+    artifact_authority: Option<Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>>,
 ) -> Result<RunJobOutcome, WorkflowError> {
     if let Some(inputs) = job.job_inputs.as_ref() {
         if inputs
@@ -10597,11 +12208,10 @@ async fn run_job(
                 .cloned()
                 .collect();
 
-            let req = CompletionRequest::new(
-                job.trace_id,
-                prompt.clone(),
-                state.llm_client.profile().model_id.clone(),
-            );
+            // Read once: the request and its event name the same model, also when the user selects
+            // another one while this call runs.
+            let model_id = state.llm_client.selected_model_id();
+            let req = CompletionRequest::new(job.trace_id, prompt.clone(), model_id.clone());
 
             let response = state.llm_client.completion(req).await?;
 
@@ -10612,7 +12222,6 @@ async fn run_job(
                 hex::encode(h.finalize())
             };
 
-            let model_id = state.llm_client.profile().model_id.clone();
             let outcome = if !violation_codes.is_empty() {
                 "poisoned"
             } else if !guards_failed.is_empty() {
@@ -10793,7 +12402,7 @@ async fn run_job(
             });
         }
     } else if matches!(job.job_kind, JobKind::SpecRouter) {
-        return run_spec_router_job(state, job, workflow_run_id, trace_id).await;
+        return run_spec_router_job(state, job, workflow_run_id, trace_id, artifact_authority).await;
     } else if matches!(job.job_kind, JobKind::TerminalExec) {
         let payload = execute_terminal_job(state, job, trace_id).await?;
         state
@@ -11006,7 +12615,7 @@ async fn run_job(
         }
 
         if is_fems_protocol(&job.protocol_id) {
-            return run_fems_memory_job(state, job, workflow_run_id, trace_id).await;
+            return run_fems_memory_job(state, job, workflow_run_id, trace_id, memory_pack_authority).await;
         }
 
         if job.protocol_id == CALENDAR_SYNC_PROTOCOL_ID {
@@ -11025,6 +12634,15 @@ async fn run_job(
         }
 
         if job.protocol_id == GOVERNANCE_PACK_EXPORT_PROTOCOL_ID {
+            // The export writes to a folder that the request names, also when it comes from `/jobs`.
+            let scope = crate::storage::surreal::current_record_user_scope()
+                .ok_or_else(|| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
+            let session = session_of_the_request(state, &scope).await?;
+            if !crate::api::authority::session_holds_capability(
+                &session, crate::api::governance_pack::EXPORT_CAPABILITY,
+            ) {
+                return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
+            }
             let inputs = parse_inputs(job.job_inputs.as_ref());
             let request: GovernancePackExportRequest = serde_json::from_value(inputs)
                 .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
@@ -11067,8 +12685,44 @@ async fn run_job(
             });
         }
 
-        if job.profile_id == "capability_registry_build" {
+        if job.protocol_id == "capability_registry_build" {
             let inputs = parse_inputs(job.job_inputs.as_ref());
+
+            // Existing job/profile enforcement remains in force. Publication uses
+            // the authenticated job's workspace and immutable native identity;
+            // user-supplied IDs or approval flags cannot supply those proofs.
+            if job.capability_profile_id != "Operator" {
+                return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
+            }
+            let scope = crate::storage::surreal::current_record_user_scope()
+                .ok_or_else(|| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
+            let workspace_id = scope.workspace_id.as_deref()
+                .ok_or_else(|| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
+            let workspaces: Vec<_> = job.entity_refs.iter()
+                .filter(|reference| reference.entity_kind == "workspace").collect();
+            if workspaces.len() != 1 || workspaces[0].entity_id != workspace_id || scope.grant_id.is_none()
+                || scope.capability_id != "fs.write"
+                || !matches!(scope.action, crate::storage::surreal::resource_authority::ResourceAction::Create
+                    | crate::storage::surreal::resource_authority::ResourceAction::Update) {
+                return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
+            }
+            let session = session_of_the_request(state, &scope).await?;
+            if inputs.get("stage").and_then(Value::as_str) == Some("extract") {
+                if inputs.get("approve").and_then(Value::as_bool) == Some(true) {
+                    return Err(WorkflowError::Terminal("registry extraction cannot approve publication".into()));
+                }
+                let repo_root = repo_root_from_manifest_dir()
+                    .map_err(|error| WorkflowError::Terminal(error.to_string()))?;
+                let payload = crate::capability_registry_workflow::extraction::prepare(
+                    state, &repo_root, job.job_id, workflow_run_id, trace_id, workspace_id,
+                ).await.map_err(|error| WorkflowError::Terminal(error.to_string()))?;
+                state.storage.set_job_outputs(&job.job_id.to_string(), Some(payload.clone())).await?;
+                return Ok(RunJobOutcome {
+                    state: JobState::AwaitingValidation,
+                    status_reason: "extracted_pending_human_diff_review".into(),
+                    output: Some(payload), error_message: None,
+                });
+            }
             let policy_decision_id = inputs
                 .get("policy_decision_id")
                 .and_then(|v| v.as_str())
@@ -11086,7 +12740,22 @@ async fn run_job(
                 .get("reviewer_id")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
-
+            let approved_input = ApprovedRegistryInput::from_server_configuration(
+                state.surreal.clone(),
+                json!({
+                    "account_id": session.identity.account_id,
+                    "principal_id": session.identity.principal_id,
+                    "session_id": session.session_id,
+                    "access_space_id": session.identity.access_space_id,
+                    "workspace_id": workspace_id,
+                    "resource_id": scope.resource_id,
+                    "grant_id": scope.grant_id,
+                    "capability_id": scope.capability_id,
+                    "action": scope.action,
+                }),
+                job.job_id,
+                state.flight_recorder.clone(),
+            ).map_err(|error| WorkflowError::Terminal(error.to_string()))?;
             let repo_root = repo_root_from_manifest_dir()
                 .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
             let params = CapabilityRegistryWorkflowParams {
@@ -11099,11 +12768,12 @@ async fn run_job(
                 workflow_id: Some(workflow_run_id),
             };
 
-            let artifacts = run_capability_registry_workflow(
+            let artifacts = run_approved_capability_registry_workflow(
                 &repo_root,
                 state.capability_registry.as_ref(),
                 state.flight_recorder.as_ref(),
                 params,
+                approved_input,
             )
             .await
             .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
@@ -11117,14 +12787,16 @@ async fn run_job(
                 "draft_sha256": artifacts.draft_sha256,
                 "diff_sha256": artifacts.diff_sha256,
                 "capability_registry_version": artifacts.capability_registry_version,
+                "published": artifacts.published,
+                "publication_receipt_confirmed": artifacts.publication_receipt_confirmed,
             });
             state
                 .storage
                 .set_job_outputs(&job.job_id.to_string(), Some(payload.clone()))
                 .await?;
             return Ok(RunJobOutcome {
-                state: JobState::Completed,
-                status_reason: "completed".to_string(),
+                state: if artifacts.publication_receipt_confirmed { JobState::Completed } else { JobState::AwaitingValidation },
+                status_reason: if artifacts.publication_receipt_confirmed { "published_receipt_confirmed" } else { "prepared_not_published" }.to_string(),
                 output: Some(payload),
                 error_message: None,
             });
@@ -11532,7 +13204,8 @@ struct ExecutionPolicy {
     pub max_duration_ms: u64,
     #[serde(default = "default_automation_level")]
     pub automation_level: AutomationLevel,
-    #[serde(default = "default_escalation_chain")]
+    /// Empty here when the job names no chain; the run then takes `default_escalation_chain`.
+    #[serde(default)]
     pub escalation_chain: Vec<EscalationLevel>,
     #[serde(default)]
     pub cloud_escalation_allowed: bool,
@@ -11557,7 +13230,7 @@ impl Default for ExecutionPolicy {
             max_total_iterations: default_max_total_iterations(),
             max_duration_ms: default_max_duration_ms(),
             automation_level: default_automation_level(),
-            escalation_chain: default_escalation_chain(),
+            escalation_chain: Vec::new(),
             cloud_escalation_allowed: false,
             context_pack_policy: ContextPackPolicy::default(),
             drop_back_strategy: DropBackStrategy::default(),
@@ -11683,57 +13356,90 @@ fn default_enable_distillation() -> bool {
     true
 }
 
-fn default_escalation_chain() -> Vec<EscalationLevel> {
-    vec![
-        EscalationLevel {
-            level: 0,
-            model_id: "qwen2.5-coder:7b".to_string(),
+/// The chain of a job that names none, from what the app has at this start or resume: the selected
+/// model, every larger loaded local model, the stop where a person decides, and then the cloud model
+/// if the model client is one and `cloud_allowed` holds. That step asks for consent before its call.
+fn default_escalation_chain(
+    llm_client: &dyn crate::llm::LlmClient,
+    cloud_allowed: bool,
+) -> Vec<EscalationLevel> {
+    let selected = llm_client.selected_model_id();
+    let is_cloud = matches!(llm_client.profile().model_tier, ModelTier::Cloud);
+    let mut steps = Vec::new();
+    if !is_cloud {
+        let catalog = llm_client.model_catalog();
+        let mut models = larger_loaded_models(catalog.as_deref(), &selected);
+        let largest = models.pop();
+        models.insert(0, selected.clone());
+        for model_id in models {
+            steps.push((model_id.clone(), LoraSelector::Auto));
+            steps.push((model_id, LoraSelector::Alternate));
+        }
+        steps.extend(largest.map(|model_id| (model_id, LoraSelector::None)));
+    }
+    steps.push(("HARD_GATE".to_string(), LoraSelector::None));
+    let stop = steps.len() - 1;
+    if is_cloud && cloud_allowed {
+        steps.push((selected, LoraSelector::None));
+    }
+    (0u32..)
+        .zip(steps)
+        .map(|(level, (model_id, lora_selector))| EscalationLevel {
+            level,
+            model_id,
             lora_id: None,
-            lora_selector: Some(LoraSelector::Auto),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 1,
-            model_id: "qwen2.5-coder:7b".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::Alternate),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 2,
-            model_id: "qwen2.5-coder:13b".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::Auto),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 3,
-            model_id: "qwen2.5-coder:13b".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::Alternate),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 4,
-            model_id: "qwen2.5-coder:32b".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::None),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 5,
-            model_id: "HARD_GATE".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::None),
-            is_cloud: false,
-            is_hard_gate: true,
-        },
-    ]
+            lora_selector: Some(lora_selector),
+            is_cloud: level as usize > stop,
+            is_hard_gate: level as usize == stop,
+        })
+        .collect()
+}
+
+/// The loaded local models that write answers and are larger than the selected one, smallest first.
+/// The catalogue holds no size, so the length of the model file is the measure.
+fn larger_loaded_models(
+    catalog: Option<&crate::model_runtime::ModelCatalog>,
+    selected_model_id: &str,
+) -> Vec<String> {
+    let size = |entry: &crate::model_runtime::ModelCatalogEntry| {
+        fs::metadata(&entry.artifact_path)
+            .map(|file| file.len())
+            .map_err(|error| {
+                tracing::warn!(
+                    target: "handshake_core::workflows",
+                    model_id = %entry.model_id,
+                    error = %error,
+                    "size of a loaded model is unknown; it is not used as a larger model"
+                );
+            })
+            .ok()
+    };
+    let Some(catalog) = catalog else {
+        return Vec::new();
+    };
+    let Some(selected_size) = catalog.entry(selected_model_id).as_ref().and_then(size) else {
+        return Vec::new();
+    };
+    let mut larger: Vec<_> = catalog
+        .list()
+        .into_iter()
+        .filter(|entry| entry.ready && entry.default_selectable)
+        .filter_map(|entry| Some((size(&entry)?, entry.artifact_sha256, entry.model_id)))
+        .filter(|(bytes, _, _)| *bytes > selected_size)
+        .collect();
+    larger.sort();
+    larger.dedup_by(|next, kept| next.1 == kept.1);
+    larger.into_iter().map(|(_, _, model_id)| model_id).collect()
+}
+
+/// The level at which a job with the default chain goes on. The chain can be another one than at the
+/// last run; a level that is gone becomes the stop. The resume of a paused job is the decision of a
+/// person, so it goes past the stop if a step follows.
+fn resumed_default_level(chain: &[EscalationLevel], level: u32, was_paused: bool) -> u32 {
+    let stop = chain.iter().position(|step| step.is_hard_gate).unwrap_or(0);
+    let level = Some(level as usize).filter(|level| *level < chain.len()).unwrap_or(stop);
+    let passes = was_paused && level == stop && level + 1 < chain.len();
+    (level + usize::from(passes)) as u32
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -12814,11 +14520,7 @@ fn build_context_compile_payload_v1(
     })
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut h = Sha256::new();
-    h.update(bytes);
-    hex::encode(h.finalize())
-}
+use crate::storage::artifacts::sha256_hex;
 
 fn sha256_hex_str(value: &str) -> String {
     sha256_hex(value.as_bytes())
@@ -14795,7 +16497,10 @@ fn calendar_event_upsert_from_sync_event(
         end_local: event.end_local,
         tzid: event.tzid,
         all_day: event.all_day,
+        start_date: event.start_date,
+        end_date_exclusive: event.end_date_exclusive,
         was_floating: event.was_floating,
+        normalization_note: event.normalization_note,
         status: event.status,
         visibility: event.visibility,
         export_mode: event.export_mode,
@@ -14976,16 +16681,19 @@ async fn apply_calendar_sync(
     );
     let mut provider_events_upserted = 0usize;
     for provider_event in input.provider_events {
+        let provider_event = normalize_calendar_sync_event(provider_event, &source.default_tzid)
+            .map_err(|e| MexAdapterError::Engine(e.to_string()))?;
         let upsert = calendar_event_upsert_from_sync_event(
             &input.workspace_id,
             &input.source_id,
             provider_event,
         );
-        state
+        let stored_event = state
             .storage
             .upsert_calendar_event(&ctx, upsert)
             .await
             .map_err(|e| MexAdapterError::Engine(e.to_string()))?;
+        record_calendar_mutation_span(state, op, workflow_id, &stored_event).await?;
         provider_events_upserted += 1;
     }
 
@@ -14996,16 +16704,19 @@ async fn apply_calendar_sync(
                 let event = mutation.event.ok_or_else(|| {
                     MexAdapterError::Engine("calendar mutation upsert_event requires event".into())
                 })?;
+                let event = normalize_calendar_sync_event(event, &source.default_tzid)
+                    .map_err(|e| MexAdapterError::Engine(e.to_string()))?;
                 let upsert = calendar_event_upsert_from_sync_event(
                     &input.workspace_id,
                     &input.source_id,
                     event,
                 );
-                state
+                let stored_event = state
                     .storage
                     .upsert_calendar_event(&ctx, upsert)
                     .await
                     .map_err(|e| MexAdapterError::Engine(e.to_string()))?;
+                record_calendar_mutation_span(state, op, workflow_id, &stored_event).await?;
                 mutations_applied += 1;
             }
             CalendarMutationAction::DeleteSourceData => {
@@ -15119,6 +16830,43 @@ async fn apply_calendar_sync(
     })
 }
 
+async fn record_calendar_mutation_span(
+    state: &AppState,
+    op: &PlannedOperation,
+    workflow_id: Uuid,
+    event: &crate::storage::CalendarEvent,
+) -> Result<(), MexAdapterError> {
+    state
+        .flight_recorder
+        .record_event(
+            FlightRecorderEvent::new(
+                FlightRecorderEventType::System,
+                FlightRecorderActor::Agent,
+                op.op_id,
+                json!({
+                    "message": "calendar_mutation",
+                    "event_id": event.id,
+                    "workspace_id": event.workspace_id,
+                    "source_id": event.source_id,
+                    "job_id": event.last_job_id,
+                    "workflow_id": event.last_workflow_id,
+                    "edit_event_id": event.edit_event_id,
+                    "actor_kind": event.last_actor_kind,
+                    "actor_id": event.last_actor_id,
+                    "idempotency_key": format!("calendar-mutation-{}", event.edit_event_id),
+                }),
+            )
+            .with_job_id(op.op_id.to_string())
+            .with_workflow_id(workflow_id.to_string()),
+        )
+        .await
+        .map_err(|e| {
+            MexAdapterError::Engine(format!(
+                "calendar mutation flight recorder span failed: {e}"
+            ))
+        })
+}
+
 async fn run_calendar_sync_job(
     state: &AppState,
     job: &AiJob,
@@ -15172,7 +16920,52 @@ async fn run_calendar_sync_job(
         },
     };
 
-    let result = match mex_runtime.execute(op).await {
+    // The job already inherits its HTTP record-user scope. Bind the receipt
+    // principal as well; AI mutation metadata still retains the job/workflow IDs.
+    let result = if let Some(scope) = crate::storage::surreal::current_record_user_scope() {
+        use crate::storage::surreal::resource_authority::{
+            AuthorizationRequest, ResourceAction, ResourceKind,
+        };
+        let workspace_id = op
+            .params
+            .get("workspace_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
+        if scope.workspace_id.as_deref() != Some(workspace_id)
+            || scope.capability_id != "fs.write"
+            || scope.action != ResourceAction::Create
+        {
+            return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
+        }
+        let decision = state
+            .surreal
+            .authorize_protected_resource(AuthorizationRequest {
+                session_token: scope.session_token,
+                channel_binding_hash: scope.channel_binding_hash,
+                capability_id: "fs.write".to_owned(),
+                resource_kind: ResourceKind::Workspace,
+                external_resource_id: workspace_id.to_owned(),
+                action: ResourceAction::Create,
+            })
+            .await
+            .map_err(|_| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
+        if decision.resource_id != scope.resource_id || decision.session_id != scope.session_id {
+            return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
+        }
+        let actor: crate::kernel::KernelActor = serde_json::from_value(json!({
+            "kind": decision.actor_kind, "id": decision.actor_id,
+        }))
+        .map_err(|_| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
+        crate::storage::surreal::event_ledger::with_loom_session_receipt(
+            actor,
+            workspace_id.to_owned(),
+            mex_runtime.execute(op),
+        )
+        .await
+    } else {
+        mex_runtime.execute(op).await
+    };
+    let result = match result {
         Ok(result) => result,
         Err(MexRuntimeError::Gate(denial)) => {
             let output = calendar_sync_denied_output(job, Some(workflow_run_id), &denial.reason);
@@ -16099,6 +17892,9 @@ async fn run_micro_task_executor_v1(
         ));
     }
 
+    let names_a_chain = raw_inputs
+        .pointer("/execution_policy/escalation_chain")
+        .is_some();
     let inputs: MicroTaskExecutorInputs = serde_json::from_value(raw_inputs).map_err(|e| {
         WorkflowError::Terminal(format!("invalid micro_task_executor_v1 inputs: {e}"))
     })?;
@@ -16110,6 +17906,15 @@ async fn run_micro_task_executor_v1(
     }
     let cloud_policy = CloudEscalationPolicy::from_env();
     let cloud_governance_locked = cloud_policy.governance_mode == RuntimeGovernanceMode::Locked;
+    let model_catalog = state.llm_client.model_catalog();
+    if names_a_chain {
+        resolve_micro_task_model_names(model_catalog.as_deref(), &mut policy.escalation_chain);
+    } else {
+        policy.escalation_chain = default_escalation_chain(
+            state.llm_client.as_ref(),
+            policy.cloud_escalation_allowed && !cloud_governance_locked,
+        );
+    }
     let locus_session_id = resolve_job_session_id(state, job, inputs.session_id.as_deref()).await;
 
     if job.state == JobState::Cancelled {
@@ -16220,6 +18025,15 @@ async fn run_micro_task_executor_v1(
             })),
             error_message: None,
         });
+    }
+
+    if loaded_existing_state && !names_a_chain {
+        progress.current_state.active_model_level = resumed_default_level(
+            &policy.escalation_chain,
+            progress.current_state.active_model_level,
+            progress.status == ProgressStatus::Paused,
+        );
+        progress.policy.escalation_chain = policy.escalation_chain.clone();
     }
 
     if loaded_existing_state && progress.status == ProgressStatus::Paused {
@@ -16586,7 +18400,9 @@ async fn run_micro_task_executor_v1(
             if !continuing_active_mt {
                 progress.current_state.active_model_level = 0;
             }
-            let mut needs_locus_start = !matches!(current_mt_status, MTStatus::InProgress);
+            // A chain without a local model stops before its first step, so nothing is started yet.
+            let mut needs_locus_start = !matches!(current_mt_status, MTStatus::InProgress)
+                || progress.micro_tasks[mt_progress_index].iterations.is_empty();
 
             progress.micro_tasks[mt_progress_index].status = MTStatus::InProgress;
             progress.current_state.active_mt = Some(mt_id.clone());
@@ -17209,6 +19025,44 @@ async fn run_micro_task_executor_v1(
 
                 let model_id = level_cfg.model_id.clone();
                 let lora_id = level_cfg.lora_id.clone();
+
+                // Asked before the first call, and again after a resume: a restart of the app
+                // changes the local model ids. Without a local catalogue nothing is known here.
+                let refusal = model_catalog.as_deref().and_then(|catalog| {
+                    micro_task_model_refusal(Some(catalog), &model_id, level_cfg.is_cloud)
+                });
+                if let Some(refusal) = refusal {
+                    progress.status = ProgressStatus::Failed;
+                    progress.updated_at = Utc::now();
+                    write_json_atomic(&repo_root, &progress_abs, &progress)?;
+                    write_json_atomic(&repo_root, &run_ledger_abs, &run_ledger)?;
+                    maybe_submit_locus_unbind_session(
+                        state,
+                        job,
+                        build_locus_unbind_session_params(
+                            inputs.wp_id.as_str(),
+                            mt.mt_id.as_str(),
+                            locus_session_id.as_deref(),
+                            "model_not_available",
+                        ),
+                    )
+                    .await?;
+
+                    return Ok(RunJobOutcome {
+                        state: JobState::Failed,
+                        status_reason: "model_not_available".to_string(),
+                        error_message: Some(format!(
+                            "{refusal}. Name a loaded model in execution_policy.escalation_chain."
+                        )),
+                        output: Some(json!({
+                            "wp_id": inputs.wp_id,
+                            "reason": refusal,
+                            "mt_definitions_ref": mt_definitions_ref,
+                            "progress_artifact_ref": artifact_handle_for_rel(&progress_rel),
+                            "run_ledger_ref": artifact_handle_for_rel(&run_ledger_rel),
+                        })),
+                    });
+                }
 
                 if needs_locus_start {
                     submit_locus_start_mt(
@@ -19303,9 +21157,6 @@ NEED: {{what you need to unblock}}
                         &run_ledger,
                     )?;
 
-                    let (max_vram_mb, max_ram_mb) =
-                        model_swap_min_budgets_mb_for_model_id(to_model.as_str()).unwrap_or((0, 0));
-
                     let mut swap_request = ModelSwapRequestV0_4 {
                         schema_version: MODEL_SWAP_SCHEMA_VERSION_V0_4.to_string(),
                         request_id,
@@ -19314,7 +21165,7 @@ NEED: {{what you need to unblock}}
                         role: ModelSwapRole::Worker,
                         priority: ModelSwapPriority::Normal,
                         reason: "escalation".to_string(),
-                        swap_strategy: ModelSwapStrategy::UnloadReload,
+                        swap_strategy: ModelSwapStrategy::KeepHotSwap,
                         state_persist_refs: vec![
                             rel_path_string(&progress_snapshot_rel),
                             rel_path_string(&run_ledger_snapshot_rel),
@@ -19323,8 +21174,9 @@ NEED: {{what you need to unblock}}
                         ],
                         state_hash: "0".repeat(64),
                         context_compile_ref: context_compile_ref.canonical_id(),
-                        max_vram_mb,
-                        max_ram_mb,
+                        // A swap only goes to a loaded model, so it may load nothing.
+                        max_vram_mb: 0,
+                        max_ram_mb: 0,
                         timeout_ms: swap_policy.swap_timeout_ms,
                         requester: ModelSwapRequesterV0_4 {
                             subsystem: ModelSwapRequesterSubsystem::MtExecutor,
@@ -19440,20 +21292,12 @@ NEED: {{what you need to unblock}}
                         });
                     }
 
-                    let budgets_ok = match model_swap_min_budgets_mb_for_model_id(
+                    if let Some(refusal) = micro_task_model_refusal(
+                        model_catalog.as_deref(),
                         swap_request.target_model_id.as_str(),
+                        to_is_cloud,
                     ) {
-                        Some((min_vram_mb, min_ram_mb)) => {
-                            swap_request.max_vram_mb > 0
-                                && swap_request.max_ram_mb > 0
-                                && swap_request.max_vram_mb >= min_vram_mb
-                                && swap_request.max_ram_mb >= min_ram_mb
-                        }
-                        None => false,
-                    };
-
-                    if !budgets_ok {
-                        let error_summary = "budget_exceeded";
+                        let error_summary = refusal.as_str();
 
                         record_model_swap_event_v0_4(
                             state,
@@ -19962,8 +21806,8 @@ fn spec_router_required_gates(
     }
 }
 
-fn write_bytes_artifact(
-    workspace_root: &Path,
+async fn write_bytes_artifact(
+    publication: &crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationPermit<'_>,
     artifact_id: Uuid,
     layer: crate::storage::artifacts::ArtifactLayer,
     kind: crate::storage::artifacts::ArtifactPayloadKind,
@@ -19999,8 +21843,10 @@ fn write_bytes_artifact(
         hash_exclude_paths: Vec::new(),
     };
 
-    crate::storage::artifacts::write_file_artifact(workspace_root, &manifest, &payload_bytes)
+    let persisted = publication.persist_file_artifact_owned(&manifest, &payload_bytes)
         .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
+    let _registered = publication.register_persisted_artifact(&persisted).await?;
+    let manifest = persisted.manifest().clone();
 
     let handle = ArtifactHandle::new(
         artifact_id,
@@ -20012,11 +21858,65 @@ fn write_bytes_artifact(
     Ok((manifest, handle))
 }
 
+#[derive(Default)]
+struct SpecRouterDeferredEffects {
+    inference_event: Option<FlightRecorderEvent>,
+    locus_create_wp: Option<locus::LocusCreateWpParams>,
+}
+
 async fn run_spec_router_job(
     state: &AppState,
     job: &AiJob,
     workflow_run_id: Uuid,
     trace_id: Uuid,
+    artifact_authority: Option<Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>>,
+) -> Result<RunJobOutcome, WorkflowError> {
+    let authority = artifact_authority.ok_or_else(||
+        WorkflowError::Terminal("spec_router requires authenticated artifact publication authority".to_string()))?;
+    let operation_state = state.clone();
+    let operation_job = job.clone();
+    spec_router_stage!("publication.open");
+    let (outcome, deferred) = state
+        .surreal
+        .with_workspace_artifact_publication(&authority, move |publication| {
+            Box::pin(async move {
+                let mut deferred = SpecRouterDeferredEffects::default();
+                spec_router_stage!("publication.execute");
+                let outcome = run_spec_router_job_in_publication(
+                    &operation_state,
+                    &operation_job,
+                    workflow_run_id,
+                    trace_id,
+                    &publication,
+                    &mut deferred,
+                )
+                .await?;
+                spec_router_stage!("publication.settle");
+                Ok::<_, WorkflowError>((outcome, deferred))
+            })
+        })
+        .await?;
+    if let Some(event) = deferred.inference_event {
+        record_event_safely(state, event).await;
+    }
+    if let Some(params) = deferred.locus_create_wp {
+        spec_router_stage!("child.submit");
+        submit_locus_create_wp(state, job, params).await?;
+    }
+    if let Some(output) = outcome.output.as_ref() {
+        spec_router_stage!("publication.outputs");
+        state.storage.set_job_outputs(&job.job_id.to_string(), Some(output.clone())).await?;
+    }
+    Ok(outcome)
+}
+
+async fn run_spec_router_job_in_publication(
+    state: &AppState,
+    job: &AiJob,
+    workflow_run_id: Uuid,
+    trace_id: Uuid,
+    publication: &crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationPermit<'_>,
+    deferred: &mut SpecRouterDeferredEffects,
 ) -> Result<RunJobOutcome, WorkflowError> {
     let raw_inputs = match job.job_inputs.as_ref() {
         Some(inputs) => inputs.clone(),
@@ -20043,6 +21943,18 @@ async fn run_spec_router_job(
             }
         };
 
+    let mut job_workspaces = job.entity_refs.iter()
+        .filter(|entity| entity.entity_kind == "workspace")
+        .map(|entity| entity.entity_id.as_str());
+    let job_workspace = job_workspaces.next().ok_or_else(||
+        WorkflowError::Terminal("spec_router requires one canonical job workspace".to_string()))?;
+    if job_workspaces.next().is_some()
+        || job_workspace != profile.workspace_id.to_string()
+        || publication.workspace_parent().external_resource_id.as_str() != job_workspace
+    {
+        return Err(WorkflowError::Terminal("artifact publication workspace mismatch".to_string()));
+    }
+
     let governance_mode = profile
         .mode_override
         .unwrap_or(crate::role_mailbox::GovernanceMode::GovStandard);
@@ -20062,8 +21974,7 @@ async fn run_spec_router_job(
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| "spec_router_pack@1".to_string());
 
-    let workspace_root = crate::storage::artifacts::resolve_workspace_root()
-        .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
+    let workspace_root = publication.managed_root();
 
     let loaded_pack =
         match spec_router::spec_prompt_pack::load_spec_prompt_pack(&workspace_root, &pack_id) {
@@ -20179,8 +22090,9 @@ async fn run_spec_router_job(
     let cap_value = serde_json::to_value(&capability_snapshot)
         .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
     let cap_bytes = crate::llm::canonical_json_bytes_nfc(&cap_value);
+    spec_router_stage!("artifact.capability_snapshot");
     let (cap_manifest, cap_handle) = write_bytes_artifact(
-        &workspace_root,
+        publication,
         Uuid::now_v7(),
         crate::storage::artifacts::ArtifactLayer::L3,
         crate::storage::artifacts::ArtifactPayloadKind::File,
@@ -20193,7 +22105,7 @@ async fn run_spec_router_job(
         Some(job.job_id),
         Vec::new(),
         vec![profile.prompt_ref.clone()],
-    )?;
+    ).await?;
 
     // Deterministic SpecPromptCompiler compilation
     let tokenization = crate::tokenization::TokenizationRouter::new(
@@ -20264,8 +22176,9 @@ async fn run_spec_router_job(
         spec_router::spec_prompt_compiler::render_prompt_envelope_text(&envelope);
 
     // Local-only prompt payload artifact (sensitive)
+    spec_router_stage!("artifact.prompt_payload");
     let (_prompt_payload_manifest, prompt_payload_handle) = write_bytes_artifact(
-        &workspace_root,
+        publication,
         Uuid::now_v7(),
         crate::storage::artifacts::ArtifactLayer::L3,
         crate::storage::artifacts::ArtifactPayloadKind::PromptPayload,
@@ -20278,7 +22191,7 @@ async fn run_spec_router_job(
         Some(job.job_id),
         Vec::new(),
         vec![profile.prompt_ref.clone(), cap_handle.clone()],
-    )?;
+    ).await?;
 
     // ContextSnapshot artifact (minimal but includes SpecPromptCompiler provenance)
     let scope_inputs_hash = sha256_hex(&crate::llm::canonical_json_bytes_nfc(
@@ -20333,8 +22246,9 @@ async fn run_spec_router_job(
     let cs_value = serde_json::to_value(&context_snapshot)
         .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
     let cs_bytes = crate::llm::canonical_json_bytes_nfc(&cs_value);
+    spec_router_stage!("artifact.context_snapshot");
     let (_cs_manifest, cs_handle) = write_bytes_artifact(
-        &workspace_root,
+        publication,
         context_snapshot_id,
         crate::storage::artifacts::ArtifactLayer::L3,
         crate::storage::artifacts::ArtifactPayloadKind::File,
@@ -20351,7 +22265,7 @@ async fn run_spec_router_job(
             cap_handle.clone(),
             prompt_payload_handle.clone(),
         ],
-    )?;
+    ).await?;
 
     // Call the LLM with deterministic prompt text
     let req = CompletionRequest::new(trace_id, full_prompt_text, model_id.clone());
@@ -20375,9 +22289,7 @@ async fn run_spec_router_job(
     let spec_prompt_pack_sha256 = loaded_pack.pack_sha256.clone();
 
     // Record required provenance in Flight Recorder (Master Spec §2.6.8.5.2)
-    record_event_safely(
-        state,
-        FlightRecorderEvent::new(
+    deferred.inference_event = Some(FlightRecorderEvent::new(
             FlightRecorderEventType::LlmInference,
             FlightRecorderActor::Agent,
             trace_id,
@@ -20412,9 +22324,7 @@ async fn run_spec_router_job(
         )
         .with_job_id(job.job_id.to_string())
         .with_workflow_id(workflow_run_id.to_string())
-        .with_model_id(model_id.clone()),
-    )
-    .await;
+        .with_model_id(model_id.clone()));
 
     // Emit SpecIntent + SpecRouterDecision artifacts with locked provenance fields.
     let spec_intent = json!({
@@ -20475,8 +22385,9 @@ async fn run_spec_router_job(
     });
 
     let spec_intent_bytes = crate::llm::canonical_json_bytes_nfc(&spec_intent);
+    spec_router_stage!("artifact.spec_intent");
     let (_intent_manifest, intent_handle) = write_bytes_artifact(
-        &workspace_root,
+        publication,
         Uuid::now_v7(),
         crate::storage::artifacts::ArtifactLayer::L3,
         crate::storage::artifacts::ArtifactPayloadKind::File,
@@ -20493,11 +22404,12 @@ async fn run_spec_router_job(
             cs_handle.clone(),
             context_snapshot.capability_snapshot_ref.clone(),
         ],
-    )?;
+    ).await?;
 
     let decision_bytes = crate::llm::canonical_json_bytes_nfc(&decision);
+    spec_router_stage!("artifact.decision");
     let (_decision_manifest, decision_handle) = write_bytes_artifact(
-        &workspace_root,
+        publication,
         Uuid::now_v7(),
         crate::storage::artifacts::ArtifactLayer::L3,
         crate::storage::artifacts::ArtifactPayloadKind::File,
@@ -20514,10 +22426,11 @@ async fn run_spec_router_job(
             cs_handle.clone(),
             context_snapshot.capability_snapshot_ref.clone(),
         ],
-    )?;
+    ).await?;
 
+    spec_router_stage!("artifact.spec_artifact");
     let (_spec_manifest, spec_handle) = write_bytes_artifact(
-        &workspace_root,
+        publication,
         Uuid::now_v7(),
         crate::storage::artifacts::ArtifactLayer::L3,
         crate::storage::artifacts::ArtifactPayloadKind::Report,
@@ -20530,11 +22443,9 @@ async fn run_spec_router_job(
         Some(job.job_id),
         Vec::new(),
         vec![intent_handle.clone(), decision_handle.clone()],
-    )?;
+    ).await?;
 
-    if let Some(params) = build_spec_router_locus_create_wp_params(&raw_inputs, governance_mode)? {
-        submit_locus_create_wp(state, job, params).await?;
-    }
+    deferred.locus_create_wp = build_spec_router_locus_create_wp_params(&raw_inputs, governance_mode)?;
 
     let output = json!({
         "schema_version": "hsk.spec_router.job_output@v1",
@@ -20555,11 +22466,6 @@ async fn run_spec_router_job(
         },
         "truncation": context_snapshot.truncation,
     });
-
-    state
-        .storage
-        .set_job_outputs(&job.job_id.to_string(), Some(output.clone()))
-        .await?;
 
     Ok(RunJobOutcome {
         state: JobState::Completed,
@@ -20767,18 +22673,21 @@ async fn run_loom_preview_generate_job(
     let asset = state.storage.get_asset(workspace_id, asset_id).await?;
     let handshake_root = crate::loom_fs::resolve_handshake_root()
         .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
-    let original_path = crate::loom_fs::loom_asset_blob_path(
-        &handshake_root,
-        workspace_id,
-        asset.kind.as_str(),
-        asset.content_hash.as_str(),
-    );
-
     // WAIVER [CX-573E]: timing-only instrumentation; no determinism impact
     let started = std::time::Instant::now();
-    let original_bytes = tokio::fs::read(&original_path)
-        .await
-        .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
+    let original_bytes = crate::loom_fs::read_loom_asset_bytes(
+        state.storage.as_ref(),
+        &ctx,
+        &handshake_root,
+        &asset,
+    )
+    .await?;
+    let retention_ttl_days = state
+        .storage
+        .get_loom_artifact_binding(workspace_id, asset_id)
+        .await?
+        .ok_or_else(|| WorkflowError::Terminal("Loom original artifact binding missing".to_owned()))?
+        .retention_ttl_days;
 
     if !asset.mime.starts_with("image/") {
         // MT-259 HONEST DEVIATION: no video decoder is bundled (Cargo.toml ships
@@ -20864,53 +22773,28 @@ async fn run_loom_preview_generate_job(
         hex::encode(h.finalize())
     };
 
-    let thumbnail_asset = match state
-        .storage
-        .find_asset_by_content_hash(workspace_id, &thumbnail_hash)
-        .await?
-    {
-        Some(existing) => existing,
-        None => {
-            state
-                .storage
-                .create_asset(
-                    &ctx,
-                    crate::storage::NewAsset {
-                        workspace_id: workspace_id.to_string(),
-                        kind: "thumbnail".to_string(),
-                        mime: "image/png".to_string(),
-                        original_filename: None,
-                        content_hash: thumbnail_hash.clone(),
-                        size_bytes: out.len() as i64,
-                        width: Some(thumb.width() as i64),
-                        height: Some(thumb.height() as i64),
-                        classification: "low".to_string(),
-                        exportable: true,
-                        is_proxy_of: Some(asset.asset_id.clone()),
-                        proxy_asset_id: None,
-                    },
-                )
-                .await?
-        }
-    };
-
-    let thumbnail_path = crate::loom_fs::loom_asset_blob_path(
+    let thumbnail_asset = crate::loom_fs::materialize_loom_asset(
+        state.storage.as_ref(),
+        &ctx,
         &handshake_root,
-        workspace_id,
-        "thumbnail",
-        thumbnail_hash.as_str(),
-    );
-    match crate::storage::artifacts::write_file_atomic(
-        &handshake_root,
-        &thumbnail_path,
+        crate::storage::NewAsset {
+            workspace_id: workspace_id.to_string(),
+            kind: "thumbnail".to_string(),
+            mime: "image/png".to_string(),
+            original_filename: None,
+            content_hash: thumbnail_hash.clone(),
+            size_bytes: out.len() as i64,
+            width: Some(thumb.width() as i64),
+            height: Some(thumb.height() as i64),
+            classification: asset.classification.clone(),
+            exportable: asset.exportable,
+            is_proxy_of: Some(asset.asset_id.clone()),
+            proxy_asset_id: None,
+        },
         &out,
-        false,
-    ) {
-        Ok(()) => {}
-        Err(crate::storage::artifacts::ArtifactError::Io(io_err))
-            if io_err.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(err) => return Err(WorkflowError::Terminal(err.to_string())),
-    }
+        retention_ttl_days,
+    )
+    .await?;
 
     let thumbnail_asset_id = thumbnail_asset.asset_id.clone();
 
@@ -20952,52 +22836,28 @@ async fn run_loom_preview_generate_job(
         h.update(&preview_out);
         hex::encode(h.finalize())
     };
-    let preview_asset = match state
-        .storage
-        .find_asset_by_content_hash(workspace_id, &preview_hash)
-        .await?
-    {
-        Some(existing) => existing,
-        None => {
-            state
-                .storage
-                .create_asset(
-                    &ctx,
-                    crate::storage::NewAsset {
-                        workspace_id: workspace_id.to_string(),
-                        kind: "preview".to_string(),
-                        mime: "image/png".to_string(),
-                        original_filename: None,
-                        content_hash: preview_hash.clone(),
-                        size_bytes: preview_out.len() as i64,
-                        width: Some(preview_img.width() as i64),
-                        height: Some(preview_img.height() as i64),
-                        classification: "low".to_string(),
-                        exportable: true,
-                        is_proxy_of: Some(asset.asset_id.clone()),
-                        proxy_asset_id: None,
-                    },
-                )
-                .await?
-        }
-    };
-    let preview_path = crate::loom_fs::loom_asset_blob_path(
+    let preview_asset = crate::loom_fs::materialize_loom_asset(
+        state.storage.as_ref(),
+        &ctx,
         &handshake_root,
-        workspace_id,
-        "preview",
-        preview_hash.as_str(),
-    );
-    match crate::storage::artifacts::write_file_atomic(
-        &handshake_root,
-        &preview_path,
+        crate::storage::NewAsset {
+            workspace_id: workspace_id.to_string(),
+            kind: "preview".to_string(),
+            mime: "image/png".to_string(),
+            original_filename: None,
+            content_hash: preview_hash.clone(),
+            size_bytes: preview_out.len() as i64,
+            width: Some(preview_img.width() as i64),
+            height: Some(preview_img.height() as i64),
+            classification: asset.classification.clone(),
+            exportable: asset.exportable,
+            is_proxy_of: Some(asset.asset_id.clone()),
+            proxy_asset_id: None,
+        },
         &preview_out,
-        false,
-    ) {
-        Ok(()) => {}
-        Err(crate::storage::artifacts::ArtifactError::Io(io_err))
-            if io_err.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(err) => return Err(WorkflowError::Terminal(err.to_string())),
-    }
+        retention_ttl_days,
+    )
+    .await?;
     state
         .storage
         .upsert_media_tier(
@@ -21207,6 +23067,28 @@ fn is_fems_commit_protocol(protocol_id: &str) -> bool {
     )
 }
 
+pub(crate) fn fems_memory_pack_persistence_required(
+    job_kind: &JobKind,
+    protocol_id: &str,
+    job_inputs: Option<&Value>,
+    job_outputs: Option<&Value>,
+) -> Result<bool, WorkflowError> {
+    if !matches!(job_kind, JobKind::WorkflowRun) || !is_fems_protocol(protocol_id)
+        || protocol_id == FEMS_PROTOCOL_MEMORY_HYGIENE_V0_1
+    {
+        return Ok(false);
+    }
+    let inputs = parse_inputs(job_inputs);
+    let Ok(requested) = parse_memory_policy(&inputs) else {
+        return Ok(false);
+    };
+    let policy = parse_memory_policy_from_output_value(job_outputs).unwrap_or(requested);
+    if policy == MemoryPolicy::Ephemeral {
+        return Ok(false);
+    }
+    Ok(validate_fems_items(parse_fems_items(&inputs)).is_ok_and(|items| !items.is_empty()))
+}
+
 fn parse_memory_policy_value(raw: &str) -> Result<MemoryPolicy, WorkflowError> {
     match raw.trim().to_ascii_uppercase().as_str() {
         "EPHEMERAL" => Ok(MemoryPolicy::Ephemeral),
@@ -21227,7 +23109,11 @@ fn parse_memory_policy(inputs: &Value) -> Result<MemoryPolicy, WorkflowError> {
 }
 
 fn parse_memory_policy_from_outputs(job: &AiJob) -> Option<MemoryPolicy> {
-    let outputs = job.job_outputs.as_ref()?;
+    parse_memory_policy_from_output_value(job.job_outputs.as_ref())
+}
+
+fn parse_memory_policy_from_output_value(outputs: Option<&Value>) -> Option<MemoryPolicy> {
+    let outputs = outputs?;
     let raw = outputs.get("memory_policy")?.as_str()?;
     parse_memory_policy_value(raw).ok()
 }
@@ -21821,12 +23707,6 @@ fn parse_fems_hygiene_config(inputs: &Value) -> Result<HygieneConfig, WorkflowEr
     Ok(config)
 }
 
-fn fems_artifact_handle(kind: &str, stable_id: &str) -> ArtifactHandle {
-    let artifact_id = deterministic_uuid_from_seed(format!("fems:{kind}:{stable_id}").as_str());
-    let path = format!(".handshake/fems/{kind}/{stable_id}.json");
-    ArtifactHandle::new(artifact_id, path)
-}
-
 async fn run_fems_hygiene_job(
     state: &AppState,
     job: &AiJob,
@@ -21836,8 +23716,8 @@ async fn run_fems_hygiene_job(
 ) -> Result<RunJobOutcome, WorkflowError> {
     let config = parse_fems_hygiene_config(inputs)?;
     let report = {
-        let fems = PostgresBitemporalMemoryIndex::with_db(Arc::clone(&state.storage));
-        let submitter = PostgresKernelActionSubmitter::with_db(Arc::clone(&state.storage));
+        let fems = SurrealBitemporalMemoryIndex::with_db(Arc::clone(&state.storage));
+        let submitter = SurrealKernelActionSubmitter::with_db(Arc::clone(&state.storage));
         let runner = HygieneJobRunner::new(&fems, &submitter);
         runner
             .run_once(config)
@@ -21873,11 +23753,112 @@ async fn run_fems_hygiene_job(
     })
 }
 
+#[derive(surrealdb::types::SurrealValue)]
+struct WorkflowMemorySourceBindings {
+    document: String,
+    workspace: String,
+}
+
+#[derive(surrealdb::types::SurrealValue)]
+struct WorkflowMemorySourceAccess {
+    allowed: bool,
+}
+
+async fn check_workflow_memory_sources(
+    state: &AppState,
+    workspace_id: &str,
+    pack: &MemoryPack,
+) -> Result<(), WorkflowError> {
+    for item in &pack.items {
+        for source in &item.source_refs {
+            if source.kind != FemsSourceRefKind::DocBlock {
+                continue;
+            }
+            let bindings = WorkflowMemorySourceBindings {
+                document: source.id.clone(), workspace: workspace_id.to_owned(),
+            };
+            let access = state.surreal.with_data_operation(move |database| Box::pin(async move {
+                database.query_first::<WorkflowMemorySourceAccess, _>(
+                    "RETURN { allowed: record::exists(type::record('knowledge_rich_documents', $document)) AND type::record('knowledge_rich_documents', $document).workspace_id = $workspace AND fn::mt120_document_access($document, $workspace, 'read', 'fs.read') };",
+                    bindings,
+                ).await
+            })).await.map_err(StorageError::from)?;
+            if !access.is_some_and(|access| access.allowed) {
+                return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn persist_workflow_memory_pack(
+    state: &AppState,
+    job: &AiJob,
+    pack: &MemoryPack,
+    authority: WorkflowMemoryPackAuthority,
+) -> Result<crate::storage::fems_memory::PersistedMemoryPackRef, WorkflowError> {
+    use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+    let authority = authority.0;
+    let denied = || WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into());
+    let original = crate::storage::surreal::current_record_user_scope().ok_or_else(denied)?;
+    let child = &authority.record_user_scope;
+    let workspace_id = original.workspace_id.as_deref().ok_or_else(denied)?;
+    let workspaces: Vec<_> = job.entity_refs.iter()
+        .filter(|reference| reference.entity_kind == "workspace").collect();
+    if workspaces.len() != 1 || workspaces[0].entity_id != workspace_id
+        || child.workspace_id.as_deref() != Some(workspace_id)
+        || child.session_id != original.session_id || child.session_token != original.session_token
+        || child.channel_binding_hash != original.channel_binding_hash
+        || authority.session_id != original.session_id
+        || child.capability_id != "memory.commit" || authority.capability_id != "memory.commit"
+        || child.action != ResourceAction::Create || child.grant_id.is_none()
+        || child.resource_id != authority.resource_id
+    {
+        return Err(denied());
+    }
+    let request = AuthorizationRequest {
+        session_token: child.session_token.clone(),
+        channel_binding_hash: child.channel_binding_hash.clone(),
+        capability_id: "memory.commit".to_owned(),
+        resource_kind: ResourceKind::MemoryPack,
+        external_resource_id: workspace_id.to_owned(),
+        action: ResourceAction::Create,
+    };
+    let before = state.surreal.authorize_protected_resource(request.clone()).await.map_err(|_| denied())?;
+    if before.account_id != authority.account_id || before.principal_id != authority.principal_id
+        || before.session_id != authority.session_id || before.access_space_id != authority.access_space_id
+        || before.resource_id != authority.resource_id || Some(&before.grant_id) != child.grant_id.as_ref()
+        || before.delegation_chain != authority.delegation_chain
+    {
+        return Err(denied());
+    }
+    let workspace_id = workspace_id.to_owned();
+    state.surreal.with_record_user_scope(authority.record_user_scope, async {
+        check_workflow_memory_sources(state, &workspace_id, pack).await?;
+        let persisted = crate::storage::fems_memory::upsert_memory_pack(
+            &state.surreal, &workspace_id, "", pack,
+        ).await?;
+        check_workflow_memory_sources(state, &workspace_id, pack).await?;
+        let after = state.surreal.authorize_protected_resource(request).await.map_err(|_| denied())?;
+        if before.account_id != after.account_id || before.principal_id != after.principal_id
+            || before.session_id != after.session_id || before.access_space_id != after.access_space_id
+            || before.resource_id != after.resource_id || before.grant_id != after.grant_id
+            || before.policy_version != after.policy_version || before.delegation_chain != after.delegation_chain
+            || persisted.workspace_id() != workspace_id || persisted.pack_id() != pack.pack_id
+            || persisted.memory_pack_hash() != pack.memory_pack_hash
+        {
+            return Err(denied());
+        }
+        Ok(persisted)
+    }).await
+}
+
 async fn run_fems_memory_job(
     state: &AppState,
     job: &AiJob,
     workflow_run_id: Uuid,
     trace_id: Uuid,
+    memory_pack_authority: Option<WorkflowMemoryPackAuthority>,
 ) -> Result<RunJobOutcome, WorkflowError> {
     let inputs = parse_inputs(job.job_inputs.as_ref());
     if job.protocol_id == FEMS_PROTOCOL_MEMORY_HYGIENE_V0_1 {
@@ -21945,30 +23926,28 @@ async fn run_fems_memory_job(
         provider_is_cloud,
         cloud_consent,
     )?;
+    let persisted_memory_pack = if let Some(built) = built_memory_pack.as_ref() {
+        Some(persist_workflow_memory_pack(
+            state, job, &built.pack,
+            memory_pack_authority.ok_or_else(|| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?,
+        ).await?)
+    } else {
+        None
+    };
     if let Some(built) = built_memory_pack.as_ref() {
         let pack = &built.pack;
-        let selected_ids_hash = sha256_hex(
-            pack.items
-                .iter()
-                .map(|item| item.memory_id.as_str())
-                .collect::<Vec<_>>()
-                .join(",")
-                .as_bytes(),
-        );
-        let pack_artifact_ref = fems_artifact_handle("packs", pack.pack_id.as_str());
+        let pack_artifact_ref = format!("artifact://sha256/{}", pack.memory_pack_hash);
         let pack_payload = json!({
             "type": "memory_pack_built",
-            "event_id": "FR-EVT-MEM-004",
+            "event_code": "FR-EVT-MEM-004",
             "pack_id": pack.pack_id.as_str(),
             "memory_pack_hash": pack.memory_pack_hash.as_str(),
             "artifact_ref": pack_artifact_ref,
             "memory_policy": policy.as_str(),
-            "scope_refs": fems_scope_ref_tokens(scope_refs.as_slice()),
+            "scope_refs": scope_refs,
             "item_count": pack.items.len(),
             "token_estimate": pack.token_estimate,
             "truncation_occurred": built.truncation_occurred,
-            "selected_memory_ids_hash": selected_ids_hash,
-            "redaction_applied": pack.warnings.iter().any(|w| w == "redaction_applied"),
         });
         record_event_required(
             state,
@@ -21985,13 +23964,10 @@ async fn run_fems_memory_job(
     }
 
     let memory_pack = built_memory_pack.map(|built| built.pack);
-    let memory_pack_hash = memory_pack
-        .as_ref()
-        .map(|pack| pack.memory_pack_hash.clone());
-    let memory_state_ref = memory_pack
-        .as_ref()
-        .zip(memory_pack_hash.as_ref())
-        .map(|(pack, hash)| format!("{}:{hash}", pack.pack_id));
+    let memory_pack_hash = persisted_memory_pack.as_ref()
+        .map(|persisted| persisted.memory_pack_hash().to_owned());
+    let memory_state_ref = persisted_memory_pack.as_ref()
+        .map(|persisted| format!("{}:{}", persisted.pack_id(), persisted.memory_pack_hash()));
     let memory_session = json!({
         "memory_policy_requested": requested_policy.as_str(),
         "memory_policy_effective": policy.as_str(),
@@ -22143,7 +24119,7 @@ async fn run_fems_memory_job(
         .compute_hash()
         .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
     let requires_review_count = ops.iter().filter(|op| op.requires_review).count() as u32;
-    let proposal_artifact_ref = fems_artifact_handle("proposals", proposal_id.as_str());
+    let proposal_artifact_ref = format!("artifact://sha256/{proposal_hash}");
 
     record_event_required(
         state,
@@ -22153,11 +24129,11 @@ async fn run_fems_memory_job(
             trace_id,
             json!({
                 "type": "memory_write_proposed",
-                "event_id": "FR-EVT-MEM-001",
+                "event_code": "FR-EVT-MEM-001",
                 "proposal_id": proposal_id.as_str(),
                 "proposal_hash": proposal_hash.as_str(),
                 "artifact_ref": proposal_artifact_ref,
-                "scope_refs": fems_scope_ref_tokens(scope_refs.as_slice()),
+                "scope_refs": scope_refs,
                 "op_count": ops.len(),
                 "requires_review_count": requires_review_count,
             }),
@@ -22240,12 +24216,6 @@ async fn run_fems_memory_job(
     } else {
         review_decision.unwrap_or_else(|| "approved".to_string())
     };
-    let commit_review_ref = if decision == "approved" || decision == "partial" {
-        serde_json::to_value(fems_artifact_handle("commits", proposal_id.as_str()))
-            .unwrap_or(Value::Null)
-    } else {
-        Value::Null
-    };
     record_event_required(
         state,
         FlightRecorderEvent::new(
@@ -22254,11 +24224,10 @@ async fn run_fems_memory_job(
             trace_id,
             json!({
                 "type": "memory_write_reviewed",
-                "event_id": "FR-EVT-MEM-002",
+                "event_code": "FR-EVT-MEM-002",
                 "proposal_id": proposal_id,
                 "decision": decision,
                 "reviewer_kind": reviewer_kind,
-                "commit_report_ref": commit_review_ref,
             }),
         )
         .with_job_id(job.job_id.to_string())
@@ -22346,10 +24315,10 @@ async fn run_fems_memory_job(
     let commit_report_hash = commit_report
         .compute_hash()
         .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
-    let changed_ids_value = json!(changed_memory_ids);
-    let changed_memory_ids_hash =
-        crate::llm::sha256_hex(crate::llm::canonical_json_bytes_nfc(&changed_ids_value).as_slice());
-    let commit_artifact_ref = fems_artifact_handle("commits", commit_id.as_str());
+    let changed_memory_ids_hash = crate::storage::fems_memory::canonical_changed_memory_ids_hash(
+        changed_memory_ids.iter().map(String::as_str),
+    );
+    let commit_artifact_ref = format!("artifact://sha256/{commit_report_hash}");
 
     record_event_required(
         state,
@@ -22359,7 +24328,7 @@ async fn run_fems_memory_job(
             trace_id,
             json!({
                 "type": "memory_write_committed",
-                "event_id": "FR-EVT-MEM-003",
+                "event_code": "FR-EVT-MEM-003",
                 "commit_id": commit_id.as_str(),
                 "proposal_id": proposal_id.as_str(),
                 "commit_report_hash": commit_report_hash.as_str(),
@@ -22374,7 +24343,9 @@ async fn run_fems_memory_job(
 
     for applied in &applied_ops {
         let (new_status, reason) = match applied.op {
-            MemoryMutationOp::Add | MemoryMutationOp::Update => ("active", "merge"),
+            // Add and update leave the stored item active. FR-EVT-MEM-005 is emitted only for a
+            // real status transition, never for a fabricated active -> active edge.
+            MemoryMutationOp::Add | MemoryMutationOp::Update => continue,
             MemoryMutationOp::Supersede => ("superseded", "supersede"),
             MemoryMutationOp::Invalidate => ("invalidated", "invalidate"),
             MemoryMutationOp::Tombstone => ("tombstoned", "tombstone"),
@@ -22392,7 +24363,7 @@ async fn run_fems_memory_job(
                 trace_id,
                 json!({
                     "type": "memory_item_status_changed",
-                    "event_id": "FR-EVT-MEM-005",
+                    "event_code": "FR-EVT-MEM-005",
                     "memory_id": applied.memory_id.as_str(),
                     "previous_status": "active",
                     "new_status": new_status,
@@ -28299,55 +30270,277 @@ async fn md_process_item(
 mod tests {
     use super::*;
     use crate::capabilities::CapabilityRegistry;
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
-    use crate::llm::ollama::InMemoryLlmClient;
+    use crate::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEvent};
+    use crate::llm::in_memory::InMemoryLlmClient;
     use crate::runtime_governance::{RUNTIME_GOVERNANCE_DEFAULT_ROOT, RUNTIME_GOVERNANCE_ROOT_ENV};
     use crate::storage::{
-        tests::{
-            optional_postgres_backend_with_pool_from_env, postgres_backend_with_pool_from_env,
-        },
-        AccessMode, Database, JobKind, JobMetrics, JobState, ModelSession, ModelSessionState, SafetyMode,
+        tests::embedded_test_backend, AccessMode, Database, JobKind, JobMetrics, JobState,
+        ModelSession, ModelSessionState, SafetyMode,
     };
     use serde_json::json;
     use std::sync::{Arc, Mutex};
 
-    async fn setup_state() -> Result<Option<AppState>, Box<dyn std::error::Error>> {
-        let Some(storage) = optional_postgres_backend_with_pool_from_env().await? else {
-            return Ok(None);
-        };
+    /// The workflow tests run against the real in-memory DuckDB Flight Recorder
+    /// (the same recorder the `api::*` in-crate tests use): it records every
+    /// event with the production filters, and exposes the DuckDB connection the
+    /// legacy role mailbox needs. MT-141 V2: the former no-op recorder answered
+    /// `list_events` with an empty list and exposed no connection, so every
+    /// event assertion (`memory_write_proposed`, recovery events, gate
+    /// transitions) and every mailbox-backed workflow failed regardless of
+    /// behaviour.
+    fn test_recorder() -> Arc<crate::flight_recorder::duckdb::DuckDbFlightRecorder> {
+        Arc::new(
+            crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+                .expect("in-memory DuckDB flight recorder for workflow tests"),
+        )
+    }
 
-        let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    async fn setup_state(
+    ) -> Result<(AppState, crate::storage::tests::EmbeddedTestBackend), Box<dyn std::error::Error>>
+    {
+        let backend = embedded_test_backend().await?;
 
-        Ok(Some(AppState {
-            storage: storage.database,
-            postgres_pool: storage.postgres_pool,
+        let flight_recorder = test_recorder();
+
+        let state = AppState {
+            storage: backend.database.clone(),
+            surreal: backend.storage.clone(),
             flight_recorder: flight_recorder.clone(),
             diagnostics: flight_recorder,
             llm_client: Arc::new(InMemoryLlmClient::new("ok".into())),
             capability_registry: Arc::new(CapabilityRegistry::new()),
             session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        }))
+        };
+        Ok((state, backend))
     }
 
     static RUNTIME_ENV_LOCK: Mutex<()> = Mutex::new(());
 
-    async fn setup_postgres_state() -> Result<Option<AppState>, Box<dyn std::error::Error>> {
-        if std::env::var("POSTGRES_TEST_URL").is_err() {
-            return Ok(None);
+    #[tokio::test]
+    async fn model_run_timeout_ms_fails_before_simulated_runtime_finishes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _store) = setup_state().await?;
+        let session_id = format!("sess-{}", Uuid::now_v7());
+        let job = state
+            .storage
+            .create_ai_job(crate::storage::NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::ModelRun,
+                protocol_id: "protocol-default".to_string(),
+                profile_id: "default".to_string(),
+                capability_profile_id: "Analyst".to_string(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: Vec::new(),
+                planned_operations: Vec::new(),
+                status_reason: "timeout_probe".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({
+                    "launch_surface": "handshake_native",
+                    "launch_mode": "workspace_model_session",
+                    "session_id": session_id,
+                    "workspace_id": "default-project",
+                    "workspace_folder": "D:/Projects/Handshake/repo",
+                    "working_dir": "D:/Projects/Handshake/repo",
+                    "wrapper": "repo-folder-wrapper-v1",
+                    "model_provider": "local",
+                    "model_id": "model-session-test",
+                    "backend": "local",
+                    "lane": "PRIMARY",
+                    "priority": 10,
+                    "prompt": "timeout-me",
+                    "timeout_ms": 50,
+                    "simulate_duration_ms": 2_000
+                })),
+            })
+            .await?;
+        state
+            .storage
+            .upsert_model_session(NewModelSession {
+                engine_profile_binding: None,
+                session_id: session_id.clone(),
+                parent_session_id: None,
+                spawn_depth: 0,
+                state: ModelSessionState::Created,
+                model_id: "model-session-test".to_string(),
+                backend: "local".to_string(),
+                parameter_class: "default".to_string(),
+                role: "assistant".to_string(),
+                wp_id: None,
+                mt_id: None,
+                work_profile_id: None,
+                execution_mode: "STANDARD".to_string(),
+                memory_policy: "EPHEMERAL".to_string(),
+                consent_receipt_id: None,
+                capability_grants: Vec::new(),
+                capability_token_ids: None,
+                job_id: Some(job.job_id),
+                checkpoint_artifact_id: None,
+                last_checkpoint_at: None,
+                checkpoint_count: 0,
+                agent: None,
+                purpose: None,
+            })
+            .await?;
+
+        let started = Instant::now();
+        let outcome = run_model_run_job(&state, &job, Uuid::now_v7()).await?;
+
+        assert_eq!(outcome.state, JobState::Failed);
+        assert_eq!(outcome.status_reason, "timeout");
+        assert!(
+            started.elapsed() < Duration::from_millis(1_000),
+            "timeout_ms must fail before the simulated 2s runtime finishes"
+        );
+        let session = state.storage.get_model_session(&session_id).await?;
+        assert_eq!(session.state, ModelSessionState::Failed);
+
+        Ok(())
+    }
+
+    fn incomplete_native_model_run(profile: &str, reason: &str) -> crate::storage::NewAiJob {
+        crate::storage::NewAiJob {
+            trace_id: Uuid::now_v7(),
+            job_kind: JobKind::ModelRun,
+            protocol_id: "protocol-default".to_string(),
+            profile_id: "default".to_string(),
+            capability_profile_id: profile.to_string(),
+            access_mode: AccessMode::AnalysisOnly,
+            safety_mode: SafetyMode::Normal,
+            entity_refs: Vec::new(),
+            planned_operations: Vec::new(),
+            status_reason: reason.to_string(),
+            metrics: JobMetrics::zero(),
+            job_inputs: Some(json!({"launch_surface": "handshake_native"})),
         }
+    }
 
-        let storage = postgres_backend_with_pool_from_env().await?;
-        let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    async fn stored_model_run_status(
+        state: &AppState,
+        job_id: Uuid,
+        run_id: Uuid,
+    ) -> Result<Option<String>, Box<dyn std::error::Error>> {
+        let mut result = state
+            .surreal
+            .test_admin_query_bound(
+                "SELECT VALUE status FROM type::record('workflow_runs', $run_id) \
+                 WHERE job_id = type::record('ai_jobs', $job_id);"
+                    .to_owned(),
+                json!({"job_id": job_id.to_string(), "run_id": run_id.to_string()}),
+            )
+            .await?
+            .check()?;
+        let mut rows = result.take::<Vec<String>>(0)?;
+        assert!(rows.len() <= 1);
+        Ok(rows.pop())
+    }
 
-        Ok(Some(AppState {
-            storage: storage.database,
-            postgres_pool: storage.postgres_pool,
-            flight_recorder: flight_recorder.clone(),
-            diagnostics: flight_recorder,
-            llm_client: Arc::new(InMemoryLlmClient::new("ok".into())),
-            capability_registry: Arc::new(CapabilityRegistry::new()),
-            session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        }))
+    async fn create_legacy_orphan_model_run(
+        state: &AppState,
+    ) -> Result<Uuid, Box<dyn std::error::Error>> {
+        let job = state
+            .storage
+            .create_ai_job(incomplete_native_model_run("Analyst", "legacy_orphan"))
+            .await?;
+        let run_id = job.workflow_run_id.ok_or("missing precreated workflow")?;
+        // MT-107 AC3 models a queued job written before workflow precreation.
+        state
+            .surreal
+            .test_admin_query_bound(
+                "DELETE type::record('workflow_runs', $run_id) \
+                 WHERE job_id = type::record('ai_jobs', $job_id); \
+                 UPDATE type::record('ai_jobs', $job_id) SET workflow_run_id = NONE;"
+                    .to_owned(),
+                json!({"job_id": job.job_id.to_string(), "run_id": run_id.to_string()}),
+            )
+            .await?
+            .check()?;
+        let orphan = state.storage.get_ai_job(&job.job_id.to_string()).await?;
+        assert_eq!(orphan.workflow_run_id, None);
+        assert_eq!(
+            stored_model_run_status(state, job.job_id, run_id).await?,
+            None
+        );
+        Ok(job.job_id)
+    }
+
+    #[tokio::test]
+    async fn model_run_dispatch_repairs_legacy_null_workflow_run_before_parse_failure(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _store) = setup_state().await?;
+        let job_id = create_legacy_orphan_model_run(&state).await?;
+        let queued_job = list_queued_model_run_jobs(&state)
+            .await?
+            .into_iter()
+            .find(|queued| queued.job_id == job_id)
+            .ok_or("legacy orphan model_run job must be queued before dispatch")?;
+        assert_eq!(queued_job.workflow_run_id, None);
+        let config = state.session_registry.scheduler_config().await;
+        let step = dispatch_queued_model_run_job(&state, queued_job, &config).await?;
+        assert_eq!(step, ModelRunDispatchStep::Continue);
+
+        let repaired = state.storage.get_ai_job(&job_id.to_string()).await?;
+        assert!(matches!(repaired.state, JobState::Failed));
+        assert!(repaired.status_reason.contains("launch_mode"));
+        let run_id = repaired
+            .workflow_run_id
+            .ok_or("dispatcher must repair legacy model_run workflow_run_id before failing")?;
+        assert_eq!(
+            stored_model_run_status(&state, job_id, run_id)
+                .await?
+                .as_deref(),
+            Some(JobState::Failed.as_str())
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn model_run_startup_repair_backfills_legacy_null_workflow_run(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _store) = setup_state().await?;
+        let job_id = create_legacy_orphan_model_run(&state).await?;
+        let repaired_count = repair_model_run_workflow_bindings(&state).await?;
+        assert_eq!(repaired_count, 1);
+
+        let repaired = state.storage.get_ai_job(&job_id.to_string()).await?;
+        assert!(matches!(repaired.state, JobState::Queued));
+        let run_id = repaired
+            .workflow_run_id
+            .ok_or("startup repair must backfill legacy model_run workflow_run_id")?;
+        assert_eq!(
+            stored_model_run_status(&state, job_id, run_id)
+                .await?
+                .as_deref(),
+            Some(JobState::Queued.as_str())
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn model_run_capability_denial_marks_precreated_workflow_failed(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _store) = setup_state().await?;
+        let job = state
+            .storage
+            .create_ai_job(incomplete_native_model_run("missing_profile", "queued"))
+            .await?;
+        let job_id = job.job_id;
+        let run_id = job
+            .workflow_run_id
+            .ok_or("model_run job must be precreated with workflow_run_id")?;
+
+        let result = start_workflow_for_job(&state, job, None).await;
+        assert!(matches!(result, Err(WorkflowError::Capability(_))));
+        assert_eq!(
+            stored_model_run_status(&state, job_id, run_id)
+                .await?
+                .as_deref(),
+            Some(JobState::Failed.as_str())
+        );
+        let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
+        assert!(matches!(updated_job.state, JobState::Failed));
+        assert_eq!(updated_job.workflow_run_id, Some(run_id));
+        Ok(())
     }
 
     struct EnvVarGuard {
@@ -28371,6 +30564,209 @@ mod tests {
                 std::env::remove_var(self.key);
             }
         }
+    }
+
+    fn model_run_job_with_inputs(inputs: serde_json::Value) -> AiJob {
+        let now = Utc::now();
+        AiJob {
+            job_id: Uuid::now_v7(),
+            trace_id: Uuid::now_v7(),
+            workflow_run_id: None,
+            job_kind: JobKind::ModelRun,
+            state: JobState::Queued,
+            error_message: None,
+            protocol_id: "protocol-default".to_string(),
+            profile_id: "profile-default".to_string(),
+            capability_profile_id: "capability-default".to_string(),
+            access_mode: AccessMode::AnalysisOnly,
+            safety_mode: SafetyMode::Normal,
+            entity_refs: Vec::new(),
+            planned_operations: Vec::new(),
+            metrics: JobMetrics::zero(),
+            status_reason: String::new(),
+            job_inputs: Some(inputs),
+            job_outputs: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn native_workspace_model_run_inputs() -> serde_json::Value {
+        json!({
+            "launch_surface": "handshake_native",
+            "launch_mode": "workspace_model_session",
+            "session_id": "native-mt101-test-session",
+            "workspace_folder": "D:/Projects/Handshake/repo",
+            "working_dir": "D:/Projects/Handshake/repo",
+            "model_provider": "local",
+            "model_id": "qwen2.5-coder:7b",
+            "backend": "local",
+            "wrapper": "repo-folder-wrapper-v1"
+        })
+    }
+
+    #[test]
+    fn native_workspace_model_run_requires_explicit_session_id() {
+        let mut inputs = native_workspace_model_run_inputs();
+        inputs
+            .as_object_mut()
+            .expect("native inputs object")
+            .insert("session_id".to_string(), json!("   "));
+        let job = model_run_job_with_inputs(inputs);
+
+        let err = parse_model_run_metadata(&job)
+            .expect_err("native workspace launch must not mint an untracked session_id");
+        let message = err.to_string();
+        assert!(
+            message.contains("requires explicit session_id"),
+            "unexpected error: {message}"
+        );
+    }
+
+    #[test]
+    fn native_workspace_model_run_requires_complete_binding_contract() {
+        for field in [
+            "workspace_folder",
+            "working_dir",
+            "wrapper",
+            "model_provider",
+            "model_id",
+            "backend",
+        ] {
+            let mut missing_inputs = native_workspace_model_run_inputs();
+            missing_inputs
+                .as_object_mut()
+                .expect("native inputs object")
+                .remove(field);
+            let missing_job = model_run_job_with_inputs(missing_inputs);
+            let missing_err = parse_model_run_metadata(&missing_job)
+                .expect_err("native workspace launch must reject missing binding fields");
+            let missing_message = missing_err.to_string();
+            assert!(
+                missing_message.contains(field),
+                "missing {field} should be named in error: {missing_message}"
+            );
+
+            let mut blank_inputs = native_workspace_model_run_inputs();
+            blank_inputs
+                .as_object_mut()
+                .expect("native inputs object")
+                .insert(field.to_string(), json!("   "));
+            let blank_job = model_run_job_with_inputs(blank_inputs);
+            let blank_err = parse_model_run_metadata(&blank_job)
+                .expect_err("native workspace launch must reject blank binding fields");
+            let blank_message = blank_err.to_string();
+            assert!(
+                blank_message.contains(field),
+                "blank {field} should be named in error: {blank_message}"
+            );
+        }
+    }
+
+    #[test]
+    fn native_workspace_model_run_rejects_partial_launch_markers() {
+        let mut missing_surface = native_workspace_model_run_inputs();
+        missing_surface
+            .as_object_mut()
+            .expect("native inputs object")
+            .remove("launch_surface");
+        let surface_job = model_run_job_with_inputs(missing_surface);
+        let surface_err = parse_model_run_metadata(&surface_job)
+            .expect_err("native workspace launch must reject missing launch_surface");
+        assert!(
+            surface_err.to_string().contains("launch_surface"),
+            "unexpected error: {surface_err}"
+        );
+
+        let mut missing_mode = native_workspace_model_run_inputs();
+        missing_mode
+            .as_object_mut()
+            .expect("native inputs object")
+            .remove("launch_mode");
+        let mode_job = model_run_job_with_inputs(missing_mode);
+        let mode_err = parse_model_run_metadata(&mode_job)
+            .expect_err("native workspace launch must reject missing launch_mode");
+        assert!(
+            mode_err.to_string().contains("launch_mode"),
+            "unexpected error: {mode_err}"
+        );
+    }
+
+    #[test]
+    fn native_workspace_model_run_rejects_malformed_launch_markers() {
+        let mut inputs = native_workspace_model_run_inputs();
+        let object = inputs.as_object_mut().expect("native inputs object");
+        object.insert("launch_surface".to_string(), json!("not-handshake"));
+        object.insert(
+            "launch_mode".to_string(),
+            json!("not-workspace-model-session"),
+        );
+        let job = model_run_job_with_inputs(inputs);
+
+        let err = parse_model_run_metadata(&job)
+            .expect_err("native launch marker keys with malformed values must fail closed");
+        assert!(
+            err.to_string().contains("launch_surface=handshake_native"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn native_workspace_model_run_rejects_contradictory_binding_fields() {
+        let mut inputs = native_workspace_model_run_inputs();
+        inputs
+            .as_object_mut()
+            .expect("native inputs object")
+            .insert("model_provider".to_string(), json!("cloud"));
+        let job = model_run_job_with_inputs(inputs);
+        let err = parse_model_run_metadata(&job)
+            .expect_err("native workspace launch must reject provider/backend mismatch");
+        assert!(
+            err.to_string().contains("model_provider to match backend"),
+            "unexpected error: {err}"
+        );
+
+        let mut dir_inputs = native_workspace_model_run_inputs();
+        dir_inputs
+            .as_object_mut()
+            .expect("native inputs object")
+            .insert(
+                "working_dir".to_string(),
+                json!("D:/Projects/Handshake/other"),
+            );
+        let dir_job = model_run_job_with_inputs(dir_inputs);
+        let dir_err = parse_model_run_metadata(&dir_job)
+            .expect_err("native workspace launch must reject workspace/working-dir mismatch");
+        assert!(
+            dir_err
+                .to_string()
+                .contains("working_dir to match workspace_folder"),
+            "unexpected error: {dir_err}"
+        );
+    }
+
+    #[test]
+    fn native_workspace_model_run_accepts_complete_binding_contract() {
+        let job = model_run_job_with_inputs(native_workspace_model_run_inputs());
+        let metadata =
+            parse_model_run_metadata(&job).expect("complete native workspace launch parses");
+        assert_eq!(metadata.session_id, "native-mt101-test-session");
+        assert_eq!(metadata.model_id, "qwen2.5-coder:7b");
+        assert_eq!(metadata.backend, "local");
+    }
+
+    #[test]
+    fn non_native_model_run_can_still_generate_session_id() {
+        let job = model_run_job_with_inputs(json!({
+            "model_id": "qwen2.5-coder:7b",
+            "backend": "local"
+        }));
+
+        let metadata = parse_model_run_metadata(&job).expect("legacy model_run metadata parses");
+        assert!(
+            Uuid::parse_str(&metadata.session_id).is_ok(),
+            "legacy model_run fallback remains a generated UUID"
+        );
     }
 
     fn write_committable_validator_gate_record(
@@ -28480,9 +30876,7 @@ mod tests {
     #[tokio::test]
     async fn postgres_structured_collab_artifacts_materialize_parity_fields(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_postgres_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;
@@ -28500,7 +30894,7 @@ mod tests {
             locus::LocusOperation::CreateWp(create_params.clone()),
         )
         .await?;
-        let (status, metadata_raw) = state
+        let (expected_version, status, metadata_raw) = state
             .storage
             .as_ref()
             .locus_task_board_get_status_and_metadata(wp_id)
@@ -28523,6 +30917,7 @@ mod tests {
             .storage
             .as_ref()
             .locus_task_board_update_work_packet(
+                expected_version,
                 &status,
                 "STUB",
                 &Utc::now().to_rfc3339(),
@@ -28612,9 +31007,7 @@ mod tests {
     #[tokio::test]
     async fn task_board_projection_preserves_updated_at_then_wp_id_order(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;
@@ -28693,6 +31086,7 @@ mod tests {
         let session = state
             .storage
             .upsert_model_session(NewModelSession {
+                engine_profile_binding: None,
                 session_id: Uuid::now_v7().to_string(),
                 parent_session_id: None,
                 spawn_depth: 0,
@@ -28771,6 +31165,7 @@ mod tests {
 
     fn test_model_session(session_id: &str, capability_grants: &[&str]) -> ModelSession {
         ModelSession {
+            engine_profile_binding: None,
             session_id: session_id.to_string(),
             parent_session_id: None,
             spawn_depth: 0,
@@ -28996,9 +31391,7 @@ mod tests {
     #[tokio::test]
     async fn job_fails_when_missing_required_capability() -> Result<(), Box<dyn std::error::Error>>
     {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let job = state
             .storage
             .create_ai_job(crate::storage::NewAiJob {
@@ -29018,7 +31411,7 @@ mod tests {
             .await?;
         let job_id = job.job_id;
 
-        let result = start_workflow_for_job(&state, job).await;
+        let result = start_workflow_for_job(&state, job, None).await;
         assert!(result.is_err(), "expected capability error");
 
         let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
@@ -29030,9 +31423,7 @@ mod tests {
     #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn terminal_job_enforces_capability() -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let job = state
             .storage
             .create_ai_job(crate::storage::NewAiJob {
@@ -29052,7 +31443,7 @@ mod tests {
             .await?;
         let job_id = job.job_id;
 
-        let result = start_workflow_for_job(&state, job).await;
+        let result = start_workflow_for_job(&state, job, None).await;
         assert!(result.is_err(), "expected capability error");
 
         let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
@@ -29064,9 +31455,7 @@ mod tests {
     #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn terminal_job_runs_when_authorized() -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let (program, args) = if cfg!(target_os = "windows") {
             ("cmd", vec!["/C", "echo", "hello"])
@@ -29093,7 +31482,7 @@ mod tests {
             .await?;
         let job_id = job.job_id;
 
-        let result = start_workflow_for_job(&state, job).await;
+        let result = start_workflow_for_job(&state, job, None).await;
         assert!(result.is_ok(), "terminal job failed: {:?}", result.err());
 
         let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
@@ -29114,9 +31503,7 @@ mod tests {
     #[tokio::test]
     async fn workflow_persists_node_history_and_outputs() -> Result<(), Box<dyn std::error::Error>>
     {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let (program, args) = terminal_command();
 
         let job = state
@@ -29137,7 +31524,7 @@ mod tests {
             })
             .await?;
 
-        let workflow_run = start_workflow_for_job(&state, job).await?;
+        let workflow_run = start_workflow_for_job(&state, job, None).await?;
         let nodes = state
             .storage
             .list_workflow_node_executions(workflow_run.id)
@@ -29154,13 +31541,11 @@ mod tests {
     #[tokio::test]
     async fn debug_bundle_export_rejects_workflow_run_scope_without_workflow_run_id(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let job = create_debug_bundle_job(&state, json!({ "kind": "workflow_run" })).await?;
         let job_id = job.job_id;
 
-        let result = start_workflow_for_job(&state, job).await;
+        let result = start_workflow_for_job(&state, job, None).await;
         assert!(
             result.is_err(),
             "expected workflow_run scope to require workflow_run_id"
@@ -29185,9 +31570,7 @@ mod tests {
     #[tokio::test]
     async fn debug_bundle_export_rejects_workflow_node_execution_scope_without_workflow_run_id(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let job = create_debug_bundle_job(
             &state,
             json!({
@@ -29198,7 +31581,7 @@ mod tests {
         .await?;
         let job_id = job.job_id;
 
-        let result = start_workflow_for_job(&state, job).await;
+        let result = start_workflow_for_job(&state, job, None).await;
         assert!(
             result.is_err(),
             "expected workflow_node_execution scope to require workflow_run_id"
@@ -29223,9 +31606,7 @@ mod tests {
     #[tokio::test]
     async fn debug_bundle_export_rejects_workflow_node_execution_scope_without_node_id(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let job = create_debug_bundle_job(
             &state,
             json!({
@@ -29236,7 +31617,7 @@ mod tests {
         .await?;
         let job_id = job.job_id;
 
-        let result = start_workflow_for_job(&state, job).await;
+        let result = start_workflow_for_job(&state, job, None).await;
         assert!(
             result.is_err(),
             "expected workflow_node_execution scope to require workflow_node_execution_id"
@@ -29261,9 +31642,7 @@ mod tests {
     #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_poisoning_trap() -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let job = state
             .storage
             .create_ai_job(crate::storage::NewAiJob {
@@ -29282,7 +31661,7 @@ mod tests {
             })
             .await?;
 
-        let result = start_workflow_for_job(&state, job.clone()).await;
+        let result = start_workflow_for_job(&state, job.clone(), None).await;
         assert!(result.is_err(), "expected poisoning trap to trigger");
 
         let updated_job = state.storage.get_ai_job(&job.job_id.to_string()).await?;
@@ -29307,9 +31686,7 @@ mod tests {
     #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_mark_stalled_workflows() -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         // 1. Create a job and a "Running" workflow run with an old heartbeat
         let job = state
@@ -29378,9 +31755,7 @@ mod tests {
     #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_create_session_checkpoint() -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let session = create_test_model_session(&state, ModelSessionState::Created, None).await?;
 
         let checkpointed =
@@ -29414,9 +31789,7 @@ mod tests {
     #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn test_recover_session_from_checkpoint() -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let session = create_test_model_session(&state, ModelSessionState::Active, None).await?;
 
         let checkpoint = state
@@ -29455,9 +31828,7 @@ mod tests {
     #[tokio::test]
     async fn test_mark_stalled_workflows_recovers_orphaned_active_session(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let job = state
             .storage
             .create_ai_job(crate::storage::NewAiJob {
@@ -29501,9 +31872,7 @@ mod tests {
     #[tokio::test]
     async fn test_recover_session_from_checkpoint_idempotent(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let session = create_test_model_session(&state, ModelSessionState::Active, None).await?;
         create_session_checkpoint(&state, &session.session_id, "integration").await?;
 
@@ -29534,9 +31903,7 @@ mod tests {
     async fn test_startup_recovery_blocks_job_acceptance() -> Result<(), Box<dyn std::error::Error>>
     {
         reset_startup_recovery_gate_for_test();
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         enable_startup_recovery_gate();
 
         let create_future = crate::jobs::create_job(
@@ -29573,9 +31940,7 @@ mod tests {
     async fn run_job_rejects_budget_exceeded() -> Result<(), Box<dyn std::error::Error>> {
         use crate::storage::{NewBlock, NewDocument, NewWorkspace, WriteContext};
 
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
         let ctx = WriteContext::human(None);
 
         // Create workspace
@@ -29642,7 +32007,7 @@ mod tests {
         let job_id = job.job_id;
 
         // Run workflow - should fail with budget exceeded
-        let result = start_workflow_for_job(&state, job).await;
+        let result = start_workflow_for_job(&state, job, None).await;
         assert!(result.is_err(), "expected budget exceeded error");
 
         let err_str = format!("{:?}", result.unwrap_err());
@@ -29660,6 +32025,133 @@ mod tests {
             updated_job.state
         );
 
+        Ok(())
+    }
+
+    /// Stands for a client with a model selection: `profile()` keeps the model of the start,
+    /// `selected_model_id()` follows the user. Another selection arrives while the call runs.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    struct SelectingLlmClient {
+        profile: crate::llm::ModelProfile,
+        selected: Mutex<String>,
+        asked: Mutex<Vec<String>>,
+    }
+
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[async_trait::async_trait]
+    impl crate::llm::LlmClient for SelectingLlmClient {
+        async fn completion(
+            &self,
+            req: crate::llm::CompletionRequest,
+        ) -> Result<crate::llm::CompletionResponse, crate::llm::LlmError> {
+            self.asked.lock().unwrap().push(req.model_id);
+            *self.selected.lock().unwrap() = "model-selected-during-the-call".to_string();
+            Ok(crate::llm::CompletionResponse {
+                text: "summary".to_string(),
+                usage: crate::llm::TokenUsage {
+                    prompt_tokens: 1,
+                    completion_tokens: 1,
+                    total_tokens: 2,
+                },
+                latency_ms: 1,
+            })
+        }
+
+        fn profile(&self) -> &crate::llm::ModelProfile {
+            &self.profile
+        }
+
+        fn selected_model_id(&self) -> String {
+            self.selected.lock().unwrap().clone()
+        }
+    }
+
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn document_job_asks_and_records_the_selected_model(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::{NewBlock, NewDocument, NewWorkspace, WriteContext};
+
+        let (mut state, _store) = setup_state().await?;
+        let client = Arc::new(SelectingLlmClient {
+            profile: crate::llm::ModelProfile::new("model-of-the-start".to_string(), 4096),
+            selected: Mutex::new("model-of-the-start".to_string()),
+            asked: Mutex::new(Vec::new()),
+        });
+        state.llm_client = client.clone();
+        let ctx = WriteContext::human(None);
+        let workspace = state
+            .storage
+            .create_workspace(
+                &ctx,
+                NewWorkspace {
+                    name: "selected-model".into(),
+                },
+            )
+            .await?;
+        let document = state
+            .storage
+            .create_document(
+                &ctx,
+                NewDocument {
+                    workspace_id: workspace.id.clone(),
+                    title: "Short document".into(),
+                },
+            )
+            .await?;
+        state
+            .storage
+            .create_block(
+                &ctx,
+                NewBlock {
+                    id: None,
+                    document_id: document.id.clone(),
+                    kind: "paragraph".into(),
+                    sequence: 1,
+                    raw_content: "A short paragraph about gardens.".into(),
+                    display_content: None,
+                    derived_content: None,
+                    sensitivity: None,
+                    exportable: None,
+                },
+            )
+            .await?;
+        let job = state
+            .storage
+            .create_ai_job(crate::storage::NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::DocSummarize,
+                protocol_id: "protocol-default".to_string(),
+                profile_id: "default".to_string(),
+                capability_profile_id: "Analyst".to_string(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: Vec::new(),
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({ "doc_id": document.id })),
+            })
+            .await?;
+
+        *client.selected.lock().unwrap() = "second-model".to_string();
+        let run = start_workflow_for_job(&state, job, None).await?;
+        assert!(
+            matches!(run.status, JobState::Completed),
+            "unexpected end of the job: {:?}",
+            run.status
+        );
+
+        assert_eq!(*client.asked.lock().unwrap(), ["second-model"]);
+        let named: Vec<Value> = state
+            .flight_recorder
+            .list_events(EventFilter::default())
+            .await?
+            .into_iter()
+            .filter(|event| event.event_type == FlightRecorderEventType::LlmInference)
+            .map(|event| event.payload["model_id"].clone())
+            .collect();
+        assert_eq!(named, [json!("second-model")]);
         Ok(())
     }
 
@@ -29807,16 +32299,116 @@ mod tests {
     }
 
     #[cfg(feature = "duckdb-flight-recorder")]
+    struct WorkflowMemoryFixture {
+        workspace_id: String,
+        original_scope: crate::storage::surreal::resource_authority::RecordUserScope,
+        pack_authority: WorkflowMemoryPackAuthority,
+        previous_binding: Option<std::ffi::OsString>,
+        _binding_dir: tempfile::TempDir,
+        _binding_lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    #[cfg(feature = "duckdb-flight-recorder")]
+    impl Drop for WorkflowMemoryFixture {
+        fn drop(&mut self) {
+            if let Some(previous) = self.previous_binding.take() {
+                std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", previous);
+            } else {
+                std::env::remove_var("HANDSHAKE_STAGE_BINDING_FILE");
+            }
+        }
+    }
+
+    #[cfg(feature = "duckdb-flight-recorder")]
+    async fn workflow_memory_fixture(
+        state: &AppState,
+    ) -> Result<WorkflowMemoryFixture, Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec, ResourceKind};
+        let binding_lock = crate::api::stage::NATIVE_BINDING_ENV_LOCK.lock()
+            .map_err(|_| std::io::Error::other("native binding test lock poisoned"))?;
+        let binding_dir = tempfile::tempdir()?;
+        let binding_token = format!("{}{}", Uuid::now_v7().simple(), Uuid::now_v7().simple());
+        let binding_path = binding_dir.path().join("workflow-memory-native-binding.json");
+        std::fs::write(&binding_path, serde_json::to_vec(
+            &crate::api::stage::current_process_native_binding(&binding_token),
+        )?)?;
+        let previous_binding = std::env::var_os("HANDSHAKE_STAGE_BINDING_FILE");
+        std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", &binding_path);
+        struct PendingBinding(Option<std::ffi::OsString>);
+        impl Drop for PendingBinding {
+            fn drop(&mut self) {
+                if let Some(previous) = self.0.take() {
+                    std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", previous);
+                } else {
+                    std::env::remove_var("HANDSHAKE_STAGE_BINDING_FILE");
+                }
+            }
+        }
+        let pending_binding = PendingBinding(previous_binding.clone());
+        let workspace = state.storage.create_workspace(
+            &crate::storage::WriteContext::human(Some("workflow-memory-fixture".to_owned())),
+            crate::storage::NewWorkspace { name: format!("workflow-memory-{}", Uuid::now_v7()) },
+        ).await?;
+        let suffix = Uuid::now_v7().to_string();
+        let capabilities = ["fs.read", "fs.write", "memory.read", "memory.commit"]
+            .map(str::to_owned).to_vec();
+        let principal = state.surreal.provision_principal(
+            &format!("workflow-memory-account-{suffix}"),
+            &format!("workflow-memory-principal-{suffix}"),
+            "human_account", "workflow-memory-fixture", "Operator", &capabilities,
+            &format!("workflow-memory-space-{suffix}"), None, std::time::Duration::from_secs(300),
+        ).await?;
+        for kind in [ResourceKind::Workspace, ResourceKind::MemoryPack] {
+            let resource = state.surreal.register_protected_resource(
+                &principal.identity, kind, &workspace.id, None, "account_private",
+            ).await?;
+            state.surreal.grant_resource(
+                &principal.identity.account_id, &principal.identity.access_space_id,
+                ResourceGrantSpec {
+                    principal_id: principal.identity.principal_id.clone(),
+                    resource_id: resource.resource_id,
+                    actions: vec![ResourceAction::Read, ResourceAction::Create, ResourceAction::Update],
+                    capability_ids: capabilities.clone(), expires_at: None, delegation_chain: Vec::new(),
+                },
+            ).await?;
+        }
+        let credential = state.surreal.provision_session_credential(
+            &principal.identity, std::time::Duration::from_secs(300),
+        ).await?;
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-hsk-channel-binding-token", binding_token.parse()?);
+        let channel = crate::api::stage::capture_channel_binding(&headers)
+            .map_err(|_| std::io::Error::other("workflow native binding rejected"))?;
+        let session = state.surreal.exchange_session_credential(
+            &principal.identity.account_id, &principal.identity.principal_id,
+            &principal.identity.access_space_id, &credential.token, &channel.binding_hash,
+            std::time::Duration::from_secs(300),
+        ).await?;
+        headers.insert("x-hsk-session-token", session.token.parse()?);
+        let original = crate::api::authority::authorize_request(
+            state, &headers, "fs.write", ResourceKind::Workspace, &workspace.id, ResourceAction::Create,
+        ).await.map_err(|(status, body)| std::io::Error::other(format!("workflow workspace authority: {status} {}", body.0)))?;
+        let child = crate::api::authority::authorize_request(
+            state, &headers, "memory.commit", ResourceKind::MemoryPack, &workspace.id, ResourceAction::Create,
+        ).await.map_err(|(status, body)| std::io::Error::other(format!("workflow pack authority: {status} {}", body.0)))?;
+        drop(pending_binding);
+        std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", &binding_path);
+        Ok(WorkflowMemoryFixture {
+            workspace_id: workspace.id, original_scope: original.record_user_scope,
+            pack_authority: WorkflowMemoryPackAuthority::from_authorized(child),
+            previous_binding, _binding_dir: binding_dir, _binding_lock: binding_lock,
+        })
+    }
+
+    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn fems_extract_emits_proposal_without_commit_and_without_raw_fr_content(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
+        let fixture = workflow_memory_fixture(&state).await?;
 
-        let job = state
-            .storage
-            .create_ai_job(crate::storage::NewAiJob {
+        let job = state.surreal.with_record_user_scope(
+            fixture.original_scope.clone(), state.storage.create_ai_job(crate::storage::NewAiJob {
                 trace_id: Uuid::now_v7(),
                 job_kind: JobKind::WorkflowRun,
                 protocol_id: FEMS_PROTOCOL_MEMORY_EXTRACT_V0_1.to_string(),
@@ -29824,7 +32416,9 @@ mod tests {
                 capability_profile_id: "Analyst".to_string(),
                 access_mode: AccessMode::AnalysisOnly,
                 safety_mode: SafetyMode::Normal,
-                entity_refs: Vec::new(),
+                entity_refs: vec![crate::storage::EntityRef {
+                    entity_kind: "workspace".to_owned(), entity_id: fixture.workspace_id.clone(),
+                }],
                 planned_operations: Vec::new(),
                 status_reason: "queued".to_string(),
                 metrics: JobMetrics::zero(),
@@ -29841,10 +32435,13 @@ mod tests {
                         "requires_review": true
                     }]
                 })),
-            })
-            .await?;
+            })).await?;
 
-        let _ = start_workflow_for_job(&state, job.clone()).await?;
+        let _ = state.surreal.with_record_user_scope(
+            fixture.original_scope.clone(), start_workflow_for_job(
+                &state, job.clone(), Some(fixture.pack_authority.clone()),
+            ),
+        ).await?;
         let updated_job = state.storage.get_ai_job(&job.job_id.to_string()).await?;
         assert!(
             matches!(updated_job.state, JobState::Completed),
@@ -29894,6 +32491,162 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn fems_forget_persists_exact_status_events_and_sorted_commit_hash(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+
+        let storage = embedded_test_backend().await?;
+        let external = tempfile::tempdir()?;
+        let recorder_path = external.path().join("fems-forget-flight-recorder.duckdb");
+        let recorder = Arc::new(DuckDbFlightRecorder::new_on_path(&recorder_path, 7)?);
+        let state = AppState {
+            storage: storage.database.clone(),
+            surreal: storage.storage.clone(),
+            flight_recorder: recorder.clone(),
+            diagnostics: recorder.clone(),
+            llm_client: Arc::new(InMemoryLlmClient::new("ok".into())),
+            capability_registry: Arc::new(CapabilityRegistry::new()),
+            session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+        };
+        let fixture = workflow_memory_fixture(&state).await?;
+        let job = state.surreal.with_record_user_scope(
+            fixture.original_scope.clone(), state.storage.create_ai_job(crate::storage::NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::WorkflowRun,
+                protocol_id: FEMS_PROTOCOL_MEMORY_FORGET_V0_1.to_owned(),
+                profile_id: "default".to_owned(),
+                capability_profile_id: "Operator".to_owned(),
+                access_mode: AccessMode::ApplyScoped,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: vec![crate::storage::EntityRef {
+                    entity_kind: "workspace".to_owned(), entity_id: fixture.workspace_id.clone(),
+                }],
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_owned(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({
+                    "memory_policy": "WORKSPACE_SCOPED",
+                    "review_decision": "approved",
+                    "reviewer_kind": "user",
+                    "memory_items": [
+                        {
+                            "memory_id": "mem-z",
+                            "memory_class": "semantic",
+                            "trust_level": "trusted",
+                            "classification": "medium",
+                            "content": "obsolete memory z",
+                            "source_ref_id": "source-z",
+                            "source_hash": "b".repeat(64),
+                            "requires_review": true,
+                            "operation": "tombstone"
+                        },
+                        {
+                            "memory_id": "mem-a",
+                            "memory_class": "semantic",
+                            "trust_level": "trusted",
+                            "classification": "medium",
+                            "content": "obsolete memory a",
+                            "source_ref_id": "source-a",
+                            "source_hash": "a".repeat(64),
+                            "requires_review": true,
+                            "operation": "tombstone"
+                        }
+                    ]
+                })),
+            })).await?;
+        let workflow_run_id = Uuid::now_v7();
+        let trace_id = Uuid::now_v7();
+        let outcome = state.surreal.with_record_user_scope(
+            fixture.original_scope.clone(), run_fems_memory_job(
+                &state, &job, workflow_run_id, trace_id, Some(fixture.pack_authority.clone()),
+            ),
+        ).await?;
+        assert_eq!(outcome.state, JobState::Completed);
+        let reloaded = state.storage.get_ai_job(&job.job_id.to_string()).await?;
+        let outputs = reloaded
+            .job_outputs
+            .expect("real embedded SurrealDB job row durably retains FEMS commit output");
+        assert_eq!(outputs["review"]["status"], "approved");
+        assert_eq!(
+            outputs["commit_report"]["applied_ops"]
+                .as_array()
+                .map(Vec::len),
+            Some(2)
+        );
+
+        let events = recorder
+            .list_events(EventFilter {
+                job_id: Some(job.job_id.to_string()),
+                ..Default::default()
+            })
+            .await?;
+        let committed = events
+            .iter()
+            .find(|event| event.event_type == FlightRecorderEventType::MemoryWriteCommitted)
+            .expect("forget workflow emits FR-EVT-MEM-003");
+        let expected_changed_hash =
+            crate::storage::fems_memory::canonical_changed_memory_ids_hash(["mem-z", "mem-a"]);
+        assert_eq!(
+            committed.payload["changed_memory_ids_hash"],
+            expected_changed_hash
+        );
+        assert_eq!(
+            committed.payload["artifact_ref"],
+            format!(
+                "artifact://sha256/{}",
+                committed.payload["commit_report_hash"]
+                    .as_str()
+                    .expect("commit report hash")
+            )
+        );
+        let status_events = events
+            .iter()
+            .filter(|event| event.event_type == FlightRecorderEventType::MemoryItemStatusChanged)
+            .collect::<Vec<_>>();
+        assert_eq!(status_events.len(), 2);
+        let mut status_ids = status_events
+            .iter()
+            .map(|event| {
+                assert_eq!(event.payload.as_object().map(|map| map.len()), Some(7));
+                assert_eq!(event.payload["type"], "memory_item_status_changed");
+                assert_eq!(event.payload["event_code"], "FR-EVT-MEM-005");
+                assert_eq!(event.payload["previous_status"], "active");
+                assert_eq!(event.payload["new_status"], "tombstoned");
+                assert_eq!(event.payload["reason"], "tombstone");
+                assert_eq!(event.payload["actor"], "user");
+                event.payload["memory_id"]
+                    .as_str()
+                    .expect("FR-EVT-MEM-005 memory_id")
+                    .to_owned()
+            })
+            .collect::<Vec<_>>();
+        status_ids.sort();
+        assert_eq!(status_ids, vec!["mem-a", "mem-z"]);
+
+        drop(state);
+        drop(recorder);
+        let reopened = DuckDbFlightRecorder::new_on_path(&recorder_path, 7)?;
+        let durable = reopened
+            .list_events(EventFilter {
+                job_id: Some(job.job_id.to_string()),
+                ..Default::default()
+            })
+            .await?;
+        assert_eq!(
+            durable
+                .iter()
+                .filter(|event| {
+                    event.event_type == FlightRecorderEventType::MemoryItemStatusChanged
+                })
+                .count(),
+            2,
+            "FR-EVT-MEM-005 rows survive a real on-disk Flight Recorder reopen"
+        );
+        Ok(())
+    }
+
     // ── MT-002 backend-backed DCC projection tests ──────────────────────
 
     /// Materialise governance artifacts on disk (task-board index, micro-task
@@ -29904,9 +32657,7 @@ mod tests {
     #[tokio::test]
     async fn dcc_ready_query_projection_is_backend_backed() -> Result<(), Box<dyn std::error::Error>>
     {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;
@@ -30123,9 +32874,7 @@ mod tests {
     #[tokio::test]
     async fn dcc_session_binding_projection_matches_runtime_state(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;
@@ -30321,9 +33070,7 @@ mod tests {
     #[tokio::test]
     async fn validator_gate_runtime_summary_links_check_evidence(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;
@@ -31224,9 +33971,7 @@ mod tests {
     #[tokio::test]
     async fn governance_workflow_mirror_gate_transition_emits_fr_event(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;
@@ -31488,9 +34233,7 @@ mod tests {
     #[tokio::test]
     async fn dcc_mailbox_projection_preserves_wait_reasons(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;
@@ -31790,9 +34533,7 @@ mod tests {
     #[tokio::test]
     async fn dcc_task_board_filters_by_state_family_and_queue_reason(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;
@@ -32031,9 +34772,7 @@ mod tests {
     #[tokio::test]
     async fn dcc_compact_summary_contract_preserves_stable_ids(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(state) = setup_state().await? else {
-            return Ok(());
-        };
+        let (state, _store) = setup_state().await?;
 
         let _env_lock = RUNTIME_ENV_LOCK.lock().expect("runtime env lock poisoned");
         let tmp = tempfile::tempdir()?;

@@ -3,7 +3,7 @@
 //! These tests drive the actual shell (not only the `top_menu_bar` module's own unit tests) to prove
 //! the C4 menu-bar behavior the MT-015 contract asks for:
 //!
-//! - the six top-level menus (FILE/EDIT/VIEW/GO/RUN/HELP) render in a horizontal strip at the very top
+//! - the eleven top-level menus (FILE/EDIT/VIEW/GO/RUN/HELP/EDITORS/OPERATOR/WINDOW/AGENDA/MAIL) render in a horizontal strip at the very top
 //!   as live `Role::MenuItem` nodes with stable author_ids (`menu-file`..`menu-help`) — AC1, AC2, AC9;
 //! - opening the GO menu and clicking "Command Palette" sets `command_palette_open` (AC3, AC11);
 //! - opening the GO menu and clicking "Quick Switcher" sets `quick_switcher_open` (AC4);
@@ -12,7 +12,7 @@
 //! - opening the VIEW menu and clicking "Reset Layout" arms the confirm (does NOT reset immediately —
 //!   red-team MC7/R7), and the explicit confirm resets to the seeded default (AC7);
 //! - the menu closes after an item is clicked (red-team R6 / MC6);
-//! - disabled leaves (Save, Open Terminal, …) render but are not clickable into an action (no fake-
+//! - disabled leaves (Save, …) render but are not clickable into an action (no fake-
 //!   enable) — they still appear in the open-menu tree as addressable disabled MenuItem nodes.
 //!
 //! ## No live backend needed
@@ -26,15 +26,21 @@ use egui_kittest::Harness;
 use handshake_native::accessibility::assert_no_unnamed_interactive;
 use handshake_native::app::{HandshakeApp, HealthDisplayState, ViewMode};
 use handshake_native::backend_client::HealthInfo;
+use handshake_native::pane_registry::PaneType;
 use handshake_native::theme::HsTheme;
-use handshake_native::top_menu_bar::{MenuBar, MenuBarState, MENU_DEFINITIONS};
+use handshake_native::top_menu_bar::{
+    MenuBar, MenuBarState, MENU_DEFINITIONS, MENU_RUN_MODEL_SESSION_LAUNCH_AUTHOR_ID,
+};
 
 fn ok_app() -> HandshakeApp {
-    HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
+    let mut app = HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
         status: "ok".to_string(),
         db_status: "ok".to_string(),
         migration_version: Some(1),
-    }))
+    }));
+    app.bind_active_workspace_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+        .expect("top-menu tests bind an explicit workspace root");
+    app
 }
 
 fn shell_harness() -> Harness<'static, HandshakeApp> {
@@ -53,10 +59,40 @@ fn live_author_nodes(harness: &Harness<'_, HandshakeApp>) -> Vec<(String, String
     found
 }
 
-// ── AC1 / AC2 / AC9: six top-level menu buttons in the live tree with stable ids + MenuItem role ─────
+fn request_click_by_author(harness: &Harness<'_, HandshakeApp>, author_id: &str) {
+    let target = harness
+        .root()
+        .children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some(author_id))
+        .unwrap_or_else(|| panic!("AccessKit node '{author_id}' must be mounted"))
+        .accesskit_node()
+        .id();
+    harness.event(egui::Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Click,
+            target,
+            data: None,
+        },
+    ));
+}
+
+fn open_operator_leaf(harness: &mut Harness<'static, HandshakeApp>, author_id: &str) {
+    harness.get_by_label("OPERATOR").click();
+    harness.run();
+    assert!(
+        live_author_nodes(harness)
+            .iter()
+            .any(|(candidate, _, _)| candidate == author_id),
+        "OPERATOR must expose {author_id}"
+    );
+    request_click_by_author(harness, author_id);
+    harness.run_steps(3);
+}
+
+// ── AC1 / AC2 / AC9: eleven top-level menu buttons in the live tree with stable ids + MenuItem role ───
 
 #[test]
-fn live_shell_has_six_top_level_menus_with_stable_ids() {
+fn live_shell_has_eleven_top_level_menus_with_stable_ids() {
     let mut harness = shell_harness();
     harness.run();
 
@@ -68,12 +104,22 @@ fn live_shell_has_six_top_level_menus_with_stable_ids() {
             .unwrap_or_else(|| panic!("{} missing from live tree: {nodes:?}", menu.author_id()));
         assert_eq!(found.1, "MenuItem", "{} role is MenuItem", menu.author_id());
     }
-    // Exactly six top-level menu buttons (leaf items are not rendered while all menus are closed).
-    let count = nodes.iter().filter(|(a, _, _)| a.starts_with("menu-")).count();
-    assert_eq!(count, 6, "exactly six top-level menu buttons in the live tree: {nodes:?}");
-    // The six menu titles are reachable by label (the mouse-click open path). The Alt+<letter> keyboard
+    // Exactly eleven top-level menu buttons; leaf items are not rendered while all
+    // menus are closed). The `menu-` prefix matches only the top-level buttons, not the `menu.` leaves.
+    let count = nodes
+        .iter()
+        .filter(|(a, _, _)| a.starts_with("menu-"))
+        .count();
+    assert_eq!(
+        count, 11,
+        "exactly eleven top-level menu buttons in the live tree: {nodes:?}"
+    );
+    // The eleven menu titles are reachable by label (the mouse-click open path). The Alt+<letter> keyboard
     // mnemonic open path is proven separately in `alt_letter_mnemonic_opens_each_menu` below (AC2).
-    for label in ["FILE", "EDIT", "VIEW", "GO", "RUN", "HELP"] {
+    for label in [
+        "FILE", "EDIT", "VIEW", "GO", "RUN", "HELP", "EDITORS", "OPERATOR", "WINDOW", "AGENDA",
+        "MAIL",
+    ] {
         let _ = harness.get_by_label(label);
     }
 }
@@ -97,6 +143,11 @@ fn alt_letter_mnemonic_opens_each_menu() {
         (MenuId::Go, Key::G, "menu.go.command-palette"),
         (MenuId::Run, Key::R, "menu.run.swarm-board"),
         (MenuId::Help, Key::H, "menu.help.about"),
+        (MenuId::Editors, Key::I, "menu.editors.outline"),
+        (MenuId::Operator, Key::O, "menu.operator.settings"),
+        (MenuId::Window, Key::W, "module-main"),
+        (MenuId::Agenda, Key::A, "menu.agenda.today"),
+        (MenuId::Mail, Key::M, "menu.mail.inbox"),
     ];
 
     for (menu, key, open_only_leaf) in cases {
@@ -128,6 +179,62 @@ fn alt_letter_mnemonic_opens_each_menu() {
     }
 }
 
+#[test]
+fn operator_leaves_reach_all_six_exact_destinations_by_author_id() {
+    let mut palette = shell_harness();
+    palette.run();
+    open_operator_leaf(&mut palette, "menu.operator.command-palette");
+    assert!(palette.state().command_palette_open());
+    assert!(live_author_nodes(&palette)
+        .iter()
+        .any(|(id, _, _)| id == "command-palette.dialog"));
+
+    let mut swarm = shell_harness();
+    swarm.run();
+    open_operator_leaf(&mut swarm, "menu.operator.swarm-board");
+    let active_pane = swarm
+        .state()
+        .active_pane()
+        .expect("OPERATOR Swarm route selects a pane");
+    let active_tab = swarm
+        .state()
+        .tab_bar_states()
+        .get(active_pane)
+        .and_then(|tabs| tabs.active())
+        .expect("OPERATOR Swarm route selects an active tab");
+    assert_eq!(active_tab.pane_type, PaneType::Swarm);
+
+    let mut recorder = shell_harness();
+    recorder.run();
+    open_operator_leaf(&mut recorder, "menu.operator.flight-recorder");
+    assert!(live_author_nodes(&recorder)
+        .iter()
+        .any(|(id, role, _)| id == "flight-recorder-pane" && role == "Region"));
+
+    let mut launch = shell_harness();
+    launch.run();
+    open_operator_leaf(&mut launch, "menu.operator.model-session-launch");
+    assert!(launch.state().model_session_launch_dialog_open_for_test());
+    assert!(live_author_nodes(&launch)
+        .iter()
+        .any(|(id, _, _)| id == "model-session-launch.dialog"));
+
+    let mut manual = shell_harness();
+    manual.run();
+    open_operator_leaf(&mut manual, "menu.operator.user-manual");
+    assert!(live_author_nodes(&manual)
+        .iter()
+        .any(|(id, _, _)| id == "manual-pane"));
+
+    let mut settings = shell_harness();
+    settings.run();
+    open_operator_leaf(&mut settings, "menu.operator.settings");
+    assert!(settings.state().settings_open());
+    assert!(live_author_nodes(&settings)
+        .iter()
+        .any(|(id, _, _)| id == "settings.dialog"));
+}
+
 /// AC2 + red-team R3: Alt+<letter> opening one menu CLOSES any other menu (only one popup open at a
 /// time), so the keyboard path cannot leave two menus open at once.
 #[test]
@@ -143,7 +250,9 @@ fn alt_letter_mnemonic_switches_between_menus() {
     harness.run();
     let go_open = live_author_nodes(&harness);
     assert!(
-        go_open.iter().any(|(a, _, _)| a == "menu.go.command-palette"),
+        go_open
+            .iter()
+            .any(|(a, _, _)| a == "menu.go.command-palette"),
         "Alt+G opened GO: {go_open:?}"
     );
 
@@ -153,11 +262,15 @@ fn alt_letter_mnemonic_switches_between_menus() {
     harness.run();
     let view_open = live_author_nodes(&harness);
     assert!(
-        view_open.iter().any(|(a, _, _)| a == "menu.view.reset-layout"),
+        view_open
+            .iter()
+            .any(|(a, _, _)| a == "menu.view.reset-layout"),
         "Alt+V opened VIEW: {view_open:?}"
     );
     assert!(
-        !view_open.iter().any(|(a, _, _)| a == "menu.go.command-palette"),
+        !view_open
+            .iter()
+            .any(|(a, _, _)| a == "menu.go.command-palette"),
         "GO closed when VIEW opened (only one menu open at a time): {view_open:?}"
     );
 }
@@ -168,7 +281,10 @@ fn alt_letter_mnemonic_switches_between_menus() {
 fn clicking_go_command_palette_sets_flag() {
     let mut harness = shell_harness();
     harness.run();
-    assert!(!harness.state().command_palette_open(), "palette closed initially");
+    assert!(
+        !harness.state().command_palette_open(),
+        "palette closed initially"
+    );
 
     // Open the GO menu, then click the Command Palette leaf — the genuine out-of-process path.
     harness.get_by_label("GO").click();
@@ -194,14 +310,20 @@ fn clicking_go_command_palette_sets_flag() {
 fn clicking_go_quick_switcher_sets_flag() {
     let mut harness = shell_harness();
     harness.run();
-    assert!(!harness.state().quick_switcher_open(), "switcher closed initially");
+    assert!(
+        !harness.state().quick_switcher_open(),
+        "switcher closed initially"
+    );
 
     harness.get_by_label("GO").click();
     harness.run();
     harness.get_by_label("Quick Switcher").click();
     harness.run();
 
-    assert!(harness.state().quick_switcher_open(), "GO > Quick Switcher set the flag");
+    assert!(
+        harness.state().quick_switcher_open(),
+        "GO > Quick Switcher set the flag"
+    );
 }
 
 // ── AC5: VIEW > Theme toggle flips the theme + the checkmark ─────────────────────────────────────────
@@ -210,7 +332,11 @@ fn clicking_go_quick_switcher_sets_flag() {
 fn clicking_view_theme_light_toggles_theme() {
     let mut harness = shell_harness();
     harness.run();
-    assert_eq!(harness.state().current_theme(), HsTheme::Dark, "starts Dark");
+    assert_eq!(
+        harness.state().current_theme(),
+        HsTheme::Dark,
+        "starts Dark"
+    );
 
     harness.get_by_label("VIEW").click();
     harness.run();
@@ -256,7 +382,11 @@ fn clicking_view_toggle_project_drawer_flips_the_rail_flag() {
     harness.get_by_label("Toggle Project Drawer").click();
     harness.run();
 
-    assert_eq!(harness.state().left_rail_open(), !before, "project drawer flag flipped");
+    assert_eq!(
+        harness.state().left_rail_open(),
+        !before,
+        "project drawer flag flipped"
+    );
 }
 
 // ── AC7 + MC7/R7: Reset Layout ARMS a confirm; only the explicit confirm resets ──────────────────────
@@ -268,7 +398,10 @@ fn reset_layout_arms_then_confirms() {
     // Dirty the layout so the reset is observable: move a divider weight off the default.
     harness.state_mut().split_weights_mut().vertical = 0.2;
     harness.run();
-    assert!(!harness.state().reset_layout_pending(), "no reset armed yet");
+    assert!(
+        !harness.state().reset_layout_pending(),
+        "no reset armed yet"
+    );
 
     harness.get_by_label("VIEW").click();
     harness.run();
@@ -276,25 +409,98 @@ fn reset_layout_arms_then_confirms() {
     harness.run();
 
     // The click ARMS the confirm but does NOT reset (red-team MC7/R7): the off-default weight survives.
-    assert!(harness.state().reset_layout_pending(), "Reset Layout armed the confirm");
+    assert!(
+        harness.state().reset_layout_pending(),
+        "Reset Layout armed the confirm"
+    );
     assert!(
         (harness.state().split_weights().vertical - 0.2).abs() < 1e-6,
         "layout NOT reset on the menu click alone"
     );
 
     // The explicit confirm performs the reset to the seeded default split.
-    let did = harness.state_mut().confirm_reset_layout();
+    harness.get_by_label("Reset layout").click();
     harness.run();
-    assert!(did, "confirm performed the reset");
-    assert!(!harness.state().reset_layout_pending(), "confirm cleared the pending flag");
-    let default_v = handshake_native::split_layout::SplitWeights::default().vertical;
+    assert!(
+        !harness.state().reset_layout_pending(),
+        "confirm cleared the pending flag"
+    );
+    let default_v = handshake_native::split_layout::SplitWeights::WORK_SURFACE_START.vertical;
     assert!(
         (harness.state().split_weights().vertical - default_v).abs() < 1e-6,
         "confirm reset the split weights to the seeded default"
     );
 }
 
-// ── No fake-enable: disabled leaves render but cannot be clicked into an action ──────────────────────
+#[test]
+fn reset_layout_capture_preserves_cancel_focus_for_the_live_dialog() {
+    let mut harness = shell_harness();
+    harness.run();
+    harness.state_mut().split_weights_mut().vertical = 0.2;
+    harness.run();
+    assert!(harness.state_mut().dispatch_palette_action_for_test("layout.reset"));
+
+    let snapshot = harness.state_mut().capture_mcp_snapshot_for_navigation();
+    assert!(snapshot.iter_nodes().any(|node| node.author_id.as_deref() == Some("layout.reset.dialog")));
+    assert!(harness.state().reset_layout_pending());
+    assert!((harness.state().split_weights().vertical - 0.2).abs() < 1e-6);
+
+    harness.run();
+    assert!(harness.get_by_label("Cancel").is_focused(),
+        "snapshot projection must leave the initial Cancel focus request for the live context");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!(!harness.state().reset_layout_pending());
+    assert!((harness.state().split_weights().vertical - 0.2).abs() < 1e-6);
+}
+
+#[test]
+fn reset_layout_cancel_keeps_the_live_arrangement() {
+    let mut harness = shell_harness();
+    harness.state_mut().split_weights_mut().vertical = 0.2;
+    harness.run();
+    harness.get_by_label("VIEW").click(); harness.run();
+    harness.get_by_label("Reset Layout…").click(); harness.run();
+    harness.get_by_label("Cancel").click(); harness.run();
+    assert!(!harness.state().reset_layout_pending());
+    assert!((harness.state().split_weights().vertical - 0.2).abs() < 1e-6);
+}
+
+#[test]
+fn reset_layout_escape_cancels_without_applying() {
+    let mut harness = shell_harness();
+    harness.state_mut().split_weights_mut().vertical = 0.2; harness.run();
+    harness.get_by_label("VIEW").click(); harness.run();
+    harness.get_by_label("Reset Layout…").click(); harness.run();
+    harness.key_press(egui::Key::Escape); harness.run();
+    assert!(!harness.state().reset_layout_pending());
+    assert!((harness.state().split_weights().vertical - 0.2).abs() < 1e-6);
+}
+
+#[test]
+fn returning_to_the_original_workspace_does_not_revive_a_reset_request() {
+    let mut harness = shell_harness(); harness.run();
+    harness.get_by_label("VIEW").click(); harness.run();
+    harness.get_by_label("Reset Layout…").click(); harness.run();
+    harness.state_mut().switch_project("other-workspace");
+    harness.state_mut().switch_project(handshake_native::app::DEFAULT_PROJECT_ID);
+    harness.state_mut().split_weights_mut().vertical = 0.31;
+    assert!(!harness.state_mut().confirm_reset_layout());
+    assert!((harness.state().split_weights().vertical - 0.31).abs() < 1e-6);
+}
+
+#[test]
+fn a_reset_request_cannot_follow_a_workspace_switch() {
+    let mut harness = shell_harness(); harness.run();
+    harness.get_by_label("VIEW").click(); harness.run();
+    harness.get_by_label("Reset Layout…").click(); harness.run();
+    harness.state_mut().switch_project("other-workspace");
+    harness.state_mut().split_weights_mut().vertical = 0.31;
+    assert!(!harness.state_mut().confirm_reset_layout());
+    assert!((harness.state().split_weights().vertical - 0.31).abs() < 1e-6);
+}
+
+// ── No fake-enable: disabled leaves render; terminal blocker is clickable and typed ─────────────────
 
 #[test]
 fn disabled_leaves_render_but_do_not_fire() {
@@ -309,14 +515,78 @@ fn disabled_leaves_render_but_do_not_fire() {
         nodes.iter().any(|(a, _, _)| a == "menu.file.save"),
         "disabled Save leaf is still present + addressable in the open menu: {nodes:?}"
     );
-    // RUN > Open Terminal is likewise disabled (no native terminal panel yet).
+    // RUN > Open Terminal is present and addressable; MT-100 routes it into a typed status blocker.
     harness.get_by_label("RUN").click();
     harness.run();
     let nodes = live_author_nodes(&harness);
     assert!(
-        nodes.iter().any(|(a, _, _)| a == "menu.run.terminal"),
-        "disabled Open Terminal leaf is present + addressable: {nodes:?}"
+        nodes
+            .iter()
+            .any(|(a, _, _)| a == MENU_RUN_MODEL_SESSION_LAUNCH_AUTHOR_ID),
+        "Launch Model Session leaf is present + addressable: {nodes:?}"
     );
+    assert!(
+        nodes.iter().any(|(a, _, _)| a == "menu.run.terminal"),
+        "Open Terminal in Workspace Folder leaf is present + addressable: {nodes:?}"
+    );
+}
+
+#[test]
+fn run_dropdown_opens_the_real_flight_recorder_pane_without_palette_substitution() {
+    let mut harness = shell_harness();
+    harness.run();
+    assert!(
+        !live_author_nodes(&harness)
+            .iter()
+            .any(|(author_id, _, _)| author_id == "flight-recorder-pane"),
+        "Flight Recorder pane should not be mounted before the RUN action"
+    );
+    assert!(!harness.state().command_palette_open());
+
+    harness.get_by_label("RUN").click();
+    harness.run();
+    let open_leaf = live_author_nodes(&harness)
+        .into_iter()
+        .find(|(author_id, _, _)| author_id == "menu.run.flight-recorder")
+        .expect("actual RUN dropdown exposes menu.run.flight-recorder");
+    assert_eq!(open_leaf.1, "MenuItem");
+
+    harness.get_by_label("Open Flight Recorder").click();
+    harness.run_steps(3);
+    assert!(
+        live_author_nodes(&harness)
+            .iter()
+            .any(|(author_id, role, _)| {
+                author_id == "flight-recorder-pane" && role == "Region"
+            }),
+        "clicking the actual RUN dropdown action must mount the Flight Recorder Region"
+    );
+    assert!(
+        !harness.state().command_palette_open(),
+        "RUN dropdown proof must not pass through the command palette"
+    );
+}
+
+#[test]
+fn edit_menu_exposes_code_folding_leaves() {
+    let mut harness = shell_harness();
+    harness.run();
+    harness.get_by_label("EDIT").click();
+    harness.run();
+
+    let nodes = live_author_nodes(&harness);
+    for leaf in [
+        "menu.edit.fold-region",
+        "menu.edit.unfold-region",
+        "menu.edit.fold-all",
+        "menu.edit.unfold-all",
+    ] {
+        let found = nodes
+            .iter()
+            .find(|(author, _, _)| author == leaf)
+            .unwrap_or_else(|| panic!("folding EDIT-menu leaf {leaf} missing: {nodes:?}"));
+        assert_eq!(found.1, "MenuItem", "{leaf} role is MenuItem");
+    }
 }
 
 // ── MT-025 preservation: every OPEN menu leaf is an addressable (author_id-carrying) node ───────────
@@ -360,7 +630,10 @@ fn open_menu_leaves_are_all_named() {
         menu_item_count, named_menu_items,
         "every live MenuItem node carries an author_id (none anonymous)"
     );
-    assert!(menu_item_count >= 10, "six menus + four open GO leaves at least; got {menu_item_count}");
+    assert!(
+        menu_item_count >= 10,
+        "six menus + four open GO leaves at least; got {menu_item_count}"
+    );
 }
 
 // ── ViewMode toggle is observable through the public accessor ────────────────────────────────────────
@@ -369,14 +642,22 @@ fn open_menu_leaves_are_all_named() {
 fn view_mode_toggles_from_nsfw_to_sfw() {
     let mut harness = shell_harness();
     harness.run();
-    assert_eq!(harness.state().view_mode(), ViewMode::Nsfw, "starts NSFW (production default)");
+    assert_eq!(
+        harness.state().view_mode(),
+        ViewMode::Nsfw,
+        "starts NSFW (production default)"
+    );
 
     harness.get_by_label("VIEW").click();
     harness.run();
     harness.get_by_label("View Mode: SFW").click();
     harness.run();
 
-    assert_eq!(harness.state().view_mode(), ViewMode::Sfw, "VIEW > View Mode: SFW switched the mode");
+    assert_eq!(
+        harness.state().view_mode(),
+        ViewMode::Sfw,
+        "VIEW > View Mode: SFW switched the mode"
+    );
 }
 
 // ── Widget-level: MenuBar::show returns the clicked action ───────────────────────────────────────────
@@ -384,11 +665,22 @@ fn view_mode_toggles_from_nsfw_to_sfw() {
 #[test]
 fn menubar_widget_returns_command_palette_action() {
     let state = MenuBarState {
+        active_module: handshake_native::module_switcher::ModuleId::Main,
         theme_is_dark: true,
         view_mode_is_nsfw: true,
         project_drawer_open: true,
         bottom_drawer_open: false,
         has_active_tab: true,
+        editor_available: true,
+        active_code_editor: true,
+        active_rich_editor: true,
+        editor_can_undo: true,
+        editor_can_cross_pane_undo: true,
+        editor_can_redo: true,
+        editor_can_paste: true,
+        editor_can_save: true,
+        editor_can_nav_back: true,
+        editor_can_nav_forward: true,
     };
     use std::sync::{Arc, Mutex};
     let captured: Arc<Mutex<Option<handshake_native::top_menu_bar::MenuBarAction>>> =
@@ -410,5 +702,50 @@ fn menubar_widget_returns_command_palette_action() {
         *captured.lock().unwrap(),
         Some(handshake_native::top_menu_bar::MenuBarAction::OpenCommandPalette),
         "the widget returned the OpenCommandPalette action on the leaf click"
+    );
+}
+
+#[test]
+fn editors_menu_route_selection_uses_shared_stage_command() {
+    let state = MenuBarState {
+        active_module: handshake_native::module_switcher::ModuleId::Main,
+        theme_is_dark: true,
+        view_mode_is_nsfw: true,
+        project_drawer_open: true,
+        bottom_drawer_open: false,
+        has_active_tab: true,
+        editor_available: true,
+        active_code_editor: false,
+        active_rich_editor: true,
+        editor_can_undo: false,
+        editor_can_cross_pane_undo: false,
+        editor_can_redo: false,
+        editor_can_paste: false,
+        editor_can_save: false,
+        editor_can_nav_back: false,
+        editor_can_nav_forward: false,
+    };
+    use std::sync::{Arc, Mutex};
+    let captured: Arc<Mutex<Option<handshake_native::top_menu_bar::MenuBarAction>>> =
+        Arc::new(Mutex::new(None));
+    let cap = captured.clone();
+    let mut harness = Harness::builder().build_ui(move |ui| {
+        let action = MenuBar::new(state).show(ui);
+        if action.is_some() {
+            *cap.lock().unwrap() = action;
+        }
+    });
+    harness.run();
+    harness.get_by_label("EDITORS").click();
+    harness.run();
+    harness.get_by_label("Route selection to Stage").click();
+    harness.run();
+
+    assert_eq!(
+        *captured.lock().unwrap(),
+        Some(handshake_native::top_menu_bar::MenuBarAction::AppCommand(
+            handshake_native::interop::CMD_ROUTE_TO_STAGE,
+        )),
+        "the dropdown dispatches the same production command as the palette and context menu"
     );
 }

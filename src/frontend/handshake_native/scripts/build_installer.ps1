@@ -3,11 +3,12 @@
   WP-KERNEL-011 MT-031 — single-installer build + package script (PowerShell 7).
 
   WHAT IT DOES
-    1. Builds the single self-contained native binary:
+    1. Builds the native shell, the handshake_core backend, and the Palmistry watcher:
          cargo build --profile release-native --bin handshake-native
-       into a SHORT CARGO_TARGET_DIR (Windows MAX_PATH workaround for the release-native profile;
-       see installer/windows/BUNDLED_DEPS_POLICY.md "release-native + Windows MAX_PATH").
-    2. Stages the binary + all bundled assets (fonts, grammars dir, postgres binaries) into
+         cargo build --release --features app-runtime --bin handshake_core
+         cargo build --release --bin palmistry
+       into the project-allocated external Handshake_Artifacts root.
+    2. Stages the three product binaries + bundled assets (fonts and grammars) into
          <target>/release-native/staging/   matching the exe-relative bundle layout that
          installer::check_bundle_integrity verifies.
     3. Produces ONE installer artifact at <out>/handshake-setup.{msi|zip}:
@@ -18,8 +19,9 @@
        line: "INSTALLER_ARTIFACT=<path> SIZE_BYTES=<n>".
 
   DISK-AGNOSTIC (AC-031-07 / GLOBAL-PORTABILITY-004): contains NO hardcoded absolute paths or drive
-  letters. All paths derive from $PSScriptRoot, $env:CARGO_TARGET_DIR, $env:TEMP, or Join-Path. The
-  short target dir is chosen from env, never a hardcoded drive-letter path.
+  letters. The canonical build target derives from $PSScriptRoot and remains inside the project-owned
+  Handshake_Artifacts root after the worktree or project moves. An explicit override is accepted only
+  when it also resolves inside that allocated root.
 
   PLACEMENT NOTE (DEVIATION): the MT-031 contract lists scripts/build_installer.ps1 at the repo root.
   This crate (src/frontend/handshake_native) is the build unit and the proof commands run from it, so
@@ -30,13 +32,13 @@
     - Rust stable toolchain + cargo on PATH (required).
     - PowerShell 7 (required; this script).
     - WiX 4/5 (`dotnet tool install --global wix`) — OPTIONAL; absent => zip fallback.
-    - PostgreSQL binaries to stage — OPTIONAL; absent => a documented placeholder is staged so the
-      bundle layout is valid for the smoke (a real release MUST stage the real binaries).
+    SurrealDB is linked into handshake_core as an in-process embedded engine. No database executable,
+    service, discovery variable, or placeholder binary is staged.
 #>
 
 [CmdletBinding()]
 param(
-    # Override the short build target dir (else derived from env). Useful in CI.
+    # Override the release build target dir. It must remain inside Handshake_Artifacts.
     [string]$ShortTargetDir = $env:HANDSHAKE_SHORT_TARGET_DIR,
     # Force the zip fallback even if WiX is present (used by the smoke to stay deterministic).
     [switch]$ForceZip
@@ -54,24 +56,24 @@ if (-not (Test-Path (Join-Path $CrateRoot 'Cargo.toml'))) {
 }
 Write-Step "Crate root: $CrateRoot"
 
-# --- Choose a SHORT CARGO_TARGET_DIR (MAX_PATH workaround for release-native) -----------------------
-# Priority: explicit param/env -> existing CARGO_TARGET_DIR if already short -> a short dir under TEMP.
-# No literal drive letters: every candidate comes from an env var.
+# --- Choose the project-allocated release CARGO_TARGET_DIR -----------------------------------------
+$ArtifactRoot = [System.IO.Path]::GetFullPath(
+    (Join-Path $CrateRoot '../../../../Handshake_Artifacts'))
+$CanonicalReleaseTargetDir = Join-Path $ArtifactRoot 'handshake-release-target'
 if ([string]::IsNullOrWhiteSpace($ShortTargetDir)) {
-    if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR) -and $env:CARGO_TARGET_DIR.Length -lt 40) {
-        $ShortTargetDir = $env:CARGO_TARGET_DIR
-    }
-    else {
-        $tempRoot = if ($env:TEMP) { $env:TEMP } elseif ($env:TMP) { $env:TMP } else { [System.IO.Path]::GetTempPath() }
-        # Climb to the drive root of TEMP to keep the path maximally short, then a fixed short name.
-        $driveRoot = [System.IO.Path]::GetPathRoot($tempRoot)
-        $ShortTargetDir = Join-Path $driveRoot 'hsk-rn'
-    }
+    $ShortTargetDir = $CanonicalReleaseTargetDir
+}
+$ShortTargetDir = [System.IO.Path]::GetFullPath($ShortTargetDir)
+$artifactPrefix = $ArtifactRoot.TrimEnd(
+    [System.IO.Path]::DirectorySeparatorChar,
+    [System.IO.Path]::AltDirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+if (-not $ShortTargetDir.StartsWith($artifactPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "HANDSHAKE_SHORT_TARGET_DIR must stay inside the allocated artifact root $ArtifactRoot; got $ShortTargetDir"
 }
 New-Item -ItemType Directory -Force -Path $ShortTargetDir | Out-Null
-Write-Step "Short CARGO_TARGET_DIR: $ShortTargetDir"
+Write-Step "Allocated release CARGO_TARGET_DIR: $ShortTargetDir"
 
-# --- 1. Build the single self-contained binary -----------------------------------------------------
+# --- 1. Build the product binaries -----------------------------------------------------------------
 $env:CARGO_TARGET_DIR = $ShortTargetDir
 Write-Step "cargo build --profile release-native --bin handshake-native"
 Push-Location $CrateRoot
@@ -91,13 +93,37 @@ if (-not (Test-Path $ExePath)) {
 $exeSize = (Get-Item $ExePath).Length
 Write-Step "Built binary: $ExePath ($([math]::Round($exeSize/1MB,1)) MB)"
 
+$RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $CrateRoot '../../..'))
+$CoreManifest = Join-Path $RepoRoot 'src/backend/handshake_core/Cargo.toml'
+$PalmistryManifest = Join-Path $RepoRoot 'src/frontend/palmistry/Cargo.toml'
+
+Write-Step "cargo build --release --features app-runtime --bin handshake_core"
+& cargo build --manifest-path $CoreManifest --release --features app-runtime --bin handshake_core
+if ($LASTEXITCODE -ne 0) { throw "handshake_core cargo build failed (exit $LASTEXITCODE)" }
+
+Write-Step "cargo build --release --bin palmistry"
+& cargo build --manifest-path $PalmistryManifest --release --bin palmistry
+if ($LASTEXITCODE -ne 0) { throw "palmistry cargo build failed (exit $LASTEXITCODE)" }
+
+$CoreExeName = 'handshake_core.exe'
+$PalmistryExeName = 'palmistry.exe'
+$CoreExePath = Join-Path (Join-Path $ShortTargetDir 'release') $CoreExeName
+$PalmistryExePath = Join-Path (Join-Path $ShortTargetDir 'release') $PalmistryExeName
+foreach ($binary in @($CoreExePath, $PalmistryExePath)) {
+    if (-not (Test-Path $binary -PathType Leaf)) {
+        throw "Built binary not found at $binary after cargo build"
+    }
+}
+
 # --- 2. Stage the bundle (exe-relative layout) -----------------------------------------------------
 $StagingDir = Join-Path (Join-Path $ShortTargetDir 'release-native') 'staging'
 if (Test-Path $StagingDir) { Remove-Item -Recurse -Force $StagingDir }
 New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 
-# 2a. the native binary
+# 2a. product binaries. SurrealDB is embedded in handshake_core; no database executable is copied.
 Copy-Item $ExePath (Join-Path $StagingDir $ExeName) -Force
+Copy-Item $CoreExePath (Join-Path $StagingDir $CoreExeName) -Force
+Copy-Item $PalmistryExePath (Join-Path $StagingDir $PalmistryExeName) -Force
 
 # 2b. fonts/  (from the crate's assets/fonts)
 $FontsSrc = Join-Path (Join-Path $CrateRoot 'assets') 'fonts'
@@ -114,37 +140,16 @@ Write-Step "Staged $fontCount font file(s)"
 # 2c. grammars/  (directory must exist; may be empty on first pass)
 New-Item -ItemType Directory -Force -Path (Join-Path $StagingDir 'grammars') | Out-Null
 
-# 2d. bundled/postgres/  — stage real binaries if a postgres toolchain is discoverable, else a
-#     documented placeholder so the bundle LAYOUT is valid for the smoke. A real release MUST stage
-#     the actual managed-postgres binaries (BUNDLED_DEPS_POLICY.md managed-postgres-path-contract).
-$PgDst = Join-Path (Join-Path $StagingDir 'bundled') 'postgres'
-New-Item -ItemType Directory -Force -Path $PgDst | Out-Null
-$pgBinDir = $null
-# Discover via the SAME env vars handshake_core::managed_postgres reads, in its order:
-# HANDSHAKE_MANAGED_PG_BIN (managed_postgres::MANAGED_PG_BIN_ENV) then the standard PGBIN.
-foreach ($cand in @($env:HANDSHAKE_MANAGED_PG_BIN, $env:PGBIN)) {
-    if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path (Join-Path $cand 'pg_ctl.exe'))) {
-        $pgBinDir = $cand; break
+# 2d. exact upstream SurrealDB license notices
+$LicenseSrc = Join-Path (Join-Path $CrateRoot 'installer/windows') 'licenses'
+$LicenseDst = Join-Path $StagingDir 'licenses'
+New-Item -ItemType Directory -Force -Path $LicenseDst | Out-Null
+foreach ($notice in @('SurrealDB-3.0-BUSL-1.1.txt', 'SurrealDB-Protocol-2.0-BUSL-1.1.txt')) {
+    $source = Join-Path $LicenseSrc $notice
+    if (-not (Test-Path $source -PathType Leaf)) {
+        throw "Required SurrealDB license notice missing: $source"
     }
-}
-if (-not $pgBinDir) {
-    $pgCtlCmd = Get-Command 'pg_ctl.exe' -ErrorAction SilentlyContinue
-    if ($pgCtlCmd) { $pgBinDir = Split-Path -Parent $pgCtlCmd.Source }
-}
-if ($pgBinDir) {
-    Write-Step "Staging real PostgreSQL binaries from $pgBinDir"
-    Copy-Item (Join-Path $pgBinDir '*') $PgDst -Recurse -Force
-}
-else {
-    Write-Step "WARNING: no PostgreSQL toolchain found (HANDSHAKE_MANAGED_PG_BIN/PGBIN/PATH). Staging placeholder pg_ctl.exe."
-    Write-Step "         A production installer MUST stage the real managed-postgres binaries here."
-    $placeholder = @(
-        '@echo off',
-        'REM MT-031 placeholder pg_ctl: bundle-layout placeholder only; replace with the real',
-        'REM managed-postgres binaries for a production installer. See BUNDLED_DEPS_POLICY.md.',
-        'echo handshake-bundled-postgres-placeholder & exit /b 0'
-    ) -join "`r`n"
-    Set-Content -Path (Join-Path $PgDst 'pg_ctl.exe') -Value $placeholder -Encoding ascii
+    Copy-Item $source (Join-Path $LicenseDst $notice) -Force
 }
 
 # --- 3. Produce the single installer artifact ------------------------------------------------------

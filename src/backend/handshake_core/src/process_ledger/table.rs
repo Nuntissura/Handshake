@@ -11,133 +11,14 @@ pub const PROCESS_LEDGER_METADATA_CAP_BYTES: usize = 16 * 1024;
 pub const PROCESS_LEDGER_DEFAULT_CHANNEL_CAPACITY: usize = PROCESS_LEDGER_RING_CAPACITY;
 pub const PROCESS_LEDGER_DEFAULT_BATCH_SIZE: usize = PROCESS_LEDGER_BATCH_SIZE;
 pub const PROCESS_LEDGER_DEFAULT_FLUSH_INTERVAL_MS: u64 = PROCESS_LEDGER_FLUSH_INTERVAL_MS;
-pub const PROCESS_LEDGER_MIGRATION_SQL: &str =
-    include_str!("../../migrations/0021_kernel_process_lifecycle.sql");
-
-pub const PROCESS_START_INSERT_SQL: &str = r#"
-INSERT INTO kernel_process_lifecycle (
-    process_uuid,
-    os_pid,
-    parent_session_id,
-    parent_process_id,
-    sandbox_adapter_id,
-    sandbox_internal_id,
-    engine_kind,
-    started_at,
-    model_artifact_sha256,
-    work_profile_id,
-    owner_role,
-    owner_wp,
-    role_id,
-    wp_id,
-    mt_id,
-    sandbox_capabilities_snapshot,
-    metadata_jsonb
-) VALUES (
-    $1::uuid,
-    $2,
-    $3,
-    $4::uuid,
-    $5,
-    $6,
-    $7,
-    $8,
-    $9,
-    $10,
-    $11,
-    $12,
-    $13,
-    $14,
-    $15,
-    $16::jsonb,
-    $17::jsonb
-)
-ON CONFLICT (process_uuid) DO UPDATE SET
-    os_pid = COALESCE(EXCLUDED.os_pid, kernel_process_lifecycle.os_pid),
-    parent_session_id = COALESCE(EXCLUDED.parent_session_id, kernel_process_lifecycle.parent_session_id),
-    parent_process_id = COALESCE(EXCLUDED.parent_process_id, kernel_process_lifecycle.parent_process_id),
-    sandbox_adapter_id = COALESCE(EXCLUDED.sandbox_adapter_id, kernel_process_lifecycle.sandbox_adapter_id),
-    sandbox_internal_id = COALESCE(EXCLUDED.sandbox_internal_id, kernel_process_lifecycle.sandbox_internal_id),
-    engine_kind = EXCLUDED.engine_kind,
-    started_at = LEAST(kernel_process_lifecycle.started_at, EXCLUDED.started_at),
-    model_artifact_sha256 = COALESCE(EXCLUDED.model_artifact_sha256, kernel_process_lifecycle.model_artifact_sha256),
-    work_profile_id = COALESCE(EXCLUDED.work_profile_id, kernel_process_lifecycle.work_profile_id),
-    owner_role = EXCLUDED.owner_role,
-    owner_wp = COALESCE(EXCLUDED.owner_wp, kernel_process_lifecycle.owner_wp),
-    role_id = COALESCE(EXCLUDED.role_id, kernel_process_lifecycle.role_id),
-    wp_id = COALESCE(EXCLUDED.wp_id, kernel_process_lifecycle.wp_id),
-    mt_id = COALESCE(EXCLUDED.mt_id, kernel_process_lifecycle.mt_id),
-    sandbox_capabilities_snapshot = EXCLUDED.sandbox_capabilities_snapshot,
-    metadata_jsonb = EXCLUDED.metadata_jsonb
-"#;
-
-pub const PROCESS_STOP_UPSERT_SQL: &str = r#"
-INSERT INTO kernel_process_lifecycle (
-    process_uuid,
-    os_pid,
-    parent_session_id,
-    parent_process_id,
-    sandbox_adapter_id,
-    sandbox_internal_id,
-    engine_kind,
-    started_at,
-    stopped_at,
-    exit_code,
-    stop_reason,
-    model_artifact_sha256,
-    work_profile_id,
-    owner_role,
-    owner_wp,
-    role_id,
-    wp_id,
-    mt_id,
-    sandbox_capabilities_snapshot,
-    metadata_jsonb
-) VALUES (
-    $1::uuid,
-    $2,
-    $3,
-    $4::uuid,
-    $5,
-    $6,
-    $7,
-    $8,
-    $9,
-    $10,
-    $11,
-    $12,
-    $13,
-    $14,
-    $15,
-    $16,
-    $17,
-    $18,
-    $19::jsonb,
-    $20::jsonb
-)
-ON CONFLICT (process_uuid) DO UPDATE SET
-    os_pid = COALESCE(EXCLUDED.os_pid, kernel_process_lifecycle.os_pid),
-    parent_process_id = COALESCE(EXCLUDED.parent_process_id, kernel_process_lifecycle.parent_process_id),
-    stopped_at = EXCLUDED.stopped_at,
-    exit_code = EXCLUDED.exit_code,
-    stop_reason = EXCLUDED.stop_reason,
-    sandbox_internal_id = COALESCE(EXCLUDED.sandbox_internal_id, kernel_process_lifecycle.sandbox_internal_id),
-    model_artifact_sha256 = COALESCE(EXCLUDED.model_artifact_sha256, kernel_process_lifecycle.model_artifact_sha256),
-    work_profile_id = COALESCE(EXCLUDED.work_profile_id, kernel_process_lifecycle.work_profile_id),
-    owner_role = EXCLUDED.owner_role,
-    owner_wp = COALESCE(EXCLUDED.owner_wp, kernel_process_lifecycle.owner_wp),
-    role_id = COALESCE(EXCLUDED.role_id, kernel_process_lifecycle.role_id),
-    wp_id = COALESCE(EXCLUDED.wp_id, kernel_process_lifecycle.wp_id),
-    mt_id = COALESCE(EXCLUDED.mt_id, kernel_process_lifecycle.mt_id),
-    sandbox_capabilities_snapshot = EXCLUDED.sandbox_capabilities_snapshot,
-    metadata_jsonb = EXCLUDED.metadata_jsonb
-"#;
+pub use handshake_runtime_instance::ProcessRuntimeOwner;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProcessEngineKind {
     LlamaCpp,
     Candle,
+    GenieX,
     AbliterationTool,
     SandboxContainer,
     MechanicalJob,
@@ -159,6 +40,7 @@ impl ProcessEngineKind {
         match self {
             Self::LlamaCpp => "llamacpp",
             Self::Candle => "candle",
+            Self::GenieX => "genie_x",
             Self::AbliterationTool => "abliteration_tool",
             Self::SandboxContainer => "sandbox_container",
             Self::MechanicalJob => "mechanical_job",
@@ -173,7 +55,7 @@ impl ProcessEngineKind {
     }
 
     pub fn is_regular_model_runtime_engine(self) -> bool {
-        matches!(self, Self::LlamaCpp | Self::Candle)
+        matches!(self, Self::LlamaCpp | Self::Candle | Self::GenieX)
     }
 }
 
@@ -184,6 +66,7 @@ impl TryFrom<&str> for ProcessEngineKind {
         match value.trim() {
             "llamacpp" | "llama_cpp" => Ok(Self::LlamaCpp),
             "candle" => Ok(Self::Candle),
+            "genie_x" => Ok(Self::GenieX),
             "abliteration_tool" => Ok(Self::AbliterationTool),
             "sandbox_container" => Ok(Self::SandboxContainer),
             "mechanical_job" => Ok(Self::MechanicalJob),
@@ -232,6 +115,8 @@ pub struct ProcessStart {
     pub role_id: Option<String>,
     pub wp_id: Option<String>,
     pub mt_id: Option<String>,
+    #[serde(default)]
+    pub runtime_owner: Option<ProcessRuntimeOwner>,
     pub sandbox_capabilities_snapshot: Value,
     pub metadata_jsonb: Value,
 }
@@ -258,6 +143,7 @@ impl ProcessStart {
             role_id: None,
             wp_id: owner_wp,
             mt_id: None,
+            runtime_owner: None,
             sandbox_capabilities_snapshot: json!({}),
             metadata_jsonb: json!({}),
         }
@@ -317,6 +203,11 @@ impl ProcessStart {
         self
     }
 
+    pub fn with_runtime_owner(mut self, runtime_owner: ProcessRuntimeOwner) -> Self {
+        self.runtime_owner = Some(runtime_owner);
+        self
+    }
+
     pub fn with_sandbox_capabilities_snapshot(mut self, snapshot: Value) -> Self {
         self.sandbox_capabilities_snapshot = snapshot;
         self
@@ -353,8 +244,24 @@ pub struct ProcessStop {
     pub role_id: Option<String>,
     pub wp_id: Option<String>,
     pub mt_id: Option<String>,
+    #[serde(default)]
+    pub runtime_owner: Option<ProcessRuntimeOwner>,
     pub sandbox_capabilities_snapshot: Value,
     pub metadata_jsonb: Value,
+    /// Exact durable claim stamp required to finalize a reclaim sentinel.
+    /// Ordinary STOP events leave this unset and cannot consume another
+    /// reclaimer's claim.
+    #[serde(default)]
+    pub reclaim_claimed_at: Option<DateTime<Utc>>,
+    /// Exact owner-qualified durable sentinel reason paired with
+    /// `reclaim_claimed_at`. A reclaim STOP must match both values before it
+    /// may terminalize the row.
+    #[serde(default)]
+    pub reclaim_expected_reason: Option<String>,
+    /// Owner-qualified post-cleanup sentinel paired with the expected claim
+    /// reason. Exact reclaim STOP accepts either phase for the same owner.
+    #[serde(default)]
+    pub reclaim_expected_killed_reason: Option<String>,
 }
 
 impl ProcessStop {
@@ -378,13 +285,25 @@ impl ProcessStop {
             role_id: start.role_id.clone(),
             wp_id: start.wp_id.clone(),
             mt_id: start.mt_id.clone(),
+            runtime_owner: start.runtime_owner.clone(),
             sandbox_capabilities_snapshot: start.sandbox_capabilities_snapshot.clone(),
             metadata_jsonb: start.metadata_jsonb.clone(),
+            reclaim_claimed_at: None,
+            reclaim_expected_reason: None,
+            reclaim_expected_killed_reason: None,
         }
     }
 
     pub fn with_stop_reason(mut self, stop_reason: impl Into<String>) -> Self {
         self.stop_reason = Some(stop_reason.into());
+        self
+    }
+
+    /// Adds entries to the metadata taken over from the START.
+    pub(crate) fn with_added_metadata(mut self, added: &serde_json::Map<String, Value>) -> Self {
+        if let Some(metadata) = self.metadata_jsonb.as_object_mut() {
+            metadata.extend(added.clone());
+        }
         self
     }
 }

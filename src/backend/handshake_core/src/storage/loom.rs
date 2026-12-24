@@ -1,6 +1,31 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
+use uuid::Uuid;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LoomArtifactBindingState {
+    Reserved,
+    Ready,
+}
+
+/// ArtifactStore location on the existing asset row; Asset/NewAsset remain unchanged.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LoomArtifactBinding {
+    pub asset_id: String,
+    pub workspace_id: String,
+    pub artifact_id: Uuid,
+    pub state: LoomArtifactBindingState,
+    pub retention_ttl_days: Option<u32>,
+}
+
+/// Publication proof constructed only after the Loom filesystem boundary verifies bytes.
+#[derive(Clone, Debug)]
+pub struct VerifiedLoomArtifact {
+    pub(crate) asset: Asset,
+    pub(crate) binding: LoomArtifactBinding,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Asset {
@@ -53,6 +78,14 @@ pub enum LoomBlockContentType {
     /// column. Reads run through the real Loom query backend; mutations route
     /// through the normal block/edge update paths with receipts.
     ViewDef,
+    /// WP-KERNEL-012 MT-046 (CKC): a CKC moodboard authored as a typed
+    /// LoomBlock. Distinct from `Note` so the frontend native editor can resolve
+    /// the moodboard surface directly instead of falling back to a note.
+    CkcMoodboard,
+    /// WP-KERNEL-012 MT-046 (CKC): a CKC character sheet authored as a typed
+    /// LoomBlock. Distinct from `Note` so the frontend native editor can resolve
+    /// the character surface directly instead of falling back to a note.
+    CkcCharacter,
 }
 
 impl LoomBlockContentType {
@@ -65,6 +98,8 @@ impl LoomBlockContentType {
             LoomBlockContentType::Journal => "journal",
             LoomBlockContentType::Canvas => "canvas",
             LoomBlockContentType::ViewDef => "view_def",
+            LoomBlockContentType::CkcMoodboard => "ckc_moodboard",
+            LoomBlockContentType::CkcCharacter => "ckc_character",
         }
     }
 }
@@ -81,6 +116,8 @@ impl FromStr for LoomBlockContentType {
             "journal" => Ok(LoomBlockContentType::Journal),
             "canvas" => Ok(LoomBlockContentType::Canvas),
             "view_def" => Ok(LoomBlockContentType::ViewDef),
+            "ckc_moodboard" => Ok(LoomBlockContentType::CkcMoodboard),
+            "ckc_character" => Ok(LoomBlockContentType::CkcCharacter),
             _ => Err(crate::storage::StorageError::Validation(
                 "invalid loom block content_type",
             )),
@@ -320,6 +357,21 @@ pub struct LoomBlock {
     pub derived: LoomBlockDerived,
 }
 
+/// Exact EventLedger identity returned by the durable mutation that created it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LoomMutationEventReceipt {
+    pub event_id: String,
+    pub event_sequence: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+/// A Loom block mutation and the exact EventLedger row committed with it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LoomBlockMutationReceipt {
+    pub block: LoomBlock,
+    pub event: LoomMutationEventReceipt,
+}
+
 #[derive(Clone, Debug)]
 pub struct NewLoomBlock {
     pub block_id: Option<String>,
@@ -346,6 +398,10 @@ pub struct LoomBlockUpdate {
     /// pin; send `null` via the dedicated reorder endpoint to clear it.
     #[serde(default)]
     pub pin_order: Option<i32>,
+    /// Optional optimistic-concurrency token for interactive metadata edits. When present, the
+    /// update succeeds only if the block still has this exact authority timestamp.
+    #[serde(default)]
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -436,9 +492,14 @@ pub struct LoomEdge {
     pub created_at: DateTime<Utc>,
     pub crdt_site_id: Option<String>,
     pub source_anchor: Option<LoomSourceAnchor>,
+    /// MT-150: the exact `kernel_event_ledger` receipt (KNOWLEDGE_LOOM_TAG_MUTATED) committed
+    /// atomically with this edge's creation. `None` only for edges projected by the
+    /// rich-document backlink bridge, which writes them without a per-edge receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_ledger_event_id: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct NewLoomEdge {
     pub edge_id: Option<String>,
     pub workspace_id: String,
@@ -628,7 +689,7 @@ pub struct LoomGraphSearchResult {
 }
 
 // =============================================================================
-// LoomSearchV2 (WP-KERNEL-009 MT-264) — Postgres-native hybrid search over the
+// LoomSearchV2 (WP-KERNEL-009 MT-264) — SurrealDB-native hybrid search over the
 // derived loom_block_search_index projection.
 // =============================================================================
 
@@ -648,6 +709,12 @@ pub struct LoomSearchV2Request {
     /// `semantic_available` flag on the response is false). NEVER fabricated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query_embedding: Option<Vec<f32>>,
+    /// Stable embedding-space id that produced `query_embedding`. Required for
+    /// semantic scoring: vectors from different embedding spaces must never be
+    /// compared. This is not the per-boot routing UUID; it is durable across
+    /// restart for the same artifact hash and declared dimension.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_embedding_model: Option<String>,
     /// Graph blend: extra weight applied to a hit per inbound/outbound loom_edge
     /// (link-aware ranking). 0.0 disables the boost.
     #[serde(default)]
@@ -682,6 +749,22 @@ pub struct LoomSearchV2Hit {
     pub highlight: String,
 }
 
+/// The TYPED reason the semantic (pgvector) modality did not contribute to a
+/// LoomSearchV2 result. When `semantic_available` is false this names WHY, so a
+/// dropped semantic modality is never silent (WP-1 MT-014). `NoModel` is the
+/// expected no-embedding-configured path; `DimMismatch` is a misconfiguration
+/// (a model whose embedding dimensionality does not match the index) that
+/// degrades to keyword/trigram instead of hard-erroring the query.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SemanticUnavailableReason {
+    /// No embedding model configured (typed decline). Keyword/trigram only.
+    NoModel,
+    /// The configured model returned an embedding whose dimensionality does not
+    /// match the index (`LOOM_SEARCH_EMBEDDING_DIM`). Degraded, not errored.
+    DimMismatch { expected: usize, actual: usize },
+}
+
 /// A faceted, ranked LoomSearchV2 result set.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LoomSearchV2Response {
@@ -691,6 +774,12 @@ pub struct LoomSearchV2Response {
     /// Whether the semantic (pgvector) modality contributed (a query embedding
     /// was supplied). False => typed keyword/trigram fallback, no fabrication.
     pub semantic_available: bool,
+    /// When `semantic_available` is false, the TYPED reason it was unavailable
+    /// (WP-1 MT-014). `None` when the semantic modality WAS available, or when
+    /// the storage layer produced the response without a degrade signal (the
+    /// `loom_search` service layer sets it on a typed decline / dim mismatch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semantic_unavailable_reason: Option<SemanticUnavailableReason>,
     /// Total matching hits before limit/offset.
     pub total: i64,
 }
@@ -728,7 +817,7 @@ pub struct QuickSwitcherRecent {
 // MT-191 LoomVisualDebugViews
 //
 // A bounded backend debug payload for no-context models and visual-debug
-// surfaces. This is a projection over Loom authority rows (PostgreSQL +
+// surfaces. This is a projection over Loom authority rows (SurrealDB +
 // EventLedger bridge evidence), never a parallel graph/search store and never a
 // full-content export.
 // ---------------------------------------------------------------------------
@@ -853,7 +942,7 @@ pub struct LoomVisualDebugSnapshot {
 // The authority binding that makes the Loom surface resolve to the
 // ProjectKnowledgeIndex (knowledge_entities) + EventLedger, rather than living
 // as a parallel store. Per Master Spec §10.12 #9.1.1 (WP-KERNEL-009 authority
-// supersession) the ONLY authority path is PostgreSQL + EventLedger; this is
+// supersession) the ONLY authority path is embedded SurrealDB + EventLedger; this is
 // the positive binding for that rule.
 // ---------------------------------------------------------------------------
 
@@ -861,27 +950,29 @@ pub struct LoomVisualDebugSnapshot {
 ///
 /// There is intentionally only one variant. §10.12 #9.1.1 forbids any SQLite /
 /// cache / offline / sidecar authority path for WP-009 Loom; the storage crate
-/// compiles no `sqlite` module (see `storage/mod.rs`), so Postgres is the only
-/// reachable backend and this enum makes that explicit and assertable in tests.
+/// compiles no `sqlite` module (see `storage/mod.rs`), so the single embedded
+/// SurrealDB store is the only reachable backend and this enum makes that
+/// explicit and assertable in tests.
+///
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LoomAuthorityBackend {
-    /// PostgreSQL + EventLedger — the sole WP-009 Loom authority.
-    PostgresEventLedger,
+    /// The embedded store + EventLedger — the sole WP-009 Loom authority.
+    SurrealEventLedger,
 }
 
 impl LoomAuthorityBackend {
     pub fn as_str(&self) -> &'static str {
         match self {
-            LoomAuthorityBackend::PostgresEventLedger => "postgres_event_ledger",
+            LoomAuthorityBackend::SurrealEventLedger => "surreal_event_ledger",
         }
     }
 
     /// True iff this backend is a single-source-of-truth authority path (never
     /// a cache / offline / sidecar). Always true: the only variant is the
-    /// Postgres+EventLedger authority.
+    /// embedded store + EventLedger authority.
     pub fn is_authority(&self) -> bool {
-        matches!(self, LoomAuthorityBackend::PostgresEventLedger)
+        matches!(self, LoomAuthorityBackend::SurrealEventLedger)
     }
 }
 
@@ -913,7 +1004,7 @@ pub struct LoomKnowledgeBridge {
 // context snippet, PLUS unlinked mentions — text occurrences of a block's
 // title/aliases that are NOT yet formal links, surfaced so one click converts
 // them to edges (Obsidian unlinked-mentions idiom; feeds the Unlinked view).
-// Authority is the loom_edges + loom_blocks Postgres store (no parallel index).
+// Authority is the embedded loom_edges + loom_blocks store (no parallel index).
 // ---------------------------------------------------------------------------
 
 /// A linked backlink: an incoming `LoomEdge` (MENTION/TAG/...) together with the
@@ -957,7 +1048,7 @@ pub const LOOM_SNIPPET_CONTEXT_CHARS: usize = 48;
 // with filters/edge-types/depth/stale-markers/source-citations) and §7.1.4.3 /
 // [LM-GRAPH-002] (project global graph with performance limits + hub
 // suppression). Authority = loom_edges + loom_blocks (+ the MT-177 bridge for
-// citations). These are read projections over Postgres; never a parallel store.
+// citations). These are read projections over SurrealDB; never a parallel store.
 // ---------------------------------------------------------------------------
 
 /// A node in a Loom graph projection.
@@ -1123,7 +1214,7 @@ pub fn loom_find_unlinked_term(text: &str, term: &str) -> Option<(usize, usize)>
 //
 // Master Spec §7.1.4.3 / MT-181: a persistent Loom folder hierarchy with color
 // labels, sort modes, and project membership ("links are the new folders" but
-// an explicit tree is still offered). Authority = PostgreSQL (loom_folders +
+// an explicit tree is still offered). Authority = SurrealDB (loom_folders +
 // loom_folder_members). An organizational overlay over LoomBlocks, never a
 // second source of block truth.
 // ---------------------------------------------------------------------------
@@ -1200,6 +1291,16 @@ pub struct NewLoomFolder {
     pub project_ref: Option<String>,
 }
 
+/// Preserve the three PATCH states for a field: absent -> `None`, explicit JSON null ->
+/// `Some(None)`, and a value -> `Some(Some(value))`.
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 /// Partial update for a Loom folder. `None` leaves a field unchanged; the
 /// service-layer move/recolor endpoints decide which fields to send.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -1212,11 +1313,11 @@ pub struct LoomFolderUpdate {
     pub color: Option<Option<String>>,
     #[serde(default)]
     pub sort_mode: Option<LoomFolderSortMode>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub sort_order: Option<Option<i32>>,
     /// Re-parent the folder (move within the tree). `Some(None)` makes it a
     /// root; `Some(Some(id))` nests it under `id` (cycle-checked).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub parent_folder_id: Option<Option<String>>,
     #[serde(default)]
     pub project_ref: Option<Option<String>>,
@@ -1324,7 +1425,7 @@ pub struct LoomBreadcrumbTrail {
 /// The result of importing a markdown-like note into Loom authority (MT-187):
 /// the created authority LoomBlock + the backing RichDocument id, plus any
 /// import warnings (unsupported features). The markdown source is never stored
-/// as authority — only these PostgreSQL authority rows.
+/// as authority — only these durable authority records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LoomMarkdownImport {
     /// The new authority LoomBlock (content_type=note), bridged to the
@@ -1337,6 +1438,66 @@ pub struct LoomMarkdownImport {
     pub warnings: Vec<String>,
 }
 
+/// One atomic Stage provenance card request. Unlike the generic Canvas card
+/// route, this operation owns its cross-process idempotency key and must commit
+/// the RichDocument/Loom projection and Canvas placement in one transaction.
+pub const LOOM_CANVAS_STAGE_PROVENANCE_SCHEMA: &str = "handshake.canvas-stage-capture-ref.v1";
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LoomCanvasStageProvenance {
+    pub schema_id: String,
+    pub artifact_id: String,
+    pub sha256: String,
+    pub manifest_ref: String,
+    pub causal_action_id: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewLoomCanvasStageCard {
+    pub canvas_block_id: String,
+    pub workspace_id: String,
+    pub title: String,
+    pub markdown: String,
+    pub stage_provenance_key: String,
+    pub stage_provenance: LoomCanvasStageProvenance,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub z_index: i32,
+}
+
+#[derive(Clone, Debug)]
+pub struct LoomCanvasStageCard {
+    pub block: LoomBlock,
+    pub rich_document_id: String,
+    pub placement: LoomCanvasPlacement,
+    /// True only for the transaction that inserted this authority. A caller
+    /// released from the advisory lock onto the pre-existing tuple receives
+    /// false and must not compensate/delete another caller's placement.
+    pub created_by_request: bool,
+}
+
+/// Exact ownership receipt required to compensate a Stage-created Canvas card.
+/// Every identity is supplied by the successful create response/request and is
+/// re-verified under the create operation's advisory-lock domain before delete.
+#[derive(Clone, Debug)]
+pub struct CompensateLoomCanvasStageCard {
+    pub canvas_block_id: String,
+    pub workspace_id: String,
+    pub placement_id: String,
+    pub placed_block_id: String,
+    pub stage_provenance_key: String,
+    pub stage_provenance: LoomCanvasStageProvenance,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoomCanvasStageCompensation {
+    /// True when this call removed the complete owned tuple. False means a
+    /// previous identical call already committed and every owned row is absent.
+    pub removed_by_request: bool,
+}
+
 // ---------------------------------------------------------------------------
 // MT-261 CanvasBoard (Loom canvas-class)
 //
@@ -1345,14 +1506,14 @@ pub struct LoomMarkdownImport {
 // are block-id REFERENCES (FK, never content copies); semantic edges are real
 // `loom_edges` (via create_loom_edge); visual-only edges are board-local
 // decoration that is EXPLICITLY NOT graph authority. Board state (viewport) is
-// JSONB on the canvas row, mirroring the 0323 workbench-layout-state precedent.
-// Authority = PostgreSQL + EventLedger; the React canvas is a projection only.
+// a typed object value on the SurrealDB canvas row.
+// Authority = SurrealDB + EventLedger; the React canvas is a projection only.
 //
 // TRAP GUARD: this is the NEW LoomBoard, NOT the legacy Excalidraw sketch canvas
 // (`canvas_nodes`/`canvas_edges`, migration 0005), which stores content COPIES.
 // ---------------------------------------------------------------------------
 
-/// The board-state (viewport) JSONB schema id (CHECK on `loom_canvas_boards`).
+/// The board-state (viewport) object-value schema id for `loom_canvas_boards`.
 pub const LOOM_CANVAS_BOARD_SCHEMA_ID: &str = "hsk.loom_canvas_board@1";
 
 /// A canvas board: the typed LoomBlock plus its viewport state and the
@@ -1362,7 +1523,7 @@ pub struct LoomCanvasBoard {
     /// The canvas LoomBlock id (content_type=`canvas`). Board row PK == block_id.
     pub block_id: String,
     pub workspace_id: String,
-    /// Viewport / board-level state JSONB
+    /// Viewport / board-level SurrealDB object value
     /// (`{schema_id, pan_x, pan_y, zoom}`).
     pub board_state: serde_json::Value,
     pub created_at: DateTime<Utc>,
@@ -1386,8 +1547,31 @@ pub struct LoomCanvasPlacement {
     pub z_index: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_id: Option<String>,
+    /// WP-KERNEL-012 MT-080 FIX A (CARD-ORIGIN): true when this placement was
+    /// created by the inline text-card editor (`create_canvas_card`), so the
+    /// frontend can restore an inline-editable text card across sessions. Generic
+    /// block references are false. Defaults false for pre-migration payloads.
+    #[serde(default)]
+    pub is_text_card: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// Exact receipt for creating one Canvas placement without copying its source block.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct LoomCanvasPlacementCreateReceipt {
+    pub placement: LoomCanvasPlacement,
+    pub event: LoomMutationEventReceipt,
+}
+
+/// Exact receipt for deleting one Canvas placement while preserving its source block.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LoomCanvasPlacementRemovalReceipt {
+    pub workspace_id: String,
+    pub canvas_block_id: String,
+    pub placement_id: String,
+    pub placed_block_id: String,
+    pub event: LoomMutationEventReceipt,
 }
 
 /// Create payload for a placement (reference, never a copy).
@@ -1402,6 +1586,13 @@ pub struct NewLoomCanvasPlacement {
     pub h: f64,
     pub z_index: i32,
     pub group_id: Option<String>,
+    /// True only for the inline text-card path (`create_canvas_card`); generic
+    /// block placement leaves this false.
+    pub is_text_card: bool,
+    /// Canonical SHA-256 key for an idempotent Stage capture provenance tuple.
+    /// `None` for every ordinary Canvas placement. The store enforces at most
+    /// one non-null key per workspace and canvas.
+    pub stage_provenance_key: Option<String>,
 }
 
 /// Partial update for a placement (move / resize / group). `None` leaves a field
@@ -1634,6 +1825,10 @@ pub struct BlockViewDefinition {
 pub struct BlockViewRecord {
     pub block: LoomBlock,
     pub definition: BlockViewDefinition,
+    /// Exact transactional-outbox event created by the mutation. This is
+    /// service-layer coordination state and is never part of the public JSON.
+    #[serde(skip)]
+    pub publication_event_id: Option<Uuid>,
 }
 
 /// Result of executing a saved view's query against the real Loom backend.
@@ -1714,5 +1909,49 @@ mod mt178_helper_tests {
         let (start, len) = loom_find_unlinked_term(text, "beta").expect("match");
         assert_eq!(start, 6);
         assert_eq!(len, 4);
+    }
+}
+
+/// WP-KERNEL-012 MT-046 (CKC): the two new CKC LoomBlock content types plus the
+/// migration that widens the DB CHECK constraint. Pure unit tests (no DB).
+#[cfg(test)]
+mod mt046_ckc_content_type_tests {
+    use super::LoomBlockContentType;
+    use std::str::FromStr;
+
+    #[test]
+    fn ckc_content_types_round_trip_as_str_and_from_str() {
+        for ty in [
+            LoomBlockContentType::CkcMoodboard,
+            LoomBlockContentType::CkcCharacter,
+        ] {
+            let s = ty.as_str();
+            let parsed = LoomBlockContentType::from_str(s).expect("from_str parses as_str");
+            assert_eq!(parsed, ty, "round-trip failed for {s}");
+        }
+        assert_eq!(LoomBlockContentType::CkcMoodboard.as_str(), "ckc_moodboard");
+        assert_eq!(LoomBlockContentType::CkcCharacter.as_str(), "ckc_character");
+    }
+
+    #[test]
+    fn ckc_content_types_serde_uses_snake_case() {
+        // The wire form (serde rename_all="snake_case") must match as_str so the
+        // frontend and the DB CHECK constraint agree on the literal.
+        let json = serde_json::to_string(&LoomBlockContentType::CkcMoodboard).unwrap();
+        assert_eq!(json, "\"ckc_moodboard\"");
+        let json = serde_json::to_string(&LoomBlockContentType::CkcCharacter).unwrap();
+        assert_eq!(json, "\"ckc_character\"");
+    }
+
+    #[test]
+    fn unknown_content_type_still_rejected() {
+        assert!(LoomBlockContentType::from_str("not_a_type").is_err());
+    }
+
+    #[test]
+    fn declarative_schema_allows_ckc_content_types() {
+        let schema = include_str!("surreal/schema.surql");
+        let content_type = "DEFINE FIELD OVERWRITE content_type ON TABLE loom_blocks TYPE 'note' | 'file' | 'annotated_file' | 'tag_hub' | 'journal' | 'canvas' | 'view_def' | 'ckc_moodboard' | 'ckc_character';";
+        assert!(schema.lines().any(|line| line == content_type));
     }
 }

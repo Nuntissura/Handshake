@@ -1,0 +1,3 @@
+[workspace]
+members = ["document_state", "selection", "view_model"]
+resolver = "2"

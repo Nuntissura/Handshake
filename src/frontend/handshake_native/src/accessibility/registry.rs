@@ -32,19 +32,18 @@ use crate::command_palette::{
     PALETTE_DIALOG_AUTHOR_ID, PALETTE_DIALOG_NODE_ID, PALETTE_LIST_AUTHOR_ID, PALETTE_LIST_NODE_ID,
     PALETTE_SEARCH_AUTHOR_ID, PALETTE_SEARCH_NODE_ID,
 };
-use crate::quick_switcher::{
-    SWITCHER_DIALOG_AUTHOR_ID, SWITCHER_DIALOG_NODE_ID, SWITCHER_LIST_AUTHOR_ID,
-    SWITCHER_LIST_NODE_ID, SWITCHER_SEARCH_AUTHOR_ID, SWITCHER_SEARCH_NODE_ID,
-};
-use crate::settings_dialog::{
-    SETTINGS_DIALOG_AUTHOR_ID, SETTINGS_DIALOG_NODE_ID, SETTINGS_LIST_AUTHOR_ID,
-    SETTINGS_LIST_NODE_ID, SETTINGS_SEARCH_AUTHOR_ID, SETTINGS_SEARCH_NODE_ID,
+use crate::fems::memory_proposal::{FEMS_PROPOSE_DIALOG_AUTHOR_ID, FEMS_PROPOSE_DIALOG_NODE_ID};
+use crate::graph::daily_journal_panel::{
+    CALENDAR_EVENT_ACTIVITY_AUTHOR_ID, CALENDAR_EVENT_ACTIVITY_TAB_AUTHOR_ID,
+    CALENDAR_EVENT_DETAILS_AUTHOR_ID, CALENDAR_EVENT_DETAILS_TAB_AUTHOR_ID,
+    CALENDAR_EVENT_LEGACY_BADGE_AUTHOR_ID, CALENDAR_EVENT_NORMALIZATION_BADGE_AUTHOR_ID,
+    CALENDAR_EVENT_NOTES_AUTHOR_ID, CALENDAR_EVENT_NOTES_TAB_AUTHOR_ID,
+    CALENDAR_EVENT_PANE_AUTHOR_ID, DAILY_JOURNAL_ACTIVITY_ITEM_AUTHOR_ID_PREFIX,
+    DAILY_JOURNAL_ACTIVITY_STRIP_AUTHOR_ID, DAILY_JOURNAL_CALENDAR_EVENT_CHIP_AUTHOR_ID,
+    DAILY_JOURNAL_DATE_HEADER_AUTHOR_ID, DAILY_JOURNAL_LEGACY_BADGE_AUTHOR_ID,
+    DAILY_JOURNAL_NORMALIZATION_BADGE_AUTHOR_ID, DAILY_JOURNAL_PANEL_AUTHOR_ID,
 };
 use crate::left_rail::LEFT_RAIL_BUTTONS;
-use crate::split_layout::{
-    DIVIDER_H_AUTHOR_ID, DIVIDER_H_NODE_ID, DIVIDER_V_AUTHOR_ID, DIVIDER_V_NODE_ID,
-};
-use crate::module_switcher::{MODULE_DEFINITIONS, MODULE_NODE_ID_BASE};
 use crate::pane_header::{PANE_LOCK_SLOTS, PANE_TITLE_SLOTS};
 use crate::popout_window::MERGE_BACK_SLOTS;
 use crate::project_tabs::{PROJECT_TABS_AUTHOR_ID, PROJECT_TABS_NODE_ID};
@@ -52,18 +51,37 @@ use crate::project_tree::{
     BOOKMARKS_AUTHOR_ID, BOOKMARKS_NODE_ID, PROJECT_TREE_AUTHOR_ID, PROJECT_TREE_NODE_ID,
 };
 use crate::quick_links::{QUICK_LINKS_AUTHOR_ID, QUICK_LINKS_NODE_ID};
+use crate::quick_switcher::{
+    SWITCHER_DIALOG_AUTHOR_ID, SWITCHER_DIALOG_NODE_ID, SWITCHER_LIST_AUTHOR_ID,
+    SWITCHER_LIST_NODE_ID, SWITCHER_SEARCH_AUTHOR_ID, SWITCHER_SEARCH_NODE_ID,
+};
 use crate::rails::SCROLLBAR_V_NODE_IDS;
+use crate::rich_editor::daily_notes::date_nav::{
+    DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS, JOURNAL_DATE_NAV_AUTHOR_IDS,
+};
 use crate::search_rail::{
     RAIL_CLEAR_AUTHOR_ID, RAIL_CLEAR_NODE_ID, RAIL_INPUT_AUTHOR_ID, RAIL_INPUT_NODE_ID,
     RAIL_LOOM_AUTHOR_ID, RAIL_LOOM_NODE_ID,
 };
+use crate::settings_dialog::{
+    CALENDAR_TIMEZONE_APPLY_AUTHOR_ID, CALENDAR_TIMEZONE_AUTHOR_ID, SETTINGS_DIALOG_AUTHOR_ID,
+    SETTINGS_DIALOG_NODE_ID, SETTINGS_LIST_AUTHOR_ID, SETTINGS_LIST_NODE_ID,
+    SETTINGS_SEARCH_AUTHOR_ID, SETTINGS_SEARCH_NODE_ID,
+};
+use crate::split_layout::{
+    DIVIDER_H_AUTHOR_ID, DIVIDER_H_NODE_ID, DIVIDER_V_AUTHOR_ID, DIVIDER_V_NODE_ID,
+};
+use crate::stage_pane::{
+    STAGE_CAPTURE_EMBED_BACK_AUTHOR_ID, STAGE_EMBED_BACK_STATUS_AUTHOR_ID, STAGE_PANE_AUTHOR_ID,
+    STAGE_ROUTED_CONTENT_AUTHOR_ID, STAGE_ROUTE_RETRY_AUTHOR_ID, STAGE_ROUTE_STATUS_AUTHOR_ID,
+};
 use crate::stash_shelf::{
     DRAWER_AFFORDANCE_AUTHOR_ID, DRAWER_AFFORDANCE_NODE_ID, DRAWER_CARD_AUTHOR_IDS,
-    DRAWER_CARD_NODE_IDS, DRAWER_OVERFLOW_AUTHOR_IDS, DRAWER_OVERFLOW_NODE_IDS, DRAWER_RESIZE_AUTHOR_ID,
-    DRAWER_RESIZE_NODE_ID, DRAWER_SHELF_AUTHOR_ID, DRAWER_SHELF_NODE_ID,
+    DRAWER_CARD_NODE_IDS, DRAWER_OVERFLOW_AUTHOR_IDS, DRAWER_OVERFLOW_NODE_IDS,
+    DRAWER_RESIZE_AUTHOR_ID, DRAWER_RESIZE_NODE_ID, DRAWER_SHELF_AUTHOR_ID, DRAWER_SHELF_NODE_ID,
 };
 use crate::tab_bar::TABBAR_SLOTS;
-use crate::top_menu_bar::{MENU_BAR_NODE_ID_BASE, MENU_DEFINITIONS};
+use crate::top_menu_bar::{menu_node_id, MENU_BAR_NODE_ID_BASE, MENU_DEFINITIONS};
 
 /// Fixed AccessKit/egui id for the theme-toggle button (mirrors the private `THEME_TOGGLE_NODE_ID`
 /// in `app.rs`). Re-declared here as the registry's copy so the collision test can see it without
@@ -91,6 +109,75 @@ pub struct DeclaredIdentity {
     /// Fixed `NodeId` u64 backing the widget's `egui::Id` (and thus its AccessKit `NodeId`).
     pub node_id: u64,
 }
+
+/// Stable author ids backed by egui's hashed id space rather than a hand-assigned numeric NodeId.
+/// They still belong in the WP-011 registry so independently mounted surfaces cannot silently reuse
+/// one address and force agents to depend on tree order.
+#[allow(dead_code)]
+pub const DECLARED_HASHED_AUTHOR_IDS: &[&str] = &[
+    crate::app::WORKSPACE_ROOT_DIALOG_AUTHOR_ID,
+    crate::app::WORKSPACE_ROOT_PATH_AUTHOR_ID,
+    crate::app::WORKSPACE_ROOT_APPLY_AUTHOR_ID,
+    crate::app::WORKSPACE_ROOT_CANCEL_AUTHOR_ID,
+    crate::app::WORKSPACE_ROOT_STATUS_AUTHOR_ID,
+    STAGE_PANE_AUTHOR_ID,
+    STAGE_ROUTED_CONTENT_AUTHOR_ID,
+    STAGE_CAPTURE_EMBED_BACK_AUTHOR_ID,
+    STAGE_EMBED_BACK_STATUS_AUTHOR_ID,
+    STAGE_ROUTE_STATUS_AUTHOR_ID,
+    STAGE_ROUTE_RETRY_AUTHOR_ID,
+    JOURNAL_DATE_NAV_AUTHOR_IDS.prev_day,
+    JOURNAL_DATE_NAV_AUTHOR_IDS.next_day,
+    JOURNAL_DATE_NAV_AUTHOR_IDS.today,
+    JOURNAL_DATE_NAV_AUTHOR_IDS.calendar_toggle,
+    JOURNAL_DATE_NAV_AUTHOR_IDS.date_display,
+    JOURNAL_DATE_NAV_AUTHOR_IDS.calendar_grid,
+    DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.prev_day,
+    DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.next_day,
+    DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.today,
+    DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.calendar_toggle,
+    DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.date_display,
+    DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.calendar_grid,
+    CALENDAR_TIMEZONE_AUTHOR_ID,
+    CALENDAR_TIMEZONE_APPLY_AUTHOR_ID,
+    DAILY_JOURNAL_PANEL_AUTHOR_ID,
+    DAILY_JOURNAL_DATE_HEADER_AUTHOR_ID,
+    DAILY_JOURNAL_CALENDAR_EVENT_CHIP_AUTHOR_ID,
+    DAILY_JOURNAL_NORMALIZATION_BADGE_AUTHOR_ID,
+    DAILY_JOURNAL_LEGACY_BADGE_AUTHOR_ID,
+    DAILY_JOURNAL_ACTIVITY_STRIP_AUTHOR_ID,
+    CALENDAR_EVENT_PANE_AUTHOR_ID,
+    CALENDAR_EVENT_DETAILS_TAB_AUTHOR_ID,
+    CALENDAR_EVENT_NOTES_TAB_AUTHOR_ID,
+    CALENDAR_EVENT_ACTIVITY_TAB_AUTHOR_ID,
+    CALENDAR_EVENT_DETAILS_AUTHOR_ID,
+    CALENDAR_EVENT_NOTES_AUTHOR_ID,
+    CALENDAR_EVENT_ACTIVITY_AUTHOR_ID,
+    CALENDAR_EVENT_NORMALIZATION_BADGE_AUTHOR_ID,
+    CALENDAR_EVENT_LEGACY_BADGE_AUTHOR_ID,
+    // Flight Recorder pane. These are real, permanently registered addresses that the built-in
+    // manual documents, and they belong here for the same reason every id above does: so an
+    // independently mounted surface cannot silently reuse one. Their absence from the registry is
+    // what made the manual-vs-registry audit report them as ORPHANS while the widgets were emitting
+    // them perfectly correctly.
+    crate::flight_recorder_pane::FLIGHT_RECORDER_REFRESH_AUTHOR_ID,
+    crate::flight_recorder_pane::FLIGHT_RECORDER_RETRY_AUTHOR_ID,
+    crate::flight_recorder_pane::FLIGHT_RECORDER_ACTION_COMPLETION_AUTHOR_ID,
+    crate::flight_recorder_pane::FLIGHT_RECORDER_LOAD_FAILURE_AUTHOR_ID,
+    crate::flight_recorder_pane::FLIGHT_RECORDER_LOADING_STATUS_AUTHOR_ID,
+    crate::flight_recorder_pane::FLIGHT_RECORDER_QUARANTINE_STATUS_AUTHOR_ID,
+    crate::flight_recorder_pane::FLIGHT_RECORDER_ERROR_RING_AUTHOR_ID,
+];
+
+/// Registered prefixes for date-dependent AccessKit rows in the two mounted date navigators.
+#[allow(dead_code)]
+pub const DECLARED_HASHED_AUTHOR_ID_PREFIXES: &[&str] = &[
+    JOURNAL_DATE_NAV_AUTHOR_IDS.calendar_day_prefix,
+    DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS.calendar_day_prefix,
+    DAILY_JOURNAL_ACTIVITY_ITEM_AUTHOR_ID_PREFIX,
+    "calendar-event-span-",
+    "calendar-event-primary-doc-",
+];
 
 /// Every hand-assigned stable identity in the shell chrome. The single source of truth: a new fixed
 /// identity added anywhere in the shell MUST be added here so the collision test covers it.
@@ -196,38 +283,6 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
         author_id: PROJECT_TABS_AUTHOR_ID,
         node_id: PROJECT_TABS_NODE_ID,
     },
-    // MT-012 top-right module switcher buttons (Role::Button), fresh band 51..=56: above the
-    // project-tab strip container (50), below the per-pane tab-bar containers (60..63), strictly below
-    // the pane id base (100). The module count is FIXED at six, so — unlike the dynamic project tabs —
-    // each button gets a fixed id (MODULE_NODE_ID_BASE + index) and a fixed author_id (its data_id),
-    // both enumerated here so the collision test proves the six ids are disjoint from every other
-    // declared identity. (Const-context: the indices are spelled out because a const slice cannot
-    // iterate; the `module_node_ids_sit_in_a_disjoint_fresh_band` unit test in `module_switcher` plus
-    // this collision test together pin the band.)
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[0].data_id,
-        node_id: MODULE_NODE_ID_BASE,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[1].data_id,
-        node_id: MODULE_NODE_ID_BASE + 1,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[2].data_id,
-        node_id: MODULE_NODE_ID_BASE + 2,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[3].data_id,
-        node_id: MODULE_NODE_ID_BASE + 3,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[4].data_id,
-        node_id: MODULE_NODE_ID_BASE + 4,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[5].data_id,
-        node_id: MODULE_NODE_ID_BASE + 5,
-    },
     // MT-013 per-pane LOCK buttons (Role::Button), fresh 70..73 band: above the MT-008 merge-back band
     // (64..67), below the pane id base (100). The lock button is the pane header's one interactive
     // control; the four fixed grid panes each get a fixed id (PANE_LOCK_NODE_ID_BASE + slot) and a
@@ -277,10 +332,10 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
     },
     // MT-014 left activity rail controls (Role::Button), fresh 80..=88 band: above the pane-title band
     // (74..77), below the project-tree container (89) / quick-links container (90), strictly below the
-    // pane id base (100). The nine controls are the four activity icons (files/agenda/mail/notes), the
-    // stash toggle, the three bottom affordances (agenda/mail/notes), and the rail collapse toggle.
+    // pane id base (100). The controls are the activity icons (files/notes), the stash toggle, the bottom
+    // notes affordance, and the rail collapse toggle.
     // Each has a fixed id (LEFT_RAIL_NODE_ID_BASE + slot) and a fixed author_id, both enumerated here
-    // (const slice cannot iterate) so the collision test proves the nine ids are disjoint from every
+    // (const slice cannot iterate) so the collision test proves the ids are disjoint from every
     // other declared identity. The `left_rail_band_is_disjoint_and_sequential` unit test in `left_rail`
     // pins the band shape; this declares them for the cross-module collision proof.
     DeclaredIdentity {
@@ -302,22 +357,6 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
     DeclaredIdentity {
         author_id: LEFT_RAIL_BUTTONS[4].0,
         node_id: LEFT_RAIL_BUTTONS[4].1,
-    },
-    DeclaredIdentity {
-        author_id: LEFT_RAIL_BUTTONS[5].0,
-        node_id: LEFT_RAIL_BUTTONS[5].1,
-    },
-    DeclaredIdentity {
-        author_id: LEFT_RAIL_BUTTONS[6].0,
-        node_id: LEFT_RAIL_BUTTONS[6].1,
-    },
-    DeclaredIdentity {
-        author_id: LEFT_RAIL_BUTTONS[7].0,
-        node_id: LEFT_RAIL_BUTTONS[7].1,
-    },
-    DeclaredIdentity {
-        author_id: LEFT_RAIL_BUTTONS[8].0,
-        node_id: LEFT_RAIL_BUTTONS[8].1,
     },
     // MT-014 project-tree CONTAINER (Role::Tree), fixed slot 89: above the left-rail band (80..88),
     // below the quick-links container (90) and the pane id base (100). Individual tree group headers and
@@ -343,11 +382,12 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
         author_id: BOOKMARKS_AUTHOR_ID,
         node_id: BOOKMARKS_NODE_ID,
     },
-    // MT-015 top-level menu-bar buttons (Role::MenuItem), fresh band 92..=97: above the FIX-A bookmarks
-    // container (91), strictly below the pane id base (100). The menu count is FIXED at six, so each
-    // top-level menu button gets a fixed id (MENU_BAR_NODE_ID_BASE + index) and a fixed author_id (its
-    // `menu-{name}` key), both enumerated here so the collision test proves the six ids are disjoint from
-    // every other declared identity. (Const-context: the indices are spelled out because a const slice
+    // Top-level menu-bar buttons (Role::MenuItem), fresh band 92..=99: above the FIX-A bookmarks
+    // container (91), strictly below the pane id base (100). Existing menus retain their ids; the
+    // operator menu consumes the final free slot at index 7 -> id 99.
+    // fixed id (MENU_BAR_NODE_ID_BASE + index) and a fixed author_id (its `menu-{name}` key), both
+    // enumerated here so the collision test proves the ids are disjoint from every other declared
+    // identity. (Const-context: the indices are spelled out because a const slice
     // cannot iterate; the `menu_ids_sit_in_a_disjoint_fresh_band` unit test in `top_menu_bar` pins the
     // band shape.) Individual LEAF menu items are DYNAMIC (they exist only while a menu is open) and are
     // addressed by an egui::Id derived from their author_id STRING (`menu.{menu}.{leaf}`) in egui's
@@ -376,6 +416,29 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
     DeclaredIdentity {
         author_id: MENU_DEFINITIONS[5].author_id(),
         node_id: MENU_BAR_NODE_ID_BASE + 5,
+    },
+    // MT-035: the 7th top-level menu (`Editors`, `menu-editors`), fixed id 98 (id 99 stays free before
+    // the pane id base 100). Enumerated so the collision test proves it is disjoint from every other id.
+    DeclaredIdentity {
+        author_id: MENU_DEFINITIONS[6].author_id(),
+        node_id: MENU_BAR_NODE_ID_BASE + 6,
+    },
+    DeclaredIdentity {
+        author_id: MENU_DEFINITIONS[7].author_id(),
+        node_id: MENU_BAR_NODE_ID_BASE + 7,
+    },
+    // The band 92..=99 is full: WINDOW, AGENDA and MAIL have the fixed ids 57..=59.
+    DeclaredIdentity {
+        author_id: MENU_DEFINITIONS[8].author_id(),
+        node_id: menu_node_id(8),
+    },
+    DeclaredIdentity {
+        author_id: MENU_DEFINITIONS[9].author_id(),
+        node_id: menu_node_id(9),
+    },
+    DeclaredIdentity {
+        author_id: MENU_DEFINITIONS[10].author_id(),
+        node_id: menu_node_id(10),
     },
     // MT-016 command-palette overlay container nodes, fresh band 11..=13: above the theme toggle (10),
     // below the chrome title bar (20) and the pane id base (100). The palette renders ONLY while
@@ -442,6 +505,21 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
     DeclaredIdentity {
         author_id: SETTINGS_LIST_AUTHOR_ID,
         node_id: SETTINGS_LIST_NODE_ID,
+    },
+    // WP-KERNEL-012 MT-064 FEMS "Propose to Memory" dialog ROOT (Role::Dialog, modal), fresh band slot
+    // 25: above the settings band (17..=19) / chrome (20..=21) / search-rail band (22..=24), below the
+    // dividers (30..=31) and the pane id base (100). The dialog renders ONLY while the proposal dialog is
+    // open (closed by default), so the default-seed live tree never contains it (like the palette /
+    // switcher / settings overlay nodes); the collision test still covers its fixed id here so it can
+    // never overlap any other declared identity (RISK-010, MC-010, AC-007). The three class RADIOS
+    // (fems-class-{episodic|semantic|procedural}, Role::RadioButton) + the confirm BUTTON
+    // (fems-propose-confirm, Role::Button) are NON-container controls addressed by their stable author_id
+    // STRING in egui's hashed id space (the same pattern as the settings-dialog form controls / palette
+    // command rows / palette Close button), so they are not enumerated here — only the fixed dialog ROOT
+    // id is. The single source of truth for the id + author_id is `fems::memory_proposal`.
+    DeclaredIdentity {
+        author_id: FEMS_PROPOSE_DIALOG_AUTHOR_ID,
+        node_id: FEMS_PROPOSE_DIALOG_NODE_ID,
     },
     // MT-022 bottom search rail fixed CONTROLS, fresh band 22..=24: above the theme toggle (10) /
     // command-palette (11..=13) / quick-switcher (14..=16) / settings (17..=19) / chrome (20..=21)
@@ -652,9 +730,51 @@ mod tests {
             );
         }
 
+        for &author_id in DECLARED_HASHED_AUTHOR_IDS {
+            assert!(
+                seen_authors.insert(author_id),
+                "duplicate registered hashed author_id '{author_id}'",
+            );
+        }
+
+        let mut seen_hashed_node_ids = seen_ids.clone();
+        for &author_id in DECLARED_HASHED_AUTHOR_IDS {
+            let node_id = egui::Id::new(author_id).value();
+            assert!(
+                seen_hashed_node_ids.insert(node_id),
+                "egui hash collision for registered author_id '{author_id}' at NodeId {node_id}"
+            );
+        }
+        let long_stage_ids = [
+            format!("{STAGE_ROUTED_CONTENT_AUTHOR_ID}.{}-a", "x".repeat(4096)),
+            format!("{STAGE_ROUTED_CONTENT_AUTHOR_ID}.{}-b", "x".repeat(4096)),
+        ];
+        assert_ne!(
+            egui::Id::new(&long_stage_ids[0]).value(),
+            egui::Id::new(&long_stage_ids[1]).value(),
+            "distinct long Stage author ids must remain distinct in egui's hashed id space"
+        );
+
+        let mut seen_prefixes = HashSet::new();
+        for &prefix in DECLARED_HASHED_AUTHOR_ID_PREFIXES {
+            assert!(
+                seen_prefixes.insert(prefix),
+                "duplicate registered hashed author_id prefix '{prefix}'",
+            );
+            assert!(
+                DECLARED_HASHED_AUTHOR_IDS
+                    .iter()
+                    .all(|author_id| !author_id.starts_with(prefix)),
+                "dynamic author_id prefix '{prefix}' overlaps a fixed registered author id"
+            );
+        }
+
         // Sanity: the set is non-empty and counts match (no silent dedup hid a collision).
         assert_eq!(seen_ids.len(), DECLARED_IDENTITIES.len());
-        assert_eq!(seen_authors.len(), DECLARED_IDENTITIES.len());
+        assert_eq!(
+            seen_authors.len(),
+            DECLARED_IDENTITIES.len() + DECLARED_HASHED_AUTHOR_IDS.len()
+        );
     }
 
     /// The gate flags a clickable node with no author_id, and accepts one once an author_id is set.
@@ -671,7 +791,10 @@ mod tests {
         update.nodes.push((accesskit::NodeId(2), btn));
 
         let unnamed = std::panic::catch_unwind(|| assert_no_unnamed_interactive(&update));
-        assert!(unnamed.is_err(), "gate must panic on an unnamed clickable node");
+        assert!(
+            unnamed.is_err(),
+            "gate must panic on an unnamed clickable node"
+        );
 
         // Same node, now named -> passes, and reports 1 interactive node inspected.
         let mut named_update = accesskit::TreeUpdate {
@@ -697,12 +820,14 @@ mod tests {
         };
         // A label with no actions and a group container -- neither carries an author_id, and neither
         // should trip the gate.
-        update
-            .nodes
-            .push((accesskit::NodeId(2), accesskit::Node::new(accesskit::Role::Label)));
-        update
-            .nodes
-            .push((accesskit::NodeId(3), accesskit::Node::new(accesskit::Role::Group)));
+        update.nodes.push((
+            accesskit::NodeId(2),
+            accesskit::Node::new(accesskit::Role::Label),
+        ));
+        update.nodes.push((
+            accesskit::NodeId(3),
+            accesskit::Node::new(accesskit::Role::Group),
+        ));
         let count = assert_no_unnamed_interactive(&update);
         assert_eq!(count, 0, "no interactive nodes present");
     }

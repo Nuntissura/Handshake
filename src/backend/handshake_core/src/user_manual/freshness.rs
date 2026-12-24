@@ -3,14 +3,15 @@
 //!
 //! Three-way comparison:
 //! * seed corpus (compiled into THIS binary — what the manual should say),
-//! * `user_manual_*` PostgreSQL rows (what the manual DOES say),
+//! * `user_manual_*` embedded SurrealDB rows (what the manual DOES say),
 //! * [`registry::wp009_surface_registry`] (what the product DOES serve;
 //!   runtime-probed by the doc-vs-runtime tests).
 //!
 //! Verdict vocabulary (stable, machine-consumable):
 //! * `current`            — page row matches the compiled-in content hash.
 //! * `stale_content`      — page row exists but its hash differs from the
-//!                          seed (changed seed without resync, or tampering).
+//!                          seed (changed seed without resync, or tampering),
+//!                          or the seed does not declare the stored page.
 //! * `missing_page`       — the seed expects a page the DB does not hold.
 //! * `uncovered_surface`  — a registry surface has NO `http_route` anchor on
 //!                          any page (spec 10.15.8 build-rule defect).
@@ -33,7 +34,7 @@ use super::registry::wp009_surface_registry;
 use super::seed::{corpus_hash, seed_corpus};
 use super::store::{UserManualStore, LIST_CAP};
 use super::USER_MANUAL_VERSION;
-use crate::storage::postgres::PostgresDatabase;
+use crate::storage::surreal::SurrealDatabase;
 use crate::storage::StorageResult;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -95,7 +96,7 @@ pub struct FreshnessReport {
 }
 
 /// Run the full freshness check against the live database.
-pub async fn check_freshness(db: &PostgresDatabase) -> StorageResult<FreshnessReport> {
+pub async fn check_freshness(db: &SurrealDatabase) -> StorageResult<FreshnessReport> {
     let store = UserManualStore::new(db);
     let corpus = seed_corpus();
     let seed_hash = corpus_hash(&corpus);
@@ -103,13 +104,24 @@ pub async fn check_freshness(db: &PostgresDatabase) -> StorageResult<FreshnessRe
 
     // 1) Version metadata.
     match store.get_version(USER_MANUAL_VERSION).await? {
-        Some(row) if row.seed_content_hash == seed_hash => {}
+        Some(row)
+            if row.seed_content_hash == seed_hash
+                && row.page_count == corpus.pages.len() as i32
+                && row.tool_count == corpus.tools.len() as i32
+                && row.feature_count == corpus.features.len() as i32 => {}
         Some(row) => verdicts.push(FreshnessVerdict {
             kind: FreshnessVerdictKind::UnseededVersion,
             subject: USER_MANUAL_VERSION.to_string(),
             detail: format!(
-                "stored seed hash {} != compiled-in corpus hash {} — run POST /usermanual/resync",
-                row.seed_content_hash, seed_hash
+                "stored version metadata differs from the compiled-in corpus: hash {}/{}, pages {}/{}, tools {}/{}, features {}/{} — run POST /usermanual/resync",
+                row.seed_content_hash,
+                seed_hash,
+                row.page_count,
+                corpus.pages.len(),
+                row.tool_count,
+                corpus.tools.len(),
+                row.feature_count,
+                corpus.features.len(),
             ),
         }),
         None => verdicts.push(FreshnessVerdict {
@@ -163,6 +175,25 @@ pub async fn check_freshness(db: &PostgresDatabase) -> StorageResult<FreshnessRe
                     });
                 }
             }
+        }
+    }
+
+    // A stored page that the seed does not declare is not current either.
+    for stored in &stored_pages {
+        if !seed_slugs.contains(stored.slug.as_str()) {
+            verdicts.push(FreshnessVerdict {
+                kind: FreshnessVerdictKind::StaleContent,
+                subject: stored.slug.clone(),
+                detail: if stored.source_kind == "builtin_seed" {
+                    "database holds a page the seed corpus does not declare — run POST /usermanual/resync to remove it"
+                        .to_string()
+                } else {
+                    format!(
+                        "database holds a page the seed corpus does not declare; its source kind is {}, so POST /usermanual/resync keeps it",
+                        stored.source_kind
+                    )
+                },
+            });
         }
     }
 

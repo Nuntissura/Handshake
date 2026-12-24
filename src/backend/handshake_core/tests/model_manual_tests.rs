@@ -172,7 +172,7 @@ fn process_ledger_wired_surface_is_manualized() {
         .expect("process ledger command");
     assert_eq!(process_ledger.status, CommandStatus::Wired);
     assert!(process_ledger.schema_fields.contains(&"process_uuid"));
-    assert!(process_ledger.expected_output.contains("Postgres"));
+    assert!(process_ledger.expected_output.contains("SurrealDB"));
 
     let overflow = manual
         .command_reference
@@ -438,6 +438,10 @@ fn manual_covers_atelier_core_data_surfaces() {
     for (command_id, route) in [
         ("atelier_open_intake_batch", "/atelier/intake/batches"),
         (
+            "atelier_add_intake_item",
+            "/atelier/intake/batches/:batch_id/items",
+        ),
+        (
             "atelier_list_intake_batch_items",
             "/atelier/intake/batches/:batch_id/items",
         ),
@@ -623,7 +627,10 @@ fn manual_covers_pose_comfy_surfaces() {
             CommandStatus::Planned,
             "{planned_id} must be Planned (no Axum route exists for it)"
         );
-        assert_eq!(command.ipc_channel, None, "{planned_id} must not claim a route");
+        assert_eq!(
+            command.ipc_channel, None,
+            "{planned_id} must not claim a route"
+        );
     }
 }
 
@@ -879,7 +886,9 @@ fn manual_covers_diagnostics_surfaces() {
             .command_reference
             .iter()
             .find(|command| command.id == wired_library_id)
-            .unwrap_or_else(|| panic!("missing diagnostics merge/guard command {wired_library_id}"));
+            .unwrap_or_else(|| {
+                panic!("missing diagnostics merge/guard command {wired_library_id}")
+            });
         assert_eq!(
             command.status,
             CommandStatus::Wired,
@@ -930,7 +939,7 @@ fn manual_covers_diagnostics_surfaces() {
         "diagnostics_debug_bundle_export must cite its executable implementation"
     );
 
-    // The manual version moved to the smoke-path bundle-export wired increment
+    // The manual version includes the Local account HTTP workflow
     // (HBR-MAN-001: wired-surface diff bumps MANUAL_VERSION).
-    assert_eq!(MANUAL_VERSION, "1.5.0");
+    assert_eq!(MANUAL_VERSION, "1.6.0");
 }

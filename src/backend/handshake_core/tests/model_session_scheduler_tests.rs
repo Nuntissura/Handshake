@@ -1,5 +1,7 @@
 use std::{
-    sync::Arc,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -24,9 +26,8 @@ use handshake_core::mcp::gate::{
 use handshake_core::mcp::jsonrpc::{JsonRpcMessage, JsonRpcResponse};
 use handshake_core::mcp::transport::duplex::DuplexTransport;
 use handshake_core::storage::{
-    postgres::PostgresDatabase, AccessMode, AiJob, Database, JobKind, JobMetrics, JobState,
-    ModelSession, ModelSessionState, NewAiJob, NewModelSession, SafetyMode, SessionMessageRole,
-    StorageError,
+    AccessMode, AiJob, Database, JobKind, JobMetrics, JobState, ModelSession, ModelSessionState,
+    NewAiJob, NewModelSession, SafetyMode, SessionMessageRole, StorageError,
 };
 use handshake_core::workflows::{
     cancel_model_run_job, revoke_consent_receipt_for_model_runs, start_workflow_for_job,
@@ -34,9 +35,10 @@ use handshake_core::workflows::{
 };
 use handshake_core::AppState;
 use serde_json::{json, Value};
-use sqlx::Connection;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter, DuplexStream};
 use uuid::Uuid;
+
+mod atelier_surreal_support;
 
 struct EchoLlmClient {
     profile: ModelProfile,
@@ -84,174 +86,171 @@ impl ConsentProvider for AllowAllConsent {
     }
 }
 
-async fn setup_state() -> Result<Option<AppState>, Box<dyn std::error::Error>> {
+/// Live [`SessionWorktreeRootGuard`]s in this test process. The worktree root below is per process,
+/// so only the last guard to drop cleans it; holding the lock during cleanup blocks a concurrent
+/// `setup_state` until the root is gone.
+static SESSION_WORKTREE_ROOT_USERS: Mutex<usize> = Mutex::new(0);
+
+/// MT-165 (CX-GIT-001/003): owns the per-process `HANDSHAKE_SESSION_WORKTREE_ROOT` this file sets.
+/// On drop (pass or panic unwinding) the last user removes every git worktree registered under
+/// that root (`git worktree remove --force` on the owning repo, then `git worktree prune`) and the
+/// root itself. It only touches direct children of its own recorded root, checks containment by
+/// canonical path, and refuses any recursive delete through a reparse point (AC-165-3).
+struct SessionWorktreeRootGuard {
+    root: PathBuf,
+    repo: PathBuf,
+}
+
+impl SessionWorktreeRootGuard {
+    fn acquire(root: PathBuf) -> Self {
+        *SESSION_WORKTREE_ROOT_USERS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) += 1;
+        Self {
+            root,
+            repo: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        }
+    }
+}
+
+impl Drop for SessionWorktreeRootGuard {
+    fn drop(&mut self) {
+        let mut users = SESSION_WORKTREE_ROOT_USERS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *users = users.saturating_sub(1);
+        if *users == 0 {
+            remove_owned_session_worktrees(&self.repo, &self.root);
+        }
+    }
+}
+
+fn is_reparse_point(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    metadata.file_type().is_symlink()
+}
+
+fn tree_has_reparse_point(dir: &Path) -> bool {
+    if is_reparse_point(dir) {
+        return true;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        is_reparse_point(&path) || (path.is_dir() && tree_has_reparse_point(&path))
+    })
+}
+
+fn git_worktree(repo: &Path, args: &[&str], path: Option<&Path>) {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(repo)
+        .args(["-c", "core.longpaths=true", "worktree"])
+        .args(args);
+    if let Some(path) = path {
+        command.arg(path);
+    }
+    let _ = command.output();
+}
+
+fn remove_owned_session_worktrees(repo: &Path, root: &Path) {
+    if !root.exists() {
+        git_worktree(repo, &["prune"], None);
+        return;
+    }
+    if is_reparse_point(root) {
+        eprintln!(
+            "MT-165 cleanup refused: session worktree root {} is a reparse point",
+            root.display()
+        );
+        return;
+    }
+    let Ok(canonical_root) = std::fs::canonicalize(root) else {
+        return;
+    };
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let contained = std::fs::canonicalize(&path)
+                .map(|canonical| canonical.starts_with(&canonical_root))
+                .unwrap_or(false);
+            if !contained || is_reparse_point(&path) {
+                eprintln!(
+                    "MT-165 cleanup skipped {}: outside the owned root or a reparse point",
+                    path.display()
+                );
+                continue;
+            }
+            git_worktree(repo, &["remove", "--force"], Some(&path));
+        }
+    }
+    git_worktree(repo, &["prune"], None);
+    if tree_has_reparse_point(root) {
+        eprintln!(
+            "MT-165 cleanup refused: {} still contains a reparse point",
+            root.display()
+        );
+        return;
+    }
+    if let Err(error) = std::fs::remove_dir_all(root) {
+        eprintln!(
+            "MT-165 cleanup could not remove {}: {error}",
+            root.display()
+        );
+    }
+}
+
+/// The store harness plus the session worktree root guard. Fields drop in order: the store closes
+/// first, then the owned worktree root is cleaned.
+struct SchedulerFixture {
+    _harness: atelier_surreal_support::AtelierSurrealHarness,
+    _session_worktrees: SessionWorktreeRootGuard,
+}
+
+async fn setup_state() -> Result<(AppState, SchedulerFixture), Box<dyn std::error::Error>> {
+    let session_worktree_root = std::env::temp_dir().join(format!(
+        "hsk-session-worktrees-model-session-scheduler-{}",
+        std::process::id()
+    ));
+    let session_worktrees = SessionWorktreeRootGuard::acquire(session_worktree_root.clone());
     std::env::set_var(
         "HANDSHAKE_SESSION_WORKTREE_ROOT",
-        std::env::temp_dir()
-            .join(format!(
-                "hsk-session-worktrees-model-session-scheduler-{}",
-                std::process::id()
-            ))
-            .display()
-            .to_string(),
+        session_worktree_root.display().to_string(),
     );
-    let Some((storage, postgres_pool)) = scheduler_postgres_backend_from_env().await? else {
-        return Ok(None);
-    };
+    let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
 
     let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
     let llm_client: Arc<dyn LlmClient> = Arc::new(EchoLlmClient::new());
 
-    Ok(Some(AppState {
-        storage,
-        postgres_pool,
-        flight_recorder: flight_recorder.clone(),
-        diagnostics: flight_recorder,
-        llm_client,
-        capability_registry: Arc::new(CapabilityRegistry::new()),
-        session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-    }))
+    Ok((
+        AppState {
+            storage: harness.database.clone(),
+            surreal: harness.storage.clone(),
+            flight_recorder: flight_recorder.clone(),
+            diagnostics: flight_recorder,
+            llm_client,
+            capability_registry: Arc::new(CapabilityRegistry::new()),
+            session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+        },
+        SchedulerFixture {
+            _harness: harness,
+            _session_worktrees: session_worktrees,
+        },
+    ))
 }
-
-async fn scheduler_postgres_backend_from_env(
-) -> Result<Option<(Arc<dyn Database>, sqlx::postgres::PgPool)>, Box<dyn std::error::Error>> {
-    let Ok(url) = std::env::var("POSTGRES_TEST_URL") else {
-        return Ok(None);
-    };
-
-    let mut conn = sqlx::PgConnection::connect(&url).await?;
-    let schema = format!("model_session_scheduler_test_{}", Uuid::now_v7().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&mut conn)
-        .await?;
-    drop(conn);
-
-    let sep = if url.contains('?') { "&" } else { "?" };
-    let schema_url = format!("{url}{sep}options=-csearch_path%3D{schema}");
-    let mut schema_conn = sqlx::PgConnection::connect(&schema_url).await?;
-    install_scheduler_test_schema(&mut schema_conn).await?;
-    drop(schema_conn);
-
-    let db = PostgresDatabase::connect(&schema_url, 5).await?;
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(5)
-        .connect(&schema_url)
-        .await?;
-    Ok(Some((db.into_arc(), pool)))
-}
-
-async fn install_scheduler_test_schema(
-    conn: &mut sqlx::PgConnection,
-) -> Result<(), Box<dyn std::error::Error>> {
-    // These tests exercise model-session scheduling behavior. Replaying the full app migration set
-    // per test schema is unrelated to that contract and pushes the suite past the bounded test run.
-    sqlx::query(
-        r#"
-        CREATE TABLE IF NOT EXISTS ai_jobs (
-            id TEXT PRIMARY KEY NOT NULL,
-            trace_id TEXT NOT NULL,
-            workflow_run_id TEXT,
-            job_kind TEXT NOT NULL,
-            status TEXT NOT NULL,
-            status_reason TEXT NOT NULL DEFAULT 'queued',
-            error_message TEXT,
-            protocol_id TEXT NOT NULL,
-            profile_id TEXT NOT NULL,
-            capability_profile_id TEXT NOT NULL,
-            access_mode TEXT NOT NULL,
-            safety_mode TEXT NOT NULL,
-            entity_refs TEXT NOT NULL DEFAULT '[]',
-            planned_operations TEXT NOT NULL DEFAULT '[]',
-            metrics TEXT NOT NULL DEFAULT '{"duration_ms":0,"total_tokens":0,"input_tokens":0,"output_tokens":0,"tokens_planner":0,"tokens_executor":0,"entities_read":0,"entities_written":0,"validators_run_count":0}',
-            job_inputs TEXT,
-            job_outputs TEXT,
-            is_pinned INTEGER NOT NULL DEFAULT 0,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-        "#,
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    sqlx::query(
-        r#"
-        CREATE TABLE IF NOT EXISTS workflow_runs (
-            id TEXT PRIMARY KEY NOT NULL,
-            job_id TEXT NOT NULL REFERENCES ai_jobs(id) ON DELETE CASCADE,
-            status TEXT NOT NULL,
-            last_heartbeat TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-        "#,
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_ai_jobs_gc ON ai_jobs(status, created_at, is_pinned)",
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    sqlx::query(
-        r#"
-        CREATE TABLE IF NOT EXISTS ai_job_mcp_fields (
-            job_id TEXT PRIMARY KEY NOT NULL REFERENCES ai_jobs(id) ON DELETE CASCADE,
-            mcp_server_id TEXT,
-            mcp_call_id TEXT,
-            mcp_progress_token TEXT
-        )
-        "#,
-    )
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_job_mcp_fields_progress_token ON ai_job_mcp_fields(mcp_progress_token)",
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    sqlx::query(
-        r#"
-        CREATE TABLE IF NOT EXISTS workflow_node_executions (
-            id TEXT PRIMARY KEY NOT NULL,
-            workflow_run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-            node_id TEXT NOT NULL,
-            node_type TEXT NOT NULL,
-            status TEXT NOT NULL,
-            sequence INTEGER NOT NULL,
-            input_payload TEXT NULL,
-            output_payload TEXT NULL,
-            error_message TEXT NULL,
-            started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            finished_at TIMESTAMPTZ NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-        "#,
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_wne_run_sequence ON workflow_node_executions (workflow_run_id, sequence)",
-    )
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_wne_run_node ON workflow_node_executions (workflow_run_id, node_id)",
-    )
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_wne_status ON workflow_node_executions (status)")
-        .execute(&mut *conn)
-        .await?;
-
-    Ok(())
-}
-
 fn hex64(ch: char) -> String {
     std::iter::repeat(ch).take(64).collect()
 }
@@ -268,12 +267,16 @@ fn is_terminal_state(state: &JobState) -> bool {
     )
 }
 
+/// Floor for every job wait in this file. A model_run allocates its session worktree with a full
+/// `git worktree add --detach` checkout of the owning repo (workspace_safety.rs
+/// ensure_session_worktree_allocation) while the job is `running`; under a union round's disk load
+/// that checkout alone exceeded the former 60 s floor (MT-165 r2: git worktree child alive
+/// 13:51:33-13:52:12Z, job still `running` at the deadline). The bound stays below the per-test
+/// terminate-after budget (setup + workflow start + wait < 300 s).
+const MIN_JOB_WAIT_MS: u64 = 180_000;
+
 fn wait_timeout_ms(timeout_ms: u64) -> u64 {
-    if std::env::var_os("POSTGRES_TEST_URL").is_some() {
-        timeout_ms.max(60_000)
-    } else {
-        timeout_ms
-    }
+    timeout_ms.max(MIN_JOB_WAIT_MS)
 }
 
 async fn wait_for_state(
@@ -358,6 +361,7 @@ async fn seed_active_model_session(
     let session = state
         .storage
         .upsert_model_session(NewModelSession {
+            engine_profile_binding: None,
             session_id: session_id.to_string(),
             parent_session_id: parent_session_id.map(ToString::to_string),
             spawn_depth: 0,
@@ -374,7 +378,9 @@ async fn seed_active_model_session(
             consent_receipt_id: None,
             capability_grants: capability_grants.iter().map(ToString::to_string).collect(),
             capability_token_ids: None,
-            job_id: Some(Uuid::now_v7()),
+            // `model_sessions.job_id` is a referential link (`record<ai_jobs>`,
+            // ASSERT record::exists); a seeded session has no real job.
+            job_id: None,
             checkpoint_artifact_id: None,
             last_checkpoint_at: None,
             checkpoint_count: 0,
@@ -572,9 +578,7 @@ fn valid_cloud_bundle_for_model_run(
 #[tokio::test]
 async fn model_run_persists_session_and_artifact_first_messages(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
     let assistant_artifact = format!("artifact:{session_id}:assistant");
 
@@ -604,11 +608,16 @@ async fn model_run_persists_session_and_artifact_first_messages(
     )
     .await?;
 
-    let run = start_workflow_for_job(&state, job.clone()).await?;
+    let run = start_workflow_for_job(&state, job.clone(), None).await?;
     assert!(matches!(run.status, JobState::Queued | JobState::Running));
 
     let final_job = wait_for_terminal_job(&state, job.job_id, 8_000).await;
-    assert_eq!(final_job.state, JobState::Completed);
+    assert_eq!(
+        final_job.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        final_job.status_reason
+    );
 
     let session = state.storage.get_model_session(&session_id).await?;
     assert_eq!(session.job_id, Some(job.job_id));
@@ -680,9 +689,7 @@ async fn model_run_persists_session_and_artifact_first_messages(
 #[tokio::test]
 async fn trust001_external_system_role_is_downgraded_to_user_with_attribution(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
     let assistant_artifact = format!("artifact:{session_id}:assistant");
 
@@ -712,9 +719,14 @@ async fn trust001_external_system_role_is_downgraded_to_user_with_attribution(
     )
     .await?;
 
-    start_workflow_for_job(&state, job.clone()).await?;
+    start_workflow_for_job(&state, job.clone(), None).await?;
     let final_job = wait_for_terminal_job(&state, job.job_id, 8_000).await;
-    assert_eq!(final_job.state, JobState::Completed);
+    assert_eq!(
+        final_job.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        final_job.status_reason
+    );
 
     let messages = state.storage.list_session_messages(&session_id).await?;
     let injected = messages
@@ -737,9 +749,7 @@ async fn trust001_external_system_role_is_downgraded_to_user_with_attribution(
 #[tokio::test]
 async fn trust002_cross_session_provenance_fields_are_persisted(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
     let assistant_artifact = format!("artifact:{session_id}:assistant");
     let source_session_id = format!("source-{}", Uuid::now_v7());
@@ -773,9 +783,14 @@ async fn trust002_cross_session_provenance_fields_are_persisted(
     )
     .await?;
 
-    start_workflow_for_job(&state, job.clone()).await?;
+    start_workflow_for_job(&state, job.clone(), None).await?;
     let final_job = wait_for_terminal_job(&state, job.job_id, 8_000).await;
-    assert_eq!(final_job.state, JobState::Completed);
+    assert_eq!(
+        final_job.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        final_job.status_reason
+    );
 
     let messages = state.storage.list_session_messages(&session_id).await?;
     let routed = messages
@@ -804,9 +819,7 @@ async fn trust002_cross_session_provenance_fields_are_persisted(
 
 #[tokio::test]
 async fn trust002_partial_provenance_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
 
     let job = create_model_run_job(
@@ -831,7 +844,7 @@ async fn trust002_partial_provenance_is_rejected() -> Result<(), Box<dyn std::er
     )
     .await?;
 
-    let err = start_workflow_for_job(&state, job.clone())
+    let err = start_workflow_for_job(&state, job.clone(), None)
         .await
         .expect_err("expected provenance validation failure");
     assert!(
@@ -845,9 +858,7 @@ async fn trust002_partial_provenance_is_rejected() -> Result<(), Box<dyn std::er
 
 #[tokio::test]
 async fn model_run_cloud_consent_blocks_without_bundle() -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
     let assistant_artifact = format!("artifact:{session_id}:assistant");
     let consent_receipt_id = format!("cr-{}", Uuid::now_v7());
@@ -879,7 +890,7 @@ async fn model_run_cloud_consent_blocks_without_bundle() -> Result<(), Box<dyn s
     )
     .await?;
 
-    let run = start_workflow_for_job(&state, job.clone()).await?;
+    let run = start_workflow_for_job(&state, job.clone(), None).await?;
     assert!(matches!(run.status, JobState::Queued | JobState::Running));
 
     let awaiting = wait_for_state(&state, job.job_id, JobState::AwaitingUser, 8_000).await;
@@ -918,9 +929,7 @@ async fn model_run_cloud_consent_blocks_without_bundle() -> Result<(), Box<dyn s
 #[tokio::test]
 async fn model_run_cloud_consent_allows_with_valid_bundle() -> Result<(), Box<dyn std::error::Error>>
 {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
     let assistant_artifact = format!("artifact:{session_id}:assistant");
     let consent_receipt_id = format!("cr-{}", Uuid::now_v7());
@@ -962,11 +971,16 @@ async fn model_run_cloud_consent_allows_with_valid_bundle() -> Result<(), Box<dy
     )
     .await?;
 
-    let run = start_workflow_for_job(&state, job.clone()).await?;
+    let run = start_workflow_for_job(&state, job.clone(), None).await?;
     assert!(matches!(run.status, JobState::Queued | JobState::Running));
 
     let final_job = wait_for_terminal_job(&state, job.job_id, 8_000).await;
-    assert_eq!(final_job.state, JobState::Completed);
+    assert_eq!(
+        final_job.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        final_job.status_reason
+    );
 
     let session = state.storage.get_model_session(&session_id).await?;
     assert_eq!(session.state, ModelSessionState::Completed);
@@ -1008,9 +1022,7 @@ async fn model_run_cloud_consent_allows_with_valid_bundle() -> Result<(), Box<dy
 #[tokio::test]
 async fn model_run_scheduler_queues_not_drop_and_dispatch_is_deterministic(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
 
     let first = create_model_run_job(
         &state,
@@ -1053,16 +1065,31 @@ async fn model_run_scheduler_queues_not_drop_and_dispatch_is_deterministic(
     )
     .await?;
 
-    start_workflow_for_job(&state, first.clone()).await?;
-    start_workflow_for_job(&state, second.clone()).await?;
-    start_workflow_for_job(&state, third.clone()).await?;
+    start_workflow_for_job(&state, first.clone(), None).await?;
+    start_workflow_for_job(&state, second.clone(), None).await?;
+    start_workflow_for_job(&state, third.clone(), None).await?;
 
     let done_first = wait_for_terminal_job(&state, first.job_id, 180_000).await;
     let done_second = wait_for_terminal_job(&state, second.job_id, 180_000).await;
     let done_third = wait_for_terminal_job(&state, third.job_id, 180_000).await;
-    assert_eq!(done_first.state, JobState::Completed);
-    assert_eq!(done_second.state, JobState::Completed);
-    assert_eq!(done_third.state, JobState::Completed);
+    assert_eq!(
+        done_first.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        done_first.status_reason
+    );
+    assert_eq!(
+        done_second.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        done_second.status_reason
+    );
+    assert_eq!(
+        done_third.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        done_third.status_reason
+    );
 
     let events = state
         .flight_recorder
@@ -1139,9 +1166,7 @@ async fn model_run_scheduler_queues_not_drop_and_dispatch_is_deterministic(
 #[tokio::test]
 async fn model_run_cancellation_is_cooperative_and_cancelled_not_failed(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
 
     let job = create_model_run_job(
@@ -1158,7 +1183,7 @@ async fn model_run_cancellation_is_cooperative_and_cancelled_not_failed(
     )
     .await?;
 
-    start_workflow_for_job(&state, job.clone()).await?;
+    start_workflow_for_job(&state, job.clone(), None).await?;
     wait_for_state(&state, job.job_id, JobState::Running, 5_000).await;
 
     cancel_model_run_job(
@@ -1219,9 +1244,7 @@ async fn model_run_cancellation_is_cooperative_and_cancelled_not_failed(
 #[tokio::test]
 async fn consent_revocation_cancels_pending_model_runs_and_blocks_sessions(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
     let assistant_artifact = format!("artifact:{session_id}:assistant");
     let consent_receipt_id = format!("cr-{}", Uuid::now_v7());
@@ -1264,7 +1287,7 @@ async fn consent_revocation_cancels_pending_model_runs_and_blocks_sessions(
     )
     .await?;
 
-    start_workflow_for_job(&state, job.clone()).await?;
+    start_workflow_for_job(&state, job.clone(), None).await?;
     wait_for_state(&state, job.job_id, JobState::Running, 5_000).await;
 
     let cancelled = revoke_consent_receipt_for_model_runs(
@@ -1303,9 +1326,7 @@ async fn consent_revocation_cancels_pending_model_runs_and_blocks_sessions(
 #[tokio::test]
 async fn session_observability_spans_bind_model_runs_and_tool_calls(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
     let assistant_artifact = format!("artifact:{session_id}:assistant");
 
@@ -1339,11 +1360,16 @@ async fn session_observability_spans_bind_model_runs_and_tool_calls(
     )
     .await?;
 
-    let run = start_workflow_for_job(&state, job.clone()).await?;
+    let run = start_workflow_for_job(&state, job.clone(), None).await?;
     assert!(matches!(run.status, JobState::Queued | JobState::Running));
 
     let final_job = wait_for_terminal_job(&state, job.job_id, 8_000).await;
-    assert_eq!(final_job.state, JobState::Completed);
+    assert_eq!(
+        final_job.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        final_job.status_reason
+    );
 
     let workflow_run_id = final_job
         .workflow_run_id
@@ -1808,9 +1834,7 @@ fn session_scheduler_event_payloads_are_validated() {
 #[tokio::test]
 async fn model_run_spawn_request_within_contracts_is_accepted(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let parent_session_id = format!("parent-{}", Uuid::now_v7());
     seed_active_model_session(&state, &parent_session_id, None, &["fs.read", "net.http"]).await?;
 
@@ -1834,7 +1858,7 @@ async fn model_run_spawn_request_within_contracts_is_accepted(
     )
     .await?;
 
-    start_workflow_for_job(&state, child_job).await?;
+    start_workflow_for_job(&state, child_job, None).await?;
 
     let events = state
         .flight_recorder
@@ -1880,9 +1904,7 @@ async fn model_run_spawn_request_within_contracts_is_accepted(
 #[tokio::test]
 async fn model_run_spawn_request_rejected_when_depth_exceeds_max(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let parent_session_id = format!("parent-{}", Uuid::now_v7());
     seed_active_model_session(
         &state,
@@ -1911,7 +1933,7 @@ async fn model_run_spawn_request_rejected_when_depth_exceeds_max(
     )
     .await?;
 
-    let err = start_workflow_for_job(&state, child_job).await;
+    let err = start_workflow_for_job(&state, child_job, None).await;
     assert!(err.is_err());
     let message = err.expect_err("expected spawn rejection").to_string();
     assert!(message.contains("INV-SPAWN-001"));
@@ -1947,9 +1969,7 @@ async fn model_run_spawn_request_rejected_when_depth_exceeds_max(
 #[tokio::test]
 async fn model_run_spawn_request_rejected_when_children_exceeds_limit(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let parent_session_id = format!("parent-{}", Uuid::now_v7());
     seed_active_model_session(
         &state,
@@ -1995,7 +2015,7 @@ async fn model_run_spawn_request_rejected_when_children_exceeds_limit(
     )
     .await?;
 
-    let err = start_workflow_for_job(&state, rejected_child_job).await;
+    let err = start_workflow_for_job(&state, rejected_child_job, None).await;
     assert!(err.is_err());
     let message = err.expect_err("expected spawn rejection").to_string();
     assert!(message.contains("INV-SPAWN-002"));
@@ -2027,9 +2047,7 @@ async fn model_run_spawn_request_rejected_when_children_exceeds_limit(
 #[tokio::test]
 async fn model_run_spawn_request_rejected_when_capability_widens(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let parent_session_id = format!("parent-{}", Uuid::now_v7());
     seed_active_model_session(&state, &parent_session_id, None, &["fs.read"]).await?;
 
@@ -2052,7 +2070,7 @@ async fn model_run_spawn_request_rejected_when_capability_widens(
     )
     .await?;
 
-    let err = start_workflow_for_job(&state, child_job).await;
+    let err = start_workflow_for_job(&state, child_job, None).await;
     assert!(err.is_err());
     let message = err.expect_err("expected spawn rejection").to_string();
     assert!(message.contains("TRUST-003"));
@@ -2084,9 +2102,7 @@ async fn model_run_spawn_request_rejected_when_capability_widens(
 #[tokio::test]
 async fn model_run_spawn_announce_back_event_is_emitted_for_parented_completion(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let parent_session_id = format!("parent-{}", Uuid::now_v7());
     seed_active_model_session(&state, &parent_session_id, None, &["fs.read", "net.http"]).await?;
 
@@ -2110,10 +2126,15 @@ async fn model_run_spawn_announce_back_event_is_emitted_for_parented_completion(
     )
     .await?;
 
-    start_workflow_for_job(&state, child_job.clone()).await?;
+    start_workflow_for_job(&state, child_job.clone(), None).await?;
 
     let terminal_job = wait_for_terminal_job(&state, child_job.job_id, 10_000).await;
-    assert_eq!(terminal_job.state, JobState::Completed);
+    assert_eq!(
+        terminal_job.state,
+        JobState::Completed,
+        "job did not complete (MT-159 diagnostic): status_reason={:?}",
+        terminal_job.status_reason
+    );
 
     let events = state
         .flight_recorder
@@ -2163,9 +2184,7 @@ async fn model_run_spawn_announce_back_event_is_emitted_for_parented_completion(
 #[tokio::test]
 async fn model_run_cancellation_cascades_to_descendants() -> Result<(), Box<dyn std::error::Error>>
 {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let parent_session_id = format!("parent-{}", Uuid::now_v7());
     let child_session_id = format!("child-{}", Uuid::now_v7());
     let grandchild_session_id = format!("grandchild-{}", Uuid::now_v7());
@@ -2222,9 +2241,9 @@ async fn model_run_cancellation_cascades_to_descendants() -> Result<(), Box<dyn 
     )
     .await?;
 
-    start_workflow_for_job(&state, parent_job.clone()).await?;
-    start_workflow_for_job(&state, child_job.clone()).await?;
-    start_workflow_for_job(&state, grandchild_job.clone()).await?;
+    start_workflow_for_job(&state, parent_job.clone(), None).await?;
+    start_workflow_for_job(&state, child_job.clone(), None).await?;
+    start_workflow_for_job(&state, grandchild_job.clone(), None).await?;
 
     cancel_model_run_job(
         &state,
@@ -2275,14 +2294,13 @@ async fn model_run_cancellation_cascades_to_descendants() -> Result<(), Box<dyn 
 
 #[tokio::test]
 async fn model_session_memory_policy_is_immutable() -> Result<(), Box<dyn std::error::Error>> {
-    let Some(state) = setup_state().await? else {
-        return Ok(());
-    };
+    let (state, _harness) = setup_state().await?;
     let session_id = format!("sess-{}", Uuid::now_v7());
 
     let created = state
         .storage
         .upsert_model_session(NewModelSession {
+            engine_profile_binding: None,
             session_id: session_id.clone(),
             parent_session_id: None,
             spawn_depth: 0,
@@ -2299,7 +2317,9 @@ async fn model_session_memory_policy_is_immutable() -> Result<(), Box<dyn std::e
             consent_receipt_id: None,
             capability_grants: Vec::new(),
             capability_token_ids: None,
-            job_id: Some(Uuid::now_v7()),
+            // `model_sessions.job_id` is a referential link (`record<ai_jobs>`,
+            // ASSERT record::exists); a seeded session has no real job.
+            job_id: None,
             checkpoint_artifact_id: None,
             last_checkpoint_at: None,
             checkpoint_count: 0,
@@ -2312,6 +2332,7 @@ async fn model_session_memory_policy_is_immutable() -> Result<(), Box<dyn std::e
     let err = state
         .storage
         .upsert_model_session(NewModelSession {
+            engine_profile_binding: None,
             session_id: session_id.clone(),
             parent_session_id: None,
             spawn_depth: 0,
@@ -2328,7 +2349,9 @@ async fn model_session_memory_policy_is_immutable() -> Result<(), Box<dyn std::e
             consent_receipt_id: None,
             capability_grants: Vec::new(),
             capability_token_ids: None,
-            job_id: Some(Uuid::now_v7()),
+            // `model_sessions.job_id` is a referential link (`record<ai_jobs>`,
+            // ASSERT record::exists); a seeded session has no real job.
+            job_id: None,
             checkpoint_artifact_id: None,
             last_checkpoint_at: None,
             checkpoint_count: 0,
@@ -2338,9 +2361,15 @@ async fn model_session_memory_policy_is_immutable() -> Result<(), Box<dyn std::e
         .await
         .expect_err("expected immutability violation");
 
+    // INV-SESS-004 fixes the invariant, not the error class; the embedded
+    // store reports a mid-session memory_policy change as the typed state
+    // conflict `Conflict("model session memory_policy is immutable")`
+    // (session_store.rs map_session_error, pinned by its in-source test), the
+    // same class it uses for the immutable job_id assignment. The
+    // PostgreSQL-era store rendered it as `Validation`.
     assert!(matches!(
         err,
-        StorageError::Validation(msg) if msg.contains("memory_policy")
+        StorageError::Conflict(msg) if msg.contains("memory_policy")
     ));
 
     Ok(())

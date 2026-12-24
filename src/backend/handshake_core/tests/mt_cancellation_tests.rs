@@ -73,7 +73,7 @@
 //!       across multiple sibling registrations on the same job (no
 //!       double-fire).
 //!
-//! Postgres-gated (`#[ignore]` until `POSTGRES_TEST_URL` is set):
+//! Embedded-store integration coverage:
 //!   (o) Cancelled job is marked terminal in the queue: a job that
 //!       transitions to `MicroTaskJobState::Cancelled` is no longer
 //!       returned by `claim_next` and `get_state` returns `Cancelled`.
@@ -95,6 +95,7 @@ use handshake_core::mt_executor::cancellation::{
     ForceCancelReport, HookFailure, MtCancellationCleanupHook, MtCancellationReason, MtCanceller,
 };
 use handshake_core::mt_executor::job::{MicroTaskJob, MicroTaskJobId, MicroTaskJobState};
+use surrealdb::types::SurrealValue;
 use uuid::Uuid;
 
 // ============================================================================
@@ -266,7 +267,10 @@ fn mt_186_cooperative_drain_completes_within_one_second_timeout() {
         std::thread::sleep(Duration::from_millis(5));
     }
     flipper.join().expect("flipper join");
-    assert!(observed, "cooperative cancellation must be observed within 1s");
+    assert!(
+        observed,
+        "cooperative cancellation must be observed within 1s"
+    );
     assert_eq!(
         token.reason(),
         Some(MtCancellationReason::BudgetExceeded),
@@ -294,9 +298,12 @@ fn mt_186_forced_cancellation_bypasses_cooperative_drain() {
     // No cooperative request, no polling loop, no waiting period:
     // force() runs the hook chain immediately.
     let start = Instant::now();
-    let report = c.force(id, MtCancellationReason::OperatorRequested {
-        operator_id: "op-1".to_string(),
-    });
+    let report = c.force(
+        id,
+        MtCancellationReason::OperatorRequested {
+            operator_id: "op-1".to_string(),
+        },
+    );
     let elapsed = start.elapsed();
 
     assert!(
@@ -478,14 +485,14 @@ fn mt_186_cleanup_hook_error_does_not_abort_chain() {
     );
     // Reverse-order check: registration was [fail_a, fail_b, recorder,
     // fail_c]; expected force order is [fail_c, recorder, fail_b, fail_a].
-    let names: Vec<String> = report
-        .errors
-        .iter()
-        .map(|f| f.hook_name.clone())
-        .collect();
+    let names: Vec<String> = report.errors.iter().map(|f| f.hook_name.clone()).collect();
     assert_eq!(
         names,
-        vec!["fail_c".to_string(), "fail_b".to_string(), "fail_a".to_string()],
+        vec![
+            "fail_c".to_string(),
+            "fail_b".to_string(),
+            "fail_a".to_string()
+        ],
         "failure ordering reflects reverse-registration order"
     );
 }
@@ -738,10 +745,7 @@ struct FakeLedgerReclaimer {
 
 #[async_trait::async_trait]
 impl ForcedCancelReclaimer for FakeLedgerReclaimer {
-    async fn reclaim_session(
-        &self,
-        session_id: &str,
-    ) -> Result<ReclaimRecord, ProcessLedgerError> {
+    async fn reclaim_session(&self, session_id: &str) -> Result<ReclaimRecord, ProcessLedgerError> {
         if self.fail {
             return Err(ProcessLedgerError::Store(
                 "simulated reclaim store failure".to_string(),
@@ -813,7 +817,11 @@ async fn mt_186_forced_cancel_always_reclaims_without_user_hook() {
     ledger.spawn(session, 1003);
 
     let sink = Arc::new(CapturingEventSink::default());
-    let c = reclaim_canceller(Arc::clone(&ledger), Arc::clone(&sink), Duration::from_secs(30));
+    let c = reclaim_canceller(
+        Arc::clone(&ledger),
+        Arc::clone(&sink),
+        Duration::from_secs(30),
+    );
 
     let id = MicroTaskJobId::new_v7();
     c.register_with_session(id, session);
@@ -858,7 +866,11 @@ async fn mt_186_forced_cancel_runs_builtin_reclaim_and_user_hooks() {
     let ledger = Arc::new(FakeProcessLedger::default());
     ledger.spawn(session, 2001);
     let sink = Arc::new(CapturingEventSink::default());
-    let c = reclaim_canceller(Arc::clone(&ledger), Arc::clone(&sink), Duration::from_secs(30));
+    let c = reclaim_canceller(
+        Arc::clone(&ledger),
+        Arc::clone(&sink),
+        Duration::from_secs(30),
+    );
 
     let id = MicroTaskJobId::new_v7();
     c.register_with_session(id, session);
@@ -894,6 +906,116 @@ async fn mt_186_forced_cancel_fails_loud_without_reclaimer() {
         .await
         .expect_err("must fail loud, not silently leak an orphan");
     assert_eq!(err, ForceCancelError::NoReclaimerConfigured { job_id: id });
+}
+
+// MT-172 batch-11 item 7 (WP-1 98efa4d0 tests/mt_cancellation_tests.rs:748-1045):
+// the forced-cancel record is built from the five-field scoped reclaim report and
+// counts a process only when it was killed AND its durable STOP was written.
+struct ScopedReportBackedReclaimer {
+    report: handshake_core::process_ledger::ScopedReclaimReport,
+}
+
+#[async_trait::async_trait]
+impl ForcedCancelReclaimer for ScopedReportBackedReclaimer {
+    async fn reclaim_session(&self, _session_id: &str) -> Result<ReclaimRecord, ProcessLedgerError> {
+        ReclaimRecord::try_from(self.report.clone())
+    }
+}
+
+fn scoped_reclaim_report_with_outcome(
+    session_id: &str,
+    kill_result: handshake_core::process_ledger::ScopedKillOutcome,
+    stop_event_kind: Option<handshake_core::process_ledger::LedgerEventKind>,
+) -> handshake_core::process_ledger::ScopedReclaimReport {
+    handshake_core::process_ledger::ScopedReclaimReport {
+        session_id: session_id.to_string(),
+        trigger: handshake_core::process_ledger::ScopedReclaimTrigger::OperatorCancel,
+        processes_reclaimed: vec![handshake_core::process_ledger::ScopedReclaimedProcess {
+            process_uuid: Uuid::now_v7(),
+            engine_kind: handshake_core::process_ledger::ProcessEngineKind::HelperSubprocess,
+            sandbox_adapter_id: Some("reclaim-proof-test".to_string()),
+            kill_result,
+            stop_event_kind,
+        }],
+        total_duration_ms: 1,
+    }
+}
+
+#[test]
+fn mt_186_scoped_reclaim_record_counts_only_killed_processes_with_durable_stop() {
+    let report = scoped_reclaim_report_with_outcome(
+        "sess-proven-scoped-reclaim",
+        handshake_core::process_ledger::ScopedKillOutcome::Killed,
+        Some(handshake_core::process_ledger::LedgerEventKind::Stop),
+    );
+    let expected_process_uuid = report.processes_reclaimed[0].process_uuid;
+
+    let record = ReclaimRecord::try_from(report).expect("durable kill plus STOP is proven reclaim");
+
+    assert_eq!(record.processes_reclaimed, 1);
+    assert_eq!(record.reclaimed_process_uuids, vec![expected_process_uuid]);
+}
+
+#[tokio::test]
+async fn mt_186_forced_cancel_rejects_failed_pending_and_missing_stop_scoped_reclaim_outcomes() {
+    use handshake_core::process_ledger::ScopedKillOutcome;
+    let cases = [
+        (
+            "failed",
+            ScopedKillOutcome::Failed {
+                error: "simulated kill failure".to_string(),
+            },
+            None,
+            "failed to kill",
+        ),
+        (
+            "pending-stop",
+            ScopedKillOutcome::KilledPendingStop {
+                error: "simulated STOP timeout".to_string(),
+            },
+            None,
+            "durable STOP is pending",
+        ),
+        ("missing-stop", ScopedKillOutcome::Killed, None, "without a durable STOP"),
+    ];
+
+    for (case, kill_result, stop_event_kind, expected_message) in cases {
+        let session_id = format!("sess-unproven-scoped-reclaim-{case}");
+        let sink = Arc::new(CapturingEventSink::default());
+        let event_sink: Arc<dyn ForcedCancelEventSink> = sink.clone();
+        let canceller = MtCanceller::with_reclaim(
+            Arc::new(ScopedReportBackedReclaimer {
+                report: scoped_reclaim_report_with_outcome(&session_id, kill_result, stop_event_kind),
+            }),
+            event_sink,
+            MtCancellationConfig::default(),
+        );
+        let job_id = MicroTaskJobId::new_v7();
+        canceller.register_with_session(job_id, session_id);
+
+        let error = canceller
+            .force_cancel(job_id, MtCancellationReason::SessionShutdown, None)
+            .await
+            .expect_err("unproven reclaim must prevent forced-cancel success");
+
+        match error {
+            ForceCancelError::ReclaimFailed {
+                job_id: failed_job_id,
+                message,
+            } => {
+                assert_eq!(failed_job_id, job_id);
+                assert!(
+                    message.contains(expected_message),
+                    "{case} error must explain missing reclaim proof: {message}"
+                );
+            }
+            other => panic!("{case} expected ReclaimFailed, got {other:?}"),
+        }
+        assert!(
+            sink.events.lock().unwrap().is_empty(),
+            "{case} must not emit a forced-cancel success event"
+        );
+    }
 }
 
 // (a''') Fail loud: reclaim path itself errors -> typed ReclaimFailed.
@@ -947,12 +1069,9 @@ async fn mt_186_escalation_timer_fires_builtin_for_hung_executor() {
     // `drained` always returns false: the executor is hung and never honours
     // the cooperative token. The canceller drives the timer itself.
     let outcome = c
-        .request_with_force_after(
-            id,
-            MtCancellationReason::EscalationToHardGate,
-            None,
-            || false,
-        )
+        .request_with_force_after(id, MtCancellationReason::EscalationToHardGate, None, || {
+            false
+        })
         .await
         .expect("escalation path must succeed (reclaimer wired)");
     let elapsed = start.elapsed();
@@ -968,7 +1087,10 @@ async fn mt_186_escalation_timer_fires_builtin_for_hung_executor() {
                 "hung executor's processes were force-reclaimed"
             );
             assert_eq!(forced.reclaim.processes_reclaimed, 2);
-            assert!(forced.cancelled_state.force_used, "force_used recorded true");
+            assert!(
+                forced.cancelled_state.force_used,
+                "force_used recorded true"
+            );
         }
         EscalationOutcome::Cooperative { .. } => {
             panic!("hung executor must escalate to forced, not cooperative")
@@ -1008,12 +1130,9 @@ async fn mt_186_escalation_timer_no_force_when_cooperative_drains() {
     });
 
     let outcome = c
-        .request_with_force_after(
-            id,
-            MtCancellationReason::SessionShutdown,
-            None,
-            || drained_flag.load(Ordering::SeqCst),
-        )
+        .request_with_force_after(id, MtCancellationReason::SessionShutdown, None, || {
+            drained_flag.load(Ordering::SeqCst)
+        })
         .await
         .expect("cooperative path returns Ok");
 
@@ -1028,7 +1147,11 @@ async fn mt_186_escalation_timer_no_force_when_cooperative_drains() {
         1,
         "cooperative drain must not trigger forced reclaim"
     );
-    assert_eq!(sink.events.lock().unwrap().len(), 0, "no forced-cancel event");
+    assert_eq!(
+        sink.events.lock().unwrap().len(),
+        0,
+        "no forced-cancel event"
+    );
 }
 
 // (c) force_used=true + FR-EVT-MT-CANCEL-FORCED are recorded.
@@ -1038,7 +1161,11 @@ async fn mt_186_force_used_and_forced_cancel_event_recorded() {
     let ledger = Arc::new(FakeProcessLedger::default());
     ledger.spawn(session, 6001);
     let sink = Arc::new(CapturingEventSink::default());
-    let c = reclaim_canceller(Arc::clone(&ledger), Arc::clone(&sink), Duration::from_secs(30));
+    let c = reclaim_canceller(
+        Arc::clone(&ledger),
+        Arc::clone(&sink),
+        Duration::from_secs(30),
+    );
 
     let id = MicroTaskJobId::new_v7();
     c.register_with_session(id, session);
@@ -1086,7 +1213,11 @@ async fn mt_186_force_cancel_session_override_used_for_reclaim() {
     let ledger = Arc::new(FakeProcessLedger::default());
     ledger.spawn(session, 7001);
     let sink = Arc::new(CapturingEventSink::default());
-    let c = reclaim_canceller(Arc::clone(&ledger), Arc::clone(&sink), Duration::from_secs(30));
+    let c = reclaim_canceller(
+        Arc::clone(&ledger),
+        Arc::clone(&sink),
+        Duration::from_secs(30),
+    );
 
     let id = MicroTaskJobId::new_v7();
     // NOTE: register WITHOUT a session.
@@ -1113,32 +1244,20 @@ async fn mt_186_force_cancel_session_override_used_for_reclaim() {
 }
 
 // ============================================================================
-// Postgres-gated integration assertions
+// Embedded-store integration assertions
 // ============================================================================
-
-#[cfg(test)]
-async fn postgres_pool_or_skip() -> Option<sqlx::PgPool> {
-    let url = match std::env::var("POSTGRES_TEST_URL") {
-        Ok(u) => u,
-        Err(_) => return None,
-    };
-    Some(sqlx::PgPool::connect(&url).await.expect("postgres connect"))
-}
 
 fn unique_wp_id(label: &str) -> String {
     format!("WP-MT186-{}-{}", label, Uuid::now_v7().simple())
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_186_pg_cancelled_job_is_terminal_in_queue() {
+async fn mt_186_cancelled_job_is_terminal_in_queue() {
     use handshake_core::mt_executor::queue::MicroTaskQueue;
-    let Some(pool) = postgres_pool_or_skip().await else {
-        eprintln!("ENVIRONMENT_BLOCKED: POSTGRES_TEST_URL not set");
-        return;
-    };
-    let queue = MicroTaskQueue::new(pool.clone());
-    queue.ensure_schema().await.expect("ensure schema");
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open isolated cancellation backend");
+    let queue = MicroTaskQueue::new(backend.storage.clone());
 
     let wp = unique_wp_id("terminal");
     let job = MicroTaskJob::queue(&wp, "MT-CXL-1", PathBuf::from("a.json"), 6, vec![]);
@@ -1167,7 +1286,7 @@ async fn mt_186_pg_cancelled_job_is_terminal_in_queue() {
     assert_eq!(
         state_after,
         MicroTaskJobState::Cancelled,
-        "Cancelled persisted in DB"
+        "Cancelled persisted in the embedded store"
     );
 
     // Cancelled rows are not re-claimable (the claim_next filter is
@@ -1176,24 +1295,15 @@ async fn mt_186_pg_cancelled_job_is_terminal_in_queue() {
     // We verify by inspecting the row state again after a no-op pass.
     let state_again = queue.get_state(job_id).await.expect("get_state").unwrap();
     assert_eq!(state_again, MicroTaskJobState::Cancelled);
-
-    sqlx::query("DELETE FROM kernel_micro_task_job WHERE wp_id = $1")
-        .bind(&wp)
-        .execute(&pool)
-        .await
-        .ok();
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_186_pg_cooperative_to_cancelled_transition_with_hook_side_effect() {
+async fn mt_186_cooperative_to_cancelled_transition_with_hook_side_effect() {
     use handshake_core::mt_executor::queue::MicroTaskQueue;
-    let Some(pool) = postgres_pool_or_skip().await else {
-        eprintln!("ENVIRONMENT_BLOCKED: POSTGRES_TEST_URL not set");
-        return;
-    };
-    let queue = MicroTaskQueue::new(pool.clone());
-    queue.ensure_schema().await.expect("ensure schema");
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open isolated cancellation backend");
+    let queue = MicroTaskQueue::new(backend.storage.clone());
 
     let wp = unique_wp_id("transition");
     let job = MicroTaskJob::queue(&wp, "MT-CXL-2", PathBuf::from("a.json"), 6, vec![]);
@@ -1245,24 +1355,15 @@ async fn mt_186_pg_cooperative_to_cancelled_transition_with_hook_side_effect() {
 
     let terminal = queue.get_state(job_id).await.expect("get_state").unwrap();
     assert_eq!(terminal, MicroTaskJobState::Cancelled);
-
-    sqlx::query("DELETE FROM kernel_micro_task_job WHERE wp_id = $1")
-        .bind(&wp)
-        .execute(&pool)
-        .await
-        .ok();
 }
 
 #[tokio::test]
-#[ignore = "requires POSTGRES_TEST_URL; run with `cargo test -- --ignored`"]
-async fn mt_186_pg_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop() {
+async fn mt_186_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop() {
     use handshake_core::mt_executor::queue::MicroTaskQueue;
-    let Some(pool) = postgres_pool_or_skip().await else {
-        eprintln!("ENVIRONMENT_BLOCKED: POSTGRES_TEST_URL not set");
-        return;
-    };
-    let queue = Arc::new(MicroTaskQueue::new(pool.clone()));
-    queue.ensure_schema().await.expect("ensure schema");
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open isolated cancellation backend");
+    let queue = Arc::new(MicroTaskQueue::new(backend.storage.clone()));
 
     let wp = unique_wp_id("interrupt");
     let job = MicroTaskJob::queue(&wp, "MT-CXL-3", PathBuf::from("a.json"), 6, vec![]);
@@ -1319,10 +1420,80 @@ async fn mt_186_pg_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop(
 
     let final_state = queue.get_state(job_id).await.expect("get_state").unwrap();
     assert_eq!(final_state, MicroTaskJobState::Cancelled);
+}
 
-    sqlx::query("DELETE FROM kernel_micro_task_job WHERE wp_id = $1")
-        .bind(&wp)
-        .execute(&pool)
+#[derive(surrealdb::types::SurrealValue)]
+struct RequeueBinding {
+    job_id: Uuid,
+}
+
+/// WP-1 98efa4d0 tests/micro_task_job_tests.rs:640: a failed job that is queued again can be
+/// claimed again, by another session, and keeps its raised iteration number. Unlike a cancelled
+/// job, `Failed` is not the end. The queue has no call that raises the number, so the test writes
+/// it directly, as the original did.
+#[tokio::test]
+async fn mt172_a_requeued_job_can_be_claimed_again() {
+    use handshake_core::mt_executor::queue::MicroTaskQueue;
+    let backend = handshake_core::storage::tests::embedded_test_backend()
         .await
-        .ok();
+        .expect("open isolated requeue backend");
+    let queue = MicroTaskQueue::new(backend.storage.clone());
+
+    let wp = unique_wp_id("requeue");
+    let job = MicroTaskJob::queue(&wp, "MT-RETRY-1", PathBuf::from("a.json"), 6, vec![]);
+    let job_id = job.job_id;
+    queue.enqueue(&job).await.expect("enqueue");
+
+    let first_session = Uuid::now_v7();
+    assert_eq!(queue.claim_next(first_session).await.expect("first claim"), Some(job_id));
+    queue
+        .update_state(
+            job_id,
+            MicroTaskJobState::Failed,
+            Some("transient failure".to_string()),
+        )
+        .await
+        .expect("update_state -> Failed");
+    let failed = queue.get_job(job_id).await.expect("get_job").expect("row");
+    assert_eq!((failed.state, failed.iteration_n), (MicroTaskJobState::Failed, 0));
+    assert_eq!(
+        queue.claim_next(Uuid::now_v7()).await.expect("claim while failed"),
+        None,
+        "a failed job is not claimable before it is queued again"
+    );
+
+    let requeued = backend
+        .storage
+        .with_data_operation(move |database| {
+            Box::pin(async move {
+                database
+                    .query_values::<surrealdb::types::Value, _>(
+                        "UPDATE kernel_micro_task_job SET iteration_n += 1, state = 'queued', \
+                         updated_at_utc = time::now() WHERE job_id = $job_id RETURN AFTER;",
+                        RequeueBinding {
+                            job_id: job_id.as_uuid(),
+                        },
+                    )
+                    .await
+            })
+        })
+        .await
+        .expect("queue the job again with a raised iteration number");
+    assert_eq!(requeued.len(), 1);
+
+    let second_session = Uuid::now_v7();
+    assert_eq!(
+        queue.claim_next(second_session).await.expect("second claim"),
+        Some(job_id),
+        "a job that is queued again must be claimable"
+    );
+    let reclaimed = queue.get_job(job_id).await.expect("get_job").expect("row");
+    assert_eq!((reclaimed.state, reclaimed.iteration_n), (MicroTaskJobState::Claimed, 1));
+    assert_eq!(reclaimed.claimed_by_session, Some(second_session));
+
+    drop(queue);
+    backend
+        .close_and_remove()
+        .await
+        .expect("close and remove the embedded test store");
 }

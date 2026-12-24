@@ -21,8 +21,6 @@ pub mod promotion;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::kernel::crdt::actor_site::KnowledgeActorIdV1;
@@ -32,6 +30,7 @@ use crate::storage::loom_ai::{
     insert_loom_ai_suggestion, new_job_id, new_suggestion_id, LoomAiJobKind, LoomAiSuggestionRow,
     NewLoomAiSuggestion,
 };
+use crate::storage::surreal::SurrealStorage;
 use crate::storage::{Database, LoomBlock, StorageError};
 
 pub const LOOM_AI_SUGGESTION_SCHEMA_ID: &str = "hsk.loom.ai_suggestion@1";
@@ -67,11 +66,7 @@ impl From<StorageError> for LoomAiJobError {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
-}
+use crate::storage::artifacts::sha256_hex;
 
 /// Stable idempotency hash over the suggestion's identifying tuple.
 fn value_hash(kind: LoomAiJobKind, block_id: &str, target: Option<&str>, value: &Value) -> String {
@@ -164,7 +159,12 @@ fn build_prompt(kind: LoomAiJobKind, block: &LoomBlock, req: &LoomAiJobRequest) 
 /// Returns `None` when the model gave nothing usable (e.g. blank, or a
 /// link target that matches no candidate) — that block simply gets no
 /// suggestion (never a fabricated one).
-fn parse_output(kind: LoomAiJobKind, block: &LoomBlock, req: &LoomAiJobRequest, raw: &str) -> Option<ParsedSuggestion> {
+fn parse_output(
+    kind: LoomAiJobKind,
+    block: &LoomBlock,
+    req: &LoomAiJobRequest,
+    raw: &str,
+) -> Option<ParsedSuggestion> {
     let cleaned = raw.trim().trim_matches('"').trim();
     if cleaned.is_empty() {
         return None;
@@ -220,12 +220,12 @@ fn parse_output(kind: LoomAiJobKind, block: &LoomBlock, req: &LoomAiJobRequest, 
 /// — the job declines loudly rather than fabricating output.
 pub async fn run_loom_ai_job(
     db: &(dyn Database + '_),
-    pool: &PgPool,
+    storage: &SurrealStorage,
     llm: &dyn LlmClient,
     req: LoomAiJobRequest,
 ) -> Result<LoomAiJobResult, LoomAiJobError> {
     let job_id = new_job_id();
-    let model_id = llm.profile().model_id.clone();
+    let model_id = llm.selected_model_id();
 
     // First pass: call the model for every block and collect parsed
     // suggestions. A model decline on ANY call fails the whole job with zero
@@ -298,6 +298,8 @@ pub async fn run_loom_ai_job(
         .source_component("loom_ai_job")
         .payload(json!({
             "schema_id": LOOM_AI_SUGGESTION_SCHEMA_ID,
+            // MT-109 C3: the receipt names its workspace (record-user receipt predicate).
+            "workspace_id": req.workspace_id,
             "suggestion_id": suggestion_id,
             "job_id": job_id,
             "kind": req.kind.as_str(),
@@ -317,7 +319,7 @@ pub async fn run_loom_ai_job(
             .map_err(|err| LoomAiJobError::Internal(err.to_string()))?;
 
         let row = insert_loom_ai_suggestion(
-            pool,
+            storage,
             NewLoomAiSuggestion {
                 suggestion_id,
                 job_id: job_id.clone(),

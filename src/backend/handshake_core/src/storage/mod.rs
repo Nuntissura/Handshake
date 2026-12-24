@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::PathBuf;
 use std::str::FromStr;
 use thiserror::Error;
 use uuid::Uuid;
@@ -18,7 +19,14 @@ use crate::ai_ready_data::records::{
     SilverRecord,
 };
 
+pub(crate) mod block_view_outbox;
+/// Embedded-SurrealDB persistence for the block-view outbox, and the reference
+/// pattern for porting the remaining outer modules onto the widened
+/// `SurrealDataContext` seam.
+pub(crate) mod block_view_outbox_surreal;
 pub mod calendar;
+pub mod calendar_activity;
+pub mod fems_memory;
 pub mod kb003_storage;
 pub mod knowledge;
 pub mod knowledge_crdt;
@@ -26,15 +34,39 @@ pub mod knowledge_memory;
 pub mod knowledge_retrieval;
 pub mod loom;
 pub mod loom_ai;
-pub mod postgres;
 pub mod retention;
+pub mod stage_artifacts;
+pub mod surreal;
 
 pub use calendar::*;
+pub use calendar_activity::*;
 pub use loom::*;
+pub use stage_artifacts::*;
 
 // Test utilities - exposed for integration tests.
 // The helper function `run_storage_conformance` uses Result-based error handling.
 pub mod tests;
+
+/// The documented default of tokio. No product runtime sets another name.
+const RUNTIME_THREAD_NAME: &str = "tokio-rt-worker";
+
+/// Runs `wait`, which blocks this thread for a short time. A worker thread of a multi-thread runtime
+/// first passes its other tasks to another thread, so that only the waiting task waits.
+pub(crate) fn block_briefly<T>(wait: impl FnOnce() -> T) -> T {
+    // `block_in_place` panics inside a LocalSet, as `main` uses one. That runs on a thread that
+    // the runtime did not start, so the thread name tells them apart. Such a thread just waits.
+    // Threads of the blocking pool carry the same name: a LocalSet driven by `block_on` on one of
+    // them would still panic here. Nothing in this crate does that today.
+    let worker = std::thread::current().name() == Some(RUNTIME_THREAD_NAME)
+        && tokio::runtime::Handle::try_current().is_ok_and(|runtime| {
+            runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+        });
+    if worker {
+        tokio::task::block_in_place(wait)
+    } else {
+        wait()
+    }
+}
 
 pub type StorageResult<T> = Result<T, StorageError>;
 
@@ -109,40 +141,40 @@ pub struct DebugBreakpoint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StorageBackendKind {
-    Postgres,
+    Surreal,
 }
 
-pub const DATABASE_URL_ENV: &str = "DATABASE_URL";
 pub const HANDSHAKE_STORAGE_MODE_ENV: &str = "HANDSHAKE_STORAGE_MODE";
-pub const HANDSHAKE_CONTROL_PLANE_REQUIRES_POSTGRES_ENV: &str =
-    "HANDSHAKE_CONTROL_PLANE_REQUIRES_POSTGRES";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ControlPlaneStorageMode {
-    PostgresPrimary,
+    /// The Handshake-native embedded SurrealDB store. It is opened and closed by
+    /// the Handshake process itself, so no operator-launched database, external
+    /// service, or container runtime is part of core operation [CX-503R/CX-503S].
+    SurrealEmbedded,
 }
 
 impl ControlPlaneStorageMode {
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::PostgresPrimary => "postgres_primary",
+            Self::SurrealEmbedded => "surreal_embedded",
         }
     }
 
     pub fn is_control_plane_authority(&self) -> bool {
-        matches!(self, Self::PostgresPrimary)
+        matches!(self, Self::SurrealEmbedded)
     }
 
     pub fn authority_label(&self) -> &'static str {
         match self {
-            Self::PostgresPrimary => "primary_authority",
+            Self::SurrealEmbedded => "primary_authority",
         }
     }
 
     pub fn freshness_label(&self) -> &'static str {
         match self {
-            Self::PostgresPrimary => "current_source_of_truth",
+            Self::SurrealEmbedded => "current_source_of_truth",
         }
     }
 }
@@ -158,7 +190,7 @@ impl FromStr for ControlPlaneStorageMode {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "postgres_primary" => Ok(Self::PostgresPrimary),
+            "surreal_embedded" | "surreal" => Ok(Self::SurrealEmbedded),
             _ => Err(StorageError::Validation("unsupported storage mode")),
         }
     }
@@ -167,80 +199,49 @@ impl FromStr for ControlPlaneStorageMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ControlPlaneStorageConfig {
     pub mode: ControlPlaneStorageMode,
-    pub database_url: String,
+    /// Directory that owns the embedded store. Resolved from `HANDSHAKE_DATA_DIR`
+    /// when set, otherwise from the platform-local application data directory, so
+    /// no machine-local absolute path is baked into the product [CX-109B].
+    pub data_dir: Option<PathBuf>,
 }
 
 impl ControlPlaneStorageConfig {
     pub fn from_env() -> Result<Self, StorageError> {
         let mode = std::env::var(HANDSHAKE_STORAGE_MODE_ENV).ok();
-        let requires_postgres = std::env::var(HANDSHAKE_CONTROL_PLANE_REQUIRES_POSTGRES_ENV).ok();
-        let database_url = std::env::var(DATABASE_URL_ENV).ok();
+        let data_dir = std::env::var(surreal::HANDSHAKE_DATA_DIR_ENV).ok();
 
-        Self::resolve(
-            mode.as_deref(),
-            requires_postgres.as_deref(),
-            database_url.as_deref(),
-        )
+        Self::resolve(mode.as_deref(), data_dir.as_deref())
     }
 
-    pub fn resolve(
-        mode: Option<&str>,
-        requires_postgres: Option<&str>,
-        database_url: Option<&str>,
-    ) -> Result<Self, StorageError> {
+    /// Resolves the control-plane storage configuration.
+    ///
+    /// SurrealDB is the only accepted authority, so an absent mode resolves to it
+    /// rather than failing; an explicitly named unsupported mode still errors so a
+    /// stale `postgres_primary` setting fails closed instead of being ignored.
+    pub fn resolve(mode: Option<&str>, data_dir: Option<&str>) -> Result<Self, StorageError> {
         let mode = match non_empty(mode) {
             Some(value) => ControlPlaneStorageMode::from_str(value)?,
-            None if parse_requires_postgres(requires_postgres)? => {
-                ControlPlaneStorageMode::PostgresPrimary
-            }
-            None if non_empty(database_url).is_some_and(is_postgres_url) => {
-                ControlPlaneStorageMode::PostgresPrimary
-            }
-            None => ControlPlaneStorageMode::PostgresPrimary,
+            None => ControlPlaneStorageMode::SurrealEmbedded,
         };
 
-        let database_url = match mode {
-            ControlPlaneStorageMode::PostgresPrimary => {
-                let url = non_empty(database_url).ok_or(StorageError::Validation(
-                    "postgres_primary requires DATABASE_URL",
-                ))?;
-                if !is_postgres_url(url) {
-                    return Err(StorageError::Validation(
-                        "postgres_primary requires a PostgreSQL DATABASE_URL",
-                    ));
-                }
-                url.to_string()
-            }
-        };
+        Ok(Self {
+            mode,
+            data_dir: non_empty(data_dir).map(PathBuf::from),
+        })
+    }
 
-        Ok(Self { mode, database_url })
+    /// Builds the embedded-store configuration this control plane opens.
+    pub fn surreal_config(&self) -> Result<surreal::SurrealStorageConfig, StorageError> {
+        let config = match self.data_dir.as_ref() {
+            Some(dir) => surreal::SurrealStorageConfig::for_data_dir(dir),
+            None => surreal::SurrealStorageConfig::from_env(),
+        };
+        config.map_err(|_| StorageError::Validation("invalid embedded storage data directory"))
     }
 }
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
-}
-
-fn is_postgres_url(value: &str) -> bool {
-    value.starts_with("postgres://") || value.starts_with("postgresql://")
-}
-
-fn parse_requires_postgres(value: Option<&str>) -> Result<bool, StorageError> {
-    match non_empty(value).map(|value| value.to_ascii_lowercase()) {
-        None => Ok(false),
-        Some(value)
-            if matches!(
-                value.as_str(),
-                "1" | "true" | "yes" | "required" | "postgres_primary"
-            ) =>
-        {
-            Ok(true)
-        }
-        Some(value) if matches!(value.as_str(), "0" | "false" | "no" | "optional") => Ok(false),
-        Some(_) => Err(StorageError::Validation(
-            "invalid HANDSHAKE_CONTROL_PLANE_REQUIRES_POSTGRES value",
-        )),
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,12 +254,12 @@ pub struct StorageCapabilitySnapshot {
 impl StorageCapabilitySnapshot {
     pub fn loom_search_observability_tier(&self) -> u8 {
         match self.backend {
-            StorageBackendKind::Postgres => 2,
+            StorageBackendKind::Surreal => 2,
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StructuredCollabWorkPacketRow {
     pub wp_id: String,
     pub version: i64,
@@ -287,47 +288,16 @@ pub struct StructuredCollabTaskBoardProjectionRow {
 }
 
 /// Unified storage error type so callers don't leak provider-specific details.
-#[derive(Debug, Error)]
-pub enum StorageError {
-    #[error("not found: {0}")]
-    NotFound(&'static str),
-    #[error("conflict: {0}")]
-    Conflict(&'static str),
-    #[error("validation failed: {0}")]
-    Validation(&'static str),
-    #[error("mutation guard blocked: {0}")]
-    Guard(&'static str),
-    #[error("not implemented: {0}")]
-    NotImplemented(&'static str),
-    #[error("serialization error: {0}")]
-    Serialization(String),
-    /// Opaque database error - hides provider-specific types [§2.3.12.3 Trait Purity]
-    #[error("database error: {0}")]
-    Database(String),
-    /// Opaque migration error - hides provider-specific types [§2.3.12.3 Trait Purity]
-    #[error("migration error: {0}")]
-    Migration(String),
-}
+pub use handshake_storage_support::StorageError;
 
-// [§2.3.12.3] Manual From impl to convert sqlx::Error -> StorageError::Database
-// This preserves the error message while hiding the sqlx type from public API.
-impl From<sqlx::Error> for StorageError {
-    fn from(err: sqlx::Error) -> Self {
+// The former relational-driver error conversions
+// are gone with PostgreSQL. The embedded store converts through
+// `From<surreal::SurrealStorageError>` below, which serves the same purpose:
+// it keeps the driver's message while keeping the driver type out of the
+// public API.
+impl From<surreal::SurrealStorageError> for StorageError {
+    fn from(err: surreal::SurrealStorageError) -> Self {
         StorageError::Database(err.to_string())
-    }
-}
-
-// [§2.3.12.3] Manual From impl to convert MigrateError -> StorageError::Migration
-// This preserves the error message while hiding the sqlx::migrate type from public API.
-impl From<sqlx::migrate::MigrateError> for StorageError {
-    fn from(err: sqlx::migrate::MigrateError) -> Self {
-        StorageError::Migration(err.to_string())
-    }
-}
-
-impl From<serde_json::Error> for StorageError {
-    fn from(value: serde_json::Error) -> Self {
-        StorageError::Serialization(value.to_string())
     }
 }
 
@@ -572,567 +542,7 @@ impl RetentionPolicy {
 /// - 2.3.10.6 Artifact manifests + on-disk layout (normative)
 /// - 2.3.10.7 Bundles + canonical hashing (normative)
 /// - 2.3.11.2 Materialize rules (atomic + traversal-safe + no bypass)
-pub mod artifacts {
-    use std::fs;
-    use std::io::{self, Write};
-    use std::path::{Component, Path, PathBuf};
-
-    use chrono::{DateTime, Utc};
-    use serde::{Deserialize, Serialize};
-    use sha2::{Digest, Sha256};
-    use thiserror::Error;
-    use uuid::Uuid;
-
-    use crate::ace::ArtifactHandle;
-
-    use super::EntityRef;
-
-    const HANDSHAKE_DIR: &str = ".handshake";
-    const ARTIFACTS_DIR: &str = "artifacts";
-    const ARTIFACT_MANIFEST_FILENAME: &str = "artifact.json";
-
-    #[derive(Debug, Error)]
-    pub enum ArtifactError {
-        #[error("workspace root resolve failed: {0}")]
-        WorkspaceRootResolve(String),
-        #[error("invalid relative path: {path}")]
-        InvalidRelPath { path: String },
-        #[error("path traversal blocked: {path}")]
-        PathTraversalBlocked { path: String },
-        #[error("write blocked: target escapes root: {path}")]
-        RootEscape { path: String },
-        #[error(
-            "missing retention_ttl_days for high-sensitivity artifact: artifact_id={artifact_id} kind={kind:?}"
-        )]
-        MissingRetentionTtlDays {
-            artifact_id: Uuid,
-            kind: ArtifactPayloadKind,
-        },
-        #[error("invalid sha256 hex: {field}")]
-        InvalidSha256Hex { field: String },
-        #[error("content hash mismatch")]
-        ContentHashMismatch,
-        #[error("io error: {0}")]
-        Io(#[from] io::Error),
-        #[error("serialization error: {0}")]
-        Serialization(#[from] serde_json::Error),
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-    pub enum ArtifactLayer {
-        #[serde(rename = "L1")]
-        L1,
-        #[serde(rename = "L2")]
-        L2,
-        #[serde(rename = "L3")]
-        L3,
-        #[serde(rename = "L4")]
-        L4,
-    }
-
-    impl ArtifactLayer {
-        pub fn as_str(&self) -> &'static str {
-            match self {
-                ArtifactLayer::L1 => "L1",
-                ArtifactLayer::L2 => "L2",
-                ArtifactLayer::L3 => "L3",
-                ArtifactLayer::L4 => "L4",
-            }
-        }
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    pub enum ArtifactPayloadKind {
-        File,
-        ToolOutput,
-        Transcript,
-        DatasetSlice,
-        PromptPayload,
-        Report,
-        Bundle,
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    pub enum ArtifactClassification {
-        Low,
-        Medium,
-        High,
-    }
-
-    /// Spec 2.3.10.6 minimum schema (+ optional hash_basis fields for deterministic validation).
-    #[derive(Debug, Clone, Serialize, Deserialize)]
-    pub struct ArtifactManifest {
-        pub artifact_id: Uuid,
-        pub layer: ArtifactLayer,
-        pub kind: ArtifactPayloadKind,
-        pub mime: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub filename_hint: Option<String>,
-        pub created_at: DateTime<Utc>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub created_by_job_id: Option<Uuid>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        pub source_entity_refs: Vec<EntityRef>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        pub source_artifact_refs: Vec<ArtifactHandle>,
-        pub content_hash: String,
-        pub size_bytes: u64,
-        pub classification: ArtifactClassification,
-        pub exportable: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub retention_ttl_days: Option<u32>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub pinned: Option<bool>,
-        /// Optional but recommended for directory artifacts to enable deterministic content_hash
-        /// validation (hash basis and explicit excludes).
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub hash_basis: Option<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        pub hash_exclude_paths: Vec<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-    pub struct BundleIndexEntry {
-        pub path: String,
-        pub content_hash: String,
-        pub size_bytes: u64,
-    }
-
-    #[derive(Debug, Clone)]
-    pub struct ArtifactWriteEntry {
-        pub rel_path: String,
-        pub bytes: Vec<u8>,
-    }
-
-    pub fn resolve_workspace_root() -> Result<PathBuf, ArtifactError> {
-        if let Ok(value) = std::env::var("HANDSHAKE_WORKSPACE_ROOT") {
-            let trimmed = value.trim();
-            if !trimmed.is_empty() {
-                return Ok(PathBuf::from(trimmed));
-            }
-        }
-        crate::capability_registry_workflow::repo_root_from_manifest_dir()
-            .map_err(|e| ArtifactError::WorkspaceRootResolve(e.to_string()))
-    }
-
-    pub fn artifact_store_root(workspace_root: &Path) -> PathBuf {
-        workspace_root.join(HANDSHAKE_DIR).join(ARTIFACTS_DIR)
-    }
-
-    pub fn artifact_root_dir(
-        workspace_root: &Path,
-        layer: ArtifactLayer,
-        artifact_id: Uuid,
-    ) -> PathBuf {
-        artifact_store_root(workspace_root)
-            .join(layer.as_str())
-            .join(artifact_id.to_string())
-    }
-
-    pub fn artifact_root_rel(layer: ArtifactLayer, artifact_id: Uuid) -> String {
-        format!(
-            "{}/{}/{}/{}",
-            HANDSHAKE_DIR,
-            ARTIFACTS_DIR,
-            layer.as_str(),
-            artifact_id
-        )
-    }
-
-    fn sha256_hex(bytes: &[u8]) -> String {
-        let mut h = Sha256::new();
-        h.update(bytes);
-        hex::encode(h.finalize())
-    }
-
-    fn normalize_rel_path(input: &str) -> String {
-        input
-            .replace('\\', "/")
-            .trim_start_matches("./")
-            .trim_start_matches('/')
-            .to_string()
-    }
-
-    fn ensure_safe_rel_path(rel_path: &str) -> Result<(), ArtifactError> {
-        let path = Path::new(rel_path);
-        if path.is_absolute() {
-            return Err(ArtifactError::PathTraversalBlocked {
-                path: rel_path.to_string(),
-            });
-        }
-        for component in path.components() {
-            match component {
-                Component::ParentDir | Component::Prefix(_) | Component::RootDir => {
-                    return Err(ArtifactError::PathTraversalBlocked {
-                        path: rel_path.to_string(),
-                    });
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    fn ensure_root_escape_blocked(root: &Path, target_path: &Path) -> Result<(), ArtifactError> {
-        let root = fs::canonicalize(root)?;
-        let parent = target_path
-            .parent()
-            .ok_or_else(|| ArtifactError::InvalidRelPath {
-                path: target_path.to_string_lossy().to_string(),
-            })?;
-        fs::create_dir_all(parent)?;
-        let parent_canon = fs::canonicalize(parent)?;
-        if !parent_canon.starts_with(&root) {
-            return Err(ArtifactError::RootEscape {
-                path: target_path.to_string_lossy().to_string(),
-            });
-        }
-        Ok(())
-    }
-
-    /// Atomic file write (temp + fsync + rename) with best-effort parent dir fsync.
-    pub fn write_file_atomic(
-        root: &Path,
-        target_path: &Path,
-        bytes: &[u8],
-        overwrite: bool,
-    ) -> Result<(), ArtifactError> {
-        ensure_root_escape_blocked(root, target_path)?;
-
-        let parent = target_path
-            .parent()
-            .ok_or_else(|| ArtifactError::InvalidRelPath {
-                path: target_path.to_string_lossy().to_string(),
-            })?;
-        let parent_canon = fs::canonicalize(parent)?;
-
-        let tmp_name = format!(".hsk_tmp_{}", Uuid::now_v7());
-        let tmp_path = parent_canon.join(tmp_name);
-        let mut tmp_file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)?;
-        tmp_file.write_all(bytes)?;
-        tmp_file.sync_all()?;
-        drop(tmp_file);
-
-        if !overwrite && target_path.exists() {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(ArtifactError::Io(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "target already exists (overwrite=false)",
-            )));
-        }
-        if overwrite && target_path.exists() {
-            if target_path.is_dir() {
-                let _ = fs::remove_file(&tmp_path);
-                return Err(ArtifactError::Io(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "target path exists and is a directory",
-                )));
-            }
-            fs::remove_file(target_path)?;
-        }
-
-        if let Err(err) = fs::rename(&tmp_path, target_path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(ArtifactError::Io(err));
-        }
-
-        if let Ok(dir_handle) = fs::File::open(&parent_canon) {
-            let _ = dir_handle.sync_all();
-        }
-        Ok(())
-    }
-
-    /// Deterministic, canonical BundleIndex (sorted paths + per-item content_hash + size_bytes).
-    pub fn canonical_bundle_index(mut entries: Vec<BundleIndexEntry>) -> Vec<BundleIndexEntry> {
-        entries.sort_by(|a, b| a.path.cmp(&b.path));
-        entries
-    }
-
-    pub fn bundle_index_json(entries: &[BundleIndexEntry]) -> Result<Vec<u8>, ArtifactError> {
-        let mut normalized: Vec<BundleIndexEntry> = Vec::with_capacity(entries.len());
-        for entry in entries {
-            if entry.path.trim().is_empty() {
-                return Err(ArtifactError::InvalidRelPath {
-                    path: entry.path.clone(),
-                });
-            }
-            let rel = normalize_rel_path(&entry.path);
-            ensure_safe_rel_path(&rel)?;
-            if rel.contains(':') {
-                return Err(ArtifactError::PathTraversalBlocked { path: rel });
-            }
-            normalized.push(BundleIndexEntry {
-                path: rel,
-                content_hash: entry.content_hash.clone(),
-                size_bytes: entry.size_bytes,
-            });
-        }
-        let normalized = canonical_bundle_index(normalized);
-        Ok(serde_json::to_vec(&normalized)?)
-    }
-
-    pub fn bundle_index_content_hash(bundle_index_json: &[u8]) -> String {
-        sha256_hex(bundle_index_json)
-    }
-
-    pub fn compute_entries_index(
-        entries: &[ArtifactWriteEntry],
-        exclude_paths: &[String],
-    ) -> Result<(Vec<BundleIndexEntry>, u64), ArtifactError> {
-        let mut index: Vec<BundleIndexEntry> = Vec::new();
-        let mut total_size: u64 = 0;
-
-        for entry in entries {
-            let rel = normalize_rel_path(&entry.rel_path);
-            if rel.trim().is_empty() {
-                return Err(ArtifactError::InvalidRelPath { path: rel });
-            }
-            ensure_safe_rel_path(&rel)?;
-            if rel.contains(':') {
-                return Err(ArtifactError::PathTraversalBlocked { path: rel });
-            }
-
-            total_size = total_size.saturating_add(entry.bytes.len() as u64);
-            if exclude_paths.iter().any(|p| normalize_rel_path(p) == rel) {
-                continue;
-            }
-            let content_hash = sha256_hex(&entry.bytes);
-            index.push(BundleIndexEntry {
-                path: rel,
-                content_hash,
-                size_bytes: entry.bytes.len() as u64,
-            });
-        }
-
-        Ok((canonical_bundle_index(index), total_size))
-    }
-
-    /// LocalFile materialize: writes a set of files into `export_root` (directory), enforcing
-    /// traversal-safe relative paths and atomic per-file writes.
-    pub fn materialize_local_dir(
-        export_root: &Path,
-        entries: &[ArtifactWriteEntry],
-        overwrite: bool,
-    ) -> Result<Vec<String>, ArtifactError> {
-        if !export_root.is_absolute() {
-            return Err(ArtifactError::InvalidRelPath {
-                path: export_root.to_string_lossy().to_string(),
-            });
-        }
-        fs::create_dir_all(export_root)?;
-        if !export_root.is_dir() {
-            return Err(ArtifactError::Io(io::Error::new(
-                io::ErrorKind::NotADirectory,
-                "export_root is not a directory",
-            )));
-        }
-        let export_root_canon = fs::canonicalize(export_root)?;
-
-        let mut materialized_paths: Vec<String> = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let rel = normalize_rel_path(&entry.rel_path);
-            ensure_safe_rel_path(&rel)?;
-            if rel.contains(':') {
-                return Err(ArtifactError::PathTraversalBlocked { path: rel });
-            }
-
-            let target_path = export_root_canon.join(Path::new(&rel));
-            write_file_atomic(&export_root_canon, &target_path, &entry.bytes, overwrite)?;
-            materialized_paths.push(rel);
-        }
-
-        materialized_paths.sort();
-        Ok(materialized_paths)
-    }
-
-    pub fn write_artifact_manifest_atomic(
-        artifact_root: &Path,
-        manifest: &ArtifactManifest,
-    ) -> Result<(), ArtifactError> {
-        let manifest_path = artifact_root.join(ARTIFACT_MANIFEST_FILENAME);
-        let bytes = serde_json::to_vec_pretty(manifest)?;
-        write_file_atomic(artifact_root, &manifest_path, &bytes, false)
-    }
-
-    pub fn write_file_artifact(
-        workspace_root: &Path,
-        manifest: &ArtifactManifest,
-        payload_bytes: &[u8],
-    ) -> Result<(), ArtifactError> {
-        if matches!(manifest.kind, ArtifactPayloadKind::PromptPayload)
-            || matches!(manifest.classification, ArtifactClassification::High)
-        {
-            if manifest.retention_ttl_days.is_none() {
-                return Err(ArtifactError::MissingRetentionTtlDays {
-                    artifact_id: manifest.artifact_id,
-                    kind: manifest.kind,
-                });
-            }
-        }
-
-        let artifact_root = artifact_root_dir(workspace_root, manifest.layer, manifest.artifact_id);
-        fs::create_dir_all(&artifact_root)?;
-
-        // Validate hash fields match payload.
-        if manifest.content_hash != sha256_hex(payload_bytes) {
-            return Err(ArtifactError::ContentHashMismatch);
-        }
-        if manifest.size_bytes != payload_bytes.len() as u64 {
-            return Err(ArtifactError::ContentHashMismatch);
-        }
-
-        let payload_path = artifact_root.join("payload");
-        write_file_atomic(&artifact_root, &payload_path, payload_bytes, false)?;
-        write_artifact_manifest_atomic(&artifact_root, manifest)?;
-        Ok(())
-    }
-
-    pub fn write_dir_artifact(
-        workspace_root: &Path,
-        manifest: &ArtifactManifest,
-        entries: &[ArtifactWriteEntry],
-    ) -> Result<(), ArtifactError> {
-        if matches!(manifest.kind, ArtifactPayloadKind::PromptPayload)
-            || matches!(manifest.classification, ArtifactClassification::High)
-        {
-            if manifest.retention_ttl_days.is_none() {
-                return Err(ArtifactError::MissingRetentionTtlDays {
-                    artifact_id: manifest.artifact_id,
-                    kind: manifest.kind,
-                });
-            }
-        }
-
-        let artifact_root = artifact_root_dir(workspace_root, manifest.layer, manifest.artifact_id);
-        let payload_root = artifact_root.join("payload");
-        fs::create_dir_all(&payload_root)?;
-
-        // Validate hash fields match entries (structural hashing).
-        let (index, total_size) = compute_entries_index(entries, &manifest.hash_exclude_paths)?;
-        let index_json = bundle_index_json(&index)?;
-        let computed = bundle_index_content_hash(&index_json);
-        if manifest.content_hash != computed || manifest.size_bytes != total_size {
-            return Err(ArtifactError::ContentHashMismatch);
-        }
-
-        // Deterministic write order: lexicographic by normalized rel_path.
-        let mut write_entries: Vec<ArtifactWriteEntry> = entries.to_vec();
-        write_entries
-            .sort_by(|a, b| normalize_rel_path(&a.rel_path).cmp(&normalize_rel_path(&b.rel_path)));
-
-        for entry in &write_entries {
-            let rel = normalize_rel_path(&entry.rel_path);
-            ensure_safe_rel_path(&rel)?;
-            let target_path = payload_root.join(Path::new(&rel));
-            write_file_atomic(&payload_root, &target_path, &entry.bytes, false)?;
-        }
-
-        write_artifact_manifest_atomic(&artifact_root, manifest)?;
-        Ok(())
-    }
-
-    pub fn read_artifact_manifest(
-        workspace_root: &Path,
-        layer: ArtifactLayer,
-        artifact_id: Uuid,
-    ) -> Result<ArtifactManifest, ArtifactError> {
-        let artifact_root = artifact_root_dir(workspace_root, layer, artifact_id);
-        let manifest_path = artifact_root.join(ARTIFACT_MANIFEST_FILENAME);
-        let raw = fs::read_to_string(&manifest_path)?;
-        let manifest: ArtifactManifest = serde_json::from_str(&raw)?;
-        Ok(manifest)
-    }
-
-    pub fn validate_artifact_content_hash(
-        workspace_root: &Path,
-        layer: ArtifactLayer,
-        artifact_id: Uuid,
-    ) -> Result<(), ArtifactError> {
-        let manifest = read_artifact_manifest(workspace_root, layer, artifact_id)?;
-        let artifact_root = artifact_root_dir(workspace_root, layer, artifact_id);
-
-        let payload_path = artifact_root.join("payload");
-        let meta = fs::metadata(&payload_path)?;
-        if meta.is_file() {
-            let bytes = fs::read(payload_path)?;
-            if sha256_hex(&bytes) != manifest.content_hash
-                || bytes.len() as u64 != manifest.size_bytes
-            {
-                return Err(ArtifactError::ContentHashMismatch);
-            }
-            return Ok(());
-        }
-
-        if !meta.is_dir() {
-            return Err(ArtifactError::InvalidRelPath {
-                path: payload_path.to_string_lossy().to_string(),
-            });
-        }
-
-        let payload_root = payload_path;
-        let mut entries: Vec<ArtifactWriteEntry> = Vec::new();
-        collect_dir_entries(&payload_root, &payload_root, &mut entries)?;
-        let (index, total_size) = compute_entries_index(&entries, &manifest.hash_exclude_paths)?;
-        let index_json = bundle_index_json(&index)?;
-        let computed = bundle_index_content_hash(&index_json);
-        if computed != manifest.content_hash || total_size != manifest.size_bytes {
-            return Err(ArtifactError::ContentHashMismatch);
-        }
-        Ok(())
-    }
-
-    fn collect_dir_entries(
-        root: &Path,
-        dir: &Path,
-        out: &mut Vec<ArtifactWriteEntry>,
-    ) -> Result<(), ArtifactError> {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            let ty = entry.file_type()?;
-            if ty.is_symlink() {
-                return Err(ArtifactError::InvalidRelPath {
-                    path: entry.path().to_string_lossy().to_string(),
-                });
-            }
-            let path = entry.path();
-            if ty.is_dir() {
-                collect_dir_entries(root, &path, out)?;
-                continue;
-            }
-            if !ty.is_file() {
-                continue;
-            }
-            let rel = path
-                .strip_prefix(root)
-                .map_err(|_| ArtifactError::InvalidRelPath {
-                    path: path.to_string_lossy().to_string(),
-                })?;
-            let rel = normalize_rel_path(&rel.to_string_lossy());
-            let bytes = fs::read(&path)?;
-            out.push(ArtifactWriteEntry {
-                rel_path: rel,
-                bytes,
-            });
-        }
-        Ok(())
-    }
-
-    pub fn normalize_materialized_path(path: &str) -> Result<String, ArtifactError> {
-        let rel = normalize_rel_path(path);
-        if rel.is_empty() || rel.contains(':') || rel.starts_with('/') {
-            return Err(ArtifactError::InvalidRelPath { path: rel });
-        }
-        if rel.split('/').any(|c| c == "..") {
-            return Err(ArtifactError::PathTraversalBlocked { path: rel });
-        }
-        Ok(rel)
-    }
-}
+pub mod artifacts;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EntityRef {
@@ -1532,8 +942,58 @@ impl TryFrom<&str> for SessionMessageRole {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngineProfileSessionDeclarationV1 {
+    pub spawn_depth: i32,
+    pub parameter_class: String,
+    pub execution_mode: String,
+    pub memory_policy: String,
+}
+impl EngineProfileSessionDeclarationV1 {
+    pub(crate) fn from_owner_depth(spawn_depth: i32) -> StorageResult<Self> {
+        let declared = Self { spawn_depth, parameter_class: "PUnknown".into(),
+            execution_mode: "SINGLE_MODEL_MULTI_ROLE".into(), memory_policy: "EPHEMERAL".into() };
+        declared.validate()?;
+        Ok(declared)
+    }
+    pub fn validate(&self) -> StorageResult<()> {
+        if self.spawn_depth < 0 || self.parameter_class != "PUnknown"
+            || self.execution_mode != "SINGLE_MODEL_MULTI_ROLE" || self.memory_policy != "EPHEMERAL" {
+            return Err(StorageError::Validation("invalid declared ordinary engine profile session policy"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngineProfileSessionBindingV1 {
+    pub declaration: EngineProfileSessionDeclarationV1,
+    pub run_id: String,
+    pub lane_id: String,
+    pub scope: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+    pub run_event_id: String,
+    pub lane_event_id: String,
+    pub snapshot: crate::model_runtime::EngineProfileSnapshotV1,
+}
+
+impl EngineProfileSessionBindingV1 {
+    pub fn validate(&self, model_id: &str) -> StorageResult<()> {
+        self.declaration.validate()?;
+        self.snapshot.validate().map_err(|_| StorageError::Validation("invalid engine profile session fingerprint"))?;
+        if self.run_id.trim().is_empty() || self.lane_id.trim().is_empty()
+            || self.run_event_id.trim().is_empty() || self.lane_event_id.trim().is_empty()
+            || self.snapshot.profile.model.id != model_id
+        { return Err(StorageError::Validation("invalid engine profile session binding")); }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ModelSession {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_profile_binding: Option<EngineProfileSessionBindingV1>,
     pub session_id: String,
     pub parent_session_id: Option<String>,
     pub spawn_depth: i32,
@@ -1579,6 +1039,7 @@ pub struct ModelSession {
 
 #[derive(Clone, Debug)]
 pub struct NewModelSession {
+    pub engine_profile_binding: Option<EngineProfileSessionBindingV1>,
     pub session_id: String,
     pub parent_session_id: Option<String>,
     pub spawn_depth: i32,
@@ -1703,6 +1164,247 @@ pub struct NewAiJob {
     pub status_reason: String,
     pub metrics: JobMetrics,
     pub job_inputs: Option<Value>,
+}
+
+#[derive(Debug, Error)]
+pub enum JobAdmissionError {
+    #[error("job admission storage failure")]
+    Storage(#[from] StorageError),
+    #[error("job admission creation basis is invalid")]
+    Basis(#[from] handshake_job_admission::CreationCodecError),
+    #[error("job admission startup recovery gate failed")]
+    StartupRecovery(#[from] crate::workflows::StartupRecoveryError),
+    #[error("HSK-403-PROTECTED-RESOURCE")]
+    Denied,
+    #[error("invalid job admission command: {0}")]
+    InvalidCommand(&'static str),
+    #[error("job creation conflicts with the original immutable command")]
+    Conflict,
+    #[error("job creation integrity failure: {0}")]
+    Integrity(&'static str),
+    #[error("job admission outcome is unknown: {0}")]
+    Unknown(&'static str),
+    #[error("job admission already has an initial submission")]
+    AlreadySubmitted,
+}
+
+impl From<surreal::SurrealStorageError> for JobAdmissionError {
+    fn from(error: surreal::SurrealStorageError) -> Self {
+        Self::Storage(StorageError::from(error))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct JobCreationCommand {
+    checked: handshake_job_admission::CheckedJobCreation,
+    input: NewAiJob,
+}
+
+impl JobCreationCommand {
+    pub(crate) fn from_checked(
+        checked: handshake_job_admission::CheckedJobCreation,
+    ) -> Result<Self, JobAdmissionError> {
+        use handshake_job_admission::CreationOperationType;
+        let descriptor = checked.descriptor();
+        let job_kind = descriptor.job_kind.parse::<JobKind>()?;
+        validate_job_contract(&job_kind, &descriptor.profile_id, &descriptor.protocol_id)?;
+        let input = NewAiJob {
+            trace_id: checked.identity().initial_trace_id(),
+            job_kind,
+            protocol_id: descriptor.protocol_id.clone(),
+            profile_id: descriptor.profile_id.clone(),
+            capability_profile_id: descriptor.capability_profile_id.clone(),
+            access_mode: AccessMode::try_from(descriptor.access_mode.as_str())?,
+            safety_mode: SafetyMode::try_from(descriptor.safety_mode.as_str())?,
+            entity_refs: descriptor.entity_refs.iter().map(|entity| EntityRef {
+                entity_id: entity.entity_id.clone(),
+                entity_kind: entity.entity_kind.clone(),
+            }).collect(),
+            planned_operations: descriptor.planned_operations.iter().map(|operation| PlannedOperation {
+                op_type: match operation.op_type {
+                    CreationOperationType::Read => OperationType::Read,
+                    CreationOperationType::Write => OperationType::Write,
+                    CreationOperationType::Plan => OperationType::Plan,
+                    CreationOperationType::Execute => OperationType::Execute,
+                },
+                target: EntityRef {
+                    entity_id: operation.target.entity_id.clone(),
+                    entity_kind: operation.target.entity_kind.clone(),
+                },
+                description: operation.description.clone(),
+            }).collect(),
+            status_reason: "queued".to_owned(),
+            metrics: JobMetrics::zero(),
+            job_inputs: descriptor.job_inputs.clone(),
+        };
+        Ok(Self { checked, input })
+    }
+
+    pub(crate) fn checked(&self) -> &handshake_job_admission::CheckedJobCreation { &self.checked }
+    pub(crate) fn input(&self) -> &NewAiJob { &self.input }
+}
+
+pub(crate) struct CanonicalJobCreation {
+    job: AiJob,
+    creation: handshake_job_admission::CheckedJobCreation,
+    reserved_workflow: Option<WorkflowRun>,
+}
+
+impl CanonicalJobCreation {
+    pub(crate) fn from_verified_rows(
+        job: AiJob,
+        creation: handshake_job_admission::CheckedJobCreation,
+        reserved_workflow: Option<WorkflowRun>,
+    ) -> StorageResult<Self> {
+        let identity = creation.identity();
+        if job.job_id != identity.job_id() {
+            return Err(StorageError::Validation("job creation identity mismatch"));
+        }
+        match (identity.reserved_workflow_run_id(), reserved_workflow.as_ref()) {
+            (None, None) => {}
+            (Some(expected), Some(workflow))
+                if workflow.id == expected && workflow.job_id == identity.job_id() => {}
+            _ => return Err(StorageError::Validation("job creation reserved workflow mismatch")),
+        }
+        Ok(Self { job, creation, reserved_workflow })
+    }
+
+    pub(crate) fn job(&self) -> &AiJob { &self.job }
+    pub(crate) fn creation(&self) -> &handshake_job_admission::CheckedJobCreation { &self.creation }
+    pub(crate) fn reserved_workflow(&self) -> Option<&WorkflowRun> { self.reserved_workflow.as_ref() }
+}
+
+pub(crate) enum JobCreateCommitOutcome {
+    Created(CanonicalJobCreation),
+    AlreadyCreated(CanonicalJobCreation),
+}
+
+pub(crate) enum JobCreationObservation {
+    Observed(CanonicalJobCreation),
+    Unknown,
+}
+
+pub(crate) type JobInitialWriter = tokio::task::JoinHandle<Result<JobCreateCommitOutcome, JobAdmissionError>>;
+pub(crate) type JobInitialWriterResult = Result<Result<JobCreateCommitOutcome, JobAdmissionError>, tokio::task::JoinError>;
+
+struct RejectedJobInitialWriter {
+    reason: handshake_job_admission::SubmissionStateError,
+    writer: JobInitialWriter,
+    outcome: Option<JobInitialWriterResult>,
+}
+
+pub(crate) struct JobInitialObservation<'a> {
+    pub primary: Option<&'a JobInitialWriterResult>,
+    pub rejected: Option<JobRejectedObservation<'a>>,
+}
+
+pub(crate) enum JobRejectedObservation<'a> {
+    Pending { reason: handshake_job_admission::SubmissionStateError },
+    Observed {
+        reason: handshake_job_admission::SubmissionStateError,
+        outcome: &'a JobInitialWriterResult,
+    },
+}
+
+pub(crate) enum JobSubmissionSettlement<'a> {
+    NotSubmitted,
+    Pending,
+    Observed(JobInitialObservation<'a>),
+}
+
+#[must_use = "the original caller retains this admission until its actual owners settle"]
+pub struct JobAdmission {
+    command: JobCreationCommand,
+    operation_id: Uuid,
+    cancellation: std::sync::Arc<surreal::ContextOperationCancellation>,
+    retention: surreal::resource_authority::JobAdmissionTransactionRetention,
+    initial: handshake_job_admission::JobCreationState<JobInitialWriter, JobInitialWriterResult>,
+    rejected_initial: Option<RejectedJobInitialWriter>,
+}
+
+impl JobAdmission {
+    pub(crate) fn from_captured_authority(
+        operation_id: Uuid,
+        cancellation: std::sync::Arc<surreal::ContextOperationCancellation>,
+        command: JobCreationCommand,
+        retention: surreal::resource_authority::JobAdmissionTransactionRetention,
+    ) -> Result<Self, JobAdmissionError> {
+        use surreal::resource_authority::ResourceAuthorityError;
+        retention.validate_creation(operation_id, command.checked()).map_err(|error| match error {
+            ResourceAuthorityError::Storage(error) => JobAdmissionError::Storage(error.into()),
+            ResourceAuthorityError::Denied { .. }
+            | ResourceAuthorityError::InvalidInput(_)
+            | ResourceAuthorityError::Entropy(_) => JobAdmissionError::Denied,
+        })?;
+        let initial = handshake_job_admission::JobCreationState::new(command.checked().clone());
+        Ok(Self { command, operation_id, cancellation, retention, initial, rejected_initial: None })
+    }
+
+    pub fn job_id(&self) -> Uuid { self.command.checked().identity().job_id() }
+    pub(crate) fn command(&self) -> &JobCreationCommand { &self.command }
+    pub(crate) fn operation_id(&self) -> Uuid { self.operation_id }
+    pub(crate) fn cancellation(&self) -> &std::sync::Arc<surreal::ContextOperationCancellation> { &self.cancellation }
+    pub(crate) fn retention(&self) -> &surreal::resource_authority::JobAdmissionTransactionRetention { &self.retention }
+
+    pub(crate) fn can_submit(&self) -> bool {
+        self.rejected_initial.is_none()
+            && matches!(self.initial.view(), handshake_job_admission::JobCreationView::Prepared { .. })
+    }
+
+    pub(crate) fn install_initial(&mut self, writer: JobInitialWriter) -> Result<(), JobAdmissionError> {
+        match self.initial.attach_writer(writer) {
+            Ok(()) => Ok(()),
+            Err(rejected) => {
+                let (reason, writer) = rejected.into_parts();
+                self.rejected_initial = Some(RejectedJobInitialWriter { reason, writer, outcome: None });
+                Err(JobAdmissionError::Unknown("initial_writer_install_rejected"))
+            }
+        }
+    }
+
+    pub(crate) fn initial_result(&self) -> JobInitialObservation<'_> {
+        JobInitialObservation {
+            primary: self.initial.outcome(),
+            rejected: self.rejected_initial.as_ref().map(|rejected| match &rejected.outcome {
+                Some(outcome) => JobRejectedObservation::Observed { reason: rejected.reason, outcome },
+                None => JobRejectedObservation::Pending { reason: rejected.reason },
+            }),
+        }
+    }
+
+    pub(crate) async fn settle<'a>(
+        &'a mut self,
+        original_deadline: tokio::time::Instant,
+    ) -> JobSubmissionSettlement<'a> {
+        use std::{future::Future, pin::Pin, task::Poll};
+        if self.can_submit() {
+            return JobSubmissionSettlement::NotSubmitted;
+        }
+        let completed = {
+            let observe = std::future::poll_fn(|context| {
+                let primary_done = matches!(self.initial.view(), handshake_job_admission::JobCreationView::Prepared { .. })
+                    || self.initial.poll_writer(context).is_ready();
+                let rejected_done = match &mut self.rejected_initial {
+                    Some(rejected) => {
+                        if rejected.outcome.is_none() {
+                            if let Poll::Ready(outcome) = Pin::new(&mut rejected.writer).poll(context) {
+                                rejected.outcome = Some(outcome);
+                            }
+                        }
+                        rejected.outcome.is_some()
+                    }
+                    None => true,
+                };
+                if primary_done && rejected_done { Poll::Ready(()) } else { Poll::Pending }
+            });
+            tokio::time::timeout_at(original_deadline, observe).await.is_ok()
+        };
+        if completed {
+            JobSubmissionSettlement::Observed(self.initial_result())
+        } else {
+            JobSubmissionSettlement::Pending
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1868,7 +1570,7 @@ impl From<GuardError> for StorageError {
     }
 }
 
-#[derive(Clone, Debug, sqlx::FromRow)]
+#[derive(Clone, Debug)]
 pub struct MutationTraceabilityRow {
     pub last_actor_kind: String,
     pub last_actor_id: Option<String>,
@@ -1928,9 +1630,10 @@ pub trait StructuredCollaborationStore: StorageCapabilityStore + Send + Sync {
     async fn locus_task_board_get_status_and_metadata(
         &self,
         wp_id: &str,
-    ) -> StorageResult<Option<(String, String)>>;
+    ) -> StorageResult<Option<(i64, String, String)>>;
     async fn locus_task_board_update_work_packet(
         &self,
+        expected_version: i64,
         status: &str,
         task_board_status: &str,
         updated_at: &str,
@@ -2021,6 +1724,28 @@ pub trait Database: Send + Sync {
 
     // Loom (WP-1-Loom-MVP-v1)
     async fn create_asset(&self, ctx: &WriteContext, asset: NewAsset) -> StorageResult<Asset>;
+    async fn get_loom_artifact_binding(
+        &self,
+        _workspace_id: &str,
+        _asset_id: &str,
+    ) -> StorageResult<Option<LoomArtifactBinding>> {
+        Err(StorageError::NotImplemented("get_loom_artifact_binding"))
+    }
+    async fn reserve_loom_artifact_binding(
+        &self,
+        _ctx: &WriteContext,
+        _expected: &Asset,
+        _retention_ttl_days: Option<u32>,
+    ) -> StorageResult<LoomArtifactBinding> {
+        Err(StorageError::NotImplemented("reserve_loom_artifact_binding"))
+    }
+    async fn publish_loom_artifact_binding(
+        &self,
+        _ctx: &WriteContext,
+        _verified: VerifiedLoomArtifact,
+    ) -> StorageResult<LoomArtifactBinding> {
+        Err(StorageError::NotImplemented("publish_loom_artifact_binding"))
+    }
     async fn get_asset(&self, workspace_id: &str, asset_id: &str) -> StorageResult<Asset>;
     async fn find_asset_by_content_hash(
         &self,
@@ -2213,13 +1938,20 @@ pub trait Database: Send + Sync {
         _embedding: Option<&[f32]>,
         _embedding_model: Option<&str>,
     ) -> StorageResult<()> {
-        Err(StorageError::NotImplemented("loom search v2 reindex backend"))
+        Err(StorageError::NotImplemented(
+            "loom search v2 reindex backend",
+        ))
     }
 
-    /// WP-KERNEL-009 MT-264 LoomSearchV2: hybrid Postgres-native search fusing
-    /// FTS (ts_rank) + pg_trgm similarity + pgvector kNN, with ts_headline
-    /// highlight, content_type facets, and loom_edges graph-blend ranking, in a
-    /// single SQL query joined against the canonical loom_blocks table.
+    /// WP-KERNEL-009 MT-264 LoomSearchV2: hybrid search fusing full-text rank,
+    /// trigram similarity, and vector kNN, with snippet highlight, content_type
+    /// facets, and loom_edges graph-blend ranking, resolved against the
+    /// canonical loom block rows in one round trip.
+    ///
+    /// No implementor exists yet: the embedded SurrealDB store is the only
+    /// database, and this surface is still pending the SurrealDB port
+    /// (WP-KERNEL-012 MT-136). The default body fails closed with
+    /// `NotImplemented`.
     async fn loom_search_v2(
         &self,
         _workspace_id: &str,
@@ -2271,8 +2003,101 @@ pub trait Database: Send + Sync {
     ) -> StorageResult<WorkspaceSettingsState> {
         Err(StorageError::NotImplemented("workspace settings backend"))
     }
+    // ---- WP-KERNEL-012 MT-072 Settings & Preferences domain (Master Spec §10.17) ----
+    // Canonical typed PreferenceRecord authority in SurrealDB. `entry` is the registry schema entry
+    // (default, value_type, namespace, redaction). The value passed to `preference_set` MUST already be
+    // typed-validated by the caller (`PreferenceSchemaEntry::validate`) — the store enforces authority,
+    // EventLedger receipts, and revisions, not re-validation of user input semantics.
+    /// Resolve the record for `entry` in `scope`; returns the registry-default record (revision 0) when
+    /// unset (SET-REC-003 — never null for a defined preference).
+    async fn local_execution_authority_snapshot(
+        &self,
+        request: &crate::preferences::LocalExecutionAuthorityRequest,
+    ) -> StorageResult<crate::preferences::LocalExecutionAuthorityLease> {
+        Err(StorageError::NotImplemented("local execution authority snapshot"))
+    }
+
+    async fn preference_set_expected(
+        &self,
+        scope: &crate::preferences::PreferenceScope,
+        entry: &crate::preferences::PreferenceSchemaEntry,
+        value: Value,
+        source: crate::preferences::PreferenceSource,
+        actor: &str,
+        expected_revision: Option<i64>,
+    ) -> StorageResult<(crate::preferences::PreferenceRecord, crate::preferences::PreferenceChangeReceipt)> {
+        if expected_revision.is_some() || crate::preferences::is_work_profile_preference(entry.preference_id) {
+            return Err(StorageError::NotImplemented("preference revision CAS"));
+        }
+        self.preference_set(scope, entry, value, source, actor).await
+    }
+
+    async fn preference_reset_expected(
+        &self,
+        scope: &crate::preferences::PreferenceScope,
+        entry: &crate::preferences::PreferenceSchemaEntry,
+        actor: &str,
+        expected_revision: Option<i64>,
+    ) -> StorageResult<(crate::preferences::PreferenceRecord, crate::preferences::PreferenceChangeReceipt)> {
+        if expected_revision.is_some() || crate::preferences::is_work_profile_preference(entry.preference_id) {
+            return Err(StorageError::NotImplemented("preference revision CAS"));
+        }
+        self.preference_reset(scope, entry, actor).await
+    }
+
+    async fn preference_get(
+        &self,
+        _scope: &crate::preferences::PreferenceScope,
+        _entry: &crate::preferences::PreferenceSchemaEntry,
+    ) -> StorageResult<crate::preferences::PreferenceRecord> {
+        Err(StorageError::NotImplemented("preference store"))
+    }
+    /// Set the value, bumping revision, emitting the EventLedger `PreferenceRecordChanged` receipt, and
+    /// appending a recoverable change receipt in the same transaction (SET-EVT-001/002/003).
+    async fn preference_set(
+        &self,
+        _scope: &crate::preferences::PreferenceScope,
+        _entry: &crate::preferences::PreferenceSchemaEntry,
+        _value: Value,
+        _source: crate::preferences::PreferenceSource,
+        _actor: &str,
+    ) -> StorageResult<(
+        crate::preferences::PreferenceRecord,
+        crate::preferences::PreferenceChangeReceipt,
+    )> {
+        Err(StorageError::NotImplemented("preference store"))
+    }
+    /// Reset to the registry default, modeled as an explicit mutation with a receipt (SET-UI-002 — never
+    /// a provenance-losing delete).
+    async fn preference_reset(
+        &self,
+        _scope: &crate::preferences::PreferenceScope,
+        _entry: &crate::preferences::PreferenceSchemaEntry,
+        _actor: &str,
+    ) -> StorageResult<(
+        crate::preferences::PreferenceRecord,
+        crate::preferences::PreferenceChangeReceipt,
+    )> {
+        Err(StorageError::NotImplemented("preference store"))
+    }
+    /// The change-history receipts for one preference in `scope`, newest first (SET-UI-003).
+    async fn preference_history(
+        &self,
+        _scope: &crate::preferences::PreferenceScope,
+        _preference_id: &str,
+    ) -> StorageResult<Vec<crate::preferences::PreferenceChangeReceipt>> {
+        Err(StorageError::NotImplemented("preference store"))
+    }
+    /// The deterministic redacted projection over the given registry entries in `scope` (SET-PROJ-002).
+    async fn preference_projection(
+        &self,
+        _scope: &crate::preferences::PreferenceScope,
+        _entries: &[crate::preferences::PreferenceSchemaEntry],
+    ) -> StorageResult<Vec<crate::preferences::PreferenceProjectionRow>> {
+        Err(StorageError::NotImplemented("preference store"))
+    }
     /// MT-258 durable workspace search bookmarks (saved searches). Replaces the
-    /// localStorage-only authority with PostgreSQL + EventLedger persistence.
+    /// localStorage-only authority with durable store + EventLedger persistence.
     async fn get_workspace_search_bookmark_state(
         &self,
         _workspace_id: &str,
@@ -2315,14 +2140,15 @@ pub trait Database: Send + Sync {
         Err(StorageError::NotImplemented("loom canvas board backend"))
     }
 
-    /// Persist a new viewport (pan/zoom) for a board, leaving an EventLedger
-    /// receipt. Authority is PostgreSQL, never localStorage.
+    /// Persist a new viewport (pan/zoom) only when the caller's EventLedger revision still matches,
+    /// returning the new authoritative board revision.
     async fn update_canvas_board_state(
         &self,
         _ctx: &WriteContext,
         _workspace_id: &str,
         _block_id: &str,
         _board_state: Value,
+        _expected_event_ledger_event_id: &str,
     ) -> StorageResult<LoomCanvasBoard> {
         Err(StorageError::NotImplemented("loom canvas board backend"))
     }
@@ -2337,6 +2163,31 @@ pub trait Database: Send + Sync {
         Err(StorageError::NotImplemented("loom canvas board backend"))
     }
 
+    /// Atomically import the Stage reference as RichDocument/Loom authority and
+    /// place it on a Canvas, serialized by its canonical provenance key.
+    async fn create_stage_canvas_card(
+        &self,
+        _ctx: &WriteContext,
+        _card: NewLoomCanvasStageCard,
+    ) -> StorageResult<LoomCanvasStageCard> {
+        Err(StorageError::NotImplemented(
+            "loom Stage canvas card backend",
+        ))
+    }
+
+    /// Remove only the complete authority tuple created by an exact Stage card
+    /// request. The implementation is atomic, idempotent, and fail-closed on
+    /// any identity/provenance mismatch.
+    async fn compensate_stage_canvas_card(
+        &self,
+        _ctx: &WriteContext,
+        _card: CompensateLoomCanvasStageCard,
+    ) -> StorageResult<LoomCanvasStageCompensation> {
+        Err(StorageError::NotImplemented(
+            "loom Stage canvas card compensation backend",
+        ))
+    }
+
     /// Move / resize / (re)group a placement.
     async fn update_canvas_placement(
         &self,
@@ -2348,14 +2199,14 @@ pub trait Database: Send + Sync {
         Err(StorageError::NotImplemented("loom canvas board backend"))
     }
 
-    /// Remove a placement. Deletes ONLY the placement row; the referenced
-    /// LoomBlock is never touched (reference-not-copy negative proof).
+    /// Remove a placement and return the exact EventLedger receipt committed with that deletion.
+    /// Deletes ONLY the placement row; the referenced LoomBlock is never touched.
     async fn remove_canvas_placement(
         &self,
         _ctx: &WriteContext,
         _workspace_id: &str,
         _placement_id: &str,
-    ) -> StorageResult<()> {
+    ) -> StorageResult<LoomCanvasPlacementRemovalReceipt> {
         Err(StorageError::NotImplemented("loom canvas board backend"))
     }
 
@@ -2389,8 +2240,8 @@ pub trait Database: Send + Sync {
     /// persisted in the dedicated `view_definition_json` column (NOT a
     /// derived_json overload). The block must already exist (created via
     /// `create_loom_block` + bridge); this sets its content_type + definition.
-    /// Authority is PostgreSQL + EventLedger; there is NO parallel/localStorage
-    /// store for view definitions.
+    /// Authority is the embedded SurrealDB store + EventLedger; there is NO
+    /// parallel/localStorage store for view definitions.
     async fn create_block_view(
         &self,
         _ctx: &WriteContext,
@@ -2419,7 +2270,7 @@ pub trait Database: Send + Sync {
 
     /// Replace a saved view's definition (e.g. a table header click re-sorting
     /// the view persists the new sort), leaving an updated_at bump. Authority is
-    /// PostgreSQL; never localStorage.
+    /// the embedded SurrealDB store; never localStorage.
     async fn update_block_view_definition(
         &self,
         _ctx: &WriteContext,
@@ -2450,6 +2301,10 @@ pub trait Database: Send + Sync {
     }
 
     /// MT-254 DebugAdapterCore: list the durable breakpoints for a RichDocument.
+    ///
+    /// MT-157: the SurrealDB implementation is the product path; the route calls it inside the
+    /// caller's record-user scope, so only rows the account may read (RichDocument read + fs.read)
+    /// are returned. This default body is for backends without breakpoint storage.
     async fn list_debug_breakpoints(
         &self,
         _rich_document_id: &str,
@@ -2459,6 +2314,10 @@ pub trait Database: Send + Sync {
 
     /// MT-254 DebugAdapterCore: replace the full breakpoint set for a
     /// RichDocument (PUT semantics), each write leaving an EventLedger receipt.
+    ///
+    /// MT-157: under a record-user scope the write needs RichDocument update + fs.write, the
+    /// receipt carries the session principal, and a write the table predicates silently dropped
+    /// returns `StorageError::Guard("HSK-403-PROTECTED-RESOURCE")` with nothing changed.
     async fn set_debug_breakpoints(
         &self,
         _rich_document_id: &str,
@@ -2483,9 +2342,9 @@ pub trait Database: Send + Sync {
     // -- MT-177 LoomBlockKnowledgeBridge ---------------------------------------
     /// The single authority backend for the Loom surface. WP-KERNEL-009
     /// §10.12 #9.1.1 forbids any SQLite/cache/offline/sidecar authority path;
-    /// the only durable Loom authority is PostgreSQL + EventLedger.
+    /// the only durable Loom authority is the embedded store + EventLedger.
     fn loom_authority_backend(&self) -> LoomAuthorityBackend {
-        LoomAuthorityBackend::PostgresEventLedger
+        LoomAuthorityBackend::SurrealEventLedger
     }
 
     /// Bridge a `LoomBlock` to the ProjectKnowledgeIndex + EventLedger
@@ -2640,6 +2499,20 @@ pub trait Database: Send + Sync {
         _pin_order: Option<i32>,
     ) -> StorageResult<LoomBlock> {
         Err(StorageError::NotImplemented("loom pin order backend"))
+    }
+
+    /// WP-KERNEL-012 MT-024 FAIL_V2: atomically remove a pin — clear the pin_order
+    /// ordinal AND unpin the block in ONE transaction alongside the durable
+    /// EventLedger receipt. Collapses the old two-call remove flow (PUT
+    /// /pin-order(null) THEN PATCH {pinned:false}) so a pin removal can never
+    /// leave partial persisted state. Returns the updated block and exact committed EventLedger row.
+    async fn remove_loom_block_pin(
+        &self,
+        _ctx: &WriteContext,
+        _workspace_id: &str,
+        _block_id: &str,
+    ) -> StorageResult<LoomBlockMutationReceipt> {
+        Err(StorageError::NotImplemented("loom pin removal backend"))
     }
 
     // -- MT-181 FolderTreeAndColorLabels ---------------------------------------
@@ -2809,7 +2682,7 @@ pub trait Database: Send + Sync {
     /// tree, create a RichDocument (authority) + a LoomBlock (note) bridged to
     /// the ProjectKnowledgeIndex, and return the new LoomBlock plus any import
     /// warnings. The markdown SOURCE is NEVER recorded as authority — only the
-    /// parsed authority rows in PostgreSQL (MT-187). A vault/file layout cannot
+    /// parsed authority records in the durable store (MT-187). A vault/file layout cannot
     /// become the source of truth.
     async fn import_markdown_to_loom(
         &self,
@@ -2868,6 +2741,15 @@ pub trait Database: Send + Sync {
     async fn create_canvas(&self, ctx: &WriteContext, canvas: NewCanvas) -> StorageResult<Canvas>;
     async fn list_canvases(&self, workspace_id: &str) -> StorageResult<Vec<Canvas>>;
     async fn get_canvas_with_graph(&self, canvas_id: &str) -> StorageResult<CanvasGraph>;
+    /// Rename a canvas, optionally guarded by the caller's last-seen `updated_at`. A stale timestamp
+    /// returns [`StorageError::Conflict`] instead of overwriting a concurrent edit.
+    async fn rename_canvas(
+        &self,
+        ctx: &WriteContext,
+        canvas_id: &str,
+        title: &str,
+        expected_updated_at: Option<DateTime<Utc>>,
+    ) -> StorageResult<Canvas>;
     async fn update_canvas_graph(
         &self,
         ctx: &WriteContext,
@@ -2978,21 +2860,13 @@ pub trait Database: Send + Sync {
     async fn append_kernel_event(&self, event: NewKernelEvent) -> StorageResult<KernelEvent>;
     async fn append_kernel_events_atomic(
         &self,
-        _events: Vec<NewKernelEvent>,
-    ) -> StorageResult<Vec<KernelEvent>> {
-        Err(StorageError::NotImplemented(
-            "atomic kernel EventLedger append requires Postgres",
-        ))
-    }
+        events: Vec<NewKernelEvent>,
+    ) -> StorageResult<Vec<KernelEvent>>;
     async fn append_kernel_event_pair_atomic_with_causation(
         &self,
-        _first: NewKernelEvent,
-        _second: NewKernelEvent,
-    ) -> StorageResult<Vec<KernelEvent>> {
-        Err(StorageError::NotImplemented(
-            "atomic causation-linked kernel EventLedger append requires Postgres",
-        ))
-    }
+        first: NewKernelEvent,
+        second: NewKernelEvent,
+    ) -> StorageResult<Vec<KernelEvent>>;
     /// WP-KERNEL-009 authority-hardening #2: promote a graph proposal into a
     /// durable `knowledge_crdt_promoted_facts` row in ONE transaction with the
     /// causation-linked PROMOTION_REQUESTED/PROMOTION_ACCEPTED event pair and
@@ -3003,14 +2877,10 @@ pub trait Database: Send + Sync {
     /// a re-promotion returns the existing fact untouched.
     async fn promote_graph_fact_atomic(
         &self,
-        _requested: NewKernelEvent,
-        _accepted: NewKernelEvent,
-        _fact: knowledge_crdt::NewPromotedFact,
-    ) -> StorageResult<knowledge_crdt::PromotedFactRow> {
-        Err(StorageError::NotImplemented(
-            "atomic graph-fact promotion requires Postgres",
-        ))
-    }
+        requested: NewKernelEvent,
+        accepted: NewKernelEvent,
+        fact: knowledge_crdt::NewPromotedFact,
+    ) -> StorageResult<knowledge_crdt::PromotedFactRow>;
     async fn list_kernel_events_for_session(
         &self,
         session_run_id: &str,
@@ -3020,60 +2890,74 @@ pub trait Database: Send + Sync {
         aggregate_type: &str,
         aggregate_id: &str,
     ) -> StorageResult<Vec<KernelEvent>>;
+    /// Return the bounded durable native-editor mirror backlog in ledger order. A pending row is
+    /// excluded once the same aggregate has a completion receipt, so the periodic reconciler never
+    /// rescans all historical native-editor events after every backend restart.
+    async fn list_pending_native_editor_mirrors(
+        &self,
+        after_event_sequence: i64,
+        limit: i64,
+    ) -> StorageResult<Vec<KernelEvent>>;
     async fn append_kernel_crdt_update(
         &self,
-        _record: CrdtUpdateRecordV1,
-        _update_bytes: Vec<u8>,
-    ) -> StorageResult<CrdtUpdateRecordV1> {
-        Err(StorageError::NotImplemented(
-            "kernel CRDT update persistence requires Postgres",
-        ))
-    }
+        record: CrdtUpdateRecordV1,
+        update_bytes: Vec<u8>,
+    ) -> StorageResult<CrdtUpdateRecordV1>;
+    /// Writes one CRDT update and its EventLedger event in one transaction: either both are
+    /// stored or neither is. The store sets `record.event_ledger_event_id`.
+    async fn append_kernel_crdt_update_with_event(
+        &self,
+        record: CrdtUpdateRecordV1,
+        update_bytes: Vec<u8>,
+        event: NewKernelEvent,
+    ) -> StorageResult<CrdtUpdateRecordV1>;
     async fn list_kernel_crdt_updates(
         &self,
-        _workspace_id: &str,
-        _document_id: &str,
-        _crdt_document_id: &str,
-    ) -> StorageResult<Vec<CrdtUpdateRecordV1>> {
-        Err(StorageError::NotImplemented(
-            "kernel CRDT update replay requires Postgres",
-        ))
-    }
-    async fn read_kernel_crdt_update_bytes(
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+    ) -> StorageResult<Vec<CrdtUpdateRecordV1>>;
+    /// The newest update of a draft, without its bytes. Reads a few updates, however many the
+    /// draft has.
+    async fn head_kernel_crdt_update(
         &self,
-        _update_bytes_ref: &str,
-    ) -> StorageResult<Vec<u8>> {
-        Err(StorageError::NotImplemented(
-            "kernel CRDT update byte reads require Postgres",
-        ))
-    }
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+    ) -> StorageResult<Option<CrdtUpdateRecordV1>>;
+    /// One update of a draft by its id, without its bytes.
+    async fn find_kernel_crdt_update(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+        update_id: &str,
+    ) -> StorageResult<Option<CrdtUpdateRecordV1>>;
+    /// The updates of a draft after `since_update_seq` with their bytes, in order.
+    async fn list_kernel_crdt_updates_after(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+        since_update_seq: u64,
+    ) -> StorageResult<Vec<(CrdtUpdateRecordV1, Vec<u8>)>>;
+    async fn read_kernel_crdt_update_bytes(&self, update_bytes_ref: &str)
+        -> StorageResult<Vec<u8>>;
     async fn append_kernel_crdt_snapshot(
         &self,
-        _record: CrdtSnapshotRecordV1,
-        _snapshot_bytes: Vec<u8>,
-    ) -> StorageResult<CrdtSnapshotRecordV1> {
-        Err(StorageError::NotImplemented(
-            "kernel CRDT snapshot persistence requires Postgres",
-        ))
-    }
+        record: CrdtSnapshotRecordV1,
+        snapshot_bytes: Vec<u8>,
+    ) -> StorageResult<CrdtSnapshotRecordV1>;
     async fn list_kernel_crdt_snapshots(
         &self,
-        _workspace_id: &str,
-        _document_id: &str,
-        _crdt_document_id: &str,
-    ) -> StorageResult<Vec<CrdtSnapshotRecordV1>> {
-        Err(StorageError::NotImplemented(
-            "kernel CRDT snapshot replay requires Postgres",
-        ))
-    }
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+    ) -> StorageResult<Vec<CrdtSnapshotRecordV1>>;
     async fn read_kernel_crdt_snapshot_bytes(
         &self,
-        _snapshot_bytes_ref: &str,
-    ) -> StorageResult<Vec<u8>> {
-        Err(StorageError::NotImplemented(
-            "kernel CRDT snapshot byte reads require Postgres",
-        ))
-    }
+        snapshot_bytes_ref: &str,
+    ) -> StorageResult<Vec<u8>>;
     async fn enqueue_kernel_session_run(&self, session: SessionRun) -> StorageResult<SessionRun>;
     async fn enqueue_kernel_session_run_and_record_event(
         &self,
@@ -3095,14 +2979,18 @@ pub trait Database: Send + Sync {
         causation_id: Option<String>,
         correlation_id: String,
     ) -> StorageResult<Option<(KernelSessionLease, KernelEvent)>>;
+    /// `claim` is the lease that the caller got from its claim or its last update, or `None` for a run that
+    /// nobody holds. A caller whose run was taken over gets a conflict and changes nothing.
     async fn update_kernel_session_run_state(
         &self,
         session_run_id: &str,
+        claim: Option<&KernelSessionLease>,
         state: SessionRunState,
     ) -> StorageResult<KernelSessionLease>;
     async fn update_kernel_session_run_state_and_record_event(
         &self,
         session_run_id: &str,
+        claim: Option<&KernelSessionLease>,
         state: SessionRunState,
         causation_id: Option<String>,
         correlation_id: String,
@@ -3197,7 +3085,7 @@ pub trait Database: Send + Sync {
     /// Run database migrations.
     async fn run_migrations(&self) -> StorageResult<()>;
 
-    /// Returns the current schema migration version from `_sqlx_migrations`.
+    /// Returns the current embedded SurrealDB schema revision.
     async fn migration_version(&self) -> StorageResult<i64>;
 
     async fn execute_locus_operation(
@@ -3210,13 +3098,21 @@ pub trait Database: Send + Sync {
 
     async fn locus_task_board_update_work_packet(
         &self,
+        expected_version: i64,
         status: &str,
         task_board_status: &str,
         updated_at: &str,
         metadata: &str,
         wp_id: &str,
     ) -> StorageResult<()> {
-        let _ = (status, task_board_status, updated_at, metadata, wp_id);
+        let _ = (
+            expected_version,
+            status,
+            task_board_status,
+            updated_at,
+            metadata,
+            wp_id,
+        );
         Err(StorageError::NotImplemented("locus runtime"))
     }
 
@@ -3269,7 +3165,7 @@ pub trait Database: Send + Sync {
         ))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "surreal-test-support"))]
     async fn test_overwrite_loom_block_metrics(
         &self,
         workspace_id: &str,
@@ -3288,13 +3184,13 @@ pub trait Database: Send + Sync {
         Err(StorageError::NotImplemented("test loom metrics backend"))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "surreal-test-support"))]
     async fn test_zero_workspace_loom_metrics(&self, workspace_id: &str) -> StorageResult<()> {
         let _ = workspace_id;
         Err(StorageError::NotImplemented("test loom metrics backend"))
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(any(test, feature = "test-utils", feature = "surreal-test-support"))]
     async fn test_insert_loom_traversal_perf_fixture(
         &self,
         workspace_id: &str,
@@ -3306,7 +3202,7 @@ pub trait Database: Send + Sync {
         ))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "surreal-test-support"))]
     async fn test_update_ai_job_metadata(
         &self,
         job_id: Uuid,
@@ -3318,7 +3214,7 @@ pub trait Database: Send + Sync {
         Err(StorageError::NotImplemented("test ai job metadata backend"))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "surreal-test-support"))]
     async fn test_fetch_mutation_traceability_row(
         &self,
         table: &str,
@@ -3336,14 +3232,13 @@ where
     T: Database + ?Sized,
 {
     fn storage_capabilities(&self) -> StorageCapabilitySnapshot {
-        let backend = match (
-            self.loom_search_observability_tier(),
-            self.supports_loom_graph_filtering(),
-        ) {
-            (2, _) => StorageBackendKind::Postgres,
-            (_, true) => StorageBackendKind::Postgres,
-            _ => StorageBackendKind::Postgres,
-        };
+        // SurrealDB is the only backend kind, so this is not a choice. The
+        // match this replaced branched on the observability tier and the
+        // graph-filtering flag but returned the SAME value from all three arms,
+        // which made it read like a capability decision while being a constant.
+        // Reporting the constant directly keeps the snapshot honest; the two
+        // capability flags below are the fields that actually vary.
+        let backend = StorageBackendKind::Surreal;
 
         StorageCapabilitySnapshot {
             backend,
@@ -3373,13 +3268,14 @@ where
     async fn locus_task_board_get_status_and_metadata(
         &self,
         wp_id: &str,
-    ) -> StorageResult<Option<(String, String)>> {
+    ) -> StorageResult<Option<(i64, String, String)>> {
         let row = Database::structured_collab_work_packet_row(self, wp_id).await?;
-        Ok(row.map(|row| (row.task_board_status, row.metadata)))
+        Ok(row.map(|row| (row.version, row.task_board_status, row.metadata)))
     }
 
     async fn locus_task_board_update_work_packet(
         &self,
+        expected_version: i64,
         status: &str,
         task_board_status: &str,
         updated_at: &str,
@@ -3388,6 +3284,7 @@ where
     ) -> StorageResult<()> {
         Database::locus_task_board_update_work_packet(
             self,
+            expected_version,
             status,
             task_board_status,
             updated_at,
@@ -3453,7 +3350,11 @@ pub async fn init_storage() -> Result<Arc<dyn Database>, StorageError> {
 #[derive(Clone)]
 pub struct ControlPlaneStorage {
     pub database: Arc<dyn Database>,
-    pub postgres_pool: sqlx::postgres::PgPool,
+    /// The embedded store itself, kept so the process that opened it can also
+    /// close it. SurrealDB runs in-process, so its lifetime is Handshake's
+    /// lifetime: there is no external service that outlives the binary and no
+    /// operator step to stop one [CX-503R/CX-503S].
+    pub surreal: surreal::SurrealStorage,
 }
 
 pub async fn init_control_plane_storage() -> Result<ControlPlaneStorage, StorageError> {
@@ -3465,16 +3366,35 @@ pub async fn init_control_plane_storage_with_config(
     config: &ControlPlaneStorageConfig,
 ) -> Result<ControlPlaneStorage, StorageError> {
     match config.mode {
-        ControlPlaneStorageMode::PostgresPrimary => {
-            let db = postgres::PostgresDatabase::connect(&config.database_url, 5).await?;
+        ControlPlaneStorageMode::SurrealEmbedded => {
+            // The embedded store is opened and owned by this process: no
+            // operator-launched database, external service, or container
+            // runtime is part of core operation [CX-503R/CX-503S].
+            let surreal_config = config.surreal_config()?;
+            let storage = surreal::SurrealStorage::open(surreal_config)
+                .await
+                .map_err(|err| StorageError::Database(err.to_string()))?;
+            let db = surreal::SurrealDatabase::new(storage.clone());
             db.run_migrations().await?;
-            let postgres_pool = db.pool().clone();
             Ok(ControlPlaneStorage {
-                database: db.into_arc(),
-                postgres_pool,
+                database: Arc::new(db),
+                surreal: storage,
             })
         }
     }
+}
+
+/// Configured concurrency budget for bounded embedded-SurrealDB operations.
+///
+/// This controls application work admitted concurrently; it is not a database
+/// connection-pool size. Invalid or out-of-range values fail closed to the
+/// conservative default instead of reviving a legacy PostgreSQL setting.
+pub fn configured_surreal_operation_concurrency() -> usize {
+    std::env::var("HANDSHAKE_SURREAL_OPERATION_CONCURRENCY")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| (1..=32).contains(value))
+        .unwrap_or(4)
 }
 
 pub async fn init_storage_with_config(

@@ -1,8 +1,43 @@
 //! Atelier/Lens domain (WP-KERNEL-005 legacy source fold-in).
 //!
-//! Storage authority is PostgreSQL + EventLedger + ArtifactStore + CRDT only.
-//! SQLite is FORBIDDEN in any form (runtime, tests, fixtures, cache, fallback);
-//! see [`assert_postgres_url`] (MT-004) and the kernel `no_sqlite_tripwire`.
+//! Storage authority is Handshake's single embedded SurrealDB store (RocksDB
+//! engine, in-process, namespace `handshake`, database `primary`) plus the
+//! EventLedger + ArtifactStore + CRDT. SQLite and PostgreSQL are FORBIDDEN in
+//! any form (runtime, tests, fixtures, cache, fallback); see
+//! [`assert_embedded_store_backend`] (MT-004, MT-138) and the kernel
+//! `no_sqlite_tripwire`.
+//!
+//! SURREALDB PORT (WP-KERNEL-012 MT-138). This file owns the domain SEAM — the
+//! store handle, the schema-readiness gate, and the event-recording path that
+//! every submodule writes through. Every Atelier submodule now reaches the
+//! embedded store through this seam; no alternate database implementation or
+//! fallback remains in the domain.
+//!
+//! Two shape changes travel with the port and are worth stating once, here,
+//! rather than re-deriving them in thirty-four files:
+//!
+//! * There is no borrowed transaction handle. PostgreSQL let a caller open
+//!   `pool.begin()` and pass `&mut Transaction` down; the embedded store
+//!   exposes a scoped context instead ([`SurrealStorage::with_data_operation`]),
+//!   and statements that must be atomic are written as one
+//!   `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;` string. So
+//!   `record_event_in_tx(&mut tx, ..)` became
+//!   [`AtelierStore::record_event_in_ctx`], which takes the scoped context.
+//! * Schema is not replayed at runtime. `ensure_schema` used to execute ~150
+//!   migration files under an advisory lock; the canonical SurrealDB schema is
+//!   applied when the store opens, so the method is now a READINESS GATE that
+//!   verifies the atelier tables are present and fails closed when they are
+//!   not. The migration corpus survives as compile-time provenance
+//!   (`storage::surreal::schema`), not as a runtime code path.
+//!
+//! Dropping the replay also dropped the two backfill repairs it called at the
+//! end (`repair_contact_sheet_manifest_schema_namespace` here, and
+//! `repair_media_asset_artifact_manifests` in [`media`]). Both rewrote rows
+//! written by an OLDER build into the current shape. There is no upgrade path
+//! from the removed PostgreSQL database into the embedded store, so no row a
+//! backfill could target can exist: an atelier table is either empty or was
+//! written by this build. Porting them would have produced two statements that
+//! can only ever match zero rows.
 //!
 //! Module boundaries (MT-003): `core` (character identity + append-only sheet
 //! versions), `media` (DAM), with `intake`/`collections`/`search`/`exports`
@@ -14,17 +49,25 @@ use crate::flight_recorder::{
     FlightRecorder, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
 };
 use crate::kernel::{KernelActor, KernelEvent, KernelEventType, NewKernelEvent};
+use crate::storage::surreal::keyed_lock::KeyedLockRegistry;
+use crate::storage::surreal::{SurrealDataContext, SurrealStorage, SurrealStorageError};
 #[cfg(feature = "runtime-full")]
 use crate::storage::Database;
+use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
-use sqlx::postgres::{PgPool, PgPoolOptions};
-use sqlx::{Postgres, Row, Transaction};
 #[cfg(feature = "runtime-full")]
 use std::sync::Arc;
+use surrealdb::types::{Datetime, RecordId, SurrealValue, Uuid as SurrealUuid, Value};
 use thiserror::Error;
 use uuid::Uuid;
 
 pub mod acceptance;
+pub mod facial;
+pub mod facial_native;
+pub mod prompt_feedback;
+pub mod refs;
+pub mod sheet_artifacts;
+pub mod sheet_templates;
 pub mod action_receipt;
 pub mod annotation;
 pub mod bulk;
@@ -45,6 +88,7 @@ pub mod media;
 pub mod model_lease;
 pub mod model_manual_merge;
 pub mod moodboards;
+pub mod persistence;
 pub mod pose;
 pub mod relationships;
 pub mod scripts;
@@ -73,7 +117,7 @@ pub use self::image_import::{
     ClipboardImageImportRequest, ImageImportRecord, UrlImageImportRequest,
 };
 pub use self::media::{
-    BulkMediaReviewMetadataResult, MediaAsset, MediaDerivative, MediaDerivativeFailure,
+    BulkMediaReviewMetadataResult, MediaAsset, MediaAssetBytesError, MediaDerivative, MediaDerivativeFailure,
     MediaDerivativeGenerated, MediaDerivativeKind, MediaDerivativeRequest, MediaDerivativeStatus,
     MediaReviewMetadata, MediaReviewMetadataUpdate, MediaSidecar, MediaSidecarRelationKind,
     MediaSourceProvenanceRefs, NewMediaAsset, NewMediaSidecarRelation,
@@ -95,7 +139,7 @@ pub use self::sheet::{
 #[derive(Debug, Error)]
 pub enum AtelierError {
     #[error("atelier database error: {0}")]
-    Database(#[from] sqlx::Error),
+    Database(#[from] SurrealStorageError),
     #[error("atelier entity not found: {0}")]
     NotFound(String),
     #[error("atelier conflict: {0}")]
@@ -106,6 +150,16 @@ pub enum AtelierError {
     Validation(String),
     #[error("atelier event ledger error: {0}")]
     EventLedger(String),
+    /// An invariant the store was supposed to uphold did not hold.
+    ///
+    /// This is for "cannot happen" outcomes that the type system does not rule
+    /// out — a CREATE that returns no row, a required field missing from a row
+    /// the schema declares as mandatory. It is deliberately distinct from
+    /// [`Self::Database`] (the store reported a failure) and from
+    /// [`Self::Validation`] (the caller sent something wrong): those are
+    /// expected outcomes, and this one means the code and the schema disagree.
+    #[error("atelier internal invariant violated: {0}")]
+    Internal(String),
     #[error("atelier flight recorder error: {0}")]
     #[cfg(feature = "runtime-full")]
     FlightRecorder(String),
@@ -121,23 +175,23 @@ pub mod event_family {
     use super::action_receipt::action_receipt_event_family;
     use super::collections::collections_event_family;
     use super::comfy::comfy_event_family;
+    use super::command_corpus::command_log_event_family;
+    use super::command_corpus::diagnostics_event_family;
+    use super::dcc_flight_recorder::dcc_flight_recorder_event_family;
     use super::documents::documents_event_family;
     use super::exports::export_event_family;
     use super::filesystem_health::filesystem_health_event_family;
     use super::intake::intake_event_family;
     use super::links::links_event_family;
+    use super::model_manual_merge::model_manual_merge_event_family;
     use super::moodboards::moodboard_event_family;
     use super::pose::pose_event_family;
     use super::relationships::relationships_event_family;
     use super::scripts::scripts_event_family;
     use super::search::search_event_family;
+    use super::settings::model_workflow_event_family;
     use super::settings::settings_event_family;
     use super::source_evidence::source_evidence_event_family;
-    use super::command_corpus::diagnostics_event_family;
-    use super::command_corpus::command_log_event_family;
-    use super::dcc_flight_recorder::dcc_flight_recorder_event_family;
-    use super::model_manual_merge::model_manual_merge_event_family;
-    use super::settings::model_workflow_event_family;
     use super::state_probe::diagnostics_projection_event_family;
     use super::state_probe::state_probe_event_family;
     use super::stealth_window::stealth_ref_event_family;
@@ -206,6 +260,7 @@ pub mod event_family {
         action_receipt_event_family::ACTION_RECEIPT_RECORDED,
         intake_event_family::INTAKE_BATCH_CREATED,
         intake_event_family::INTAKE_ITEM_ADDED,
+        intake_event_family::INTAKE_ITEM_LOOM_PROJECTION_LINKED,
         intake_event_family::INTAKE_ITEM_CLASSIFIED,
         intake_event_family::INTAKE_ITEM_REJECTION_AUDITED,
         intake_event_family::INTAKE_BATCH_CLOSED,
@@ -305,29 +360,37 @@ pub mod event_family {
     ];
 }
 
-/// Runtime rejection of forbidden legacy source storage assumptions (MT-004).
+/// Runtime rejection of forbidden legacy source storage assumptions
+/// (MT-004, widened by MT-138).
 ///
-/// SQLite is forbidden in any form; only `postgres://` / `postgresql://`
-/// connection strings are accepted as atelier storage authority.
-pub fn assert_postgres_url(url: &str) -> AtelierResult<()> {
-    let normalized = url.trim().to_ascii_lowercase();
-    let is_postgres =
-        normalized.starts_with("postgres://") || normalized.starts_with("postgresql://");
-    if is_postgres {
-        return Ok(());
-    }
+/// Handshake has exactly one database and it is embedded: the SurrealDB store
+/// the backend opens in-process. There is no connection string to point
+/// somewhere else, so the only thing a caller can still get wrong is to hand
+/// atelier a legacy DSN inherited from configuration, a script, or an old
+/// environment. Both legacy families are rejected by name rather than lumped
+/// into one message, because the two mistakes have different fixes: a SQLite
+/// path means someone reintroduced an embedded relational file, while a
+/// PostgreSQL DSN means someone is still pointing at the removed server.
+pub fn assert_embedded_store_backend(reference: &str) -> AtelierResult<()> {
+    let normalized = reference.trim().to_ascii_lowercase();
     if normalized.starts_with("sqlite:")
         || normalized.ends_with(".sqlite")
         || normalized.ends_with(".sqlite3")
         || normalized.ends_with(".db")
     {
         return Err(AtelierError::ForbiddenStorage(
-            "SQLite is forbidden in Handshake; atelier requires PostgreSQL".to_string(),
+            "SQLite is forbidden in Handshake; atelier uses the embedded SurrealDB store"
+                .to_string(),
         ));
     }
-    Err(AtelierError::ForbiddenStorage(
-        "atelier requires a PostgreSQL DATABASE_URL (postgres:// or postgresql://)".to_string(),
-    ))
+    if normalized.starts_with("postgres://") || normalized.starts_with("postgresql://") {
+        return Err(AtelierError::ForbiddenStorage(
+            "PostgreSQL has been removed from Handshake; atelier uses the embedded SurrealDB \
+             store and takes no connection string"
+                .to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// Reject stale local-runtime assumptions in user/product refs that cross the
@@ -454,6 +517,19 @@ pub(crate) fn event_ref_for_text(text: &str) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(text.as_bytes())))
 }
 
+/// Extract the uuid key from a record link the schema declares as
+/// `record<...>` with a uuid id (the shape every atelier foreign-key link
+/// uses). A non-uuid key means the row was written outside this module's
+/// contract, which is an internal invariant violation, not a caller error.
+pub(crate) fn uuid_from_record_link(field: &str, link: &RecordId) -> AtelierResult<Uuid> {
+    match &link.key {
+        surrealdb::types::RecordIdKey::Uuid(uuid) => Ok((*uuid).into()),
+        other => Err(AtelierError::Internal(format!(
+            "{field} record link key is not a uuid: {other:?}"
+        ))),
+    }
+}
+
 fn event_ref_for_value(value: &serde_json::Value) -> serde_json::Value {
     let bytes = if let Some(text) = value.as_str() {
         text.as_bytes().to_vec()
@@ -560,1638 +636,517 @@ fn sanitize_atelier_event_payload(value: serde_json::Value) -> serde_json::Value
     }
 }
 
-/// PostgreSQL-backed atelier data store. Wraps a shared [`PgPool`].
+/// The atelier half of one recorded domain event, carried from
+/// [`AtelierStore::prepare_event`] to [`AtelierStore::finish_event`].
+#[derive(Clone)]
+struct PreparedAtelierEvent {
+    atelier_event_id: Uuid,
+    event_family: String,
+    aggregate_type: String,
+    aggregate_id: String,
+    safe_payload: serde_json::Value,
+    bindings: RecordEventBindings,
+}
+
+fn is_retryable_event_transaction_conflict(error: &SurrealStorageError) -> bool {
+    matches!(error, SurrealStorageError::Database(source)
+        if matches!(source.details(), surrealdb::types::ErrorDetails::Query(
+            Some(surrealdb::types::QueryError::NotExecuted)
+        )) && source.message() == "Transaction conflict: Resource busy. This transaction can be retried")
+}
+
+/// Named parameters for [`atelier_event_sql!`].
+///
+/// Every field is a `$name` in that fragment; nothing is concatenated into the
+/// query text.
+///
+/// A submodule that composes the fragment into its own statement calls
+/// [`Self::with_domain`] to attach its own values under `$domain`, keeping the
+/// two parameter namespaces separate.
+#[derive(Clone, SurrealValue)]
+pub(crate) struct RecordEventBindings {
+    ledger_id: RecordId,
+    kernel_event_id: String,
+    event_version: String,
+    kernel_task_run_id: String,
+    session_run_id: String,
+    kernel_aggregate_type: String,
+    kernel_aggregate_id: String,
+    idempotency_key: String,
+    event_type: String,
+    actor_kind: String,
+    actor_id: String,
+    causation_id: Option<String>,
+    correlation_id: Option<String>,
+    payload_hash: String,
+    source_component: String,
+    ledger_payload: JsonValue,
+    wsids: Vec<String>,
+    authority_resource_id: Option<RecordId>,
+    authority_session_id: Option<RecordId>,
+    authority_capability_id: Option<String>,
+    authority_action: Option<String>,
+    created_at: Datetime,
+    atelier_id: RecordId,
+    atelier_event_uuid: SurrealUuid,
+    atelier_event_id: String,
+    event_family: String,
+    atelier_payload: JsonValue,
+}
+
+impl RecordEventBindings {
+    /// Attach a submodule's own bindings under `$domain`.
+    pub(crate) fn with_domain<D>(self, domain: D) -> AtelierEventBindings<D>
+    where
+        D: SurrealValue,
+    {
+        AtelierEventBindings {
+            domain,
+            event: self,
+        }
+    }
+}
+
+/// A submodule's bindings plus the event bindings, for a statement that
+/// composes [`atelier_event_sql!`].
+///
+/// The event fields are FLATTENED to the top level so the fragment can name
+/// them directly (`$idempotency_key`, `$ledger_id`, ...), while the caller's
+/// own values stay namespaced under `$domain`. Keeping the two namespaces
+/// separate is what lets a submodule name a binding whatever suits it without
+/// having to know which names the event fragment already occupies.
+#[derive(Clone, SurrealValue)]
+pub(crate) struct AtelierEventBindings<D>
+where
+    D: SurrealValue,
+{
+    domain: D,
+    #[surreal(flatten)]
+    event: RecordEventBindings,
+}
+
+/// The empty `$domain` used by [`AtelierStore::record_event`], which binds no
+/// values of its own.
+#[derive(Clone, SurrealValue)]
+pub(crate) struct NoDomain {}
+
+#[derive(SurrealValue)]
+struct IdempotencyKeyBinding {
+    idempotency_key: String,
+}
+
+/// The ledger identity an atelier event was stamped with.
+#[derive(SurrealValue)]
+struct RecordedLedgerRow {
+    event_id: String,
+    event_sequence: i64,
+}
+
+#[derive(SurrealValue)]
+struct EventFamilyBinding {
+    event_family: String,
+}
+
+#[derive(SurrealValue)]
+struct AggregateCountBindings {
+    event_family: String,
+    aggregate_type: String,
+    aggregate_id: String,
+}
+
+/// The SurrealQL that appends one atelier domain event.
+///
+/// This is a macro rather than a `const` so a caller can `concat!` it into the
+/// middle of its OWN statement. That is what preserves the guarantee the
+/// PostgreSQL code got from `pool.begin()`: the domain row and the event that
+/// describes it are written by ONE statement, so they commit together or not
+/// at all. A submodule that wrote the row in one round trip and the event in
+/// another would have reintroduced the window where a crash leaves a mutation
+/// with no event, which is exactly what the shared transaction existed to
+/// prevent.
+///
+/// The fragment reads `$idempotency_key`, `$ledger_id`, `$atelier_id` and the
+/// rest of [`RecordEventBindings`] from the top-level parameters, and defines
+/// `$ledger_row` (the ledger identity: `event_id` + `event_sequence`) for the
+/// caller to return or ignore. Caller-owned bindings live under `$domain`, so
+/// the two namespaces cannot collide.
+///
+/// Reserved SurrealQL variable names this fragment binds: `$existing_ledger_event`
+/// and `$ledger_row`. A caller MUST NOT bind or read those names. Every other
+/// `LET` a caller binds BEFORE splicing the fragment survives the splice. (The
+/// fragment previously bound bare `$existing`, which silently shadowed callers'
+/// own `$existing` read after the splice: command_corpus.rs UPSERT_ENTRY /
+/// RECORD_BLOCKED, exports.rs RECORD_EXPORT_RESULT / RECORD_PORTFOLIO_RESULT,
+/// pose.rs WRITE_POSE_RIG, collections.rs ADD_IMAGES; MT-141 R1.)
+///
+/// Idempotency is the PostgreSQL contract, preserved: replaying an event with
+/// the same `idempotency_key` writes no second ledger row and still resolves
+/// to the sequence the first write was given. `ON CONFLICT DO NOTHING` plus a
+/// `UNION ALL` re-read expressed that; the guarded `IF $existing_ledger_event IS NONE` plus
+/// the re-read expresses it here. `event_sequence` is deliberately not set by
+/// this fragment - the schema defaults it from the `kernel_event_sequence`
+/// SEQUENCE, which is what keeps ledger ordering monotonic and gap-free.
+///
+/// MT-154 (silent-deny ruling): under an account record-user scope SurrealDB 3.2.0 silently drops
+/// a denied CREATE. The fragment therefore THROWs `HSK-403-PROTECTED-RESOURCE` when the ledger row
+/// or the atelier event row did not land, which [`AtelierError`] callers surface as the constant
+/// 403. Root writes always land, so the guard never fires for them.
+macro_rules! atelier_event_sql {
+    () => {
+        "LET $existing_ledger_event = (SELECT VALUE id FROM kernel_event_ledger \
+           WHERE idempotency_key = $idempotency_key LIMIT 1)[0]; \
+         IF $existing_ledger_event IS NONE { \
+           CREATE $ledger_id CONTENT { \
+             event_id: $kernel_event_id, \
+             event_version: $event_version, \
+             kernel_task_run_id: $kernel_task_run_id, \
+             session_run_id: $session_run_id, \
+             aggregate_type: $kernel_aggregate_type, \
+             aggregate_id: $kernel_aggregate_id, \
+             idempotency_key: $idempotency_key, \
+             event_type: $event_type, \
+             actor_kind: $actor_kind, \
+             actor_id: $actor_id, \
+             causation_id: $causation_id, \
+             correlation_id: $correlation_id, \
+             payload_hash: $payload_hash, \
+             source_component: $source_component, \
+             payload: $ledger_payload, \
+             wsids: $wsids, \
+             authority_resource_id: $authority_resource_id, \
+             authority_session_id: $authority_session_id, \
+             authority_capability_id: $authority_capability_id, \
+             authority_action: $authority_action, \
+             created_at: $created_at \
+           }; \
+         }; \
+         LET $ledger_row = (SELECT event_id, event_sequence FROM kernel_event_ledger \
+           WHERE idempotency_key = $idempotency_key LIMIT 1)[0]; \
+         IF $ledger_row IS NONE { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+         IF array::len((CREATE $atelier_id CONTENT { \
+           event_id: $atelier_event_uuid, \
+           event_family: $event_family, \
+           aggregate_type: $kernel_aggregate_type, \
+           aggregate_id: $kernel_aggregate_id, \
+           kernel_event_id: $ledger_row.event_id, \
+           kernel_event_sequence: $ledger_row.event_sequence, \
+           payload: $atelier_payload \
+         } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };"
+    };
+}
+
+pub(crate) use atelier_event_sql;
+
+/// Record an atelier event and nothing else.
+const RECORD_EVENT_STATEMENT: &str =
+    concat!("RETURN { ", atelier_event_sql!(), " RETURN $ledger_row; };");
+
+tokio::task_local! {
+    /// MT-154: the authenticated session principal of an account-scoped Atelier request. Every
+    /// EventLedger receipt prepared inside such a request carries it as actor instead of the
+    /// `System("atelier")` actor (Master Spec 02-system-architecture.md:2773;
+    /// `fn::mt154_account_receipt` requires the session principal).
+    static ATELIER_SESSION_ACTOR: KernelActor;
+}
+
+/// Runs `operation` so that its Atelier EventLedger receipts carry the session principal `actor`
+/// (MT-154). Callers also run it inside the account record-user scope.
+pub(crate) async fn with_atelier_session_actor<T>(
+    actor: KernelActor,
+    operation: impl std::future::Future<Output = T>,
+) -> T {
+    ATELIER_SESSION_ACTOR.scope(actor, operation).await
+}
+
+/// Atelier data store.
+///
+/// Holds Handshake's embedded SurrealDB store. The former `PgPool` is gone
+/// along with the server it pooled connections to; there is nothing to pool
+/// because the store runs inside this process.
 #[derive(Clone)]
 pub struct AtelierStore {
-    pool: PgPool,
+    store: SurrealStorage,
+    /// MT-141 R8: process-local keyed locks (the MT-142 registry pattern) that serialise
+    /// natural-key allocations the schema cannot make atomic, currently the dense
+    /// story-card / story-beat `seq` per story document.
+    lock_registry: KeyedLockRegistry,
     #[cfg(feature = "runtime-full")]
     flight_recorder: Option<Arc<dyn FlightRecorder>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AtelierSchemaBootstrapReport {
+    pub applied: bool,
+    pub table_count: usize,
+}
+
+/// Every table the atelier domain reads or writes.
+///
+/// This list is the atelier half of the canonical SurrealDB schema and exists
+/// so [`AtelierStore::ensure_schema`] can say WHICH table is missing instead of
+/// failing somewhere deep in a submodule with a confusing empty result. It was
+/// derived from the tables created by the migration files the old
+/// `ensure_schema` replayed, so it covers the same surface that method used to
+/// guarantee.
+pub const ATELIER_TABLES: &[&str] = &[
+    "atelier_action_receipt",
+    "atelier_ai_tag_suggestion",
+    "atelier_anchor_verification_record",
+    "atelier_backup_manifest",
+    "atelier_backup_restore_preflight",
+    "atelier_bracket_link_projection",
+    "atelier_bulk_operation_receipt",
+    "atelier_caption_artifact",
+    "atelier_character",
+    "atelier_character_document",
+    "atelier_character_document_version",
+    "atelier_character_relationship",
+    "atelier_character_relationship_graph_projection",
+    "atelier_character_script",
+    "atelier_character_tag",
+    "atelier_collection",
+    "atelier_collection_item",
+    "atelier_collection_metadata_application",
+    "atelier_comfy_bridge_probe",
+    "atelier_comfy_capability_registration",
+    "atelier_comfy_capability_reject",
+    "atelier_comfy_declared_output",
+    "atelier_comfy_diagnostic_bundle",
+    "atelier_comfy_fallback_marker",
+    "atelier_comfy_intake_output",
+    "atelier_comfy_job",
+    "atelier_comfy_output_registration_failure",
+    "atelier_comfy_version_metadata",
+    "atelier_comfy_workflow_receipt",
+    "atelier_comfy_workflow_spec",
+    "atelier_command_corpus_blocked",
+    "atelier_command_corpus_entry",
+    "atelier_command_corpus_parity_report",
+    "atelier_command_log",
+    "atelier_contact_sheet",
+    "atelier_contact_sheet_raster_export_plan",
+    "atelier_contact_sheet_svg_artifact",
+    "atelier_dcc_panel_projection",
+    "atelier_dcc_workflow_panel_projection",
+    "atelier_diagnostics_error_taxonomy",
+    "atelier_diagnostics_prompt_response_matrix",
+    "atelier_diagnostics_session",
+    "atelier_diagnostics_validation_matrix",
+    "atelier_event",
+    "atelier_export_intake_link",
+    "atelier_export_manifest_entry",
+    "atelier_export_request",
+    "atelier_export_result",
+    "atelier_filesystem_health_check",
+    "atelier_filesystem_health_finding",
+    "atelier_fr_workflow_event",
+    "atelier_handler_version_matrix",
+    "atelier_identity_crop_artifact",
+    "atelier_identity_profile",
+    "atelier_image_import_request",
+    "atelier_intake_batch",
+    "atelier_intake_item",
+    "atelier_intake_item_loom_projection",
+    "atelier_intake_item_rejection_audit",
+    "atelier_md_allowlist_policy",
+    "atelier_md_auth_context",
+    "atelier_md_checkpoint",
+    "atelier_md_download_session",
+    "atelier_md_item_state",
+    "atelier_md_output_root",
+    "atelier_md_session_receipt",
+    "atelier_media_annotation",
+    "atelier_media_asset",
+    "atelier_media_asset_tag",
+    "atelier_media_derivative",
+    "atelier_media_probe_report",
+    "atelier_media_review_metadata",
+    "atelier_media_sidecar",
+    "atelier_media_source_provenance_ref",
+    "atelier_model_apply",
+    "atelier_model_config",
+    "atelier_model_coordination_lease",
+    "atelier_model_manual_drift_guard",
+    "atelier_model_manual_row_merge",
+    "atelier_model_manual_section",
+    "atelier_moodboard",
+    "atelier_moodboard_export_request",
+    "atelier_moodboard_operation_receipt",
+    "atelier_orphan_manifest",
+    "atelier_orphan_manifest_item",
+    "atelier_pose_calibration",
+    "atelier_pose_context_state",
+    "atelier_pose_deferred_feature",
+    "atelier_pose_head_pose",
+    "atelier_pose_rig",
+    "atelier_pose_sidecar",
+    "atelier_pose_workspace_rig_state",
+    "atelier_preference",
+    "atelier_reset_operation",
+    "atelier_retrieval_policy",
+    "atelier_saved_search",
+    "atelier_saved_search_retrieval_projection",
+    "atelier_screenshot_artifact_storage",
+    "atelier_self_improve_sandbox_run",
+    "atelier_sheet_parse_snapshot",
+    "atelier_sheet_version",
+    "atelier_similarity_projection",
+    "atelier_similarity_rebuild_job",
+    "atelier_source_evidence_record",
+    "atelier_sourcing_binding_decision",
+    "atelier_sourcing_ingestion_receipt",
+    "atelier_sourcing_spec",
+    "atelier_spec_drift_finding",
+    "atelier_state_probe_catalog_entry",
+    "atelier_stealth_capture",
+    "atelier_stealth_ref",
+    "atelier_stealth_window",
+    "atelier_story_beat",
+    "atelier_story_card",
+    "atelier_synthetic_input_guard",
+    "atelier_tag",
+    "atelier_tag_rule",
+    "atelier_transcript_artifact",
+    "atelier_transcript_receipt",
+    "atelier_trash_marker",
+    "atelier_validator_first_pass_run",
+    "atelier_version_mismatch_receipt",
+    "atelier_visual_steer_feedback",
+    "atelier_web_portfolio_export_request",
+    "atelier_web_portfolio_export_result",
+    "atelier_work_state_projection",
+];
+
 impl AtelierStore {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(store: SurrealStorage) -> Self {
         Self {
-            pool,
+            store,
+            lock_registry: KeyedLockRegistry::keyed(),
             #[cfg(feature = "runtime-full")]
             flight_recorder: None,
         }
     }
 
     #[cfg(feature = "runtime-full")]
-    pub fn with_event_ledger(pool: PgPool, _event_ledger: Arc<dyn Database>) -> Self {
+    pub fn with_event_ledger(store: SurrealStorage, _event_ledger: Arc<dyn Database>) -> Self {
         Self {
-            pool,
+            store,
+            lock_registry: KeyedLockRegistry::keyed(),
             flight_recorder: None,
         }
     }
 
     #[cfg(feature = "runtime-full")]
     pub fn with_observability(
-        pool: PgPool,
+        store: SurrealStorage,
         _event_ledger: Arc<dyn Database>,
         flight_recorder: Arc<dyn FlightRecorder>,
     ) -> Self {
         Self {
-            pool,
+            store,
+            lock_registry: KeyedLockRegistry::keyed(),
             flight_recorder: Some(flight_recorder),
         }
     }
 
-    /// Connect to a PostgreSQL DATABASE_URL and build a store. Rejects SQLite
-    /// and any non-PostgreSQL backend (MT-004).
-    pub async fn connect(database_url: &str) -> AtelierResult<Self> {
-        assert_postgres_url(database_url)?;
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(database_url)
-            .await?;
-        Ok(Self {
-            pool,
-            #[cfg(feature = "runtime-full")]
-            flight_recorder: None,
+    /// The embedded store this domain writes through.
+    pub fn store(&self) -> &SurrealStorage {
+        &self.store
+    }
+
+    /// Process-local keyed-lock registry shared by every clone of this store (MT-141 R8).
+    pub(crate) fn lock_registry(&self) -> &KeyedLockRegistry {
+        &self.lock_registry
+    }
+
+    /// Run one scoped data operation against the embedded store.
+    ///
+    /// Every atelier submodule reaches the database through here. The context
+    /// is sealed and lease-bound: it cannot outlive the call, which is what
+    /// lets the backend drain in-flight atelier work before it closes the
+    /// store on shutdown.
+    pub(crate) async fn with_data<T, F>(&self, operation: F) -> AtelierResult<T>
+    where
+        T: Send,
+        F: for<'a> FnOnce(
+                SurrealDataContext<'a>,
+            ) -> crate::storage::surreal::SurrealOperation<'a, T>
+            + Send,
+    {
+        Ok(self.store.with_data_operation(operation).await?)
+    }
+
+    async fn defined_table_names(&self) -> AtelierResult<Vec<String>> {
+        Ok(self
+            .store
+            .with_data_operation(|ctx| {
+                Box::pin(async move {
+                    ctx.query_values::<String, ()>(
+                        "RETURN array::sort(object::keys((INFO FOR DB).tables));",
+                        (),
+                    )
+                    .await
+                })
+            })
+            .await?)
+    }
+
+    /// Apply the bounded canonical Atelier schema projection to an empty
+    /// Atelier surface, or reuse an exact-complete projection.
+    ///
+    /// A partially present Atelier schema is never repaired in place: that is
+    /// lineage damage, and overwriting it could conceal a failed product
+    /// bootstrap. The DDL installer is mechanically derived from the same
+    /// compiled `schema.surql` used by the global production bootstrap.
+    pub async fn bootstrap_schema(&self) -> AtelierResult<AtelierSchemaBootstrapReport> {
+        let applied = crate::storage::surreal::bootstrap_atelier_schema(&self.store).await?;
+        self.ensure_schema().await?;
+        Ok(AtelierSchemaBootstrapReport {
+            applied,
+            table_count: ATELIER_TABLES.len(),
         })
     }
 
-    pub fn pool(&self) -> &PgPool {
-        &self.pool
-    }
-
-    /// Idempotent, concurrency-safe bootstrap of the atelier schema from the
-    /// canonical migration files (0030 foundation + 0031 core-data). A
-    /// transaction-scoped advisory lock serializes concurrent bootstrap so
-    /// parallel governed sessions / swarm agents never race on CREATE TABLE
-    /// (the IF NOT EXISTS race). The lock auto-releases on commit. Safe to call
-    /// repeatedly and from many connections at once.
+    /// Verify the atelier schema is present, and fail closed when it is not.
+    ///
+    /// The PostgreSQL version of this method REPLAYED 88 migration files under
+    /// a transaction-scoped advisory lock on every call, because each process
+    /// had to converge a shared server it did not own. None of that applies to
+    /// an embedded store: the canonical schema is applied once when the store
+    /// opens (`storage::surreal::schema::bootstrap_schema`), inside a
+    /// transaction that already refuses a divergent lineage, and this process
+    /// is the only writer.
+    ///
+    /// So the method keeps its name and its guarantee to callers - after it
+    /// returns `Ok`, the atelier tables exist - and drops the mechanism. It
+    /// reports the first missing table by name rather than a bare boolean,
+    /// because "atelier schema not ready" with no table name was the least
+    /// actionable failure the old readiness check could produce.
     pub async fn ensure_schema(&self) -> AtelierResult<()> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(7305441001::bigint)")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0018_kernel_event_ledger.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-
-        let ready_after_lock: bool = sqlx::query_scalar(
-            r#"SELECT
-                  to_regclass('atelier_event') IS NOT NULL
-              AND to_regclass('atelier_intake_item') IS NOT NULL
-              AND to_regclass('atelier_preference') IS NOT NULL
-              AND to_regclass('atelier_pose_rig') IS NOT NULL
-              AND to_regclass('atelier_pose_sidecar') IS NOT NULL
-              AND to_regclass('atelier_pose_context_state') IS NOT NULL
-              AND to_regclass('atelier_pose_workspace_rig_state') IS NOT NULL
-              AND to_regclass('atelier_pose_deferred_feature') IS NOT NULL
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_pose_calibration'
-                    AND column_name IN (
-                        'head_pose_ref',
-                        'marker_visibility',
-                        'marker_colors',
-                        'hand_rows',
-                        'history_refs'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 5
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_calibration'
-                    AND constraint_name = 'chk_atelier_pose_calibration_history_refs_json'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_pose_rig'
-                    AND column_name IN (
-                        'detector_model',
-                        'detector_model_version',
-                        'source_asset_version_ref',
-                        'source_asset_path_ref',
-                        'confidence_available',
-                        'error_reason'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 6
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_rig'
-                    AND constraint_name = 'chk_atelier_pose_rig_status_error'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_pose_sidecar'
-                    AND column_name IN (
-                        'source_asset_id',
-                        'source_ref',
-                        'role',
-                        'manifest_ref',
-                        'width',
-                        'height',
-                        'status',
-                        'error_message'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 8
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_sidecar'
-                    AND constraint_name = 'chk_atelier_pose_sidecar_status_error'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_sidecar'
-                    AND constraint_name = 'chk_atelier_pose_sidecar_manifest_ref'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_sidecar'
-                    AND constraint_name = 'chk_atelier_pose_sidecar_role_kind'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_pose_context_state'
-                    AND column_name IN (
-                        'state_seq',
-                        'workspace_ref',
-                        'kind',
-                        'source_asset_id',
-                        'character_internal_id',
-                        'collection_id',
-                        'selected_rig_id',
-                        'requested_by'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 8
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_context_state'
-                    AND constraint_name = 'chk_atelier_pose_context_state_kind_links'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_pose_workspace_rig_state'
-                    AND column_name IN (
-                        'workspace_ref',
-                        'session_ref',
-                        'rig_id',
-                        'open',
-                        'sort_order',
-                        'active',
-                        'dirty_calibration',
-                        'panel_state',
-                        'requested_by',
-                        'created_at_utc',
-                        'updated_at_utc'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 11
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_workspace_rig_state'
-                    AND constraint_name = 'chk_atelier_pose_workspace_rig_state_panel_state'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_workspace_rig_state'
-                    AND constraint_name = 'chk_atelier_pose_workspace_rig_state_session_ref'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_pose_workspace_rig_state'
-                    AND constraint_name = 'chk_atelier_pose_workspace_rig_state_open_active'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM pg_indexes
-                  WHERE schemaname = ANY(current_schemas(false))
-                    AND tablename = 'atelier_pose_workspace_rig_state'
-                    AND indexname = 'uq_atelier_pose_workspace_rig_state_active'
-                    AND indexdef ILIKE '%workspace_ref, session_ref%'
-                    AND indexdef ILIKE '%active%'
-                    AND indexdef ILIKE '%open%'
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM pg_indexes
-                  WHERE schemaname = ANY(current_schemas(false))
-                    AND tablename = 'atelier_pose_workspace_rig_state'
-                    AND indexname = 'uq_atelier_pose_workspace_rig_state_open_order'
-                    AND indexdef ILIKE '%workspace_ref, session_ref, sort_order%'
-                    AND indexdef ILIKE '%open%'
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_identity_profile'
-                    AND column_name IN (
-                        'version',
-                        'name',
-                        'description',
-                        'source_ref',
-                        'crop_ref',
-                        'artifact_ref',
-                        'updated_at_utc',
-                        'deleted_at_utc'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 8
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_identity_profile'
-                    AND constraint_name = 'chk_atelier_identity_profile_version'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND to_regclass('atelier_identity_crop_artifact') IS NOT NULL
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_identity_crop_artifact'
-                    AND column_name IN (
-                        'crop_id',
-                        'profile_id',
-                        'profile_version',
-                        'character_internal_id',
-                        'source_ref',
-                        'crop_box',
-                        'landmarks',
-                        'artifact_ref',
-                        'manifest_ref',
-                        'content_hash',
-                        'byte_len',
-                        'mime',
-                        'width',
-                        'height',
-                        'manifest',
-                        'created_by',
-                        'created_at_utc'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 17
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_identity_crop_artifact'
-                    AND constraint_name = 'chk_atelier_identity_crop_artifact_size'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_comfy_intake_output'
-                    AND column_name = 'workflow_input_metadata'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_comfy_intake_output'
-                    AND constraint_name = 'chk_atelier_comfy_intake_output_workflow_input_metadata_json'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND to_regclass('atelier_comfy_workflow_receipt') IS NOT NULL
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_comfy_workflow_receipt'
-                    AND column_name IN (
-                        'receipt_id',
-                        'system_id',
-                        'workflow_run_id',
-                        'character_ref',
-                        'workflow_spec_ref',
-                        'workflow_json_ref',
-                        'prompt_ref',
-                        'all_refs',
-                        'outputs',
-                        'status',
-                        'error_ref',
-                        'evidence',
-                        'receipt_json',
-                        'created_at_utc',
-                        'updated_at_utc'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 15
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_comfy_workflow_receipt'
-                    AND constraint_name = 'chk_atelier_comfy_workflow_receipt_error'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_comfy_workflow_receipt'
-                    AND constraint_name = 'chk_atelier_comfy_workflow_receipt_character_ref'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND to_regclass('atelier_comfy_output_registration_failure') IS NOT NULL
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_comfy_output_registration_failure'
-                    AND column_name IN (
-                        'failure_id',
-                        'workflow_run_id',
-                        'node_execution_id',
-                        'attempted_registration_id',
-                        'source_node_instance_id',
-                        'source_output_slot',
-                        'media_kind',
-                        'mime',
-                        'artifact_ref',
-                        'artifact_manifest_ref',
-                        'content_hash',
-                        'routing_intent',
-                        'parent_artifact_ref',
-                        'prompt_json_ref',
-                        'graph_hash',
-                        'seed',
-                        'workflow_input_metadata',
-                        'failure_stage',
-                        'failure_reason',
-                        'evidence',
-                        'status',
-                        'retry_count',
-                        'resolved_intake_output_id',
-                        'created_at_utc',
-                        'updated_at_utc'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 25
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_comfy_output_registration_failure'
-                    AND constraint_name = 'chk_atelier_comfy_output_registration_failure_resolution'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND to_regclass('atelier_comfy_workflow_spec') IS NOT NULL
-              AND to_regclass('atelier_comfy_version_metadata') IS NOT NULL
-              AND to_regclass('atelier_comfy_job') IS NOT NULL
-              AND to_regclass('atelier_comfy_diagnostic_bundle') IS NOT NULL
-              AND to_regclass('atelier_diagnostics_validation_matrix') IS NOT NULL
-              AND to_regclass('atelier_diagnostics_error_taxonomy') IS NOT NULL
-              AND to_regclass('atelier_diagnostics_prompt_response_matrix') IS NOT NULL
-              AND to_regclass('atelier_command_log') IS NOT NULL
-              AND to_regclass('atelier_diagnostics_session') IS NOT NULL
-              AND to_regclass('atelier_model_config') IS NOT NULL
-              AND to_regclass('atelier_model_apply') IS NOT NULL
-              AND to_regclass('atelier_synthetic_input_guard') IS NOT NULL
-              AND to_regclass('atelier_work_state_projection') IS NOT NULL
-              AND to_regclass('atelier_dcc_panel_projection') IS NOT NULL
-              AND to_regclass('atelier_screenshot_artifact_storage') IS NOT NULL
-              AND to_regclass('atelier_spec_drift_finding') IS NOT NULL
-              AND to_regclass('atelier_command_corpus_parity_report') IS NOT NULL
-              AND to_regclass('atelier_sheet_parse_snapshot') IS NOT NULL
-              AND to_regclass('atelier_bulk_operation_receipt') IS NOT NULL
-              AND to_regclass('atelier_trash_marker') IS NOT NULL
-              AND to_regclass('atelier_similarity_rebuild_job') IS NOT NULL
-              AND to_regclass('atelier_ai_tag_suggestion') IS NOT NULL
-              AND to_regclass('atelier_media_sidecar') IS NOT NULL
-              AND to_regclass('atelier_filesystem_health_check') IS NOT NULL
-              AND to_regclass('atelier_filesystem_health_finding') IS NOT NULL
-              AND to_regclass('atelier_image_import_request') IS NOT NULL
-              AND to_regclass('atelier_media_derivative') IS NOT NULL
-              AND to_regclass('atelier_media_review_metadata') IS NOT NULL
-              AND to_regclass('atelier_stealth_capture') IS NOT NULL
-              AND to_regclass('atelier_source_evidence_record') IS NOT NULL
-              AND to_regclass('atelier_anchor_verification_record') IS NOT NULL
-              AND to_regclass('atelier_model_manual_row_merge') IS NOT NULL
-              AND to_regclass('atelier_model_manual_drift_guard') IS NOT NULL
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints tc
-                  JOIN information_schema.key_column_usage kcu
-                    ON tc.constraint_name = kcu.constraint_name
-                   AND tc.table_schema = kcu.table_schema
-                   AND tc.table_name = kcu.table_name
-                  WHERE tc.table_schema = ANY(current_schemas(false))
-                    AND tc.table_name = 'atelier_source_evidence_record'
-                    AND tc.constraint_type = 'PRIMARY KEY'
-                  GROUP BY tc.constraint_name
-                  HAVING array_agg(kcu.column_name::text ORDER BY kcu.ordinal_position)
-                         = ARRAY['matrix_id'::text, 'source_id'::text]
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints tc
-                  JOIN information_schema.key_column_usage kcu
-                    ON tc.constraint_name = kcu.constraint_name
-                   AND tc.table_schema = kcu.table_schema
-                   AND tc.table_name = kcu.table_name
-                  WHERE tc.table_schema = ANY(current_schemas(false))
-                    AND tc.table_name = 'atelier_anchor_verification_record'
-                    AND tc.constraint_type = 'PRIMARY KEY'
-                  GROUP BY tc.constraint_name
-                  HAVING array_agg(kcu.column_name::text ORDER BY kcu.ordinal_position)
-                         = ARRAY['matrix_id'::text, 'anchor_id'::text]
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints tc
-                  JOIN information_schema.key_column_usage kcu
-                    ON tc.constraint_name = kcu.constraint_name
-                   AND tc.table_schema = kcu.table_schema
-                   AND tc.table_name = kcu.table_name
-                  WHERE tc.table_schema = ANY(current_schemas(false))
-                    AND tc.table_name = 'atelier_anchor_verification_record'
-                    AND tc.constraint_type = 'FOREIGN KEY'
-                  GROUP BY tc.constraint_name
-                  HAVING array_agg(kcu.column_name::text ORDER BY kcu.ordinal_position)
-                         = ARRAY['matrix_id'::text, 'source_id'::text]
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_media_asset'
-                    AND column_name = 'artifact_manifest'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_media_asset'
-                    AND column_name = 'retention_class'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_event'
-                    AND column_name = 'kernel_event_id'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_event'
-                    AND column_name = 'kernel_event_sequence'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_preference'
-                    AND column_name = 'revision'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_preference'
-                    AND column_name = 'source'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_md_download_session'
-                    AND column_name = 'protocol_id'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_md_download_session'
-                    AND column_name = 'capability_profile_id'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_md_download_session'
-                    AND column_name = 'capability_grant_ref'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_media_source_provenance_ref'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_media_source_provenance_ref'
-                    AND constraint_name = 'chk_atelier_media_source_provenance_ref_trimmed_nonempty'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND column_name = 'source_ref'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND column_name = 'mode'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND column_name = 'resume_cursor'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND column_name = 'resumed_at_utc'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND constraint_name = 'chk_atelier_intake_batch_status'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_intake_item_rejection_audit'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_intake_item_rejection_audit'
-                    AND constraint_name = 'fk_atelier_intake_rejection_audit_item_batch'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_intake_item'
-                    AND constraint_name = 'chk_atelier_intake_item_lane'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND column_name = 'profile_mode'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND column_name = 'target_character_id'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND column_name = 'target_sheet_version_id'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND column_name = 'target_collection_id'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND constraint_name = 'chk_atelier_intake_profile_mode'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_intake_batch'
-                    AND constraint_name = 'chk_atelier_intake_profile_targets'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_export_intake_link'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_media_asset_tag'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_collection_metadata_application'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_contact_sheet_svg_artifact'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_contact_sheet_raster_export_plan'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_character_document'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_character_document_version'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_story_card'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_story_beat'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM pg_trigger
-                  WHERE tgname = 'trg_atelier_story_card_requires_story_document'
-                    AND NOT tgisinternal
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM pg_trigger
-                  WHERE tgname = 'trg_atelier_story_beat_card_matches_story_document'
-                    AND NOT tgisinternal
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_character_script'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_script'
-                    AND constraint_name = 'chk_atelier_character_script_data_only_authority'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_script'
-                    AND constraint_name = 'chk_atelier_character_script_provenance_refs_string_array'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_script'
-                    AND constraint_name = 'chk_atelier_character_script_usage_refs_string_array'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_script'
-                    AND constraint_name = 'chk_atelier_character_script_ref_whitespace_guard_v2'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_bracket_link_projection'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_bracket_link_projection'
-                    AND constraint_name = 'chk_atelier_bracket_link_target_kind'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_bracket_link_projection'
-                    AND constraint_name = 'chk_atelier_bracket_link_text_whitespace_guard_v2'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_bracket_link_projection'
-                    AND trigger_name = 'trg_atelier_bracket_link_projection_guard'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_bracket_link_projection'
-                    AND constraint_name = 'chk_atelier_bracket_link_projection_guard_v7'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_character_relationship'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND to_regclass('atelier_character_relationship_graph_projection') IS NOT NULL
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_character_relationship_graph_projection'
-                    AND column_name IN (
-                        'edge_id',
-                        'source_character_id',
-                        'target_character_id',
-                        'relationship_kind',
-                        'label',
-                        'notes',
-                        'updated_at_utc'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 7
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_relationship'
-                    AND constraint_name = 'chk_atelier_character_relationship_distinct_endpoints'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_relationship'
-                    AND constraint_name = 'uq_atelier_character_relationship_edge'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_relationship'
-                    AND constraint_name = 'chk_atelier_character_relationship_kind_trimmed'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_relationship'
-                    AND constraint_name = 'chk_atelier_character_relationship_label_trimmed'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_character_relationship'
-                    AND constraint_name = 'chk_atelier_character_relationship_notes_trimmed'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_saved_search'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND to_regclass('atelier_saved_search_retrieval_projection') IS NOT NULL
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_saved_search_retrieval_projection'
-                    AND column_name = 'rating'
-                    AND data_type = 'smallint'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_name = 'atelier_saved_search_retrieval_projection'
-                    AND column_name IN (
-                        'saved_search_id',
-                        'asset_id',
-                        'content_hash',
-                        'artifact_ref',
-                        'jump_target',
-                        'tags_json',
-                        'favorite',
-                        'rating',
-                        'matched_color_hex',
-                        'view_mode',
-                        'content_tier'
-                    )
-                    AND table_schema = ANY(current_schemas(false))
-                  HAVING COUNT(DISTINCT column_name) = 11
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_saved_search'
-                    AND constraint_name = 'chk_atelier_saved_search_scope'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_saved_search'
-                    AND constraint_name = 'chk_atelier_saved_search_view_mode'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_saved_search'
-                    AND constraint_name = 'chk_atelier_saved_search_color_hex'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_web_portfolio_export_request'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_web_portfolio_export_result'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_web_portfolio_export_request'
-                    AND constraint_name = 'chk_atelier_web_portfolio_request_slug'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_web_portfolio_export_request'
-                    AND constraint_name = 'chk_atelier_web_portfolio_request_status'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_web_portfolio_export_result'
-                    AND constraint_name = 'chk_atelier_web_portfolio_result_artifact_ref'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_web_portfolio_export_result'
-                    AND constraint_name = 'chk_atelier_web_portfolio_result_manifest_contract'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_backup_manifest'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_backup_restore_preflight'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_reset_operation'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_orphan_manifest'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_orphan_manifest_item'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_state_probe_catalog_entry'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_state_probe_catalog_entry'
-                    AND constraint_name = 'chk_atelier_state_probe_read_model'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_state_probe_catalog_entry'
-                    AND constraint_name = 'chk_atelier_state_probe_required_pre_visual'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_state_probe_catalog_entry'
-                    AND constraint_name = 'chk_atelier_state_probe_fields_object'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_action_receipt'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_backup_manifest'
-                    AND constraint_name = 'chk_atelier_backup_manifest_json_contract'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_backup_restore_preflight'
-                    AND constraint_name = 'chk_atelier_backup_restore_preflight_status'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_backup_restore_preflight'
-                    AND constraint_name = 'chk_atelier_backup_restore_preflight_refusal'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_moodboard'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_moodboard'
-                    AND constraint_name = 'chk_atelier_moodboard_required_structure'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_moodboard'
-                    AND trigger_name = 'trg_atelier_moodboard_guard'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_character_document'
-                    AND trigger_name = 'trg_atelier_moodboard_document_guard'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_character_document_version'
-                    AND trigger_name = 'trg_atelier_moodboard_version_guard'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_moodboard_operation_receipt'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_moodboard_operation_receipt'
-                    AND trigger_name = 'trg_atelier_moodboard_operation_receipt_guard'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.tables
-                  WHERE table_name = 'atelier_moodboard_export_request'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_moodboard_export_request'
-                    AND trigger_name = 'trg_atelier_moodboard_export_request_guard'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_moodboard_operation_receipt'
-                    AND constraint_name = 'chk_atelier_moodboard_operation_receipt_contract_v2'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_moodboard_export_request'
-                    AND constraint_name = 'chk_atelier_moodboard_export_manifest_contract_v2'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_moodboard_export_request'
-                    AND constraint_name = 'chk_atelier_moodboard_export_receipt_contract_v2'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_moodboard_operation_receipt'
-                    AND constraint_name = 'chk_atelier_moodboard_operation_receipt_contract_v3'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_moodboard_export_request'
-                    AND constraint_name = 'chk_atelier_moodboard_export_manifest_contract_v3'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.table_constraints
-                  WHERE table_name = 'atelier_moodboard_export_request'
-                    AND constraint_name = 'chk_atelier_moodboard_export_receipt_contract_v3'
-                    AND table_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_moodboard_operation_receipt'
-                    AND trigger_name = 'trg_atelier_moodboard_operation_contract_guard_v4'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_moodboard_export_request'
-                    AND trigger_name = 'trg_atelier_moodboard_export_contract_guard_v4'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND EXISTS (
-                  SELECT 1
-                  FROM information_schema.triggers
-                  WHERE event_object_table = 'atelier_moodboard_export_request'
-                    AND trigger_name = 'trg_atelier_moodboard_export_counts_contract_guard_v5'
-                    AND trigger_schema = ANY(current_schemas(false))
-              )
-              AND NOT EXISTS (
-                  SELECT 1
-                  FROM information_schema.columns
-                  WHERE table_schema = ANY(current_schemas(false))
-                    AND column_default IS NOT NULL
-                    AND (
-                      (table_name = 'atelier_stealth_window' AND column_name = 'window_ref_id')
-                      OR (table_name = 'atelier_stealth_ref' AND column_name = 'ref_id')
-                      OR (table_name = 'atelier_stealth_capture' AND column_name = 'capture_id')
-                    )
-              )"#,
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if ready_after_lock {
-            tx.commit().await?;
-            self.repair_contact_sheet_manifest_schema_namespace()
-                .await?;
-            self.repair_media_asset_artifact_manifests().await?;
+        let defined = self.defined_table_names().await?;
+        let missing: Vec<&str> = ATELIER_TABLES
+            .iter()
+            .copied()
+            .filter(|table| !defined.iter().any(|name| name == table))
+            .collect();
+        if missing.is_empty() {
             return Ok(());
         }
-
-        sqlx::raw_sql(include_str!("../../migrations/0030_atelier_foundation.sql"))
-            .execute(&mut *tx)
-            .await?;
-        sqlx::raw_sql(include_str!("../../migrations/0031_atelier_core_data.sql"))
-            .execute(&mut *tx)
-            .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0032_atelier_pose_diagnostics.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0033_atelier_event_ledger_projection.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0034_atelier_preference_metadata.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0035_atelier_stealth_uuid_v7_bound_ids.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0036_atelier_downloader_capability_grants.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0037_atelier_sheet_parser_ast.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0038_atelier_contact_sheet_schema_namespace.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0039_atelier_bulk_operation_receipts.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0040_atelier_media_artifact_manifest.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0041_atelier_source_evidence_matrix.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0042_atelier_source_evidence_matrix_scope.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0043_atelier_media_review_metadata.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0044_atelier_media_derivatives.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0045_atelier_similarity_rebuild_jobs.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0046_atelier_ai_tag_suggestions.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0047_atelier_media_sidecars.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0048_atelier_filesystem_health.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0049_atelier_image_import.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0050_atelier_media_source_provenance_refs.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0080_atelier_media_source_provenance_ref_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0051_atelier_intake_batch_resume.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0052_atelier_intake_item_lifecycle.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0081_atelier_intake_rejection_audit_item_batch_fk.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0053_atelier_intake_profile_targets.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0054_atelier_export_intake_links.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0055_atelier_collection_metadata_application.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0056_atelier_contact_sheet_svg_artifact.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0057_atelier_contact_sheet_raster_export_plan.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0058_atelier_character_documents.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0059_atelier_story_cards_beats.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0060_atelier_story_card_beat_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0061_atelier_character_scripts.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0062_atelier_character_script_ref_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0063_atelier_character_script_ref_whitespace_guard.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0064_atelier_bracket_links.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0065_atelier_bracket_link_text_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0066_atelier_bracket_link_projection_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0067_atelier_bracket_link_projection_rebuildability_guard.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0068_atelier_bracket_link_projection_v4_cleanup.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0069_atelier_bracket_link_projection_current_label_guard.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0070_atelier_bracket_link_projection_strict_current_guard.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0071_atelier_bracket_link_projection_rust_marker_parity.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0072_atelier_moodboard_schema_layer_model.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0073_atelier_moodboard_direct_sql_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0074_atelier_moodboard_operations_exports.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0075_atelier_moodboard_operation_export_contract_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0076_atelier_moodboard_contract_null_strict_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0077_atelier_moodboard_full_contract_triggers.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0078_atelier_moodboard_export_counts_guard.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0082_atelier_character_relationships.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0083_atelier_saved_searches.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0084_atelier_web_portfolio_exports.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0085_atelier_backup_manifests.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0089_atelier_reset_orphan_adoption.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0090_atelier_pose_sidecars.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0091_atelier_pose_sidecar_contract.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0092_atelier_pose_context_state.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0093_atelier_pose_workspace_rig_state.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0094_atelier_pose_workspace_rig_state_session_open.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0095_atelier_pose_rig_provenance.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0096_atelier_pose_rig_error_reason.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0097_atelier_pose_sidecar_manifest_role.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0098_atelier_pose_calibration_typed_data.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0099_atelier_identity_profile_record_fields.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0100_atelier_identity_crop_artifact.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0101_atelier_comfy_identity_workflow_metadata.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0102_atelier_comfy_workflow_receipt.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0103_atelier_comfy_output_registration_failure.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0104_atelier_comfy_workflow_history_stats.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0105_atelier_pose_deferred_feature.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0106_atelier_comfy_workflow_spec.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0107_atelier_comfy_version_metadata.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0108_atelier_comfy_job_queue.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0109_atelier_comfy_diagnostic_bundle.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0111_atelier_diagnostics_validation_matrix.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0112_atelier_diagnostics_typed_surfaces.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0113_atelier_command_log_session_heartbeat.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0114_atelier_model_config_apply.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0115_atelier_diagnostics_projections.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0116_atelier_dcc_flight_recorder.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0086_atelier_state_probe_catalog.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0088_atelier_state_probe_catalog_guards.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0087_atelier_action_receipts.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0122_atelier_model_manual_merge_drift.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::raw_sql(include_str!(
-            "../../migrations/0129_atelier_visual_steer_retention.sql"
-        ))
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        self.repair_contact_sheet_manifest_schema_namespace()
-            .await?;
-        self.repair_media_asset_artifact_manifests().await?;
-        Ok(())
+        Err(AtelierError::ForbiddenStorage(format!(
+            "atelier schema is not present in the embedded store: {} of {} tables are missing \
+             (first missing: {}). The schema is applied when the store opens; a store that \
+             opened without it must be rebuilt, not repaired here.",
+            missing.len(),
+            ATELIER_TABLES.len(),
+            missing[0],
+        )))
     }
 
-    async fn repair_contact_sheet_manifest_schema_namespace(&self) -> AtelierResult<()> {
-        let table_exists: bool =
-            sqlx::query_scalar("SELECT to_regclass('atelier_contact_sheet') IS NOT NULL")
-                .fetch_one(&self.pool)
-                .await?;
-        if !table_exists {
-            return Ok(());
-        }
-
-        let legacy_schema = collections::legacy_contact_sheet_manifest_schema();
-        sqlx::query(
-            r#"UPDATE atelier_contact_sheet
-               SET manifest = jsonb_set(
-                   COALESCE(manifest, '{}'::jsonb),
-                   '{schema}',
-                   to_jsonb($2::text),
-                   true
-               )
-               WHERE manifest->>'schema' = $1"#,
-        )
-        .bind(legacy_schema)
-        .bind(collections::CONTACT_SHEET_MANIFEST_SCHEMA)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    /// Append an atelier domain event to the event ledger table (MT-005).
+    /// Append an atelier domain event to the event ledger (MT-005).
+    ///
+    /// Opens its own scoped store operation. A caller that is already inside
+    /// one calls [`Self::record_event_in_ctx`] instead, so the event lands in
+    /// the same statement as the mutation it describes.
     pub async fn record_event(
         &self,
         event_family: &str,
@@ -2199,26 +1154,292 @@ impl AtelierStore {
         aggregate_id: &str,
         payload: serde_json::Value,
     ) -> AtelierResult<()> {
-        let mut tx = self.pool.begin().await?;
-        if let Err(err) = self
-            .record_event_in_tx(&mut tx, event_family, aggregate_type, aggregate_id, payload)
-            .await
-        {
-            tx.rollback().await?;
-            return Err(err);
-        }
-        tx.commit().await?;
-        Ok(())
+        let prepared = self.prepare_event(event_family, aggregate_type, aggregate_id, payload)?;
+        let bindings = prepared.bindings.clone().with_domain(NoDomain {});
+        let recorded: Option<RecordedLedgerRow> = self
+            .store
+            .with_data_operation(move |ctx| {
+                Box::pin(async move { ctx.query_first(RECORD_EVENT_STATEMENT, bindings).await })
+            })
+            .await?;
+        self.finish_event(prepared, recorded).await
     }
 
-    pub(crate) async fn record_event_in_tx(
+    /// [`Self::record_event`] inside a caller's scoped store operation.
+    ///
+    /// This is the replacement for the former `record_event_in_tx`, which took
+    /// a borrowed PostgreSQL `Transaction`. The embedded store has no such
+    /// handle; atomicity comes from the statement itself, which is one
+    /// `BEGIN TRANSACTION; ... COMMIT TRANSACTION;` round trip that writes the
+    /// kernel ledger row and the atelier projection row together or writes
+    /// neither.
+    pub(crate) async fn record_event_in_ctx(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        ctx: &SurrealDataContext<'_>,
         event_family: &str,
         aggregate_type: &str,
         aggregate_id: &str,
         payload: serde_json::Value,
     ) -> AtelierResult<()> {
+        let prepared = self.prepare_event(event_family, aggregate_type, aggregate_id, payload)?;
+        let recorded: Option<RecordedLedgerRow> = ctx
+            .query_first(
+                RECORD_EVENT_STATEMENT,
+                prepared.bindings.clone().with_domain(NoDomain {}),
+            )
+            .await?;
+        self.finish_event(prepared, recorded).await
+    }
+
+    /// Run one domain mutation and its event as a single atomic statement.
+    ///
+    /// This is the shape almost every atelier mutation wants, and the reason
+    /// [`atelier_event_sql!`] is a macro. `statement` is the caller's own
+    /// SurrealQL with the event fragment `concat!`-ed into it, so the domain
+    /// row and its event are written by one statement and commit together -
+    /// the guarantee `pool.begin()` used to provide.
+    ///
+    /// `domain` carries the caller's bindings; they land under `$domain` and
+    /// cannot collide with the fragment's own parameter names. The statement
+    /// is expected to `RETURN` whatever the caller needs back, typically the
+    /// row it just wrote.
+    ///
+    /// Returns `None` only if the statement returned nothing, which for a
+    /// `CREATE`-shaped statement means the write did not happen; callers that
+    /// require a row map that to [`AtelierError::Internal`].
+    pub(crate) async fn write_with_event<R, D>(
+        &self,
+        statement: &'static str,
+        domain: D,
+        event_family: &str,
+        aggregate_type: &str,
+        aggregate_id: &str,
+        payload: serde_json::Value,
+    ) -> AtelierResult<Option<R>>
+    where
+        R: surrealdb::types::SurrealValue + Send + 'static,
+        D: SurrealValue + Send + 'static,
+    {
+        let prepared = self.prepare_event(event_family, aggregate_type, aggregate_id, payload)?;
+        let bindings = prepared.bindings.clone().with_domain(domain).into_value();
+        // MT-154 (engine fact F5): `with_transaction` runs its callback on a spawned root task, so
+        // an account-scoped request never takes it; its single statement is atomic on its own and
+        // the Flight Recorder mirror follows the committed write below.
+        #[cfg(feature = "runtime-full")]
+        if self.flight_recorder.is_some()
+            && crate::storage::surreal::current_record_user_scope().is_none()
+        {
+            let mut failed_attempt = 0;
+            loop {
+                let store = self.clone();
+                let prepared_attempt = prepared.clone();
+                let attempt_bindings = bindings.clone();
+                let result = self
+                    .store
+                    .with_transaction::<Option<R>, AtelierError, _>(move |ctx| {
+                        Box::pin(async move {
+                            let written: Option<R> =
+                                ctx.query_first(statement, attempt_bindings).await?;
+                            let recorded: Option<RecordedLedgerRow> = ctx
+                                .query_first(
+                                    "SELECT event_id, event_sequence FROM kernel_event_ledger \
+                             WHERE idempotency_key = $idempotency_key LIMIT 1;",
+                                    IdempotencyKeyBinding {
+                                        idempotency_key: prepared_attempt
+                                            .bindings
+                                            .idempotency_key
+                                            .clone(),
+                                    },
+                                )
+                                .await?;
+                            if written.is_none() && recorded.is_none() {
+                                return Ok(None);
+                            }
+                            store.finish_event(prepared_attempt, recorded).await?;
+                            Ok(written)
+                        })
+                    })
+                    .await;
+                match result {
+                    Err(AtelierError::Database(error))
+                        if failed_attempt < 9
+                            && is_retryable_event_transaction_conflict(&error) =>
+                    {
+                        intake::wait_before_surreal_transaction_retry(
+                            prepared.atelier_event_id,
+                            failed_attempt,
+                        )
+                        .await;
+                        failed_attempt += 1;
+                    }
+                    result => return result,
+                }
+            }
+        }
+        let mut failed_attempt = 0;
+        let written: Option<R> = loop {
+            let attempt_bindings = bindings.clone();
+            match self
+                .store
+                .with_data_operation(move |ctx| {
+                    Box::pin(async move { ctx.query_first(statement, attempt_bindings).await })
+                })
+                .await
+            {
+                Ok(row) => break row,
+                Err(error)
+                    if failed_attempt < 9 && is_retryable_event_transaction_conflict(&error) =>
+                {
+                    intake::wait_before_surreal_transaction_retry(
+                        prepared.atelier_event_id,
+                        failed_attempt,
+                    )
+                    .await;
+                    failed_attempt += 1;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        };
+        // Verify the committed ledger identity independently of the caller's
+        // domain projection, which may legitimately return no row.
+        let recorded: Option<RecordedLedgerRow> = self
+            .store
+            .with_data_operation({
+                let key = prepared.bindings.idempotency_key.clone();
+                move |ctx| {
+                    Box::pin(async move {
+                        ctx.query_first(
+                            "SELECT event_id, event_sequence FROM kernel_event_ledger \
+                             WHERE idempotency_key = $idempotency_key LIMIT 1;",
+                            IdempotencyKeyBinding {
+                                idempotency_key: key,
+                            },
+                        )
+                        .await
+                    })
+                }
+            })
+            .await?;
+        if written.is_none() && recorded.is_none() {
+            return Ok(None);
+        }
+        self.finish_event(prepared, recorded).await?;
+        Ok(written)
+    }
+
+    pub(crate) async fn write_with_result_event<R, T, D, F>(
+        &self,
+        statement: &'static str,
+        domain: D,
+        event_family: &str,
+        aggregate_type: &str,
+        aggregate_id: &str,
+        map_result: F,
+    ) -> AtelierResult<T>
+    where
+        R: surrealdb::types::SurrealValue + Send + 'static,
+        T: Send + 'static,
+        D: SurrealValue + Send + 'static,
+        F: FnOnce(Option<R>) -> AtelierResult<(T, serde_json::Value)> + Send + 'static,
+    {
+        let account_scoped = crate::storage::surreal::current_record_user_scope().is_some();
+        let authority =
+            crate::storage::surreal::event_ledger::capture_account_authority();
+        let actor = ATELIER_SESSION_ACTOR
+            .try_with(Clone::clone)
+            .unwrap_or_else(|_| KernelActor::System("atelier".to_string()));
+        let event_family = event_family.to_owned();
+        let aggregate_type = aggregate_type.to_owned();
+        let aggregate_id = aggregate_id.to_owned();
+        let store = self.clone();
+        let (result, prepared, recorded) = if account_scoped {
+            self.store
+                .with_authenticated_transaction::<_, AtelierError, _>(
+                    Uuid::now_v7(),
+                    move |ctx| Box::pin(async move {
+                    let authority_store = store.store.clone();
+                    crate::storage::surreal::event_ledger::with_captured_account_authority(
+                        &authority_store,
+                        authority,
+                        with_atelier_session_actor(actor, async {
+                            let written: Option<R> = ctx.query_first(statement, domain).await?;
+                            let (result, payload) = map_result(written)?;
+                            let prepared = store.prepare_event(
+                                &event_family,
+                                &aggregate_type,
+                                &aggregate_id,
+                                payload,
+                            )?;
+                            let recorded: Option<RecordedLedgerRow> = ctx
+                                .query_first(
+                                    RECORD_EVENT_STATEMENT,
+                                    prepared.bindings.clone().with_domain(NoDomain {}),
+                                )
+                                .await?;
+                            let recorded = recorded.ok_or_else(|| {
+                                AtelierError::EventLedger(
+                                    "kernel_event_ledger write returned no row for the atelier domain event"
+                                        .to_string(),
+                                )
+                            })?;
+                            Ok((result, prepared, recorded))
+                        }),
+                    )
+                    .await
+                    }),
+                )
+                .await?
+        } else {
+            self.store
+                .with_transaction::<_, AtelierError, _>(move |ctx| Box::pin(async move {
+                    let authority_store = store.store.clone();
+                    crate::storage::surreal::event_ledger::with_captured_account_authority(
+                        &authority_store,
+                        authority,
+                        with_atelier_session_actor(actor, async {
+                            let written: Option<R> = ctx.query_first(statement, domain).await?;
+                            let (result, payload) = map_result(written)?;
+                            let prepared = store.prepare_event(
+                                &event_family,
+                                &aggregate_type,
+                                &aggregate_id,
+                                payload,
+                            )?;
+                            let recorded: Option<RecordedLedgerRow> = ctx
+                                .query_first(
+                                    RECORD_EVENT_STATEMENT,
+                                    prepared.bindings.clone().with_domain(NoDomain {}),
+                                )
+                                .await?;
+                            let recorded = recorded.ok_or_else(|| {
+                                AtelierError::EventLedger(
+                                    "kernel_event_ledger write returned no row for the atelier domain event"
+                                        .to_string(),
+                                )
+                            })?;
+                            Ok((result, prepared, recorded))
+                        }),
+                    )
+                    .await
+                }))
+                .await?
+        };
+        self.finish_event(prepared, Some(recorded)).await?;
+        Ok(result)
+    }
+
+    /// Build the kernel event and the bindings the write statement needs.
+    ///
+    /// Split out of the write so both entry points above produce identical
+    /// rows; the only thing that differs between them is who owns the store
+    /// operation.
+    fn prepare_event(
+        &self,
+        event_family: &str,
+        aggregate_type: &str,
+        aggregate_id: &str,
+        payload: serde_json::Value,
+    ) -> AtelierResult<PreparedAtelierEvent> {
         let atelier_event_id = Uuid::now_v7();
         let run_id = format!("atelier-domain-event:{atelier_event_id}");
         let safe_payload = sanitize_atelier_event_payload(payload);
@@ -2229,11 +1450,14 @@ impl AtelierStore {
             "aggregate_id": aggregate_id,
             "atelier_payload": safe_payload.clone(),
         });
+        let actor = ATELIER_SESSION_ACTOR
+            .try_with(Clone::clone)
+            .unwrap_or_else(|_| KernelActor::System("atelier".to_string()));
         let event = NewKernelEvent::builder(
             run_id.clone(),
             run_id,
             KernelEventType::AtelierDomainEventRecorded,
-            KernelActor::System("atelier".to_string()),
+            actor,
         )
         .aggregate(aggregate_type, aggregate_id)
         .idempotency_key(format!("atelier-event:{atelier_event_id}"))
@@ -2241,84 +1465,82 @@ impl AtelierStore {
         .payload(kernel_payload)
         .build()
         .map_err(|err| AtelierError::EventLedger(err.to_string()))?;
-        let kernel_event = KernelEvent::from_new(event.clone());
-        let payload_json = serde_json::to_string(&event.payload)
-            .map_err(|err| AtelierError::EventLedger(err.to_string()))?;
-        let row = sqlx::query(
-            r#"
-            WITH inserted AS (
-                INSERT INTO kernel_event_ledger (
-                    event_id,
-                    event_version,
-                    kernel_task_run_id,
-                    session_run_id,
-                    aggregate_type,
-                    aggregate_id,
-                    idempotency_key,
-                    event_type,
-                    actor_kind,
-                    actor_id,
-                    causation_id,
-                    correlation_id,
-                    payload_hash,
-                    source_component,
-                    payload,
-                    created_at
-                )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16)
-                ON CONFLICT (idempotency_key) DO NOTHING
-                RETURNING event_id, event_sequence
+        let (kernel_event, ledger_write) =
+            crate::storage::surreal::event_ledger::prepare_event(event.clone())
+                .map_err(|error| AtelierError::EventLedger(error.to_string()))?;
+        let ledger_payload = event.payload.as_object().cloned().ok_or_else(|| {
+            AtelierError::EventLedger(
+                "kernel event payload must be a JSON object to store in kernel_event_ledger"
+                    .to_string(),
             )
-            SELECT event_id, event_sequence FROM inserted
-            UNION ALL
-            SELECT event_id, event_sequence
-            FROM kernel_event_ledger
-            WHERE idempotency_key = $7
-            LIMIT 1"#,
-        )
-        .bind(&kernel_event.event_id)
-        .bind(&event.event_version)
-        .bind(&event.kernel_task_run_id)
-        .bind(&event.session_run_id)
-        .bind(&event.aggregate_type)
-        .bind(&event.aggregate_id)
-        .bind(&event.idempotency_key)
-        .bind(event.event_type.as_str())
-        .bind(event.actor.actor_kind())
-        .bind(event.actor.actor_id())
-        .bind(event.causation_id.as_deref())
-        .bind(event.correlation_id.as_deref())
-        .bind(&event.payload_hash)
-        .bind(&event.source_component)
-        .bind(payload_json)
-        .bind(kernel_event.created_at)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(|err| AtelierError::EventLedger(err.to_string()))?;
-        let kernel_event_id: Option<String> = Some(row.get("event_id"));
-        let kernel_event_sequence: Option<i64> = Some(row.get("event_sequence"));
+        })?;
+        let atelier_payload = safe_payload.as_object().cloned().ok_or_else(|| {
+            AtelierError::EventLedger(
+                "atelier event payload must be a JSON object to store in atelier_event".to_string(),
+            )
+        })?;
+        Ok(PreparedAtelierEvent {
+            atelier_event_id,
+            event_family: event_family.to_owned(),
+            aggregate_type: aggregate_type.to_owned(),
+            aggregate_id: aggregate_id.to_owned(),
+            safe_payload,
+            bindings: RecordEventBindings {
+                ledger_id: RecordId::new("kernel_event_ledger", kernel_event.event_id.clone()),
+                atelier_id: RecordId::new("atelier_event", SurrealUuid::from(atelier_event_id)),
+                atelier_event_uuid: SurrealUuid::from(atelier_event_id),
+                kernel_event_id: kernel_event.event_id.clone(),
+                event_version: event.event_version.clone(),
+                kernel_task_run_id: event.kernel_task_run_id.clone(),
+                session_run_id: event.session_run_id.clone(),
+                kernel_aggregate_type: event.aggregate_type.clone(),
+                kernel_aggregate_id: event.aggregate_id.clone(),
+                idempotency_key: event.idempotency_key.clone(),
+                event_type: event.event_type.as_str().to_owned(),
+                actor_kind: event.actor.actor_kind().to_owned(),
+                actor_id: event.actor.actor_id().to_owned(),
+                causation_id: event.causation_id.clone(),
+                correlation_id: event.correlation_id.clone(),
+                payload_hash: event.payload_hash.clone(),
+                source_component: event.source_component.clone(),
+                ledger_payload: JsonValue::Object(ledger_payload),
+                wsids: ledger_write.wsids,
+                authority_resource_id: ledger_write.authority_resource_id,
+                authority_session_id: ledger_write.authority_session_id,
+                authority_capability_id: ledger_write.authority_capability_id,
+                authority_action: ledger_write.authority_action,
+                created_at: Datetime::from(kernel_event.created_at),
+                atelier_event_id: atelier_event_id.to_string(),
+                event_family: event_family.to_owned(),
+                atelier_payload: JsonValue::Object(atelier_payload),
+            },
+        })
+    }
 
-        sqlx::query(
-            r#"INSERT INTO atelier_event (
-                   event_id,
-                   event_family,
-                   aggregate_type,
-                   aggregate_id,
-                   kernel_event_id,
-                   kernel_event_sequence,
-                   payload
-               )
-               VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
-        )
-        .bind(atelier_event_id)
-        .bind(event_family)
-        .bind(aggregate_type)
-        .bind(aggregate_id)
-        .bind(kernel_event_id.clone())
-        .bind(kernel_event_sequence)
-        .bind(safe_payload.clone())
-        .execute(&mut **tx)
-        .await?;
+    /// Mirror a recorded event onto the Flight Recorder.
+    ///
+    /// Validate the ledger identity and propagate required mirror failures.
+    /// Transactional callers retain responsibility for commit or cancellation;
+    /// this method also serves callers whose store write has already committed.
+    async fn finish_event(
+        &self,
+        prepared: PreparedAtelierEvent,
+        recorded: Option<RecordedLedgerRow>,
+    ) -> AtelierResult<()> {
+        let recorded = recorded.ok_or_else(|| {
+            AtelierError::EventLedger(
+                "kernel_event_ledger write returned no row for the atelier domain event"
+                    .to_string(),
+            )
+        })?;
+        let PreparedAtelierEvent {
+            atelier_event_id,
+            event_family,
+            aggregate_type,
+            aggregate_id,
+            safe_payload,
+            ..
+        } = prepared;
 
         #[cfg(feature = "runtime-full")]
         {
@@ -2329,14 +1551,14 @@ impl AtelierStore {
                     atelier_event_id,
                     serde_json::json!({
                         "diagnostic_id": "atelier_domain_event",
-                        "authority_source": "postgres_event_ledger",
+                        "authority_source": "surreal_event_ledger",
                         "projection_only": true,
                         "atelier_event_id": atelier_event_id,
                         "event_family": event_family,
                         "aggregate_type": aggregate_type,
                         "aggregate_id": aggregate_id,
-                        "kernel_event_id": kernel_event_id,
-                        "kernel_event_sequence": kernel_event_sequence,
+                        "kernel_event_id": recorded.event_id,
+                        "kernel_event_sequence": recorded.event_sequence,
                         "source_component": "atelier",
                         "payload": safe_payload,
                     }),
@@ -2349,40 +1571,70 @@ impl AtelierStore {
                     .map_err(|err| AtelierError::FlightRecorder(err.to_string()))?;
             }
         }
+        #[cfg(not(feature = "runtime-full"))]
+        {
+            let _ = (
+                atelier_event_id,
+                event_family,
+                aggregate_type,
+                aggregate_id,
+                safe_payload,
+                recorded,
+            );
+        }
         Ok(())
     }
 
     /// Count events of a given family (used by tests / coverage proofs).
     pub async fn count_events(&self, event_family: &str) -> AtelierResult<i64> {
-        let count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM atelier_event WHERE event_family = $1")
-                .bind(event_family)
-                .fetch_one(&self.pool)
-                .await?;
-        Ok(count)
+        let bindings = EventFamilyBinding {
+            event_family: event_family.to_owned(),
+        };
+        let count: Option<i64> = self
+            .store
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_first(
+                        "RETURN count(SELECT id FROM atelier_event \
+                         WHERE event_family = $event_family);",
+                        bindings,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        Ok(count.unwrap_or_default())
     }
 
-    /// Count events for one aggregate. Tests use this when the shared live
-    /// PostgreSQL database may contain rows from prior runs.
+    /// Count events for one aggregate. Tests use this when the live store may
+    /// still hold rows from a prior run in the same data directory.
     pub async fn count_events_for_aggregate(
         &self,
         event_family: &str,
         aggregate_type: &str,
         aggregate_id: &str,
     ) -> AtelierResult<i64> {
-        let count: i64 = sqlx::query_scalar(
-            r#"SELECT COUNT(*)
-               FROM atelier_event
-               WHERE event_family = $1
-                 AND aggregate_type = $2
-                 AND aggregate_id = $3"#,
-        )
-        .bind(event_family)
-        .bind(aggregate_type)
-        .bind(aggregate_id)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(count)
+        let bindings = AggregateCountBindings {
+            event_family: event_family.to_owned(),
+            aggregate_type: aggregate_type.to_owned(),
+            aggregate_id: aggregate_id.to_owned(),
+        };
+        let count: Option<i64> = self
+            .store
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_first(
+                        "RETURN count(SELECT id FROM atelier_event \
+                         WHERE event_family = $event_family \
+                           AND aggregate_type = $aggregate_type \
+                           AND aggregate_id = $aggregate_id);",
+                        bindings,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        Ok(count.unwrap_or_default())
     }
 }
 
@@ -2390,17 +1642,125 @@ impl AtelierStore {
 mod guard_tests {
     use super::*;
 
-    #[test]
-    fn rejects_sqlite_urls() {
-        assert!(assert_postgres_url("sqlite://./x.db").is_err());
-        assert!(assert_postgres_url("/var/lib/handshake.sqlite").is_err());
-        assert!(assert_postgres_url("foo.db").is_err());
+    #[derive(Clone, Debug, SurrealValue)]
+    struct MalformedTableSentinel {
+        marker: String,
+    }
+
+    async fn run_mt138_catalog_mutation(storage: &SurrealStorage, statement: &'static str) {
+        storage
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    let _: Vec<bool> = ctx.query_values_at(statement, (), 1).await?;
+                    Ok(())
+                })
+            })
+            .await
+            .expect("apply MT-138 catalog mutation");
+    }
+
+    async fn assert_mt138_adversarial_catalog_rejections(
+        storage: &SurrealStorage,
+        atelier: &AtelierStore,
+    ) {
+        run_mt138_catalog_mutation(
+            storage,
+            "DEFINE TABLE OVERWRITE atelier_rogue SCHEMAFULL PERMISSIONS NONE; RETURN true;",
+        )
+        .await;
+        let rogue_error = atelier
+            .bootstrap_schema()
+            .await
+            .expect_err("unexpected atelier table must fail closed");
+        assert!(
+            rogue_error.to_string().contains("HANDSHAKE_ATELIER_SCHEMA_PARTIAL: expected=126 present=127 first_missing=none first_unexpected=atelier_rogue"),
+            "unexpected rogue-table rejection: {rogue_error}"
+        );
+        run_mt138_catalog_mutation(storage, "REMOVE TABLE atelier_rogue; RETURN true;").await;
+
+        run_mt138_catalog_mutation(
+            storage,
+            "DEFINE FIELD OVERWRITE attacker_extra ON TABLE atelier_character TYPE string; RETURN true;",
+        )
+        .await;
+        let extra_field_error = atelier
+            .bootstrap_schema()
+            .await
+            .expect_err("unexpected atelier field must fail closed");
+        assert!(extra_field_error
+            .to_string()
+            .contains("CATALOG_FINGERPRINT_MISMATCH"));
+        run_mt138_catalog_mutation(
+            storage,
+            "REMOVE FIELD attacker_extra ON TABLE atelier_character; RETURN true;",
+        )
+        .await;
+
+        run_mt138_catalog_mutation(
+            storage,
+            "ALTER TABLE atelier_character SCHEMALESS; RETURN true;",
+        )
+        .await;
+        let schemaless_error = atelier
+            .bootstrap_schema()
+            .await
+            .expect_err("schemaless atelier table must fail closed");
+        assert!(schemaless_error
+            .to_string()
+            .contains("CATALOG_FINGERPRINT_MISMATCH"));
+        run_mt138_catalog_mutation(
+            storage,
+            "ALTER TABLE atelier_character SCHEMAFULL; RETURN true;",
+        )
+        .await;
+
+        run_mt138_catalog_mutation(
+            storage,
+            "DEFINE TABLE OVERWRITE atelier_character_relationship_graph_projection TYPE NORMAL PERMISSIONS NONE; RETURN true;",
+        )
+        .await;
+        let non_view_error = atelier
+            .bootstrap_schema()
+            .await
+            .expect_err("non-view replacement must fail closed");
+        assert!(non_view_error
+            .to_string()
+            .contains("CATALOG_FINGERPRINT_MISMATCH"));
+        run_mt138_catalog_mutation(
+            storage,
+            "DEFINE TABLE OVERWRITE atelier_character_relationship_graph_projection TYPE NORMAL AS SELECT relationship_id AS edge_id, source_character_id, target_character_id, relationship_kind, label, notes, updated_at_utc FROM atelier_character_relationship PERMISSIONS NONE; RETURN true;",
+        )
+        .await;
+        atelier
+            .bootstrap_schema()
+            .await
+            .expect("restored exact Atelier catalog");
     }
 
     #[test]
-    fn accepts_postgres_urls() {
-        assert!(assert_postgres_url("postgres://postgres@127.0.0.1:5544/handshake").is_ok());
-        assert!(assert_postgres_url("postgresql://u:p@host/db").is_ok());
+    fn rejects_sqlite_urls() {
+        assert!(assert_embedded_store_backend("sqlite://./x.db").is_err());
+        assert!(assert_embedded_store_backend("/var/lib/handshake.sqlite").is_err());
+        assert!(assert_embedded_store_backend("foo.db").is_err());
+    }
+
+    /// The inversion that came with MT-138: a PostgreSQL DSN used to be the ONLY
+    /// accepted atelier storage reference and is now rejected outright, because
+    /// the server it points at no longer exists in Handshake. Anything that
+    /// still hands atelier one is misconfigured, not merely legacy.
+    #[test]
+    fn rejects_postgres_urls() {
+        for dsn in [
+            "postgres://postgres@127.0.0.1:5544/handshake",
+            "postgresql://u:p@host/db",
+        ] {
+            let error = assert_embedded_store_backend(dsn)
+                .expect_err("a PostgreSQL DSN is no longer valid atelier storage");
+            assert!(
+                matches!(error, AtelierError::ForbiddenStorage(_)),
+                "a legacy DSN must be refused as forbidden storage, got {error:?}"
+            );
+        }
     }
 
     #[test]
@@ -2459,6 +1819,320 @@ mod guard_tests {
                 reject_legacy_runtime_ref("artifact_ref", value).is_ok(),
                 "{value} should be accepted"
             );
+        }
+    }
+
+    #[test]
+    fn mt138_readiness_inventory_matches_canonical_surreal_schema() {
+        let canonical: std::collections::BTreeSet<String> =
+            include_str!("../storage/surreal/schema.surql")
+                .lines()
+                .filter_map(|line| {
+                    line.strip_prefix("DEFINE TABLE OVERWRITE atelier_")
+                        .and_then(|rest| rest.split_ascii_whitespace().next())
+                        .map(|suffix| format!("atelier_{}", suffix.trim_end_matches(';')))
+                })
+                .collect();
+        let declared: std::collections::BTreeSet<String> = ATELIER_TABLES
+            .iter()
+            .map(|table| (*table).to_owned())
+            .collect();
+        assert_eq!(declared, canonical);
+        // 125 curated tables + the MT-141 atelier_saved_search_retrieval_projection.
+        assert_eq!(declared.len(), 126);
+    }
+
+    #[tokio::test]
+    async fn mt138_rejects_full_count_schemaless_projection() {
+        let temp = tempfile::Builder::new()
+            .prefix("mt138-malformed-")
+            .tempdir()
+            .expect("create malformed MT-138 store directory");
+        let data_dir = temp.path().to_path_buf();
+        let store = SurrealStorage::open(
+            crate::storage::surreal::SurrealStorageConfig::for_data_dir(temp.path())
+                .expect("configure malformed MT-138 store"),
+        )
+        .await
+        .expect("open malformed MT-138 store");
+        let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
+            tokio::time::timeout(std::time::Duration::from_secs(120), async {
+                let atelier = AtelierStore::new(store.clone());
+                atelier
+                    .bootstrap_schema()
+                    .await
+                    .expect("install complete canonical dependency inventory");
+                run_mt138_catalog_mutation(
+                    &store,
+                    "ALTER TABLE atelier_character SCHEMALESS; RETURN true;",
+                )
+                .await;
+                atelier
+                    .ensure_schema()
+                    .await
+                    .expect("name-only readiness demonstrates the adversarial counterexample");
+                let error = atelier.bootstrap_schema().await.expect_err(
+                    "catalog verification must reject schemaless full-count projection",
+                );
+                assert!(
+                    error.to_string().contains("CATALOG_FINGERPRINT_MISMATCH"),
+                    "unexpected schemaless rejection: {error}"
+                );
+            }),
+        ))
+        .await;
+        let body_diagnostic = match &outcome {
+            Ok(Ok(())) => "passed".to_owned(),
+            Ok(Err(error)) => error.to_string(),
+            Err(payload) => payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic")
+                .to_owned(),
+        };
+        if let Err(error) = store.shutdown().await {
+            let preserved = temp.keep();
+            panic!(
+                "MT-138 malformed body: {body_diagnostic}; cleanup failed; preserved {}: {error}",
+                preserved.display()
+            );
+        }
+        temp.close().expect("remove closed malformed MT-138 store");
+        assert!(
+            !data_dir.exists(),
+            "malformed MT-138 store survived cleanup"
+        );
+        eprintln!("MT138_MALFORMED_STORE_REMOVED {}", data_dir.display());
+        match outcome {
+            Ok(result) => result.expect("malformed MT-138 rejection proof exceeded two minutes"),
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
+    #[tokio::test]
+    async fn mt138_atelier_readiness_is_idempotent_across_embedded_restart() {
+        let temp = tempfile::tempdir().expect("create MT-138 embedded-store directory");
+        let data_dir = temp.path().to_path_buf();
+        let mut owners = Vec::new();
+        let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
+            tokio::time::timeout(std::time::Duration::from_secs(1_140), async {
+                let proof_started = std::time::Instant::now();
+                let config =
+                    crate::storage::surreal::SurrealStorageConfig::for_data_dir(temp.path())
+                        .expect("configure MT-138 embedded store");
+                let first = SurrealStorage::open(config)
+                    .await
+                    .expect("open first store");
+                owners.push(first.clone());
+                let first_atelier = AtelierStore::new(first.clone());
+                let concurrent_atelier = first_atelier.clone();
+                let (first_bootstrap, concurrent_bootstrap) = tokio::join!(
+                    first_atelier.bootstrap_schema(),
+                    concurrent_atelier.bootstrap_schema()
+                );
+                let first_bootstrap = first_bootstrap.expect("first concurrent Atelier bootstrap");
+                let concurrent_bootstrap =
+                    concurrent_bootstrap.expect("second concurrent Atelier bootstrap");
+                assert_ne!(first_bootstrap.applied, concurrent_bootstrap.applied);
+                assert_eq!(first_bootstrap.table_count, 126);
+                assert_eq!(concurrent_bootstrap.table_count, 126);
+                eprintln!(
+                    "MT-138 timing: concurrent schema bootstrap {:?}",
+                    proof_started.elapsed()
+                );
+                assert_mt138_adversarial_catalog_rejections(&first, &first_atelier).await;
+                eprintln!(
+                    "MT-138 timing: adversarial catalog checks {:?}",
+                    proof_started.elapsed()
+                );
+                first_atelier
+                    .record_event(
+                        "atelier.mt138.bootstrap_probe",
+                        "atelier_schema",
+                        "canonical",
+                        serde_json::json!({"proof": "canonical_ddl"}),
+                    )
+                    .await
+                    .expect("write typed Atelier event through canonical schema");
+                #[cfg(feature = "runtime-full")]
+                {
+                    let mut removed_builtin = command_corpus::builtin_command_corpus()
+                        .into_iter()
+                        .next()
+                        .expect("builtin command fixture");
+                    removed_builtin.action_id = "mt138.removed-builtin-probe".to_owned();
+                    removed_builtin.manual_anchor =
+                        command_corpus::MANUAL_ANCHOR_BLOCKED.to_owned();
+                    first_atelier
+                        .upsert_command_corpus_entry(&removed_builtin)
+                        .await
+                        .expect("seed removed builtin descriptor");
+                    first_atelier
+                        .record_blocked_command(
+                            &removed_builtin.action_id,
+                            command_corpus::BlockedReason::NoManualAnchor,
+                            removed_builtin.corpus_source,
+                            "removed builtin must be reconciled out",
+                        )
+                        .await
+                        .expect("seed removed builtin blocked record");
+
+                    let first_corpus = first_atelier
+                        .bootstrap_builtin_command_corpus()
+                        .await
+                        .expect("bootstrap builtin command corpus first pass");
+                    eprintln!(
+                        "MT-138 timing: first corpus bootstrap {:?}",
+                        proof_started.elapsed()
+                    );
+                    assert!(first_atelier
+                        .get_command_corpus_entry(&removed_builtin.action_id)
+                        .await
+                        .expect("query removed builtin after reconciliation")
+                        .is_none());
+                    assert!(first_atelier
+                        .list_blocked_commands(Some(&removed_builtin.action_id))
+                        .await
+                        .expect("query removed builtin blocks after reconciliation")
+                        .is_empty());
+                    let entries_before = first_atelier
+                        .list_command_corpus_entries(None)
+                        .await
+                        .expect("read first-pass command corpus");
+                    let blocked_before = first_atelier
+                        .list_blocked_commands(None)
+                        .await
+                        .expect("read first-pass blocked commands");
+                    let mut event_counts_before = Vec::new();
+                    for family in command_corpus::command_corpus_event_family::ALL {
+                        event_counts_before.push(
+                            first_atelier
+                                .count_events(family)
+                                .await
+                                .expect("count first-pass command-corpus events"),
+                        );
+                    }
+
+                    let second_corpus = first_atelier
+                        .bootstrap_builtin_command_corpus()
+                        .await
+                        .expect("bootstrap builtin command corpus second pass");
+                    eprintln!(
+                        "MT-138 timing: second corpus bootstrap {:?}",
+                        proof_started.elapsed()
+                    );
+                    let entries_after = first_atelier
+                        .list_command_corpus_entries(None)
+                        .await
+                        .expect("read second-pass command corpus");
+                    let blocked_after = first_atelier
+                        .list_blocked_commands(None)
+                        .await
+                        .expect("read second-pass blocked commands");
+                    let mut event_counts_after = Vec::new();
+                    for family in command_corpus::command_corpus_event_family::ALL {
+                        event_counts_after.push(
+                            first_atelier
+                                .count_events(family)
+                                .await
+                                .expect("count second-pass command-corpus events"),
+                        );
+                    }
+
+                    assert_eq!(first_corpus, second_corpus);
+                    assert_eq!(entries_before, entries_after);
+                    assert_eq!(blocked_before, blocked_after);
+                    assert_eq!(event_counts_before, event_counts_after);
+                }
+                let (fields, indexes): (Vec<String>, Vec<String>) = first
+                    .with_data_operation(|ctx| {
+                        Box::pin(async move {
+                            let fields = ctx
+                            .query_values::<String, ()>(
+                                "RETURN object::keys((INFO FOR TABLE atelier_character).fields);",
+                                (),
+                            )
+                            .await?;
+                            let indexes = ctx
+                            .query_values::<String, ()>(
+                                "RETURN object::keys((INFO FOR TABLE atelier_character).indexes);",
+                                (),
+                            )
+                            .await?;
+                            Ok((fields, indexes))
+                        })
+                    })
+                    .await
+                    .expect("inspect canonical Atelier table shape");
+                assert!(fields.iter().any(|field| field == "internal_id"));
+                assert!(indexes.iter().any(|index| index == "pk_atelier_character"));
+                first.shutdown().await.expect("close first store");
+                eprintln!(
+                    "MT-138 timing: first shutdown {:?}",
+                    proof_started.elapsed()
+                );
+
+                let reopened = SurrealStorage::open(
+                    crate::storage::surreal::SurrealStorageConfig::for_data_dir(temp.path())
+                        .expect("configure reopened MT-138 store"),
+                )
+                .await
+                .expect("reopen MT-138 store");
+                owners.push(reopened.clone());
+                let reopened_atelier = AtelierStore::new(reopened.clone());
+                let reopened_report = reopened_atelier
+                    .bootstrap_schema()
+                    .await
+                    .expect("reuse canonical Atelier schema after restart");
+                eprintln!(
+                    "MT-138 timing: reopened schema verification {:?}",
+                    proof_started.elapsed()
+                );
+                assert!(!reopened_report.applied);
+                let persisted = reopened_atelier
+                    .count_events_for_aggregate(
+                        "atelier.mt138.bootstrap_probe",
+                        "atelier_schema",
+                        "canonical",
+                    )
+                    .await
+                    .expect("read persisted typed Atelier event");
+                assert_eq!(persisted, 1);
+                reopened.shutdown().await.expect("close reopened store");
+                eprintln!("MT-138 timing: complete {:?}", proof_started.elapsed());
+            }),
+        ))
+        .await;
+        let body_diagnostic = match &outcome {
+            Ok(Ok(())) => "passed".to_owned(),
+            Ok(Err(error)) => error.to_string(),
+            Err(payload) => payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic")
+                .to_owned(),
+        };
+        for owner in owners {
+            if let Err(error) = owner.shutdown().await {
+                let preserved = temp.keep();
+                panic!(
+                    "MT-138 body: {body_diagnostic}; cleanup failed; preserved {}: {error}",
+                    preserved.display()
+                );
+            }
+        }
+        temp.close().expect("remove closed MT-138 store");
+        assert!(
+            !data_dir.exists(),
+            "MT-138 store survived cleanup: {}",
+            data_dir.display()
+        );
+        eprintln!("MT138_READINESS_STORE_REMOVED {}", data_dir.display());
+        match outcome {
+            Ok(result) => result.expect("MT-138 embedded restart proof exceeded nineteen minutes"),
+            Err(panic) => std::panic::resume_unwind(panic),
         }
     }
 }

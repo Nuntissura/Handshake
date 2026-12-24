@@ -10,16 +10,16 @@
 //! - the [`crate::pane_registry::PaneRecord`] set — the pane registry source of truth (MT-005);
 //! - the active pane id.
 //!
-//! ## Storage backend (CX-503S / Data Posture — PostgreSQL-authoritative, NO local-file authority)
+//! ## Storage backend (CX-503S / Data Posture — SurrealDB-authoritative, NO local-file authority)
 //!
-//! The native layout is **PostgreSQL/EventLedger-authoritative**. The running `handshake_core`
-//! backend already owns a durable workbench-layout surface (migration `0323_workbench_layout_state`)
-//! exposed over its REST API as `GET`/`PUT /workspaces/:workspace_id/workbench/layout`. The native
+//! The native layout is **SurrealDB/EventLedger-authoritative**. The running `handshake_core`
+//! backend already owns a durable workbench-layout surface in its embedded SurrealDB store (RocksDB
+//! engine, namespace `handshake` / database `primary`, opened in-process at startup), exposed over
+//! its REST API as `GET`/`PUT /workspaces/:workspace_id/workbench/layout`. The native
 //! shell persists the layout by sending the snapshot through that endpoint — there is NO local JSON
-//! file, NO SQLite, and NO alternate on-disk authority. The backend stores the snapshot as an opaque
-//! JSONB `layout_state` blob (and stamps an EventLedger event id), so the native shell's richer field
-//! set (full `PaneRecord` registry + per-pane `TabBarState`) round-trips through the same endpoint the
-//! React workbench uses, distinguished by this snapshot's own `schema_id`.
+//! file, NO SQLite, and NO alternate on-disk authority. The endpoint tells the layouts apart by their
+//! `schema_id`: the web workbench keeps one shared layout per workspace, and the native layout is kept
+//! per person and workspace, after a check of its size and shape.
 //!
 //! The HTTP transport is abstracted behind [`LayoutTransport`] so the persistence state machine
 //! ([`LayoutPersistenceManager`]) can be unit-tested by stubbing the send at a seam — no live server
@@ -34,294 +34,96 @@
 //! belongs to MT-008's `show_all`, which deliberately does not clamp). This is the MT-008 red-team
 //! "off-screen geometry" control, applied at the one safe moment: reopening a saved layout.
 
+#[cfg(test)]
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::module_switcher::ModuleId;
-use crate::pane_registry::{PaneId, PaneRecord};
+#[cfg(test)]
+use crate::pane_registry::PaneId;
+use crate::pane_registry::PaneRecord;
 use crate::popout_window::PopOutGeometry;
 use crate::split_layout::SplitWeights;
 use crate::tab_bar::TabBarState;
 
-/// Schema id stamped into every snapshot so a future schema change can reject an incompatible blob
-/// instead of mis-deserializing it. Distinct from the React workbench's `hsk.workbench_layout_state@1`
-/// because this is the NATIVE shell's own composed snapshot (different field set: it carries the full
-/// `PaneRecord` registry + per-pane `TabBarState`, which the React JSONB schema does not). Both share
-/// the one backend `layout_state` column; the `schema_id` is what tells them apart on read.
-pub const LAYOUT_SCHEMA_ID: &str = "hsk.native_worksurface_layout@1";
+pub use handshake_layout_snapshot::{
+    CANONICAL_PANE_IDS, DrawersState, LAYOUT_SCHEMA_ID, LAYOUT_SNAPSHOT_VERSION, LayoutError,
+};
 
-/// Snapshot format version. Bumped only on a breaking field change; `LAYOUT_SCHEMA_ID` already
-/// encodes the major schema, so this guards minor in-schema evolution.
-pub const LAYOUT_SNAPSHOT_VERSION: u32 = 1;
+pub type LayoutSnapshot = handshake_layout_snapshot::LayoutSnapshot<
+    PaneRecord, TabBarState, ModuleId, SplitWeights, PopOutGeometry,
+>;
+pub type PopOutSnapshot = handshake_layout_snapshot::PopOutSnapshot<PopOutGeometry>;
 
-/// The single source of truth for the canonical pane ids the native shell seeds for a fresh work
-/// surface. Must stay aligned with [`crate::app`]'s `default_panes` (`pane-a`..`pane-d`, the React
-/// `DEFAULT_PANES` four-pane shape). [`LayoutSnapshot::validate`] uses this list for the
-/// pane-completeness and active-pane-membership checks, so a structurally-corrupt-but-schema-valid
-/// blob (e.g. one missing a pane) is rejected and falls back to last-known-good / default instead of
-/// being applied as a short-paned layout.
-pub const CANONICAL_PANE_IDS: [&str; 4] = ["pane-a", "pane-b", "pane-c", "pane-d"];
-
-/// The default active module (`MAIN`) used when a layout blob predates MT-012 and carries no
-/// `active_module` key. Mirrors the React default module for a fresh pane (`DEFAULT_PANES[0].module`).
-fn default_module() -> ModuleId {
-    ModuleId::Main
-}
-
-/// The default `drawers.project` value (left rail OPEN) used when a layout blob predates MT-014 and
-/// carries no `drawers` key. A fresh shell shows the rail open so the project tree is visible.
-fn default_left_rail_open() -> bool {
-    true
-}
-
-/// Persisted open/closed state of the shell's collapsible drawers (MT-014). Mirrors the React
-/// workbench `drawers` object; currently only the LEFT rail (`project`) drawer is tracked here. A
-/// missing field defaults via [`default_left_rail_open`] so an older blob still deserializes (the
-/// version-1 schema stays backward compatible). `bottom` is reserved for the MT-022 bottom stash
-/// drawer so this struct is the single shared home for drawer flags (red-team CONTROL: one shared
-/// field name, not separate booleans that can drift).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct DrawersState {
-    /// The LEFT activity rail (project tree / quick links / stash) open flag. React field `project`.
-    #[serde(default = "default_left_rail_open")]
-    pub project: bool,
-    /// The BOTTOM stash drawer open flag (MT-022 owns the full UI; MT-014 only toggles this). Defaults
-    /// closed so a fresh shell does not show an empty bottom drawer.
-    #[serde(default)]
-    pub bottom: bool,
-}
-
-impl Default for DrawersState {
-    fn default() -> Self {
-        Self {
-            project: default_left_rail_open(),
-            bottom: false,
-        }
+impl handshake_layout_snapshot::LayoutModule for ModuleId {
+    fn legacy_default() -> Self {
+        Self::Main
     }
 }
 
-/// One pop-out's persisted state: where the detached window sat and whether it was open. Geometry
-/// reuses the MT-008 [`PopOutGeometry`] (already serde) so the restore path can hand it straight to
-/// `clamped_to` + `PopOutManager::pop_out` with no lossy re-typing.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PopOutSnapshot {
-    pub geometry: PopOutGeometry,
-    pub open: bool,
+impl handshake_layout_snapshot::LayoutGeometry for PopOutGeometry {
+    type Extent = egui::Rect;
+
+    fn clamped_to(&self, extent: Self::Extent) -> Self {
+        PopOutGeometry::clamped_to(*self, extent)
+    }
 }
 
-/// The full, restorable work-surface layout for one project. Every field is the authoritative type
-/// owned by an earlier MT, so a snapshot is a faithful capture of live state, not a parallel model
-/// that can drift (rubric: end-to-end integrity).
-///
-/// Maps use `BTreeMap` so the serialized JSON has deterministic key order — round-trip equality and
-/// golden diffs are stable run-to-run regardless of the live `HashMap` iteration order.
-///
-/// Note: deliberately NOT `PartialEq`. [`crate::pane_registry::PaneRecord`] carries a serde-skipped,
-/// non-deterministic `Instant` (`last_update`), so a derived struct equality would compare wall-clock
-/// markers that never survive a round trip. Snapshot equality is therefore asserted on the SERIALIZED
-/// form (`serde_json::Value`), which is exactly the persisted contract — matching the MT-009 red-team
-/// guidance that snapshot equality use a JSON `Value` comparison, not a struct/string compare.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LayoutSnapshot {
-    /// Must equal [`LAYOUT_SCHEMA_ID`]; checked by [`LayoutSnapshot::validate`].
-    pub schema_id: String,
-    /// Must equal [`LAYOUT_SNAPSHOT_VERSION`]; checked by [`LayoutSnapshot::validate`].
-    pub version: u32,
-    /// The project (workspace) this layout belongs to. The persisted blob is keyed in the backend by
-    /// the `:workspace_id` path segment; this field lets a load detect a wrong-project blob too.
-    pub project_id: String,
-    /// 2x2 split divider fractions (MT-006).
-    pub split_weights: SplitWeights,
-    /// The pane the operator last activated, if any (MT-006 active-pane highlight).
-    pub active_pane: Option<PaneId>,
-    /// The active work-surface MODULE (MT-012). Serialized as the uppercase React string
-    /// (`"MAIN"`, …). `#[serde(default)]` so a layout blob written before MT-012 (no `active_module`
-    /// key) still deserializes — it falls back to [`default_module`] (`MAIN`) instead of failing schema
-    /// validation, keeping the version-1 schema backward compatible.
-    #[serde(default = "default_module")]
-    pub active_module: ModuleId,
-    /// The pane registry records (MT-005), keyed by pane id for deterministic order.
-    pub panes: BTreeMap<PaneId, PaneRecord>,
-    /// Per-pane tab-bar state (MT-007): tab order, active index, pinned/dirty flags.
-    pub tab_bars: BTreeMap<PaneId, TabBarState>,
-    /// Per-pane pop-out geometry + open flag (MT-008). Only panes that were popped out appear.
-    pub pop_outs: BTreeMap<PaneId, PopOutSnapshot>,
-    /// Collapsible-drawer open flags (MT-014): the left activity rail (`drawers.project`) and the
-    /// bottom stash drawer (`drawers.bottom`). `#[serde(default)]` so a layout blob written before
-    /// MT-014 (no `drawers` key) still deserializes with the rail OPEN (the default), keeping the
-    /// version-1 schema backward compatible.
-    #[serde(default)]
-    pub drawers: DrawersState,
-}
-
-impl LayoutSnapshot {
-    /// Build a snapshot from already-captured live pieces, stamping the current schema id + version.
-    /// Callers pass the maps as `BTreeMap` so order is deterministic; [`crate::app::HandshakeApp`]
-    /// converts its live `HashMap`s at capture time.
-    pub fn new(
-        project_id: impl Into<String>,
-        split_weights: SplitWeights,
-        active_pane: Option<PaneId>,
-        active_module: ModuleId,
-        panes: BTreeMap<PaneId, PaneRecord>,
-        tab_bars: BTreeMap<PaneId, TabBarState>,
-        pop_outs: BTreeMap<PaneId, PopOutSnapshot>,
-    ) -> Self {
-        Self {
-            schema_id: LAYOUT_SCHEMA_ID.to_owned(),
-            version: LAYOUT_SNAPSHOT_VERSION,
-            project_id: project_id.into(),
-            split_weights,
-            active_pane,
-            active_module,
-            panes,
-            tab_bars,
-            pop_outs,
-            drawers: DrawersState::default(),
+/// Validate the native binding to the same pane/tab owners before transport or LKG admission.
+pub fn validate_snapshot(snapshot:&LayoutSnapshot)->Result<(),LayoutError> {
+    use handshake_layout_snapshot::{KumihimoLayoutState,KumihimoWindowId};
+    snapshot.validate()?;
+    let Some(KumihimoLayoutState::Captured {layout})=&snapshot.kumihimo else {return Ok(());};
+    let core=layout.restore_core()?;
+    let model=core.snapshot();
+    let invalid=|message:&str|LayoutError::Serde(format!("Kumihimo host binding: {message}"));
+    let mut viewports=std::collections::BTreeSet::new();
+    for window in &layout.windows {
+        let viewport=match &window.window {
+            KumihimoWindowId::Root=>egui::ViewportId::ROOT,
+            KumihimoWindowId::PopOut {pane_id}=>egui::ViewportId::from_hash_of(pane_id.as_ref()),
+        };
+        if !viewports.insert(viewport) {return Err(invalid("logical windows collide at the host viewport boundary"));}
+    }
+    for (pane,record) in &snapshot.panes {
+        if record.pane_id!=*pane {
+            return Err(invalid("pane registry key differs from its owner identity"));
         }
     }
-
-    /// Builder: set the collapsible-drawer flags (MT-014). Returns `self` so the app can chain it onto
-    /// [`new`](Self::new) at capture time: `LayoutSnapshot::new(...).with_drawers(drawers)`.
-    pub fn with_drawers(mut self, drawers: DrawersState) -> Self {
-        self.drawers = drawers;
-        self
-    }
-
-    /// Reject a snapshot whose schema id or version does not match this build. This is the gate that
-    /// keeps a corrupt or future-version blob from being applied as if it were valid; the caller
-    /// falls back to last-known-good / default on `Err`.
-    pub fn validate(&self) -> Result<(), LayoutError> {
-        if self.schema_id != LAYOUT_SCHEMA_ID {
-            return Err(LayoutError::SchemaMismatch {
-                found: self.schema_id.clone(),
-                expected: LAYOUT_SCHEMA_ID,
-            });
-        }
-        if self.version != LAYOUT_SNAPSHOT_VERSION {
-            return Err(LayoutError::VersionMismatch {
-                found: self.version,
-                expected: LAYOUT_SNAPSHOT_VERSION,
-            });
-        }
-        // Pane-id completeness: every canonical pane must be present in the registry. A
-        // schema+version-valid blob that dropped a pane is structurally corrupt and must NOT be applied
-        // as a short-paned layout; reject it (PERMANENT data error) so the caller falls back to
-        // last-known-good / default. Iteration is in CANONICAL_PANE_IDS order, so the FIRST missing pane
-        // is the one named in the error.
-        for id in CANONICAL_PANE_IDS {
-            if !self.panes.contains_key(&PaneId::from(id)) {
-                return Err(LayoutError::MissingPane { id: id.to_owned() });
+    for window in &layout.windows {
+        if let KumihimoWindowId::PopOut {pane_id}=&window.window {
+            if !window.active.is_empty() && (window.active.as_slice()!=[pane_id.clone()]
+                || !snapshot.panes.contains_key(pane_id)
+                || !snapshot.pop_outs.get(pane_id).is_some_and(|popout|popout.open)) {
+                return Err(invalid("active pop-out has no open native pane owner"));
             }
         }
-        // Active-pane membership: a dangling `active_pane` (one not in the canonical set) is a
-        // corrupt reference. Reject so the restore never points the highlight at a non-existent pane.
-        if let Some(active) = &self.active_pane {
-            if !CANONICAL_PANE_IDS.iter().any(|id| active.as_ref() == *id) {
-                return Err(LayoutError::UnknownActivePane {
-                    id: active.as_ref().to_owned(),
-                });
+        for pane in &window.active {
+            let bar=snapshot.tab_bars.get(pane).ok_or_else(||invalid("pane has no tab owner"))?;
+            if bar.pane_id!=*pane || (!bar.tabs.is_empty()&&bar.active_index>=bar.tabs.len()) {
+                return Err(invalid("tab owner or active index is invalid"));
+            }
+            let frame=model.frames.get(window.frames.get(pane).ok_or_else(||invalid("pane frame binding is missing"))?)
+                .ok_or_else(||invalid("pane frame is missing"))?;
+            let mut expected=Vec::new();
+            for tab in &bar.tabs {
+                let key=serde_json::to_string(&(&tab.pane_type,&tab.content_id)).map_err(|error|invalid(&error.to_string()))?;
+                let binding=layout.views.iter().find(|view|view.window==window.window
+                    &&view.pane_id==*pane&&view.resource_key==key).ok_or_else(||invalid("tab has no canonical view binding"))?;
+                let view=&model.views[&binding.view];
+                if view.label!=tab.label()||view.pinned!=tab.pinned||view.unsaved!=tab.dirty {
+                    return Err(invalid("view metadata differs from its native tab owner"));
+                }
+                expected.push(binding.view);
+            }
+            if frame.views!=expected || frame.selected_view!=expected.get(bar.active_index).copied() {
+                return Err(invalid("view order/selection differs from the native tab owner"));
             }
         }
-        Ok(())
     }
-
-    /// Serialize this snapshot into the backend `layout_state` JSON blob. This is the exact value sent
-    /// as `SaveWorkbenchLayoutRequest.layout_state` and read back from
-    /// `WorkbenchLayoutResponse.layout_state`. Keeping the mapping a single serde call (rather than a
-    /// hand-rolled field copy) is what makes the round trip an identity: `from_layout_state` is its
-    /// exact inverse.
-    pub fn to_layout_state(&self) -> Value {
-        serde_json::to_value(self).expect("LayoutSnapshot serializes to JSON")
-    }
-
-    /// Parse a backend `layout_state` JSON blob back into a snapshot and VALIDATE it. A blob that is
-    /// not this schema (e.g. the React workbench's own `hsk.workbench_layout_state@1`) or a corrupt
-    /// blob surfaces as `Err`, so the caller falls back to last-known-good / default rather than
-    /// applying a foreign or garbage layout.
-    pub fn from_layout_state(value: Value) -> Result<Self, LayoutError> {
-        let snapshot: LayoutSnapshot =
-            serde_json::from_value(value).map_err(|e| LayoutError::Serde(e.to_string()))?;
-        snapshot.validate()?;
-        Ok(snapshot)
-    }
-
-    /// Return a copy of this snapshot with every pop-out geometry clamped ONCE against `extent` (the
-    /// FULL virtual-desktop / all-monitors bounding rect), using the MT-008 off-screen safety net.
-    /// A pop-out whose saved top-left is provably outside every monitor is reset to the fallback
-    /// position; one already on a monitor (including a legitimate second-monitor position) is left
-    /// untouched. This is the restore-time clamp deferred from MT-008 — applied once, never live.
-    pub fn clamp_pop_outs_to(mut self, extent: egui::Rect) -> Self {
-        for snap in self.pop_outs.values_mut() {
-            snap.geometry = snap.geometry.clamped_to(extent);
-        }
-        self
-    }
+    Ok(())
 }
-
-/// Errors from mapping / validating / transporting a layout. Every variant is explicit so the caller
-/// can decide the fallback (rubric: failure paths are explicit, not buried).
-#[derive(Debug, Clone)]
-pub enum LayoutError {
-    /// The blob's `schema_id` is not this build's [`LAYOUT_SCHEMA_ID`] (e.g. a foreign layout schema).
-    SchemaMismatch {
-        found: String,
-        expected: &'static str,
-    },
-    /// The blob's `version` is not this build's [`LAYOUT_SNAPSHOT_VERSION`].
-    VersionMismatch { found: u32, expected: u32 },
-    /// The backend blob's `project_id` did not match the requested workspace id.
-    ProjectMismatch { requested: String, snapshot: String },
-    /// A canonical pane id (`pane-a`..`pane-d`) is absent from the blob's `panes` registry. A
-    /// structurally-corrupt-but-schema-valid blob that dropped a pane would otherwise be applied as a
-    /// short-paned layout; this PERMANENT data error forces the LKG/default fallback instead.
-    MissingPane { id: String },
-    /// The blob's `active_pane` points at a pane id that is not one of the canonical panes — i.e. a
-    /// dangling active-pane reference. PERMANENT data error -> LKG/default fallback.
-    UnknownActivePane { id: String },
-    /// `serde_json` parse/serialize failure on the blob.
-    Serde(String),
-    /// Transport (HTTP) failure talking to the backend layout endpoint. Treated as TRANSIENT by the
-    /// persistence manager's retry logic — the layout in memory is unaffected.
-    Transport(String),
-}
-
-impl LayoutError {
-    /// Whether this error is a transient transport failure (worth retrying) versus a permanent data
-    /// error (schema/version/project/serde mismatch — retrying will not help).
-    pub fn is_transient(&self) -> bool {
-        matches!(self, LayoutError::Transport(_))
-    }
-}
-
-impl std::fmt::Display for LayoutError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            LayoutError::SchemaMismatch { found, expected } => {
-                write!(f, "layout schema mismatch: found {found:?}, expected {expected:?}")
-            }
-            LayoutError::VersionMismatch { found, expected } => {
-                write!(f, "layout version mismatch: found {found}, expected {expected}")
-            }
-            LayoutError::ProjectMismatch { requested, snapshot } => write!(
-                f,
-                "layout project mismatch: requested {requested:?}, blob holds {snapshot:?}"
-            ),
-            LayoutError::MissingPane { id } => {
-                write!(f, "layout missing canonical pane: {id:?}")
-            }
-            LayoutError::UnknownActivePane { id } => {
-                write!(f, "layout active_pane references unknown pane: {id:?}")
-            }
-            LayoutError::Serde(e) => write!(f, "layout serde error: {e}"),
-            LayoutError::Transport(e) => write!(f, "layout transport error: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for LayoutError {}
 
 /// The synchronous transport seam for the layout endpoint. The real implementation
 /// ([`crate::backend_client::WorkbenchLayoutClient`]) blocks on `reqwest` inside the app's tokio
@@ -333,7 +135,7 @@ impl std::error::Error for LayoutError {}
 ///   no layout stored for the workspace yet (first run), `Ok(Some(value))` with the stored blob, or
 ///   `Err(Transport(..))` on an HTTP failure.
 /// - `save` maps to `PUT /workspaces/:id/workbench/layout`, returning `Ok(())` on success or
-///   `Err(Transport(..))` on an HTTP failure.
+///   `Err(Transport(..))` on an HTTP failure, or `Err(Refused(..))` when the backend refuses the layout.
 ///
 /// Bound `Send + Sync` so the [`LayoutPersistenceManager`] is itself `Send` and the app can run a
 /// debounced flush off the egui UI thread (on a short-lived worker that bridges to the tokio runtime),
@@ -366,6 +168,9 @@ pub enum LayoutPersistenceStatus {
 /// surfaces an error status. Permanent (data) errors are NOT retried.
 pub const SAVE_MAX_RETRIES: u32 = 3;
 
+/// How long a layout that could not be sent waits for the next try, besides the debounce.
+const SAVE_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The persistence state machine: debounce-on-change, retry-on-transient-failure, an in-memory
 /// last-known-good held after each successful load/save, and a status the UI can read.
 ///
@@ -389,6 +194,8 @@ pub struct LayoutPersistenceManager {
     /// fails (rubric: failure paths are explicit; never apply a corrupt layout).
     last_known_good: Option<LayoutSnapshot>,
     status: LayoutPersistenceStatus,
+    save_failed: bool,
+    load_unanswered: bool,
 }
 
 impl LayoutPersistenceManager {
@@ -403,6 +210,8 @@ impl LayoutPersistenceManager {
             dirty_since: None,
             last_known_good: None,
             status: LayoutPersistenceStatus::Idle,
+            save_failed: false,
+            load_unanswered: false,
         }
     }
 
@@ -414,6 +223,16 @@ impl LayoutPersistenceManager {
     /// The held last-known-good snapshot, if any.
     pub fn last_known_good(&self) -> Option<&LayoutSnapshot> {
         self.last_known_good.as_ref()
+    }
+
+    /// Whether the last save failed for good or after its retries. A successful save ends it.
+    pub fn last_save_failed(&self) -> bool {
+        self.save_failed
+    }
+
+    /// Whether the last load got no answer, so nobody knows what is stored. A damaged layout is an answer.
+    pub fn last_load_was_unanswered(&self) -> bool {
+        self.load_unanswered
     }
 
     /// Whether a save is currently debounced and pending.
@@ -449,23 +268,43 @@ impl LayoutPersistenceManager {
             return false;
         }
         self.save_now(snapshot);
+        // Still dirty means it was not stored: the next try is not due in the very next frame.
+        if self.is_dirty() {
+            self.dirty_since = Some(now.max(std::time::Instant::now()) + SAVE_RETRY_DELAY);
+        }
         true
     }
 
     /// Save `snapshot` immediately (bypassing the debounce window), retrying transient failures. Used
     /// for the flush-on-due path and for an explicit save-on-exit. Clears the dirty flag on success.
     pub fn save_now(&mut self, snapshot: &LayoutSnapshot) {
+        self.save_with_retries(snapshot, SAVE_MAX_RETRIES);
+    }
+
+    /// Save `snapshot` with a single try, for the moment the app closes.
+    pub fn save_once(&mut self, snapshot: &LayoutSnapshot) {
+        self.save_with_retries(snapshot, 0);
+    }
+
+    fn save_with_retries(&mut self, snapshot: &LayoutSnapshot, max_retries: u32) {
+        if let Err(error)=validate_snapshot(snapshot) {
+            self.dirty_since=None;self.save_failed=true;self.reject_restore(error);return;
+        }
         let layout_state = snapshot.to_layout_state();
         let mut attempt = 0u32;
         loop {
-            match self.transport.save(&snapshot.project_id, layout_state.clone()) {
+            match self
+                .transport
+                .save(&snapshot.project_id, layout_state.clone())
+            {
                 Ok(()) => {
                     self.dirty_since = None;
                     self.last_known_good = Some(snapshot.clone());
                     self.status = LayoutPersistenceStatus::Saved;
+                    self.save_failed = false;
                     return;
                 }
-                Err(e) if e.is_transient() && attempt < SAVE_MAX_RETRIES => {
+                Err(e) if e.is_transient() && attempt < max_retries => {
                     attempt += 1;
                     // Loop and retry. Real backoff/sleep is the caller's concern (the app schedules
                     // the next frame's flush); the manager retries within the call up to the budget so
@@ -473,11 +312,18 @@ impl LayoutPersistenceManager {
                     continue;
                 }
                 Err(e) => {
-                    // Permanent error, or transient budget exhausted: surface it but KEEP the dirty
-                    // flag set so a later flush tries again (data is not lost on a save failure).
+                    // Transient budget exhausted: surface it but KEEP the dirty flag set so a later
+                    // flush tries again. A refused layout is not sent again until it changes.
+                    if !e.is_transient() {
+                        self.dirty_since = None;
+                    }
+                    if !self.save_failed {
+                        tracing::warn!(error = %e, "the window layout could not be saved");
+                    }
+                    self.save_failed = true;
                     self.status = LayoutPersistenceStatus::Error {
                         message: e.to_string(),
-                        retries_left: SAVE_MAX_RETRIES.saturating_sub(attempt),
+                        retries_left: max_retries.saturating_sub(attempt),
                     };
                     return;
                 }
@@ -499,40 +345,47 @@ impl LayoutPersistenceManager {
     /// The returned snapshot is NOT yet clamped; the caller clamps it once against the monitor extent
     /// when applying (the restore-time MT-008 clamp lives in `apply_layout_snapshot`).
     pub fn load(&mut self, workspace_id: &str) -> Result<Option<LayoutSnapshot>, LayoutError> {
-        match self.transport.load(workspace_id) {
+        let stored = self.transport.load(workspace_id);
+        self.load_unanswered = stored.is_err();
+        match stored {
             Ok(Some(value)) => match LayoutSnapshot::from_layout_state(value) {
                 Ok(snapshot) => {
+                    if let Err(error)=validate_snapshot(&snapshot) {return Ok(self.fall_back_to_lkg(error,workspace_id));}
                     if snapshot.project_id != workspace_id {
                         return Ok(self.fall_back_to_lkg(LayoutError::ProjectMismatch {
                             requested: workspace_id.to_owned(),
                             snapshot: snapshot.project_id.clone(),
-                        }));
+                        },workspace_id));
                     }
                     self.last_known_good = Some(snapshot.clone());
                     self.status = LayoutPersistenceStatus::Loaded;
                     Ok(Some(snapshot))
                 }
                 // Corrupt or foreign-schema blob: fall back to LKG -> default, never apply garbage.
-                Err(e) => Ok(self.fall_back_to_lkg(e)),
+                Err(e) => Ok(self.fall_back_to_lkg(e,workspace_id)),
             },
             Ok(None) => {
                 self.status = LayoutPersistenceStatus::Default;
                 Ok(None)
             }
             // Transport failure: fall back to LKG -> default.
-            Err(e) => Ok(self.fall_back_to_lkg(e)),
+            Err(e) => Ok(self.fall_back_to_lkg(e,workspace_id)),
         }
+    }
+
+    pub fn reject_restore(&mut self,cause:LayoutError) {
+        self.status=LayoutPersistenceStatus::Error {message:cause.to_string(),retries_left:0};
     }
 
     /// Set an `Error` status carrying `cause` and return the last-known-good snapshot if held (else
     /// `None`, so the caller uses the seeded default). This is the single fallback decision point so a
     /// failed load can never apply an unvalidated snapshot.
-    fn fall_back_to_lkg(&mut self, cause: LayoutError) -> Option<LayoutSnapshot> {
+    fn fall_back_to_lkg(&mut self, cause: LayoutError,workspace_id:&str) -> Option<LayoutSnapshot> {
         self.status = LayoutPersistenceStatus::Error {
             message: cause.to_string(),
             retries_left: 0,
         };
-        self.last_known_good.clone()
+        self.last_known_good.as_ref().filter(|snapshot|snapshot.project_id==workspace_id).cloned()
     }
 }
 
@@ -564,13 +417,22 @@ mod tests {
     /// active pane, and a popped-out pane with a specific geometry. Used by the round-trip tests so
     /// they prove EVERY composed MT's state survives the backend-JSON mapping, not just the default.
     fn sample_snapshot() -> LayoutSnapshot {
-        // Seed ALL FOUR canonical panes (pane-a..pane-d) so this snapshot passes the pane-completeness
-        // gate in `validate`. pane-a..pane-d mirror the app's `default_panes` seed types.
+        // Seed the two current canonical panes plus two extra legacy panes. Validation requires
+        // pane-a/pane-b and tolerates extra older-layout panes.
         let mut panes = BTreeMap::new();
         panes.insert(pid("pane-a"), sample_record("pane-a", PaneType::Workspace));
-        panes.insert(pid("pane-b"), sample_record("pane-b", PaneType::InferenceLab));
-        panes.insert(pid("pane-c"), sample_record("pane-c", PaneType::MediaDownloader));
-        panes.insert(pid("pane-d"), sample_record("pane-d", PaneType::FontManager));
+        panes.insert(
+            pid("pane-b"),
+            sample_record("pane-b", PaneType::InferenceLab),
+        );
+        panes.insert(
+            pid("pane-c"),
+            sample_record("pane-c", PaneType::MediaDownloader),
+        );
+        panes.insert(
+            pid("pane-d"),
+            sample_record("pane-d", PaneType::FontManager),
+        );
 
         let mut tab_bars = BTreeMap::new();
         let mut bar_a = TabBarState::new(
@@ -590,7 +452,10 @@ mod tests {
         );
         tab_bars.insert(
             pid("pane-c"),
-            TabBarState::new(pid("pane-c"), vec![TabState::new(PaneType::MediaDownloader)]),
+            TabBarState::new(
+                pid("pane-c"),
+                vec![TabState::new(PaneType::MediaDownloader)],
+            ),
         );
         tab_bars.insert(
             pid("pane-d"),
@@ -632,7 +497,9 @@ mod tests {
         let mut snap = sample_snapshot();
         snap.schema_id = "hsk.workbench_layout_state@1".to_owned(); // the React schema, not ours
         match snap.validate() {
-            Err(LayoutError::SchemaMismatch { expected, .. }) => assert_eq!(expected, LAYOUT_SCHEMA_ID),
+            Err(LayoutError::SchemaMismatch { expected, .. }) => {
+                assert_eq!(expected, LAYOUT_SCHEMA_ID)
+            }
             other => panic!("expected SchemaMismatch, got {other:?}"),
         }
     }
@@ -641,35 +508,56 @@ mod tests {
     fn snapshot_rejects_wrong_version() {
         let mut snap = sample_snapshot();
         snap.version = LAYOUT_SNAPSHOT_VERSION + 1;
-        assert!(matches!(snap.validate(), Err(LayoutError::VersionMismatch { .. })));
+        assert!(matches!(
+            snap.validate(),
+            Err(LayoutError::VersionMismatch { .. })
+        ));
     }
 
     #[test]
     fn validate_rejects_missing_pane() {
         // A schema+version-valid snapshot that dropped a canonical pane is structurally corrupt:
         // `validate` must reject it (PERMANENT data error) so the caller falls back to LKG/default
-        // instead of applying a short-paned layout. pane-c is the named first-missing pane (AC#3).
+        // instead of applying a short-paned layout. pane-b is the named first-missing pane.
         let mut snap = sample_snapshot();
-        snap.panes.remove(&pid("pane-c"));
+        snap.panes.remove(&pid("pane-b"));
         match snap.validate() {
-            Err(LayoutError::MissingPane { id }) => assert_eq!(id, "pane-c"),
-            other => panic!("expected MissingPane {{ id: \"pane-c\" }}, got {other:?}"),
+            Err(LayoutError::MissingPane { id }) => assert_eq!(id, "pane-b"),
+            other => panic!("expected MissingPane {{ id: \"pane-b\" }}, got {other:?}"),
         }
         // And it is a permanent (non-transient) error, so the manager triggers fallback, not retry.
-        assert!(!LayoutError::MissingPane { id: "pane-c".into() }.is_transient());
+        assert!(!LayoutError::MissingPane {
+            id: "pane-b".into()
+        }
+        .is_transient());
     }
 
     #[test]
     fn validate_rejects_unknown_active_pane() {
-        // A dangling `active_pane` (not in the canonical set) is a corrupt reference: reject it so a
-        // restore never points the highlight at a non-existent pane.
+        // A dangling `active_pane` is a corrupt reference: reject it so a restore never points the
+        // highlight at a non-existent pane.
         let mut snap = sample_snapshot();
-        snap.active_pane = Some(pid("pane-z")); // non-canonical id
+        snap.active_pane = Some(pid("pane-z"));
         match snap.validate() {
             Err(LayoutError::UnknownActivePane { id }) => assert_eq!(id, "pane-z"),
             other => panic!("expected UnknownActivePane, got {other:?}"),
         }
-        assert!(!LayoutError::UnknownActivePane { id: "pane-z".into() }.is_transient());
+        assert!(!LayoutError::UnknownActivePane {
+            id: "pane-z".into()
+        }
+        .is_transient());
+    }
+
+    #[test]
+    fn validate_accepts_legacy_extra_active_panes() {
+        // Custom saved layouts can legitimately keep focus on non-default panes as long as those panes
+        // are still present in the saved registry.
+        let mut snap = sample_snapshot();
+        snap.active_pane = Some(pid("pane-c"));
+        assert!(snap.validate().is_ok());
+
+        snap.active_pane = Some(pid("pane-d"));
+        assert!(snap.validate().is_ok());
     }
 
     #[test]
@@ -720,7 +608,8 @@ mod tests {
     #[test]
     fn restore_clamps_only_off_monitor_pop_outs() {
         let mut snap = sample_snapshot();
-        let full_desktop = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(3840.0, 1080.0));
+        let full_desktop =
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(3840.0, 1080.0));
         snap.pop_outs.insert(
             pid("pane-b"),
             PopOutSnapshot {
@@ -840,7 +729,11 @@ mod tests {
         mgr.mark_dirty(t0 + Duration::from_millis(50));
         assert!(!mgr.flush_if_due(t0 + Duration::from_millis(120), &sample_snapshot()));
         mgr.mark_dirty(t0 + Duration::from_millis(120));
-        assert_eq!(stub.save_calls(), 0, "no save while changes keep coalescing");
+        assert_eq!(
+            stub.save_calls(),
+            0,
+            "no save while changes keep coalescing"
+        );
 
         // Quiet period elapses after the LAST change -> exactly one flush.
         assert!(mgr.flush_if_due(t0 + Duration::from_millis(400), &sample_snapshot()));
@@ -894,9 +787,16 @@ mod tests {
         stub.push_save(Ok(()));
         let mut mgr = manager_with(stub.clone(), Duration::ZERO);
         mgr.save_now(&sample_snapshot());
-        assert_eq!(stub.save_calls(), 3, "two transient failures retried, third succeeds");
+        assert_eq!(
+            stub.save_calls(),
+            3,
+            "two transient failures retried, third succeeds"
+        );
         assert_eq!(mgr.status(), &LayoutPersistenceStatus::Saved);
-        assert!(mgr.last_known_good().is_some(), "LKG populated after successful save");
+        assert!(
+            mgr.last_known_good().is_some(),
+            "LKG populated after successful save"
+        );
         assert!(!mgr.is_dirty());
     }
 
@@ -914,8 +814,14 @@ mod tests {
             SAVE_MAX_RETRIES + 1,
             "initial attempt + SAVE_MAX_RETRIES retries"
         );
-        assert!(matches!(mgr.status(), LayoutPersistenceStatus::Error { .. }));
-        assert!(mgr.is_dirty(), "dirty kept so a later flush retries (no data loss)");
+        assert!(matches!(
+            mgr.status(),
+            LayoutPersistenceStatus::Error { .. }
+        ));
+        assert!(
+            mgr.is_dirty(),
+            "dirty kept so a later flush retries (no data loss)"
+        );
     }
 
     #[test]
@@ -926,7 +832,10 @@ mod tests {
         let mut mgr = manager_with(stub.clone(), Duration::ZERO);
         mgr.save_now(&sample_snapshot());
         assert_eq!(stub.save_calls(), 1, "permanent error tried exactly once");
-        assert!(matches!(mgr.status(), LayoutPersistenceStatus::Error { .. }));
+        assert!(matches!(
+            mgr.status(),
+            LayoutPersistenceStatus::Error { .. }
+        ));
     }
 
     // ── Load fallback chain ─────────────────────────────────────────────────────────────────────
@@ -936,8 +845,14 @@ mod tests {
         let stub = StubTransport::new();
         stub.push_load(Ok(Some(sample_snapshot().to_layout_state())));
         let mut mgr = manager_with(stub.clone(), Duration::ZERO);
-        let loaded = mgr.load("proj-1").expect("load ok").expect("snapshot present");
-        assert_eq!(loaded.to_layout_state(), sample_snapshot().to_layout_state());
+        let loaded = mgr
+            .load("proj-1")
+            .expect("load ok")
+            .expect("snapshot present");
+        assert_eq!(
+            loaded.to_layout_state(),
+            sample_snapshot().to_layout_state()
+        );
         assert_eq!(stub.load_calls(), 1);
         assert_eq!(mgr.status(), &LayoutPersistenceStatus::Loaded);
         assert!(mgr.last_known_good().is_some(), "valid load records LKG");
@@ -960,13 +875,18 @@ mod tests {
         stub.push_load(Err(LayoutError::Transport("down".into())));
         let mut mgr = manager_with(stub.clone(), Duration::ZERO);
         let _ = mgr.load("proj-1").expect("first load");
-        let fallback = mgr.load("proj-1").expect("second load returns Ok with fallback");
+        let fallback = mgr
+            .load("proj-1")
+            .expect("second load returns Ok with fallback");
         assert!(fallback.is_some(), "transport failure falls back to LKG");
         assert_eq!(
             fallback.unwrap().to_layout_state(),
             sample_snapshot().to_layout_state()
         );
-        assert!(matches!(mgr.status(), LayoutPersistenceStatus::Error { .. }));
+        assert!(matches!(
+            mgr.status(),
+            LayoutPersistenceStatus::Error { .. }
+        ));
     }
 
     #[test]
@@ -980,7 +900,10 @@ mod tests {
         let mut mgr = manager_with(stub.clone(), Duration::ZERO);
         let result = mgr.load("proj-1").expect("load ok");
         assert!(result.is_none(), "corrupt blob with no LKG -> default");
-        assert!(matches!(mgr.status(), LayoutPersistenceStatus::Error { .. }));
+        assert!(matches!(
+            mgr.status(),
+            LayoutPersistenceStatus::Error { .. }
+        ));
     }
 
     #[test]
@@ -990,14 +913,115 @@ mod tests {
         stub.push_load(Ok(Some(sample_snapshot().to_layout_state()))); // project_id = "proj-1"
         let mut mgr = manager_with(stub.clone(), Duration::ZERO);
         let result = mgr.load("proj-2").expect("load ok"); // request a different workspace
-        assert!(result.is_none(), "wrong-project blob with no LKG -> default");
-        assert!(matches!(mgr.status(), LayoutPersistenceStatus::Error { .. }));
+        assert!(
+            result.is_none(),
+            "wrong-project blob with no LKG -> default"
+        );
+        assert!(matches!(
+            mgr.status(),
+            LayoutPersistenceStatus::Error { .. }
+        ));
     }
 
     #[test]
     fn is_transient_classifies_errors() {
         assert!(LayoutError::Transport("x".into()).is_transient());
         assert!(!LayoutError::Serde("x".into()).is_transient());
-        assert!(!LayoutError::VersionMismatch { found: 2, expected: 1 }.is_transient());
+        assert!(!LayoutError::VersionMismatch {
+            found: 2,
+            expected: 1
+        }
+        .is_transient());
     }
+    fn with_canonical_dock_model(mut snapshot:LayoutSnapshot)->LayoutSnapshot {
+        let mut owner=crate::kumihimo::NativeHost::new().unwrap();
+        let panes:Vec<_>=snapshot.panes.keys().cloned().collect();
+        let area=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1200.0,800.0));
+        owner.project(egui::ViewportId::ROOT,&panes,area,snapshot.split_weights).unwrap();
+        let bars=snapshot.tab_bars.iter().map(|(id,bar)|(id.clone(),bar.clone())).collect();
+        owner.reconcile_tabs(egui::ViewportId::ROOT,&bars).unwrap();
+        owner.dock(egui::ViewportId::ROOT,&pid("pane-a"),&pid("pane-b"),kumihimo_core::Edge::Bottom).unwrap();
+        for (pane,popout) in &snapshot.pop_outs {
+            if popout.open {
+                let viewport=egui::ViewportId::from_hash_of(pane.as_ref());
+                owner.project(viewport,&[pane.clone()],area,SplitWeights::default()).unwrap();
+                owner.reconcile_tabs(viewport,&bars).unwrap();
+            }
+        }
+        snapshot.kumihimo=Some(handshake_layout_snapshot::KumihimoLayoutState::Captured {layout:owner.capture().unwrap().unwrap()});
+        snapshot
+    }
+
+    #[test]
+    fn invalid_canonical_model_never_replaces_lkg_or_reaches_save_transport() {
+        let good=with_canonical_dock_model(sample_snapshot());
+        validate_snapshot(&good).unwrap();
+        let stub=StubTransport::new();stub.push_load(Ok(Some(good.to_layout_state())));
+        let mut manager=manager_with(stub.clone(),Duration::ZERO);
+        manager.load("proj-1").unwrap().unwrap();
+        let lkg=manager.last_known_good().unwrap().to_layout_state();
+        let mut corrupt=good.clone();
+        if let Some(handshake_layout_snapshot::KumihimoLayoutState::Captured {layout})=&mut corrupt.kumihimo {
+            layout.model_json="{\"invalid\":true}".into();
+        }
+        stub.push_load(Ok(Some(corrupt.to_layout_state())));
+        let fallback=manager.load("proj-1").unwrap().unwrap();
+        assert_eq!(fallback.to_layout_state(),lkg);
+        assert!(matches!(manager.status(),LayoutPersistenceStatus::Error {..}));
+        assert_eq!(manager.last_known_good().unwrap().to_layout_state(),lkg);
+        manager.save_now(&corrupt);
+        assert_eq!(stub.save_calls(),0);
+        assert_eq!(manager.last_known_good().unwrap().to_layout_state(),lkg);
+        stub.push_load(Err(LayoutError::Transport("offline".into())));
+        assert!(manager.load("different-workspace").unwrap().is_none());
+        assert_eq!(manager.last_known_good().unwrap().to_layout_state(),lkg);
+    }
+
+    #[test]
+    fn legacy_layout_without_asset_model_remains_readable_and_explicit_capture_failure_rejects() {
+        let legacy=sample_snapshot();
+        assert!(legacy.kumihimo.is_none());
+        let loaded=LayoutSnapshot::from_layout_state(legacy.to_layout_state()).unwrap();
+        validate_snapshot(&loaded).unwrap();
+        assert_eq!(loaded.to_layout_state(),legacy.to_layout_state());
+        let mut failed=loaded;
+        failed.kumihimo=Some(handshake_layout_snapshot::KumihimoLayoutState::CaptureFailed {reason:"retired owner".into()});
+        assert!(validate_snapshot(&failed).is_err());
+    }
+
+    #[test]
+    fn active_popout_owner_and_tab_corruption_never_enters_lkg() {
+        use handshake_layout_snapshot::{KumihimoLayoutState,KumihimoWindowId};
+        let good=with_canonical_dock_model(sample_snapshot());validate_snapshot(&good).unwrap();
+        let mut unknown=good.clone();
+        if let Some(KumihimoLayoutState::Captured {layout})=&mut unknown.kumihimo {
+            let old=KumihimoWindowId::PopOut {pane_id:pid("pane-b")};
+            let new=KumihimoWindowId::PopOut {pane_id:pid("unknown-native-pane")};
+            let window=layout.windows.iter_mut().find(|window|window.window==old).unwrap();
+            let frame=window.frames.remove(&pid("pane-b")).unwrap();window.frames.insert(pid("unknown-native-pane"),frame);
+            window.active=vec![pid("unknown-native-pane")];window.window=new.clone();
+            for view in &mut layout.views {if view.window==old {view.window=new.clone();view.pane_id=pid("unknown-native-pane");}}
+            layout.restore_core().unwrap(); // canonical model/root remain valid; the host owner is invalid
+        }
+        let mut closed=good.clone();closed.pop_outs.get_mut(&pid("pane-b")).unwrap().open=false;
+        let mut wrong_tab=good.clone();
+        if let Some(KumihimoLayoutState::Captured {layout})=&mut wrong_tab.kumihimo {
+            let view=layout.views.iter().find(|view|matches!(view.window,KumihimoWindowId::PopOut {..})).unwrap().view;
+            let mut model=kumihimo_layout_json::decode(layout.model_json.as_bytes()).unwrap();
+            model.views.iter_mut().find(|entry|entry.id==view).unwrap().label="different popout tab".into();
+            layout.model_json=String::from_utf8(kumihimo_layout_json::encode(&model).unwrap()).unwrap();
+            layout.restore_core().unwrap();
+        }
+        let stub=StubTransport::new();stub.push_load(Ok(Some(good.to_layout_state())));
+        let mut manager=manager_with(stub.clone(),Duration::ZERO);manager.load("proj-1").unwrap();
+        let baseline=manager.last_known_good().unwrap().to_layout_state();
+        for corrupt in [unknown,closed,wrong_tab] {
+            assert!(validate_snapshot(&corrupt).is_err());stub.push_load(Ok(Some(corrupt.to_layout_state())));
+            assert_eq!(manager.load("proj-1").unwrap().unwrap().to_layout_state(),baseline);
+            assert!(matches!(manager.status(),LayoutPersistenceStatus::Error {..}));
+            assert_eq!(manager.last_known_good().unwrap().to_layout_state(),baseline);
+            manager.save_now(&corrupt);assert_eq!(stub.save_calls(),0);
+        }
+    }
+
 }
