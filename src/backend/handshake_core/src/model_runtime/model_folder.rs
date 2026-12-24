@@ -401,7 +401,7 @@ fn judge_gguf(file: &Found) -> Verdict {
     let tokenizer = head.tokenizer_model.as_deref().unwrap_or("");
     let pre = head.tokenizer_pre.as_deref().unwrap_or("");
     let candle = match name {
-        "llama" if supports_candle_tokenizer(name, tokenizer, pre) => candle_position_problem(&file.path),
+        "llama" if supports_candle_tokenizer(name, tokenizer, pre) => candle_tensor_problem(&file.path),
         "qwen3" if supports_candle_tokenizer(name, tokenizer, pre) => None,
         "qwen3" | "llama" if tokenizer == "llama" => Some(
             "Candle reads the tokenizers of Llama 3 and Qwen3 only; this model has a SentencePiece tokenizer.".into(),
@@ -426,24 +426,27 @@ fn supports_candle_tokenizer(_: &str, _: &str, _: &str) -> bool {
     false
 }
 
-/// Only the table of the tensors tells, which lies behind what the head above reads.
+/// Only the table of the tensors and the keys past what the head above reads tell these.
 #[cfg(feature = "candle-runtime-engine")]
-fn candle_position_problem(path: &Path) -> Option<String> {
+fn candle_tensor_problem(path: &Path) -> Option<String> {
     let content = std::fs::File::open(path).ok().and_then(|file| {
         candle_core::quantized::gguf_file::Content::read(&mut std::io::BufReader::new(file)).ok()
     });
     match content {
-        Some(content) if !super::candle::transformer::gguf_scales_positions(&content) => None,
-        Some(_) => Some(
+        Some(content) if super::candle::transformer::gguf_scales_positions(&content) => Some(
             "This file needs llama.cpp: Candle does not apply its position scaling and would answer differently."
                 .into(),
         ),
+        Some(content) if super::candle::transformer::gguf_llama_head_width_differs(&content) => Some(
+            "This file needs llama.cpp: Candle reads only attention heads of the usual width.".into(),
+        ),
+        Some(_) => None,
         None => Some("Candle cannot read the tensors of this file.".into()),
     }
 }
 
 #[cfg(not(feature = "candle-runtime-engine"))]
-fn candle_position_problem(_: &Path) -> Option<String> {
+fn candle_tensor_problem(_: &Path) -> Option<String> {
     None
 }
 
@@ -704,7 +707,13 @@ pub fn prepare(
                     jobs.insert(key, job.clone());
                     let (path, reading) = (file.path.clone(), job.clone());
                     std::thread::spawn(move || {
-                        let _ = reading.outcome.set(digest_files(&path, binding, &reading.done));
+                        // A read that panics still ends the job, or the page would stay busy for good.
+                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            digest_files(&path, binding, &reading.done)
+                        }));
+                        let _ = reading.outcome.set(outcome.unwrap_or_else(|_| {
+                            Err("Reading the model failed unexpectedly. Save it again to retry.".to_owned())
+                        }));
                     });
                     return working(&job);
                 }

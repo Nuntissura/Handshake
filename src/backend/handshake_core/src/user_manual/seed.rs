@@ -4716,8 +4716,9 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
                  gemma4, qwen3 and qwen35.\n\
                  - Candle: a GGUF file of qwen3 or of llama with the tokenizer of Llama 3, and a safetensors model \
                  of the llama architecture with config.json, tokenizer.json and one weights file. Not gemma, not \
-                 qwen35, not a llama model with a SentencePiece tokenizer, and not a llama GGUF with scaled \
-                 positions (Llama 3.1 and later), which would answer differently under Candle. Where Candle \
+                 qwen35, not a llama model with a SentencePiece tokenizer, not a llama GGUF with an unusual head width, and \
+                 not a llama GGUF with scaled positions (Llama 3.1 and later), which would answer differently under \
+                 Candle. Where Candle \
                  does not open a file and llama.cpp does, the list offers `Use llama.cpp` \
                  (settings.engine-profiles.model.<name>.llama-cpp). Candle holds 4096 tokens of a llama GGUF, \
                  prompt and answer together, and its profile is made for that.\n\

@@ -378,6 +378,16 @@ pub(crate) fn gguf_scales_positions(content: &candle_core::quantized::gguf_file:
             Some(candle_core::quantized::gguf_file::Value::String(kind)) if kind != "none")
 }
 
+/// Candle's quantized Llama takes the width of an attention head from the embedding; a file that states another
+/// one loads and fails at its first answer.
+pub(crate) fn gguf_llama_head_width_differs(content: &candle_core::quantized::gguf_file::Content) -> bool {
+    let get = |key: &str| content.metadata.get(key).and_then(|value| value.to_u32().ok());
+    let usual = get("llama.embedding_length")
+        .zip(get("llama.attention.head_count"))
+        .and_then(|(hidden, heads)| hidden.checked_div(heads));
+    matches!((get("llama.attention.key_length"), usual), (Some(stated), Some(usual)) if stated != usual)
+}
+
 impl CandleQwen3GgufModel {
     pub(super) fn from_captured_gguf(
         content: candle_core::quantized::gguf_file::Content, bytes: &[u8],
@@ -388,6 +398,10 @@ impl CandleQwen3GgufModel {
         if llama && gguf_scales_positions(&content) {
             return Err(ModelRuntimeError::LoadError(
                 "Candle does not apply the position scaling of this GGUF file; llama.cpp does".into()));
+        }
+        if gguf_llama_head_width_differs(&content) {
+            return Err(ModelRuntimeError::LoadError(
+                "Candle reads only attention heads of the usual width; llama.cpp reads this GGUF file".into()));
         }
         let prefix = if llama { "llama" } else { "qwen3" };
         let get = |key: &str| -> Result<u32, ModelRuntimeError> {

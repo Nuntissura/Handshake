@@ -13,9 +13,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::tokenizer::tokenizer_json_path_for_artifact;
-use crate::model_runtime::{model_folder,
-    LoadSpec, ModelArtifactComponentIntegrity, ModelArtifactIntegrityReceipt, ModelRuntimeError,
-    CandleGgufArtifactIntegrityReceipt, RuntimeArtifactIntegrityReceipt,
+use crate::model_runtime::{
+    model_folder, CandleGgufArtifactIntegrityReceipt, LoadSpec, ModelArtifactComponentIntegrity,
+    ModelArtifactIntegrityReceipt, ModelRuntimeError, RuntimeArtifactIntegrityReceipt,
 };
 
 const CONFIG_COMPONENT_NAME: &str = "config.json";
