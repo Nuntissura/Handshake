@@ -8,6 +8,13 @@ use crate::accessibility::UiTreeSnapshot;
 
 pub(crate) const BACKGROUND_RUNTIME_SHUTDOWN_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(10);
+/// A bind can fail for a moment, for example while another program holds the discovery file. Pauses before the
+/// further tries: the window opens at most this much later, and only when the first try failed.
+const BIND_RETRY_PAUSES: [std::time::Duration; 3] = [
+    std::time::Duration::from_millis(100),
+    std::time::Duration::from_millis(400),
+    std::time::Duration::from_millis(1500),
+];
 
 #[derive(Clone)]
 pub(crate) struct McpStartupState {
@@ -56,23 +63,31 @@ impl NativeMcpStartup {
             server: None,
         };
         let state = &startup.state;
-        let result = startup.runtime.as_ref().expect("startup runtime").block_on(
-            SwarmMcpServer::bind_with_windows_and_durability(
+        let runtime = startup.runtime.as_ref().expect("startup runtime");
+        let mut pauses = BIND_RETRY_PAUSES.into_iter();
+        loop {
+            let result = runtime.block_on(SwarmMcpServer::bind_with_windows_and_durability(
                 state.token.clone(),
                 state.snapshot.clone(),
                 state.channel.clone(),
                 SwarmMcpServer::os_window_capture(),
                 state.windows.clone(),
                 state.durability.clone(),
-            ),
-        );
-        match result {
-            Ok(server) => {
-                tracing::info!(tcp = %server.tcp_addr(), pipe = ?server.pipe_name(), "MCP swarm server bound");
-                startup.server = Some(server);
-            }
-            Err(error) => {
-                tracing::warn!(%error, "MCP swarm server bind failed; model-steering transport disabled this session");
+            ));
+            match result {
+                Ok(server) => {
+                    tracing::info!(tcp = %server.tcp_addr(), pipe = ?server.pipe_name(), "MCP swarm server bound");
+                    startup.server = Some(server);
+                    break;
+                }
+                Err(error) => {
+                    let Some(pause) = pauses.next() else {
+                        tracing::warn!(%error, "MCP swarm server bind failed; model-steering transport disabled this session");
+                        break;
+                    };
+                    tracing::debug!(%error, "MCP swarm server bind failed; trying again");
+                    std::thread::sleep(pause);
+                }
             }
         }
         startup
