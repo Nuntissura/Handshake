@@ -30,6 +30,7 @@ use uuid::Uuid;
 use crate::api::account_scope::RequestAccountScope;
 use crate::api::own_chat_session::{is_chat_session_id, may_name_session, own_chat_session_id};
 use crate::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError};
+use crate::model_runtime::built_in_profile::{catalog_binding, standard_profile, CONTEXT_LENGTH_UNKNOWN, HAS_ENGINE_PROFILE};
 use crate::model_runtime::catalog::ModelCatalog;
 use crate::model_runtime::cloud::{
     enumerate_cli_bridge_with_probe, enumerate_cloud_access, CliBridgeAuthStatus,
@@ -420,7 +421,13 @@ async fn scoped_enumerate_models(
     keep_sessions_of_the_workspace(
         &mut inventory.sessions, store.surreal_storage(), caller.record_user_scope, scope.exact(),
     ).await?;
-    add_engine_profiles(&mut inventory, state.catalog.as_deref(), profiles);
+    let catalog = state.catalog.clone();
+    let mut inventory = tokio::task::spawn_blocking(move || {
+        add_engine_profiles(&mut inventory, catalog.as_deref(), profiles);
+        inventory
+    }).await.map_err(|_| (
+        StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "model_inventory_unavailable"})),
+    ))?;
     if let Some(service) = state.launch_service.as_ref() {
         inventory.running_sessions = service.running_sessions(scope.exact());
     }
@@ -453,9 +460,11 @@ async fn keep_sessions_of_the_workspace(
     Ok(())
 }
 
-/// Puts the engine profiles in front of the loaded models. A model without a profile stays in the
-/// list: a routing stage can run it, only a chat cannot. GenieX runs nothing without a profile, so
+/// Puts the engine profiles in front of the loaded models. A model of a built-in engine also stays in the list
+/// without a profile: a routing stage can run it so, only a chat cannot. GenieX runs nothing without a profile, so
 /// its models are not ready then, also when no profile could be read. That is a note as well.
+/// A ready model of a built-in engine without a usable profile offers a standard one, or says why it cannot.
+/// Reads the files of the models at the first call.
 fn add_engine_profiles(
     inventory: &mut OperatorChatModelInventory,
     catalog: Option<&ModelCatalog>,
@@ -492,10 +501,9 @@ fn add_engine_profiles(
         let runtime_binding = match snapshot.profile.engine {
             handshake_dexterity::Engine::GenieXQairt => "genie_x_qairt",
             handshake_dexterity::Engine::GenieXLlamaCpp => "genie_x_llama_cpp",
+            engine => catalog_binding(engine),
         };
-        let entry = catalog
-            .and_then(|catalog| catalog.entry_for_stable_anchor(&snapshot.profile.model.content_sha256))
-            .filter(|entry| entry.runtime_binding == "genie_x");
+        let entry = catalog.and_then(|catalog| catalog.entry_for_engine_profile(&snapshot.profile));
         rows.push(OperatorChatModelRow {
             model_id: snapshot.profile.model.id.clone(),
             display_name: snapshot.profile.preset.name.clone(),
@@ -504,11 +512,36 @@ fn add_engine_profiles(
                 && entry.runtime_role == crate::model_runtime::registry::ModelRuntimeRole::Completion),
             engine_profile: Some(snapshot.clone()),
             chat_requires_engine_profile: false,
+            standard_engine_profile: None,
+            no_engine_profile_reason: None,
         });
         profiled.extend(entry.map(|entry| entry.model_id));
     }
-    inventory.local.retain(|row| !profiled.contains(&row.model_id));
+    inventory.local.retain(|row| row.runtime_binding != "genie_x" || !profiled.contains(&row.model_id));
     without_profile(&mut inventory.local);
+    for row in inventory.local.iter_mut().filter(|row| row.ready) {
+        if profiled.contains(&row.model_id) {
+            row.no_engine_profile_reason = Some(HAS_ENGINE_PROFILE);
+            continue;
+        }
+        let Some(entry) = catalog.and_then(|catalog| catalog.entry(&row.model_id)).filter(|entry| {
+            entry.default_selectable
+                && entry.runtime_role == crate::model_runtime::registry::ModelRuntimeRole::Completion
+        }) else { continue; };
+        match catalog.and_then(|catalog| catalog.built_in_model(&entry)) {
+            Some(Ok(model)) => {
+                let profile = standard_profile(&entry, &model,
+                    |id| registry.profiles.iter().any(|definition| definition.profile_id == id));
+                match crate::model_runtime::EngineProfileSnapshotV1::new(profile) {
+                    Ok(snapshot) => row.standard_engine_profile = Some(snapshot),
+                    // Only a context of one token leaves no room for an answer.
+                    Err(_) => row.no_engine_profile_reason = Some(CONTEXT_LENGTH_UNKNOWN),
+                }
+            }
+            Some(Err(reason)) => row.no_engine_profile_reason = Some(reason),
+            None => {}
+        }
+    }
     rows.append(&mut inventory.local);
     inventory.local = rows;
 }
@@ -1538,6 +1571,8 @@ async fn enumerate_inventory(state: &OperatorChatState) -> OperatorChatModelInve
             ready: entry.ready,
             engine_profile: None,
             chat_requires_engine_profile: true,
+            standard_engine_profile: None,
+            no_engine_profile_reason: None,
         })
         .collect();
     let cloud = enumerate_cloud_access(state.cloud_registry.as_ref());
@@ -1995,10 +2030,9 @@ async fn launch_session_for_scope(
         snapshot.validate().map_err(|_| (
             StatusCode::CONFLICT, Json(json!({"error": "engine_profile_fingerprint_mismatch"})),
         ))?;
-        let catalog = state.catalog.as_ref().and_then(|catalog| catalog.entry_for_stable_anchor(&snapshot.profile.model.content_sha256));
-        if snapshot.profile.model.id != request.model_id
-            || catalog.as_ref().map(|entry| entry.artifact_sha256.as_str()) != Some(snapshot.profile.model.content_sha256.as_str())
-        { return Err((StatusCode::CONFLICT, Json(json!({"error": "engine_profile_artifact_mismatch"})))); }
+        let entry = state.catalog.as_ref().and_then(|catalog| catalog.entry_for_engine_profile(&snapshot.profile));
+        if snapshot.profile.model.id != request.model_id || entry.is_none() { return Err((StatusCode::CONFLICT, Json(json!({"error": "engine_profile_artifact_mismatch"}))));
+        }
         let store = operator_chat_store(&state)?;
         let registry = crate::storage::surreal::SurrealModelRegistryStore::new(
             store.surreal_storage().clone(),
@@ -2015,14 +2049,13 @@ async fn launch_session_for_scope(
     }
     let mut launch_inventory = enumerate_inventory(&state).await;
     if let Some(snapshot) = request.engine_profile.as_ref() {
-        if let Some(entry) = state.catalog.as_ref().and_then(|catalog| catalog.entry_for_stable_anchor(&snapshot.profile.model.content_sha256)) {
+        if let Some(entry) = state.catalog.as_ref().and_then(|catalog| catalog.entry_for_engine_profile(&snapshot.profile)) {
             if entry.ready && entry.default_selectable
-                && entry.runtime_role == crate::model_runtime::registry::ModelRuntimeRole::Completion
-                && entry.runtime_binding == "genie_x" {
+                && entry.runtime_role == crate::model_runtime::registry::ModelRuntimeRole::Completion {
                 launch_inventory.local.push(OperatorChatModelRow {
                     model_id: snapshot.profile.model.id.clone(), display_name: entry.display_name,
-                    runtime_binding: "genie_x".into(), ready: true, engine_profile: Some(snapshot.clone()),
-                    chat_requires_engine_profile: false,
+                    runtime_binding: entry.runtime_binding, ready: true, engine_profile: Some(snapshot.clone()),
+                    chat_requires_engine_profile: false, standard_engine_profile: None, no_engine_profile_reason: None,
                 });
             }
         }
@@ -2199,6 +2232,10 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
         OperatorChatError::Invalid(_) => (
             StatusCode::BAD_REQUEST,
             Json(json!({"error": "bad_request"})),
+        ),
+        OperatorChatError::EngineProfilePromptTooLong(tokens) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "engine_profile_prompt_too_long", "tokens_too_many": tokens})),
         ),
         OperatorChatError::ValidatorDesignationIdsUsed => (
             StatusCode::CONFLICT,
@@ -2389,6 +2426,8 @@ mod client_safety_tests {
                 ready: true,
                 engine_profile: None,
                 chat_requires_engine_profile: true,
+                standard_engine_profile: None,
+                no_engine_profile_reason: None,
             }],
             cloud_byok: vec![OperatorChatCloudRow {
                 provider: "anthropic".to_owned(),
@@ -2451,6 +2490,8 @@ mod client_safety_tests {
                 ready: entry.ready,
                 engine_profile: None,
                 chat_requires_engine_profile: true,
+                standard_engine_profile: None,
+                no_engine_profile_reason: None,
             }).collect();
             inventory
         };

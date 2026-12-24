@@ -573,7 +573,7 @@ impl EngineProfileSnapshotV1 {
     pub fn new(profile: handshake_dexterity::EngineProfile) -> Result<Self, EngineProfileError> {
         let resolved = handshake_dexterity::Registry::new(vec![profile.clone()])
             .and_then(|registry| registry.resolve(&profile.id))
-            .map_err(|_| EngineProfileError::InvalidProfile)?;
+            .map_err(|error| EngineProfileError::InvalidProfile(error.to_string()))?;
         Ok(Self { profile, fingerprint: resolved.fingerprint().to_owned() })
     }
 
@@ -656,8 +656,9 @@ pub struct EngineProfileMutationRequestV1 {
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum EngineProfileError {
+    /// With a sentence that says what is wrong.
     #[error("engine_profile_invalid")]
-    InvalidProfile,
+    InvalidProfile(String),
     #[error("engine_profile_fingerprint_mismatch")]
     FingerprintMismatch,
     #[error("engine_profile_conflict")]
@@ -682,7 +683,7 @@ impl EngineProfileMutationRequestV1 {
             || self.expected_registry_generation >= i64::MAX as u64
             || self.expected_active_generation >= i64::MAX as u64
         {
-            return Err(EngineProfileError::InvalidProfile);
+            return Err(EngineProfileError::InvalidProfile("the request id, reason or generation is not usable".into()));
         }
         if let EngineProfileMutationV1::Create { snapshot }
             | EngineProfileMutationV1::NewRevision { snapshot, .. } = &self.mutation

@@ -224,6 +224,8 @@ fn run_generation(
     })?;
     locked.reset_generation_state()?;
     locked.validate_lora_overrides(&req.lora_overrides)?;
+    let prompt_tokens = input_ids.len();
+    let context_capacity = locked.context_capacity_tokens().map(|capacity| capacity as usize);
 
     loop {
         if is_cancelled(req, runtime_cancel) {
@@ -266,7 +268,10 @@ fn run_generation(
             return Ok(generated);
         }
 
-        if generated == req.max_tokens {
+        // The next step would read this token as well. A full context ends the answer; it does not lose it.
+        let context_is_full =
+            context_capacity.is_some_and(|capacity| prompt_tokens + generated as usize > capacity);
+        if generated == req.max_tokens || context_is_full {
             let mut text = outcome.text;
             text.push_str(&stop_detector.flush());
             output.offer(Ok(generated_token(token_id, text, Some(FinishReason::Length))));
@@ -329,7 +334,8 @@ fn logits_processor(sampling: &SamplingParams) -> LogitsProcessor {
     let seed = u64::from(sampling.seed.unwrap_or(0));
     let temperature = sampling.temperature.unwrap_or(0.0).max(0.0) as f64;
     let top_p = sampling.top_p.unwrap_or(1.0).clamp(0.0, 1.0) as f64;
-    match (sampling.top_k, temperature <= 1e-7, top_p >= 1.0) {
+    // 0 means "no limit". Candle would keep no token at all with it.
+    match (sampling.top_k.filter(|limit| *limit > 0), temperature <= 1e-7, top_p >= 1.0) {
         (Some(k), false, false) => LogitsProcessor::from_sampling(
             seed,
             Sampling::TopKThenTopP {
@@ -477,6 +483,13 @@ mod activity_tests {
         SteeringProvenance, SteeringVector, SteeringVectorId, SteeringVectorValues, TokenStream,
         MODEL_RUNTIME_TOKEN_STREAM_CAPACITY,
     };
+
+    #[test]
+    fn a_top_k_of_zero_is_no_limit() {
+        let sampling = SamplingParams { temperature: Some(0.7), top_k: Some(0), top_p: Some(0.95), ..Default::default() };
+        let logits = Tensor::new(&[0.1_f32, 4.0, 0.2], &Device::Cpu).expect("logits");
+        assert!(super::logits_processor(&sampling).sample(&logits).expect("a token") < 3);
+    }
 
     fn backpressure_request(cancel: CancellationToken) -> GenerateRequest {
         GenerateRequest {

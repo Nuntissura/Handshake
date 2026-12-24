@@ -916,6 +916,9 @@ pub enum OperatorChatError {
     Swarm(#[from] SwarmError),
     #[error("operator chat selection invalid: {0}")]
     Invalid(String),
+    /// Nothing has run. The count is in tokens.
+    #[error("the text is {0} tokens too long for the engine profile")]
+    EngineProfilePromptTooLong(u32),
     #[error("a routing stage cannot use a cloud consent for a whole run; it needs a consent for its own lane")]
     SingleRunConsentInRouting,
     #[error("a SingleRun cloud launch needs a login that may also revoke its consent (fs.write update on the workspace); nothing was started")]
@@ -1311,6 +1314,12 @@ pub struct OperatorChatModelRow {
     /// The model can run, but a chat with it is refused until it has an engine profile.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub chat_requires_engine_profile: bool,
+    /// For a loaded model of a built-in engine without a profile: the profile that one click makes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standard_engine_profile: Option<crate::model_runtime::EngineProfileSnapshotV1>,
+    /// The code of [`crate::model_runtime::built_in_profile`] that says why there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_engine_profile_reason: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -4432,8 +4441,7 @@ impl OperatorChatLaunchService {
         // Every start runs under the caller's own record-user with Create on the workspace; nothing runs as root
         // (Master Spec 2.3.13.12.4).
         if let Some(launch_authority) = launch_authority {
-            let local_execution =
-                launch_authority == AuthenticatedLaunchAuthority::ProfileCreate { local_execution: true };
+            let local_execution = launch_authority == AuthenticatedLaunchAuthority::ProfileCreate;
             let authorization = authentication.workspace_creation_request(request_scope.workspace_id.as_str());
             let session_token = authorization.session_token.clone();
             let channel_binding_hash = authorization.channel_binding_hash.clone();
@@ -5925,7 +5933,9 @@ impl OperatorChatLaunchService {
         // capsule, cached KV prefix, override or memory-write proposal path.
         let temperature = match &snapshot.profile.preset.sampling {
             handshake_dexterity::Sampling::Qairt { temperature, .. }
-                | handshake_dexterity::Sampling::LlamaCpp { temperature, .. } => *temperature as f32,
+                | handshake_dexterity::Sampling::LlamaCpp { temperature, .. }
+                | handshake_dexterity::Sampling::BuiltInCandle { temperature, .. }
+                | handshake_dexterity::Sampling::BuiltInLlamaCpp { temperature, .. } => *temperature as f32,
         };
         let request = crate::llm::CompletionRequest::new(request_id, selection.prompt.clone(),
             actual_model_id.to_string()).with_max_tokens(snapshot.profile.preset.max_tokens)
@@ -5938,6 +5948,13 @@ impl OperatorChatLaunchService {
         };
         drop(future);
         let drain = control.drain().await;
+        // A request that the profile refuses never reaches the engine.
+        if let (Err(error), crate::llm::InvocationDrainOutcome::NeverSubmitted) = (&outcome, &drain) {
+            return Err(match error {
+                crate::llm::LlmError::BudgetExceeded(tokens) => OperatorChatError::EngineProfilePromptTooLong(*tokens),
+                error => OperatorChatError::Invalid(error.to_string()),
+            });
+        }
         if !matches!(drain, crate::llm::InvocationDrainOutcome::LocalResourcesSettled {
             remote_acknowledgement: crate::llm::RemoteAcknowledgement::NotApplicable, deadline_exceeded: false, ..
         }) { return Err(OperatorChatError::Invalid(format!("profile invocation native settlement unconfirmed: {drain:?}"))); }
@@ -5946,7 +5963,8 @@ impl OperatorChatLaunchService {
             return Err(OperatorChatError::Invalid("profile output arrived after its original lifetime".into()));
         }
         capture.record_activity_with_adapter(run, lane, model_id, request_id, 1,
-            &AgentActivity::Text { text: response.text }, "genie_x").await?;
+            &AgentActivity::Text { text: response.text },
+            crate::model_runtime::built_in_profile::catalog_binding(snapshot.profile.engine)).await?;
         Ok(1)
     }
 
@@ -6375,16 +6393,13 @@ fn build_spawn_request_with_identity(
             )
         })?;
         let entry = if let Some(snapshot) = selection.engine_profile.as_ref() {
-            catalog.entry_for_stable_anchor(&snapshot.profile.model.content_sha256)
+            catalog.entry_for_engine_profile(&snapshot.profile)
         } else { catalog.entry(&selection.model_id) }.ok_or_else(|| {
             OperatorChatError::Invalid(format!(
                 "local model_id '{}' is not registered in the live ModelCatalog",
                 selection.model_id
             ))
         })?;
-        if selection.engine_profile.is_some() && entry.runtime_binding != "genie_x" {
-            return Err(OperatorChatError::Invalid("engine_profile_worker_registration_unavailable".into()));
-        }
         if !entry.ready {
             return Err(OperatorChatError::Invalid(format!(
                 "local model_id '{}' is registered but not ready",
@@ -6438,7 +6453,10 @@ fn build_spawn_request_with_identity(
     request = match selection.lane_kind {
         OperatorChatLaneKind::Local => {
             let entry = local_entry.expect("local entry resolved above");
-            request.with_local_artifact(entry.artifact_path, entry.artifact_sha256)
+            // A run with a profile is bound to the digest of the profile, which for safetensors covers all files.
+            let digest = selection.engine_profile.as_ref()
+                .map_or(entry.artifact_sha256, |snapshot| snapshot.profile.model.content_sha256.clone());
+            request.with_local_artifact(entry.artifact_path, digest)
         }
         OperatorChatLaneKind::Cli => {
             let provider = selection
@@ -7235,9 +7253,10 @@ impl OperatorChatLaunchService {
 #[cfg(feature = "runtime-full")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AuthenticatedLaunchAuthority {
-    /// A local model with an engine profile: every holder of the grant, also an agent under its own grant.
-    ProfileCreate { local_execution: bool },
-    /// One cloud model, a command-line tool or a helper agent: only the Owner, signed in as a person.
+    /// A GenieX model with an engine profile: every holder of the grant, also an agent under its own grant.
+    ProfileCreate,
+    /// One cloud model, a command-line tool or a helper agent: only the Owner, signed in as a person. So is a
+    /// built-in engine with a profile, because the WorkProfile check does not cover it yet (DEX-EP-013).
     PersonCreate,
 }
 
@@ -7248,8 +7267,11 @@ fn authenticated_launch_authority(
     engine_is_genie_x: Option<bool>,
 ) -> Option<AuthenticatedLaunchAuthority> {
     match lane_kind {
-        OperatorChatLaneKind::Local => engine_is_genie_x
-            .map(|local_execution| AuthenticatedLaunchAuthority::ProfileCreate { local_execution }),
+        OperatorChatLaneKind::Local => engine_is_genie_x.map(|genie_x| if genie_x {
+            AuthenticatedLaunchAuthority::ProfileCreate
+        } else {
+            AuthenticatedLaunchAuthority::PersonCreate
+        }),
         OperatorChatLaneKind::Cloud | OperatorChatLaneKind::Cli | OperatorChatLaneKind::Subagent =>
             Some(AuthenticatedLaunchAuthority::PersonCreate),
     }
@@ -7260,11 +7282,11 @@ mod profile_launch_authority_tests {
     use super::{authenticated_launch_authority, AuthenticatedLaunchAuthority, OperatorChatLaneKind};
 
     #[test]
-    fn human_profile_creation_does_not_depend_on_genie_x_supplier_requirements() {
-        for local_execution in [false, true] {
-            assert_eq!(authenticated_launch_authority(OperatorChatLaneKind::Local, Some(local_execution)),
-                Some(AuthenticatedLaunchAuthority::ProfileCreate { local_execution }));
-        }
+    fn only_the_owner_as_a_person_starts_a_built_in_engine_with_a_profile() {
+        assert_eq!(authenticated_launch_authority(OperatorChatLaneKind::Local, Some(true)),
+            Some(AuthenticatedLaunchAuthority::ProfileCreate));
+        assert_eq!(authenticated_launch_authority(OperatorChatLaneKind::Local, Some(false)),
+            Some(AuthenticatedLaunchAuthority::PersonCreate));
         assert_eq!(authenticated_launch_authority(OperatorChatLaneKind::Local, None), None);
     }
 }

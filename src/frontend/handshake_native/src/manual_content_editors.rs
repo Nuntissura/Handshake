@@ -1033,10 +1033,13 @@ A first chat in a new workspace:\n\
 then both chats begin with that folder.\n\
 2. Make sure that a model can answer. A local model needs an engine profile (Settings > Engine Profiles) and \
 must be loaded. A cloud model needs a key, and Claude Code or Codex needs a sign-in (Settings > Cloud Models). \
-Cloud models and the command-line tools start only for the Owner of the workspace, signed in as a person.\n\
+Models inside the backend, cloud models and the command-line tools start only for the Owner of the workspace, \
+signed in as a person.\n\
 3. In Runtime Chat click into the message field or on \"Choose a model\" (runtime-chat-choose-model). The pane \
-lists only the models that can answer now (runtime-chat.operator-chat.*); click one. When none can, it says \
-what is missing.\n\
+lists only the models that can answer now (runtime-chat.operator-chat.*); click one. A loaded model without an \
+engine profile has a button \"needs a profile\" (runtime-chat.operator-chat.needs-profile.*): one click makes a \
+profile with the standard settings and chooses the model. Such a model runs on the CPU. When no model can \
+answer, the pane says what is missing.\n\
 4. Check the folder in which the model works (runtime-chat-folder).\n\
 5. Write the message (runtime-chat-input) and click Send (runtime-chat-send). The answer comes as a whole when \
 the turn of the model has ended; the app waits up to 330 seconds.\n\

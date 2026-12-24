@@ -2,6 +2,9 @@
 
 #[path = "native_gui_support/source_provenance.rs"]
 mod source_provenance;
+#[cfg(feature = "integration_tests")]
+#[path = "backend_proof_support/mod.rs"]
+mod backend_proof_support;
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -1712,4 +1715,115 @@ fn mt098_mounted_chat_pane_canonical_argus_state_coverage() {
             "CX-212E: no repo-local '{local}' artifact dir may exist"
         );
     }
+}
+
+/// AC-098-3 with a real local model: a loaded model has no engine profile, the person makes one with the button in
+/// Runtime Chat, sends a message, and the text that the model wrote comes back. The model comes only from the
+/// variables that the backend itself reads.
+#[cfg(feature = "integration_tests")]
+#[test]
+#[ignore = "needs HSK_TEST_BACKEND_BIN and a local model in HANDSHAKE_LOCAL_MODEL_PATH, _SHA256, _BINDING and _NAME"]
+fn live_local_model_answers_in_runtime_chat() {
+    const NEEDS_PROFILE: &str = "runtime-chat.operator-chat.needs-profile.";
+    for name in ["PATH", "SHA256", "BINDING", "NAME"] {
+        let name = format!("HANDSHAKE_LOCAL_MODEL_{name}");
+        assert!(
+            std::env::var(&name).is_ok_and(|value| !value.trim().is_empty()),
+            "MissingPrerequisite: {name}"
+        );
+    }
+
+    type Live<'a> = Harness<'a, HandshakeApp>;
+    fn label(harness: &Live<'_>, wanted: impl Fn(&str) -> bool) -> Option<String> {
+        harness.root().children_recursive().find_map(|node| {
+            let node = node.accesskit_node();
+            node.author_id().filter(|author| wanted(author))?;
+            Some(node.label().or(node.value()).unwrap_or_default())
+        })
+    }
+    fn wait(harness: &mut Live<'_>, what: &str, seconds: u64, done: impl Fn(&Live<'_>) -> bool) {
+        let end = Instant::now() + Duration::from_secs(seconds);
+        while !done(harness) {
+            let seen = |author: &str| label(harness, |found| found == author);
+            assert!(
+                Instant::now() < end,
+                "no {what} after {seconds} s; workspace: {:?}; chat: {:?}; note: {:?}",
+                seen("workspace-choice.line"),
+                seen(RUNTIME_CHAT_STATUS_AUTHOR_ID),
+                seen("runtime-chat-note"),
+            );
+            thread::sleep(Duration::from_millis(50));
+            harness.step();
+        }
+    }
+    fn enabled(harness: &Live<'_>, author: &str) -> bool {
+        harness.root().children_recursive().any(|node| {
+            let node = node.accesskit_node();
+            node.author_id().is_some_and(|found| found.starts_with(author)) && !node.is_disabled()
+        })
+    }
+    fn click(harness: &mut Live<'_>, author: &str) {
+        harness
+            .root()
+            .children_recursive()
+            .find(|node| {
+                let id = node.accesskit_node().author_id().map(str::to_owned);
+                id.is_some_and(|found| found.starts_with(author))
+            })
+            .unwrap_or_else(|| panic!("no control {author}"))
+            .click_accesskit();
+        harness.run_steps(2);
+    }
+    fn write(harness: &mut Live<'_>, author: &str, text: &str) {
+        harness
+            .root()
+            .children_recursive()
+            .find(|node| node.accesskit_node().author_id() == Some(author))
+            .unwrap_or_else(|| panic!("no field {author}"))
+            .focus();
+        harness.run_steps(2);
+        harness.event(egui::Event::Text(text.to_owned()));
+        harness.run_steps(2);
+    }
+
+    let folder = tempfile::tempdir().expect("a folder for the model");
+    let mut live = backend_proof_support::require_live_backend();
+    let mut harness: Live<'_> = Harness::builder()
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .build_eframe(|cc| {
+            let mut app = HandshakeApp::new(cc);
+            live.bind_app_account(&mut app);
+            app.bind_managed_backend_for_test(&live.base);
+            app
+        });
+    wait(&mut harness, "open workspace", 60, |harness| {
+        enabled(harness, "runtime-chat-choose-model")
+    });
+    click(&mut harness, "runtime-chat-choose-model");
+    wait(&mut harness, "loaded model without a profile", 60, |harness| {
+        enabled(harness, NEEDS_PROFILE)
+    });
+    click(&mut harness, NEEDS_PROFILE);
+    wait(&mut harness, "chosen model", 60, |harness| {
+        label(harness, |found| found == RUNTIME_CHAT_STATUS_AUTHOR_ID)
+            .is_some_and(|status| status.starts_with("Name the folder"))
+    });
+    write(&mut harness, "runtime-chat-folder", &folder.path().to_string_lossy());
+    write(&mut harness, RUNTIME_CHAT_INPUT_AUTHOR_ID, "Once upon a time");
+    wait(&mut harness, "free Send button", 10, |harness| {
+        enabled(harness, RUNTIME_CHAT_SEND_AUTHOR_ID)
+    });
+    click(&mut harness, RUNTIME_CHAT_SEND_AUTHOR_ID);
+    let turn = |harness: &Live<'_>, author: String| label(harness, |found| found == author);
+    wait(&mut harness, "answer", 360, |harness| {
+        turn(harness, runtime_chat_turn_body_author_id(1)).is_some()
+    });
+    assert_eq!(
+        turn(&harness, runtime_chat_turn_role_author_id(1)).as_deref(),
+        Some("Assistant:")
+    );
+    let answer = turn(&harness, runtime_chat_turn_body_author_id(1)).unwrap_or_default();
+    assert!(!answer.trim().is_empty(), "the model answered with no text");
+    drop(harness);
+    live.assert_cleanup();
 }

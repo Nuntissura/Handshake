@@ -4676,7 +4676,7 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
             section(
                 "workflows",
                 "Engine Profiles: durable definitions and active choice",
-                "Open Settings > Engine Profiles (settings.tab.engine-profiles) while signed in to the intended workspace. Refresh (settings.engine-profiles.refresh) reads GET /workspaces/:workspace_id/engine-profiles; Create profile (settings.engine-profiles.create) opens the editor. Enter a registered model ID, artifact SHA-256, engine, device and complete preset/options. The editor validates the canonical EngineProfile and fingerprint; model ID alone is not a profile. Save profile uses settings.engine-profiles.draft.save. Inspect/Edit/Delete/Make active use settings.engine-profiles.<fingerprint>.inspect, .edit, .delete, .activate. Confirm or cancel deletion with settings.engine-profiles.delete.confirm / settings.engine-profiles.delete.cancel. Close editor is settings.engine-profiles.draft.close.\n\nPOST /workspaces/:workspace_id/engine-profiles accepts EngineProfileMutationRequestV1: request_id, reason, expected_registry_generation, expected_active_generation and mutation. The mutation operation tag is create/new_revision/tombstone/activate. Create carries snapshot; new_revision carries expected_head, expected_head_generation and snapshot; tombstone/activate carry expected_head and expected_head_generation. Snapshot contains the entire canonical profile and fingerprint. Both methods return EngineProfileRegistryV1: registry_generation, profiles with immutable revisions/head_generation/tombstoned, active_generation and optional active identity. Create starts at revision 1; edit keeps the ID and appends exactly N+1. Delete tombstones the head while retaining history. Editing/deleting the active head clears active atomically; explicitly make the desired current revision active again. Started work retains its original snapshot. Engine Profiles are distinct from WorkProfileV1 role routes and the application/default model switch.\n\nDefinitions and active choice are durable scoped SurrealDB state with ENGINE_PROFILE_MUTATION_RECORDED receipts. Authentication/workspace authorization derives the actor and exact scope on every operation; the body cannot grant another account, principal, access space or workspace. Historical receipts retain original authenticated-session attribution; persistence does not grant a new login access without current authorization. Same-model profiles remain distinct by ID/revision/fingerprint, engine, device and preset/options. Active labels a candidate in Operator Chat; it does not silently accept or execute it.",
+                "Open Settings > Engine Profiles (settings.tab.engine-profiles) while signed in to the intended workspace. Refresh (settings.engine-profiles.refresh) reads GET /workspaces/:workspace_id/engine-profiles; Create profile (settings.engine-profiles.create) opens the editor. Enter a registered model ID, artifact SHA-256, engine, device and complete preset/options. The editor validates the canonical EngineProfile and fingerprint; model ID alone is not a profile. For a model that is loaded inside the backend (engines built_in_candle and built_in_llama_cpp) the quickest way is the button at the model in Runtime Chat or Operator Chat, `Make an engine profile for a model inside the backend`; the profile then stands here and can be edited. Save profile uses settings.engine-profiles.draft.save. Inspect/Edit/Delete/Make active use settings.engine-profiles.<fingerprint>.inspect, .edit, .delete, .activate. Confirm or cancel deletion with settings.engine-profiles.delete.confirm / settings.engine-profiles.delete.cancel. Close editor is settings.engine-profiles.draft.close.\n\nPOST /workspaces/:workspace_id/engine-profiles accepts EngineProfileMutationRequestV1: request_id, reason, expected_registry_generation, expected_active_generation and mutation. The mutation operation tag is create/new_revision/tombstone/activate. Create carries snapshot; new_revision carries expected_head, expected_head_generation and snapshot; tombstone/activate carry expected_head and expected_head_generation. Snapshot contains the entire canonical profile and fingerprint. Both methods return EngineProfileRegistryV1: registry_generation, profiles with immutable revisions/head_generation/tombstoned, active_generation and optional active identity. Create starts at revision 1; edit keeps the ID and appends exactly N+1. Delete tombstones the head while retaining history. Editing/deleting the active head clears active atomically; explicitly make the desired current revision active again. Started work retains its original snapshot. Engine Profiles are distinct from WorkProfileV1 role routes and the application/default model switch.\n\nDefinitions and active choice are durable scoped SurrealDB state with ENGINE_PROFILE_MUTATION_RECORDED receipts. Authentication/workspace authorization derives the actor and exact scope on every operation; the body cannot grant another account, principal, access space or workspace. Historical receipts retain original authenticated-session attribution; persistence does not grant a new login access without current authorization. Same-model profiles remain distinct by ID/revision/fingerprint, engine, device and preset/options. Active labels a candidate in Operator Chat; it does not silently accept or execute it.",
             ),
             section(
                 "recovery",
@@ -5332,9 +5332,9 @@ fn genie_x_configuration_section() -> NewManualSection {
          Profile with its version and role, and the engine profile; the role route has \
          `provider_ref` = `local_runtime` and the ID of the engine profile as `model_ref`. Without \
          that entry the launch is refused. Its memory and time limits may not exceed `admission_bytes`, \
-         `spawn_timeout_ms` and `operation_timeout_ms`. Engine profiles exist only for the two GenieX engines: \
-         models on the `llama_cpp` and `candle` engines have none at present, so no local chat \
-         starts with them.",
+         `spawn_timeout_ms` and `operation_timeout_ms`. Models on the engines inside the backend, `llama_cpp` and \
+         `candle`, need no such entry; `Make an engine profile for a model inside the backend` says how they \
+         get a profile and who may start them.",
         json!({
             "schema": "handshake.geniex.host-configuration@1",
             "executable": "bin/geniex.exe",
@@ -5384,6 +5384,42 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  read the text. Changing workspace does not cancel backend execution. Returned but unaccepted references can remain visible as Unaccepted launch response after switching back to their original workspace only while the original account and factory lifetime remain active. Inactive-account handling clears entries, and account binding replaces the factory; this in-memory retention promises no recovery across logout/relogin or app restart. operator-chat.launch-recovery.dismiss.<ui_key> dismisses returned references only: ui_key is a stable client recovery identity, not a run ID or cancellation receipt. Within that same active account/factory lifetime, return to the original workspace to inspect retained references; never infer cleanup from a closed pane or blindly launch again.\n\nThese are source-declared workflow/correlation contracts. Coverage does not prove selected engine/device success, process cleanup or independent acceptance; obtain actual operation evidence separately.",
             ),
             section(
+                "workflows",
+                "Make an engine profile for a model inside the backend",
+                "A model that the backend itself has loaded (HANDSHAKE_LOCAL_MODEL_PATH, engine `candle` or \
+                 `llama_cpp`) answers in a chat only with an engine profile.\n\n\
+                 1. In Runtime Chat click \"Choose a model\" (`runtime-chat-choose-model`); in Operator Chat click \
+                 \"Refresh models\".\n\
+                 2. A loaded model without a profile has a button \"Local: <name> needs a profile. Make one with \
+                 the standard settings\" (`operator-chat.needs-profile.<first 12 digits of the digest>`, in Runtime \
+                 Chat with `runtime-chat.` in front). Click it. The app stores the profile in this workspace and \
+                 chooses it. Nothing is made without the click.\n\
+                 3. To change it, open Settings > Engine Profiles and use Edit. For another profile of the same \
+                 model copy its digest, format and context length; the engines there are \"Built-in Candle\" and \
+                 \"Built-in llama.cpp\".\n\n\
+                 The standard settings: a context limit of 8192 tokens, or the context length of the model when that \
+                 is less; an answer of at most half of it, and at most 4096 tokens; temperature 0.7, top K 40, top P \
+                 0.95, min P 0.05 (llama.cpp only), seed 0. Top K 0 is no limit.\n\n\
+                 Limits:\n\
+                 - These engines run on the CPU only (`device` = `cpu`). The backend never moves a run with a profile \
+                 to a graphics card.\n\
+                 - Only the Owner of the workspace, signed in as a person, may start them. An agent, a Member, a \
+                 delegated session or a service is refused, because the check of the Work Profile does not cover \
+                 these engines yet (DEX-EP-013).\n\
+                 - Mamba2 and RWKV models do not state a context length, so they can have no profile yet. The chat \
+                 says so in one line.\n\
+                 - The prompt and the longest answer together must fit into the context limit. When they do not, the \
+                 launch answers 400 `engine_profile_prompt_too_long` with `tokens_too_many`, and the model has not \
+                 run.\n\
+                 - The files of the model must be those that the profile names. For safetensors the digest covers \
+                 the weights, config.json and tokenizer.json together. After a change of a file make a new profile.\n\n\
+                 Over the API: a row of `local` in `GET /operator-chat/models` carries `standard_engine_profile`, a \
+                 whole snapshot. Send it as `snapshot` of the operation `create` to `POST \
+                 /workspaces/:workspace_id/engine-profiles`, read the models again, and launch with the new row. \
+                 `no_engine_profile_reason` says instead why there is none: `context_length_unknown`, \
+                 `model_files_unreadable`, or `has_engine_profile` when the model has a row with its profile.",
+            ),
+            section(
                 "purpose",
                 "What this surface is",
                 "Open RUN > Open Operator Chat to reach the native operator chat/launch pane \
@@ -5391,8 +5427,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  The picker lists the model lanes LOCAL / BYOK cloud / official CLI / SUBAGENT. Choose a \
                  model, the session's folder/worktree and a prompt, then launch. `POST /operator-chat/launch` \
                  starts a local model with an engine profile, one cloud model, a command-line tool or a helper \
-                 agent. A chat with one of the last three starts only for the Owner of the workspace, signed in \
-                 as a person. A Member, an agent, a delegated session or a service is refused, and nothing is \
+                 agent. A chat with one of the last three, or with a model inside the backend (`candle`, \
+                 `llama_cpp`), starts only for the Owner of the workspace, signed in as a person. A Member, an agent, a delegated session or a service is refused, and nothing is \
                  started or stored. A local model without an engine profile is refused, and so is a field that \
                  the route does not know (422). Every person has one own chat session in every workspace, so a \
                  first chat needs no other session. `own_session_id` of `GET /operator-chat/models` names it, and \
@@ -8919,6 +8955,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
         ],
         SurfaceGroup::OperatorChat => vec![
             "400 bad_request (invalid operator chat launch selection, or a local model without an engine profile)".into(),
+            "400 engine_profile_prompt_too_long (prompt and answer do not fit into the context limit; tokens_too_many)".into(),
             "503 launch_not_wired / transcript_not_wired / routing_not_wired (live coordinator or ModelLaneStore absent)"
                 .into(),
             "500 launch_failed_closed / model_lane_error / recorder_error (fail-closed authority path)"

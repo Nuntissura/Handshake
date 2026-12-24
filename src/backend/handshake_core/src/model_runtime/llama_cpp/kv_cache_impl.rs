@@ -187,7 +187,7 @@ impl LlamaCppKvCache {
 
     #[cfg(feature = "llama-cpp-runtime-engine")]
     fn capture_prefix_state(&self, prefix_tokens: &[u32]) -> Result<Vec<u8>, ModelRuntimeError> {
-        use llama_cpp_2::{llama_batch::LlamaBatch, token::LlamaToken};
+        use llama_cpp_2::token::LlamaToken;
 
         if prefix_tokens.is_empty() {
             return Err(ModelRuntimeError::KvCacheError(
@@ -196,35 +196,13 @@ impl LlamaCppKvCache {
         }
 
         let mut context = self.native.new_context(self.quantization())?;
-        let mut batch = LlamaBatch::new(prefix_tokens.len(), 1);
-        let last_index = prefix_tokens.len().saturating_sub(1);
-        for (position, token_id) in prefix_tokens.iter().copied().enumerate() {
-            let token_id = i32::try_from(token_id).map_err(|error| {
-                ModelRuntimeError::KvCacheError(format!(
-                    "prefix token id does not fit i32 for llama.cpp: {error}"
-                ))
-            })?;
-            let position_i32 = i32::try_from(position).map_err(|error| {
-                ModelRuntimeError::KvCacheError(format!(
-                    "prefix token position does not fit i32 for llama.cpp: {error}"
-                ))
-            })?;
-            batch
-                .add(
-                    LlamaToken::new(token_id),
-                    position_i32,
-                    &[0],
-                    position == last_index,
-                )
-                .map_err(|error| {
-                    ModelRuntimeError::KvCacheError(format!(
-                        "failed to add prefix token to llama.cpp batch: {error}"
-                    ))
-                })?;
-        }
-        context.decode(&mut batch).map_err(|error| {
-            ModelRuntimeError::KvCacheError(format!("llama.cpp prefix decode failed: {error}"))
-        })?;
+        let tokens = prefix_tokens.iter().map(|id| i32::try_from(*id).map(LlamaToken::new))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| ModelRuntimeError::KvCacheError(format!(
+                "prefix token id does not fit i32 for llama.cpp: {error}"
+            )))?;
+        super::generate::decode_in_parts(&mut context, &tokens, 0)
+            .map_err(|error| ModelRuntimeError::KvCacheError(format!("prefix: {error}")))?;
 
         let size = context.get_state_size();
         if size == 0 {

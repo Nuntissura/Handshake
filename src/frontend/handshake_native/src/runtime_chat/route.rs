@@ -3,10 +3,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::backend_client::EngineProfileSnapshotV1;
 use crate::operator_chat_pane::{
-    launch_refusal_reason, usable_models, FolderCheck, FolderOffer, LaunchCell, ModelsCell,
-    OperatorChatBackend, OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell,
-    CHOOSE_FOLDER_WIDTH, FOLDER_PURPOSE, NO_MODEL_HINT,
+    launch_refusal_reason, models_that_cannot_have_a_profile, profile_offers, usable_models,
+    FolderCheck, FolderOffer, LaunchCell, MadeProfileCell, ModelsCell, OperatorChatBackend,
+    OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell, CHOOSE_FOLDER_WIDTH,
+    FOLDER_PURPOSE, NO_MODEL_HINT, PROFILE_NOT_MADE,
 };
 use crate::theme::HsPalette;
 
@@ -54,6 +56,9 @@ pub(super) struct ChatRoute {
     inventory: OperatorChatModelInventory,
     choosing: bool,
     choice: Option<(OperatorChatLaunchSelection, String)>,
+    /// The profile that is being made, and then the one to choose when the models are read again.
+    making: Option<(EngineProfileSnapshotV1, MadeProfileCell)>,
+    choose: Option<EngineProfileSnapshotV1>,
     folder: String,
     folder_offer: FolderOffer,
     folder_check: FolderCheck,
@@ -81,6 +86,8 @@ impl ChatRoute {
             inventory: OperatorChatModelInventory::default(),
             choosing: false,
             choice: None,
+            making: None,
+            choose: None,
             folder: String::new(),
             folder_offer: FolderOffer::default(),
             folder_check: FolderCheck::default(),
@@ -120,7 +127,7 @@ impl ChatRoute {
     }
 
     pub(super) fn waits_for_an_answer(&self) -> bool {
-        self.pending.is_some() || self.models.is_some()
+        self.pending.is_some() || self.models.is_some() || self.making.is_some()
     }
 
     /// Reads the models at the first use of the chat in this workspace.
@@ -187,6 +194,21 @@ impl ChatRoute {
 
     /// Takes the answers that have come; the end of a message is returned once.
     pub(super) fn drain(&mut self) -> Option<Finished> {
+        let made = self
+            .making
+            .as_ref()
+            .and_then(|(_, cell)| cell.lock().ok()?.take());
+        if let Some(made) = made {
+            let profile = self.making.take().map(|(profile, _)| profile);
+            if made.is_ok() {
+                // A read that is under way may not know the profile yet.
+                self.models = None;
+                self.read_models();
+                self.choose = profile;
+            } else {
+                self.note = Some(PROFILE_NOT_MADE.to_owned());
+            }
+        }
         let models = self
             .models
             .as_ref()
@@ -201,6 +223,13 @@ impl ChatRoute {
                         !usable.iter().any(|model| &model.selection == chosen)
                     }) {
                         self.choice = None;
+                    }
+                    let wanted = self.choose.take();
+                    if let Some(model) = usable.into_iter().find(|model| {
+                        wanted.is_some() && model.selection.engine_profile == wanted
+                    }) {
+                        self.choice = Some((model.selection, model.label));
+                        self.choosing = false;
                     }
                 }
                 Err(_) => {
@@ -303,6 +332,8 @@ impl ChatRoute {
             "Open a workspace to chat here."
         } else if self.pending.is_some() {
             "The model is working. The answer comes when its turn has ended."
+        } else if self.making.is_some() {
+            "Making the engine profile..."
         } else if self.models.is_some() {
             "Reading the models..."
         } else if self.choice.is_some() && self.inventory.own_session_id.is_none() {
@@ -329,7 +360,10 @@ impl ChatRoute {
                 } else {
                     "Choose a model"
                 };
-                let choose = ui.add_enabled(self.models.is_none(), egui::Button::new(name));
+                let choose = ui.add_enabled(
+                    self.models.is_none() && self.making.is_none(),
+                    egui::Button::new(name),
+                );
                 crate::accessibility::emit_interactive_node(
                     ui.ctx(),
                     choose.id,
@@ -337,10 +371,14 @@ impl ChatRoute {
                 );
                 read = choose.clicked();
             });
-            if self.choosing && self.models.is_none() && !self.inventory.inventory_source.is_empty()
+            if self.choosing
+                && self.models.is_none()
+                && self.making.is_none()
+                && !self.inventory.inventory_source.is_empty()
             {
                 let usable = usable_models(&self.inventory);
-                if usable.is_empty() {
+                let offers = profile_offers(&self.inventory);
+                if usable.is_empty() && offers.is_empty() {
                     ui.add(
                         egui::Label::new(egui::RichText::new(NO_MODEL_HINT).color(palette.text))
                             .wrap(),
@@ -359,6 +397,32 @@ impl ChatRoute {
                         self.choosing = false;
                         self.note = None;
                     }
+                }
+                for offer in offers {
+                    let button = ui.button(&offer.label);
+                    let author_id = format!("runtime-chat.{}", offer.author_id);
+                    crate::accessibility::emit_interactive_node(ui.ctx(), button.id, &author_id);
+                    if let (true, None, Some(workspace)) =
+                        (button.clicked(), &self.making, &self.workspace_id)
+                    {
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                            ui.ctx(),
+                            &author_id,
+                        );
+                        let cell = MadeProfileCell::default();
+                        self.backend.make_engine_profile(
+                            workspace,
+                            offer.profile.clone(),
+                            Arc::clone(&cell),
+                        );
+                        self.making = Some((offer.profile, cell));
+                        self.note = None;
+                    }
+                }
+                for reason in models_that_cannot_have_a_profile(&self.inventory) {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(reason).color(palette.text)).wrap(),
+                    );
                 }
             }
             let empty = self.folder.is_empty();

@@ -494,7 +494,7 @@ impl<'a> DraftModelSpeculator<'a> {
         quantization: crate::model_runtime::KvQuantSupport,
         max_draft: usize,
     ) -> Result<Self, ModelRuntimeError> {
-        use llama_cpp_2::{llama_batch::LlamaBatch, model::AddBos};
+        use llama_cpp_2::model::AddBos;
 
         validate_draft_model_compatibility(&target_native.model, &draft_native.model)?;
 
@@ -514,32 +514,8 @@ impl<'a> DraftModelSpeculator<'a> {
         }
 
         let mut context = draft_native.new_context(quantization)?;
-        let mut batch = LlamaBatch::new(draft_prompt_tokens.len(), 1);
-        let last_prompt_index = i32::try_from(draft_prompt_tokens.len().saturating_sub(1))
-            .map_err(|error| {
-                ModelRuntimeError::GenerateError(format!(
-                    "draft prompt token count does not fit i32: {error}"
-                ))
-            })?;
-        for (position, token) in draft_prompt_tokens.iter().copied().enumerate() {
-            let position = i32::try_from(position).map_err(|error| {
-                ModelRuntimeError::GenerateError(format!(
-                    "draft prompt position does not fit i32: {error}"
-                ))
-            })?;
-            batch
-                .add(token, position, &[0], position == last_prompt_index)
-                .map_err(|error| {
-                    ModelRuntimeError::GenerateError(format!(
-                        "failed to add draft prompt token to llama.cpp batch: {error}"
-                    ))
-                })?;
-        }
-        context.decode(&mut batch).map_err(|error| {
-            ModelRuntimeError::GenerateError(format!(
-                "llama.cpp draft prompt decode failed: {error}"
-            ))
-        })?;
+        let last_sample_index = super::generate::decode_in_parts(&mut context, &draft_prompt_tokens, 0)
+            .map_err(|error| ModelRuntimeError::GenerateError(format!("draft prompt: {error}")))?;
 
         let mut sampler = sampler_plan(&req.sampling).build_llama_sampler();
         sampler.accept_many(&draft_prompt_tokens);
@@ -554,7 +530,7 @@ impl<'a> DraftModelSpeculator<'a> {
             sampler,
             history: draft_prompt_tokens,
             current_position,
-            last_sample_index: batch.n_tokens().saturating_sub(1),
+            last_sample_index,
             max_draft,
             generated_in_round: 0,
             stats: SpeculativeStats::default(),

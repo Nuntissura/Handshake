@@ -87,6 +87,21 @@ impl CandleRuntime {
         &self.device_selection
     }
 
+    /// The tokens that a generation with this prompt starts from.
+    pub fn tokenize_prompt(&self, id: ModelId, prompt: &str) -> Result<Vec<u32>, ModelRuntimeError> {
+        #[cfg(feature = "candle-runtime-engine")]
+        {
+            let tokenizer = self.tokenizer_cache.get(&id).cloned()
+                .ok_or_else(|| ModelRuntimeError::GenerateError(Self::not_loaded_message(id)))?;
+            TokenizerGenerationCodec::new(tokenizer).encode_prompt(prompt)
+        }
+        #[cfg(not(feature = "candle-runtime-engine"))]
+        {
+            let _ = (id, prompt);
+            Err(Self::not_implemented("candle_tokenize"))
+        }
+    }
+
     pub fn tokenizer_cache_len(&self) -> usize {
         self.tokenizer_cache.len()
     }
@@ -513,6 +528,22 @@ fn detect_captured_architecture(
         ));
     }
     Ok(CapturedCandleArchitecture::Llama)
+}
+
+/// The context length of a safetensors model and its bundle digest, without a load. Mamba2 and RWKV state no context
+/// length, whatever their configuration says.
+#[cfg(feature = "candle-runtime-engine")]
+pub(in crate::model_runtime) fn describe_candle_safetensors(
+    artifact_path: &Path,
+    weights_sha256: &str,
+) -> Result<(Option<u32>, String), ModelRuntimeError> {
+    let (config, digest) = super::artifact_snapshot::describe_safetensors(artifact_path, weights_sha256)?;
+    let context = match detect_captured_architecture(&config)? {
+        CapturedCandleArchitecture::Llama => config["max_position_embeddings"].as_u64()
+            .and_then(|length| u32::try_from(length).ok()).filter(|length| *length > 0),
+        _ => None,
+    };
+    Ok((context, digest))
 }
 
 #[async_trait]
@@ -954,6 +985,15 @@ pub async fn load_local_candle_model(
     artifact_path: std::path::PathBuf,
     sha256_expected: String,
 ) -> Result<LoadedCandleModel, ModelRuntimeError> {
+    load_local_candle_model_on(artifact_path, sha256_expected, CandleDevicePreference::Auto).await
+}
+
+/// [`load_local_candle_model`] on a chosen device. `Auto` takes a graphics card when there is one.
+pub async fn load_local_candle_model_on(
+    artifact_path: std::path::PathBuf,
+    sha256_expected: String,
+    device: CandleDevicePreference,
+) -> Result<LoadedCandleModel, ModelRuntimeError> {
     // Permissive base capabilities; the candle arch-detection path
     // (transformer/mamba2/rwkv) finalises the real capability set, which we read
     // back from the runtime and surface as the authoritative record.
@@ -980,7 +1020,7 @@ pub async fn load_local_candle_model(
         external_engine_import: None,
     };
 
-    let mut runtime = CandleRuntime::default();
+    let mut runtime = CandleRuntime::with_device_preference(device);
     let model_id = runtime.load(spec).await?;
     let capabilities = runtime.capabilities(model_id)?.clone();
     Ok(LoadedCandleModel {

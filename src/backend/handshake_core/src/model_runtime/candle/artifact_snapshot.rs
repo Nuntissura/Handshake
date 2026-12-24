@@ -124,6 +124,29 @@ pub(super) fn capture_candle_artifact(
     }))
 }
 
+/// The configuration of a safetensors model, and the bundle digest that a load of the same files reports. The weights
+/// are not read; `weights_sha256` is their known digest.
+pub(super) fn describe_safetensors(
+    artifact_path: &Path,
+    weights_sha256: &str,
+) -> Result<(Value, String), ModelRuntimeError> {
+    let unreadable = |error: String| ModelRuntimeError::LoadError(format!("Candle model files: {error}"));
+    let length_bytes = std::fs::metadata(artifact_path).map_err(|error| unreadable(error.to_string()))?.len();
+    let config = read_required_regular_file(
+        &config_json_path_for_artifact(artifact_path), "Candle config", MAX_CANDLE_CONFIG_BYTES,
+    )?;
+    let tokenizer = read_optional_regular_file(
+        &tokenizer_json_path_for_artifact(artifact_path), "Candle tokenizer", MAX_CANDLE_TOKENIZER_BYTES,
+    )?;
+    let receipt = ModelArtifactIntegrityReceipt::from_candle_components(
+        ModelArtifactComponentIntegrity { sha256: weights_sha256.to_owned(), length_bytes },
+        integrity(&config),
+        tokenizer.as_deref().map(integrity),
+    )?;
+    let config = serde_json::from_slice(&config).map_err(|error| unreadable(error.to_string()))?;
+    Ok((config, receipt.bundle_sha256))
+}
+
 fn capture_weights(path: &Path) -> Result<Mmap, ModelRuntimeError> {
     let (mut source, source_length) = open_required_regular_file(path, "Candle artifact")?;
     if source_length == 0 {

@@ -323,6 +323,15 @@ impl RuntimeArtifactIntegrityReceipt {
         }
     }
 
+    /// The digest that an Engine Profile holds: every file of a safetensors model together, or the GGUF file.
+    pub fn profile_content_sha256(&self) -> &str {
+        match self {
+            Self::Candle(receipt) => &receipt.bundle_sha256,
+            Self::CandleGguf(receipt) => &receipt.gguf.sha256,
+            Self::LlamaCpp(receipt) => &receipt.gguf.sha256,
+        }
+    }
+
     pub fn schema_id(&self) -> &str {
         match self {
             Self::Candle(receipt) => &receipt.schema_id,

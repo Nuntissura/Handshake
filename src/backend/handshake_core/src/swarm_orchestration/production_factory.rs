@@ -43,7 +43,7 @@ use std::sync::OnceLock;
 use async_trait::async_trait;
 use serde_json::json;
 
-use crate::model_runtime::candle::{load_local_candle_model, LoadedCandleModel};
+use crate::model_runtime::candle::{load_local_candle_model_on, CandleDeviceKind, CandleDevicePreference, LoadedCandleModel};
 use crate::model_runtime::registry::RuntimeBinding;
 use crate::model_runtime::{CancellationToken, ModelId, ModelRuntime, ProviderKind};
 use crate::process_ledger::{
@@ -242,6 +242,27 @@ pub fn build_production_swarm_coordinator_with_sandbox_registry<F>(
 where
     F: Fn(FlightRecorderEvent) -> Result<(), String> + Send + Sync + 'static,
 {
+    build_recorded_swarm_coordinator(
+        ledger, cloud, model_lane_store, sandbox_registry, genie_x, None, concurrency, trace_id, emit_fn,
+    )
+}
+
+/// `recorder` receives the inference events of the built-in engines that run with an Engine Profile.
+#[allow(clippy::too_many_arguments)]
+fn build_recorded_swarm_coordinator<F>(
+    ledger: LedgerBatcher,
+    cloud: CloudLaneFactoryConfig,
+    model_lane_store: ModelLaneStore,
+    sandbox_registry: Option<Arc<SandboxAdapterRegistry>>,
+    genie_x: Option<GenieXFactoryConfig>,
+    recorder: Option<Arc<dyn crate::flight_recorder::FlightRecorder>>,
+    concurrency: Option<usize>,
+    trace_id: uuid::Uuid,
+    emit_fn: F,
+) -> SwarmCoordinator
+where
+    F: Fn(FlightRecorderEvent) -> Result<(), String> + Send + Sync + 'static,
+{
     let concurrency = concurrency.unwrap_or_else(default_swarm_concurrency).max(1);
     let budget = RunBudget::defaulted(concurrency).with_concurrency(concurrency);
     let config = SwarmConfig::new(budget);
@@ -252,8 +273,9 @@ where
         .unwrap_or_else(|error| {
             panic!("production ModelLaneStore has incomplete projection scope: {error}")
         });
-    let factory = ProductionModelSessionFactory::new(ledger.clone(), cloud, sandbox_registry)
+    let mut factory = ProductionModelSessionFactory::new(ledger.clone(), cloud, sandbox_registry)
         .with_durable_worktree_vm_store(&model_lane_store);
+    factory.recorder = recorder;
     let factory = Arc::new(match genie_x {
         Some(config) => factory.with_genie_x_worker(config),
         None => factory,
@@ -444,12 +466,13 @@ pub(crate) fn build_scoped_operator_chat_launch_service_with_outbox(
             1024,
         );
     let genie_x = genie_x_resolver.map(|resolver| GenieXFactoryConfig::new(resolver, recorder.clone()));
-    let coordinator = build_production_swarm_coordinator_with_sandbox_registry(
+    let coordinator = build_recorded_swarm_coordinator(
         ledger,
         cloud,
         model_lane_store,
         sandbox_registry,
         genie_x,
+        Some(recorder.clone()),
         None,
         trace_id,
         move |event| terminal_bridge.emit(event),
@@ -1188,6 +1211,53 @@ pub struct ProductionModelSessionFactory {
     pid_base: u32,
     genie_x: Option<GenieXFactoryConfig>,
     genie_x_creates: Mutex<HashMap<ModelInstanceId, Arc<PendingGenieXCreate>>>,
+    /// The loaded models that an Engine Profile of a built-in engine can name.
+    model_catalog: Option<Arc<crate::model_runtime::ModelCatalog>>,
+    recorder: Option<Arc<dyn crate::flight_recorder::FlightRecorder>>,
+}
+
+/// The Engine Profile of a launch on a built-in engine, checked against the catalog before the model is loaded.
+struct PinnedLocalLaunch {
+    profile: handshake_dexterity::ResolvedProfile,
+    /// What the loader compares. The digest of the profile covers more for safetensors.
+    weights_sha256: String,
+}
+
+impl PinnedLocalLaunch {
+    fn context_limit(&self) -> u32 {
+        self.profile.profile().preset.context_limit
+    }
+
+    /// Binds the profile to what the runtime reports after the load. Another device than the CPU is an error and is
+    /// never reported as the CPU.
+    fn observed(
+        self,
+        runtime: &dyn ModelRuntime,
+        model_id: ModelId,
+        on_cpu: bool,
+        count_prompt: Arc<dyn Fn(&str) -> Result<u64, crate::model_runtime::ModelRuntimeError> + Send + Sync>,
+    ) -> SwarmResult<crate::llm::PinnedInProcessRun> {
+        let failed = |error: String| SwarmError::FactoryFailed(error);
+        if !on_cpu {
+            return Err(failed("the engine did not load the model on the CPU, as its engine profile asks".into()));
+        }
+        let content_sha256 = runtime.artifact_integrity(model_id)
+            .map_err(|error| failed(error.to_string()))?.profile_content_sha256().to_owned();
+        let model = &self.profile.profile().model;
+        if content_sha256 != model.content_sha256 {
+            return Err(failed("the files of the model have changed since its engine profile was made".into()));
+        }
+        let context_tokens = runtime.execution_profile(model_id)
+            .map_err(|error| failed(error.to_string()))?.max_context_tokens;
+        let engine = self.profile.profile().engine;
+        Ok(crate::llm::PinnedInProcessRun {
+            profile: self.profile,
+            content_sha256,
+            runtime: handshake_dexterity::RuntimeCapability { engine, device: handshake_dexterity::Device::Cpu },
+            context_tokens,
+            count_prompt,
+        })
+    }
 }
 
 impl ProductionModelSessionFactory {
@@ -1212,6 +1282,8 @@ impl ProductionModelSessionFactory {
             pid_base: 50_000,
             genie_x: None,
             genie_x_creates: Mutex::new(HashMap::new()),
+            model_catalog: None,
+            recorder: None,
         }
     }
 
@@ -1235,7 +1307,49 @@ impl ProductionModelSessionFactory {
             storage: store.surreal_storage().clone(),
             access: store.access().clone(),
         });
+        self.model_catalog = store.model_catalog();
         self
+    }
+
+    /// The Engine Profile of a launch on `engine`, or `None` when the launch has none.
+    fn pinned_local_launch(
+        &self,
+        request: &SpawnRequest,
+        engine: handshake_dexterity::Engine,
+    ) -> SwarmResult<Option<PinnedLocalLaunch>> {
+        let Some(snapshot) = request.dexterity_launch.as_ref().and_then(|launch| launch.engine_profile.as_ref()) else {
+            return Ok(None);
+        };
+        let refused = |reason: &str| SwarmError::FactoryFailed(format!("engine profile: {reason}"));
+        snapshot.validate().map_err(|_| refused("the fingerprint differs"))?;
+        if snapshot.profile.engine != engine
+            || request.model_artifact_sha256.as_deref() != Some(snapshot.profile.model.content_sha256.as_str())
+        {
+            return Err(refused("the launch names another engine or model"));
+        }
+        let entry = self.model_catalog.as_ref()
+            .and_then(|catalog| catalog.entry_for_engine_profile(&snapshot.profile))
+            .filter(|entry| request.model_artifact_path() == Some(entry.artifact_path.as_str()))
+            .ok_or_else(|| refused("its model is not loaded in this backend"))?;
+        let profile = handshake_dexterity::Registry::new(vec![snapshot.profile.clone()])
+            .and_then(|registry| registry.resolve(&snapshot.profile.id))
+            .map_err(|error| refused(&error.to_string()))?;
+        Ok(Some(PinnedLocalLaunch { profile, weights_sha256: entry.artifact_sha256 }))
+    }
+
+    /// The client that holds every request of a session to its Engine Profile.
+    fn pinned_client(
+        &self,
+        runtime: Arc<dyn ModelRuntime>,
+        model_id: ModelId,
+        run: crate::llm::PinnedInProcessRun,
+    ) -> Arc<dyn crate::llm::LlmClient> {
+        use crate::llm::ModelRuntimeLlmClient;
+        let client = match &self.recorder {
+            Some(recorder) => ModelRuntimeLlmClient::new_recorded(runtime, model_id, recorder.clone()),
+            None => ModelRuntimeLlmClient::new(runtime, model_id),
+        };
+        Arc::new(client.pinned_to(run))
     }
 
     /// Fail closed before any provider, process-ledger, or sandbox side effect
@@ -2074,14 +2188,22 @@ impl ProductionModelSessionFactory {
 
         let resource_scope = self.require_exact_resource_scope("local model launch")?;
 
+        let pinned = self.pinned_local_launch(request, handshake_dexterity::Engine::BuiltInCandle)?;
+        let (sha256, device) = match &pinned {
+            // A profile for a built-in engine always names the CPU. `Auto` would take a graphics card.
+            Some(pinned) => (pinned.weights_sha256.clone(), CandleDevicePreference::Cpu),
+            None => (sha256, CandleDevicePreference::Auto),
+        };
+
         // REAL load via the exact shared helper the single-load IPC uses.
         let LoadedCandleModel {
             runtime,
             model_id,
             capabilities: _capabilities,
-        } = load_local_candle_model(artifact_path, sha256)
+        } = load_local_candle_model_on(artifact_path, sha256, device)
             .await
             .map_err(|e| SwarmError::FactoryFailed(e.to_string()))?;
+        let on_cpu = runtime.device_selection().selected() == CandleDeviceKind::Cpu;
 
         // Wrap the owning runtime in a shared Mutex so the coordinator's
         // `Arc<dyn ModelRuntime>` (used for cancel + the real generate path) and
@@ -2089,12 +2211,30 @@ impl ProductionModelSessionFactory {
         // ONE engine. Teardown deterministically unloads then drops the last Arc
         // — the D1 free, mirroring `kernel_model_runtime_unload`'s detach-drop.
         let owning = Arc::new(tokio::sync::Mutex::new(runtime));
+        let pinned = match pinned {
+            Some(pinned) => {
+                let counting = owning.clone();
+                let count_prompt = Arc::new(move |prompt: &str| -> Result<u64, crate::model_runtime::ModelRuntimeError> {
+                    let runtime = counting.try_lock().map_err(|_| {
+                        crate::model_runtime::ModelRuntimeError::GenerateError("the loaded model is busy".into())
+                    })?;
+                    Ok(runtime.tokenize_prompt(model_id, prompt)?.len() as u64)
+                });
+                Some(pinned.observed(&*owning.lock().await, model_id, on_cpu, count_prompt))
+            }
+            None => None,
+        };
         let shared: Arc<dyn ModelRuntime> = Arc::new(SharedRuntimeHandle {
             inner: owning.clone(),
             model_id,
         });
         let cancel = CancellationToken::new();
         let teardown = shared_runtime_teardown(owning, model_id);
+        let pinned = match pinned {
+            Some(Ok(run)) => Some(self.pinned_client(shared.clone(), model_id, run)),
+            Some(Err(error)) => return Err(end_unrecorded_runtime(error, &teardown).await),
+            None => None,
+        };
 
         // Record the START only AFTER the load succeeded so a load failure never
         // leaves an orphan START (C7).
@@ -2113,10 +2253,14 @@ impl ProductionModelSessionFactory {
         // The START carries no OS pid. The cleanup compares the two exactly and refuses the
         // STOP of a session that claims one.
         live.ledger_os_pid = None;
-        Ok(live)
+        Ok(match pinned {
+            Some(client) => live.with_llm_client(client),
+            None => live,
+        })
     }
 
     async fn create_local_llama(&self, request: &SpawnRequest) -> SwarmResult<LiveSession> {
+        use crate::model_runtime::llama_cpp::gguf_loader::{GpuLayerOffload, LlamaCppLoadConfig};
         use crate::model_runtime::llama_cpp::LlamaCppRuntime;
         use crate::model_runtime::{KvCachePolicy, LoadSpec, RuntimeKind, SamplingParams};
 
@@ -2135,9 +2279,15 @@ impl ProductionModelSessionFactory {
 
         let resource_scope = self.require_exact_resource_scope("local model launch")?;
 
+        let pinned = self.pinned_local_launch(request, handshake_dexterity::Engine::BuiltInLlamaCpp)?;
+        let mut load_config = LlamaCppLoadConfig::default();
+        if let Some(pinned) = &pinned {
+            load_config.model.gpu_layers = GpuLayerOffload::CpuOnly;
+            load_config.context.n_ctx = pinned.context_limit();
+        }
         let spec = LoadSpec {
             artifact_path,
-            sha256_expected: sha256,
+            sha256_expected: pinned.as_ref().map_or(sha256, |pinned| pinned.weights_sha256.clone()),
             runtime_kind: RuntimeKind::LlamaCpp,
             sampling_defaults: SamplingParams::default(),
             kv_cache_policy: KvCachePolicy::default(),
@@ -2147,7 +2297,7 @@ impl ProductionModelSessionFactory {
             external_engine_import: None,
         };
 
-        let mut runtime = LlamaCppRuntime::new(KvCachePolicy::default());
+        let mut runtime = LlamaCppRuntime::with_load_config(KvCachePolicy::default(), load_config);
         // REAL load. If the GGUF is absent / unreadable the adapter returns a
         // typed ModelRuntimeError, surfaced honestly here (not a placeholder).
         let model_id = runtime
@@ -2156,12 +2306,30 @@ impl ProductionModelSessionFactory {
             .map_err(|e| SwarmError::FactoryFailed(e.to_string()))?;
 
         let owning = Arc::new(tokio::sync::Mutex::new(runtime));
+        let pinned = match pinned {
+            Some(pinned) => {
+                let counting = owning.clone();
+                let count_prompt = Arc::new(move |prompt: &str| -> Result<u64, crate::model_runtime::ModelRuntimeError> {
+                    let runtime = counting.try_lock().map_err(|_| {
+                        crate::model_runtime::ModelRuntimeError::GenerateError("the loaded model is busy".into())
+                    })?;
+                    Ok(runtime.tokenize_prompt(model_id, prompt)?.len() as u64)
+                });
+                Some(pinned.observed(&*owning.lock().await, model_id, true, count_prompt))
+            }
+            None => None,
+        };
         let shared: Arc<dyn ModelRuntime> = Arc::new(SharedRuntimeHandle {
             inner: owning.clone(),
             model_id,
         });
         let cancel = CancellationToken::new();
         let teardown = shared_runtime_teardown(owning, model_id);
+        let pinned = match pinned {
+            Some(Ok(run)) => Some(self.pinned_client(shared.clone(), model_id, run)),
+            Some(Err(error)) => return Err(end_unrecorded_runtime(error, &teardown).await),
+            None => None,
+        };
 
         // Record the START only AFTER the load succeeded so a load failure never
         // leaves an orphan START (C7).
@@ -2180,7 +2348,10 @@ impl ProductionModelSessionFactory {
         // The START carries no OS pid. The cleanup compares the two exactly and refuses the
         // STOP of a session that claims one.
         live.ledger_os_pid = None;
-        Ok(live)
+        Ok(match pinned {
+            Some(client) => live.with_llm_client(client),
+            None => live,
+        })
     }
 
     async fn create_cloud(
@@ -10345,6 +10516,9 @@ impl GenieXLlmClient {
         let temperature = match &pinned.preset.sampling {
             handshake_dexterity::Sampling::Qairt { temperature, .. }
                 | handshake_dexterity::Sampling::LlamaCpp { temperature, .. } => *temperature as f32,
+            // GenieX never runs a profile of a built-in engine.
+            handshake_dexterity::Sampling::BuiltInCandle { .. }
+                | handshake_dexterity::Sampling::BuiltInLlamaCpp { .. } => return Err(genie_x_error()),
         };
         if req.model_id != self.profile.model_id
             || req.max_tokens.is_some_and(|limit| limit != pinned.preset.max_tokens)

@@ -3436,7 +3436,7 @@ fn render_engine_profiles_tab(
                 ) { request = editor.request(); }
             });
             if !editor.inspect_only && candidate_profile_invalid(editor) {
-                ui.label("Complete the identity, artifact digest and compatible settings.");
+                ui.label(engine_profile_problem(&editor.profile));
             }
         });
         close_editor = engine_profile_button(
@@ -3456,6 +3456,16 @@ fn candidate_profile_invalid(editor: &EngineProfileEditor) -> bool {
     editor.expected.as_ref().is_some_and(|expected|
         editor.profile.id != expected.profile.id
         || expected.profile.revision.checked_add(1).is_none())
+}
+
+/// What is still wrong with a draft. The asset names the numbers when a limit does not fit.
+fn engine_profile_problem(profile: &EngineProfile) -> String {
+    use handshake_dexterity::Error;
+    match profile.validate() {
+        Err(error @ (Error::MissingModelContext | Error::ContextExceedsModel { .. }
+            | Error::AnswerExceedsContext { .. })) => format!("This cannot be saved: {error}."),
+        _ => "Complete the identity, artifact digest and compatible settings.".to_owned(),
+    }
 }
 
 fn engine_profile_button(
@@ -3538,6 +3548,23 @@ fn render_engine_profile_editor(ui: &mut egui::Ui, editor: &mut EngineProfileEdi
                 &mut editor.profile.engine, Engine::GenieXLlamaCpp, "GenieX llama_cpp",
             );
             set_author_id(ui, llama.id, "settings.engine-profiles.draft.engine.llama-cpp");
+            // An engine inside the backend runs on the CPU only, so its other choices follow from it.
+            for (engine, name, author, format, sampling) in [
+                (Engine::BuiltInCandle, "Built-in Candle", "settings.engine-profiles.draft.engine.built-in-candle",
+                    ModelFormat::Safetensors, built_in_candle_sampling()),
+                (Engine::BuiltInLlamaCpp, "Built-in llama.cpp",
+                    "settings.engine-profiles.draft.engine.built-in-llama-cpp",
+                    ModelFormat::Gguf, built_in_llama_cpp_sampling()),
+            ] {
+                let choice = ui.selectable_value(&mut editor.profile.engine, engine, name);
+                set_author_id(ui, choice.id, author);
+                if choice.changed() {
+                    editor.profile.device = Device::Cpu;
+                    editor.profile.model.format = format;
+                    editor.profile.model.compiled_context.get_or_insert(0);
+                    editor.profile.preset.sampling = sampling;
+                }
+            }
         });
 
         ui.horizontal(|ui| {
@@ -3566,10 +3593,22 @@ fn render_engine_profile_editor(ui: &mut egui::Ui, editor: &mut EngineProfileEdi
                 "GGUF Q4_0",
             );
             set_author_id(ui, gguf.id, "settings.engine-profiles.draft.format.gguf");
+            for (format, name, author) in [
+                (ModelFormat::Safetensors, "Safetensors", "settings.engine-profiles.draft.format.safetensors"),
+                (ModelFormat::Gguf, "GGUF (any)", "settings.engine-profiles.draft.format.gguf-any"),
+            ] {
+                let choice = ui.selectable_value(&mut editor.profile.model.format, format, name);
+                set_author_id(ui, choice.id, author);
+            }
         });
 
         let mut compiled = editor.profile.model.compiled_context.is_some();
-        let response = ui.checkbox(&mut compiled, "Compiled context limit");
+        let (known, length) = if editor.profile.engine.is_built_in() {
+            ("The model states its context length", "Context length of the model")
+        } else {
+            ("Compiled context limit", "Compiled context")
+        };
+        let response = ui.checkbox(&mut compiled, known);
         set_author_id(ui, response.id, "settings.engine-profiles.draft.compiled-context.enabled");
         if response.changed() {
             editor.profile.model.compiled_context = compiled.then_some(0);
@@ -3577,7 +3616,7 @@ fn render_engine_profile_editor(ui: &mut egui::Ui, editor: &mut EngineProfileEdi
         if let Some(limit) = &mut editor.profile.model.compiled_context {
             engine_profile_u32(
                 ui, "settings.engine-profiles.draft.compiled-context",
-                "Compiled context", limit,
+                length, limit,
             );
         }
 
@@ -3603,10 +3642,20 @@ fn render_engine_profile_editor(ui: &mut egui::Ui, editor: &mut EngineProfileEdi
             if engine_profile_button(
                 ui, "settings.engine-profiles.draft.sampling.llama-cpp",
                 "llama_cpp sampling",
-            ) && is_qairt {
+            ) && !matches!(editor.profile.preset.sampling, Sampling::LlamaCpp { .. }) {
                 editor.profile.preset.sampling = Sampling::LlamaCpp {
                     temperature: 0.0, top_k: 0, top_p: 0.0, min_p: 0.0,
                 };
+            }
+            if engine_profile_button(
+                ui, "settings.engine-profiles.draft.sampling.built-in-candle", "Built-in Candle sampling",
+            ) && !matches!(editor.profile.preset.sampling, Sampling::BuiltInCandle { .. }) {
+                editor.profile.preset.sampling = built_in_candle_sampling();
+            }
+            if engine_profile_button(
+                ui, "settings.engine-profiles.draft.sampling.built-in-llama-cpp", "Built-in llama.cpp sampling",
+            ) && !matches!(editor.profile.preset.sampling, Sampling::BuiltInLlamaCpp { .. }) {
+                editor.profile.preset.sampling = built_in_llama_cpp_sampling();
             }
         });
 
@@ -3635,6 +3684,35 @@ fn render_engine_profile_editor(ui: &mut egui::Ui, editor: &mut EngineProfileEdi
                     ui, "settings.engine-profiles.draft.min-p", "Min P", min_p,
                 );
             }
+            Sampling::BuiltInCandle { temperature, top_k, top_p, seed } =>
+                built_in_sampling_fields(ui, temperature, top_k, top_p, None, seed),
+            Sampling::BuiltInLlamaCpp { temperature, top_k, top_p, min_p, seed } =>
+                built_in_sampling_fields(ui, temperature, top_k, top_p, Some(min_p), seed),
         }
     });
+}
+
+fn built_in_candle_sampling() -> Sampling {
+    Sampling::BuiltInCandle { temperature: 0.7, top_k: 40, top_p: 0.95, seed: 0 }
+}
+
+fn built_in_llama_cpp_sampling() -> Sampling {
+    Sampling::BuiltInLlamaCpp { temperature: 0.7, top_k: 40, top_p: 0.95, min_p: 0.05, seed: 0 }
+}
+
+fn built_in_sampling_fields(
+    ui: &mut egui::Ui,
+    temperature: &mut f64,
+    top_k: &mut u32,
+    top_p: &mut f64,
+    min_p: Option<&mut f64>,
+    seed: &mut u32,
+) {
+    engine_profile_f64(ui, "settings.engine-profiles.draft.temperature", "Temperature", temperature);
+    engine_profile_u32(ui, "settings.engine-profiles.draft.top-k", "Top K (0 is no limit)", top_k);
+    engine_profile_f64(ui, "settings.engine-profiles.draft.top-p", "Top P (1 is no limit)", top_p);
+    if let Some(min_p) = min_p {
+        engine_profile_f64(ui, "settings.engine-profiles.draft.min-p", "Min P (0 is no limit)", min_p);
+    }
+    engine_profile_u32(ui, "settings.engine-profiles.draft.seed", "Seed", seed);
 }

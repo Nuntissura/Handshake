@@ -297,6 +297,16 @@ fn embed_native(
         )));
     }
 
+    // One embedding needs all tokens in one batch, 512 unless configured smaller. With more, llama.cpp ends the
+    // whole process; in parts, a pooled embedding would speak only for the last part.
+    let room = usize::try_from(context.n_batch()).unwrap_or(1).min(512);
+    if tokens.len() > room {
+        return Err(ModelRuntimeError::EmbedError(format!(
+            "llama.cpp embedding text too long: {} tokens exceed the batch of {room}",
+            tokens.len()
+        )));
+    }
+
     let mut batch = embedding_batch(&tokens)?;
     match context.decode(&mut batch) {
         Ok(()) => embedding_from_context(&context),

@@ -34,7 +34,7 @@ pub mod transformer;
 #[cfg(feature = "candle-runtime-engine")]
 pub use abliteration_io::run_abliteration_model_io;
 pub use adapter::{
-    load_local_candle_model, validate_candle_load_spec, AttestedCandleLoad, CandleRuntime,
+    load_local_candle_model, load_local_candle_model_on, validate_candle_load_spec, AttestedCandleLoad, CandleRuntime,
     LoadedCandleModel, CANDLE_NATIVE_FEATURE_DISABLED,
 };
 pub use device::{

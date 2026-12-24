@@ -45,6 +45,7 @@ use crate::flight_recorder::{
     RecorderError,
 };
 
+use super::built_in_profile::BuiltInModel;
 use super::{
     ModelId, ModelRegistration, ModelRegistry, ModelRuntimeAvailability, ModelRuntimeRole,
 };
@@ -125,6 +126,8 @@ pub struct ModelCatalog {
     runtime_roles: HashMap<ModelId, ModelRuntimeRole>,
     active_embedding_model_id: Option<ModelId>,
     runtime_availability: Arc<std::sync::RwLock<Arc<ModelRuntimeAvailability>>>,
+    /// What the files of the models of the built-in engines say, by model id. Read once; a load checks again.
+    built_in: Arc<std::sync::Mutex<HashMap<String, Result<BuiltInModel, &'static str>>>>,
 }
 
 impl ModelCatalog {
@@ -144,6 +147,7 @@ impl ModelCatalog {
             runtime_availability: Arc::new(std::sync::RwLock::new(Arc::new(
                 ModelRuntimeAvailability::default(),
             ))),
+            built_in: Arc::default(),
         })
     }
 
@@ -162,6 +166,7 @@ impl ModelCatalog {
             runtime_availability: Arc::new(std::sync::RwLock::new(Arc::new(
                 ModelRuntimeAvailability::default(),
             ))),
+            built_in: Arc::default(),
         })
     }
 
@@ -181,6 +186,7 @@ impl ModelCatalog {
             runtime_availability: Arc::new(std::sync::RwLock::new(Arc::new(
                 ModelRuntimeAvailability::default(),
             ))),
+            built_in: Arc::default(),
         })
     }
 
@@ -196,6 +202,7 @@ impl ModelCatalog {
             runtime_availability: Arc::new(std::sync::RwLock::new(Arc::new(
                 ModelRuntimeAvailability::default(),
             ))),
+            built_in: Arc::default(),
         })
     }
 
@@ -316,9 +323,42 @@ impl ModelCatalog {
         {
             return None;
         }
-        self.list()
-            .into_iter()
-            .find(|entry| entry.artifact_sha256 == anchor)
+        let entries = self.list();
+        // A run with an Engine Profile keeps the digest of all files of a safetensors model as its anchor.
+        entries.iter().find(|entry| entry.artifact_sha256 == anchor)
+            .or_else(|| entries.iter().find(|entry| self.built_in_model(entry)
+                .is_some_and(|model| model.is_ok_and(|model| model.content_sha256 == anchor))))
+            .cloned()
+    }
+
+    /// What the files of a model of a built-in engine say, or the code why it can have no profile. `None` for a model
+    /// of another engine. The first call reads files.
+    pub fn built_in_model(&self, entry: &ModelCatalogEntry) -> Option<Result<BuiltInModel, &'static str>> {
+        let known = self.built_in.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&entry.model_id).cloned();
+        if let Some(model) = known {
+            return Some(model);
+        }
+        let described = super::built_in_profile::describe(entry)?;
+        if described != Err(super::built_in_profile::MODEL_FILES_UNREADABLE) {
+            self.built_in.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(entry.model_id.clone(), described.clone());
+        }
+        Some(described)
+    }
+
+    /// The model that an Engine Profile names: the same engine and the same content, and for a built-in engine also
+    /// the format and the context length that its files state.
+    pub fn entry_for_engine_profile(&self, profile: &handshake_dexterity::EngineProfile) -> Option<ModelCatalogEntry> {
+        let binding = super::built_in_profile::catalog_binding(profile.engine);
+        self.list().into_iter().filter(|entry| entry.runtime_binding == binding).find(|entry| {
+            if !profile.engine.is_built_in() {
+                return entry.artifact_sha256 == profile.model.content_sha256;
+            }
+            matches!(self.built_in_model(entry), Some(Ok(model)) if model.format == profile.model.format
+                && model.content_sha256 == profile.model.content_sha256
+                && Some(model.context_length) == profile.model.compiled_context)
+        })
     }
 
     /// The full labeled entry for a `model_id`, or `None` when unknown.

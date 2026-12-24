@@ -1058,6 +1058,10 @@ impl ModelLaneStore {
         self
     }
 
+    pub(crate) fn model_catalog(&self) -> Option<Arc<crate::model_runtime::ModelCatalog>> {
+        self.model_catalog.clone()
+    }
+
     fn original_lane_anchor(&self, input: &NewModelLane) -> Option<String> {
         if input.provider_kind != ModelLaneProviderKind::LocalRuntime {
             return None;

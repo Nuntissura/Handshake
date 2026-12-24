@@ -629,6 +629,51 @@ pub struct ModelRuntimeLlmClient {
     model_id: ModelId,
     profile: ModelProfile,
     flight_recorder: Arc<dyn FlightRecorder>,
+    pinned: Option<PinnedInProcessRun>,
+}
+
+/// An Engine Profile that every request of a client must keep to, with what was observed after the load of its model.
+pub(crate) struct PinnedInProcessRun {
+    pub(crate) profile: handshake_dexterity::ResolvedProfile,
+    pub(crate) content_sha256: String,
+    pub(crate) runtime: handshake_dexterity::RuntimeCapability,
+    pub(crate) context_tokens: u32,
+    /// Counts the tokens of a prompt with the tokenizer of the loaded model.
+    pub(crate) count_prompt: Arc<dyn Fn(&str) -> Result<u64, ModelRuntimeError> + Send + Sync>,
+}
+
+impl PinnedInProcessRun {
+    /// The sampling of the profile and the size of the prompt, when the profile allows this request. A prompt that
+    /// leaves no room for the answer is [`LlmError::BudgetExceeded`].
+    fn admit(
+        &self,
+        req: &CompletionRequest,
+        max_tokens: u32,
+    ) -> Result<(crate::model_runtime::SamplingParams, u64), LlmError> {
+        let refused = |reason: String| LlmError::ProviderError(reason);
+        let preset = &self.profile.profile().preset;
+        let sampling = crate::model_runtime::built_in_profile::sampling_params(&preset.sampling)
+            .ok_or_else(|| refused("the engine profile is not for an engine inside the backend".into()))?;
+        if max_tokens != preset.max_tokens || Some(req.temperature) != sampling.temperature
+            || !req.stop_sequences.is_empty() || req.cloud_escalation.is_some()
+        {
+            return Err(refused("the request asks for other settings than its engine profile".into()));
+        }
+        let prompt_tokens = (self.count_prompt)(&req.prompt).map_err(|error| refused(error.to_string()))?;
+        self.profile.check_in_process(&handshake_dexterity::InProcessRun {
+            content_sha256: &self.content_sha256,
+            runtime: self.runtime,
+            context_tokens: self.context_tokens,
+            prompt_tokens,
+        }).map_err(|error| match error {
+            handshake_dexterity::Error::PromptLeavesNoRoom { prompt_tokens, max_tokens, context_limit } => {
+                let room = u64::from(context_limit.saturating_sub(max_tokens));
+                LlmError::BudgetExceeded(u32::try_from(prompt_tokens.saturating_sub(room)).unwrap_or(u32::MAX))
+            }
+            error => refused(error.to_string()),
+        })?;
+        Ok((sampling, prompt_tokens))
+    }
 }
 
 /// Finite default request ceiling for the coordinator's single-runtime adapter.
@@ -708,7 +753,18 @@ impl ModelRuntimeLlmClient {
             model_id,
             profile: ModelProfile::new(model_id.to_string(), MODEL_RUNTIME_LLM_MAX_TOKENS),
             flight_recorder,
+            pinned: None,
         }
+    }
+
+    /// Hold every request to an Engine Profile. Such a client answers only as a whole, not as a stream.
+    pub(crate) fn pinned_to(mut self, run: PinnedInProcessRun) -> Self {
+        self.profile = ModelProfile::new(
+            self.model_id.to_string(),
+            run.profile.profile().preset.context_limit,
+        );
+        self.pinned = Some(run);
+        self
     }
 
     /// Coordinator-only construction. The explicit contextual stream marks
@@ -758,8 +814,12 @@ impl ModelRuntimeLlmClient {
     }
 
     fn validated_dispatch(&self, req: GenerateRequest) -> TokenStream {
-        if let Err(error) = self
-            .validate_model_id(req.id)
+        let unpinned = match self.pinned {
+            Some(_) => Err("a model with an engine profile answers only as a whole".to_string()),
+            None => Ok(()),
+        };
+        if let Err(error) = unpinned
+            .and_then(|()| self.validate_model_id(req.id))
             .and_then(|()| self.validate_max_tokens(req.max_tokens))
         {
             return Box::pin(futures::stream::once(async move {
@@ -1034,60 +1094,54 @@ impl ModelRuntimeLlmClient {
         let started = std::time::Instant::now();
         let prompt_tokens = req.prompt.split_whitespace().count() as u64;
         let prompt_hash = Some(sha256_hex(req.prompt.as_bytes()));
-        if req.model_id != self.model_id.to_string() {
-            let error = LlmError::ProviderError(format!(
+        let max_tokens = req.max_tokens.unwrap_or(match &self.pinned {
+            Some(run) => run.profile.profile().preset.max_tokens,
+            None => self.profile.max_context_tokens,
+        });
+        // A refusal comes before `mark_dispatch`, so the caller knows that nothing has run.
+        let admitted = if req.model_id == self.model_id.to_string() {
+            self.validate_max_tokens(max_tokens).map_err(LlmError::ProviderError)
+                .and_then(|()| match &self.pinned {
+                    Some(run) => run.admit(&req, max_tokens),
+                    None => Ok((
+                        crate::model_runtime::SamplingParams { temperature: Some(req.temperature), ..Default::default() },
+                        prompt_tokens,
+                    )),
+                })
+        } else {
+            Err(LlmError::ProviderError(format!(
                 "runtime adapter is bound to model {}, not {}",
                 self.model_id, req.model_id
-            ));
-            record_runtime_inference_event(
-                &self.flight_recorder,
-                runtime_inference_event(
-                    req.trace_id,
-                    &req.model_id,
-                    prompt_tokens,
-                    0,
-                    prompt_hash,
-                    None,
-                    (started.elapsed().as_millis() as u64).max(1),
-                    "error",
-                    Some(error.to_string()),
-                    None,
-                    None,
-                ),
-            )
-            .await;
-            return Err(error);
-        }
-        let max_tokens = req.max_tokens.unwrap_or(self.profile.max_context_tokens);
-        if let Err(reason) = self.validate_max_tokens(max_tokens) {
-            let error = LlmError::ProviderError(reason);
-            record_runtime_inference_event(
-                &self.flight_recorder,
-                runtime_inference_event(
-                    req.trace_id,
-                    &req.model_id,
-                    prompt_tokens,
-                    0,
-                    prompt_hash,
-                    None,
-                    (started.elapsed().as_millis() as u64).max(1),
-                    "error",
-                    Some(error.to_string()),
-                    None,
-                    None,
-                ),
-            )
-            .await;
-            return Err(error);
-        }
+            )))
+        };
+        let (sampling, prompt_tokens) = match admitted {
+            Ok(admitted) => admitted,
+            Err(error) => {
+                record_runtime_inference_event(
+                    &self.flight_recorder,
+                    runtime_inference_event(
+                        req.trace_id,
+                        &req.model_id,
+                        prompt_tokens,
+                        0,
+                        prompt_hash,
+                        None,
+                        (started.elapsed().as_millis() as u64).max(1),
+                        "error",
+                        Some(error.to_string()),
+                        None,
+                        None,
+                    ),
+                )
+                .await;
+                return Err(error);
+            }
+        };
         if let Some(control) = control { control.mark_dispatch(InvocationResourceKind::Native); }
         let mut stream = self.dispatch_generate(GenerateRequest {
             id: self.model_id,
             prompt: req.prompt.clone().into(),
-            sampling: crate::model_runtime::SamplingParams {
-                temperature: Some(req.temperature),
-                ..Default::default()
-            },
+            sampling,
             lora_overrides: Vec::new(),
             steering_overrides: Vec::new(),
             kv_prefix_handle: None,

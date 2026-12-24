@@ -269,6 +269,32 @@ pub(crate) fn parse_gguf_tokenizer_metadata(
     })
 }
 
+/// The context length that a GGUF model declares for its own architecture. Reads the metadata only.
+pub(crate) fn gguf_context_length(path: &Path) -> Result<Option<u32>, ModelRuntimeError> {
+    let mut reader = open_reader(path)?;
+    read_magic_version(&mut reader, path)?;
+    let _tensor_count = read_u64(&mut reader, path, "tensor_count")?;
+    let metadata_count = read_u64(&mut reader, path, "metadata_kv_count")?;
+    let mut architecture = None;
+    let mut declared = Vec::new();
+    for _ in 0..metadata_count {
+        let key = read_string(&mut reader, path, "metadata key")?;
+        let value_type = read_u32(&mut reader, path, "metadata value type")?;
+        if key == "general.architecture" && value_type == GGUF_TYPE_STRING {
+            architecture = Some(read_string(&mut reader, path, &key)?);
+        } else if let Some(owner) = key.strip_suffix(".context_length") {
+            declared.push((owner.to_owned(), read_token_id(&mut reader, value_type, path, &key)?));
+        } else {
+            skip_value(&mut reader, value_type, path, 0)?;
+        }
+        let found = declared.iter().find(|(owner, _)| Some(owner) == architecture.as_ref());
+        if let Some((_, length)) = found {
+            return Ok(Some(*length).filter(|length| *length > 0));
+        }
+    }
+    Ok(None)
+}
+
 fn default_n_threads() -> u32 {
     std::thread::available_parallelism()
         .map(|threads| threads.get().min(8) as u32)

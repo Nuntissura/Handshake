@@ -17050,6 +17050,11 @@ fn sanitize_operator_chat_inventory(
     for row in &mut inventory.local {
         let Some(snapshot) = row.engine_profile.as_ref() else {
             row.ready = false;
+            // The offer is only what the backend can accept again.
+            row.standard_engine_profile = row.standard_engine_profile.take().filter(|offer|
+                handshake_dexterity::Registry::new(vec![offer.profile.clone()])
+                    .and_then(|registry| registry.resolve(&offer.profile.id))
+                    .is_ok_and(|canonical| canonical.fingerprint() == offer.fingerprint));
             if row.model_id.trim().is_empty()
                 || !unavailable_models.insert(row.model_id.clone())
             {
@@ -17146,6 +17151,47 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
                 .map_err(|e| e.to_string());
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some(result);
+            }
+        });
+    }
+
+    fn make_engine_profile(
+        &self,
+        workspace_id: &str,
+        profile: EngineProfileSnapshotV1,
+        cell: crate::operator_chat_pane::MadeProfileCell,
+    ) {
+        let client = self.client.clone();
+        let account = self.authenticated_context.clone();
+        let url = format!("{}/workspaces/{}/engine-profiles", self.base_url, encode_path_segment(workspace_id));
+        self.runtime.spawn(async move {
+            let result = async {
+                let known: EngineProfileRegistryV1 = serde_json::from_value(authenticated_json_expect_success(
+                    &client, account.clone(), "GET", client.get(&url).timeout(Duration::from_secs(5)),
+                ).await?).map_err(|error| AppError::Parse(error.to_string()))?;
+                // Another window can have made the same profile in the meantime.
+                if known.profiles.iter().any(|definition| !definition.tombstoned
+                    && definition.revisions.last() == Some(&profile))
+                {
+                    return Ok(());
+                }
+                let request = EngineProfileMutationRequestV1 {
+                    request_id: uuid::Uuid::new_v4(),
+                    reason: "operator_standard_engine_profile".to_owned(),
+                    expected_registry_generation: known.registry_generation,
+                    expected_active_generation: known.active_generation,
+                    mutation: EngineProfileMutationV1::Create { snapshot: profile },
+                };
+                authenticated_json_expect_success(
+                    &client, account, "POST",
+                    client.post(&url).timeout(Duration::from_secs(5)).json(&request),
+                ).await.map(|_| ())
+            }.await;
+            if let Err(error) = &result {
+                tracing::warn!(%error, "the standard engine profile was not made");
+            }
+            if let Ok(mut slot) = cell.lock() {
+                *slot = Some(result.map_err(|_: AppError| ()));
             }
         });
     }

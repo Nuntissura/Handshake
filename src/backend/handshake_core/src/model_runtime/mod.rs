@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod built_in_profile;
 pub mod candle;
 pub mod capabilities;
 pub mod catalog;

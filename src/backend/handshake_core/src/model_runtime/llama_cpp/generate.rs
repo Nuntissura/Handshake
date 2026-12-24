@@ -234,6 +234,33 @@ pub(super) fn native_generate_stream(
     }))
 }
 
+/// Decodes `tokens` from `first_position` on, in parts of the batch size of the context, and asks for the output of the
+/// last one. llama.cpp ends the whole process when one call gets more tokens than its batch size. Returns the index
+/// of the last token in the last part.
+#[cfg(feature = "llama-cpp-runtime-engine")]
+pub(super) fn decode_in_parts(
+    context: &mut llama_cpp_2::context::LlamaContext<'_>,
+    tokens: &[llama_cpp_2::token::LlamaToken],
+    first_position: usize,
+) -> Result<i32, String> {
+    let part_size = usize::try_from(context.n_batch()).unwrap_or(1).max(1);
+    let end = first_position.saturating_add(tokens.len());
+    let mut position = first_position;
+    let mut last_index = 0;
+    for part in tokens.chunks(part_size) {
+        let mut batch = llama_cpp_2::llama_batch::LlamaBatch::new(part.len(), 1);
+        for token in part {
+            let at = i32::try_from(position).map_err(|error| format!("a token position does not fit i32: {error}"))?;
+            position += 1;
+            batch.add(*token, at, &[0], position == end)
+                .map_err(|error| format!("a token could not be added to the llama.cpp batch: {error}"))?;
+        }
+        context.decode(&mut batch).map_err(|error| format!("llama.cpp decode failed: {error}"))?;
+        last_index = batch.n_tokens().saturating_sub(1);
+    }
+    Ok(last_index)
+}
+
 #[cfg(feature = "llama-cpp-runtime-engine")]
 fn run_native_generation(
     native: Arc<super::context::NativeLlamaCppBackend>,
@@ -328,32 +355,9 @@ fn run_native_generation(
         ),
     );
 
-    let mut batch = LlamaBatch::new(suffix_tokens.len(), 1);
-    let last_prompt_index =
-        i32::try_from(prompt_tokens.len().saturating_sub(1)).map_err(|error| {
-            ModelRuntimeError::GenerateError(format!(
-                "prompt token count does not fit i32: {error}"
-            ))
-        })?;
-    for (offset, token) in suffix_tokens.iter().copied().enumerate() {
-        let absolute_position = prefix_token_count.saturating_add(offset);
-        let position = i32::try_from(absolute_position).map_err(|error| {
-            ModelRuntimeError::GenerateError(format!("prompt position does not fit i32: {error}"))
-        })?;
-        batch
-            .add(token, position, &[0], position == last_prompt_index)
-            .map_err(|error| {
-                ModelRuntimeError::GenerateError(format!(
-                    "failed to add prompt token to llama.cpp batch: {error}"
-                ))
-            })?;
-    }
-
-    context.decode(&mut batch).map_err(|error| {
-        ModelRuntimeError::GenerateError(format!("llama.cpp prompt decode failed: {error}"))
-    })?;
-
-    let mut last_sample_index = batch.n_tokens().saturating_sub(1);
+    let mut last_sample_index = decode_in_parts(&mut context, suffix_tokens, prefix_token_count)
+        .map_err(|error| ModelRuntimeError::GenerateError(format!("prompt: {error}")))?;
+    let mut batch = LlamaBatch::new(1, 1);
     let current_position_start = i32::try_from(prompt_tokens.len()).map_err(|error| {
         ModelRuntimeError::GenerateError(format!("prompt token count does not fit i32: {error}"))
     })?;

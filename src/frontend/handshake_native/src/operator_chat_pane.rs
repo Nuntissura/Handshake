@@ -155,6 +155,11 @@ pub struct OperatorChatModelRow {
     pub ready: bool,
     #[serde(default)]
     pub engine_profile: Option<EngineProfileSnapshotV1>,
+    /// For a loaded model without a profile: the profile with ordinary settings that one click makes.
+    #[serde(default)]
+    pub standard_engine_profile: Option<EngineProfileSnapshotV1>,
+    #[serde(default)]
+    pub no_engine_profile_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -312,6 +317,37 @@ pub(crate) fn usable_models(inventory: &OperatorChatModelInventory) -> Vec<Usabl
     local.chain(cloud).chain(cli).collect()
 }
 
+/// The button at a loaded model that has no engine profile yet.
+pub(crate) struct ProfileOffer {
+    pub profile: EngineProfileSnapshotV1,
+    pub label: String,
+    pub author_id: String,
+}
+
+pub(crate) fn profile_offers(inventory: &OperatorChatModelInventory) -> Vec<ProfileOffer> {
+    inventory.local.iter().filter(|row| row.engine_profile.is_none()).filter_map(|row| {
+        let profile = row.standard_engine_profile.clone()?;
+        Some(ProfileOffer {
+            label: format!("Local: {} needs a profile. Make one with the standard settings", row.display_name),
+            author_id: format!("operator-chat.needs-profile.{}",
+                profile.profile.model.content_sha256.chars().take(12).collect::<String>()),
+            profile,
+        })
+    }).collect()
+}
+
+/// Why a loaded model can have no engine profile, one sentence for each such model.
+pub(crate) fn models_that_cannot_have_a_profile(inventory: &OperatorChatModelInventory) -> Vec<String> {
+    inventory.local.iter().filter_map(|row| {
+        let name = &row.display_name;
+        Some(match row.no_engine_profile_reason.as_deref()? {
+            "context_length_unknown" => format!("{name} cannot answer in a chat yet: it does not state how much text it can take, and an engine profile needs that number. This is so for Mamba2 and RWKV models."),
+            "model_files_unreadable" => format!("{name} cannot answer in a chat now: its files could not be read, so no engine profile can be made."),
+            _ => return None,
+        })
+    }).collect()
+}
+
 pub(crate) const NO_MODEL_HINT: &str = "No model can answer yet. A local model needs an engine profile (Settings > \
 Engine Profiles) and must be loaded. A cloud model needs a key, and Claude Code or Codex needs a sign-in \
 (Settings > Cloud Models). Then read the models again.";
@@ -323,7 +359,7 @@ pub(crate) fn launch_refusal_reason(error: &str) -> Option<&'static str> {
     }
     let code = error.strip_suffix(')')?.rsplit_once('(')?.1;
     Some(match code {
-        "HSK-403-PROTECTED-RESOURCE" => "This sign-in may not start it. A cloud model and a command-line tool start only for the Owner of the workspace, signed in as a person.",
+        "HSK-403-PROTECTED-RESOURCE" => "This sign-in may not start it. A cloud model, a command-line tool and a model inside the backend start only for the Owner of the workspace, signed in as a person.",
         "workspace_activation_required" => "The workspace is not open yet. Wait a moment and try again.",
         "launch_failed_closed" => "The model could not be started, or it ended with an error. Another chat may still run in the same folder: wait for its end or name another folder.",
         "invalid_owner_session" => "The chosen session has ended. Choose \"Your chat in this workspace\".",
@@ -332,6 +368,7 @@ pub(crate) fn launch_refusal_reason(error: &str) -> Option<&'static str> {
         "bad_request" => "The backend did not accept the folder, the model or the text.",
         "launch_not_wired" => "This backend cannot start chats.",
         "role_authority_authentication_unavailable" => "The backend could not check your sign-in. Try again.",
+        "engine_profile_prompt_too_long" => "The text is too long for this engine profile, and nothing was sent to the model. Shorten the text, or choose a profile with a larger context limit.",
         code if code.starts_with("engine_profile_") => "The engine profile has changed or cannot be used. Read the models again and choose one.",
         _ => return None,
     })
@@ -1054,6 +1091,12 @@ fn local_time(at: chrono::DateTime<chrono::Utc>) -> String {
 pub trait OperatorChatBackend: Send + Sync {
     /// Enumerate the picker inventory into `cell` (`GET /operator-chat/models`).
     fn fetch_models(&self, cell: ModelsCell);
+    /// Store a new engine profile in the workspace, after a click of the person.
+    fn make_engine_profile(&self, _workspace_id: &str, _profile: EngineProfileSnapshotV1, cell: MadeProfileCell) {
+        if let Ok(mut slot) = cell.lock() {
+            *slot = Some(Err(()));
+        }
+    }
     /// Accept an operator model selection (F6). The pane takes the choice only after an `Ok`. In production the
     /// launch stores its audit, because the audit belongs to a run.
     fn record_selection(
@@ -1123,6 +1166,10 @@ impl OperatorChatRoutingAction {
         }
     }
 }
+
+pub type MadeProfileCell = Arc<Mutex<Option<Result<(), ()>>>>;
+pub(crate) const PROFILE_NOT_MADE: &str =
+    "The profile was not made. You need a sign-in that may change this workspace. Read the models again and try once more.";
 
 pub type RoutingCell = Arc<Mutex<Option<Result<serde_json::Value, OperatorChatRoutingFailure>>>>;
 
@@ -1251,6 +1298,9 @@ struct OperatorChatUiState {
     pending_launch: bool,
     pending_launch_request: Option<PendingLaunch>,
     local_candidate: Option<(OperatorChatLaunchSelection, String)>,
+    /// The profile that is being made, and then the one to choose when the models are read again.
+    making_profile: Option<(EngineProfileSnapshotV1, MadeProfileCell)>,
+    choose_profile: Option<EngineProfileSnapshotV1>,
     routing_request_json: String,
     routing_results: std::collections::BTreeMap<OperatorChatRoutingAction, RoutingExecutionProjection>,
     routing_errors: std::collections::BTreeMap<OperatorChatRoutingAction, String>,
@@ -1280,7 +1330,16 @@ impl OperatorChatUiState {
 
     fn waits_for_an_answer(&self) -> bool {
         self.pending_models || self.pending_selection.is_some() || self.pending_launch
-            || self.transcript.pending.is_some()
+            || self.transcript.pending.is_some() || self.making_profile.is_some()
+    }
+
+    fn choose_local(&mut self, selection: OperatorChatLaunchSelection, display: String) {
+        self.pending_selection = None;
+        self.selected = None;
+        self.selected_model = format!("Pending profile: {display}");
+        self.local_candidate = Some((selection, display));
+        self.choose_profile = None;
+        self.error = None;
     }
 
     fn owner_session_is_canonical_and_available(&self) -> bool {
@@ -1383,6 +1442,13 @@ impl OperatorChatUiState {
                 "Inventory refresh cleared selection: {}. Select an available row before launch.",
                 invalidated.join("; ")
             ));
+        }
+        if let Some(made) = self.choose_profile.take().filter(|_| !self.pending_launch) {
+            let display = made.profile.preset.name.clone();
+            let selection = OperatorChatLaunchSelection::local(made);
+            if self.selection_is_canonical_and_available(&selection) {
+                self.choose_local(selection, display);
+            }
         }
     }
 
@@ -1603,7 +1669,27 @@ impl OperatorChatLaunchPaneFactory {
         });
     }
 
+    /// After the profile is made, the models are read anew: a read that is under way may not know it yet.
+    fn drain_made_profile(&self) {
+        {
+            let Ok(mut state) = self.state.lock() else { return; };
+            let result = state.making_profile.as_ref()
+                .and_then(|(_, cell)| cell.lock().ok().and_then(|mut cell| cell.take()));
+            let Some(result) = result else { return; };
+            let made = state.making_profile.take().map(|(profile, _)| profile);
+            if result.is_err() {
+                state.error = Some(PROFILE_NOT_MADE.to_owned());
+                return;
+            }
+            state.choose_profile = made;
+            state.models_cell = ModelsCell::default();
+            state.pending_models = false;
+        }
+        self.refresh_models();
+    }
+
     fn drain_cells(&self) {
+        self.drain_made_profile();
         let (models_cell, launch_cell, routing_cells) = {
             let Ok(state) = self.state.lock() else { return; };
             (state.models_cell.clone(),
@@ -2468,6 +2554,8 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         let mut waiting_step = None;
         let mut earlier_action = None;
         let mut select_model: Option<(OperatorChatLaunchSelection, String)> = None;
+        let mut make_profile: Option<ProfileOffer> = None;
+        let mut made_request = None;
         let mut select_session: Option<String> = None;
         let mut audit_selection: Option<(OperatorChatLaunchSelection, Option<String>, SelectionCell)> = None;
 
@@ -2542,7 +2630,24 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             if state.pending_models {
                 ui.label("Enumerating models...");
             }
-            for row in &state.inventory.local {
+            for offer in profile_offers(&state.inventory) {
+                let free = !state.pending_models && !state.pending_launch && state.making_profile.is_none();
+                if free && labelled_button(ui, &offer.author_id, &offer.label) {
+                    make_profile = Some(offer);
+                } else if !free {
+                    labelled_disabled_button(ui, &offer.author_id, &offer.label);
+                }
+            }
+            if state.making_profile.is_some() {
+                ui.label("Making the engine profile...");
+            }
+            for reason in models_that_cannot_have_a_profile(&state.inventory) {
+                ui.add(egui::Label::new(reason).wrap());
+            }
+            // The lines above speak for a model that is loaded and has no profile.
+            for row in state.inventory.local.iter()
+                .filter(|row| row.standard_engine_profile.is_none() && row.no_engine_profile_reason.is_none())
+            {
                 let author = row.engine_profile.as_ref().map(profile_selection_author_id)
                     .unwrap_or_else(|| model_selection_author_id("local", None, &row.model_id));
                 let row_ready = !state.profile_inventory_stale && row.ready && row.engine_profile.is_some();
@@ -2638,7 +2743,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             }
 
             if !state.inventory.inventory_source.is_empty() && !state.pending_models
-                && usable_models(&state.inventory).is_empty()
+                && usable_models(&state.inventory).is_empty() && profile_offers(&state.inventory).is_empty()
             {
                 labelled_line(ui, NO_MODEL_AUTHOR_ID, NO_MODEL_HINT);
             }
@@ -2845,12 +2950,9 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         }
         if let Some((selection, display)) = select_model {
             if !state.pending_launch && selection.lane_kind == "local" {
-                state.pending_selection = None;
-                state.selected = None;
-                state.selected_model = format!("Pending profile: {display}");
-                state.local_candidate = Some((selection, display));
-                state.error = None;
+                state.choose_local(selection, display);
             } else if !state.pending_launch && state.pending_selection.is_none() {
+                state.choose_profile = None;
                 state.selected = None;
                 state.selected_model.clear();
                 state.local_candidate = None;
@@ -2865,6 +2967,12 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 state.error = None;
             }
         }
+        if let Some(offer) = make_profile {
+            let cell = MadeProfileCell::default();
+            state.making_profile = Some((offer.profile.clone(), cell.clone()));
+            state.error = None;
+            made_request = Some((offer, state.workspace_id.clone(), cell));
+        }
         let earlier = &mut state.earlier;
         let (earlier_request, earlier_text, earlier_author) = match earlier_action {
             Some(EarlierAction::Refresh) => (earlier.request(false), None, EARLIER_REFRESH_AUTHOR_ID.to_owned()),
@@ -2877,6 +2985,10 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         };
         drop(state);
 
+        if let (Some((offer, workspace, cell)), Some(client)) = (made_request, &self.client) {
+            client.make_engine_profile(&workspace, offer.profile, cell);
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &offer.author_id);
+        }
         if let Some((act, request, author)) = waiting_step {
             if self.answer_waiting_work(act, request) {
                 crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), author);
@@ -3203,7 +3315,7 @@ mod client_safety_tests {
                 parent_session_id: Some("root".to_owned()), label: "Owner".to_owned(), status: "available".to_owned() }],
             local: vec![OperatorChatModelRow { model_id: snapshot.profile.model.id.clone(),
                 engine_profile: Some(snapshot.clone()), display_name: "Profile".to_owned(),
-                runtime_binding: "genie_x".to_owned(), ready: true }],
+                runtime_binding: "genie_x".to_owned(), ready: true, ..Default::default() }],
             ..Default::default()
         };
         let old_cell = {

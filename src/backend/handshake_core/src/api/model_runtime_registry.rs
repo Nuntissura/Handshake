@@ -1386,7 +1386,7 @@ type EngineProfileApiError = (StatusCode, Json<Value>);
 fn engine_profile_api_error(error: crate::model_runtime::EngineProfileError) -> EngineProfileApiError {
     use crate::model_runtime::EngineProfileError as Error;
     let status = match &error {
-        Error::InvalidProfile | Error::FingerprintMismatch => StatusCode::BAD_REQUEST,
+        Error::InvalidProfile(_) | Error::FingerprintMismatch => StatusCode::BAD_REQUEST,
         Error::Conflict => StatusCode::CONFLICT,
         Error::ProfileUnavailable => StatusCode::NOT_FOUND,
         Error::ScopeDenied => StatusCode::FORBIDDEN,
@@ -1394,7 +1394,9 @@ fn engine_profile_api_error(error: crate::model_runtime::EngineProfileError) -> 
         Error::Integrity => StatusCode::INTERNAL_SERVER_ERROR,
         Error::StorageUnavailable => StatusCode::SERVICE_UNAVAILABLE,
     };
-    (status, Json(json!({"error": error.to_string()})))
+    let mut body = json!({"error": error.to_string()});
+    if let Error::InvalidProfile(detail) = &error { body["detail"] = json!(detail); }
+    (status, Json(body))
 }
 
 async fn engine_profile_authority(

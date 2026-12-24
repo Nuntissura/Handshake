@@ -203,6 +203,7 @@ impl OperatorChatBackend for RejectingSelectionBackend {
                 display_name: "Rejected local model".to_owned(),
                 runtime_binding: "candle".to_owned(),
                 ready: true,
+                ..Default::default()
             }],
             ..Default::default()
         }));
@@ -330,6 +331,7 @@ fn operator_chat_model_select_fires_audit_and_launch_renders_fetched_transcript(
                     display_name: "Local Model 1".to_string(),
                     runtime_binding: "candle".to_string(),
                     ready: true,
+                    ..Default::default()
                 },
                 OperatorChatModelRow {
                     model_id: "local-model-unavailable".to_string(),
@@ -337,6 +339,7 @@ fn operator_chat_model_select_fires_audit_and_launch_renders_fetched_transcript(
                     display_name: "Unavailable Local Model".to_string(),
                     runtime_binding: "candle".to_string(),
                     ready: false,
+                    ..Default::default()
                 },
             ],
             cloud_byok: vec![OperatorChatCloudRow {
@@ -766,6 +769,7 @@ fn deferred_inventory(owner_available: bool) -> OperatorChatModelInventory {
             engine_profile: Some(component_profile("deferred-component-model")),
             display_name: "Deferred component profile".to_owned(),
             runtime_binding: "component-only".to_owned(), ready: true,
+            ..Default::default()
         }],
         sessions: vec![OperatorChatSessionRow {
             session_id: "component-owner".to_owned(),
