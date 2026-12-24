@@ -570,6 +570,8 @@ pub const ATELIER_CKC_SELECTED_MEDIA_ATTRIBUTION_AUTHOR_ID: &str =
 pub const ATELIER_CKC_SELECTED_MEDIA_STATUS_AUTHOR_ID: &str = "atelier-ckc-selected-media-status";
 pub const ATELIER_CKC_SELECTED_MEDIA_INSERT_AUTHOR_ID: &str = "atelier-ckc-selected-media-insert";
 pub const ATELIER_CKC_SELECTED_MEDIA_CANVAS_AUTHOR_ID: &str = "atelier-ckc-selected-media-canvas";
+/// The button that places the shown sheet's character card on the active canvas (MT-033).
+pub const ATELIER_CKC_SHEET_CANVAS_AUTHOR_ID: &str = "atelier-ckc-sheet-place-on-canvas";
 /// Prefix of the insert button under a draggable album, folder or source-URL row: prefix + row id.
 pub const ATELIER_CKC_ROW_INSERT_AUTHOR_ID_PREFIX: &str = "atelier-ckc-insert--";
 pub const ATELIER_CKC_MEDIA_NOTES_EDITOR_AUTHOR_ID: &str = "atelier-ckc-media-notes-editor";
@@ -3718,9 +3720,73 @@ fn apply_ckc_moodboard_snapshot_row(
     Ok((None, projection, snapshot_ref))
 }
 
+/// MT-033: selects the item a canvas card stands for among the loaded characters.
+fn apply_pending_ckc_open(state: &mut AtelierPanelState) {
+    let Some(item) = state.ckc_pending_open.take() else {
+        return;
+    };
+    let id = item.item_id.as_str();
+    let found = state
+        .ckc_characters
+        .iter()
+        .enumerate()
+        .find_map(|(index, character)| match item.item_kind {
+            AtelierItemKind::Character => (character.character_ref() == id
+                || id.strip_prefix("atelier://character/")
+                    == Some(character.character_internal_id.as_str()))
+            .then(|| (index, CkcBookMode::Sheet, None, None)),
+            AtelierItemKind::Moodboard => character
+                .moodboard_documents
+                .iter()
+                .find(|moodboard| moodboard.document_ref == id)
+                .map(|moodboard| {
+                    let document = Some(moodboard.document_id.clone());
+                    (index, CkcBookMode::Moodboard, document, None)
+                }),
+            _ => character.media_albums.iter().find_map(|album| {
+                let member = album.members.iter().find(|member| {
+                    member.media_ref == id
+                        || id.strip_prefix("atelier://media/") == Some(member.asset_id.as_str())
+                })?;
+                let key = ckc_media_occurrence_key(&album.collection_id, &member.asset_id);
+                let selection = Some((album.collection_id.clone(), key));
+                Some((index, state.ckc_book_mode, None, selection))
+            }),
+        });
+    let Some((index, mode, moodboard, media)) = found else {
+        state.ckc_refresh_status = format!(
+            "\"{}\" is not among the loaded characters or album pages; refresh the saved sheets or \
+             page through the character's albums, then open it again.",
+            item.display_label()
+        );
+        return;
+    };
+    state.ckc_create_request = None;
+    if state.ckc_selected_index != index {
+        state.ckc_selected_index = index;
+        state.ckc_last_export = None;
+        state.ckc_selected_media_key = None;
+        state.ckc_selected_album_collection_id = None;
+        state.ckc_selected_sheet_artifact_link_id = None;
+        state.ckc_sheet_artifact_reuse_ref.clear();
+    }
+    state.ckc_book_mode = mode;
+    if moodboard.is_some() {
+        state.ckc_active_moodboard_document_id = moodboard;
+    }
+    if let Some((collection_id, media_key)) = media {
+        state.ckc_selected_album_collection_id = Some(collection_id);
+        state.ckc_selected_media_key = Some(media_key);
+    }
+}
+
 #[derive(Debug)]
 struct AtelierPanelState {
     active_tab: AtelierPanelTab,
+    /// The item a canvas card asked to open, until the characters are loaded.
+    ckc_pending_open: Option<AtelierRef>,
+    /// A card was opened here, so stored start-up settings no longer move the view.
+    ckc_opened_item: bool,
     ckc_book_mode: CkcBookMode,
     ckc_characters: Vec<CkcCharacterRecord>,
     ckc_selected_index: usize,
@@ -4274,6 +4340,8 @@ impl Default for AtelierPanelState {
                     .to_owned(),
             ckc_active_story_document_id: None,
             ckc_active_moodboard_document_id: None,
+            ckc_pending_open: None,
+            ckc_opened_item: false,
             ckc_moodboard_conflict_recovery: false,
             ckc_character_notes_buffer: String::new(),
             ckc_character_notes_source_key: None,
@@ -4742,6 +4810,10 @@ fn settings_clamped_padding(row: &AtelierPreferenceRow, fallback: i32) -> i32 {
 /// defaults this session. This prevents Save/Reset from yanking the active tab and
 /// prevents overriding a `GO>Atelier>Posekit` deep-link (singleton panel race).
 fn seed_settings_live_nav(state: &mut AtelierPanelState, rows: &[AtelierPreferenceRow]) {
+    // "Open in Atelier" from a canvas card is such a navigation.
+    if state.ckc_opened_item {
+        return;
+    }
     for row in rows {
         match row.key.as_str() {
             SETTINGS_KEY_LANDING_TAB => {
@@ -7593,6 +7665,12 @@ impl AtelierPanel {
         self.runtime().set_active_tab(tab);
     }
 
+    /// MT-033: asks CastKit to select a character, moodboard or album member; it does so as soon as
+    /// the characters are loaded.
+    pub fn open_atelier_item(&self, item: &AtelierRef) {
+        self.runtime().open_atelier_item(item);
+    }
+
     pub fn set_model_ops_active_lease_thread_id(&self, thread_id: impl Into<String>) {
         self.runtime().set_model_ops_active_lease_thread_id(thread_id);
     }
@@ -7763,6 +7841,14 @@ impl AtelierPanelRuntime {
     pub fn set_active_tab(&self, tab: AtelierPanelTab) {
         if let Ok(mut state) = self.state.lock() {
             state.active_tab = tab;
+        }
+    }
+
+    pub fn open_atelier_item(&self, item: &AtelierRef) {
+        if let Ok(mut state) = self.state.lock() {
+            state.active_tab = AtelierPanelTab::CastkitCodex;
+            state.ckc_pending_open = Some(item.clone());
+            state.ckc_opened_item = true;
         }
     }
 
@@ -11130,6 +11216,9 @@ impl AtelierPanelRuntime {
             state.ckc_characters = seeded_ckc_characters();
             state.ckc_selected_index = 0;
         }
+        if self.ckc_client.is_none() || state.ckc_backend_loaded {
+            apply_pending_ckc_open(&mut state);
+        }
         ui.horizontal_wrapped(|ui| {
             let refresh = ui.add_enabled(
                 self.ckc_client.is_some() && !state.ckc_loading && state.ckc_head_request.is_none(),
@@ -11961,7 +12050,19 @@ impl AtelierPanelRuntime {
             let sheet_version_ref = character
                 .sheet_version_ref()
                 .unwrap_or_else(|| "pending-first-sheet-version".to_owned());
-            let sheet_ref_response = ui.label(format!("sheet_version_ref: {sheet_version_ref}"));
+            let sheet_ref_text = format!("sheet_version_ref: {sheet_version_ref}");
+            // MT-033: the shown sheet drags and places like the other Atelier items.
+            let sheet_ref_response = match &sheet_ref {
+                Some(reference) => {
+                    ui.dnd_drag_source(
+                        egui::Id::new(ATELIER_CKC_SHEET_VERSION_REF_AUTHOR_ID),
+                        DragPayload::AtelierRef(reference.clone()),
+                        |ui| ui.label(&sheet_ref_text),
+                    )
+                    .response
+                }
+                None => ui.label(&sheet_ref_text),
+            };
             emit_node(
                 ui.ctx(),
                 sheet_ref_response.id,
@@ -11970,6 +12071,14 @@ impl AtelierPanelRuntime {
                 &sheet_version_ref,
                 false,
             );
+            if let Some(reference) = &sheet_ref {
+                self.ckc_action_button(
+                    ui,
+                    ATELIER_CKC_SHEET_CANVAS_AUTHOR_ID,
+                    "Place on Canvas",
+                    AtelierPanelAction::PlaceOnActiveCanvas(reference.clone()),
+                );
+            }
             // MT-037 (F1): sheet-version persistence status + backend-mode receipt. Without a backend the
             // local "Append sheet version" mints a sheet_version_ref that otherwise looks identical to a
             // persisted backend version — surface that it is a local-preview, not-persisted write.

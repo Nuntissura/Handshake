@@ -3801,6 +3801,8 @@ DEFINE INDEX OVERWRITE idx_knowledge_sources_root ON TABLE knowledge_sources FIE
 DEFINE INDEX OVERWRITE idx_knowledge_sources_stale ON TABLE knowledge_sources FIELDS stale;
 DEFINE INDEX OVERWRITE idx_knowledge_sources_content_hash ON TABLE knowledge_sources FIELDS content_hash;
 
+DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources FIELDS provenance.rich_document_id;
+
 -- 0133_knowledge_index_runs
 DEFINE TABLE OVERWRITE knowledge_index_runs SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt120_index_run_access($this, false) FOR create WHERE created_in_session_id = $auth.id AND (root_id = NONE OR (root_id.workspace_id = workspace_id AND root_id.created_in_session_id != NONE AND root_id.created_in_session_id.account_id = $auth.account_id AND root_id.created_in_session_id.access_space_id = $auth.access_space_id)) AND fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'memory.propose') AND fn::mt120_index_run_access($this, true) AND actor_id = $auth.principal_id.actor_id AND actor_kind = $auth.principal_id.actor_kind AND start_receipt_event_id.authority_session_id = $auth.id FOR update WHERE fn::mt120_index_run_access($this, true) FOR delete NONE;
 DEFINE FIELD OVERWRITE index_run_id ON TABLE knowledge_index_runs TYPE string ASSERT $value = record::id($this.id);
@@ -5360,6 +5362,8 @@ DEFINE FIELD OVERWRITE stage_provenance.manifest_ref ON TABLE loom_canvas_placem
 DEFINE FIELD OVERWRITE stage_provenance.causal_action_id ON TABLE loom_canvas_placements TYPE option<string>;
 DEFINE FIELD OVERWRITE created_at ON TABLE loom_canvas_placements TYPE datetime DEFAULT time::now();
 DEFINE FIELD OVERWRITE updated_at ON TABLE loom_canvas_placements TYPE datetime DEFAULT time::now();
+DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements TYPE option<array<string>> ASSERT $value = NONE OR (array::len($value) <= 32 AND array::all(array::map($value, |$ref| string::len($ref) <= 512)));
+
 DEFINE INDEX OVERWRITE pk_loom_canvas_placements ON TABLE loom_canvas_placements FIELDS placement_id UNIQUE;
 DEFINE INDEX OVERWRITE uq_loom_canvas_placement ON TABLE loom_canvas_placements FIELDS canvas_block_id, placed_block_id UNIQUE;
 DEFINE INDEX OVERWRITE idx_loom_canvas_stage_provenance ON TABLE loom_canvas_placements FIELDS workspace_id, canvas_block_id, stage_provenance_key UNIQUE;
@@ -7689,12 +7693,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_member_parent_metadata($r: object) {
     IF !fn::mt109_live_session() OR $r.resource_kind != 'workspace' OR $r.lifecycle_state != 'active'
         OR $r.owner_account_id != $auth.account_id OR $r.access_space_id != $auth.access_space_id
         OR $r.created_by_principal_id.status != 'enabled' { RETURN false; };
-    LET $children = SELECT VALUE id FROM protected_resources
+    -- Table permissions do not hold inside this function, so it asks for the right on the administration row itself: the
+    -- two grants that issue invitations, or the one that revokes them. A login without these capabilities has none.
+    IF !($auth.delegated_capabilities CONTAINSANY ['*', 'account.identity.enroll', 'account.identity.enrollment.revoke']) { RETURN false; };
+    FOR $child IN (SELECT * FROM protected_resources WITH INDEX protected_resources_external_unique
         WHERE resource_kind = 'account_administration' AND parent_resource_id = $r.id
         AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
-        AND lifecycle_state = 'active' LIMIT 1;
-    -- Child visibility requires the independent dual-grant metadata predicate.
-    RETURN array::len($children) = 1;
+        AND lifecycle_state = 'active') {
+        IF fn::wp012_member_admin_metadata($child)
+            OR fn::mt109_has_grant('account_administration', $child.external_resource_id, 'update', 'account.identity.enrollment.revoke') { RETURN true; };
+    };
+    RETURN false;
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_member_source_current($row: object, $s: object, $action: string, $cap: string) {
     LET $g = $s.grant_id;
@@ -10211,7 +10220,7 @@ DEFINE FUNCTION OVERWRITE fn::mt120_document_delete($document: string, $workspac
             OR !fn::mt120_document_access(record::id($backlink.source_document_id), $workspace, 'update', 'fs.write') { RETURN false; };
     };
     -- MT-172: the delete only marks the index source as stale; that needs the right that its table asks for an update.
-    FOR $source IN (SELECT * FROM knowledge_sources WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
+    FOR $source IN (SELECT * FROM knowledge_sources WITH INDEX idx_knowledge_sources_rich_document WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document AND type::is_string(provenance.rich_document_id)) {
         IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'memory.propose') { RETURN false; };
     };
     RETURN true;

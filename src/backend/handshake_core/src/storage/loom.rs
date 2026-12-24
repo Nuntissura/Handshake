@@ -1553,6 +1553,10 @@ pub struct LoomCanvasPlacement {
     /// block references are false. Defaults false for pre-migration payloads.
     #[serde(default)]
     pub is_text_card: bool,
+    /// MT-033: the Atelier items this card stands for, each `"{refKind}:{item_id}"`. Several when
+    /// intake items hold the same bytes and therefore share one block.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub atelier_refs: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -1593,6 +1597,8 @@ pub struct NewLoomCanvasPlacement {
     /// `None` for every ordinary Canvas placement. The store enforces at most
     /// one non-null key per workspace and canvas.
     pub stage_provenance_key: Option<String>,
+    /// MT-033: see [`LoomCanvasPlacement::atelier_refs`].
+    pub atelier_refs: Vec<String>,
 }
 
 /// Partial update for a placement (move / resize / group). `None` leaves a field
@@ -1612,6 +1618,10 @@ pub struct LoomCanvasPlacementUpdate {
     /// `Some(Some(id))` sets a group; `Some(None)` clears it; `None` leaves it.
     #[serde(default)]
     pub group_id: Option<Option<String>>,
+    /// MT-033: Atelier items to add to the card's. The store unites them, so two additions at once
+    /// keep both.
+    #[serde(default)]
+    pub add_atelier_refs: Option<Vec<String>>,
 }
 
 /// A visual-only edge between two placements. EXPLICITLY NOT graph authority: it

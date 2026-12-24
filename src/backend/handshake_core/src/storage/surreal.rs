@@ -81,6 +81,7 @@ mod preferences;
 #[cfg(any(test, feature = "test-utils"))]
 pub use preferences::mt196_local_execution_authority_contract as work_profile_contract_test_support;
 mod promotion_store;
+mod readable_rows;
 pub mod resource_authority;
 pub mod retry;
 mod schema;
@@ -1767,6 +1768,18 @@ impl SurrealStorage {
         self.with_record_user_scope(scope, self.with_data_operation(move |database| Box::pin(async move {
             database.query_values::<serde_json::Value, _>("SELECT VALUE external_resource_id FROM type::record('protected_resources', $r);", bindings).await
         }))).await
+    }
+
+    /// An active administration resource below `workspace_resource_id`, with the owner, space and creator of that
+    /// workspace. Returns its resource id.
+    pub async fn test_admin_create_account_administration(&self, workspace_resource_id: &str) -> Result<String, SurrealStorageError> {
+        let id = uuid::Uuid::now_v7().to_string();
+        let bindings = serde_json::json!({"id": id, "parent": workspace_resource_id});
+        self.with_admin_operation(move |admin| Box::pin(async move {
+            admin.query_bound("LET $workspace = SELECT * FROM ONLY type::record('protected_resources', $parent); CREATE type::record('protected_resources', $id) SET resource_kind = 'account_administration', external_resource_id = $id, owner_account_id = $workspace.owner_account_id, created_by_principal_id = $workspace.created_by_principal_id, access_space_id = $workspace.access_space_id, parent_resource_id = $workspace.id, schema_version = 1, lifecycle_state = 'active', policy_version = 1, classification = 'account_private', account_administration_lifetime = { mode: 'no_expiry' }, storage_locator_hash = crypto::sha256('account_administration:' + $id), created_at = time::now(), updated_at = time::now() RETURN NONE;", bindings).await?.check()?;
+            Ok(())
+        })).await?;
+        Ok(id)
     }
 
     /// MT-172 recovery negatives: administrative writes of stored state, outside every record-user

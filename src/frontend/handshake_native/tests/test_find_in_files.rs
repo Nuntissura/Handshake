@@ -176,7 +176,7 @@ fn graph_search_paginates_past_ten_thousand_until_the_canonical_short_page() {
     );
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let (hits, result_set_key) = loop {
+    let (hits, result_set_key, _) = loop {
         if let Some(delivery) = cell.lock().expect("pagination delivery queue").pop_front() {
             break delivery
                 .outcome
@@ -1601,7 +1601,7 @@ impl Drop for ManagedWorkspaceCleanup<'_> {
 #[cfg(feature = "integration")]
 fn wait_search(
     cell: &handshake_native::backend_client::GraphSearchCell,
-) -> Result<(Vec<LoomGraphSearchHit>, String), String> {
+) -> Result<(Vec<LoomGraphSearchHit>, String, u64), String> {
     for _ in 0..200 {
         if let Some(delivery) = cell.lock().unwrap().pop_front() {
             return delivery.outcome;

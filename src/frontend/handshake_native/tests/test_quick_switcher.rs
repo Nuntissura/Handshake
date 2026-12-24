@@ -93,8 +93,12 @@ struct StubTransport {
 }
 
 impl LoomGraphSearchTransport for StubTransport {
-    fn search(&self, _ws: &str, _q: &str) -> Result<Vec<LoomGraphSearchHit>, SearchTransportError> {
-        Ok(self.hits.clone())
+    fn search(
+        &self,
+        _ws: &str,
+        _q: &str,
+    ) -> Result<(Vec<LoomGraphSearchHit>, u64), SearchTransportError> {
+        Ok((self.hits.clone(), 0))
     }
     fn list_recents(&self, _ws: &str) -> Result<Vec<String>, SearchTransportError> {
         Ok(self.recents.clone())
@@ -688,8 +692,12 @@ struct BlockingPost {
 }
 
 impl LoomGraphSearchTransport for BlockingPost {
-    fn search(&self, _ws: &str, _q: &str) -> Result<Vec<LoomGraphSearchHit>, SearchTransportError> {
-        Ok(self.hits.clone())
+    fn search(
+        &self,
+        _ws: &str,
+        _q: &str,
+    ) -> Result<(Vec<LoomGraphSearchHit>, u64), SearchTransportError> {
+        Ok((self.hits.clone(), 0))
     }
     fn list_recents(&self, _ws: &str) -> Result<Vec<String>, SearchTransportError> {
         Ok(self.recorded.lock().unwrap().clone())
@@ -876,7 +884,7 @@ fn live_backend_quick_switcher_searches_real_graph() {
     let client = LoomGraphSearchClient::production(rt.handle().clone());
 
     // GET graph-search against the real backend.
-    let hits = client
+    let (hits, _) = client
         .search(&workspace_id, &query)
         .expect("graph-search against live backend");
     println!("live graph-search returned {} hit(s)", hits.len());

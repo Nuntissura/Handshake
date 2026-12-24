@@ -602,6 +602,9 @@ pub struct CanvasPlacementCard {
     ///
     /// [`TextCard`]: CanvasCardKind::TextCard
     pub live_body: Option<String>,
+    /// MT-033: the Atelier items this card stands for, each `"{refKind}:{item_id}"`, as stored on the
+    /// placement. Empty for an ordinary card.
+    pub atelier_refs: Vec<String>,
 }
 
 impl CanvasPlacementCard {
@@ -630,6 +633,24 @@ impl CanvasPlacementCard {
             loom_content_hash: None,
             card_kind: CanvasCardKind::BlockRef,
             live_body: None,
+            atelier_refs: Vec::new(),
+        }
+    }
+
+    /// The line a card shows under its title: the block's type and what it stands for in Atelier.
+    fn subtitle(&self) -> Option<String> {
+        let atelier = match crate::interop::drag_payload::atelier_open_targets(&self.atelier_refs)
+            .as_slice()
+        {
+            [] => None,
+            [only] => only
+                .split_once(':')
+                .map(|(kind, _)| format!("Atelier {kind}")),
+            several => Some(format!("{} Atelier items", several.len())),
+        };
+        match (self.live_content_type.clone(), atelier) {
+            (Some(content_type), Some(atelier)) => Some(format!("{content_type} · {atelier}")),
+            (content_type, atelier) => content_type.or(atelier),
         }
     }
 
@@ -746,6 +767,8 @@ pub fn placement_menu_availability(
         unresolved_link: has_block
             && !card.card_kind.is_text_card()
             && card.unresolved_link_title().is_some(),
+        atelier_targets: crate::interop::drag_payload::atelier_open_targets(&card.atelier_refs)
+            .len(),
     }
 }
 
@@ -3553,11 +3576,11 @@ impl LoomCanvasBoard {
             egui::FontId::proportional(13.0),
             palette.text,
         );
-        if let Some(ct) = &self.placements[idx].live_content_type {
+        if let Some(subtitle) = self.placements[idx].subtitle() {
             painter.text(
                 Pos2::new(screen_rect.left() + 8.0, screen_rect.top() + 24.0),
                 egui::Align2::LEFT_TOP,
-                ct,
+                subtitle,
                 egui::FontId::proportional(11.0),
                 palette.text_subtle,
             );
@@ -4024,10 +4047,13 @@ fn emit_placement_node(
     // Expose the group id (or "ungrouped") so a swarm agent / test can read the placement's
     // data-group-id via the AccessKit value field (AC6) — `set_value` is the crate's proven extra-data
     // channel (code_editor/editor_view.rs).
-    let group_value = match &card.group_id {
+    let mut group_value = match &card.group_id {
         Some(g) => format!("group_id={g}"),
         None => "group_id=none".to_owned(),
     };
+    if !card.atelier_refs.is_empty() {
+        group_value.push_str(&format!(" atelier_refs={}", card.atelier_refs.join(",")));
+    }
     let loom_chip = loom_chip.map(ToOwned::to_owned);
     ui.ctx().accesskit_node_builder(id, move |node| {
         node.set_role(accesskit::Role::Group);

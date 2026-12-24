@@ -2909,6 +2909,18 @@ async fn authenticated_json_expect_success(
     verb: &str,
     request: reqwest::RequestBuilder,
 ) -> Result<serde_json::Value, AppError> {
+    authenticated_answer_expect_success(client, account, verb, request)
+        .await
+        .map(|(body, _)| body)
+}
+
+/// As [`authenticated_json_expect_success`], with the headers of the answer.
+async fn authenticated_answer_expect_success(
+    client: &reqwest::Client,
+    account: AccountContext,
+    verb: &str,
+    request: reqwest::RequestBuilder,
+) -> Result<(serde_json::Value, reqwest::header::HeaderMap), AppError> {
     let context = account.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
     let resp = send_canvas_request(client, Some(context.clone()), request).await?;
     if !resp.status().is_success() {
@@ -2917,7 +2929,8 @@ async fn authenticated_json_expect_success(
             resp.status()
         )));
     }
-    canvas_response_json(&context, resp).await
+    let headers = resp.headers().clone();
+    Ok((canvas_response_json(&context, resp).await?, headers))
 }
 
 /// Send `request` through the canonical authenticated transport and treat any 2xx as success.
@@ -5379,6 +5392,21 @@ async fn resolve_atelier_projection_and_place(
     let authenticated_context = authenticated_context.ok_or("you are not signed in")?;
     // One at a time: a double click must find the first click's block and placement, not race it.
     let _one_at_a_time = ATELIER_PLACEMENT_LOCK.lock().await;
+    let board_url =
+        format!("{base_url}/workspaces/{workspace_id}/loom/canvas-boards/{canvas_block_id}");
+    let stored_ref = atelier_ref.stored_ref();
+    // The card that already stands for this item is the answer; nothing is imported again.
+    if let Some((card, _)) = find_canvas_placement(
+        client,
+        Some(authenticated_context.clone()),
+        &board_url,
+        |placement| placement_atelier_refs(placement).contains(&stored_ref),
+    )
+    .await
+    .map_err(atelier_step_failed(NOT_PLACED))?
+    {
+        return Ok(card);
+    }
     let block_id = match atelier_ref.loom_block_id {
         Some(_) => {
             verify_published_atelier_block(
@@ -5402,18 +5430,36 @@ async fn resolve_atelier_projection_and_place(
         }
     };
 
-    let board_url =
-        format!("{base_url}/workspaces/{workspace_id}/loom/canvas-boards/{canvas_block_id}");
-    if let Some(existing) = find_reconciled_canvas_placement(
+    // One block has one card on a board. A card of this block that does not name the item yet (another
+    // item with the same bytes, or a card from before cards named their items) takes it on.
+    if let Some((card, refs)) = find_canvas_placement(
         client,
         Some(authenticated_context.clone()),
         &board_url,
-        &block_id,
+        |placement| placement_places_block(placement, &block_id),
     )
     .await
     .map_err(atelier_step_failed(NOT_PLACED))?
     {
-        return Ok(existing);
+        if !refs.contains(&stored_ref) {
+            if refs.len() >= ATELIER_CARD_MAX_ITEMS {
+                return Err("its card already names 32 Atelier items, the most one card holds"
+                    .to_owned());
+            }
+            add_placement_atelier_ref(
+                client,
+                &authenticated_context,
+                base_url,
+                workspace_id,
+                &card.placement_id,
+                &stored_ref,
+            )
+            .await
+            .map_err(atelier_step_failed(
+                "its card is there, but the card could not record it; try again",
+            ))?;
+        }
+        return Ok(card);
     }
 
     let placement_url = format!("{board_url}/placements");
@@ -5434,6 +5480,7 @@ async fn resolve_atelier_projection_and_place(
                 "y": y,
                 "w": w,
                 "h": h,
+                "atelier_refs": [stored_ref],
             })),
     )
     .await;
@@ -5445,10 +5492,14 @@ async fn resolve_atelier_projection_and_place(
     // The backend has a durable UNIQUE(canvas_block_id, placed_block_id) constraint. Always reconcile
     // from a fresh board after the POST, including conflict, transport loss, or a committed 2xx whose
     // receipt body is malformed. This makes a retry converge on the one canonical placement.
-    if let Some(mut reconciled) =
-        find_reconciled_canvas_placement(client, Some(authenticated_context), &board_url, &block_id)
-            .await
-            .map_err(atelier_step_failed(NOT_PLACED))?
+    if let Some((mut reconciled, _)) = find_canvas_placement(
+        client,
+        Some(authenticated_context),
+        &board_url,
+        |placement| placement_places_block(placement, &block_id),
+    )
+    .await
+    .map_err(atelier_step_failed(NOT_PLACED))?
     {
         reconciled.created_by_request = unambiguous_create;
         return Ok(reconciled);
@@ -5470,6 +5521,8 @@ static ATELIER_PLACEMENT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::cons
 /// The limit of the Loom import route (`LOOM_IMPORT_MAX_BYTES`); a larger file is not read into memory.
 const ATELIER_IMPORT_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const ATELIER_IMPORT_TOO_LARGE: &str = "its file is larger than the 64 MiB import limit";
+/// The limit of the `atelier_refs` field of a canvas card.
+const ATELIER_CARD_MAX_ITEMS: usize = 32;
 
 /// Log the technical cause and keep the clause the person reads.
 fn atelier_step_failed(reason: &'static str) -> impl FnOnce(AppError) -> String {
@@ -5559,12 +5612,37 @@ async fn create_atelier_block(
         .map_err(atelier_step_failed(
             "its canvas card could not be created; try again",
         )),
-        AtelierItemKind::MediaAlbum
-        | AtelierItemKind::Folder
-        | AtelierItemKind::SourceUrl
-        | AtelierItemKind::CharacterSheet => {
-            Err("only media, characters and moodboards can be placed on a canvas".to_owned())
+        // A sheet has no card of its own: it lands on its character's card, which also records the
+        // sheet version.
+        AtelierItemKind::CharacterSheet => {
+            let character = crate::interop::drag_payload::sheet_character_ref(&atelier_ref.item_id)
+                .ok_or("its character could not be read from the sheet reference")?;
+            // The card is the character's, so it is not titled after one sheet version.
+            let label = atelier_ref
+                .label
+                .rsplit_once(" sheet v")
+                .map_or(atelier_ref.label.as_str(), |(name, _)| name);
+            let character = crate::interop::AtelierRef::new(
+                character,
+                AtelierItemKind::Character,
+                label,
+            );
+            ensure_atelier_card(
+                client,
+                authenticated_context,
+                base_url,
+                workspace_id,
+                &character,
+            )
+            .await
+            .map_err(atelier_step_failed(
+                "its canvas card could not be created; try again",
+            ))
         }
+        AtelierItemKind::MediaAlbum | AtelierItemKind::Folder | AtelierItemKind::SourceUrl => Err(
+            "only media, characters, character sheets and moodboards can be placed on a canvas"
+                .to_owned(),
+        ),
     }
 }
 
@@ -5860,12 +5938,59 @@ async fn verify_atelier_projection_response(
     Ok(())
 }
 
-async fn find_reconciled_canvas_placement(
+fn placement_places_block(placement: &serde_json::Value, block_id: &str) -> bool {
+    placement
+        .get("placed_block_id")
+        .and_then(serde_json::Value::as_str)
+        == Some(block_id)
+}
+
+/// The Atelier items a placement's JSON names; empty for an ordinary card.
+fn placement_atelier_refs(placement: &serde_json::Value) -> Vec<String> {
+    placement
+        .get("atelier_refs")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.as_str().map(ToOwned::to_owned))
+        .collect()
+}
+
+async fn add_placement_atelier_ref(
+    client: &reqwest::Client,
+    authenticated_context: &Arc<crate::local_account::AuthenticatedContext>,
+    base_url: &str,
+    workspace_id: &str,
+    placement_id: &str,
+    stored_ref: &str,
+) -> Result<(), AppError> {
+    let response = send_canvas_request(
+        client,
+        Some(authenticated_context.clone()),
+        client
+            .patch(format!(
+                "{base_url}/workspaces/{workspace_id}/loom/canvas-placements/{placement_id}"
+            ))
+            .timeout(Duration::from_secs(5))
+            .json(&serde_json::json!({ "add_atelier_refs": [stored_ref] })),
+    )
+    .await?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(AppError::Http(format!(
+            "card update non-success status {status}"
+        )));
+    }
+    Ok(())
+}
+
+/// The first placement of the board that `matches`, with the Atelier items it already names.
+async fn find_canvas_placement(
     client: &reqwest::Client,
     authenticated_context: Option<Arc<crate::local_account::AuthenticatedContext>>,
     board_url: &str,
-    placed_block_id: &str,
-) -> Result<Option<CreatedCanvasPlacement>, AppError> {
+    matches: impl Fn(&serde_json::Value) -> bool,
+) -> Result<Option<(CreatedCanvasPlacement, Vec<String>)>, AppError> {
     let value = get_json_authenticated(client, authenticated_context, board_url, &[]).await?;
     let Some(placements) = value
         .get("placements")
@@ -5876,14 +6001,10 @@ async fn find_reconciled_canvas_placement(
         ));
     };
     for placement in placements {
-        if placement
-            .get("placed_block_id")
-            .and_then(serde_json::Value::as_str)
-            == Some(placed_block_id)
-        {
+        if matches(placement) {
             let mut created = created_canvas_placement_from_response(placement)?;
             created.created_by_request = false;
-            return Ok(Some(created));
+            return Ok(Some((created, placement_atelier_refs(placement))));
         }
     }
     Ok(None)
@@ -6534,6 +6655,7 @@ fn placement_from_json(p: &serde_json::Value) -> Option<CanvasPlacementCard> {
         .get("group_id")
         .and_then(|x| x.as_str())
         .map(ToOwned::to_owned);
+    card.atelier_refs = placement_atelier_refs(p);
     // WP-KERNEL-012 MT-080: the backend now stamps each placement with a durable `is_text_card` flag
     // (`LoomCanvasPlacement.is_text_card`). When set, mark the card as a free-text [`CanvasCardKind::TextCard`]
     // so the inline editor stays REACHABLE across sessions — independent of the host-origin
@@ -11790,11 +11912,31 @@ pub struct FindInFilesDelivery<T> {
 pub type FindInFilesDeliveryQueue<T> =
     Arc<Mutex<std::collections::VecDeque<FindInFilesDelivery<T>>>>;
 
-/// One-slot delivery cell for an off-thread paginated search: `Ok((hits, result_set_key))` carries the
+/// One-slot delivery cell for an off-thread paginated search: `Ok((hits, result_set_key, unreadable))` carries the
 /// fully-paginated hit set tagged with the search-plan key it was fetched under (the stale-result
-/// guard); `Err(msg)` the failure.
+/// guard) and the number of damaged entries that are missing in it; `Err(msg)` the failure.
 pub type GraphSearchCell =
-    FindInFilesDeliveryQueue<Result<(Vec<LoomGraphSearchHit>, String), String>>;
+    FindInFilesDeliveryQueue<Result<(Vec<LoomGraphSearchHit>, String, u64), String>>;
+
+/// How many entries a search left out because their stored form is damaged. A backend without the number says nothing.
+pub(crate) fn unreadable_entries(headers: &reqwest::header::HeaderMap) -> u64 {
+    headers
+        .get("x-hsk-unreadable-entries")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The line above the results when entries are missing in them.
+pub(crate) fn unreadable_entries_line(count: u64) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 entry could not be read and is not in the results.".to_owned()),
+        _ => Some(format!(
+            "{count} entries could not be read and are not in the results."
+        )),
+    }
+}
 
 /// One-slot delivery cell for an off-thread bookmark op:
 /// `Ok((bookmark_state_blob, status?, event_ledger_event_id?))` carries the saved/loaded
@@ -11816,6 +11958,19 @@ pub struct SearchMatchOptions {
 /// The page size for the paginated workspace search (the React `SEARCH_PAGE_SIZE`). The backend caps a
 /// single page at 500, so requesting 500 and looping until a short page is the find-all contract.
 pub const SEARCH_PAGE_SIZE: u32 = 500;
+
+/// One page of a search and the number of damaged entries that the backend left out.
+async fn get_search_page(
+    client: &reqwest::Client,
+    account: AccountContext,
+    url: &str,
+    query: &[(String, String)],
+) -> Result<(serde_json::Value, u64), AppError> {
+    let request = client.get(url).query(query).timeout(Duration::from_secs(5));
+    let (page, headers) =
+        authenticated_answer_expect_success(client, account, "GET", request).await?;
+    Ok((page, unreadable_entries(&headers)))
+}
 
 fn parse_graph_search_page(v: &serde_json::Value) -> Result<Vec<LoomGraphSearchHit>, String> {
     const SOURCE_KINDS: &[&str] = &[
@@ -12066,7 +12221,7 @@ impl WorkspaceSearchClient {
         params
     }
 
-    /// Run the paginated workspace search off the UI thread, delivering `(all_hits, result_set_key)`
+    /// Run the paginated workspace search off the UI thread, delivering `(all_hits, result_set_key, unreadable)`
     /// into `cell`. Loops `offset += 500` until a page returns `< 500` hits (the find-all contract), so
     /// a large workspace returns the WHOLE result set (the React pagination — a partial first page would
     /// silently truncate replace-all, RISK-7).
@@ -12093,6 +12248,7 @@ impl WorkspaceSearchClient {
         let operation_handle = crate::diagnostics::register_backend_operation();
         self.runtime.spawn(async move {
             let mut all: Vec<LoomGraphSearchHit> = Vec::new();
+            let mut unreadable = 0;
             let mut offset = 0u32;
             let result = loop {
                 let params = this.search_page_query(
@@ -12103,8 +12259,12 @@ impl WorkspaceSearchClient {
                     opts,
                     offset,
                 );
-                match get_json(&client, this.authenticated_context.clone(), &url, &params).await {
-                    Ok(v) => {
+                match get_search_page(&client, this.authenticated_context.clone(), &url, &params)
+                    .await
+                {
+                    Ok((v, left_out)) => {
+                        // Every page is made from the whole workspace, so the numbers are not added up.
+                        unreadable = left_out.max(unreadable);
                         let page = match parse_graph_search_page(&v) {
                             Ok(page) => page,
                             Err(error) => break Err(error),
@@ -12113,7 +12273,7 @@ impl WorkspaceSearchClient {
                         all.extend(page);
                         operation_handle.tick();
                         if page_len < SEARCH_PAGE_SIZE as usize {
-                            break Ok((all, result_set_key));
+                            break Ok((all, result_set_key, unreadable));
                         }
                         let Some(next_offset) = offset.checked_add(SEARCH_PAGE_SIZE) else {
                             break Err("graph-search pagination offset overflow".to_owned());

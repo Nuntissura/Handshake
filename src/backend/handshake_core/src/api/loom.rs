@@ -2757,7 +2757,7 @@ async fn list_loom_tag_hubs(
     Path(workspace_id): Path<String>,
     headers: HeaderMap,
     Query(query): Query<LoomTagListQuery>,
-) -> ApiResult<Json<Vec<LoomBlock>>> {
+) -> ApiResult<LoomListResponse<LoomBlock>> {
     // MT-109 C3: authorized through the ResourceBroker and run as the account's record user.
     let account = loom_workspace_account(
         &state,
@@ -2772,12 +2772,14 @@ async fn list_loom_tag_hubs(
             ensure_workspace_exists(&state, &workspace_id).await?;
             let limit = query.limit.unwrap_or(100).min(500);
             let offset = query.offset.unwrap_or(0);
-            let tags = state
-                .storage
-                .list_tag_hubs(&workspace_id, limit, offset)
+            let answer = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone())
+                .list_tag_hubs_answer(&workspace_id, limit, offset)
                 .await
                 .map_err(map_storage_error)?;
-            Ok(Json(tags))
+            Ok((
+                [(UNREADABLE_ENTRIES_HEADER, answer.unreadable.to_string())],
+                Json(answer.results),
+            ))
         })
         .await
 }
@@ -5751,6 +5753,11 @@ struct QuickSwitcherRecentsQueryParams {
     limit: Option<u32>,
 }
 
+/// How many entries a search or a list left out because their stored form is damaged.
+const UNREADABLE_ENTRIES_HEADER: &str = "x-hsk-unreadable-entries";
+
+type LoomListResponse<T> = ([(&'static str, String); 1], Json<Vec<T>>);
+
 /// MT-109 C3: the account-scoped route for [`search_loom_blocks`] (ResourceBroker authorization, then the
 /// unchanged handler body as the account's record user).
 async fn search_loom_blocks_authenticated(
@@ -5758,7 +5765,7 @@ async fn search_loom_blocks_authenticated(
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
     headers: HeaderMap,
-) -> ApiResult<Json<Vec<crate::storage::LoomBlockSearchResult>>> {
+) -> ApiResult<LoomListResponse<crate::storage::LoomBlockSearchResult>> {
     let account = loom_workspace_account(
         &state,
         &headers,
@@ -5780,7 +5787,7 @@ async fn search_loom_blocks(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
-) -> ApiResult<Json<Vec<crate::storage::LoomBlockSearchResult>>> {
+) -> ApiResult<LoomListResponse<crate::storage::LoomBlockSearchResult>> {
     ensure_workspace_exists(&state, &workspace_id).await?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
@@ -5808,9 +5815,8 @@ async fn search_loom_blocks(
 
     // WAIVER [CX-573E]: timing-only instrumentation; no determinism impact
     let start = Instant::now();
-    let results = state
-        .storage
-        .search_loom_blocks(&workspace_id, &q, filters, limit, offset)
+    let answer = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone())
+        .search_loom_blocks_answer(&workspace_id, &q, filters, limit, offset)
         .await
         .map_err(map_storage_error)?;
     let duration_ms = start.elapsed().as_millis() as u64;
@@ -5829,14 +5835,17 @@ async fn search_loom_blocks(
             "workspace_id": workspace_id,
             "query_length": q.trim().chars().count(),
             "tier_used": tier_used,
-            "result_count": results.len(),
+            "result_count": answer.results.len(),
             "duration_ms": duration_ms,
         }),
     )
     .with_wsids(vec![workspace_id.clone()]);
     let _ = state.flight_recorder.record_event(event).await;
 
-    Ok(Json(results))
+    Ok((
+        [(UNREADABLE_ENTRIES_HEADER, answer.unreadable.to_string())],
+        Json(answer.results),
+    ))
 }
 
 async fn loom_visual_debug_snapshot(
@@ -5911,7 +5920,7 @@ async fn search_loom_graph_authenticated(
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
     headers: HeaderMap,
-) -> ApiResult<Json<Vec<LoomGraphSearchResult>>> {
+) -> ApiResult<LoomListResponse<LoomGraphSearchResult>> {
     let account = loom_workspace_account(
         &state,
         &headers,
@@ -5933,7 +5942,7 @@ async fn search_loom_graph(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
-) -> ApiResult<Json<Vec<LoomGraphSearchResult>>> {
+) -> ApiResult<LoomListResponse<LoomGraphSearchResult>> {
     ensure_workspace_exists(&state, &workspace_id).await?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
@@ -5964,9 +5973,8 @@ async fn search_loom_graph(
 
     // WAIVER [CX-573E]: timing-only instrumentation; no determinism impact
     let start = Instant::now();
-    let results = state
-        .storage
-        .search_loom_graph(&workspace_id, &q, filters, limit, offset)
+    let answer = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone())
+        .search_loom_graph_answer(&workspace_id, &q, filters, limit, offset)
         .await
         .map_err(map_storage_error)?;
     let duration_ms = start.elapsed().as_millis() as u64;
@@ -5985,14 +5993,17 @@ async fn search_loom_graph(
             "workspace_id": workspace_id,
             "query_length": q.trim().chars().count(),
             "tier_used": tier_used,
-            "result_count": results.len(),
+            "result_count": answer.results.len(),
             "duration_ms": duration_ms,
         }),
     )
     .with_wsids(vec![workspace_id.clone()]);
     let _ = state.flight_recorder.record_event(event).await;
 
-    Ok(Json(results))
+    Ok((
+        [(UNREADABLE_ENTRIES_HEADER, answer.unreadable.to_string())],
+        Json(answer.results),
+    ))
 }
 
 async fn list_quick_switcher_recents(
@@ -6221,6 +6232,9 @@ struct PlaceBlockRequest {
     z_index: Option<i32>,
     #[serde(default)]
     group_id: Option<String>,
+    /// MT-033: the Atelier items the card stands for.
+    #[serde(default)]
+    atelier_refs: Vec<String>,
 }
 
 async fn place_block_on_canvas(
@@ -6277,6 +6291,7 @@ async fn place_block_on_canvas(
                     // not the inline text-card editor path.
                     is_text_card: false,
                     stage_provenance_key: None,
+                    atelier_refs: payload.atelier_refs,
                 },
                 source_account.authority.record_user_scope,
             ),
@@ -6512,6 +6527,7 @@ async fn create_canvas_card(
                     // an inline-editable text card across sessions (MT-080 FIX A).
                     is_text_card: true,
                     stage_provenance_key: None,
+                    atelier_refs: Vec::new(),
                 },
                 source_authority.record_user_scope.clone(),
             ),
@@ -6623,6 +6639,8 @@ struct UpdatePlacementRequest {
     group_id: Option<String>,
     #[serde(default)]
     clear_group: bool,
+    #[serde(default)]
+    add_atelier_refs: Option<Vec<String>>,
 }
 
 /// MT-109 C3: the placement's canvas is resolved under the workspace read grant, then the move or
@@ -6665,6 +6683,7 @@ async fn update_canvas_placement(
         h: payload.h,
         z_index: payload.z_index,
         group_id,
+        add_atelier_refs: payload.add_atelier_refs,
     };
     account
         .run(&state, &workspace_id, async {
@@ -9266,6 +9285,7 @@ mod tests {
         })?;
 
         let hit_keys: Vec<_> = hits
+            .1
             .0
             .iter()
             .map(|hit| (hit.source_kind.as_str(), hit.ref_id.as_str()))
@@ -9377,9 +9397,9 @@ mod tests {
             status,
             code: body.error.to_string(),
         })?;
-        assert_eq!(search_results.0.len(), 1);
+        assert_eq!(search_results.1.0.len(), 1);
         assert_eq!(
-            search_results.0[0].block.title.as_deref(),
+            search_results.1.0[0].block.title.as_deref(),
             Some("Alpha"),
             "legacy /loom/search remains block-only"
         );
@@ -10093,7 +10113,7 @@ mod tests {
             status,
             code: body.error.to_string(),
         })?;
-        assert_eq!(clamped.0.len(), 1);
+        assert_eq!(clamped.1.0.len(), 1);
 
         Ok(())
     }

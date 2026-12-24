@@ -336,6 +336,7 @@ async fn atomic_rich_document_delete_rolls_back_cleans_and_survives_reopen() -> 
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await?;

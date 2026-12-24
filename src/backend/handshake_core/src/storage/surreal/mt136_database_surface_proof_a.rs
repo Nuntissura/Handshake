@@ -1059,6 +1059,7 @@ async fn canvas_board_stage_block_view_calendar_and_canvas_crud_survive_reopen()
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await?;
@@ -1077,6 +1078,7 @@ async fn canvas_board_stage_block_view_calendar_and_canvas_crud_survive_reopen()
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await?;

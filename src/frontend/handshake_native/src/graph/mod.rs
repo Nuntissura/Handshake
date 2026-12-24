@@ -190,13 +190,27 @@ pub mod interop_adapter {
     #[derive(Clone, Debug)]
     pub(super) struct CanvasPlacementUndoState {
         current_placement_id: Arc<Mutex<String>>,
+        /// MT-033: the Atelier items the card named when undo removed it.
+        atelier_refs: Arc<Mutex<Vec<String>>>,
     }
 
     impl CanvasPlacementUndoState {
         pub(super) fn new(placement_id: String) -> Self {
             Self {
                 current_placement_id: Arc::new(Mutex::new(placement_id)),
+                atelier_refs: Arc::new(Mutex::new(Vec::new())),
             }
+        }
+
+        pub(super) fn keep_atelier_refs(&self, refs: Vec<String>) {
+            *self.atelier_refs.lock().unwrap_or_else(|e| e.into_inner()) = refs;
+        }
+
+        pub(super) fn atelier_refs(&self) -> Vec<String> {
+            self.atelier_refs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
         }
 
         pub(super) fn current_placement_id(&self) -> String {
@@ -349,28 +363,45 @@ pub mod interop_adapter {
             let reload = undo_reload.clone();
             let completion = Arc::clone(&undo_completion);
             let repaint = undo_repaint.clone();
+            let kept = undo_state.clone();
             Box::pin(async move {
-                let spec = client.remove_placement_request(&ws, &placement);
-                let result = match send_canvas_compensation(&client, spec).await {
-                    Ok(()) => Ok(()),
-                    Err(receipt_error) => match client.fetch_board_now(&ws, &canvas).await {
-                        Ok(board)
-                            if !board
-                                .placements
-                                .iter()
-                                .any(|row| row.placement_id == placement) =>
+                // MT-033: redo must give the card back with the Atelier items it names now, so they are
+                // read before the card goes. A card is not removed while they cannot be read.
+                let result = match client.fetch_board_now(&ws, &canvas).await {
+                    Err(read_error) => Err(format!(
+                        "the card could not be read, so it was not removed: {read_error}"
+                    )),
+                    Ok(before) => {
+                        if let Some(card) = before
+                            .placements
+                            .iter()
+                            .find(|row| row.placement_id == placement)
                         {
-                            // The DELETE committed but its response was lost/malformed. Canonical
-                            // absence is the authoritative success receipt.
-                            Ok(())
+                            kept.keep_atelier_refs(card.atelier_refs.clone());
                         }
-                        Ok(_) => Err(format!(
-                            "{receipt_error}; canonical board still contains placement {placement}"
-                        )),
-                        Err(reconcile_error) => Err(format!(
-                            "{receipt_error}; canonical delete reconciliation failed: {reconcile_error}"
-                        )),
-                    },
+                        let spec = client.remove_placement_request(&ws, &placement);
+                        match send_canvas_compensation(&client, spec).await {
+                            Ok(()) => Ok(()),
+                            Err(receipt_error) => match client.fetch_board_now(&ws, &canvas).await {
+                                Ok(board)
+                                    if !board
+                                        .placements
+                                        .iter()
+                                        .any(|row| row.placement_id == placement) =>
+                                {
+                                    // The DELETE committed but its response was lost/malformed.
+                                    // Canonical absence is the authoritative success receipt.
+                                    Ok(())
+                                }
+                                Ok(_) => Err(format!(
+                                    "{receipt_error}; canonical board still contains placement {placement}"
+                                )),
+                                Err(reconcile_error) => Err(format!(
+                                    "{receipt_error}; canonical delete reconciliation failed: {reconcile_error}"
+                                )),
+                            },
+                        }
+                    }
                 };
                 publish_canvas_compensation(
                     &completion,
@@ -411,7 +442,10 @@ pub mod interop_adapter {
             let completion = Arc::clone(&redo_completion);
             let repaint = redo_repaint.clone();
             Box::pin(async move {
-                let spec = client.place_block_request(&ws, &canvas, &block, x, y, w, h);
+                let mut spec = client.place_block_request(&ws, &canvas, &block, x, y, w, h);
+                if let Some(body) = spec.body.as_mut() {
+                    body["atelier_refs"] = serde_json::json!(state.atelier_refs());
+                }
                 let result = match send_canvas_created_compensation(&client, spec).await {
                     Ok(created) => Ok(created),
                     Err(receipt_error) => fail_closed_redo_receipt(receipt_error),

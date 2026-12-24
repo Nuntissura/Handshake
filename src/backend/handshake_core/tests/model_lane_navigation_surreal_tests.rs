@@ -430,9 +430,12 @@ async fn role_create_readback_reads_only_the_created_row_in_its_create_context()
 #[tokio::test]
 async fn resource_external_id_reads_only_for_an_active_exact_grant_holder() {
     use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
+    const ENROLL: &str = "account.identity.enroll";
+    const ASSIGN: &str = "account.identity.member_profile.assign";
+    const REVOKE: &str = "account.identity.enrollment.revoke";
     let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate grant-holder scope");
     let storage = isolated.storage().clone();
-    let capabilities = vec!["fs.read".to_owned(), "fs.write".to_owned()];
+    let capabilities = ["fs.read", "fs.write", ENROLL, ASSIGN, REVOKE].map(str::to_owned).to_vec();
     let provision = |key: &'static str| {
         let storage = storage.clone(); let capabilities = capabilities.clone();
         async move {
@@ -476,9 +479,27 @@ async fn resource_external_id_reads_only_for_an_active_exact_grant_holder() {
     let foreign_scope = scope(&foreign, foreign_grant.grant_id.clone(), foreign_workspace.clone(), foreign_resource.resource_id.clone());
     assert!(!read_as(foreign_scope, resource.resource_id.clone()).await.contains(&json!(workspace)),
         "a foreign account's grant must not reveal another account's external id");
+    let administration = storage.test_admin_create_account_administration(&resource.resource_id).await
+        .expect("an administration row below the workspace");
     storage.revoke_grant(&owner_grant.grant_id).await.expect("revoke owner grant");
-    assert!(!read_as(owner_scope, resource.resource_id.clone()).await.contains(&json!(workspace)),
+    assert!(!read_as(owner_scope.clone(), resource.resource_id.clone()).await.contains(&json!(workspace)),
         "a revoked grant must not reveal the external id");
+    // A right on the administration row shows its workspace: the one that revokes invitations, or the two that issue them.
+    let administer = async |action: ResourceAction, capability: &str| {
+        storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, ResourceGrantSpec {
+            principal_id: owner.identity.principal_id.clone(), resource_id: administration.clone(),
+            actions: vec![action], capability_ids: vec![capability.to_owned()],
+            expires_at: Some(owner.session.expires_at), delegation_chain: vec![],
+        }).await.expect("a right on the administration row").grant_id
+    };
+    let reads = async || read_as(owner_scope.clone(), resource.resource_id.clone()).await.contains(&json!(workspace));
+    let revoker = administer(ResourceAction::Update, REVOKE).await;
+    assert!(reads().await, "who may revoke invitations reads the workspace of the administration");
+    storage.revoke_grant(&revoker).await.expect("take the right to revoke back");
+    administer(ResourceAction::Create, ENROLL).await;
+    assert!(!reads().await, "one of the two rights that issue invitations is not enough");
+    administer(ResourceAction::Update, ASSIGN).await;
+    assert!(reads().await, "who may issue invitations reads the workspace of the administration");
     isolated.cleanup().await.expect("cleanup grant-holder scope");
 }
 

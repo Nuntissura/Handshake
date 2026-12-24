@@ -539,6 +539,8 @@ impl LiveBackend {
     }
 
     fn post_json(&self, path: &str, body: &serde_json::Value) -> serde_json::Value {
+        // Indexing asks the rights for every row it writes: 5 to 8 s for three small files in a test build.
+        let maximum = if path.ends_with("/code-nav/index") { 120 } else { 8 };
         let url = format!("{}{path}", self.base);
         self.rt.block_on(async {
             let request = self.workspace_ident(self.client.post(&url).json(body));
@@ -549,7 +551,7 @@ impl LiveBackend {
             };
             let response = self
                 .workspace_ident(request)
-                .timeout(std::time::Duration::from_secs(8))
+                .timeout(std::time::Duration::from_secs(maximum))
                 .send()
                 .await
                 .unwrap_or_else(|error| panic!("POST {url} failed: {error}"));

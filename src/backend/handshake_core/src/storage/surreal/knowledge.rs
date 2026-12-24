@@ -1805,8 +1805,10 @@ impl SurrealDatabase {
                 WHERE workspace_id = $workspace AND title = $expected_title \
                     AND deleted_at = NONE)) = 1; \
             LET $sources = (SELECT VALUE id FROM knowledge_sources \
+                WITH INDEX idx_knowledge_sources_rich_document \
                 WHERE workspace_id = $workspace AND source_kind = 'rich_document' \
-                    AND provenance.rich_document_id = $doc_id); \
+                    AND provenance.rich_document_id = $doc_id \
+                    AND type::is_string(provenance.rich_document_id)); \
             LET $source_count = array::len($sources); \
             LET $backlink_count = array::len((SELECT id FROM knowledge_document_backlinks \
                 WHERE workspace_id = $workspace AND (source_document_id = $document \

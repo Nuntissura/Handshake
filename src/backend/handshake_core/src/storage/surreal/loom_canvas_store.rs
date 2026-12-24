@@ -458,6 +458,7 @@ struct PlacementWriteBindings {
     group_id: Option<String>,
     is_text_card: bool,
     stage_provenance_key: Option<String>,
+    atelier_refs: Option<Vec<String>>,
 }
 
 #[derive(SurrealValue)]
@@ -474,6 +475,7 @@ struct RecordUserPlacementBindings {
     z_index: i64,
     group_id: Option<String>,
     is_text_card: bool,
+    atelier_refs: Option<Vec<String>>,
     creator: RecordId,
     board_resource: RecordId,
     source_resource: RecordId,
@@ -493,6 +495,7 @@ struct PlacementUpdateBindings {
     z_index: Option<i64>,
     group_id_set: bool,
     group_id: Option<String>,
+    add_atelier_refs: Option<Vec<String>>,
 }
 
 #[derive(SurrealValue)]
@@ -537,6 +540,7 @@ struct PlacementRow {
     z_index: i64,
     group_id: Option<String>,
     is_text_card: bool,
+    atelier_refs: Option<Vec<String>>,
     created_at: Datetime,
     updated_at: Datetime,
 }
@@ -936,6 +940,7 @@ fn placement_to_domain(row: PlacementRow) -> StorageResult<LoomCanvasPlacement> 
             .map_err(|_| StorageError::Serialization("canvas z_index exceeds i32".to_owned()))?,
         group_id: row.group_id,
         is_text_card: row.is_text_card,
+        atelier_refs: row.atelier_refs.unwrap_or_default(),
         created_at: row.created_at.into_inner(),
         updated_at: row.updated_at.into_inner(),
     })
@@ -954,6 +959,7 @@ fn stage_placement_to_domain(row: &StagePlacementRow) -> StorageResult<LoomCanva
         z_index: row.z_index,
         group_id: row.group_id.clone(),
         is_text_card: row.is_text_card,
+        atelier_refs: None,
         created_at: row.created_at.clone(),
         updated_at: row.updated_at.clone(),
     })
@@ -1006,6 +1012,24 @@ fn validate_geometry(w: f64, h: f64) -> StorageResult<()> {
         ));
     }
     Ok(())
+}
+
+/// MT-033: a card names at most 32 Atelier items, each `media:`, `character:`, `character_sheet:` or
+/// `moodboard:` followed by the item's own id. `None` stores no field.
+fn validated_atelier_refs(refs: Vec<String>) -> StorageResult<Option<Vec<String>>> {
+    let valid = |entry: &String| {
+        entry.chars().count() <= 512
+            && entry.split_once(':').is_some_and(|(kind, id)| {
+                matches!(kind, "media" | "character" | "character_sheet" | "moodboard")
+                    && !id.trim().is_empty()
+            })
+    };
+    if refs.len() > 32 || !refs.iter().all(valid) {
+        return Err(StorageError::Validation(
+            "a canvas card takes at most 32 Atelier item references of at most 512 characters",
+        ));
+    }
+    Ok((!refs.is_empty()).then_some(refs))
 }
 
 fn validated_stage_provenance(
@@ -1602,7 +1626,7 @@ pub(crate) async fn get_canvas_board(
                 database
                     .query_values(
                         "SELECT placement_id, canvas_block_id, workspace_id, placed_block_id, \
-                           x, y, w, h, z_index, group_id, is_text_card, created_at, updated_at \
+                           x, y, w, h, z_index, group_id, is_text_card, atelier_refs, created_at, updated_at \
                          FROM loom_canvas_placements WHERE workspace_id = $workspace \
                            AND canvas_block_id = $canvas \
                          ORDER BY z_index ASC, created_at ASC, placement_id ASC;",
@@ -1806,6 +1830,7 @@ async fn place_block_on_canvas_attempt(
         group_id: placement.group_id,
         is_text_card: placement.is_text_card,
         stage_provenance_key: placement.stage_provenance_key,
+        atelier_refs: validated_atelier_refs(placement.atelier_refs)?,
     };
     // Result indexes: BEGIN=0, board guard=1, block guard=2, CREATE=3,
     // COMMIT=4, projection SELECT=5.
@@ -1824,11 +1849,12 @@ async fn place_block_on_canvas_attempt(
                          IF array::len((CREATE $placement CONTENT { placement_id: $placement_id, \
                            canvas_block_id: $canvas, workspace_id: $workspace, placed_block_id: $placed_block, \
                            x: $x, y: $y, w: $w, h: $h, z_index: $z_index, group_id: $group_id, \
-                           is_text_card: $is_text_card, stage_provenance_key: $stage_provenance_key, \
+                           is_text_card: $is_text_card, atelier_refs: $atelier_refs, \
+                           stage_provenance_key: $stage_provenance_key, \
                            stage_provenance: NONE } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
                          COMMIT TRANSACTION; \
                          SELECT placement_id, canvas_block_id, workspace_id, placed_block_id, \
-                           x, y, w, h, z_index, group_id, is_text_card, created_at, updated_at \
+                           x, y, w, h, z_index, group_id, is_text_card, atelier_refs, created_at, updated_at \
                          FROM $placement;",
                         bindings,
                         5,
@@ -1852,7 +1878,7 @@ pub(crate) async fn record_user_canvas_placement_identity(
 ) -> StorageResult<(String, String)> {
     let row: Option<PlacementRow> = db
         .query_first(
-            "SELECT placement_id, canvas_block_id, workspace_id, placed_block_id, x, y, w, h, z_index, group_id, is_text_card, created_at, updated_at FROM $record WHERE workspace_id = $workspace;",
+            "SELECT placement_id, canvas_block_id, workspace_id, placed_block_id, x, y, w, h, z_index, group_id, is_text_card, atelier_refs, created_at, updated_at FROM $record WHERE workspace_id = $workspace;",
             RecordWorkspaceBindings {
                 record: RecordId::new(PLACEMENTS, placement_id.to_owned()),
                 workspace: RecordId::new(WORKSPACES, workspace_id.to_owned()),
@@ -1870,7 +1896,7 @@ pub(crate) async fn record_user_canvas_placement_identity(
 const RECORD_USER_CANVAS_PLACEMENT_SQL: &str = "BEGIN TRANSACTION; \
              LET $creator_account = $creator.account_id; LET $creator_principal = $creator.principal_id; LET $creator_space = $creator.access_space_id; \
              IF array::len((UPDATE $creator SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 OR array::len((UPDATE $creator_account SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 OR array::len((UPDATE $creator_principal SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 OR array::len((UPDATE $creator_space SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 OR array::len((UPDATE $board_resource SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 OR array::len((UPDATE $source_resource SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 OR array::len((UPDATE $board_grant SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 OR array::len((UPDATE $source_grant SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
-             LET $created_placement = (CREATE $placement CONTENT { placement_id: $placement_id, canvas_block_id: $canvas, workspace_id: $workspace, placed_block_id: $placed_block, x: $x, y: $y, w: $w, h: $h, z_index: $z_index, group_id: $group_id, is_text_card: $is_text_card, stage_provenance_key: NONE, stage_provenance: NONE } RETURN AFTER)[0]; \
+             LET $created_placement = (CREATE $placement CONTENT { placement_id: $placement_id, canvas_block_id: $canvas, workspace_id: $workspace, placed_block_id: $placed_block, x: $x, y: $y, w: $w, h: $h, z_index: $z_index, group_id: $group_id, is_text_card: $is_text_card, atelier_refs: $atelier_refs, stage_provenance_key: NONE, stage_provenance: NONE } RETURN AFTER)[0]; \
              IF $created_placement = NONE OR $created_placement.workspace_id != $workspace OR $created_placement.canvas_block_id != $canvas OR $created_placement.placed_block_id != $placed_block { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
              LET $created_event = (CREATE $event.record CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, authority_session_id: $event.authority_session_id, authority_capability_id: $event.authority_capability_id, authority_action: $event.authority_action, created_at: $event.created_at } RETURN AFTER)[0]; \
              IF $created_event = NONE { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
@@ -1961,6 +1987,7 @@ pub(crate) async fn place_record_user_canvas_block(
         z_index: i64::from(placement.z_index),
         group_id: placement.group_id,
         is_text_card: placement.is_text_card,
+        atelier_refs: validated_atelier_refs(placement.atelier_refs)?,
         creator: RecordId::new("authenticated_sessions", board_scope.session_id),
         board_resource: RecordId::new("protected_resources", board_scope.resource_id),
         source_resource: RecordId::new("protected_resources", source_scope.resource_id),
@@ -3310,6 +3337,11 @@ async fn update_canvas_placement_attempt(
         z_index: update.z_index.map(i64::from),
         group_id_set,
         group_id: update.group_id.flatten(),
+        add_atelier_refs: update
+            .add_atelier_refs
+            .map(validated_atelier_refs)
+            .transpose()?
+            .flatten(),
     };
     // Result indexes: placement guard=0, silent-deny-guarded UPDATE=1, projection SELECT=2
     // (MT-154 silent-deny ruling: a dropped record-user UPDATE is the constant denial, not a
@@ -3325,9 +3357,11 @@ async fn update_canvas_placement_attempt(
                          IF array::len((UPDATE $placement SET x = $x ?? x, y = $y ?? y, w = $w ?? w, h = $h ?? h, \
                            z_index = $z_index ?? z_index, \
                            group_id = IF $group_id_set { $group_id } ELSE { group_id }, \
+                           atelier_refs = IF $add_atelier_refs = NONE { atelier_refs } \
+                             ELSE { array::union(atelier_refs ?? [], $add_atelier_refs) }, \
                            updated_at = time::now() RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
                          SELECT placement_id, canvas_block_id, workspace_id, placed_block_id, \
-                           x, y, w, h, z_index, group_id, is_text_card, created_at, updated_at \
+                           x, y, w, h, z_index, group_id, is_text_card, atelier_refs, created_at, updated_at \
                          FROM $placement;",
                         bindings,
                         2,
@@ -3359,7 +3393,7 @@ async fn read_placement(
                 database
                     .query_first(
                         "SELECT placement_id, canvas_block_id, workspace_id, placed_block_id, \
-                           x, y, w, h, z_index, group_id, is_text_card, created_at, updated_at \
+                           x, y, w, h, z_index, group_id, is_text_card, atelier_refs, created_at, updated_at \
                          FROM $record WHERE workspace_id = $workspace;",
                         bindings,
                     )
@@ -3955,6 +3989,7 @@ mod tests {
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await
