@@ -4438,6 +4438,25 @@ pub async fn revoke_seeded_login(
         .expect("the login is revoked");
 }
 
+/// Undoes [`revoke_seeded_login`] and [`revoke_seeded_grant`], so that a test can read what a refusal left.
+#[cfg(any(test, feature = "test-utils"))]
+pub async fn restore_seeded_access(
+    storage: &super::surreal::SurrealStorage,
+    scope: &crate::process_ledger::ReclaimResourceScope,
+) {
+    let (session, account) = (scope.session_uuid, scope.account_uuid);
+    storage
+        .test_admin_query(format!(
+            "UPDATE type::record('authenticated_sessions', '{session}') SET revoked_at = NONE; \
+             UPDATE resource_grants SET status = 'active', revoked_at = NONE \
+             WHERE account_id = type::record('local_accounts', '{account}');"
+        ))
+        .await
+        .expect("restore statements run")
+        .check()
+        .expect("the access is restored");
+}
+
 /// Takes back every grant of the account of `scope`, with its login left live.
 #[cfg(any(test, feature = "test-utils"))]
 pub async fn revoke_seeded_grant(

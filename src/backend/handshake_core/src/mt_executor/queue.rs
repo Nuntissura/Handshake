@@ -185,18 +185,18 @@ pub(crate) use owned;
 /// The message of the refusal that [`authorized`] throws.
 pub(crate) const ACCESS_ENDED: &str = "mt-job-access-ended";
 
-/// Statements that refuse the write unless the login of `$owner` is live and still holds the right to write in the
-/// workspace. They touch the login and the grant, so a revocation that commits at the same time makes one fail.
-macro_rules! authorized {
-    () => {
-        " LET $login = $owner.login; \
+/// Statements that refuse unless the login of `$owner` is live and still holds the right `$capability` with the
+/// action `$action` in the workspace.
+macro_rules! login_checked {
+    ($capability:literal, $action:literal) => {
+        concat!(" LET $login = $owner.login; \
          IF !fn::mt109_session_lineage_live($login) \
              OR record::id($login.account_id) != $owner.owner_account_id \
              OR record::id($login.principal_id) != $owner.actor_principal_id \
              OR record::id($login.access_space_id) != $owner.access_space_id \
-             OR !($login.delegated_capabilities CONTAINS '*' OR $login.delegated_capabilities CONTAINS 'fs.write') \
+             OR !($login.delegated_capabilities CONTAINS '*' OR $login.delegated_capabilities CONTAINS '", $capability, "') \
              OR !($login.principal_id.delegated_capabilities CONTAINS '*' \
-                 OR $login.principal_id.delegated_capabilities CONTAINS 'fs.write') \
+                 OR $login.principal_id.delegated_capabilities CONTAINS '", $capability, "') \
          { THROW 'mt-job-access-ended'; }; \
          LET $workspace = (SELECT VALUE id FROM protected_resources WHERE resource_kind = 'workspace' \
              AND external_resource_id = $owner.workspace_id LIMIT 1)[0]; \
@@ -206,15 +206,26 @@ macro_rules! authorized {
              AND principal_id = $principal AND access_space_id = $space AND resource_id = $workspace \
              AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) \
              AND $workspace.policy_version <= policy_version AND policy_version <= $login.policy_version \
-             AND actions CONTAINS 'update' AND capability_ids CONTAINS 'fs.write' \
+             AND actions CONTAINS '", $action, "' AND capability_ids CONTAINS '", $capability, "' \
              AND delegation_chain = $login.delegation_chain); \
          IF $workspace = NONE OR $workspace.lifecycle_state != 'active' \
              OR $workspace.created_by_principal_id.status != 'enabled' \
              OR $workspace.owner_account_id != $account OR $workspace.access_space_id != $space \
              OR array::len($grants) = 0 \
-         { THROW 'mt-job-access-ended'; }; \
-         UPDATE $login SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN NONE; \
-         UPDATE $grants SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN NONE; "
+         { THROW 'mt-job-access-ended'; }; ")
+    };
+}
+pub(crate) use login_checked;
+
+/// [`login_checked`] for a write. It touches the login and the grant, so a revocation that commits at the same time
+/// makes one fail.
+macro_rules! authorized {
+    () => {
+        concat!(
+            $crate::mt_executor::queue::login_checked!("fs.write", "update"),
+            "UPDATE $login SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN NONE; \
+             UPDATE $grants SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN NONE; "
+        )
     };
 }
 pub(crate) use authorized;
@@ -233,6 +244,19 @@ macro_rules! fenced {
     };
 }
 pub(crate) use fenced;
+
+/// As [`fenced`], for a read: the login needs the right to read, and nothing is written.
+macro_rules! readable {
+    () => {
+        concat!(
+            "RETURN { IF count((SELECT VALUE id FROM kernel_micro_task_job WHERE",
+            owned!(),
+            "AND job_id = $job_id)) = 0 { RETURN []; }; ",
+            login_checked!("fs.read", "read"),
+            "LET $written = ("
+        )
+    };
+}
 
 macro_rules! fenced_end {
     () => {
@@ -400,19 +424,23 @@ const ESCALATE_QUERY: &str = concat!(
 );
 
 const GET_JOB_QUERY: &str = concat!(
+    readable!(),
     "SELECT job_id, wp_id, mt_id, mt_contract_path, iteration_n, \
      max_iterations, escalation_tier, escalation_history, task_tags, lora_id, mailbox_thread_id, \
      state, claimed_by_session, claimed_at_utc, claim_generation, created_at_utc, updated_at_utc, \
      starvation_watermark_at_utc \
      FROM kernel_micro_task_job WHERE",
     owned!(),
-    "AND job_id = $job_id;"
+    "AND job_id = $job_id",
+    fenced_end!()
 );
 
 const GET_STATE_QUERY: &str = concat!(
+    readable!(),
     "SELECT VALUE state FROM kernel_micro_task_job WHERE",
     owned!(),
-    "AND job_id = $job_id;"
+    "AND job_id = $job_id",
+    fenced_end!()
 );
 
 /// What a refused change reads to say why it was refused.
@@ -513,6 +541,17 @@ impl MicroTaskQueue {
                 Box::pin(async move { database.query_values(statement, bindings).await })
             })
             .await
+    }
+
+    /// A read of a job. A login that ended, or may no longer read the workspace, gets no field of it.
+    async fn read_query<R, B>(&self, statement: &'static str, bindings: B) -> Result<Vec<R>, QueueError>
+    where
+        R: SurrealValue + Send + 'static,
+        B: SurrealValue + Send + 'static,
+    {
+        self.query(statement, bindings).await.map_err(|error| {
+            if error.to_string().contains(ACCESS_ENDED) { QueueError::AccessEnded } else { error.into() }
+        })
     }
 
     /// A write to a job. Writes under one login touch the same rows, so a commit conflict is replayed; a conflict
@@ -932,7 +971,7 @@ impl MicroTaskQueue {
         job_id: MicroTaskJobId,
     ) -> Result<Option<MicroTaskJobState>, QueueError> {
         let states: Vec<String> = self
-            .query(
+            .read_query(
                 GET_STATE_QUERY,
                 JobIdBinding {
                     job_id: job_id.as_uuid(),
@@ -951,7 +990,7 @@ impl MicroTaskQueue {
         job_id: MicroTaskJobId,
     ) -> Result<Option<MicroTaskJob>, QueueError> {
         let rows: Vec<JobRow> = self
-            .query(
+            .read_query(
                 GET_JOB_QUERY,
                 JobIdBinding {
                     job_id: job_id.as_uuid(),

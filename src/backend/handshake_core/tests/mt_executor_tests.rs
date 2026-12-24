@@ -601,7 +601,7 @@ async fn mt207_a_task_taken_again_records_its_new_outcome() {
 #[tokio::test]
 async fn mt207_an_ended_login_or_grant_changes_nothing() {
     use handshake_core::mt_executor::{MicroTaskQueue, QueueError};
-    use handshake_core::storage::tests::{revoke_seeded_grant, revoke_seeded_login};
+    use handshake_core::storage::tests::{restore_seeded_access, revoke_seeded_grant, revoke_seeded_login};
     use MicroTaskJobState as S;
     for login_ends in [true, false] {
         let backend = mt207_backend().await;
@@ -645,7 +645,11 @@ async fn mt207_an_ended_login_or_grant_changes_nothing() {
             MtOutcomeRecorder::persist(&queue, &held, mt207_success(), session).await,
             Err(MtOutcomeError::AccessEnded)
         ));
-        assert_eq!(queue.get_job(id).await.unwrap(), Some(held));
+        // Nor does it read: the refusal carries no field of the job.
+        assert!(matches!(queue.get_job(id).await, Err(QueueError::AccessEnded)));
+        assert!(matches!(queue.get_state(waiting.job_id).await, Err(QueueError::AccessEnded)));
+        restore_seeded_access(&backend.storage, &queue_owner()).await;
+        assert_eq!(queue.get_job(id).await.unwrap(), Some(held), "nothing was written");
         assert_eq!(
             queue.get_state(waiting.job_id).await.unwrap(),
             Some(S::Queued)
