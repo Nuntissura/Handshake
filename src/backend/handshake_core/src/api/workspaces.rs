@@ -1978,6 +1978,10 @@ pub(crate) mod tests {
         token: String,
     }
     impl WorkspaceBindingFixture {
+        /// The channel token that a request of this fixture presents.
+        pub(crate) fn token(&self) -> &str {
+            &self.token
+        }
         pub(crate) fn new() -> Result<Self, Box<dyn std::error::Error>> {
             let lock = crate::api::stage::NATIVE_BINDING_ENV_LOCK
                 .lock()
