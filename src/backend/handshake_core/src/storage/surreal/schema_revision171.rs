@@ -181,9 +181,11 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     // MT-172: the workspace delete and the document delete, neither in the pre-Argus nor in the pre-member cohort.
     "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_delete(",
     "DEFINE FUNCTION OVERWRITE fn::mt120_document_delete(",
-    // Revision 173: the pictures of a canvas card, and the index that the document delete names; in neither of the two cohorts.
+    // Revision 173: the pictures of a canvas card, the index that the document delete names, and the receipts of MT-208; in neither of the two cohorts.
     "DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ",
     "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ",
+    "DEFINE FUNCTION OVERWRITE fn::mt154_workflow_event(",
+    "DEFINE FUNCTION OVERWRITE fn::mt154_workspace_event(",
     // MT-172: the two receipt links of a repair entry, in neither of the two cohorts.
     "DEFINE FIELD OVERWRITE receipt_id ON TABLE knowledge_ingestion_repair_queue ",
     "DEFINE FIELD OVERWRITE resolved_receipt_id ON TABLE knowledge_ingestion_repair_queue ",
@@ -417,9 +419,11 @@ const DIAGNOSTICS_ACCESS_GUARD: &str = r#"    IF $capability = 'diagnostics.read
 "#;
 
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
-    // Revision 173 adds this index and this field.
+    // Revision 173 adds this index, this field and this function, and one line to the function after them.
     ("DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ", Inverse::Added),
     ("DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::mt154_workflow_event(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::mt154_workspace_event(", Inverse::Fragments(&[revision172::WORKSPACE_EVENT_CHANGE])),
     // MT-172: a delegated login does not read the rows of an account, which ask for no grant; in neither of the two cohorts.
     (
         "DEFINE FUNCTION OVERWRITE fn::mt154_account_row(",

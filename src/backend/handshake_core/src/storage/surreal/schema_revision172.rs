@@ -9,10 +9,11 @@ const BASE_CATALOG: (&str, usize, usize, usize) =
 const PRODUCTION_CATALOG: (&str, usize, usize, usize) =
     ("45ade0987cf96eeaf9ac88e2e8a6d09ca90ec9bba5d6a0e8f63c4d217e8c437d", 346, 4650, 943);
 
-/// The two functions that revision 173 changes, each with its new text and the text of revision 172.
-const CHANGED_FUNCTIONS: [(&str, (&str, &str)); 2] = [
+/// The three functions that revision 173 changes, each with its new text and the text of revision 172.
+const CHANGED_FUNCTIONS: [(&str, (&str, &str)); 3] = [
     (MEMBER_PARENT_FUNCTION, MEMBER_PARENT_CHANGE),
     (DOCUMENT_DELETE_FUNCTION, DOCUMENT_DELETE_CHANGE),
+    ("mt154_workspace_event", WORKSPACE_EVENT_CHANGE),
 ];
 pub(super) const MEMBER_PARENT_FUNCTION: &str = "wp012_member_parent_metadata";
 pub(super) const DOCUMENT_DELETE_FUNCTION: &str = "mt120_document_delete";
@@ -45,10 +46,16 @@ const DOCUMENT_DELETE_CHANGE: (&str, &str) = (
     " WITH INDEX idx_knowledge_sources_rich_document WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document AND type::is_string(provenance.rich_document_id)",
     " WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document",
 );
-/// The index and the field that revision 173 adds.
-const ADDED: [&str; 2] = [
+/// MT-208: the receipts of the attempts of a micro-task job.
+pub(super) const WORKSPACE_EVENT_CHANGE: (&str, &str) = (
+    "        OR fn::mt154_workflow_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)\n",
+    "",
+);
+/// The index, the field and the function that revision 173 adds.
+const ADDED: [&str; 3] = [
     "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ",
     "DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ",
+    "DEFINE FUNCTION OVERWRITE fn::mt154_workflow_event(",
 ];
 
 fn added(header: &'static str) -> &'static str {
@@ -57,7 +64,7 @@ fn added(header: &'static str) -> &'static str {
     &SCHEMA[start..end]
 }
 
-/// What revision 173 changes: the index and the field first, then the functions.
+/// What revision 173 changes: what is new first, then the functions that change.
 pub(super) fn upgrade_statements() -> String {
     ADDED.into_iter().map(added)
         .chain(CHANGED_FUNCTIONS.into_iter().map(|(name, _)| schema_function_definition(name)))

@@ -10425,12 +10425,30 @@ DEFINE FUNCTION OVERWRITE fn::mt154_workspace_receipt($resource: option<record<p
         OR (!$write AND (fn::mt109_has_workspace_access($wsids[0], 'read', 'fs.read')
             OR fn::mt109_has_workspace_access($wsids[0], 'read', 'fr.read')));
 };
+DEFINE FUNCTION OVERWRITE fn::mt154_workflow_event($event: string, $source: string, $aggregate: string, $aggregate_id: string, $payload: object, $capability: string, $action: string) {
+    -- MT-208: one provider attempt of a micro-task job. The attempt must be stored, belong to the job of the receipt, and
+    -- that job must name the same workspace. The actor is the principal of the login, as for every receipt here.
+    IF $source != 'micro_task_executor' OR $aggregate != 'workflow_step_attempt'
+        OR $event NOT IN ['MODEL_ADAPTER_INVOKED', 'MODEL_RESPONSE_RECORDED', 'VALIDATION_RECORDED', 'SESSION_RETRY_SCHEDULED']
+        OR $capability != 'fs.write' OR $action NOT IN ['create', 'update']
+        OR $payload.schema_id != 'hsk.workflow_step_receipt@1' OR $payload.attempt_id != $aggregate_id
+        OR !type::is_string($payload.workspace_id) OR !type::is_string($payload.job_id)
+        OR !type::is_string($payload.workflow_run_id) OR !type::is_string($payload.stage) OR $payload.stage = '' { RETURN false; };
+    LET $attempt = type::record('workflow_node_executions', $aggregate_id);
+    LET $run = $attempt.workflow_run_id;
+    LET $job = $run.job_id;
+    RETURN $attempt.node_type = 'micro_task_step_attempt' AND $run != NONE AND $job != NONE
+        AND record::id($run) = $payload.workflow_run_id AND record::id($job) = $payload.job_id
+        AND fn::mt154_job_workspace($job.entity_refs, $job.job_inputs) = $payload.workspace_id;
+};
+
 DEFINE FUNCTION OVERWRITE fn::mt154_workspace_event($event: string, $source: string, $aggregate: string, $aggregate_id: string, $payload: object, $capability: string, $action: string) {
     RETURN fn::mt154_calendar_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_stage_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_canvas_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_preference_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_knowledge_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
+        OR fn::mt154_workflow_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_flight_recorder_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action);
 };
 -- Calendar sync jobs inherit the workspace Create scope and stamp the live session
