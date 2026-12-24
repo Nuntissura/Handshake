@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-228",
   "created_at_utc": "2026-12-24T21:20:41Z",
-  "updated_at_utc": "2026-12-24T21:23:32Z",
+  "updated_at_utc": "2026-12-24T21:28:16Z",
   "identity": {
     "mt_id": "MT-228",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Native owners for functions of the old web app",
     "version": 1,
-    "contract_revision": 3
+    "contract_revision": 4
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -116,21 +116,25 @@
     "foreground_or_interactive_tools_forbidden": true,
     "foreground_note": "The one try by hand (MT228-HAND) is the exception.",
     "depends_on": [],
-    "start_precondition": "The builder starts when his exact list of files is committed in this contract. One writer per file at a time.",
+    "start_precondition": "Met: the exact list of files is in this contract. One writer per file at a time.",
     "allowed_write_paths": [
-      "src/frontend/handshake_native/src/app.rs (only opening these pages)",
-      "src/frontend/handshake_native/src/lib.rs (module lines)",
-      "src/frontend/handshake_native/src/backend_client.rs (only the calls these pages need)",
-      "src/frontend/handshake_native/src/ (one new module per page)",
-      "src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)",
-      "C27: src/frontend/handshake_native/Cargo.toml and Cargo.lock (only what reading font files needs)",
-      "C27: src/frontend/handshake_native/assets/fonts/ (a copy of the bundled Design Pack 40 with its notices)",
-      "C30: src/backend/handshake_core/src/api/ (one new file for the session routes)",
-      "C30: src/backend/handshake_core/src/api/mod.rs (mounting them)",
-      "C30: src/backend/handshake_core/src/session_transcript/mod.rs and export.rs (only if code has to move there from the old app)",
-      "C30: src/backend/handshake_core/src/user_manual/registry.rs, seed.rs and mod.rs (only the entries of the new routes and the version line)"
+      "All rows: src/frontend/handshake_native/src/app.rs (only opening the pages)",
+      "All rows: src/frontend/handshake_native/src/backend_client.rs (only the calls of these pages)",
+      "All rows: src/frontend/handshake_native/src/lib.rs (module lines)",
+      "All rows: src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)",
+      "C21: src/frontend/handshake_native/src/loom_ai_review.rs (new)",
+      "C16: src/frontend/handshake_native/src/session_spawn_table.rs (new)",
+      "C26: src/frontend/handshake_native/src/media_download.rs (new)",
+      "C30: src/frontend/handshake_native/src/session_records.rs (new)",
+      "C30: src/backend/handshake_core/src/api/session_records.rs (new)",
+      "C30: src/backend/handshake_core/src/api/mod.rs (mounting the new routes)",
+      "C30: src/backend/handshake_core/src/user_manual/registry.rs, seed.rs and mod.rs (only the entries of the new routes and the version line)",
+      "C27: src/frontend/handshake_native/src/font_library.rs (new)",
+      "C27: src/frontend/handshake_native/src/font_manager_pane.rs (new)",
+      "C27: src/frontend/handshake_native/Cargo.toml and Cargo.lock (ttf-parser as a direct dependency)",
+      "C27: src/frontend/handshake_native/assets/fonts/design-pack-40/** (new: a copy of the bundled fonts with their licences and notices)"
     ],
-    "allowed_write_paths_note": "Decided by the host lead on 2026-12-24 for the files that C27 and C30 need. Found by the papers agent by reading; final when the builder has confirmed the files. The font code is copied, not moved: app/** stays as it is.",
+    "allowed_write_paths_note": "Final: the list of the builder ae55a7cb5e70fb3d8 of 2026-12-24, by reading 1074f2baf, within the decision of the host lead of the same day. The font code is copied, not moved: app/** stays as it is.",
     "forbidden_write_paths": [
       ".GOV/** from the product implementation lane",
       "app/**",
@@ -144,7 +148,7 @@
     ],
     "build_owner": "ae55a7cb5e70fb3d8",
     "build_clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-mt228-1",
-    "build_clone_note": "Named by the host lead: detached on app-desktop-join-1 (1074f2baf). The folder did not exist when this was written.",
+    "build_clone_note": "Named by the host lead: detached on app-desktop-join-1 (1074f2baf).",
     "build_order": [
       "C21",
       "C16",
@@ -204,22 +208,26 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Builder ae55a7cb5e70fb3d8: exact list of files; then the build"
+    "next_actor": "Builder ae55a7cb5e70fb3d8, starting with C21"
   },
   "scope": {
     "summary": "Five functions of the old web app get a native page: Loom AI review, session spawn tree, start of a media download, sessions (list, search, replay, export), and the font manager. Nothing else.",
     "allowed_paths": [
-      "src/frontend/handshake_native/src/app.rs (only opening these pages)",
-      "src/frontend/handshake_native/src/lib.rs (module lines)",
-      "src/frontend/handshake_native/src/backend_client.rs (only the calls these pages need)",
-      "src/frontend/handshake_native/src/ (one new module per page)",
-      "src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)",
-      "C27: src/frontend/handshake_native/Cargo.toml and Cargo.lock (only what reading font files needs)",
-      "C27: src/frontend/handshake_native/assets/fonts/ (a copy of the bundled Design Pack 40 with its notices)",
-      "C30: src/backend/handshake_core/src/api/ (one new file for the session routes)",
-      "C30: src/backend/handshake_core/src/api/mod.rs (mounting them)",
-      "C30: src/backend/handshake_core/src/session_transcript/mod.rs and export.rs (only if code has to move there from the old app)",
-      "C30: src/backend/handshake_core/src/user_manual/registry.rs, seed.rs and mod.rs (only the entries of the new routes and the version line)"
+      "All rows: src/frontend/handshake_native/src/app.rs (only opening the pages)",
+      "All rows: src/frontend/handshake_native/src/backend_client.rs (only the calls of these pages)",
+      "All rows: src/frontend/handshake_native/src/lib.rs (module lines)",
+      "All rows: src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)",
+      "C21: src/frontend/handshake_native/src/loom_ai_review.rs (new)",
+      "C16: src/frontend/handshake_native/src/session_spawn_table.rs (new)",
+      "C26: src/frontend/handshake_native/src/media_download.rs (new)",
+      "C30: src/frontend/handshake_native/src/session_records.rs (new)",
+      "C30: src/backend/handshake_core/src/api/session_records.rs (new)",
+      "C30: src/backend/handshake_core/src/api/mod.rs (mounting the new routes)",
+      "C30: src/backend/handshake_core/src/user_manual/registry.rs, seed.rs and mod.rs (only the entries of the new routes and the version line)",
+      "C27: src/frontend/handshake_native/src/font_library.rs (new)",
+      "C27: src/frontend/handshake_native/src/font_manager_pane.rs (new)",
+      "C27: src/frontend/handshake_native/Cargo.toml and Cargo.lock (ttf-parser as a direct dependency)",
+      "C27: src/frontend/handshake_native/assets/fonts/design-pack-40/** (new: a copy of the bundled fonts with their licences and notices)"
     ],
     "allowed_paths_status": "See execution.allowed_write_paths_note",
     "forbidden_paths": [
@@ -302,7 +310,8 @@
         "backend": [
           "src/backend/handshake_core/src/api/loom.rs 433-450: ai-jobs, accept-all, ai-suggestions, accept, reject"
         ],
-        "backend_missing": null
+        "backend_missing": null,
+        "native_place": "In the Loom Search pane, opened from the View menu."
       },
       {
         "for": "AC228-2",
@@ -310,9 +319,11 @@
         "old_screen": "app/src/components/KernelDccProjectionView.tsx",
         "lines": "582-625",
         "backend": [
-          "src/backend/handshake_core/src/api/kernel.rs 1068: GET /kernel/dcc_projection, field session_spawn_runtime_records"
+          "src/backend/handshake_core/src/api/kernel.rs 1068: GET /kernel/dcc_projection, field session_spawn_runtime_records",
+          "src/backend/handshake_core/src/api/kernel.rs 1082: POST /kernel/session_spawn_tree_dcc_projection takes those records and returns the columns of the table, as in the old screen"
         ],
-        "backend_missing": null
+        "backend_missing": null,
+        "native_place": "The Kernel DCC pane, when its tab names no work packet or MT."
       },
       {
         "for": "AC228-3",
@@ -321,7 +332,8 @@
         "lines": "80-215",
         "backend": [],
         "backend_missing": "No backend route. The code stands in the old app only: app/src-tauri/src/fonts.rs 437-536.",
-        "decision": "Local code in the native app, no backend route; only what the old screen did."
+        "decision": "Local code in the native app, no backend route; only what the old screen did.",
+        "native_place": "The font manager pane. The bundled fonts are built into the program. Own fonts go to the folder fonts in the data folder of the app (HANDSHAKE_DATA_DIR, else handshake under the local application data)."
       },
       {
         "for": "AC228-4",
@@ -333,7 +345,8 @@
           "src/backend/handshake_core/src/workflows.rs 26447: runs the batch job",
           "src/backend/handshake_core/src/workflows.rs 25880: runs the control job (pause, resume, cancel_one, cancel_all, retry_failed), also started with POST /jobs"
         ],
-        "backend_missing": null
+        "backend_missing": null,
+        "native_place": "A section in the Media Downloader pane, above the Atelier import."
       },
       {
         "for": "AC228-6",
@@ -348,7 +361,9 @@
         ],
         "backend_missing": "No route that lists, searches or replays recorded sessions. The merging code is in the backend, but only the old app called it.",
         "old_app_code": "app/src-tauri/src/commands/session_transcript.rs 645-1289: list, transcript, search and export",
-        "decision": "A route over this backend code, with the login and Space checks of the neighbouring routes. Export is included."
+        "decision": "A route over this backend code, with the login and Space checks of the neighbouring routes. Export is included.",
+        "native_place": "A second part of the same Kernel DCC page.",
+        "builder_note": "Uses flight_recorder/surreal.rs 2267 (list, search) and 2240 (one session), which read within a scope. recorded_instances (1318) reads all accounts, says the builder, and is NOT used. No change in session_transcript is expected."
       }
     ]
   },
@@ -474,7 +489,7 @@
         "C30: resume and live view"
       ],
       "status": "open; does not stop this MT",
-      "text": "By reading: POST /jobs/:id/resume (api/jobs.rs 444) resumes a job; whether it fits a recorded session is for the builder to see. No route for a live view of a session was found.",
+      "text": "Not offered, so not made here (builder, by reading): POST /jobs/:id/resume (api/jobs.rs 444) resumes a job, not a recorded session. No route for a live view of a session was found.",
       "spec": {
         "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-6-development-roadmap.md",
         "line": 735,

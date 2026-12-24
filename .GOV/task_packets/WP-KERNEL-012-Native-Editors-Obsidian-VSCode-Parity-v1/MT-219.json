@@ -697,7 +697,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-24T21:28:16Z",
   "dependency_correction_20261126": {
     "recorded_by": "ORCHESTRATOR root session",
     "recorded_on": "2026-11-26",
@@ -784,5 +784,58 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "note_20261224_spec_version_of_the_run": {
+    "recorded_at_utc": "2026-12-24T21:28:16Z",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "criterion": "The text of AC219-1 is unchanged. It names Master Spec v02.229, the version of that time.",
+    "decision": "The run uses the version that .GOV/spec/SPEC_CURRENT.md names, now v02.232. A register of an outdated specification would be useless.",
+    "comparison": {
+      "by": "a802683575759e213, as reported by the host lead: all file hashes match the manifests",
+      "checked_here": "The same 18 module files in both versions; v02.232 is 25,613 bytes larger.",
+      "new_sections": [
+        "2.1.7.1",
+        "2.3.13.11.2",
+        "2.3.13.12.10",
+        "5.9.1",
+        "6.0.2.3.1",
+        "11.1.6.6",
+        "15.6.1",
+        "an addition in the appendices of module 12"
+      ],
+      "not_only_additions": {
+        "text": "The changelog also lists text that was replaced. None of these entries names device.gpu.shell.",
+        "v02.231": [
+          "2.6.6.8.9.1 default escalation chain, level 6: is_hard_gate true (superseded by false; the consent is the gate of the cloud step)",
+          "07-6 roadmap line of the MT escalation chain: fixed 6-level list of model sizes (superseded by the reference to 2.6.6.8.9.1)"
+        ],
+        "v02.232": [
+          "SET-EVT-002: 'and recoverability', 'recoverable', and 'sufficient to replay or revert the change' (superseded by 'Older versions of a preference need not be restorable.')",
+          "SET-INV-003: the word 'recoverable'"
+        ]
+      }
+    },
+    "approvals": [
+      {
+        "version": "v02.230",
+        "source": ".GOV/spec/master-spec-v02.232/spec-changelog.jsonl:144",
+        "kind": "OPERATOR_APPROVED_SPEC_ENRICHMENT",
+        "quote": "Operator approved the proposed Desktop Master Spec enrichment for WP-KERNEL-019 on 2026-12-15."
+      },
+      {
+        "version": "v02.231",
+        "source": ".GOV/spec/master-spec-v02.232/spec-changelog.jsonl:145",
+        "kind": "OPERATOR_APPROVED_SPEC_ENRICHMENT",
+        "quote": "Operator approval of this enrichment under CX-105 on 2026-12-23, word \"approved\": MT-172.json#/operator_approval_20261223_specification_change."
+      },
+      {
+        "version": "v02.232",
+        "source": ".GOV/spec/master-spec-v02.232/spec-changelog.jsonl:146",
+        "kind": "OPERATOR_REQUESTED_SPEC_ALIGNMENT_TO_RECORDED_OPERATOR_DECISIONS",
+        "quote": "The Operator decided the content in these words. The host lead ordered publication under CX-105 without a further question to the Operator. The text of the three edits was not shown to the Operator before publication",
+        "operator_words": "Yes this is draconian an must be abandoned, I do want settings to persist ckosing, changing windows  or closing app."
+      }
+    ],
+    "for_the_validator": "Judge AC219-1 against the version that SPEC_CURRENT.md names. If you find that not permissible, tell the host lead before the run, not after it."
   }
 }
