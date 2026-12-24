@@ -2306,13 +2306,13 @@ fn reqwest_clients_carry_connect_and_request_timeouts() {
 
     // Frontend-wide audit: scan every Rust source file, not only backend_client.rs. Raw convenience GETs
     // are forbidden because they silently mint a private client with default timeout policy. The exact
-    // remaining Client::new sites are explicit base-URL/test seams whose production constructors use the
-    // shared pool; any new occurrence or count change fails this inventory.
+    // remaining Client::new sites are explicit base-URL seams whose production constructors use the
+    // shared pool; any new occurrence or count change fails this inventory. Test modules are left out.
     let frontend_sources = read_frontend_rust_sources();
     let mut raw_new_counts = std::collections::BTreeMap::<String, usize>::new();
     let mut private_builder_counts = std::collections::BTreeMap::<String, usize>::new();
     for (path, source) in &frontend_sources {
-        let code = strip_line_comments(source);
+        let code = strip_line_comments(&without_test_modules(source));
         assert!(
             !code.contains("reqwest::get("),
             "{path} must use the canonical shared bounded client, never reqwest::get"
@@ -2330,17 +2330,13 @@ fn reqwest_clients_carry_connect_and_request_timeouts() {
         ("backend/knowledge_code_nav.rs".to_owned(), 1),
         ("backend/knowledge_crdt.rs".to_owned(), 1),
         ("backend/loom.rs".to_owned(), 1),
-        ("backend_client.rs".to_owned(), 1),
         ("fems/memory_proposal.rs".to_owned(), 1),
         ("interop/calendar_interop.rs".to_owned(), 1),
         ("interop/locus_interop.rs".to_owned(), 1),
-        // #[cfg(test)]-only seam inside local_account::tests (cross-origin redirect proof).
-        ("local_account.rs".to_owned(), 1),
-        ("loom_address.rs".to_owned(), 1),
     ]);
     assert_eq!(
         raw_new_counts, expected_raw_new_counts,
-        "frontend-wide raw-client inventory changed: only the explicitly audited isolated test/base-URL seams may mint a fresh pool"
+        "frontend-wide raw-client inventory changed: only the explicitly audited base-URL seams may mint a fresh pool"
     );
     assert_eq!(
         private_builder_counts,
@@ -4573,6 +4569,25 @@ fn extract_braced_region<'a>(src: &'a str, prefix: &str) -> Option<&'a str> {
         }
     }
     None
+}
+
+/// The source without its top-level `#[cfg(test)] mod … { … }` blocks: what a test sends is no product request.
+fn without_test_modules(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut lines = src.lines().peekable();
+    while let Some(line) = lines.next() {
+        let test_module = line == "#[cfg(test)]"
+            && lines
+                .peek()
+                .is_some_and(|next| next.starts_with("mod ") && next.ends_with('{'));
+        if test_module {
+            lines.by_ref().find(|line| *line == "}");
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 /// Strip `//` line comments so a source-review scan checks CODE, not explanatory prose that may
