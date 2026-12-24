@@ -36742,6 +36742,8 @@ impl HandshakeApp {
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).retire_capture_context();
         self.bind_mcp_capture_owner(project_id);
         self.active_project_id = project_id.to_owned();
+        // Files and notes of the old layout must not reach the next one, which has panes of the same names.
+        self.layout_restore = Default::default();
         self.stage_embed_target = None;
         self.stage_embed_target_epoch
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
