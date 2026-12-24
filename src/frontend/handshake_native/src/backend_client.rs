@@ -5443,6 +5443,10 @@ async fn resolve_atelier_projection_and_place(
     {
         if !refs.contains(&stored_ref) {
             if refs.len() >= ATELIER_CARD_MAX_ITEMS {
+                // A sheet version is a detail of the character this card already stands for.
+                if atelier_ref.item_kind == crate::interop::AtelierItemKind::CharacterSheet {
+                    return Ok(card);
+                }
                 return Err("its card already names 32 Atelier items, the most one card holds"
                     .to_owned());
             }
