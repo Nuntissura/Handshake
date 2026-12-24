@@ -5033,7 +5033,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "9eb095f08e9e7f7d98574a90307fa9344147e40fd93f86ea6a14552909a19a4d";
+    "1773e2c062e22e09a2890bd6f13928ae663a51271d724a101f6aaa3f43e678ba";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5078,7 +5078,7 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // Revision 173 re-pin: catalog identities gained index:knowledge_sources:idx_knowledge_sources_rich_document and field:loom_canvas_placements:atelier_refs (previous
 // 723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267); derived in the same way.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "7a6d245764e9d516503ffe12d618c281b97030e4e6a9cca240ef32d9fdd8d93e";
+    "1e3b9253144e295735c55fb5d0de207c0d556253208b46c74646eec79cda6f4a";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5558,7 +5558,7 @@ const TABLE_DEFINITION_COUNT: usize = 316;
 // applied_update_sha256); pin_order and the quick-switcher kind unions changed in place.
 // MT-158 re-pin: +2 fields (mt_iterations.owner_account_id, dependencies.owner_account_id; D-154-3
 // extension).
-const SOURCE_FIELD_DEFINITION_COUNT: usize = 3737;
+const SOURCE_FIELD_DEFINITION_COUNT: usize = 3741;
 const FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT: usize = 253;
 const FLEXIBLE_FIELD_DEFINITION_COUNT: usize = 194;
 const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 2] = [
@@ -15826,9 +15826,10 @@ mod tests {
         // (fn::wp012_profile_admission_current_head: the workspace is compared as a record).
         // MT-172: +3 shared declarations (fn::mt154_account_row, fn::mt154_account_catalog_read, fn::mt154_account_receipt)
         // and +1 production declaration (fn::wp012_validator_association_snapshot), which revision 171 had with another text.
-        // Revision 173: +5 shared declarations (the index idx_knowledge_sources_rich_document, the fields atelier_refs
-        // and claim_generation, fn::mt154_workflow_event and fn::mt154_workspace_event).
-        assert_eq!(changed.len(), if production { 482 } else { 207 });
+        // Revision 173: +9 shared declarations (the index idx_knowledge_sources_rich_document, the field atelier_refs,
+        // the fields claim_generation, owner_account_id, actor_principal_id, access_space_id and workspace_id of
+        // kernel_micro_task_job, fn::mt154_workflow_event and fn::mt154_workspace_event).
+        assert_eq!(changed.len(), if production { 486 } else { 211 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

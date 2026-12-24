@@ -54,12 +54,16 @@ pub(super) const WORKSPACE_EVENT_CHANGE: (&str, &str) = (
 /// MT-207: `DEFAULT` holds for a new row only, so the jobs that exist get their first claim number here.
 pub(super) const CLAIM_GENERATION_BACKFILL: &str =
     "UPDATE kernel_micro_task_job SET claim_generation = 0 WHERE claim_generation = NONE;\n";
-/// The index, the two fields and the function that revision 173 adds.
-const ADDED: [&str; 4] = [
+/// The index, the six fields and the function that revision 173 adds.
+const ADDED: [&str; 8] = [
     "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ",
     "DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ",
     "DEFINE FUNCTION OVERWRITE fn::mt154_workflow_event(",
     "DEFINE FIELD OVERWRITE claim_generation ON TABLE kernel_micro_task_job ",
+    "DEFINE FIELD OVERWRITE owner_account_id ON TABLE kernel_micro_task_job ",
+    "DEFINE FIELD OVERWRITE actor_principal_id ON TABLE kernel_micro_task_job ",
+    "DEFINE FIELD OVERWRITE access_space_id ON TABLE kernel_micro_task_job ",
+    "DEFINE FIELD OVERWRITE workspace_id ON TABLE kernel_micro_task_job ",
 ];
 
 fn added(header: &'static str) -> &'static str {

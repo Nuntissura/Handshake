@@ -1401,6 +1401,14 @@ DEFINE INDEX OVERWRITE idx_kernel_micro_task_job_wp_claimed_at ON TABLE kernel_m
 
 DEFINE FIELD OVERWRITE claim_generation ON TABLE kernel_micro_task_job TYPE int DEFAULT 0 ASSERT $value >= 0;
 
+DEFINE FIELD OVERWRITE owner_account_id ON TABLE kernel_micro_task_job TYPE option<string> ASSERT $value = NONE OR string::trim($value) != '' READONLY;
+
+DEFINE FIELD OVERWRITE actor_principal_id ON TABLE kernel_micro_task_job TYPE option<string> ASSERT $value = NONE OR string::trim($value) != '' READONLY;
+
+DEFINE FIELD OVERWRITE access_space_id ON TABLE kernel_micro_task_job TYPE option<string> ASSERT $value = NONE OR string::trim($value) != '' READONLY;
+
+DEFINE FIELD OVERWRITE workspace_id ON TABLE kernel_micro_task_job TYPE option<string> ASSERT $value = NONE OR string::trim($value) != '' READONLY;
+
 DEFINE TABLE OVERWRITE kernel_mt_loop_checkpoint SCHEMAFULL PERMISSIONS NONE;
 DEFINE FIELD OVERWRITE checkpoint_id ON TABLE kernel_mt_loop_checkpoint TYPE uuid;
 DEFINE FIELD OVERWRITE job_id ON TABLE kernel_mt_loop_checkpoint TYPE record<kernel_micro_task_job> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
