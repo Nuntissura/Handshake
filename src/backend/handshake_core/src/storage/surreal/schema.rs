@@ -92,8 +92,9 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 8e187a5a5fd87ebcb764122f75b324008c463cba47db921e1412a1c5fbbbe3d6.
 // Naming a validator (MT-172 lanes-23), CALCULATED, NOT MEASURED by an engine: fn::wp012_validator_association_snapshot. Previous af133841.
 // A lookup checks only the run of the row (MT-172 lanes-29), CALCULATED, NOT MEASURED by an engine: fn::wp012_model_lane_navigation_selector. Previous dbb3554e.
+// The ledger entry of an approval is found (MT-172 lanes-36), CALCULATED, NOT MEASURED by an engine: fn::wp012_promotion_receipt. Previous 07b2499b.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "07b2499b9a3375afe94a5d0222494efd561d85476842d635d7f6a3c33e2c1f98",
+    "45ade0987cf96eeaf9ac88e2e8a6d09ca90ec9bba5d6a0e8f63c4d217e8c437d",
     4650,
     943,
 ));

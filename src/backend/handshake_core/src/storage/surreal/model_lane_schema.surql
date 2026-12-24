@@ -6006,7 +6006,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_receipt($row: object, $write: bool
             OR $decoded.actor_principal_id != $row.actor_principal_id
             OR $decoded.authenticated_session_id != $row.authenticated_session_id
             OR $decoded.access_space_id != $row.access_space_id OR $decoded.workspace_id != $row.workspace_id) { RETURN false; };
-    LET $candidate = object::extend($row, { record_kind: $row.aggregate_type, aggregate_id: $row.aggregate_id,
+    -- The rule below compares the key of the stored evidence row. A ledger row has its own key, so the key is computed here
+    -- as fn::wp012_model_lane_role_record_identity does.
+    LET $source_id = IF $row.aggregate_type = 'role_evidence' {
+        type::record('model_lane_authority', crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'role_evidence',
+            $decoded.body.action.idempotency_key, $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+            $row.access_space_id, $row.workspace_id], '\u0000')))
+    } ELSE { $row.id };
+    LET $candidate = object::extend($row, { id: $source_id, record_kind: $row.aggregate_type, aggregate_id: $row.aggregate_id,
         run_id: $row.kernel_task_run_id, record_json: $raw, event_id: $row.event_id,
         idempotency_key: IF $row.aggregate_type = 'promotion_decision' { $decoded.record.idempotency_key } ELSE IF $row.aggregate_type = 'role_evidence_consumption' { <string>$decoded.operation_id } ELSE { $row.idempotency_key } });
     IF !fn::wp012_promotion_source_access($candidate, $write, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
