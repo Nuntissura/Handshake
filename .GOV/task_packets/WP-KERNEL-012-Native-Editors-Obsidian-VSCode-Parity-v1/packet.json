@@ -18318,5 +18318,19 @@
     "host_lead_reading": "Applies to the backend split after MT-172. Test code is cut down first. Each part is then either moved or deleted and rebuilt smaller, whichever is less work, one part at a time so the app keeps working. Full functionality of Master Spec and WP is the bound; no feature is dropped.",
     "before_any_deletion": "A list per part of the functions the Master Spec and the contracts require, the part's replacement working, and the Operator's approval of the exact deletion list. Microtask passes that rest on deleted tests need a named replacement check.",
     "not_started": "Planning by reading only. MT-172 is unchanged."
+  },
+  "operator_decision_20261224_settings_persist_no_version_restore": {
+    "recorded_at": "2026-12-24",
+    "recorded_by": "papers agent af7b957f013b5deab, on order of the host lead",
+    "operator_quote": "Yes this is draconian an must be abandoned, I do want settings to persist ckosing, changing windows  or closing app.",
+    "answers": "The report of the host lead that the Master Spec asks for every changed setting to be restorable to an older version (v02.231, section 10.17.4, SET-EVT-002: \"sufficient to replay or revert the change\").",
+    "host_lead_reading": [
+      "The duty to restore older versions of settings goes.",
+      "Settings persist when a window is closed or changed and when the app is closed.",
+      "Reset to default stays."
+    ],
+    "closes": "Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-window-layout-receipts.md",
+    "master_spec": "Text prepared, not published. v02.231 stays in force until a new version is activated under CX-105 and KB-SPEC-001.",
+    "effect": "No verdict, status or acceptance criterion is changed here."
   }
 }
