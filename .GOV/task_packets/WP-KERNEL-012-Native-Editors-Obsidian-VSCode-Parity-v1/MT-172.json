@@ -72012,5 +72012,14 @@
     },
     "schema_checksum": "45ade098 is calculated, not yet measured; a trace run measures it beside the build. If it is wrong, the build stops and a corrected head needs a new record.",
     "limits": "lanes-37 and lanes-38 were never run before this head. No publication, no production build."
+  },
+  "host_lead_20261224_release_builds_head_11_amendment_1": {
+    "recorded_at_utc": "2026-12-24T10:55:38.864615+00:00",
+    "amends": "host_lead_20261224_release_builds_head_11",
+    "commit": "bcd095f45494203b78ff43922d3ea24768fffc8f",
+    "tree": "bfed364d5008716a47745ed5cf51c4a5946aab47",
+    "correction": "Seven commits, one per patch in the order of the record, lie on b5da03e3; bcd095f4 is the last one. The content is exactly the released tree. Checked by the host lead in the clone.",
+    "clone": "r52/last-head-11",
+    "unchanged": "everything else in the release"
   }
 }
