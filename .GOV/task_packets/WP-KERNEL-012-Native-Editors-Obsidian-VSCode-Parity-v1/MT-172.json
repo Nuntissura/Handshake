@@ -68114,5 +68114,17 @@
     "head": "40d100f1876fd9d4c15c45d6a7cc0ff254e411e2",
     "owner": "a672583dc5aa3fd19",
     "release": "Replaces the unused release for 43c51d6a. After the production build has ended: build the handshake-native unit test program of this head with cargo's JSON report saved to a file, then run the host check of handshake_rich_formatting 0.1.1 (staged commit 7d7822096463297fded3f51c44adebdcddb6bbcf) as a5a91c24c4ca84445 instructs. No publication by this record."
+  },
+  "host_lead_20261224_suspected_memory_fault": {
+    "recorded_by": "host lead",
+    "facts": [
+      "Test build of 43c51d6a: rustc stopped with 0xc0000005 at 00:44.",
+      "Repeat from tree 75a65228: linker error LNK2019 at 01:04. The missing symbol name (912 characters) in cgu.02 has E at position 764, cgu.10 defines the same name with M. 0x45 against 0x4D is one bit. Checked again by the host lead in the object files.",
+      "Memory was not short. Windows has no hardware error event of the last 14 days. 4 x 32 GB run at 3600."
+    ],
+    "reading": "Faulty or unstable memory is the most likely cause; processor or a compiler fault are not excluded. The memory has not been tested.",
+    "final_compile_40d100f1": "Clean, 742 s, r51/b7-40d100f1/b7.json sha256 94e8f9ebe13d6825ff0290b5489e3f4848140d60fcb237442c6eceecf9a11077. Not a validator verdict.",
+    "consequence": "No new build, test round, publication or verdict on this computer until the memory is tested or runs at its standard speed. Programs built before that serve no proof and are not given to the Operator; the production build of 40d100f1 is made again. Whether the clean compile is repeated is decided after the test.",
+    "evidence_to_keep": "C:/.temp/WP-KERNEL-012/team-b/target/debug/deps handshake_core-d1331680a39271c2 cgu.02 and cgu.10; r52/el3/build-lib.log, build-lib-crash-1.*"
   }
 }
