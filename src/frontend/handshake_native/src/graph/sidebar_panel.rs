@@ -711,14 +711,18 @@ impl LoomSidebarPanel {
             // authoritative rows underneath the failure banner is both the truthful state and the
             // observable one.
             if let Some(err) = self.error_section.get(&section).cloned() {
-                ui.horizontal(|ui| {
-                    ui.colored_label(palette.error_text, format!("⚠ {err}"));
-                    let retry = ui.button("Retry");
-                    emit_button_accesskit(ui, retry.id, &section_retry_author_id(section), "Retry");
-                    if retry.clicked() {
-                        event = Some(SidebarEvent::Retry { section });
-                    }
-                });
+                // The button comes first: a long error wraps below it and cannot push it out of the pane.
+                let retry = ui.button("Retry");
+                emit_button_accesskit(ui, retry.id, &section_retry_author_id(section), "Retry");
+                if retry.clicked() {
+                    event = Some(SidebarEvent::Retry { section });
+                }
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("⚠ {err}")).color(palette.error_text),
+                    )
+                    .wrap(),
+                );
             }
 
             // Per-section bounded spinner (impl-note 70): only while a genuine fetch is in flight.
@@ -864,19 +868,26 @@ fn render_bookmark_row(
                         .small()
                         .color(palette.text_subtle),
                 );
-                let title = ui.add(
-                    egui::Label::new(egui::RichText::new(&block.title).color(palette.text))
-                        .sense(Sense::click()),
-                );
-                // Right-aligned Remove button (its own AccessKit node).
-                let removed = ui
-                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let btn = ui.button("✕");
-                        emit_button_accesskit(ui, btn.id, &remove_id, remove_label);
-                        btn.clicked()
-                    })
-                    .inner;
-                (title, removed)
+                // The Remove button (its own AccessKit node) is placed first, from the right, so a long title
+                // cannot push it out of the pane. The title gets the width that is left and shows the rest
+                // on hover.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let btn = ui.button("✕");
+                    emit_button_accesskit(ui, btn.id, &remove_id, remove_label);
+                    let title = ui
+                        .with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&block.title).color(palette.text),
+                                )
+                                .truncate()
+                                .sense(Sense::click()),
+                            )
+                        })
+                        .inner;
+                    (title, btn.clicked())
+                })
+                .inner
             })
             .inner
         })
@@ -1261,5 +1272,52 @@ mod tests {
         assert!(!panel.loading_section.contains(&SectionKind::Pins));
         assert!(!panel.error_section.contains_key(&SectionKind::Pins));
         assert_eq!(panel.pins.len(), 1);
+    }
+
+    /// FU-143-1: a long title or a long error does not push the button of its row out of a narrow pane.
+    #[test]
+    fn long_texts_leave_the_buttons_inside_a_narrow_pane() {
+        const WIDTH: f32 = 220.0;
+        let long = "A very long text that does not fit into a narrow pane ".repeat(4);
+        let mut panel = LoomSidebarPanel::new("ws");
+        panel.set_pins(vec![SidebarBlock::new("p1", long.clone(), "note")]);
+        panel.set_error(SectionKind::Favorites, long);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let palette = crate::theme::HsTheme::Dark.palette();
+        let mut nodes = Vec::new();
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(WIDTH, 700.0),
+                )),
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    panel.show(ui, &palette);
+                });
+            });
+            nodes = output
+                .platform_output
+                .accesskit_update
+                .expect("accessibility tree")
+                .nodes;
+        }
+        for author in [
+            pin_remove_author_id("p1"),
+            section_retry_author_id(SectionKind::Favorites),
+        ] {
+            let bounds = nodes
+                .iter()
+                .find(|(_, node)| node.author_id() == Some(author.as_str()))
+                .and_then(|(_, node)| node.bounds())
+                .unwrap_or_else(|| panic!("{author} is in the pane"));
+            assert!(
+                bounds.x0 >= 0.0 && bounds.x1 <= f64::from(WIDTH),
+                "{author}: {bounds:?}"
+            );
+        }
     }
 }

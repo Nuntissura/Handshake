@@ -39971,14 +39971,9 @@ impl HandshakeApp {
             return;
         };
         egui::TopBottomPanel::bottom("handshake_own_backend_line").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                let color = self.current_theme.palette().text_subtle;
-                let response = ui.add(egui::Label::new(egui::RichText::new(&text).color(color)));
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_role(egui::accesskit::Role::Status);
-                    node.set_author_id("status.own-backend".to_owned());
-                    node.set_label(text.clone());
-                });
+            // The button is placed first, from the right: the text can hold a whole folder path, which wraps
+            // in the width that is left instead of pushing the button out of the window.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 if offers_start {
                     let button = ui.small_button("Start again");
                     ui.ctx().accesskit_node_builder(button.id, |node| {
@@ -39988,6 +39983,16 @@ impl HandshakeApp {
                         backend.start_again();
                     }
                 }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                    let color = self.current_theme.palette().text_subtle;
+                    let response =
+                        ui.add(egui::Label::new(egui::RichText::new(&text).color(color)).wrap());
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_role(egui::accesskit::Role::Status);
+                        node.set_author_id("status.own-backend".to_owned());
+                        node.set_label(text.clone());
+                    });
+                });
             });
         });
         if backend.is_starting() {
