@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::backend_client::EngineProfileSnapshotV1;
+use handshake_layout_snapshot::ChatChoice;
 use crate::operator_chat_pane::{
-    launch_refusal_reason, models_that_cannot_have_a_profile, profile_offers, usable_models,
+    launch_refusal_reason, model_gone, models_that_cannot_have_a_profile, profile_offers, same_model, usable_models,
     FolderCheck, FolderOffer, LaunchCell, MadeProfileCell, ModelsCell, OperatorChatBackend,
     OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell, CHOOSE_FOLDER_WIDTH,
     FOLDER_PURPOSE, NO_MODEL_HINT, PROFILE_NOT_MADE,
@@ -16,6 +17,8 @@ const CHOOSE_MODEL_AUTHOR_ID: &str = "runtime-chat-choose-model";
 const FOLDER_AUTHOR_ID: &str = "runtime-chat-folder";
 const CHOOSE_FOLDER_AUTHOR_ID: &str = "runtime-chat-choose-folder";
 const NOTE_AUTHOR_ID: &str = "runtime-chat-note";
+/// Under this name the model and the folder of this chat are kept.
+const KEPT_CHAT: &str = "runtime-chat";
 /// The answer is stored with the end of the turn. A read that comes too early is repeated.
 const READS: u8 = 4;
 const READ_AGAIN_AFTER: Duration = Duration::from_secs(1);
@@ -64,6 +67,11 @@ pub(super) struct ChatRoute {
     folder_check: FolderCheck,
     pending: Option<Pending>,
     note: Option<String>,
+    /// What the stored layout holds for this chat, as far as it was taken over.
+    kept: ChatChoice,
+    /// The model chosen before, until the models are known.
+    wanted: Option<(OperatorChatLaunchSelection, String)>,
+    saved: Option<OperatorChatLaunchSelection>,
 }
 
 impl std::fmt::Debug for ChatRoute {
@@ -93,6 +101,9 @@ impl ChatRoute {
             folder_check: FolderCheck::default(),
             pending: None,
             note: None,
+            kept: ChatChoice::default(),
+            wanted: None,
+            saved: None,
         }
     }
 
@@ -219,9 +230,10 @@ impl ChatRoute {
                 Ok(inventory) => {
                     self.inventory = inventory;
                     let usable = usable_models(&self.inventory);
-                    if self.choice.as_ref().is_some_and(|(chosen, _)| {
+                    if let Some((_, label)) = self.choice.as_ref().filter(|(chosen, _)| {
                         !usable.iter().any(|model| &model.selection == chosen)
                     }) {
+                        self.note = Some(model_gone(label));
                         self.choice = None;
                     }
                     let wanted = self.choose.take();
@@ -304,6 +316,48 @@ impl ChatRoute {
         })
     }
 
+    /// Takes over what was chosen the last time. A model that is no longer there is not chosen, and the chat
+    /// says so.
+    fn take_over_kept(&mut self, ctx: &egui::Context) {
+        let stored = crate::person_view::chat(ctx, KEPT_CHAT);
+        if stored != self.kept {
+            if !stored.folder.is_empty() {
+                self.folder = stored.folder.clone();
+            }
+            self.wanted = crate::person_view::chat_model(&stored);
+            self.saved = self.wanted.as_ref().map(|(selection, _)| selection.clone());
+            self.kept = stored;
+        }
+        if self.wanted.is_none() || !self.open {
+            return;
+        }
+        self.read_models_once();
+        if self.models.is_some() || self.inventory.inventory_source.is_empty() {
+            return;
+        }
+        let Some((chosen, label)) = self.wanted.take() else { return };
+        if self.choice.is_some() {
+            return;
+        }
+        match same_model(&self.inventory, &chosen) {
+            Some(model) => {
+                self.choice = Some((model.selection, model.label));
+                self.choosing = false;
+            }
+            None => self.note = Some(model_gone(&label)),
+        }
+    }
+
+    /// Writes the chosen model down for the next time.
+    fn keep_model(&mut self, ctx: &egui::Context) {
+        if let Some((selection, label)) = &self.choice {
+            if self.saved.as_ref() != Some(selection) {
+                self.kept = crate::person_view::keep_chat_model(ctx, KEPT_CHAT, selection, label);
+                self.saved = Some(selection.clone());
+            }
+        }
+    }
+
     fn ask_for_text(&mut self) {
         let Some(Pending {
             step:
@@ -348,6 +402,7 @@ impl ChatRoute {
     }
 
     pub(super) fn show_choices(&mut self, ui: &mut egui::Ui, palette: &HsPalette) {
+        self.take_over_kept(ui.ctx());
         let free = self.open && self.pending.is_none();
         let mut read = false;
         ui.add_enabled_ui(free, |ui| {
@@ -435,6 +490,9 @@ impl ChatRoute {
                         .id_salt(FOLDER_AUTHOR_ID)
                         .desired_width(width),
                 );
+                if folder.changed() {
+                    self.kept = crate::person_view::keep_chat_folder(ui.ctx(), KEPT_CHAT, &self.folder);
+                }
                 ui.ctx().accesskit_node_builder(folder.id, |node| {
                     node.set_author_id(FOLDER_AUTHOR_ID.to_owned());
                     node.set_label("Folder in which the model works".to_owned());
@@ -456,6 +514,7 @@ impl ChatRoute {
                 ui.label(egui::RichText::new(FOLDER_PURPOSE).color(palette.text));
             }
         });
+        self.keep_model(ui.ctx());
         if read {
             crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
                 ui.ctx(),

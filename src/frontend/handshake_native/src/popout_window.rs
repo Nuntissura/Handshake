@@ -167,6 +167,32 @@ impl PopOutGeometry {
     }
 }
 
+impl PopOutGeometry {
+    /// This place, if the title bar is on one of the screens; else the fallback place on the main screen.
+    #[cfg(windows)]
+    pub fn on_a_screen(self, pixels_per_point: f32) -> Self {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
+        let title_bar = self.pos + egui::vec2(self.size.x.min(200.0) / 2.0, 16.0);
+        let point = POINT {
+            x: (title_bar.x * pixels_per_point) as i32,
+            y: (title_bar.y * pixels_per_point) as i32,
+        };
+        // SAFETY: the point is passed by value and the call keeps nothing.
+        let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONULL) };
+        if monitor.is_null() {
+            Self { pos: FALLBACK_POPOUT_POS, ..self }
+        } else {
+            self
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn on_a_screen(self, _pixels_per_point: f32) -> Self {
+        self
+    }
+}
+
 impl Default for PopOutGeometry {
     fn default() -> Self {
         Self::at(FALLBACK_POPOUT_POS)
@@ -184,6 +210,9 @@ pub struct PopOutState {
     pub viewport_id: egui::ViewportId,
     /// Where the detached window sits on screen.
     pub geometry: PopOutGeometry,
+    /// Where the window is now. It is created from `geometry`, which does not follow it, so that a window
+    /// that is being dragged is not moved against the hand.
+    pub place: PopOutGeometry,
     /// `true` while the window is open; set `false` to request merge-back this frame.
     pub open: bool,
 }
@@ -197,6 +226,7 @@ impl PopOutState {
             pane_id,
             viewport_id,
             geometry,
+            place: geometry,
             open: true,
         }
     }
@@ -427,7 +457,17 @@ impl PopOutManager {
             // The immediate callback borrows (not 'static), so a plain local flag is enough — no need
             // to round-trip through egui shared memory.
             let mut close_requested = false;
+            // Where the window of its own is now; a minimized or maximized one keeps its last place.
+            let mut place = None;
             ctx.show_viewport_immediate(viewport_id, builder, |ctx, class| {
+                if class != egui::ViewportClass::Embedded {
+                    place = ctx.input(|input| {
+                        let window = input.viewport();
+                        let filled = [window.minimized, window.maximized, window.fullscreen].contains(&Some(true));
+                        let (outer, inner) = (window.outer_rect?, window.inner_rect?);
+                        (!filled).then(|| PopOutGeometry { pos: outer.min.round(), size: inner.size().round() })
+                    });
+                }
                 // OS close-button request: route it back to the parent frame, which calls
                 // request_close() after this returns and merges the pane back via the drain below.
                 if ctx.input(|i| i.viewport().close_requested()) {
@@ -474,6 +514,11 @@ impl PopOutManager {
                     title: &title,
                 });
             });
+
+            if let (Some(place), Some(state)) = (place, self.pop_outs.get_mut(pane_id)) {
+                state.place = place;
+                crate::person_view::keep_window_place(ctx, pane_id, place);
+            }
 
             if close_requested {
                 if let Some(state) = self.pop_outs.get_mut(pane_id) {

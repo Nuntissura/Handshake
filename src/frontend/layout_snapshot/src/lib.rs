@@ -195,6 +195,21 @@ pub struct ViewState {
     /// Sections that were opened or closed by hand.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sections_open: BTreeMap<String, bool>,
+    /// Where the window of a popped-out pane was last, by pane id: left, top, width, height.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub window_places: BTreeMap<String, [i32; 4]>,
+    /// What was chosen in a chat, by chat.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub chats: BTreeMap<String, ChatChoice>,
+}
+
+/// The model and the folder a person chose in a chat.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ChatChoice {
+    /// The chosen model as the chat wrote it down; only the chat reads it.
+    pub model: String,
+    pub folder: String,
 }
 
 /// One pop-out's persisted state: where the detached window sat and whether it was open. Geometry

@@ -273,7 +273,7 @@ impl DiffEditorPanel {
         // overview would visually compete with the diff-block tints); hide both so each pane is a
         // clean text column the diff-background overlay paints over.
         for p in [&left_panel, &right_panel] {
-            p.set_show_outline(false);
+            p.hide_outline_for_host();
             p.set_show_minimap(false);
         }
         Self {
@@ -325,7 +325,7 @@ impl DiffEditorPanel {
             &base_text, extension, "base",
         ));
         for p in [&left_panel, &right_panel, &base_panel] {
-            p.set_show_outline(false);
+            p.hide_outline_for_host();
             p.set_show_minimap(false);
         }
         Self {

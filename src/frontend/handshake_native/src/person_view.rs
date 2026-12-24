@@ -1,9 +1,12 @@
 //! What a person set in the window apart from its layout: which notes are read and which written, widths of
-//! side panels, which sections are open. It is held in egui's memory, which every sign-in empties, and in the
-//! stored layout of that person and workspace, which brings it back.
+//! side panels, which sections are open, where popped-out windows were, what the chats use.
+//! It is held in egui's memory, which every sign-in empties, and in the stored layout of that person and
+//! workspace, which brings it back.
 
+use crate::operator_chat_pane::OperatorChatLaunchSelection;
+use crate::popout_window::PopOutGeometry;
 use crate::rich_editor::reading_mode::{reading_mode_store, write_reading_mode_store, ViewMode};
-use handshake_layout_snapshot::ViewState;
+use handshake_layout_snapshot::{ChatChoice, ViewState};
 use std::collections::BTreeMap;
 
 /// More entries than this are not kept: the stored layout has a size limit.
@@ -49,6 +52,8 @@ pub fn restore(ctx: &egui::Context, stored: &ViewState) {
         view.reading_views.extend(stored.reading_views.clone());
         view.panel_widths.extend(stored.panel_widths.clone());
         view.sections_open.extend(stored.sections_open.clone());
+        view.window_places.extend(stored.window_places.clone());
+        view.chats.extend(stored.chats.clone());
     });
 }
 
@@ -87,9 +92,60 @@ pub fn keep_panel_width(ctx: &egui::Context, panel: &str, width: f32, default: f
 
 /// Whether a section starts open.
 pub fn section_open(ctx: &egui::Context, section: &str, default: bool) -> bool {
-    change(ctx, |view| view.sections_open.get(section).copied().unwrap_or(default))
+    kept_section(ctx, section).unwrap_or(default)
+}
+
+/// How a section was left, if it was opened or closed by hand.
+pub fn kept_section(ctx: &egui::Context, section: &str) -> Option<bool> {
+    change(ctx, |view| view.sections_open.get(section).copied())
 }
 
 pub fn keep_section(ctx: &egui::Context, section: &str, open: bool) {
     change(ctx, |view| keep(&mut view.sections_open, section, open));
+}
+
+pub fn window_place(ctx: &egui::Context, pane: &str) -> Option<PopOutGeometry> {
+    change(ctx, |view| view.window_places.get(pane).copied()).map(|[left, top, width, height]| PopOutGeometry {
+        pos: egui::pos2(left as f32, top as f32),
+        size: egui::vec2(width as f32, height as f32),
+    })
+}
+
+pub fn keep_window_place(ctx: &egui::Context, pane: &str, place: PopOutGeometry) {
+    let place = [place.pos.x, place.pos.y, place.size.x, place.size.y].map(|value| value.round() as i32);
+    change(ctx, |view| keep(&mut view.window_places, pane, place));
+}
+
+/// What is kept for a chat; empty when nothing was chosen in it.
+pub fn chat(ctx: &egui::Context, chat: &str) -> ChatChoice {
+    change(ctx, |view| view.chats.get(chat).cloned().unwrap_or_default())
+}
+
+/// The model of a kept choice and the name it was chosen under.
+pub fn chat_model(choice: &ChatChoice) -> Option<(OperatorChatLaunchSelection, String)> {
+    serde_json::from_str(&choice.model).ok()
+}
+
+/// The answer is what is kept for the chat now.
+pub fn keep_chat_model(
+    ctx: &egui::Context,
+    chat: &str,
+    model: &OperatorChatLaunchSelection,
+    label: &str,
+) -> ChatChoice {
+    let model = serde_json::to_string(&(model, label)).unwrap_or_default();
+    change(ctx, |view| {
+        let kept = view.chats.entry(chat.to_owned()).or_default();
+        kept.model = model;
+        kept.clone()
+    })
+}
+
+/// The answer is what is kept for the chat now.
+pub fn keep_chat_folder(ctx: &egui::Context, chat: &str, folder: &str) -> ChatChoice {
+    change(ctx, |view| {
+        let kept = view.chats.entry(chat.to_owned()).or_default();
+        kept.folder = folder.to_owned();
+        kept.clone()
+    })
 }

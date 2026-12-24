@@ -7058,6 +7058,8 @@ pub struct HandshakeApp {
     canvas_viewport_cells: Vec<PendingCanvasViewportMutation>,
     /// The canvas views that are being stored, so that closing the app can wait for them.
     canvas_viewport_sends: Vec<tokio::task::JoinHandle<()>>,
+    /// What `send_waiting_choices` could not store.
+    choices_not_stored: Arc<Mutex<ChoicesNotStored>>,
     /// MT-033: completion queue for backend-touching Canvas undo/redo. The async compensation publishes
     /// success or failure here; the shell finalizes the provisional undo-ring transition, surfaces a
     /// typed failure, and reloads the authoritative board on both successful undo and successful redo.
@@ -8948,6 +8950,7 @@ impl HandshakeApp {
             canvas_removal_cells: Vec::new(),
             canvas_viewport_cells: Vec::new(),
             canvas_viewport_sends: Vec::new(),
+            choices_not_stored: Arc::default(),
             canvas_compensation_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             canvas_text_card_block_ids: std::collections::HashSet::new(),
             canvas_op_cells: Vec::new(),
@@ -14045,6 +14048,7 @@ impl HandshakeApp {
             canvas_removal_cells: Vec::new(),
             canvas_viewport_cells: Vec::new(),
             canvas_viewport_sends: Vec::new(),
+            choices_not_stored: Arc::default(),
             canvas_compensation_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             canvas_text_card_block_ids: std::collections::HashSet::new(),
             canvas_op_cells: Vec::new(),
@@ -23301,21 +23305,30 @@ impl HandshakeApp {
         }
         let settings_transport = self.settings_transport.clone();
         let preference_transport = self.preference_transport.clone();
+        let not_stored = Arc::clone(&self.choices_not_stored);
         Some(runtime.spawn(async move {
             wait_for_all(under_way).await;
             let sent = tokio::task::spawn_blocking(move || {
                 if let Some(transport) = settings_transport {
+                    // The last of them holds the newest values.
+                    let mut stored = true;
                     for state in settings {
-                        if let Err(error) = transport.save_attempt(&workspace, state) {
+                        let answer = transport.save_attempt(&workspace, state);
+                        stored = answer.is_ok();
+                        if let Err(error) = answer {
                             tracing::warn!(?error, "the last settings were not stored");
                         }
                     }
+                    if !stored {
+                        not_stored.lock().unwrap_or_else(|p| p.into_inner()).0.push(workspace);
+                    }
                 }
                 if let Some(transport) = preference_transport {
-                    for write in &preferences {
-                        let answer = crate::preference_client::run_preference_write(transport.as_ref(), write);
+                    for write in preferences {
+                        let answer = crate::preference_client::run_preference_write(transport.as_ref(), &write);
                         if let Out::Set { result: Err(error), .. } | Out::Reset { result: Err(error), .. } = answer.outcome {
                             tracing::warn!(?error, "an editor preference was not stored");
+                            not_stored.lock().unwrap_or_else(|p| p.into_inner()).1.push(write);
                         }
                     }
                 }
@@ -23378,10 +23391,43 @@ impl HandshakeApp {
     /// Drain a completed preference write (try_lock, HBR-QUIET): apply a hydrate to the live settings +
     /// editors, or surface a set/reset validation / unavailable error on the dialog status row. Then keep
     /// flushing the queue.
+    /// Put back into line what `send_waiting_choices` could not store, unless a newer value of the same
+    /// setting is waiting there.
+    fn requeue_choices_not_stored(&mut self) {
+        use crate::preference_client::{PreferenceWrite, PreferenceWriteKind};
+        let (workspaces, preferences) = match self.choices_not_stored.try_lock() {
+            Ok(mut not_stored) => std::mem::take(&mut *not_stored),
+            Err(_) => return,
+        };
+        for workspace in workspaces {
+            // The save takes the newest values of the workspace, which are still held.
+            if !self.settings_save_queue.contains(&workspace) {
+                self.settings_save_queue.push_back(workspace);
+                self.settings_save_due_at = Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
+            }
+        }
+        fn setting(write: &PreferenceWrite) -> (&str, Option<&str>) {
+            let id = match &write.kind {
+                PreferenceWriteKind::Set { preference_id, .. } | PreferenceWriteKind::Reset { preference_id } =>
+                    Some(preference_id.as_str()),
+                PreferenceWriteKind::Hydrate => None,
+            };
+            (&write.workspace_id, id)
+        }
+        for write in preferences {
+            let newer = self.preference_write_queue.iter().chain(&self.preference_retry_write)
+                .any(|waiting| setting(waiting) == setting(&write));
+            if !newer {
+                self.preference_write_queue.push_back(write);
+            }
+        }
+    }
+
     fn drain_preference_delivery(&mut self) {
         use crate::preference_client::{
             PreferenceDeliveryOutcome as Out, PreferenceTransportError,
         };
+        self.requeue_choices_not_stored();
         let delivery = {
             let Ok(mut cell) = self.preference_io_cell.try_lock() else {
                 return;
@@ -23682,6 +23728,24 @@ impl HandshakeApp {
             let after = self.workspace_settings.editor_prefs;
             self.enqueue_editor_pref_writes(&before, &after);
             self.schedule_settings_save();
+        }
+    }
+
+    /// The minimap button of a code pane is the same choice as the preference: write it there.
+    fn drain_editor_minimap_toggle(&mut self) {
+        let toggled = self.editor_mounts.code_documents.panels().into_iter()
+            .find_map(|panel| panel.take_user_minimap_toggle());
+        let Some(shown) = toggled else {
+            return;
+        };
+        let before = self.workspace_settings.editor_prefs;
+        if before.minimap_enabled != shown {
+            self.workspace_settings.editor_prefs.minimap_enabled = shown;
+            let after = self.workspace_settings.editor_prefs;
+            self.enqueue_editor_pref_writes(&before, &after);
+            self.schedule_settings_save();
+            // The other code panes follow.
+            self.sync_editor_prefs_to_panel();
         }
     }
 
@@ -38216,7 +38280,7 @@ impl HandshakeApp {
                     (
                         id.clone(),
                         PopOutSnapshot {
-                            geometry: state.geometry,
+                            geometry: state.place,
                             open: state.open,
                         },
                     )
@@ -38301,8 +38365,14 @@ impl HandshakeApp {
             Some(handshake_layout_snapshot::KumihimoLayoutState::CaptureFailed {reason})=>Err(reason.clone()),
             None=>crate::kumihimo::NativeHost::new().and_then(|mut owner|{owner.rebind_scope(scope)?;Ok(owner)}),
         }.map_err(crate::layout_persistence::LayoutError::Serde)?;
-        // Clamp pop-out geometries once against the full desktop extent before applying.
-        let snapshot = snapshot.clamp_pop_outs_to(monitor_extent);
+        // A pop-out comes back where it was, or on a screen. With real windows the system says what is on
+        // one; `monitor_extent` is the screen of the main window alone and serves where there are none.
+        let screen_scale = self.frame_ctx.as_ref().filter(|ctx| !ctx.embed_viewports())
+            .map(egui::Context::pixels_per_point);
+        let snapshot = match screen_scale {
+            Some(_) => snapshot,
+            None => snapshot.clamp_pop_outs_to(monitor_extent),
+        };
 
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).retire_capture_context();
         self.bind_mcp_capture_owner(&snapshot.project_id);
@@ -38361,7 +38431,8 @@ impl HandshakeApp {
         self.popout_manager = PopOutManager::new();
         for (id, snap) in snapshot.pop_outs {
             if snap.open {
-                self.popout_manager.pop_out(id, snap.geometry);
+                let geometry = screen_scale.map_or(snap.geometry, |scale| snap.geometry.on_a_screen(scale));
+                self.popout_manager.pop_out(id, geometry);
             }
         }
 
@@ -40426,8 +40497,13 @@ impl HandshakeApp {
                 let pos = ctx
                     .pointer_latest_pos()
                     .unwrap_or(crate::popout_window::FALLBACK_POPOUT_POS);
-                self.popout_manager
-                    .pop_out(pane_id, PopOutGeometry::at(pos));
+                // A pane that was popped out before goes back to the place its window had.
+                let mut geometry = crate::person_view::window_place(ctx, &pane_id)
+                    .unwrap_or_else(|| PopOutGeometry::at(pos));
+                if !ctx.embed_viewports() {
+                    geometry = geometry.on_a_screen(ctx.pixels_per_point());
+                }
+                self.popout_manager.pop_out(pane_id, geometry);
             }
         }
 
@@ -40781,6 +40857,7 @@ impl HandshakeApp {
         // into the persisted editor prefs (drained AFTER the pane host so a same-frame toggle is captured),
         // so word wrap persists across restart and a later prefs->panel sync does NOT clobber it.
         self.drain_editor_wrap_toggle();
+        self.drain_editor_minimap_toggle();
 
         // ── Apply MT-013 pane-header Lock/Unlock requests ───────────────────────────────────────────
         // A lock click from the pane header (pointer OR out-of-process AccessKit Click) toggles the
@@ -44241,7 +44318,11 @@ impl eframe::App for HandshakeApp {
     }
 }
 
+/// The workspaces whose settings, and the editor preferences, that were not stored.
+type ChoicesNotStored = (Vec<String>, Vec<crate::preference_client::PreferenceWrite>);
+
 /// Wait until every one of these tasks has ended.
+
 async fn wait_for_all(tasks: Vec<tokio::task::JoinHandle<()>>) {
     for task in tasks {
         let _ = task.await;

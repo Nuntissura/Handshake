@@ -190,6 +190,8 @@ const FIND_BAR_HEIGHT_SINGLE_PX: f32 = 34.0;
 const FIND_BAR_HEIGHT_REPLACE_PX: f32 = 64.0;
 const FIND_BAR_TOP_MARGIN_PX: f32 = 4.0;
 const OUTLINE_PANEL_WIDTH: f32 = 180.0;
+/// Under this name the person's choice of outline shown or hidden is kept.
+const CODE_OUTLINE_SECTION: &str = "code-outline";
 const NOTE_REFS_PANEL_WIDTH: f32 = 220.0;
 /// Below this width for the code, the outline and then the minimap are not shown.
 const MIN_CODE_WIDTH: f32 = 200.0;
@@ -966,6 +968,8 @@ pub struct CodeEditorPanel {
     /// returns as soon as tree-sitter has emitted syntax ranges; fold/outline tree walks are independent
     /// consumers and must not delay that first usable editor state.
     outline_default_pending: std::sync::atomic::AtomicBool,
+    /// The host hides the outline here (the sides of a diff): the person's choice does not apply.
+    outline_hidden_by_host: std::sync::atomic::AtomicBool,
     /// MT-006: whether the outline side panel is shown (RISK-001 / MC-001 — hideable so the center
     /// editor keeps a usable width). Default ON for a language with symbols; the toggle button + the
     /// `set_show_outline` API flip it. Atomic so the `&self` render path / agent can flip it.
@@ -1428,6 +1432,9 @@ pub struct CodeEditorPanel {
     /// [`set_wrap_enabled`](Self::set_wrap_enabled) push does NOT set this flag, so the write-back is a
     /// one-way user->prefs signal that never ping-pongs.
     wrap_toggled_by_user: std::sync::atomic::AtomicBool,
+    /// Set by [`toggle_minimap`](Self::toggle_minimap) so the host writes the choice to the preference, as
+    /// for the wrap toggle.
+    minimap_toggled_by_user: std::sync::atomic::AtomicBool,
     /// MT-054 PERF CAP (adversarial-review hardening): the cached wrap-row COUNT index that lets the paint
     /// path compute `show_rows`' total visual-row count + map a visual-row index back to its visible line
     /// WITHOUT re-wrapping the whole post-fold document every frame. Recomputed only when its key changes
@@ -2139,6 +2146,7 @@ impl CodeEditorPanel {
             outline_items: Mutex::new(outline_items),
             outline_version: AtomicU64::new(0),
             outline_default_pending: std::sync::atomic::AtomicBool::new(outline_default_pending),
+            outline_hidden_by_host: std::sync::atomic::AtomicBool::new(false),
             show_outline: std::sync::atomic::AtomicBool::new(false),
             show_minimap: std::sync::atomic::AtomicBool::new(true),
             goto_line_state: Mutex::new(None),
@@ -2297,6 +2305,7 @@ impl CodeEditorPanel {
             // MT-072 Fix 3: no pending USER wrap toggle until Alt+Z / the Wrap button / the
             // editor-wrap-toggle node flips it (a prefs->panel push never sets this).
             wrap_toggled_by_user: std::sync::atomic::AtomicBool::new(false),
+            minimap_toggled_by_user: std::sync::atomic::AtomicBool::new(false),
             wrap_row_index: Mutex::new(None),
             live_text_node_id: Mutex::new(None),
             // MT-010 keymap: load any operator overrides from ~/.handshake/keymap.json (a missing file /
@@ -3420,6 +3429,13 @@ impl CodeEditorPanel {
         self.show_outline.store(shown, Ordering::Relaxed);
     }
 
+    /// Hide the outline of a panel that is part of another view; the person's choice does not open it.
+    pub fn hide_outline_for_host(&self) {
+        self.outline_hidden_by_host.store(true, Ordering::Release);
+        self.outline_default_pending.store(false, Ordering::Release);
+        self.set_show_outline(false);
+    }
+
     /// Show / hide the minimap side panel (RISK-001 / MC-001).
     pub fn set_show_minimap(&self, shown: bool) {
         self.show_minimap.store(shown, Ordering::Relaxed);
@@ -3428,6 +3444,8 @@ impl CodeEditorPanel {
     /// Toggle the outline panel visibility; returns the new state.
     pub fn toggle_outline(&self) -> bool {
         let next = !self.is_outline_shown();
+        // A choice stands: the first look at the symbols does not open the outline over it.
+        self.outline_default_pending.store(false, Ordering::Release);
         self.set_show_outline(next);
         next
     }
@@ -3436,7 +3454,15 @@ impl CodeEditorPanel {
     pub fn toggle_minimap(&self) -> bool {
         let next = !self.is_minimap_shown();
         self.set_show_minimap(next);
+        self.minimap_toggled_by_user.store(true, Ordering::Relaxed);
         next
+    }
+
+    /// The minimap choice made in this pane, once.
+    pub fn take_user_minimap_toggle(&self) -> Option<bool> {
+        self.minimap_toggled_by_user
+            .swap(false, Ordering::Relaxed)
+            .then(|| self.is_minimap_shown())
     }
 
     /// Navigate (scroll + move the primary caret) to buffer `line`, routed through the fold-aware
@@ -7710,6 +7736,12 @@ impl CodeEditorPanel {
         // each hideable via the toggle row (RISK-001 / MC-001 — keep the center editor usable). The
         // central editor (the existing container -> scroll -> text scope) renders in the remaining
         // space afterward, unchanged.
+        // The outline is shown or hidden as the person last had it, in every code pane.
+        let follows_person = !self.outline_hidden_by_host.load(Ordering::Acquire);
+        if let Some(shown) = crate::person_view::kept_section(ui.ctx(), CODE_OUTLINE_SECTION).filter(|_| follows_person) {
+            self.outline_default_pending.store(false, Ordering::Release);
+            self.set_show_outline(shown);
+        }
         let show_outline = self.is_outline_shown();
         let show_minimap = self.is_minimap_shown();
         // The code comes first: in a narrow pane the side panels give way. The person's setting stays.
@@ -7738,7 +7770,10 @@ impl CodeEditorPanel {
                 &self.suffixed(CODE_EDITOR_TOGGLE_OUTLINE_AUTHOR_ID),
             );
             if outline_resp.clicked() {
-                self.toggle_outline();
+                let shown = self.toggle_outline();
+                if follows_person {
+                    crate::person_view::keep_section(ui.ctx(), CODE_OUTLINE_SECTION, shown);
+                }
             }
             let minimap_resp = ui
                 .selectable_label(show_minimap, "\u{25A4} Minimap")
