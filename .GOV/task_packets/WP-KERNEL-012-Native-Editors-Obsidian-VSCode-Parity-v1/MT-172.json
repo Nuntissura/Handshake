@@ -68841,5 +68841,17 @@
       "named-limits-next-head-3.tsv": "0da5d50f4c16f4d6b2fac19cd6b9637b73486475969d81030a0c3611f3f3c139",
       "files-outside-allowed-paths-c5028af3.tsv": "8f43eba85dd5952d089575c02b8c5cd7734a7e8c2b23823cc3a40ab0babb2015"
     }
+  },
+  "host_lead_20261224_correction_production_build_and_jail": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "corrects": "host_lead_20261224_release_builds_c5028af3_amendment_2, production_build: 'the production build does not contain the windows native jail'",
+    "wrong_because": "only the detached adapter windows_native_jail (build feature win-native-integration) is left out of the production build; cloud command-line tools and Genie X start through the same container code there (sandbox/handshake_native.rs:154 to windows_native_jail/adapter.rs:1085 and 1687)",
+    "still_holds": "the production build does not wait for jail-3, because jail-3 changes only a test module",
+    "papers": {
+      "named-limits-next-head-4.tsv": "10f03ec7c242b7f07606f5f2c0d2ee128c62bd20e5d20dadbb43eef8f322e4d1 (replaces version 3)",
+      "jailed-commands-through-cmd-after-mt172.md": "d0c8340084032591eeb6ab7d4a3c11832b3720b20f892bd8c81530484af830b5"
+    },
+    "after_mt172": "run one real tool in the container and see whether its own git or npm call through cmd.exe is refused; only then choose a repair; no wider rights"
   }
 }
