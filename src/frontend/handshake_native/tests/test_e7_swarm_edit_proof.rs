@@ -1969,12 +1969,27 @@ fn rich_state_with_spy(
     let base = serde_json::json!({"type":"doc","content":[]});
     let draft = DraftManager::new(
         Arc::new(NoopDraftBackend),
-        Some(runtime),
+        Some(runtime.clone()),
         PROOF_DOCUMENT_ID,
         1,
         &base,
     );
-    let state = state.with_save_managers(save, draft);
+    let mut state = state.with_save_managers(save, draft);
+    // The managers save only for the document they are bound to, as when the shell opens a note.
+    let owner = state.document_owner();
+    owner
+        .bind_context(
+            "workspace-test",
+            PROOF_DOCUMENT_ID,
+            "http://test",
+            Some(&runtime),
+            None,
+        )
+        .expect("the proof note binds to its workspace");
+    owner.with_save_gate(|gate| {
+        assert!(state.save.as_mut().unwrap().bind_owner(gate));
+        assert!(state.draft.as_mut().unwrap().bind_owner(gate));
+    });
     Arc::new(Mutex::new(state))
 }
 
@@ -2018,8 +2033,10 @@ fn swarm_edit_proof_all_steps() {
     ];
     let (_agent, agent_rx, agent_join) = spawn_agent(plan);
 
+    // Below the 250 ms repaint of a running save, so that `run` ends while the save is on its way.
     let mut harness = Harness::builder()
         .with_size(egui::vec2(900.0, 520.0))
+        .with_step_dt(0.2)
         .build_ui(move |ui| {
             handshake_native::app::HandshakeApp::install_fonts(ui.ctx());
             RichEditorWidget::new(Arc::clone(&state_ui)).show(ui);
