@@ -69091,5 +69091,15 @@
     ],
     "rows": "rows of older heads count only for tests that reach neither the changed access functions nor the changed code; list by a30b50cee0b16c332",
     "production_build": "held (host_lead_20261224_hold_builds_for_unrun_tests); the release for d581f41b is superseded, a new one follows for the final head"
+  },
+  "host_lead_20261224_release_last_head_0fb8ca79_amendment_1": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "corrects": "released_slot_c of host_lead_20261224_release_last_head_0fb8ca79",
+    "first_programs": [
+      "model_lane_promotion_surreal_tests",
+      "user_manual_knowledge_surreal_tests"
+    ],
+    "reason": "test 961 (mt172_validator_designation_route_refuses_other_callers_and_stores_one_designation) is in user_manual_knowledge_surreal_tests, not in operator_chat_capture_surreal_tests"
   }
 }
