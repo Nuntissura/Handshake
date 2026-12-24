@@ -327,6 +327,10 @@ fn source_control_keeps_the_staged_part_and_reads_the_stored_versions() {
         let text = fs::read_to_string(repo_dir.path().join(path)).expect("file is there");
         text.replace('\r', "")
     };
+    assert!(matches!(
+        repo.discard(&["src"], true),
+        Err(SourceControlError::NothingToDiscard { .. })
+    ));
     assert_eq!(on_disk("src/both.txt"), "staged\n");
     assert_eq!(on_disk("src/staged.txt"), "staged\n");
     assert_eq!(on_disk("src/new.txt"), "new\n");

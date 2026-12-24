@@ -531,7 +531,9 @@ fn map_receipt_error(err: SourceControlReceiptError) -> ApiError {
 
 fn map_error(err: SourceControlError) -> (StatusCode, Json<Value>) {
     let status = match err {
-        SourceControlError::DiscardRequiresConfirmation => StatusCode::CONFLICT,
+        SourceControlError::DiscardRequiresConfirmation
+        | SourceControlError::DiscardInConflict { .. }
+        | SourceControlError::NothingToDiscard { .. } => StatusCode::CONFLICT,
         SourceControlError::InvalidPath { .. }
         | SourceControlError::InvalidRepository { .. }
         | SourceControlError::InvalidBranchName { .. }

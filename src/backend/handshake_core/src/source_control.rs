@@ -41,6 +41,19 @@ pub struct StatusEntry {
     pub worktree: Option<StatusCode>,
 }
 
+impl StatusEntry {
+    fn in_conflict(&self) -> bool {
+        use StatusCode::{Added, Deleted, Unmerged};
+        matches!(
+            (self.index, self.worktree),
+            (Some(Unmerged), _)
+                | (_, Some(Unmerged))
+                | (Some(Added), Some(Added))
+                | (Some(Deleted), Some(Deleted))
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StatusCode {
@@ -158,6 +171,10 @@ pub enum SourceControlError {
         code: Option<i32>,
         stderr: String,
     },
+    #[error("{path} is in conflict. Resolve it first; nothing was discarded.")]
+    DiscardInConflict { path: String },
+    #[error("There is nothing to discard in {path}: what changed there is staged or new.")]
+    NothingToDiscard { path: String },
     #[error("git was stopped")]
     Stopped,
     #[error("invalid git repository {path}: {reason}")]
@@ -400,28 +417,43 @@ impl SourceControlRepository {
                 untracked_paths.push(path.clone());
             } else if mixed.contains(path.as_str()) {
                 mixed_paths.push(path.as_str());
-            } else if status
-                .entries
-                .iter()
-                .any(|entry| is_below(path, &entry.path))
-            {
+            } else {
+                let inside: Vec<&StatusEntry> = status
+                    .entries
+                    .iter()
+                    .filter(|entry| is_below(path, &entry.path))
+                    .collect();
+                if inside.is_empty() {
+                    tracked_paths.push(path.clone());
+                    continue;
+                }
                 // A folder: each changed file in it goes back to its staged or committed version.
                 // What is staged stays, and so do new files, because git could not bring them back.
+                if let Some(entry) = inside.iter().find(|entry| entry.in_conflict()) {
+                    return Err(SourceControlError::DiscardInConflict {
+                        path: entry.path.clone(),
+                    });
+                }
+                let before = mixed_paths.len();
                 mixed_paths.extend(
-                    status
-                        .entries
+                    inside
                         .iter()
-                        .filter(|entry| is_below(path, &entry.path))
                         .filter(|entry| {
                             !matches!(
                                 entry.worktree,
-                                None | Some(StatusCode::Untracked | StatusCode::Added)
+                                None | Some(
+                                    StatusCode::Untracked
+                                        | StatusCode::Added
+                                        | StatusCode::Renamed
+                                        | StatusCode::Copied
+                                )
                             )
                         })
                         .map(|entry| entry.path.as_str()),
                 );
-            } else {
-                tracked_paths.push(path.clone());
+                if mixed_paths.len() == before {
+                    return Err(SourceControlError::NothingToDiscard { path: path.clone() });
+                }
             }
         }
 
