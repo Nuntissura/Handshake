@@ -68933,5 +68933,24 @@
       "model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch (repaired by lanes-6)",
       "api_scope::the_list_of_earlier_runs_shows_no_running_and_no_ended_run (being judged by a30b50cee0b16c332; production build waits for it)"
     ]
+  },
+  "host_lead_20261224_release_last_head_f273db86": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "head": "f273db86deaa566134a1c2e7da3e07ab74aee30b",
+    "tree": "79ddec9951c74aa0651d3445b89a991b77f82041",
+    "clone": "MT-172/r52/last-head-3",
+    "contains": "c5028af3 + jail-3 + lanes-5 + lanes-6 + lanes-7 (28df1f6951977c7117797d4aabea07afd29a588780b7cef9fcdab8597dd61757: fn::mt109_session_row_live took another live login of the same person for ended; GO by reading of afe34c560918f0b95)",
+    "replaces": "the releases for 89ebb72d and 13b7267f; results of programs built from those heads show the two checkpoint reds only as an early sign",
+    "note": "the schema text and six pins change; five catalog pins are calculated, not measured",
+    "released_slot_c": {
+      "clone": "MT-172/r52/c8-core, checked out at this head",
+      "step_1": "the 5 core programs of the release for 89ebb72d, -j 8",
+      "tests_first": "one plain store test (proves the pins; if wrong: stop and report the measured values), the two checkpoint reds, red 4, red 3, ended_and_restarted..., then the lists A, B, C",
+      "step_2": "programs with tests that reach the changed function, by the list of a30b50cee0b16c332",
+      "step_3": "library tests with the catalog and pin tests of schema.rs, debuginfo=0 for this crate, -j 1"
+    },
+    "released_slot_d": "production build, composition with PT013, desktop tests build, in this order, after: pins proven, the four reds green on this head, the 45 repeats through without a new open red. Release values (hashes) follow in host_lead_20261224_release_builds_last_head",
+    "counts_from_before": "core tests of e8e7f84b and e049e082 that reach neither the changed function nor the queries of lanes-5; native-build and watcher-build of c5028af3"
   }
 }
