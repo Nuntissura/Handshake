@@ -37528,10 +37528,19 @@ impl HandshakeApp {
                         WorkspaceActivationReadiness::Current { descriptor })
                         if descriptor == publication_witness.actual_runtime => true,
                     (WorkspaceActivationOutcome::Applied { .. }, _) if request.backend_readiness_lost => {
-                        // The backend was started again and has no workspace open. The old request is settled,
-                        // so the workspace is opened with a new one.
-                        let workspace = self.workspace_activation.take_desired().unwrap_or(request.workspace_id);
-                        self.request_workspace_activation(&workspace);
+                        // The backend was started again and has no workspace open. The old request is settled. The
+                        // workspace on the screen is opened first, because its unsaved text can be stored only
+                        // there; another one that was chosen meanwhile follows.
+                        let chosen = self.workspace_activation.take_desired();
+                        let first = if self.workspace_activation.has_committed_workspace() {
+                            self.active_project_id.clone()
+                        } else {
+                            request.workspace_id
+                        };
+                        self.request_workspace_activation(&first);
+                        if let Some(chosen) = chosen {
+                            self.workspace_activation.queue_workspace(&chosen);
+                        }
                         continue;
                     }
                     (WorkspaceActivationOutcome::Applied { .. }, _) => {
