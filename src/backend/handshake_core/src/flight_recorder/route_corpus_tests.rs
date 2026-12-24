@@ -841,6 +841,53 @@ async fn flight_recorder_routes_and_views_equal_the_earlier_store() -> TestResul
             answer(request, a.session.token.clone()).await?,
         );
     }
+    // AC225-10, the reads the query timing does not reach: with `FR_TIMING_EVENTS` set, after the
+    // results above are taken, so that the added events change none of them. Release build, idle
+    // host.
+    if let Ok(total) = std::env::var("FR_TIMING_EVENTS") {
+        let total: u64 = total.parse()?;
+        let seeds = corpus(&a, &b);
+        for n in 0..total {
+            let mut event = seeds[n as usize % seeds.len()].clone();
+            event.event_id = Uuid::now_v7();
+            event.timestamp = at(BASE_SECONDS - n as i64);
+            recorder.record_unchecked(event).await?;
+            // A read waits for what was recorded before it: the queue of a store has a bound.
+            if n % 5_000 == 4_999 {
+                recorder.list_events(EventFilter::default()).await?;
+            }
+        }
+        let exact: ExactResourceScopeAttribution =
+            serde_json::from_value(attribution(&a, "ws-a"))?;
+        let scope = ResourceScopeQuery::for_owner(exact.owner_account_id)
+            .within_workspace(exact.workspace_id.clone());
+        let (mut scoped, mut session, mut route) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..40 {
+            let started = std::time::Instant::now();
+            recorder
+                .list_resource_scoped_events(scope.clone())
+                .await?;
+            scoped.push(started.elapsed());
+            let started = std::time::Instant::now();
+            recorder
+                .list_session_events_for_scope("swarm#1", None, None, scope.clone())
+                .await?;
+            session.push(started.elapsed());
+            let request = http.get(format!("{base}/flight_recorder?wsid=ws-a"));
+            let started = std::time::Instant::now();
+            answer(request, a.session.token.clone()).await?;
+            route.push(started.elapsed());
+        }
+        for (name, mut samples) in [
+            ("list_resource_scoped_events", scoped),
+            ("list_session_events_for_scope", session),
+            ("GET /flight_recorder", route),
+        ] {
+            samples.sort();
+            let of = |percent: usize| samples[(samples.len() - 1) * percent / 100];
+            println!("{name}: p50 {:?} p95 {:?} max {:?}", of(50), of(95), of(100));
+        }
+    }
     server.abort();
     let _ = server.await;
 
