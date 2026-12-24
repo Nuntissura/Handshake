@@ -2160,6 +2160,37 @@ impl ContextCoordinationPurpose {
 
 }
 
+/// The login and grant of a recovery, read on a new connection: the recovery's own transaction must not serve this
+/// read, so it runs in a task of its own.
+async fn require_live_recovery_authority(
+    storage: super::SurrealStorage,
+    original: super::resource_authority::RecordUserScope,
+    subject: super::ModelLaneOperationSubject,
+) -> Result<(), SurrealStorageError> {
+    let request = super::resource_authority::AuthorizationRequest {
+        session_token: original.session_token.clone(),
+        channel_binding_hash: original.channel_binding_hash.clone(),
+        capability_id: original.capability_id.clone(),
+        resource_kind: subject.kind,
+        external_resource_id: subject.external_id,
+        action: original.action,
+    };
+    let decision = tokio::spawn(async move { storage.authorize_protected_resource(request).await })
+        .await
+        .map_err(|error| SurrealStorageError::TransactionWorker(error.to_string()))?
+        .map_err(|error| match error {
+            super::resource_authority::ResourceAuthorityError::Storage(error) => error,
+            _ => SurrealStorageError::TransactionAuthorityRequired,
+        })?;
+    if Some(&decision.grant_id) != original.grant_id.as_ref()
+        || decision.session_id != original.session_id
+        || decision.resource_id != original.resource_id
+    {
+        return Err(SurrealStorageError::TransactionAuthorityRequired);
+    }
+    Ok(())
+}
+
 // Tokens never enter Debug output, canonical payloads or caller projections.
 #[derive(Clone)]
 pub(crate) struct ContextCoordinationGuard {
@@ -6735,6 +6766,9 @@ impl SurrealModelLaneStore {
         let operation_id = guards.iter().find_map(|guard| guard.routing_sources.as_ref())
             .map(|sources| sources.operation_id()).unwrap_or_else(uuid::Uuid::now_v7);
         let routing_sources = guards.iter().find_map(|guard| guard.routing_sources.clone());
+        let recovery_original = guards.iter().find(|guard| guard.purpose == ContextCoordinationPurpose::RecoveryExecute)
+            .map(|guard| (guard.authority.clone(), guard.subject.clone()));
+        let recheck_storage = self.storage.clone();
         recovery_stage!(timing, "transaction", "begin");
         let outcome = self.storage.with_owned_authenticated_transaction(operation_id, cancellation, move |transaction| Box::pin(async move {
             let work = async move {
@@ -6767,8 +6801,18 @@ impl SurrealModelLaneStore {
                     .map_err(E::from)?,
                 );
             }
+            // A revocation commits on its own connection, and this transaction's snapshot does not show it. The
+            // publication fence holds authority changes back from this fresh check until the commit has ended.
+            let publication = match recovery_original {
+                Some((original, subject)) => {
+                    let publication = recheck_storage.authority_publication_read().await.map_err(E::from)?;
+                    require_live_recovery_authority(recheck_storage, original, subject).await.map_err(E::from)?;
+                    Some(publication)
+                }
+                None => None,
+            };
             recovery_stage!(timing, "transaction", "prepared");
-            Ok((value, final_guards))
+            Ok((value, final_guards, publication))
             };
             if let Some(sources) = routing_sources {
                 super::with_configured_capability_registry(sources.registry(),
@@ -6776,7 +6820,8 @@ impl SurrealModelLaneStore {
             } else { work.await }
         })).await;
         match outcome {
-            Ok((value, guards)) => {
+            Ok((value, guards, publication)) => {
+                drop(publication);
                 recovery_stage!(timing, "transaction", "committed");
                 #[cfg(feature = "test-utils")]
                 self.completion_test_control.after_observed_commit(operation_id).await;
