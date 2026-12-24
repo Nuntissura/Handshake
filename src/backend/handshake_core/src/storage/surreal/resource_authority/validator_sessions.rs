@@ -2871,7 +2871,8 @@ impl OwnedValidatorAssociation {
                     permit.auth.revalidate_in_transaction(&transaction, &permit.registry).await?;
                     let read = permit.role_evidence_read.as_ref().ok_or(
                         ResourceAuthorityError::InvalidInput("designation retained Read capture missing"))?;
-                    read.revalidate_in_transaction(&transaction, &permit.registry).await?;
+                    // The transaction runs with the Create right; the Read right is the second one of the same login.
+                    revalidate_secondary_validator_source(read, &permit.auth, &transaction, &permit.registry).await?;
                     permit.auth.revalidate_in_transaction(&transaction, &permit.registry).await?;
                     let seal = super::OwnerIssuanceSeal { permit, transaction: &transaction };
                     let readback = worker_provider.put_runner_designation_with_original_event(
@@ -2883,7 +2884,7 @@ impl OwnedValidatorAssociation {
                     // Return is cached by the SAME worker before any result exits.
                     // A failed postcheck is also retained as the raw callback error.
                     permit.auth.revalidate_in_transaction(&transaction, &permit.registry).await?;
-                    read.revalidate_in_transaction(&transaction, &permit.registry).await?;
+                    revalidate_secondary_validator_source(read, &permit.auth, &transaction, &permit.registry).await?;
                     permit.auth.revalidate_in_transaction(&transaction, &permit.registry).await?;
                     Ok::<_, ResourceAuthorityError>(readback)
                 }),
