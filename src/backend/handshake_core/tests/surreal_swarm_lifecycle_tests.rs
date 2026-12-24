@@ -28,8 +28,8 @@ use tokio::time::timeout;
 const WORKERS: u32 = 16;
 /// Explicit bound on the close-and-reopen step (review R2-1-16).
 const REOPEN_BOUND: Duration = Duration::from_millis(60_000);
-/// Drain grace for the cancel scenario: short enough that an in-flight
-/// heavy save cannot finish inside it (review R2-1-5).
+/// Drain grace for the cancel scenario. The saves can finish inside it, so the
+/// scenario also holds one operation open until the cancellation arrives.
 const CANCEL_DRAIN_GRACE: Duration = Duration::from_millis(100);
 /// Bound for opening/closing an embedded store (schema bootstrap, teardown).
 const STORE_LIFECYCLE_BOUND: Duration = Duration::from_millis(720_000);
@@ -670,6 +670,26 @@ async fn cancel_path_proof(seed: u64) {
     timeout(PER_WORKER_TIMEOUT, threshold.notified())
         .await
         .expect("workers must acknowledge their first heavy save inside the bound");
+    let entered = Arc::new(Notify::new());
+    let held = tokio::spawn({
+        let storage = storage.clone();
+        let entered = Arc::clone(&entered);
+        let cancelled = storage.cancellation_token();
+        async move {
+            storage
+                .with_data_operation(move |_| {
+                    Box::pin(async move {
+                        entered.notify_one();
+                        cancelled.cancelled().await;
+                        Ok(())
+                    })
+                })
+                .await
+        }
+    });
+    timeout(PER_WORKER_TIMEOUT, entered.notified())
+        .await
+        .expect("the held operation must start inside the bound");
     let shutdown_started = Instant::now();
     let report = timeout(
         storage.config().shutdown_wait() + Duration::from_secs(5),
@@ -701,6 +721,9 @@ async fn cancel_path_proof(seed: u64) {
         storage.config().shutdown_wait().as_millis()
     );
     assert!(!storage.is_accepting_operations(), "cancelled shutdown must stop admission");
+    held.await
+        .expect("held operation joined")
+        .expect("the held operation ends with the cancellation, not with its time limit");
 
     let mut summaries = Vec::with_capacity(tasks.len());
     for task in tasks {
