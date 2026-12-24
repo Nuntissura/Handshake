@@ -323,8 +323,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/code-nav/index",
         "Index a configured local workspace root through the real ingestion and code-index pipelines; bounded per-file fanout keeps the embedded SurrealDB store responsive and every run finishes with a terminal receipt.",
-        "Required identity headers; JSON {root_path} for the operator-configured local root. Per-file fanout uses bounded local concurrency while reserving control-plane capacity; a single available worker remains serial.",
-        "JSON {symbol_count, files_ingested, files_indexed, files_failed, files_skipped, root_id, index_run_id}; inspect the index-run record and EventLedger receipt on failure or retry."
+        "Required identity headers; JSON {root_path, full?} for the operator-configured local root; a file whose content did not change is not written again unless full is true. Per-file fanout uses bounded local concurrency while reserving control-plane capacity; a single available worker remains serial.",
+        "JSON {symbol_count, files_ingested, files_indexed, files_unchanged, files_failed, files_skipped, root_id, index_run_id}; inspect the index-run record and EventLedger receipt on failure or retry."
     ),
     // -- knowledge_documents (api/knowledge_documents.rs) ------------------
     surface!(

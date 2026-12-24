@@ -19,9 +19,11 @@
 //!      source and sums `symbols_indexed`.
 //!
 //! Route (workspace-scoped, P2 identity):
-//!   * `POST /workspaces/:workspace_id/code-nav/index {root_path}`
-//!       -> `{symbol_count, files_indexed, files_failed, files_skipped, root_id,
-//!            index_run_id}`
+//!   * `POST /workspaces/:workspace_id/code-nav/index {root_path, full?}`
+//!       -> `{symbol_count, files_indexed, files_unchanged, files_failed, files_skipped,
+//!            root_id, index_run_id}`
+//!     A file whose content is indexed already is not written again and counts as indexed;
+//!     `full: true` indexes every file again.
 //!
 //! Backend-navigation law (spec 2.3.13.11): indexing is a MUTATION, so the
 //! identity headers are REQUIRED (400 otherwise) and thread into every ingestion
@@ -263,6 +265,9 @@ struct IndexBody {
     /// never stored authority; the registered root path is repo-relative empty
     /// so the anchor IS the root dir).
     root_path: String,
+    /// Index the files again whose content is the same as when they were indexed.
+    #[serde(default)]
+    full: bool,
 }
 
 /// `POST /workspaces/:ws/code-nav/index` — walk `root_path`, ingest each
@@ -351,10 +356,21 @@ async fn index_workspace_code_authorized(
         "code_nav_index_stage_started"
     );
     let stage_started = Instant::now();
-    let (prepared, files_skipped) = ingestion
-        .prepare_code_nav_files(&root, &anchor, &IngestionLimits::default())
+    let stored = if body.full {
+        Default::default()
+    } else {
+        ingestion
+            .stored_code_nav_files(&root)
+            .await
+            .map_err(ingestion_error)?
+    };
+    let files = ingestion
+        .prepare_code_nav_files(&root, &anchor, &IngestionLimits::default(), &stored)
         .await
         .map_err(ingestion_error)?;
+    let prepared = &files.prepared;
+    let files_skipped = files.skipped;
+    let files_unchanged = files.unchanged.len();
     let files_ingested = prepared.len();
     tracing::info!(
         target: "handshake_core::code_nav_index",
@@ -376,7 +392,7 @@ async fn index_workspace_code_authorized(
     );
     let stage_started = Instant::now();
     let persisted_sources = ingestion
-        .persist_code_nav_batch(&ingest_ctx, &root, &ingestion_run_token, &prepared)
+        .persist_code_nav_batch(&ingest_ctx, &root, &ingestion_run_token, &files)
         .await
         .map_err(ingestion_error)?;
     tracing::info!(
@@ -427,7 +443,7 @@ async fn index_workspace_code_authorized(
         .try_index_prepared_batch(
             &code_ctx,
             &workspace_id,
-            &prepared,
+            prepared,
             &persisted_sources,
             &index_run_id,
         )
@@ -597,11 +613,12 @@ async fn index_workspace_code_authorized(
     );
 
     Ok(Json(json!({
-        "symbol_count": symbol_count,
-        "files_indexed": files_indexed,
+        "symbol_count": symbol_count + files.unchanged_symbols,
+        "files_indexed": files_indexed + files.unchanged_code_files,
+        "files_unchanged": files_unchanged,
         "files_failed": files_failed,
         "files_skipped": files_skipped,
-        "files_ingested": files_ingested,
+        "files_ingested": files_ingested + files_unchanged,
         "skipped_by_allowlist": files_skipped,
         "root_id": root.root_id,
         "index_run_id": index_run_id,

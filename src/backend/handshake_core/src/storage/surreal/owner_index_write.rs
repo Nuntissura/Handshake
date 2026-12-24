@@ -1050,6 +1050,67 @@ pub(crate) async fn stored_files(
         .collect())
 }
 
+/// What the code index holds of a file.
+#[derive(SurrealValue)]
+pub(crate) struct IndexedCodeFile {
+    source_id: String,
+    indexed_content_hash: String,
+    parser_version: String,
+    parse_status: String,
+    stale: bool,
+    pub(crate) symbols_indexed: i64,
+    node_version: Option<String>,
+    node_source: Option<RecordId>,
+}
+
+impl IndexedCodeFile {
+    /// Whether indexing this content again with this parser would give the same rows. A file that could not be parsed is
+    /// tried again.
+    pub(crate) fn is_of(&self, content_hash: &str, parser_version: &str) -> bool {
+        let own_node = self
+            .node_source
+            .as_ref()
+            .is_some_and(|source| key(source).is_ok_and(|id| id == self.source_id));
+        !self.stale
+            && own_node
+            && self.indexed_content_hash == content_hash
+            && self.parser_version == parser_version
+            && self.parse_status != "failed"
+            && self.node_version.as_deref()
+                == Some(crate::knowledge_code_index::CODE_EXTRACTOR_VERSION)
+    }
+}
+
+/// What the code index holds of these files, which the login may read.
+pub(crate) async fn indexed_code_files(
+    storage: &SurrealStorage,
+    sources: Vec<String>,
+) -> StorageResult<HashMap<String, IndexedCodeFile>> {
+    const INDEXED: &str = "RETURN array::flatten(array::map($records, |$source| (SELECT record::id(source_id) AS source_id, indexed_content_hash, parser_version, parse_status, stale, symbols_indexed, file_entity_id.detection_provenance.extractor_version AS node_version, file_entity_id.primary_source_id AS node_source FROM knowledge_code_files WITH INDEX uq_knowledge_code_files_source WHERE source_id = $source)));";
+    if sources.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let bindings = RecordsBinding {
+        records: sources
+            .into_iter()
+            .map(|id| RecordId::new("knowledge_sources", id))
+            .collect(),
+    };
+    let files: Vec<IndexedCodeFile> = if index_writer().is_some() {
+        super::readable_rows::owner_rows(storage, INDEXED, bindings).await?
+    } else {
+        storage
+            .with_data_operation(move |database| {
+                Box::pin(async move { database.query_values(INDEXED, bindings).await })
+            })
+            .await?
+    };
+    Ok(files
+        .into_iter()
+        .map(|file| (file.source_id.clone(), file))
+        .collect())
+}
+
 /// The files that a run names or indexed, for the event that ends it. The transaction that writes the event checks them.
 pub(crate) async fn run_sources(
     storage: &SurrealStorage,

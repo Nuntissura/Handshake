@@ -165,7 +165,7 @@ async fn index_route(
         http.post(format!("{base}/workspaces/{workspace_id}/code-nav/index")),
         label,
     )
-    .json(&json!({"root_path": root.to_string_lossy()}))
+    .json(&json!({"root_path": root.to_string_lossy(), "full": true}))
     .send()
     .await
     .expect("MT-167 code-nav index request");
@@ -173,6 +173,7 @@ async fn index_route(
     let status = response.status();
     let body: Value = response.json().await.expect("MT-167 index response JSON");
     assert_eq!(status, 200, "MT-167 code-nav index route: {body}");
+    assert_eq!(body["files_unchanged"], 0, "every run here writes: {body}");
     (elapsed, body)
 }
 

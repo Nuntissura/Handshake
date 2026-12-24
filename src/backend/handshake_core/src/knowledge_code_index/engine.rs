@@ -2945,7 +2945,7 @@ impl CodeIndexEngine {
         format: super::config_schema::ConfigFormat,
         index_run_id: Option<&str>,
     ) -> CodeIndexResult<CodeFileIndexOutcome> {
-        let parser_version = format!("config_extractor_v1/{}", config_format_str(format));
+        let parser_version = config_parser_version(format);
         let facts = match extract_config_facts(format, relative_path, text) {
             Ok(facts) => facts,
             Err(reason) => {
@@ -3257,6 +3257,17 @@ fn resolve_symbol_by_name(
         .collect();
     candidates.sort_by(|a, b| a.0.cmp(b.0));
     candidates.first().map(|(_, r)| r.entity_id.clone())
+}
+
+/// The version of the parser that reads this file, `None` when the code index does not read it.
+pub(crate) fn code_index_parser_version(relative_path: &str) -> Option<String> {
+    super::parser::detect_code_language(relative_path)
+        .map(|language| CodeParserAdapter::new(language).parser_version())
+        .or_else(|| detect_config_format(relative_path).map(config_parser_version))
+}
+
+fn config_parser_version(format: super::config_schema::ConfigFormat) -> String {
+    format!("config_extractor_v1/{}", config_format_str(format))
 }
 
 /// An imported module: one entity per workspace without a source, so files that import the same module meet

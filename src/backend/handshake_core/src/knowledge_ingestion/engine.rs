@@ -8,7 +8,7 @@
 //! EventLedger receipt carrying actor, session, and correlation ids
 //! (spec 2.3.13.11 backend-navigation receipt law).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -27,7 +27,8 @@ use crate::storage::knowledge::{
 };
 use crate::storage::surreal::event_ledger::{append, prepare_event, LedgerBulkInsert};
 use crate::storage::surreal::owner_index_write::{
-    index_writer, stored_files, write_index_event, write_index_portion, IndexPortion, PortionSource,
+    index_writer, indexed_code_files, stored_files, write_index_event, write_index_portion,
+    IndexPortion, IndexedCodeFile, PortionSource,
 };
 use crate::storage::surreal::resource_authority::{OwnedIndexResource, ResourceKind};
 use crate::storage::surreal::SurrealDatabase;
@@ -373,6 +374,51 @@ struct IngestedPortionBindings {
     spans: Vec<CleanIngestionSpanRow>,
 }
 
+/// A stored file of a folder and what the code index holds of it.
+pub(crate) struct StoredCodeNavFile {
+    source: KnowledgeSource,
+    code: Option<IndexedCodeFile>,
+}
+
+impl StoredCodeNavFile {
+    /// Whether indexing this content again would give what is stored: the same content, read by the same versions.
+    fn is_of(&self, root_kind: KnowledgeRootKind, relative_path: &str, content_hash: &str) -> bool {
+        let source = &self.source;
+        if source.stale || source.content_hash != content_hash {
+            return false;
+        }
+        let kind = detect_kind(root_kind, relative_path);
+        let read = match source.extraction_status {
+            KnowledgeExtractionStatus::Extracted => {
+                let (id, version) = extractor_identity(kind);
+                source.provenance["extractor_id"] == id
+                    && source.provenance["extractor_version"] == version
+            }
+            // A picture for example: nothing is read from it.
+            KnowledgeExtractionStatus::Skipped => kind.is_none(),
+            _ => false,
+        };
+        let parser = crate::knowledge_code_index::engine::code_index_parser_version(relative_path);
+        read && parser.is_none_or(|version| {
+            self.code
+                .as_ref()
+                .is_some_and(|code| code.is_of(content_hash, &version))
+        })
+    }
+}
+
+/// The files of a folder that an index run found.
+#[derive(Default)]
+pub(crate) struct CodeNavFiles {
+    /// The new and the changed ones.
+    pub(crate) prepared: Vec<PreparedCodeNavFile>,
+    /// The paths of the others, and how many of them the code index reads, with their symbols.
+    pub(crate) unchanged: Vec<String>,
+    pub(crate) unchanged_code_files: usize,
+    pub(crate) unchanged_symbols: usize,
+    pub(crate) skipped: usize,
+}
+
 pub(crate) fn prepare_code_nav_file(
     root_kind: KnowledgeRootKind,
     relative_path: &str,
@@ -425,12 +471,37 @@ impl IngestionEngine {
         &self.db
     }
 
+    /// The files of the folder that are stored, as far as the login may read them, by their path.
+    pub(crate) async fn stored_code_nav_files(
+        &self,
+        root: &KnowledgeSourceRoot,
+    ) -> IngestionResult<HashMap<String, StoredCodeNavFile>> {
+        let sources = self
+            .db
+            .list_knowledge_sources_for_root(&root.root_id)
+            .await?;
+        let ids = sources
+            .iter()
+            .map(|source| source.source_id.clone())
+            .collect();
+        let mut code = indexed_code_files(self.db.storage(), ids).await?;
+        Ok(sources
+            .into_iter()
+            .filter_map(|source| {
+                let path = source.relative_path.clone()?;
+                let code = code.remove(&source.source_id);
+                Some((path, StoredCodeNavFile { source, code }))
+            })
+            .collect())
+    }
+
     pub(crate) async fn prepare_code_nav_files(
         &self,
         root: &KnowledgeSourceRoot,
         fs_anchor: &Path,
         limits: &IngestionLimits,
-    ) -> IngestionResult<(Vec<PreparedCodeNavFile>, usize)> {
+        stored: &HashMap<String, StoredCodeNavFile>,
+    ) -> IngestionResult<CodeNavFiles> {
         companion::require_filesystem_root(root)?;
         let root_dir = if root.repo_relative_path.is_empty() {
             fs_anchor.to_path_buf()
@@ -447,26 +518,37 @@ impl IngestionEngine {
                 detail: error.clone(),
             });
         }
-        let mut prepared = Vec::new();
-        let mut skipped = 0usize;
+        let mut files = CodeNavFiles::default();
         for (relative, absolute, _) in walked {
             let normalized = normalize_source_relative_path(&relative)?;
             if !filter.allows(&normalized) {
-                skipped += 1;
+                files.skipped += 1;
                 continue;
             }
             let bytes = std::fs::read(&absolute).map_err(|err| IngestionError::Io {
                 path: absolute.display().to_string(),
                 detail: err.to_string(),
             })?;
-            prepared.push(prepare_code_nav_file(
+            let content_hash = hex::encode(Sha256::digest(&bytes));
+            if let Some(known) = stored
+                .get(&normalized)
+                .filter(|known| known.is_of(root.root_kind, &normalized, &content_hash))
+            {
+                if let Some(code) = &known.code {
+                    files.unchanged_code_files += 1;
+                    files.unchanged_symbols += usize::try_from(code.symbols_indexed).unwrap_or(0);
+                }
+                files.unchanged.push(normalized);
+                continue;
+            }
+            files.prepared.push(prepare_code_nav_file(
                 root.root_kind,
                 &normalized,
                 &bytes,
                 limits,
             )?);
         }
-        Ok((prepared, skipped))
+        Ok(files)
     }
 
     pub(crate) async fn persist_code_nav_batch(
@@ -474,8 +556,9 @@ impl IngestionEngine {
         ctx: &IngestionContext,
         root: &KnowledgeSourceRoot,
         run_token: &str,
-        prepared: &[PreparedCodeNavFile],
+        files: &CodeNavFiles,
     ) -> IngestionResult<Vec<(String, String)>> {
+        let prepared = &files.prepared;
         ctx.validate()?;
         companion::require_filesystem_root(root)?;
         let start_event_id = self
@@ -549,6 +632,7 @@ impl IngestionEngine {
         let seen_paths: HashSet<&str> = prepared
             .iter()
             .map(|file| file.relative_path.as_str())
+            .chain(files.unchanged.iter().map(String::as_str))
             .collect();
         let mut stale_marked = 0usize;
         for source in self
@@ -743,6 +827,8 @@ impl IngestionEngine {
                 "run_token": run_token,
                 "ingestion_kind": file.extraction.kind.map(|kind| kind.as_str()),
                 "normalized_text_sha256": hashes.normalized_text_sha256,
+                "extractor_id": extractor_id,
+                "extractor_version": extractor_version,
             });
             if file.extraction.kind == Some(IngestionSourceKind::GovernanceArtifact) {
                 provenance["governance_sub_kind"] = json!(detect_governance_sub_kind(
