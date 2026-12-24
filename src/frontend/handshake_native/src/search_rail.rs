@@ -1729,9 +1729,11 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                                         node.set_author_id(format!("handpick.result.{}:{}", row.item.key.provider.as_str(), row.item.key.result.as_str()));
                                         node.set_selected(selected);
                                     });
-                                    // A click selects the result. Opening it is a separate step: Open, or Enter.
+                                    // A click selects the result. Open, Enter or a double click opens it. The double
+                                    // click counts only on the selected row: egui times clicks, not their target.
                                     if response.clicked() {
-                                        if response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                                        if (selected && response.double_clicked())
+                                            || response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                                             picked = Some(hit.clone());
                                         } else {
                                             // The row is on screen, so the picker knows it.
@@ -1749,14 +1751,16 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                                         if let Some(location) = &row.location { ui.small(location); }
                                         if !hit.excerpt.is_empty() { ui.label(&hit.excerpt); }
                                     });
-                                    ui.add(egui::Label::new(egui::RichText::new(result_line(hit)).small()).truncate());
-                                    if selected {
-                                        let open = ui.push_id("handpick.open", |ui| {
-                                            ui.add_enabled(supported && !frame.composing, egui::Button::new("Open"))
-                                        }).inner;
-                                        ctx.accesskit_node_builder(open.id, |node| node.set_author_id("handpick.open"));
-                                        if open.clicked() { picked = Some(hit.clone()); }
-                                    }
+                                    // Open shares the line under the result, so selecting a row moves no other row.
+                                    ui.horizontal(|ui| {
+                                        if selected {
+                                            let open = ui.add_enabled(supported && !frame.composing,
+                                                egui::Button::new("Open").small());
+                                            ctx.accesskit_node_builder(open.id, |node| node.set_author_id("handpick.open"));
+                                            if open.clicked() { picked = Some(hit.clone()); }
+                                        }
+                                        ui.add(egui::Label::new(egui::RichText::new(result_line(hit)).small()).truncate());
+                                    });
                                 }
                             }
                             if group.has_more {
@@ -2176,7 +2180,7 @@ mod handpick_boundary_tests {
             }).to_vec());
             mounted.frame(Vec::new())
         };
-        for with_enter in [false, true] {
+        for way in ["open", "enter", "double-click"] {
             let mut mounted = Mounted::new(egui::vec2(1282.0, 832.0), "milk");
             mounted.frame(Vec::new());
             mounted.host.due = None;
@@ -2194,14 +2198,21 @@ mod handpick_boundary_tests {
             assert_eq!(mounted.host.picker.view().selected, Some(second));
             assert!(mounted.ctx.memory(|memory| memory.has_focus(input_id)));
 
-            if with_enter {
-                mounted.frame([true, false].map(|pressed| egui::Event::Key {
-                    key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE,
-                }).to_vec());
-            } else {
-                click(&mut mounted, &nodes, &|node| node.author_id() == Some("handpick.open"));
+            match way {
+                "enter" => {
+                    mounted.frame([true, false].map(|pressed| egui::Event::Key {
+                        key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE,
+                    }).to_vec());
+                }
+                "open" => {
+                    click(&mut mounted, &nodes, &|node| node.author_id() == Some("handpick.open"));
+                }
+                // The second click follows the first one at once, on the same, unmoved row.
+                _ => {
+                    click(&mut mounted, &nodes, &|node| node.label() == Some("Shopping list 1"));
+                }
             }
-            assert!(!mounted.host.open, "with_enter={with_enter}: the selected result is opened");
+            assert!(!mounted.host.open, "{way}: the selected result is opened");
         }
     }
 

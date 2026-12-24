@@ -590,7 +590,7 @@ Expand mounts an existing authorized Notes editor in the attached body. Save or 
 that note's normal save; Alt+Enter searches its selected text without replacing the note or selection. \
 Escape closes that lookup and returns to the editor after any editor completion closes. Search keeps \
 the selected or typed scope and refreshes results. A click on a result selects it; its Open button, \
-or Enter in the query field, opens it. When Search \
+Enter in the query field or a double click opens it. When Search \
 is clicked from the focused attached Notes editor, it uses the exact selected text or composition \
 without changing the note, selection or undo. Selection or authority changes before dispatch cancel that lookup. Loom explicitly \
 searches the whole project until the query is edited, a scope is chosen, or Search/Enter is used. \
