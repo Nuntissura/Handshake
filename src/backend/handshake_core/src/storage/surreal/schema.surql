@@ -9875,6 +9875,343 @@ DEFINE FIELD OVERWRITE automatic_since ON TABLE knowledge_rich_document_versions
 
 DEFINE FIELD OVERWRITE automatic_in_session_id ON TABLE knowledge_rich_document_versions TYPE option<record<authenticated_sessions>>;
 
+DEFINE TABLE OVERWRITE flight_recorder_events SCHEMAFULL
+    PERMISSIONS FOR select WHERE $access IN ['flight_recorder_writer', 'flight_recorder_purge']
+        OR array::len(array::filter(wsids, |$w| fn::mt109_has_grant('flight_recorder', $w, 'read', 'fr.read'))) > 0
+    FOR create WHERE $access = 'flight_recorder_writer' FOR update NONE
+    FOR delete WHERE $access = 'flight_recorder_purge';
+
+DEFINE FIELD OVERWRITE event_id ON TABLE flight_recorder_events TYPE uuid ASSERT $value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE trace_id ON TABLE flight_recorder_events TYPE uuid;
+
+DEFINE FIELD OVERWRITE timestamp ON TABLE flight_recorder_events TYPE datetime;
+
+DEFINE FIELD OVERWRITE ingest_sequence ON TABLE flight_recorder_events TYPE int;
+
+DEFINE FIELD OVERWRITE actor ON TABLE flight_recorder_events TYPE string;
+
+DEFINE FIELD OVERWRITE actor_id ON TABLE flight_recorder_events TYPE string;
+
+DEFINE FIELD OVERWRITE event_type ON TABLE flight_recorder_events TYPE string;
+
+DEFINE FIELD OVERWRITE job_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE workflow_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE model_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE model_session_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE activity_span_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE session_span_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE capability_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE policy_decision_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE wsids ON TABLE flight_recorder_events TYPE array<string> DEFAULT [];
+
+DEFINE FIELD OVERWRITE payload ON TABLE flight_recorder_events TYPE string;
+
+DEFINE FIELD OVERWRITE content_sha256 ON TABLE flight_recorder_events TYPE string;
+
+DEFINE FIELD OVERWRITE owner_account_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE actor_principal_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE access_space_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE scope_workspace_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE instance_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE editor_surface ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE event_family ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE diagnostic_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE owner_session_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE owner_workspace_id ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE memory_receipt_key ON TABLE flight_recorder_events TYPE option<string>;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_timestamp ON TABLE flight_recorder_events FIELDS timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_trace_id ON TABLE flight_recorder_events FIELDS trace_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_job_id ON TABLE flight_recorder_events FIELDS job_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_workflow_id ON TABLE flight_recorder_events FIELDS workflow_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_model_session_id ON TABLE flight_recorder_events FIELDS model_session_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_session_span_id ON TABLE flight_recorder_events FIELDS session_span_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_event_type ON TABLE flight_recorder_events FIELDS event_type;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_actor ON TABLE flight_recorder_events FIELDS actor;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_actor_id ON TABLE flight_recorder_events FIELDS actor_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_wsids ON TABLE flight_recorder_events FIELDS wsids.*;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_account_id ON TABLE flight_recorder_events FIELDS owner_account_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_session_id ON TABLE flight_recorder_events FIELDS owner_session_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_instance_id ON TABLE flight_recorder_events FIELDS instance_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_editor_surface ON TABLE flight_recorder_events FIELDS editor_surface;
+
+DEFINE TABLE OVERWRITE flight_recorder_diagnostics SCHEMAFULL
+    PERMISSIONS FOR select WHERE $access IN ['flight_recorder_writer', 'flight_recorder_purge']
+        OR (fn::mt109_live_session() AND owner_session_id != NONE
+            AND type::record('authenticated_sessions', owner_session_id).account_id = $auth.account_id
+            AND (wsid = NONE OR fn::mt109_has_grant('flight_recorder', wsid, 'read', 'fr.read')))
+    FOR create WHERE $access = 'flight_recorder_writer' FOR update NONE
+    FOR delete WHERE $access = 'flight_recorder_purge';
+
+DEFINE FIELD OVERWRITE diagnostic_id ON TABLE flight_recorder_diagnostics TYPE uuid ASSERT $value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE fingerprint ON TABLE flight_recorder_diagnostics TYPE string;
+
+DEFINE FIELD OVERWRITE title ON TABLE flight_recorder_diagnostics TYPE string;
+
+DEFINE FIELD OVERWRITE message ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE FIELD OVERWRITE severity ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE FIELD OVERWRITE source ON TABLE flight_recorder_diagnostics TYPE string;
+
+DEFINE FIELD OVERWRITE surface ON TABLE flight_recorder_diagnostics TYPE string;
+
+DEFINE FIELD OVERWRITE tool ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE FIELD OVERWRITE code ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE FIELD OVERWRITE wsid ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE FIELD OVERWRITE job_id ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE FIELD OVERWRITE link_confidence ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE FIELD OVERWRITE timestamp ON TABLE flight_recorder_diagnostics TYPE datetime;
+
+DEFINE FIELD OVERWRITE metadata ON TABLE flight_recorder_diagnostics TYPE string;
+
+DEFINE FIELD OVERWRITE owner_session_id ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE FIELD OVERWRITE owner_workspace_id ON TABLE flight_recorder_diagnostics TYPE option<string>;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_diagnostics_timestamp ON TABLE flight_recorder_diagnostics FIELDS timestamp;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_diagnostics_fingerprint ON TABLE flight_recorder_diagnostics FIELDS fingerprint;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_diagnostics_job_id ON TABLE flight_recorder_diagnostics FIELDS job_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_diagnostics_wsid ON TABLE flight_recorder_diagnostics FIELDS wsid;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_diagnostics_severity ON TABLE flight_recorder_diagnostics FIELDS severity;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_diagnostics_source ON TABLE flight_recorder_diagnostics FIELDS source;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_diagnostics_surface ON TABLE flight_recorder_diagnostics FIELDS surface;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_diagnostics_owner_session_id ON TABLE flight_recorder_diagnostics FIELDS owner_session_id;
+
+DEFINE TABLE OVERWRITE flight_recorder_fr_events SCHEMAFULL
+    PERMISSIONS FOR select WHERE $access IN ['flight_recorder_writer', 'flight_recorder_purge']
+    FOR create WHERE $access = 'flight_recorder_writer' FOR update NONE
+    FOR delete WHERE $access = 'flight_recorder_purge';
+
+DEFINE FIELD OVERWRITE event_id ON TABLE flight_recorder_fr_events TYPE int ASSERT $value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE ts_utc ON TABLE flight_recorder_fr_events TYPE datetime;
+
+DEFINE FIELD OVERWRITE session_id ON TABLE flight_recorder_fr_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE task_id ON TABLE flight_recorder_fr_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE job_id ON TABLE flight_recorder_fr_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE workflow_run_id ON TABLE flight_recorder_fr_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE event_kind ON TABLE flight_recorder_fr_events TYPE string;
+
+DEFINE FIELD OVERWRITE source ON TABLE flight_recorder_fr_events TYPE string;
+
+DEFINE FIELD OVERWRITE level ON TABLE flight_recorder_fr_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE message ON TABLE flight_recorder_fr_events TYPE option<string>;
+
+DEFINE FIELD OVERWRITE payload ON TABLE flight_recorder_fr_events TYPE option<string>;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_fr_events_ts_utc ON TABLE flight_recorder_fr_events FIELDS ts_utc;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_fr_events_job_id ON TABLE flight_recorder_fr_events FIELDS job_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_fr_events_event_kind ON TABLE flight_recorder_fr_events FIELDS event_kind;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_fr_events_message ON TABLE flight_recorder_fr_events FIELDS message;
+
+DEFINE TABLE OVERWRITE flight_recorder_terminal_output SCHEMAFULL
+    PERMISSIONS FOR select WHERE $access IN ['flight_recorder_writer', 'flight_recorder_purge']
+    FOR create WHERE $access = 'flight_recorder_writer' FOR update NONE
+    FOR delete WHERE $access = 'flight_recorder_purge';
+
+DEFINE FIELD OVERWRITE event_id ON TABLE flight_recorder_terminal_output TYPE uuid ASSERT $value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE ts_utc ON TABLE flight_recorder_terminal_output TYPE datetime;
+
+DEFINE FIELD OVERWRITE stdout_redacted ON TABLE flight_recorder_terminal_output TYPE option<string>;
+
+DEFINE FIELD OVERWRITE stderr_redacted ON TABLE flight_recorder_terminal_output TYPE option<string>;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_terminal_output_ts_utc ON TABLE flight_recorder_terminal_output FIELDS ts_utc;
+
+DEFINE TABLE OVERWRITE flight_recorder_tool_payloads SCHEMAFULL
+    PERMISSIONS FOR select WHERE $access IN ['flight_recorder_writer', 'flight_recorder_purge']
+    FOR create WHERE $access = 'flight_recorder_writer' FOR update NONE
+    FOR delete WHERE $access = 'flight_recorder_purge';
+
+DEFINE FIELD OVERWRITE tool_call_id ON TABLE flight_recorder_tool_payloads TYPE uuid ASSERT $value = record::id($this.id)[0];
+
+DEFINE FIELD OVERWRITE payload_kind ON TABLE flight_recorder_tool_payloads TYPE string ASSERT $value = record::id($this.id)[1];
+
+DEFINE FIELD OVERWRITE ts_utc ON TABLE flight_recorder_tool_payloads TYPE datetime;
+
+DEFINE FIELD OVERWRITE artifact_path ON TABLE flight_recorder_tool_payloads TYPE string;
+
+DEFINE FIELD OVERWRITE payload ON TABLE flight_recorder_tool_payloads TYPE string;
+
+DEFINE FIELD OVERWRITE payload_sha256 ON TABLE flight_recorder_tool_payloads TYPE string;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_tool_payloads_ts_utc ON TABLE flight_recorder_tool_payloads FIELDS ts_utc;
+
+DEFINE INDEX OVERWRITE uq_flight_recorder_tool_payloads_call ON TABLE flight_recorder_tool_payloads FIELDS tool_call_id, payload_kind UNIQUE;
+
+DEFINE TABLE OVERWRITE flight_recorder_access_config SCHEMAFULL PERMISSIONS NONE;
+
+DEFINE FIELD OVERWRITE key_version ON TABLE flight_recorder_access_config TYPE string;
+
+DEFINE FIELD OVERWRITE verifier ON TABLE flight_recorder_access_config TYPE string;
+
+DEFINE FIELD OVERWRITE not_after ON TABLE flight_recorder_access_config TYPE datetime;
+
+DEFINE TABLE OVERWRITE role_mailbox_body_artifacts SCHEMAFULL PERMISSIONS NONE;
+
+DEFINE FIELD OVERWRITE body_sha256 ON TABLE role_mailbox_body_artifacts TYPE string ASSERT $value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE artifact_id ON TABLE role_mailbox_body_artifacts TYPE string;
+
+DEFINE FIELD OVERWRITE path ON TABLE role_mailbox_body_artifacts TYPE string;
+
+DEFINE TABLE OVERWRITE role_mailbox_threads SCHEMAFULL PERMISSIONS NONE;
+
+DEFINE FIELD OVERWRITE thread_id ON TABLE role_mailbox_threads TYPE string ASSERT $value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE created_at ON TABLE role_mailbox_threads TYPE string;
+
+DEFINE FIELD OVERWRITE closed_at ON TABLE role_mailbox_threads TYPE option<string>;
+
+DEFINE FIELD OVERWRITE participants ON TABLE role_mailbox_threads TYPE array<string> DEFAULT [];
+
+DEFINE FIELD OVERWRITE context_spec_id ON TABLE role_mailbox_threads TYPE option<string>;
+
+DEFINE FIELD OVERWRITE context_work_packet_id ON TABLE role_mailbox_threads TYPE option<string>;
+
+DEFINE FIELD OVERWRITE context_task_board_id ON TABLE role_mailbox_threads TYPE option<string>;
+
+DEFINE FIELD OVERWRITE context_project_id ON TABLE role_mailbox_threads TYPE option<string>;
+
+DEFINE FIELD OVERWRITE context_governance_mode ON TABLE role_mailbox_threads TYPE string;
+
+DEFINE FIELD OVERWRITE subject_redacted ON TABLE role_mailbox_threads TYPE string;
+
+DEFINE FIELD OVERWRITE subject_sha256 ON TABLE role_mailbox_threads TYPE string;
+
+DEFINE TABLE OVERWRITE role_mailbox_messages SCHEMAFULL PERMISSIONS NONE;
+
+DEFINE FIELD OVERWRITE message_id ON TABLE role_mailbox_messages TYPE string ASSERT $value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE thread_id ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE FIELD OVERWRITE created_at ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE FIELD OVERWRITE from_role ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE FIELD OVERWRITE to_roles ON TABLE role_mailbox_messages TYPE array<string> DEFAULT [];
+
+DEFINE FIELD OVERWRITE message_type ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE FIELD OVERWRITE body_ref ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE FIELD OVERWRITE body_sha256 ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE FIELD OVERWRITE attachments ON TABLE role_mailbox_messages TYPE array<string> DEFAULT [];
+
+DEFINE FIELD OVERWRITE relates_to_message_id ON TABLE role_mailbox_messages TYPE option<string>;
+
+DEFINE FIELD OVERWRITE transcription_links ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE FIELD OVERWRITE idempotency_key ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE FIELD OVERWRITE context_spec_id ON TABLE role_mailbox_messages TYPE option<string>;
+
+DEFINE FIELD OVERWRITE context_work_packet_id ON TABLE role_mailbox_messages TYPE option<string>;
+
+DEFINE FIELD OVERWRITE context_task_board_id ON TABLE role_mailbox_messages TYPE option<string>;
+
+DEFINE FIELD OVERWRITE context_project_id ON TABLE role_mailbox_messages TYPE option<string>;
+
+DEFINE FIELD OVERWRITE context_governance_mode ON TABLE role_mailbox_messages TYPE string;
+
+DEFINE INDEX OVERWRITE uq_role_mailbox_messages_idempotency_key ON TABLE role_mailbox_messages FIELDS idempotency_key UNIQUE;
+
+DEFINE INDEX OVERWRITE idx_role_mailbox_messages_thread ON TABLE role_mailbox_messages FIELDS thread_id, created_at;
+
+DEFINE INDEX OVERWRITE idx_role_mailbox_messages_created_at ON TABLE role_mailbox_messages FIELDS created_at;
+
+DEFINE TABLE OVERWRITE spec_session_log_entries SCHEMAFULL PERMISSIONS NONE;
+
+DEFINE FIELD OVERWRITE entry_id ON TABLE spec_session_log_entries TYPE string ASSERT $value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE spec_id ON TABLE spec_session_log_entries TYPE string;
+
+DEFINE FIELD OVERWRITE task_board_id ON TABLE spec_session_log_entries TYPE string;
+
+DEFINE FIELD OVERWRITE work_packet_id ON TABLE spec_session_log_entries TYPE option<string>;
+
+DEFINE FIELD OVERWRITE event_type ON TABLE spec_session_log_entries TYPE string;
+
+DEFINE FIELD OVERWRITE governance_mode ON TABLE spec_session_log_entries TYPE string;
+
+DEFINE FIELD OVERWRITE actor ON TABLE spec_session_log_entries TYPE string;
+
+DEFINE FIELD OVERWRITE timestamp ON TABLE spec_session_log_entries TYPE string;
+
+DEFINE FIELD OVERWRITE summary ON TABLE spec_session_log_entries TYPE string;
+
+DEFINE FIELD OVERWRITE linked_artifacts ON TABLE spec_session_log_entries TYPE string;
+
+DEFINE INDEX OVERWRITE idx_spec_session_log_entries_spec ON TABLE spec_session_log_entries FIELDS spec_id, task_board_id, work_packet_id, timestamp;
+
+DEFINE ACCESS OVERWRITE flight_recorder_writer ON DATABASE TYPE RECORD
+    SIGNIN (SELECT * FROM flight_recorder_access_config WHERE id = flight_recorder_access_config:writer
+        AND key_version = $key_version AND not_after > time::now()
+        AND verifier = crypto::sha256('handshake-flight-recorder-access-v1|writer|' + $key_version + '|' + $secret_hex) LIMIT 1)
+    DURATION FOR TOKEN 5m, FOR SESSION 12h;
+
+DEFINE ACCESS OVERWRITE flight_recorder_purge ON DATABASE TYPE RECORD
+    SIGNIN (SELECT * FROM flight_recorder_access_config WHERE id = flight_recorder_access_config:purge
+        AND key_version = $key_version AND not_after > time::now()
+        AND verifier = crypto::sha256('handshake-flight-recorder-access-v1|purge|' + $key_version + '|' + $secret_hex) LIMIT 1)
+    DURATION FOR TOKEN 5m, FOR SESSION 12h;
+
 -- WP012_REVISION_172_END
 
 COMMIT TRANSACTION;
