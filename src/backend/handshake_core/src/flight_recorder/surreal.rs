@@ -1445,15 +1445,33 @@ impl SurrealFlightRecorder {
         condition: &str,
         bindings: Object,
     ) -> Result<u64, RecorderError> {
+        self.delete_rows_after("", 0, table, condition, bindings).await
+    }
+
+    /// [`Self::delete_rows`] with `prelude` run before each batch; `prelude_statements` is the
+    /// number of statements in it.
+    async fn delete_rows_after(
+        &self,
+        prelude: &str,
+        prelude_statements: usize,
+        table: &str,
+        condition: &str,
+        bindings: Object,
+    ) -> Result<u64, RecorderError> {
         let statement = format!(
-            "LET $ids = (SELECT VALUE id FROM {table} WHERE {condition} LIMIT {DELETE_BATCH}); \
+            "{prelude}LET $ids = (SELECT VALUE id FROM {table} WHERE {condition} LIMIT {DELETE_BATCH}); \
              DELETE $ids RETURN NONE; \
              RETURN array::len($ids);"
         );
         let mut deleted = 0;
         loop {
             let step = self
-                .rows::<i64>(RecorderSession::Purge, statement.clone(), bindings.clone(), 2)
+                .rows::<i64>(
+                    RecorderSession::Purge,
+                    statement.clone(),
+                    bindings.clone(),
+                    prelude_statements + 2,
+                )
                 .await?
                 .into_iter()
                 .next()
@@ -1465,8 +1483,8 @@ impl SurrealFlightRecorder {
         }
     }
 
-    /// Deletes what is older than the retention window at `now`. Diagnostics are kept: they stay at
-    /// least as long as the events that name them.
+    /// Deletes what is older than the retention window at `now`. A diagnostic stays while an event
+    /// names it, so it is kept at least as long as its events.
     pub async fn purge_older_than_window(&self, now: DateTime<Utc>) -> Result<u64, RecorderError> {
         self.flush().await?;
         let cutoff = now - chrono::Duration::days(i64::from(self.inner.retention_days));
@@ -1481,6 +1499,18 @@ impl SurrealFlightRecorder {
         ] {
             deleted += self.delete_rows(table, condition, bindings.clone()).await?;
         }
+        deleted += self
+            .delete_rows_after(
+                &format!(
+                    "LET $named = (SELECT VALUE diagnostic_id FROM {EVENTS} \
+                     WHERE diagnostic_id != NONE); "
+                ),
+                1,
+                DIAGNOSTICS,
+                "timestamp < $cutoff AND <string>diagnostic_id NOT IN $named",
+                bindings,
+            )
+            .await?;
         Ok(deleted)
     }
 
@@ -2390,6 +2420,21 @@ mod tests {
             ids(&recorder.list_events(EventFilter::default()).await?),
             [fresh_id]
         );
+
+        // A diagnostic older than the window stays as long as its event does.
+        let diagnostic = serde_json::from_value::<DiagnosticInput>(json!({
+            "title": "old", "message": "old", "severity": "error", "source": "validator",
+            "surface": "system", "link_confidence": "direct",
+            "timestamp": now - chrono::Duration::days(6),
+        }))?
+        .into_diagnostic()?;
+        recorder.record_diagnostic(diagnostic.clone()).await?;
+        // `fresh` leaves the window later than this; the event of the diagnostic does so last.
+        assert_eq!(recorder.purge_older_than_window(later).await?, 0);
+        recorder.get_diagnostic(diagnostic.id).await?;
+        let much_later = now + chrono::Duration::days(9);
+        assert_eq!(recorder.purge_older_than_window(much_later).await?, 3);
+        assert!(recorder.get_diagnostic(diagnostic.id).await.is_err());
         Ok(())
     }
 
