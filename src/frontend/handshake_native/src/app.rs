@@ -15763,9 +15763,7 @@ impl HandshakeApp {
             cr::CMD_EDITOR_FIND_IN_FILES | cr::CMD_EDITOR_REPLACE_IN_FILES => {
                 let replace = command_id == cr::CMD_EDITOR_REPLACE_IN_FILES;
                 if !self.dispatch_shared_find_in_files_command(ctx, replace) {
-                    tracing::info!(
-                        "editor command {command_id} requires an active editor target; no-op"
-                    );
+                    tracing::info!("editor command {command_id} could not open Find in Files; no-op");
                     return false;
                 }
                 true
@@ -19960,42 +19958,42 @@ impl HandshakeApp {
 
     /// Resolve the target for CUT / COPY / PASTE only.
     ///
-    /// Clipboard commands follow the CARET, so an explicit bus focus owner wins over the shell's
-    /// `active_pane` bookkeeping — the reverse of [`Self::active_editor_target`], which is correct for
-    /// menu enablement but wrong here. `active_pane` tracks which pane the shell last made active and
-    /// does NOT clear when the operator (or an out-of-process agent) moves the caret into another
-    /// editor, so preferring it let a code pane holding a STALE selection swallow a Ctrl+V that the
-    /// focused rich pane should have received, mutating a buffer the user was not typing in. That is
-    /// silent data corruption, not a routing preference.
-    ///
-    /// This restores consistency with [`Self::active_editor_pane_id`], which already resolves
-    /// focus-owner-first and is what the paste/copy implementations use to pick the concrete pane —
-    /// the two halves of the same decision disagreed, and the target half was the wrong one.
-    ///
-    /// `active_pane` remains the fallback so a pane with no published bus owner still routes.
+    /// Clipboard commands follow the CARET, so the pane that last had it wins over the shell's `active_pane`
+    /// bookkeeping: an operator or out-of-process agent can move the caret into another editor without
+    /// `active_pane` following, and a stale selection there must not take the Ctrl+V. It wins only while
+    /// that pane shows the default editor, the one the paste can reach from another pane, and never when
+    /// [`Self::active_editor_target`] has no editor at all.
     fn clipboard_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
-        if self.active_pane_is_empty() {
-            return None;
-        }
-        self.focused_editor_target(ctx)
-            .or_else(|| self.active_editor_target(ctx))
+        let active = self.active_editor_target(ctx)?;
+        Some(self.default_editor_with_caret(ctx).unwrap_or(active))
     }
 
+    /// The one place that chooses the editor for menu, palette and keyboard commands. They read and write
+    /// the editor of the active pane. Without an editor there they reach only the default editor (the start
+    /// note, or the code pane without a file), so they go to the pane that last had the caret only while it
+    /// shows that one. Otherwise there is no target and they are disabled.
     fn active_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
         if self.focused_handpick_note_binding().is_some() {
             return Some(ActiveEditorTarget::Rich);
         }
-        if self.active_pane_is_empty() {
-            return None;
-        }
-        // Use the same focus authority as unified undo: the shell's explicit active pane wins, while
-        // a genuinely focused detached viewport may supply its own bus owner. Preferring the raw bus
-        // owner here lets a background editor's stale publication disable or misroute menu commands
-        // for the active pane.
         self.active_pane
             .as_ref()
             .and_then(|pane_id| self.editor_target_for_pane(pane_id))
-            .or_else(|| self.focused_editor_target(ctx))
+            .or_else(|| self.default_editor_with_caret(ctx))
+    }
+
+    /// The kind of the editor that last had the caret, while its pane shows the default one.
+    fn default_editor_with_caret(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
+        let bus = crate::interop::InteractionBus::get_or_init(ctx);
+        let owner: PaneId =
+            crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner().cloned())
+                .flatten()?;
+        let shows_default = self
+            .tab_bar_states
+            .get(&owner)
+            .and_then(TabBarState::active)
+            .is_none_or(|tab| tab.content_id.as_deref().is_none_or(str::is_empty));
+        self.editor_target_for_pane(&owner).filter(|_| shows_default)
     }
 
     /// Dispatch the one canonical shared Find command, then mount both native find engines while granting
@@ -20061,8 +20059,10 @@ impl HandshakeApp {
         ctx: &egui::Context,
         replace: bool,
     ) -> bool {
+        // It searches the whole workspace: without an editor to join to it, the search surface just opens.
         if self.active_editor_target(ctx).is_none() {
-            return false;
+            ctx.request_repaint();
+            return self.open_content_on_active_pane(PaneType::FindInFiles, None);
         }
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
         let dispatched = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
@@ -20586,12 +20586,6 @@ impl HandshakeApp {
     /// A pane whose last tab was closed has no editor, whatever its record still says.
     fn pane_is_empty(&self, pane_id: &PaneId) -> bool {
         self.tab_bar_states.get(pane_id).is_some_and(|bar| bar.tabs.is_empty())
-    }
-
-    /// The editor commands of an empty active pane must not reach the default editor, which nothing shows.
-    fn active_pane_is_empty(&self) -> bool {
-        self.focused_handpick_note_binding().is_none()
-            && self.active_pane.as_ref().is_some_and(|pane| self.pane_is_empty(pane))
     }
 
     /// WP-KERNEL-012 MT-071: whether the FOCUSED pane this frame is the mounted code editor
@@ -39386,6 +39380,13 @@ impl HandshakeApp {
             self.frame_ctx = Some(ctx.clone());
         }
         if !self.capturing_snapshot {
+            // A pane without a tab keeps no edit history: Undo there would write into what nothing shows.
+            let bus = crate::interop::InteractionBus::get_or_init(ctx);
+            crate::interop::InteractionBus::with_try_lock(&bus, |b| {
+                for (pane, _) in self.tab_bar_states.iter().filter(|(_, bar)| bar.tabs.is_empty()) {
+                    b.forget_pane_undo(pane);
+                }
+            });
             for state in self.editor_mounts.rich_documents.states() {
                 if let Ok(mut state) = state.lock() {
                     state.bind_authenticated_context(

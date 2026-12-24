@@ -650,12 +650,12 @@ pub fn scope_to_color(scope: HighlightScope, syntax: &HsSyntaxTokens) -> egui::C
     }
 }
 
-/// The colour of `scope` in the running editor and its minimap.
+/// The colour of `scope` in the running editor, its minimap and the Settings preview swatch.
 ///
-/// MT-072 Fix 1: a selected palette resolves through the SAME `resolve_scope_color` the Settings preview
-/// swatch uses (Muted/Standard tables; Custom overrides with a Standard fallback), and theme tokens are
-/// used when no palette is installed. The Standard table is drawn for a dark background, so on a light
-/// one the light theme's tokens stand in for it wherever the person chose no colour of their own.
+/// MT-072 Fix 1: a selected palette resolves through `resolve_scope_color` (Muted/Standard tables; Custom
+/// overrides with a Standard fallback), and theme tokens are used when no palette is installed. The Standard
+/// table is drawn for a dark background, so on a light one the light theme's tokens stand in for it wherever
+/// the person chose no colour of their own.
 pub(crate) fn live_scope_color(
     scope: HighlightScope,
     syntax: &HsSyntaxTokens,
@@ -681,7 +681,7 @@ pub(crate) fn live_scope_color(
 
 /// Resolve the active theme's syntax tokens from the live egui visuals (dark vs light) so the panel's
 /// colors track the shell theme without threading the whole palette through every call site.
-fn syntax_tokens_for(visuals: &egui::Visuals) -> HsSyntaxTokens {
+pub(crate) fn syntax_tokens_for(visuals: &egui::Visuals) -> HsSyntaxTokens {
     if visuals.dark_mode {
         crate::theme::HsTheme::Dark.palette().syntax
     } else {

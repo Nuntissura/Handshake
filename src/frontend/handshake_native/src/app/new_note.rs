@@ -61,6 +61,8 @@ pub(super) struct NewNotes {
 type ShownPlace = (Option<PaneId>, Option<(PaneType, Option<String>)>);
 
 const NOTHING_TO_SAVE: &str = "This note is empty, so there is nothing to save yet.";
+const CLOSED_START_NOTE_NOT_SAVED: &str =
+    "The note you closed was not saved, but its text is kept: View > Open Rich Note brings it back.";
 
 impl NewNotes {
     fn saves(&self) -> std::sync::MutexGuard<'_, Saves> {
@@ -393,6 +395,9 @@ impl HandshakeApp {
             _ => false,
         };
         let closing = self.new_notes.close_after_save.take_if(|(_, note)| note == note_id);
+        // Whatever this save brings, a later save of a start note is not about the closed one.
+        let closed_start_note =
+            note_id.is_empty() && std::mem::take(&mut self.new_notes.storing_closed_start_note);
         let result = result.and_then(|(document, is_earlier)| {
             backend_client::RichDocBody::from_document(&document)
                 .map(|document| (document, is_earlier))
@@ -406,6 +411,10 @@ impl HandshakeApp {
             Ok(_) if !same_account => Err("The account changed while this note was being saved. \
                 It is stored for the earlier account; the text is still here.".to_owned()),
             Ok((document, is_earlier)) => {
+                if closed_start_note {
+                    self.quick_switcher_nav_status =
+                        Some(format!("The note you closed is saved as the document '{}'.", document.title));
+                }
                 let source = if is_earlier { running.earlier.unwrap_or(running.sent) } else { running.sent };
                 // Text typed after the earlier try, or in a tab that closes now, is saved at once.
                 self.open_created_document(ctx, note_id, source.saved, document, is_earlier || closing.is_some())
@@ -433,6 +442,9 @@ impl HandshakeApp {
             }
             Err(message) => {
                 self.set_first_save(note_id, FirstSave::Failed(message));
+                if closed_start_note {
+                    self.quick_switcher_nav_status = Some(CLOSED_START_NOTE_NOT_SAVED.to_owned());
+                }
                 if closing.is_some() {
                     self.pending_tab_close_batch.clear();
                 }
@@ -460,10 +472,6 @@ impl HandshakeApp {
         let clean = owner.accept_created_document(saved, &document_id, document.doc_version)
             .map_err(|error| error.to_string())?;
 
-        if note_id.is_empty() && std::mem::take(&mut self.new_notes.storing_closed_start_note) {
-            self.quick_switcher_nav_status =
-                Some(format!("The note you closed is saved as the document '{}'.", document.title));
-        }
         let mut panes = Vec::new();
         for (pane, bar) in &mut self.tab_bar_states {
             for tab in bar.tabs.iter_mut().filter(|tab| shows_note(tab, note_id)) {
@@ -561,8 +569,13 @@ impl HandshakeApp {
             && self.local_account.context.as_ref().is_some_and(|account| account.is_active())
             && self.new_note_has_unsaved_text("")
         {
-            self.new_notes.storing_closed_start_note = true;
             self.send_first_save("");
+            // Nothing runs when the save could not even be sent.
+            let sent = self.new_notes.saves().running.contains_key("");
+            self.new_notes.storing_closed_start_note = sent;
+            if !sent {
+                self.quick_switcher_nav_status = Some(CLOSED_START_NOTE_NOT_SAVED.to_owned());
+            }
         }
     }
 

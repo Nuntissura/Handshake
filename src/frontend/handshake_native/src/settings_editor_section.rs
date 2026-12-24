@@ -45,7 +45,8 @@
 use egui::accesskit;
 
 use crate::code_editor::keymap::{CodeEditorAction, KeyBinding};
-use crate::code_editor::{resolve_scope_color, HighlightScope, Keymap};
+use crate::code_editor::panel::{live_scope_color, syntax_tokens_for};
+use crate::code_editor::{HighlightScope, Keymap};
 use crate::rich_editor::formatting::FormattingCommand;
 use crate::workspace_settings::{
     EditorPrefs, RenderWhitespaceMode, SyntaxPalette, SyntaxPaletteMode, WordWrapMode,
@@ -983,7 +984,7 @@ impl EditorSettingsSection {
     /// Render the **Syntax** color-scheme palette editor and return an outcome if the mode or a Custom
     /// swatch changed. In Custom mode, one [`egui::Ui::color_edit_button_srgba`] swatch per
     /// [`HighlightScope`] writes into the palette's `custom` map; the live editor's
-    /// [`resolve_scope_color`] picks the change up in the SAME frame (AC-003). A small live-preview swatch
+    /// [`live_scope_color`] picks the change up in the SAME frame (AC-003). A small live-preview swatch
     /// per scope shows the CURRENTLY-RESOLVED color (so the section visibly reflects the resolution).
     pub fn render_syntax_palette(
         &mut self,
@@ -1059,7 +1060,8 @@ impl EditorSettingsSection {
         for scope in HighlightScope::ALL.iter().copied() {
             ui.horizontal(|ui| {
                 ui.label(scope_label(scope));
-                let resolved = resolve_scope_color(scope, &palette);
+                let syntax = syntax_tokens_for(ui.visuals());
+                let resolved = live_scope_color(scope, &syntax, Some(&palette));
                 // A small non-interactive preview of the currently-resolved color.
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());

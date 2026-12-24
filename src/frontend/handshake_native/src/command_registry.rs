@@ -1117,7 +1117,8 @@ pub fn editor_menu_command_enabled(command_id: &str, ctx: EditorMenuEnableContex
         CMD_EDITOR_EDIT_PASTE => ctx.active_editor() && ctx.editor_can_paste,
         CMD_EDITOR_EDIT_SELECT_ALL => ctx.active_code_editor,
         CMD_EDITOR_FIND_FIND | CMD_EDITOR_FIND_REPLACE => ctx.active_editor(),
-        CMD_EDITOR_FIND_IN_FILES | CMD_EDITOR_REPLACE_IN_FILES => ctx.active_editor(),
+        // They search the whole workspace and need no open note.
+        CMD_EDITOR_FIND_IN_FILES | CMD_EDITOR_REPLACE_IN_FILES => true,
         CMD_EDITOR_EDIT_TOGGLE_COMMENT
         | CMD_EDITOR_EDIT_FORMAT_DOCUMENT
         | CMD_EDITOR_FOLD_AT_CURSOR

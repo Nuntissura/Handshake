@@ -1668,6 +1668,11 @@ impl InteractionBus {
         self.undo_scope.push_local(pane_id, action);
     }
 
+    /// Drop the LOCAL undo history of a pane that lost its last tab.
+    pub(crate) fn forget_pane_undo(&mut self, pane_id: &PaneId) {
+        self.undo_scope.forget_pane(pane_id);
+    }
+
     /// Replace `pane_id`'s most recent LOCAL undo entry in place (MT-035 typing-coalescing — RISK-1 /
     /// MC-1). The rich-text pane calls this for a keystroke WITHIN the 500ms batch window so rapid edits
     /// coalesce into ONE undo entry instead of N. Returns `true` when a tail entry existed and was

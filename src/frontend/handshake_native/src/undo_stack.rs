@@ -482,6 +482,11 @@ impl UnifiedUndoScope {
             .push(action);
     }
 
+    /// Drop the local history of a pane. Cross-pane actions stay.
+    pub fn forget_pane(&mut self, pane_id: &PaneId) {
+        self.pane_rings.remove(pane_id);
+    }
+
     /// Pop the most recent local action for `pane_id` for undo. `None` when the pane has no ring or
     /// nothing to undo. The CALLER invokes the returned action (so the bus can choose sync vs async
     /// dispatch). This is the local-first primitive (POLICY-1).
