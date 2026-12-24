@@ -69249,5 +69249,11 @@
     "rules": "unchanged from host_lead_20261224_release_last_head_149c8663 and its amendment: one build per disk, name check, fresh=false for handshake_core, crash at most three repeats, red once more alone, 0864 stays red, only '1 passed' counts",
     "held": "0830, 0973, 0984 until head 10; production build and everything on slot D until the final head",
     "replaces": "the library of 149c8663 (not to be started)"
+  },
+  "host_lead_20261224_release_head_9_amendment_1": {
+    "by": "host lead",
+    "at": "2026-12-24T09:18+local",
+    "trace_build_2": "on 149c8663 with only trace-4-lanes-23-30-31-and-print-each-step.patch, sha256 8df23f98012c4833282baa7ed4d5f0346a9b012d75cc841450daf705384b827b; programs model_lane_promotion and user_manual_knowledge in one cargo call; 0830 then 0962, one run each; counts as neither green nor red; patch taken out afterwards, never in a head",
+    "head_9": "commit 11f133e623e393f0c1e608c9f5d5a764c9611303, tree dfab43d7e1900963a8f1688f0cbbe6134d2c6e73, compared by the host lead. Its build waits for the host lead's word: if the trace build confirms lanes-31, head 10 (head 9 + lanes-30 + lanes-31, no schema change) is released and built in its place."
   }
 }
