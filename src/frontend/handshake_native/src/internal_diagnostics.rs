@@ -35,7 +35,8 @@ use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 pub use handshake_internal_diagnostics::{
     frame_stats, unix_ms, BehaviorObservation, DiagnosticCode, DiagnosticEventState,
     DiagnosticMechanism, DurableCrashRecord, FrameTimeStats, InternalDiagnosticEvent,
-    InternalDiagnosticsSnapshot, PanicPayloadClass, ResourceCounters, ResourceMetricStatus,
+    InternalDiagnosticsSnapshot, PanicPayloadClass, ResourceCounters, ResourceLimitFacts,
+    ResourceMetricStatus, TerminalOutcome,
 };
 
 pub const INTERNAL_DIAGNOSTICS_SCHEMA_ID: &str = "hsk.internal_diagnostics.snapshot@1";
@@ -1750,6 +1751,58 @@ pub fn record_open(event: InternalDiagnosticEvent) -> bool {
     true
 }
 
+/// The event for the answer to a launch: how it ended and the limits in force, read from the answer of
+/// `GET /operator-chat/swarm/budget`. Only numbers and fixed words are taken over, so no model, text or project
+/// goes with it. Without that answer the event has no limits.
+pub(crate) fn launch_outcome_event(
+    error: Option<&str>,
+    budget: Option<&serde_json::Value>,
+) -> InternalDiagnosticEvent {
+    let limit_refused =
+        error.is_some_and(|error| error.contains("(limit_of_") || error.contains("_limit_"));
+    let (outcome, state) = match error {
+        None => (TerminalOutcome::Completed, DiagnosticEventState::Healthy),
+        Some(error) if error.contains("(chat_stopped)") => {
+            (TerminalOutcome::Stopped, DiagnosticEventState::Stopped)
+        }
+        Some(error) if limit_refused || error.contains("with status 4") => {
+            (TerminalOutcome::Refused, DiagnosticEventState::Degraded)
+        }
+        Some(error) if error.contains("transport failed") => {
+            (TerminalOutcome::Unknown, DiagnosticEventState::Degraded)
+        }
+        Some(_) => (TerminalOutcome::Failed, DiagnosticEventState::Failed),
+    };
+    InternalDiagnosticEvent {
+        outcome: Some(outcome),
+        limits: budget.and_then(limit_facts),
+        ..InternalDiagnosticEvent::mechanical(
+            DiagnosticMechanism::BackendRoute,
+            state,
+            limit_refused.then_some(DiagnosticCode::ResourceLimitRefused),
+        )
+    }
+}
+
+fn limit_facts(answer: &serde_json::Value) -> Option<ResourceLimitFacts> {
+    let (budget, remaining, usage) = (&answer["budget"], &answer["remaining"], &answer["usage"]);
+    Some(ResourceLimitFacts {
+        max_concurrent: budget["max_concurrent"].as_u64()?,
+        max_concurrent_cold_starts: budget["max_concurrent_cold_starts"].as_u64()?,
+        max_concurrent_work_units: budget["max_concurrent_work_units"].as_u64(),
+        max_lifetime_spawns: budget["max_lifetime_spawns"].as_u64()?,
+        max_total_tokens: budget["max_total_tokens"].as_u64(),
+        max_total_cost_micros: budget["max_total_cost_micros"].as_u64(),
+        max_committed_memory_bytes: budget["max_committed_memory_bytes"].as_u64(),
+        live_sessions: answer["live_sessions"].as_u64()?,
+        lifetime_spawns_remaining: remaining["lifetime_spawns_remaining"].as_u64()?,
+        committed_memory_bytes_remaining: remaining["committed_memory_bytes_remaining"].as_u64(),
+        tokens_used: usage["tokens"].as_u64(),
+        cost_micros_used: usage["cost_micros"].as_u64(),
+        pending_cleanups: answer["pending_cleanups"].as_u64()?,
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RingIdentity {
     pub version: u32,
@@ -2712,6 +2765,34 @@ fn diagnostic_monospace(ui: &mut egui::Ui, author_id: &str, text: impl Into<Stri
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn launch_outcome_takes_only_numbers_and_fixed_words() {
+        let answer = serde_json::json!({
+            "budget": {
+                "max_concurrent": 2, "max_concurrent_cold_starts": 1, "max_lifetime_spawns": 9,
+                "max_total_tokens": 100, "note": "private words",
+            },
+            "remaining": {"lifetime_spawns_remaining": 7},
+            "usage": {"tokens": 40, "cost_micros": null},
+            "live_sessions": 1,
+            "pending_cleanups": 0,
+            "model": "private words",
+        });
+        let event = super::launch_outcome_event(
+            Some("operator-chat request failed with status 429 Too Many Requests (limit_of_tokens)"),
+            Some(&answer),
+        );
+        assert_eq!(event.outcome, Some(super::TerminalOutcome::Refused));
+        assert_eq!(event.code, Some(super::DiagnosticCode::ResourceLimitRefused));
+        let limits = event.limits.expect("limits");
+        assert_eq!((limits.tokens_used, limits.cost_micros_used), (Some(40), None));
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(!text.contains("private") && !text.contains("429"), "{text}");
+        let unanswered = super::launch_outcome_event(Some("operator-chat request transport failed"), None);
+        assert_eq!(unanswered.outcome, Some(super::TerminalOutcome::Unknown));
+        assert!(unanswered.limits.is_none() && unanswered.code.is_none());
+    }
+
     use super::*;
 
     #[test]

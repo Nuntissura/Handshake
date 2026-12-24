@@ -1414,10 +1414,13 @@ async fn get_swarm_budget(
             Json(json!({"error": "swarm_limits_unreadable"})),
         )
     })?;
+    let (tokens, cost_micros) = coordinator.reported_usage();
     Ok(Json(json!({
         "budget": budget,
         "remaining": coordinator.remaining(),
+        "usage": {"tokens": tokens, "cost_micros": cost_micros},
         "live_sessions": coordinator.live_session_count(),
+        "pending_cleanups": coordinator.pending_cleanup_count(),
     })))
 }
 

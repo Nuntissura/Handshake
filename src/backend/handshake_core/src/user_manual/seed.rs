@@ -4761,9 +4761,15 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  `cost_usage_unknown` = true means `cost_micros_remaining` is the whole limit, \
                  not a measurement.\n\n\
                  `GET /operator-chat/swarm/budget` answers `budget` (the limits in force, with the \
-                 stored ones read at that moment), `remaining` and `live_sessions`. It needs the \
-                 signed-in session that the workspace is mounted for, and changes nothing. A null \
-                 limit is not set.",
+                 stored ones read at that moment), `remaining`, `usage` (`tokens` and `cost_micros` \
+                 reported since the program started; null = nothing was reported, so it is not \
+                 known), `live_sessions` and `pending_cleanups` (clean-ups of sessions or launches \
+                 that have not finished). It needs the signed-in session that the workspace is \
+                 mounted for, and changes nothing. A null limit is not set.\n\n\
+                 After the answer to a launch the app records one internal-diagnostics event \
+                 (`backend_route`) with `outcome` (`completed`, `stopped`, `refused`, `failed` or \
+                 `unknown` when no answer came) and `limits` (the numbers above, no text). A \
+                 refusal by a limit also has the code `resource_limit_refused`.",
             ),
             section(
                 "failure_modes",

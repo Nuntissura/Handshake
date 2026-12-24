@@ -7,7 +7,7 @@ use super::live::LiveAnswer;
 use crate::backend_client::EngineProfileSnapshotV1;
 use handshake_layout_snapshot::ChatChoice;
 use crate::operator_chat_pane::{
-    launch_refusal_reason, model_gone, record_limit_refusal, models_that_cannot_have_a_profile, profile_offers, same_model, usable_models,
+    launch_refusal_reason, model_gone, models_that_cannot_have_a_profile, profile_offers, same_model, usable_models,
     FolderCheck, FolderOffer, LaunchCell, MadeProfileCell, ModelsCell, OperatorChatBackend,
     OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell, CHOOSE_FOLDER_WIDTH,
     BEGINS_NEW_CHAT, CHAT_STOPPED, CONTINUES_CHAT, FOLDER_PURPOSE, NO_MODEL_HINT, OLDER_LEFT_OUT,
@@ -316,7 +316,6 @@ impl ChatRoute {
                         Ok(End::Stopped(pending.live.text().to_owned()))
                     }
                     Err(error) => {
-                        record_limit_refusal(&error);
                         if error.contains(PREVIOUS_CHAT_UNAVAILABLE) {
                             self.previous_run_id = None;
                         }

@@ -425,21 +425,6 @@ pub(crate) const NO_MODEL_HINT: &str = "No model can answer yet. A local model n
 Engine Profiles) and must be loaded. A cloud model needs a key, and Claude Code or Codex needs a sign-in \
 (Settings > Cloud Models). Then read the models again.";
 
-/// Puts a refusal by a resource limit into internal diagnostics, which Palmistry reads. Mechanical: no model,
-/// text or project goes with it.
-pub(crate) fn record_limit_refusal(code: &str) {
-    use crate::internal_diagnostics::{
-        DiagnosticCode, DiagnosticEventState, DiagnosticMechanism, InternalDiagnosticEvent,
-    };
-    if code.starts_with("limit_of_") || code.contains("_limit_") {
-        crate::internal_diagnostics::record_open(InternalDiagnosticEvent::mechanical(
-            DiagnosticMechanism::BackendRoute,
-            DiagnosticEventState::Degraded,
-            Some(DiagnosticCode::ResourceLimitRefused),
-        ));
-    }
-}
-
 /// Why the backend refused a launch, in plain words, for the code words that are known here.
 pub(crate) fn launch_refusal_reason(error: &str) -> Option<&'static str> {
     if error.contains("request transport failed") {
@@ -1964,7 +1949,6 @@ impl OperatorChatLaunchPaneFactory {
                                         state.selected = None;
                                         state.selected_model.clear();
                                     }
-                                    record_limit_refusal(&error);
                                     let refused =
                                         "Launch was not accepted; no audited local selection was applied.";
                                     state.error = Some(match launch_refusal_reason(&error) {
