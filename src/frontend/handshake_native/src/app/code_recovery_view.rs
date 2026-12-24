@@ -41,13 +41,6 @@ pub(super) struct UnsavedCode {
     close_confirmed: bool,
 }
 
-impl UnsavedCode {
-    /// The person stays in Handshake: what was to be discarded is asked about again at the next close.
-    pub(super) fn keep_after_all(&mut self) {
-        self.given_up.clear();
-    }
-}
-
 struct Dirty {
     key: String,
     content_id: String,
@@ -85,6 +78,12 @@ impl HandshakeApp {
                     .then_some(Dirty { key, content_id, path, panel })
             })
             .collect()
+    }
+
+    /// The person already chose to discard exactly this text. It stays discarded, also when the close was
+    /// given up afterwards, until it is changed.
+    fn discarded(&self, dirty: &Dirty) -> bool {
+        self.code_files.unsaved.given_up.get(&dirty.key) == Some(&mark(&dirty.panel))
     }
 
     /// The recovery folder of the account that signed in to this shell.
@@ -188,9 +187,7 @@ impl HandshakeApp {
         let given_up: Vec<String> = self
             .unsaved_code()
             .into_iter()
-            .filter(|dirty| {
-                self.code_files.unsaved.given_up.get(&dirty.key) == Some(&mark(&dirty.panel))
-            })
+            .filter(|dirty| self.discarded(dirty))
             .map(|dirty| dirty.key)
             .collect();
         let unsaved = &mut self.code_files.unsaved;
@@ -343,10 +340,7 @@ impl HandshakeApp {
         // What the person already chose to discard is not asked about again while Handshake is closing.
         if ctx.input(|input| input.viewport().close_requested())
             && !std::mem::take(&mut self.code_files.unsaved.close_confirmed)
-            && self
-                .unsaved_code()
-                .iter()
-                .any(|dirty| self.code_files.unsaved.given_up.get(&dirty.key) != Some(&mark(&dirty.panel)))
+            && self.unsaved_code().iter().any(|dirty| !self.discarded(dirty))
         {
             if self.code_files.unsaved.quitting.is_none() {
                 self.code_files.unsaved.quitting = Some(Quit::Asking);
@@ -364,7 +358,7 @@ impl HandshakeApp {
     }
 
     fn ask_about_unsaved_code(&mut self, ctx: &egui::Context) {
-        let dirty = self.unsaved_code();
+        let dirty: Vec<Dirty> = self.unsaved_code().into_iter().filter(|dirty| !self.discarded(dirty)).collect();
         let mut names: Vec<String> = dirty
             .iter()
             .map(|dirty| match dirty.path.is_empty() {
@@ -396,16 +390,11 @@ impl HandshakeApp {
                 }
             }
             UnsavedCloseChoice::Discard => {
-                self.code_files.unsaved.given_up = dirty
-                    .iter()
-                    .map(|dirty| (dirty.key.clone(), mark(&dirty.panel)))
-                    .collect();
+                let discarded = dirty.iter().map(|dirty| (dirty.key.clone(), mark(&dirty.panel)));
+                self.code_files.unsaved.given_up.extend(discarded);
                 self.close_handshake(ctx);
             }
-            UnsavedCloseChoice::Cancel => {
-                self.code_files.unsaved.quitting = None;
-                self.code_files.unsaved.given_up.clear();
-            }
+            UnsavedCloseChoice::Cancel => self.code_files.unsaved.quitting = None,
         }
     }
 
@@ -426,7 +415,8 @@ impl HandshakeApp {
             return;
         }
         let not_saved = self.unsaved_code().into_iter().any(|dirty| {
-            !dirty.path.is_empty() || self.rich_code_block_bindings.contains_key(&dirty.content_id)
+            !self.discarded(&dirty)
+                && (!dirty.path.is_empty() || self.rich_code_block_bindings.contains_key(&dirty.content_id))
         });
         if not_saved {
             self.code_files.unsaved.quitting = None;
