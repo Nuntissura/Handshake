@@ -35,8 +35,8 @@ use super::{
 };
 use crate::sandbox::{
     AdapterCapabilities, AdapterId, AttachedEphemeralPathGuard, AttachedNetworkMode,
-    AttachedProcessSpec, AttachedSandboxProcess, BindMode, BindSpec, Command, ExecResult, NetPolicy,
-    ProcessHandle, ProcessSpec, ProcessStatus, ResourceLimits, RestartCleanupOutcome,
+    AttachedProcessSpec, AttachedSandboxProcess, AttachedStdioMode, BindMode, BindSpec, Command,
+    ExecResult, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus, ResourceLimits, RestartCleanupOutcome,
     SandboxAdapter, SandboxAdapterError, Signal, WINDOWS_NATIVE_JAIL_ADAPTER_ID,
     WINDOWS_NATIVE_JAIL_BACKEND_APPROVED,
 };
@@ -875,6 +875,10 @@ impl AttachedSandboxProcess for WindowsAttachedProcess {
         Some(self.receipt.clone())
     }
 
+    fn take_stdin_file(&mut self) -> Option<std::fs::File> {
+        self.child().and_then(|child| child.stdin.take())
+    }
+
     fn take_stdout_file(&mut self) -> Option<std::fs::File> {
         self.child().and_then(|child| child.stdout.take())
     }
@@ -887,6 +891,7 @@ impl AttachedSandboxProcess for WindowsAttachedProcess {
         &mut self, timeout: Duration,
     ) -> Result<crate::sandbox::adapter::AttachedTerminationOutcome, SandboxAdapterError> {
         let started = Instant::now();
+        drop(self.take_stdin_file());
         self.terminate_tree()?;
         let status = self.wait_with_timeout(Some(timeout.saturating_sub(started.elapsed())))?;
         Ok(crate::sandbox::adapter::AttachedTerminationOutcome {
@@ -1022,14 +1027,14 @@ impl Drop for StartupAdmission {
 /// the deadline, the start worker ends and reaps any late child in the background.
 #[cfg(target_os = "windows")]
 pub(crate) async fn spawn_handshake_native_attached(
-    adapter_id: AdapterId, spec: AttachedProcessSpec,
+    adapter_id: AdapterId, spec: AttachedProcessSpec, stdin: AttachedStdioMode,
     adapter_capabilities: AdapterCapabilities, ephemeral_cleanup: AttachedEphemeralPathGuard,
     baseline_bindings: Option<crate::sandbox::adapter::AttachedBaselineBindings>,
 ) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
     let startup_timeout = Duration::from_millis(spec.startup_timeout_ms);
     let deadline = Instant::now().checked_add(startup_timeout).unwrap_or_else(Instant::now);
     spawn_handshake_native_attached_owned(
-        adapter_id, spec, adapter_capabilities, ephemeral_cleanup,
+        adapter_id, spec, stdin, adapter_capabilities, ephemeral_cleanup,
         crate::model_runtime::CancellationToken::new(), deadline, baseline_bindings,
     )
     .await
@@ -1083,7 +1088,7 @@ fn check_attached_request(
 /// The caller's limit counts from the start of the request, so it covers every wait.
 #[cfg(target_os = "windows")]
 pub(crate) async fn spawn_handshake_native_attached_owned(
-    adapter_id: AdapterId, spec: AttachedProcessSpec,
+    adapter_id: AdapterId, spec: AttachedProcessSpec, stdin: AttachedStdioMode,
     adapter_capabilities: AdapterCapabilities, ephemeral_cleanup: AttachedEphemeralPathGuard,
     cancel: crate::model_runtime::CancellationToken, deadline: Instant,
     baseline_bindings: Option<crate::sandbox::adapter::AttachedBaselineBindings>,
@@ -1106,7 +1111,7 @@ pub(crate) async fn spawn_handshake_native_attached_owned(
         post_resume_patience: POST_RESUME_CLEANUP_TIMEOUT,
     };
     run_attached_start(&ATTACHED_STARTUP, request, move |stage, cancellation, ownership| {
-        spawn_windows_attached_process(worker_id, authorized, stage, cancellation, ownership)
+        spawn_windows_attached_process(worker_id, authorized, stdin, stage, cancellation, ownership)
     })
     .await
 }
@@ -1426,6 +1431,8 @@ fn authorize_attached_process_creation(
             crate::sandbox::ResolvedExecutionPolicy::resolve_local(request, adapter_capabilities),
         crate::sandbox::CLI_BRIDGE_REQUESTED_EXECUTION_POLICY_REF =>
             crate::sandbox::ResolvedExecutionPolicy::resolve_official_cli(request),
+        crate::sandbox::MCP_SERVER_REQUESTED_EXECUTION_POLICY_REF =>
+            crate::sandbox::ResolvedExecutionPolicy::resolve_mcp_server(request),
         _ => Err(crate::sandbox::ExecutionPolicyError::UnknownReference(policy.requested_ref.clone())),
     }.map_err(|error| {
         attached_spawn_failed(
@@ -1518,6 +1525,7 @@ fn ensure_attached_startup_active(
 fn spawn_windows_attached_process(
     adapter_id: AdapterId,
     authorized_spec: AuthorizedAttachedProcessSpec,
+    stdin: AttachedStdioMode,
     startup_stage: &AtomicU8,
     cancellation: Arc<StartupCancellation>,
     ownership: &mut AttachedStartupOwnership,
@@ -1697,7 +1705,10 @@ fn spawn_windows_attached_process(
         },
         &mut ownership.child,
     );
-    if let Some(child) = ownership.child.as_mut() { child.stdin.take(); }
+    // A null stdin closes the parent end at once, so the child reads end-of-file.
+    if stdin == AttachedStdioMode::Null {
+        if let Some(child) = ownership.child.as_mut() { child.stdin.take(); }
+    }
     result.map_err(|reason| attached_spawn_failed(&adapter_id, reason))
 }
 

@@ -20,6 +20,12 @@ pub const EXECUTION_POLICY_SCHEMA_ID: &str = "hsk.resolved_execution_policy@1";
 pub const EXECUTION_POLICY_SCHEMA_VERSION: u16 = 1;
 pub const CLI_BRIDGE_POLICY_REVISION: u32 = 1;
 pub const LOCAL_MODEL_POLICY_REVISION: u32 = 1;
+pub const MCP_SERVER_POLICY_REVISION: u32 = 1;
+
+pub const MCP_SERVER_REQUESTED_EXECUTION_POLICY_REF: &str =
+    "execution-policy://requested/mcp_server";
+pub const MCP_SERVER_EFFECTIVE_EXECUTION_POLICY_REF: &str =
+    "execution-policy://effective/mcp_server";
 
 pub const LOCAL_REQUESTED_EXECUTION_POLICY_REF: &str = "execution-policy://requested/local";
 pub const LOCAL_EFFECTIVE_EXECUTION_POLICY_REF: &str = "execution-policy://effective/model_runtime";
@@ -161,6 +167,66 @@ impl ResolvedExecutionPolicy {
         };
         resolved.validate_adapter_capabilities(capabilities)?;
         Ok(resolved)
+    }
+
+    /// Resolve the policy of a configured MCP stdio server: a long-lived child of the Tier-1 jail
+    /// with piped standard streams. The operator's server record chooses between no network and
+    /// outbound network and may limit memory and CPU; the server has no invocation timeout,
+    /// because each request has its own deadline.
+    pub fn resolve_mcp_server(
+        request: ExecutionPolicyRequest,
+    ) -> Result<Self, ExecutionPolicyError> {
+        if request.requested_ref != MCP_SERVER_REQUESTED_EXECUTION_POLICY_REF {
+            return Err(ExecutionPolicyError::UnknownReference(request.requested_ref));
+        }
+        require_exact("trust_class", TrustClass::Reviewed, request.trust_class)?;
+        require_exact(
+            "isolation_tier",
+            IsolationTier::Tier1Container,
+            request.isolation_tier,
+        )?;
+        require_exact(
+            "required_capabilities",
+            BTreeSet::from([RequiredCapability::HighStdioThroughput]),
+            request.required_capabilities.clone(),
+        )?;
+        match (&request.requested_net_policy, request.effective_attached_network_mode) {
+            (NetPolicy::DenyAll, AttachedNetworkMode::DenyAll)
+            | (NetPolicy::HostInherited, AttachedNetworkMode::OutboundInternetClient) => {}
+            _ => {
+                return Err(ExecutionPolicyError::PostureMismatch {
+                    field: "mcp_server_network_contract",
+                    expected: "no network, or outbound network only".to_string(),
+                    actual: format!(
+                        "{:?}/{:?}",
+                        request.requested_net_policy, request.effective_attached_network_mode
+                    ),
+                })
+            }
+        }
+        if request.startup_timeout_ms == 0
+            || request.resource_limits.memory_bytes == Some(0)
+            || request.resource_limits.cpu_cores == Some(0)
+        {
+            return Err(ExecutionPolicyError::InvalidResourcePosture(
+                "an MCP server needs a positive startup timeout and nonzero memory/CPU limits"
+                    .to_string(),
+            ));
+        }
+        Ok(Self {
+            schema_id: EXECUTION_POLICY_SCHEMA_ID.to_string(),
+            schema_version: EXECUTION_POLICY_SCHEMA_VERSION,
+            policy_revision: MCP_SERVER_POLICY_REVISION,
+            requested_ref: request.requested_ref,
+            effective_ref: MCP_SERVER_EFFECTIVE_EXECUTION_POLICY_REF.to_string(),
+            trust_class: request.trust_class,
+            isolation_tier: request.isolation_tier,
+            required_capabilities: request.required_capabilities,
+            requested_net_policy: request.requested_net_policy,
+            effective_attached_network_mode: request.effective_attached_network_mode,
+            resource_limits: request.resource_limits,
+            startup_timeout_ms: request.startup_timeout_ms,
+        })
     }
 
     /// Resolve the sole production Official-CLI policy. The policy is exact on

@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::sandbox::windows_native_jail_target_capabilities;
 use crate::sandbox::{
     AdapterCapabilities, AdapterId, AttachedEphemeralPathGuard, AttachedNetworkMode,
-    AttachedProcessSpec, AttachedSandboxProcess, AttachedStdioContract, BindMode, Command,
+    AttachedProcessSpec, AttachedSandboxProcess, AttachedStdioContract, AttachedStdioMode, BindMode, Command,
     DetachedProcessIdentity, ExecResult, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec,
     ProcessStatus, SandboxAdapter, SandboxAdapterError, Signal, ThroughputClass,
 };
@@ -82,6 +82,7 @@ impl HandshakeNativeSandboxAdapter {
     async fn spawn_attached_owned(
         &self,
         spec: AttachedProcessSpec,
+        stdin: AttachedStdioMode,
         ephemeral_cleanup: AttachedEphemeralPathGuard,
     ) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
         if spec.requested_isolation_tier != IsolationTier::Tier1Container {
@@ -110,6 +111,7 @@ impl HandshakeNativeSandboxAdapter {
             crate::sandbox::windows_native_jail::adapter::spawn_handshake_native_attached(
                 Self::adapter_id(),
                 spec,
+                stdin,
                 self.capabilities(),
                 ephemeral_cleanup,
                 self.baseline_bindings.clone(),
@@ -119,7 +121,7 @@ impl HandshakeNativeSandboxAdapter {
 
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = (spec, ephemeral_cleanup);
+            let _ = (spec, stdin, ephemeral_cleanup);
             Err(Self::unavailable(
                 "HandshakeNativeSandboxAdapter attached Tier-1 jail is currently implemented only on Windows",
             ))
@@ -138,7 +140,7 @@ impl SandboxAdapter for HandshakeNativeSandboxAdapter {
         mut spec: AttachedProcessSpec,
     ) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
         let ephemeral_cleanup = AttachedEphemeralPathGuard::take_from(&mut spec);
-        self.spawn_attached_owned(spec, ephemeral_cleanup).await
+        self.spawn_attached_owned(spec, AttachedStdioMode::Null, ephemeral_cleanup).await
     }
 
     async fn spawn_attached_with_stdio(
@@ -147,8 +149,8 @@ impl SandboxAdapter for HandshakeNativeSandboxAdapter {
         stdio: AttachedStdioContract,
     ) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
         let ephemeral_cleanup = AttachedEphemeralPathGuard::take_from(&mut spec);
-        stdio.validate(Self::adapter_id())?;
-        self.spawn_attached_owned(spec, ephemeral_cleanup).await
+        stdio.validate_stdin_optional(Self::adapter_id())?;
+        self.spawn_attached_owned(spec, stdio.stdin, ephemeral_cleanup).await
     }
 
     async fn spawn_attached_owned_with_stdio(
@@ -156,14 +158,14 @@ impl SandboxAdapter for HandshakeNativeSandboxAdapter {
         cancel: crate::model_runtime::CancellationToken, deadline: std::time::Instant,
     ) -> Result<Box<dyn AttachedSandboxProcess>, crate::sandbox::adapter::OwnedAttachedSpawnError> {
         let cleanup = AttachedEphemeralPathGuard::take_from(&mut spec);
-        if let Err(error) = stdio.validate(Self::adapter_id()) {
+        if let Err(error) = stdio.validate_stdin_optional(Self::adapter_id()) {
             cleanup.settle_before(deadline).await;
             return Err(crate::sandbox::adapter::OwnedAttachedSpawnError::BeforeSpawn(error));
         }
         #[cfg(target_os = "windows")]
         {
             crate::sandbox::windows_native_jail::adapter::spawn_handshake_native_attached_owned(
-                Self::adapter_id(), spec, self.capabilities(), cleanup, cancel, deadline,
+                Self::adapter_id(), spec, stdio.stdin, self.capabilities(), cleanup, cancel, deadline,
                 self.baseline_bindings.clone(),
             ).await
         }
@@ -728,7 +730,7 @@ mod tests {
         spec.ephemeral_cleanup_paths = vec![root.clone()];
         let invalid_stdio = AttachedStdioContract {
             stdin: AttachedStdioMode::Pipe,
-            stdout: AttachedStdioMode::Pipe,
+            stdout: AttachedStdioMode::Null,
             stderr: AttachedStdioMode::Pipe,
         };
 
@@ -790,9 +792,51 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    async fn piped_stdin_reaches_the_child_and_stays_closed_by_default() {
+        use std::io::Write as _;
+        let _serial = APP_CONTAINER_TEST_GUARD.lock().await;
+        let adapter = probe_adapter();
+
+        let mut process = adapter
+            .spawn_attached_with_stdio(
+                probe_spec("echo"),
+                AttachedStdioContract::piped_stdin_and_output(),
+            )
+            .await
+            .expect("spawn an AppContainer probe with a piped stdin");
+        let mut stdin = process.take_stdin_file().expect("owned stdin");
+        let mut stdout = process.take_stdout().expect("owned stdout");
+        stdin.write_all(b"spoken\n").expect("write to the child");
+        drop(stdin);
+        let status = process.wait().expect("wait and reap the probe");
+        let mut heard = String::new();
+        stdout.read_to_string(&mut heard).expect("read stdout");
+        assert!(status.success(), "{heard}");
+        assert!(heard.contains("heard=spoken"), "{heard}");
+
+        let mut process = adapter
+            .spawn_attached(probe_spec("echo"))
+            .await
+            .expect("spawn an AppContainer probe with the default stdin");
+        assert!(process.take_stdin_file().is_none(), "the default stdin is null");
+        let mut stdout = process.take_stdout().expect("owned stdout");
+        process.wait().expect("wait and reap the probe");
+        let mut heard = String::new();
+        stdout.read_to_string(&mut heard).expect("read stdout");
+        assert!(heard.contains("heard=\n"), "{heard}");
+    }
+
     #[test]
     #[ignore]
     fn attached_child_probe() {
+        if std::env::var("HANDSHAKE_NATIVE_PROBE_MODE").as_deref() == Ok("echo") {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).expect("read probe stdin");
+            println!("heard={}", line.trim_end());
+            std::io::stdout().flush().expect("flush probe stdout");
+        }
         if std::env::var("HANDSHAKE_NATIVE_PROBE_MODE").as_deref() == Ok("environment") {
             println!(
                 "marker={}",

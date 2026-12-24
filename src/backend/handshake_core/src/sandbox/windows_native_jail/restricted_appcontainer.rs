@@ -780,7 +780,9 @@ fn create_pipe_pair(label: &str) -> Result<(OwnedHandle, OwnedHandle), String> {
     let mut attributes = SECURITY_ATTRIBUTES {
         nLength: size_u32::<SECURITY_ATTRIBUTES>(),
         lpSecurityDescriptor: null_mut(),
-        bInheritHandle: 1,
+        // Only the child ends are made inheritable afterwards. A parent end that was inheritable
+        // even for a moment could reach another child and keep the pipe open.
+        bInheritHandle: 0,
     };
     let mut read: HANDLE = null_mut();
     let mut write: HANDLE = null_mut();
