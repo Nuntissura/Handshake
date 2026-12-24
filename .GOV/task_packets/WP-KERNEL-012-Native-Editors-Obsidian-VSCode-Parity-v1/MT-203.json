@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-10-24T17:29:17.190Z",
+  "updated_at_utc": "2026-12-24T19:38:35.730473+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Central GPU ownership, memory accountability and native lifecycle integration",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "closure_unit": {
     "outcome": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -676,10 +676,10 @@
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
   },
   "gpu_contract_result": {
-    "status": "SLICE_1_COMPILED_NOT_RUN",
+    "status": "SLICES_1_AND_2_TESTED_20261126_AT_DC61AD3F5_LATER_CHANGES_NOT_COVERED",
     "canonical_owner": "handshake-vulkan-renderer, src/frontend/handshake_native/vulkan-renderer on feat/WP-KERNEL-012 (Handshake-owned host GPU owner). Reusable client vocabulary and UI passes stay with the renderer asset.",
     "typed_clients": [],
-    "typed_clients_note": "No client is attached. Port adapter and UI pass wait on gaps G203-A1..A5.",
+    "typed_clients_note": "The Handshake shell is a direct client of GpuOwner: it opens the owner, attaches one client per window, admits a claim, submits and settles. The port adapter and the UI pass still wait on gaps G203-A1..A5. Evidence: correction_record_20261224.",
     "grounding": {
       "read_at_revision": {
         "assets_origin_codex_handshake_studio_assets": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
@@ -841,7 +841,33 @@
     ],
     "proof_refs": [
       "MT-203.json#/validation/proof_records/0"
-    ]
+    ],
+    "correction_record_20261224": {
+      "recorded_at_utc": "2026-12-24T19:38:35.730473+00:00",
+      "previous": {
+        "status": "SLICE_1_COMPILED_NOT_RUN",
+        "typed_clients_note": "No client is attached. Port adapter and UI pass wait on gaps G203-A1..A5."
+      },
+      "reason": "Both lines describe 2026-11-25; slice 2 was tested on 2026-11-26 and the shell attaches to the owner since then.",
+      "tests": {
+        "record": "#/slice2_eval3_20261126 and #/slice2_standalone_renderer_affected_input_reuse_20261201/historical_evidence: 137 of 137 at dc61ad3f5 (136 in the normal run, 1 selected separately), both exit codes 0",
+        "log_files": "Not found on this computer on 2026-12-24: the folder MT-203/eval-agent named in those records no longer exists under Handshake_Artifacts/WP-KERNEL-012. The result rests on the records and their hashes.",
+        "covers": "The renderer source at dc61ad3f5 only, not the later changes listed in #/host_lead_decisions_20261224."
+      },
+      "shell_client": {
+        "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-213/vulkan-lane/h, HEAD 0289adf76ff3c3ca44d85f1a57367194b92b7769",
+        "source": [
+          "src/frontend/handshake_shell/surface/src/host.rs:55 GpuOwner::open_with",
+          "src/frontend/handshake_shell/surface/src/slot.rs:85 owner.attach_client, one client per window",
+          "src/frontend/handshake_shell/surface/src/slot.rs:505 client.admit; slot.rs:444 client.settle",
+          "src/frontend/handshake_shell/surface/src/readback.rs:219 client.submit"
+        ],
+        "run": "Handshake_Artifacts/WP-KERNEL-012/MT-213/vulkan-lane/v2/review2/stdout.log (sha256 252431e8528e4b59ea1e68c08a94cd983b773d4a4639b68fb49cc7e604e36926), result.json exit_code 0, 2026-12-24: frames_presented=2, frames_failed=0, attach_refused=0, settled=true, kind=clean",
+        "limits": "The run used the example program shell_window (binary=test, product=false, no watcher) on an earlier commit than this HEAD. The HEAD is marked not compiled yet."
+      },
+      "left_as_written": "gpu_contract_result.acceptance_state, typed_clients and gap G203-H4 still show the state of 2026-11-25, among them \"no client is attached\" and \"Nothing has run\".",
+      "basis": "Files read; nothing was compiled or run for this record. No verdict; status, gaps and acceptance criteria are unchanged."
+    }
   },
   "slice1_eval_20261125": {
     "recorded_by": "ORCHESTRATOR root session, transcribing the eval agent's report; the eval agent ran the tests itself and wrote none of the code",
@@ -1525,5 +1551,25 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_decisions_20261224": {
+    "recorded_at_utc": "2026-12-24T19:38:35.730473+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "renderer_edits_in_the_vulkan_lane": {
+      "decision": "The edits of agent a776513b605e86029 in src/frontend/handshake_native/vulkan-renderer in the Vulkan lane copy, the fault seam and two counters, only under the feature fault-seam, count as MT-203 work. MT-213.json#/execution/forbidden_write_paths/1 forbids that folder to MT-213 and stays as it is.",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-213/vulkan-lane/h, detached HEAD",
+      "covered_edits": [
+        "0289adf76 (not compiled yet): Cargo.toml, src/lib.rs, src/vulkan.rs, src/vulkan/fault.rs, src/vulkan/queue.rs; feature fault-seam, function lose_next_submissions(count)",
+        "not committed on 2026-12-24: src/lib.rs, src/vulkan/fault.rs, src/vulkan/open.rs; counters INSTANCES and DEVICES, read through created()"
+      ],
+      "other_edits_not_named_in_the_decision": [
+        "374568358, always active, not under the feature: src/vulkan/present/swapchain.rs, the swapchain size stays within the maximum of the surface, with a unit test",
+        "007cd0298, test code only: tests/support/present_cases.rs"
+      ]
+    },
+    "basis_of_judgement": {
+      "decision": "MT-203 is judged on the literal text of its acceptance criteria. Gaps G203-A3, G203-A4 and G203-A5 stay open and belong to MT-198 and MT-222.",
+      "reason_given": "The Studio asset of MT-198 and MT-222 is paused by the Operator, as stated by the host lead."
+    }
   }
 }
