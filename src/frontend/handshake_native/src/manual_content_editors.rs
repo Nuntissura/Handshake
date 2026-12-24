@@ -1232,7 +1232,9 @@ with settings.search and expand settings.section.diagnostics. The Diagnostics pa
 diagnostics_panel AccessKit region with child groups diagnostics_heartbeat, diagnostics_frame, \
 diagnostics_resource, diagnostics_events, and diagnostics_palmistry. It is a read-only projection over \
 internal_diagnostics state: heartbeat, frame-time, resource/GPU, last-N diagnostic events, ring-writer \
-status, and Tier-3 Palmistry survivor records for freeze, crash, and child-process stall. The crash records \
+status, and Tier-3 Palmistry survivor records for freeze, crash, and child-process stall, and for a helper program \
+(an MCP server or a language server) that ended without Handshake asking it to: the row says A helper program ended, \
+with which one (its process number) and its exit code. A stop that Handshake asked for gives no row. The crash records \
 come first, each with its kind and time; the process, the codes, the minidump path and the recorded events are \
 under its \"Details\" (diagnostics_palmistry.details.0 for the first record). When Handshake ended unexpectedly, a \
 notice at the top of the window says so; nothing is asked. Close (crash-notices.close) removes it and Show record \
@@ -1467,7 +1469,8 @@ only then decide whether to kill/restart the child or app. Use Palmistry when th
 too busy to update internal_diagnostics, or supervising a long-running child whose terminal/model/subprocess \
 work could silently hang. The three-tier choice is: Flight Recorder for business events while healthy, \
 internal_diagnostics for in-app health/stalled operations while the app still runs, and Palmistry for \
-freeze/crash/child-stall survival when the app itself or its child process is not trustworthy."
+freeze/crash/child-stall survival when the app itself or its child process is not trustworthy. Palmistry also \
+records when a registered helper program ends, and a crash record lists the registered helpers and which still run."
         .to_owned()
 }
 

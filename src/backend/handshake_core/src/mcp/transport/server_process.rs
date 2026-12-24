@@ -59,7 +59,12 @@ pub enum McpServerProcessState {
 pub struct McpServerProcessStatus {
     pub state: McpServerProcessState,
     pub pid: Option<u32>,
+    /// With the pid it names one process; a reader that opens the pid checks it.
+    pub creation_time_100ns: Option<u64>,
     pub process_uuid: Option<Uuid>,
+    /// The last process of this server that ended without being asked to, on its own or because its connection
+    /// was lost. It stays after a restart, so that a reader that looks later still learns of it.
+    pub ended_unexpectedly: Option<Uuid>,
     pub starts: u64,
     /// Output on standard error is counted and discarded, as it may hold secrets.
     pub stderr_bytes: u64,
@@ -210,6 +215,7 @@ impl ServerProcessTransport {
         }
         self.observer.change(|status| {
             status.pid = Some(pid);
+            status.creation_time_100ns = Some(creation);
             status.process_uuid = Some(process_uuid);
             status.starts += 1;
         });
@@ -339,6 +345,13 @@ impl McpTransport for ServerProcessTransport {
         }
     }
 
+    fn note_unexpected_end(&mut self) {
+        if self.owned.is_some() {
+            self.observer
+                .change(|status| status.ended_unexpectedly = status.process_uuid);
+        }
+    }
+
     async fn retire(&mut self) -> McpResult<()> {
         if let Some(start) = self.unsettled_start.as_ref() {
             if !start.is_finished() {
@@ -424,10 +437,11 @@ fn watch_exit(
                 break;
             }
         }
-        observer.set(
-            McpServerProcessState::Exited,
-            Some("the server process ended on its own"),
-        );
+        observer.change(|status| {
+            status.state = McpServerProcessState::Exited;
+            status.problem = Some("the server process ended on its own");
+            status.ended_unexpectedly = status.process_uuid;
+        });
         let _ = end_tree(process).await;
     })
 }

@@ -56,7 +56,7 @@ use lifecycle::{
 };
 use palmistry_control_protocol::SurvivorMinidumpStatus;
 use ring_reader::{PalmistryRingReader, PalmistryRingReaderV2};
-use survivor_store::SurvivorStore;
+use survivor_store::{SurvivorChild, SurvivorChildKind, SurvivorStore};
 
 /// Startup-error exit code (refused partial start / could not bind control socket).
 const EXIT_CONFIG_ERROR: i32 = 2;
@@ -750,6 +750,29 @@ fn spawn_child_stall_poll(
                             }
                         }
                     }
+                    child_registry::ChildObservationKind::Exited(end) => {
+                        let last_events = reader.read_last_events(reader.capacity().min(64));
+                        let record = survivor_store::SurvivorRecord::from_child_exit(
+                            &session_id,
+                            parent_pid,
+                            observation.child_pid,
+                            observation.child_session_id,
+                            end,
+                            last_events.count(),
+                        )
+                        .with_last_events(&last_events.ordinary_events());
+                        match store.lock().unwrap_or_else(|e| e.into_inner()).put(record) {
+                            Ok(path) => tracing::info!(
+                                path = %path.display(),
+                                child_pid = observation.child_pid,
+                                exit_code = ?end.exit_code,
+                                "child process ended; durable survivor record persisted"
+                            ),
+                            Err(err) => {
+                                tracing::warn!(%err, "failed to persist the child-exit survivor record")
+                            }
+                        }
+                    }
                     child_registry::ChildObservationKind::Suspected { stale_ms } => {
                         tracing::warn!(
                             diag_event_code = handshake_diag_ring::DiagEventCode::Other.as_u16(),
@@ -859,9 +882,12 @@ fn put_crash_survivor(
     signer: Option<&control::WatcherSigningBootstrap>,
     parent_exit_code: Option<u32>,
     minidump_status: SurvivorMinidumpStatus,
+    children: Vec<SurvivorChild>,
 ) {
     let Some(store) = store else { return };
-    let record = survivor_store::SurvivorRecord::from_crash(crash).with_last_events(events);
+    let record = survivor_store::SurvivorRecord::from_crash(crash)
+        .with_last_events(events)
+        .with_children(children);
     put_signed_report(store, signer, &record, parent_exit_code, minidump_status);
     match store.lock().unwrap_or_else(|e| e.into_inner()).put(record) {
         Ok(path) => tracing::warn!(
@@ -1005,15 +1031,25 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
                             liveness_kind,
                             liveness_ref,
                             threshold_ms,
+                            creation_time_100ns,
+                            mcp_server,
                         } => match liveness_kind {
                             control::ControlChildLivenessKind::FileCounter => {
-                                if let Err(err) = control_child_registry.register_file_child(
-                                    *pid,
-                                    *child_session_id,
-                                    liveness_ref.clone(),
-                                    Duration::from_millis(*threshold_ms),
-                                    std::time::Instant::now(),
-                                ) {
+                                if let Err(err) = control_child_registry
+                                    .register_identified_file_child(
+                                        *pid,
+                                        *child_session_id,
+                                        *creation_time_100ns,
+                                        if *mcp_server {
+                                            SurvivorChildKind::McpServer
+                                        } else {
+                                            SurvivorChildKind::Other
+                                        },
+                                        liveness_ref.clone(),
+                                        Duration::from_millis(*threshold_ms),
+                                        std::time::Instant::now(),
+                                    )
+                                {
                                     tracing::warn!(
                                         %err,
                                         child_pid = *pid,
@@ -1034,9 +1070,13 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
                         control::ControlMessage::DeregisterChild {
                             pid,
                             child_session_id,
+                            unexpected_end,
                         } => {
-                            let removed =
-                                control_child_registry.deregister(*pid, *child_session_id);
+                            let removed = control_child_registry.deregister_child(
+                                *pid,
+                                *child_session_id,
+                                *unexpected_end,
+                            );
                             tracing::debug!(
                                 child_pid = *pid,
                                 child_session_id = *child_session_id,
@@ -1355,6 +1395,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
             signing_bootstrap.as_deref(),
             state.parent_exit_code(),
             SurvivorMinidumpStatus::Written,
+            child_registry.snapshot(),
         );
     } else if state.parent_exit_abnormal() {
         // (b) FLOOR: abnormal parent death, no CrashContext — best-effort post-mortem record. Surface a
@@ -1392,6 +1433,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
             signing_bootstrap.as_deref(),
             state.parent_exit_code(),
             minidump_status,
+            child_registry.snapshot(),
         );
     } else {
         // CLEAN shutdown: NO crash record, NO minidump (§6.13 clean-shutdown rule, AC-012-2). The crash

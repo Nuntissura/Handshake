@@ -164,6 +164,8 @@ pub(crate) async fn run_connection<T: McpTransport>(
             let _ = transport.retire().await;
             return;
         }
+        // Not asked to close: the end of what served this connection is unexpected.
+        transport.note_unexpected_end();
         owner.connection_lost(fault, config.enabled);
         if !config.enabled {
             let _ = transport.retire().await;
@@ -216,7 +218,10 @@ async fn restore<T: McpTransport>(
                 match replay_handshake(&mut next, owner.handshake(), config.handshake_timeout).await
                 {
                     Ok(()) => break Some(next),
-                    Err(failure) => reason = failure,
+                    Err(failure) => {
+                        reason = failure;
+                        transport.note_unexpected_end();
+                    }
                 }
             }
         };

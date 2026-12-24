@@ -69,6 +69,13 @@ pub enum ControlMessage {
         liveness_ref: PathBuf,
         /// No-progress threshold in milliseconds. `0` means Palmistry's default threshold.
         threshold_ms: u64,
+        /// When the launcher's child was created, in 100 ns units, if the launcher knows it. A process that holds
+        /// `pid` with another creation time is not the child.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        creation_time_100ns: Option<u64>,
+        /// The child is an MCP server, whose launcher says on deregistration whether it ended unasked.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mcp_server: bool,
     },
     /// Stop watching a previously registered child process.
     DeregisterChild {
@@ -76,6 +83,9 @@ pub enum ControlMessage {
         pid: u32,
         /// Opaque launcher-supplied child-session token.
         child_session_id: u64,
+        /// The launcher did not ask the child to end, and it did.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unexpected_end: bool,
     },
     /// The ONE deliberate exit command. On receipt Palmistry shuts down promptly + cleanly and records
     /// NO crash (the §6.13 clean-shutdown rule). This is the ONLY message that ends the watcher's life
@@ -653,10 +663,13 @@ mod tests {
                 liveness_kind: ControlChildLivenessKind::FileCounter,
                 liveness_ref: PathBuf::from("child.progress"),
                 threshold_ms: 5000,
+                creation_time_100ns: None,
+                mcp_server: false,
             },
             ControlMessage::DeregisterChild {
                 pid: 9,
                 child_session_id: 44,
+                unexpected_end: false,
             },
         ];
         for msg in cases {
@@ -696,6 +709,8 @@ mod tests {
             liveness_kind: ControlChildLivenessKind::FileCounter,
             liveness_ref: PathBuf::from("child.progress"),
             threshold_ms: 5000,
+            creation_time_100ns: None,
+            mcp_server: false,
         });
         assert_eq!(o3, ControlOutcome::Continue);
     }
@@ -744,6 +759,8 @@ mod tests {
             liveness_kind: ControlChildLivenessKind::FileCounter,
             liveness_ref: PathBuf::from("child.progress"),
             threshold_ms: 5000,
+            creation_time_100ns: None,
+            mcp_server: false,
         })
         .unwrap();
         assert_eq!(
@@ -833,8 +850,8 @@ impl WatcherSigningBootstrap {
         let bytes = watcher_challenge_bytes(identity, challenge, transport_public_key)?;
         Ok(self.key.sign(&bytes).to_bytes().to_vec())
     }
-    /// The signed report of a local record, which the backend can import. `None` for a stalled child: the backend knows
-    /// no such kind, so that record stays local. Every report gets its own record id.
+    /// The signed report of a local record, which the backend can import. `None` for a record of a child: the backend
+    /// knows no such kind, so that record stays local. Every report gets its own record id.
     pub fn sign_report(
         &self,
         record: &SurvivorRecord,
@@ -845,7 +862,7 @@ impl WatcherSigningBootstrap {
         let (kind, heartbeat_stale_ms) = match record.kind {
             SurvivorRecordKind::Crash => (SurvivorReportKind::UnexpectedExit, None),
             SurvivorRecordKind::Freeze => (SurvivorReportKind::GuiFreeze, Some(record.stale_ms)),
-            SurvivorRecordKind::ChildStall => return Ok(None),
+            SurvivorRecordKind::ChildStall | SurvivorRecordKind::ChildExit => return Ok(None),
         };
         let mut report = SurvivorReport {
             heartbeat_stale_ms,

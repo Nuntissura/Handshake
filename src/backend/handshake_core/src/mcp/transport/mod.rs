@@ -76,4 +76,7 @@ pub trait McpTransport: Send {
     async fn retire(&mut self) -> McpResult<()> {
         Ok(())
     }
+
+    /// Told before [`retire`](Self::retire) when the last connection was lost, not closed on request.
+    fn note_unexpected_end(&mut self) {}
 }

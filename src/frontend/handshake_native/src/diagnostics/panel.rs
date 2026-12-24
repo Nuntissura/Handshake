@@ -421,13 +421,14 @@ fn palmistry_record_row(
         // The kind, coloured by severity (a crash is an error tone, a freeze a warn tone).
         let kind_color = match rec.kind {
             PalmistrySurvivorKind::Crash => palette.diagnostics.error,
-            PalmistrySurvivorKind::Freeze | PalmistrySurvivorKind::ChildStall => {
-                palette.diagnostics.warning
-            }
+            PalmistrySurvivorKind::Freeze
+            | PalmistrySurvivorKind::ChildStall
+            | PalmistrySurvivorKind::ChildExit { .. } => palette.diagnostics.warning,
             PalmistrySurvivorKind::Other => palette.text_subtle,
         };
         let kind = match rec.kind {
             PalmistrySurvivorKind::ChildStall => "A subprocess stopped responding",
+            PalmistrySurvivorKind::ChildExit { .. } => "A helper program ended",
             kind => kind.label(),
         };
         ui.label(egui::RichText::new(kind).strong().color(kind_color));
@@ -440,10 +441,30 @@ fn palmistry_record_row(
             (false, Some(false)) => ("pending", palette.text_subtle),
             (false, None) => ("cannot be checked", palette.text_subtle),
         };
-        ui.label(egui::RichText::new(fwd_text).small().color(fwd_color));
+        // An ended helper has no report to import; what ended and how stands in its place.
+        if let PalmistrySurvivorKind::ChildExit { mcp_server } = rec.kind {
+            let pid = rec
+                .child_process_id
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "?".to_owned());
+            let which = if mcp_server { "MCP server, " } else { "" };
+            let exit = rec
+                .exit_code
+                .map(|code| format!("exit 0x{code:X}"))
+                .unwrap_or_else(|| "exit code not known".to_owned());
+            ui.label(egui::RichText::new(format!("{which}process {pid}")).color(palette.text));
+            ui.label(egui::RichText::new(exit).monospace().color(palette.text));
+        } else {
+            ui.label(egui::RichText::new(fwd_text).small().color(fwd_color));
+        }
     });
     crate::waiting_items::details_fold(ui, &format!("diagnostics_palmistry.details.{row}"), |ui| {
-        ui.label(format!("Process {}", rec.process_id));
+        if matches!(rec.kind, PalmistrySurvivorKind::ChildExit { .. }) {
+            // The row already names the helper; this is the app process that watched it.
+            ui.label(format!("Handshake process {}", rec.process_id));
+        } else {
+            ui.label(format!("Process {}", rec.process_id));
+        }
         // The typed evidence specific to the kind.
         match rec.kind {
             PalmistrySurvivorKind::Freeze => {
@@ -487,6 +508,7 @@ fn palmistry_record_row(
                     );
                 });
             }
+            PalmistrySurvivorKind::ChildExit { .. } => {}
             _ => {
                 if let Some(code) = rec.exit_code {
                     ui.label(

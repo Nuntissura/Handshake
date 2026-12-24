@@ -43,7 +43,8 @@ use palmistry::crash_capture::{CrashDetection, CrashRecord};
 use palmistry::fr_forward::build_survivor_forward_body;
 use palmistry::lifecycle::{ExitReason, SurvivorRecord as LifecycleRecord};
 use palmistry::survivor_store::{
-    assert_typed_allowlist, SurvivorProbeResult, SurvivorRecord, SurvivorRecordKind,
+    assert_typed_allowlist, SurvivorChild, SurvivorChildKind, SurvivorChildState,
+    SurvivorProbeResult, SurvivorRecord, SurvivorRecordKind,
 };
 use palmistry_control_protocol::{is_survivor_report_name, SurvivorReport, SURVIVOR_INDEX_FILE_NAME};
 use serde_json::Value;
@@ -300,6 +301,7 @@ fn survivor_store_samples() -> Vec<SurvivorRecord> {
         SurvivorRecordKind::Freeze,
         SurvivorRecordKind::Crash,
         SurvivorRecordKind::ChildStall,
+        SurvivorRecordKind::ChildExit,
     ] {
         for probe_result in [
             SurvivorProbeResult::NotResponding,
@@ -334,6 +336,16 @@ fn survivor_store_samples() -> Vec<SurvivorRecord> {
                     last_progress_counter: Some(11),
                     last_progress_ts_nanos: Some(12),
                     child_stall_reason_code: Some(13),
+                    child_creation_time_100ns: Some(14),
+                    child_kind: SurvivorChildKind::McpServer,
+                    unexpected_end: true,
+                    children: vec![SurvivorChild {
+                        child_process_id: 9,
+                        child_session_id: 10,
+                        creation_time_100ns: Some(14),
+                        state: SurvivorChildState::Alive,
+                        exit_code: Some(0),
+                    }],
                     captured_at_unix_ms: 1_717_000_000_000,
                     forwarded: false,
                 });
