@@ -573,7 +573,8 @@ fn text_key(record: &RecordId) -> Option<&str> {
 }
 
 /// The ids of the active entities of `kind` that the reader may read: those whose source, and the source of every place
-/// where they were found, the reader may read. Not for `loom_block`, which has other conditions.
+/// where they were found, the reader may read. Not for `loom_block` and for the node of a module
+/// (`fn::mt167_module_node`), which have other conditions.
 pub(super) async fn readable_entities(
     storage: &SurrealStorage,
     workspace_id: &str,

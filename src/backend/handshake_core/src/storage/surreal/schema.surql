@@ -1002,7 +1002,7 @@ DEFINE SEQUENCE IF NOT EXISTS kernel_event_sequence BATCH 1 START 1;
 
 -- MT109_AUTHORITY_BEGIN
 DEFINE TABLE OVERWRITE kernel_event_ledger SCHEMAFULL
-    PERMISSIONS FOR select WHERE IF event_type = 'WORKSPACE_DIAGNOSTICS_READ_DECISION' { false } ELSE IF $wp012_original_purpose = 'lane_cleanup' { fn::wp012_cleanup_event($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, { record_id: $record_id, event_id: $event_id, record_json: $record_json, expected: $expected_event_stream_version, lane: $cleanup_lane }) } ELSE IF $wp012_recovery_discovery_only = true { fn::wp012_recovery_discovery_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_recovery_discovery_only) } ELSE IF aggregate_type = 'loom_asset' OR source_component = 'loom_artifact_store' { fn::mt153_loom_asset_receipt($this, false, NONE) } ELSE IF aggregate_type = 'producer_association' { fn::wp012_validator_association_ledger($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_validator_association) } ELSE IF aggregate_type = 'knowledge_crdt_document' AND source_component = 'model_lane_crdt' AND event_type IN ['KNOWLEDGE_CRDT_UPDATE_RECORDED', 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED'] AND $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] { fn::wp012_model_lane_crdt_document_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id }) } ELSE IF aggregate_type = 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' { fn::wp012_model_lane_run_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE IF aggregate_type = 'lane' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'lane_create' { fn::wp012_model_lane_lane_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE { ($wp012_original_purpose = 'recovery_execute' AND source_component IN ['model_lane', 'model_lane_crdt', 'knowledge_crdt_ai_edit_proposal'] AND fn::wp012_model_lane_receipt($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_recovery_discovery_only, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, $execution_id, $stage_id, $record_kind, $aggregate_id, $record_id, $record_json, $event_id, $event_payload_json, $event_ledger_stream_id, $expected_event_stream_version, $expected_last_event_seq, ($wp012_recovery_head_only = true AND source_component = 'model_lane' AND (aggregate_type IN ['lease', 'mt_runtime_status'] OR (aggregate_type = 'diagnostic_tier' AND $wp012_original_purpose = 'recovery_checkpoint_record') OR (aggregate_type = 'lane' AND $wp012_lane_receipt_columns = true) OR (aggregate_type = 'recovery_checkpoint' AND $wp012_original_purpose = 'recovery_execute'))))) OR (fn::mt109_ledger_receipt(authority_capability_id, event_type, source_component, aggregate_type, payload, wsids) AND fn::mt109_ledger_reader(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids) AND (aggregate_type != 'argus_action' OR (aggregate_id = payload.action_id AND correlation_id = payload.action_id AND kernel_task_run_id = 'argus:' + payload.connection_id AND session_run_id = 'argus:' + payload.connection_id AND idempotency_key = 'argus-action-receipt:' + payload.diagnostics_session_id + ':' + payload.action_id AND authority_action = 'create' AND authority_resource_id.resource_kind = 'flight_recorder' AND owner_account_id = payload.owner_account_id AND actor_principal_id = payload.actor_principal_id AND authenticated_session_id = payload.authenticated_session_id AND access_space_id = payload.access_space_id AND workspace_id = payload.workspace_id AND authenticated_session_id = record::id(authority_session_id) AND owner_account_id = record::id(authority_session_id.account_id) AND actor_principal_id = record::id(authority_session_id.principal_id) AND access_space_id = record::id(authority_session_id.access_space_id) AND actor_kind IN ['operator', 'toolgate'] AND actor_kind = authority_session_id.principal_id.actor_kind AND actor_id = authority_session_id.principal_id.actor_id))) OR fn::mt120_document_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt120_workspace_state_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt120_nav_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_nav_quiet_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_index_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_loom_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt154_workspace_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt154_account_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt157_breakpoint_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::wp012_api_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) OR fn::wp012_model_lane_crdt_own_ledger_read($this, $wp012_original_purpose, $wp012_original_workspace) OR fn::wp012_model_lane_linked_ledger_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) OR fn::wp012_model_lane_receipt($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_recovery_discovery_only, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, $execution_id, $stage_id, $record_kind, $aggregate_id, $record_id, $record_json, $event_id, $event_payload_json, $event_ledger_stream_id, $expected_event_stream_version, $expected_last_event_seq, ($wp012_recovery_head_only = true AND source_component = 'model_lane' AND (aggregate_type IN ['lease', 'mt_runtime_status'] OR (aggregate_type = 'diagnostic_tier' AND $wp012_original_purpose = 'recovery_checkpoint_record') OR (aggregate_type = 'lane' AND $wp012_lane_receipt_columns = true)))) OR fn::wp012_palmistry_watcher_receipt($this, false) OR fn::wp012_palmistry_registration_receipt($this, false) OR fn::wp012_palmistry_recovery_receipt($this, false) OR fn::wp012_palmistry_retirement_receipt($this, false) OR fn::wp012_palmistry_watcher_read_receipt($this) OR fn::wp012_model_registry_process_receipt_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) OR fn::wp012_member_revoke_receipt($this, false) OR fn::wp012_model_lane_role_ledger_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_role_evidence_create, $wp012_role_evidence_consume, $wp012_role_evidence_capture) OR fn::wp012_engine_profile_ledger_read($this) }
+    PERMISSIONS FOR select WHERE IF event_type = 'WORKSPACE_DIAGNOSTICS_READ_DECISION' { false } ELSE IF $wp012_original_purpose = 'lane_cleanup' { fn::wp012_cleanup_event($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, { record_id: $record_id, event_id: $event_id, record_json: $record_json, expected: $expected_event_stream_version, lane: $cleanup_lane }) } ELSE IF $wp012_recovery_discovery_only = true { fn::wp012_recovery_discovery_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_recovery_discovery_only) } ELSE IF aggregate_type = 'loom_asset' OR source_component = 'loom_artifact_store' { fn::mt153_loom_asset_receipt($this, false, NONE) } ELSE IF aggregate_type = 'parallel_swarm_claim' AND event_type = 'SESSION_CLAIMED' { fn::mt154_claim_receipt($this, false) } ELSE IF aggregate_type = 'producer_association' { fn::wp012_validator_association_ledger($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_validator_association) } ELSE IF aggregate_type = 'knowledge_crdt_document' AND source_component = 'model_lane_crdt' AND event_type IN ['KNOWLEDGE_CRDT_UPDATE_RECORDED', 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED'] AND $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] { fn::wp012_model_lane_crdt_document_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id }) } ELSE IF aggregate_type = 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' { fn::wp012_model_lane_run_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE IF aggregate_type = 'lane' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'lane_create' { fn::wp012_model_lane_lane_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE { ($wp012_original_purpose = 'recovery_execute' AND source_component IN ['model_lane', 'model_lane_crdt', 'knowledge_crdt_ai_edit_proposal'] AND fn::wp012_model_lane_receipt($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_recovery_discovery_only, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, $execution_id, $stage_id, $record_kind, $aggregate_id, $record_id, $record_json, $event_id, $event_payload_json, $event_ledger_stream_id, $expected_event_stream_version, $expected_last_event_seq, ($wp012_recovery_head_only = true AND source_component = 'model_lane' AND (aggregate_type IN ['lease', 'mt_runtime_status'] OR (aggregate_type = 'diagnostic_tier' AND $wp012_original_purpose = 'recovery_checkpoint_record') OR (aggregate_type = 'lane' AND $wp012_lane_receipt_columns = true) OR (aggregate_type = 'recovery_checkpoint' AND $wp012_original_purpose = 'recovery_execute'))))) OR (fn::mt109_ledger_receipt(authority_capability_id, event_type, source_component, aggregate_type, payload, wsids) AND fn::mt109_ledger_reader(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids) AND (aggregate_type != 'argus_action' OR (aggregate_id = payload.action_id AND correlation_id = payload.action_id AND kernel_task_run_id = 'argus:' + payload.connection_id AND session_run_id = 'argus:' + payload.connection_id AND idempotency_key = 'argus-action-receipt:' + payload.diagnostics_session_id + ':' + payload.action_id AND authority_action = 'create' AND authority_resource_id.resource_kind = 'flight_recorder' AND owner_account_id = payload.owner_account_id AND actor_principal_id = payload.actor_principal_id AND authenticated_session_id = payload.authenticated_session_id AND access_space_id = payload.access_space_id AND workspace_id = payload.workspace_id AND authenticated_session_id = record::id(authority_session_id) AND owner_account_id = record::id(authority_session_id.account_id) AND actor_principal_id = record::id(authority_session_id.principal_id) AND access_space_id = record::id(authority_session_id.access_space_id) AND actor_kind IN ['operator', 'toolgate'] AND actor_kind = authority_session_id.principal_id.actor_kind AND actor_id = authority_session_id.principal_id.actor_id))) OR fn::mt120_document_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt120_workspace_state_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt120_nav_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_nav_quiet_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_index_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_loom_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt154_workspace_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt154_account_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt157_breakpoint_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::wp012_api_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) OR fn::wp012_model_lane_crdt_own_ledger_read($this, $wp012_original_purpose, $wp012_original_workspace) OR fn::wp012_model_lane_linked_ledger_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) OR fn::wp012_model_lane_receipt($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_recovery_discovery_only, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, $execution_id, $stage_id, $record_kind, $aggregate_id, $record_id, $record_json, $event_id, $event_payload_json, $event_ledger_stream_id, $expected_event_stream_version, $expected_last_event_seq, ($wp012_recovery_head_only = true AND source_component = 'model_lane' AND (aggregate_type IN ['lease', 'mt_runtime_status'] OR (aggregate_type = 'diagnostic_tier' AND $wp012_original_purpose = 'recovery_checkpoint_record') OR (aggregate_type = 'lane' AND $wp012_lane_receipt_columns = true)))) OR fn::wp012_palmistry_watcher_receipt($this, false) OR fn::wp012_palmistry_registration_receipt($this, false) OR fn::wp012_palmistry_recovery_receipt($this, false) OR fn::wp012_palmistry_retirement_receipt($this, false) OR fn::wp012_palmistry_watcher_read_receipt($this) OR fn::wp012_model_registry_process_receipt_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) OR fn::wp012_member_revoke_receipt($this, false) OR fn::wp012_model_lane_role_ledger_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_role_evidence_create, $wp012_role_evidence_consume, $wp012_role_evidence_capture) OR fn::wp012_engine_profile_ledger_read($this) }
                 FOR create WHERE (IF event_type = 'WORKSPACE_DIAGNOSTICS_READ_DECISION' {
                     fn::mt172_diagnostics_issue_event($this)
                 } ELSE IF $wp012_original_purpose = 'lane_cleanup' {
@@ -1013,6 +1013,8 @@ DEFINE TABLE OVERWRITE kernel_event_ledger SCHEMAFULL
                         workspace_id: $wp012_original_workspace, capability: $wp012_original_capability, action: $wp012_original_action,
                         asset_record: $record, artifact_id: $artifact_id, publish_ready: $publish, receipt_record: $ledger.record
                     })
+                } ELSE IF aggregate_type = 'parallel_swarm_claim' AND event_type = 'SESSION_CLAIMED' {
+                    fn::mt154_claim_receipt($this, true)
                 } ELSE IF aggregate_type = 'producer_association' {
                     fn::wp012_validator_association_ledger($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_validator_association)
                 } ELSE IF aggregate_type = 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' {
@@ -1605,7 +1607,7 @@ DEFINE FIELD OVERWRITE retention_class ON TABLE atelier_media_asset TYPE string 
 DEFINE FIELD OVERWRITE artifact_manifest ON TABLE atelier_media_asset TYPE object FLEXIBLE DEFAULT {};
 DEFINE FIELD OVERWRITE artifact_manifest.* ON TABLE atelier_media_asset TYPE any;
 DEFINE INDEX OVERWRITE pk_atelier_media_asset ON TABLE atelier_media_asset FIELDS asset_id UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_media_asset_1 ON TABLE atelier_media_asset FIELDS content_hash UNIQUE;
+DEFINE INDEX OVERWRITE uq_atelier_media_asset_1 ON TABLE atelier_media_asset FIELDS owner_account_id, content_hash UNIQUE;
 
 DEFINE TABLE OVERWRITE atelier_event SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');
 DEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_event TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;
@@ -1992,7 +1994,7 @@ DEFINE FIELD OVERWRITE idempotency_key ON TABLE atelier_sourcing_spec TYPE optio
 DEFINE FIELD OVERWRITE spec_hash ON TABLE atelier_sourcing_spec TYPE string;
 DEFINE FIELD OVERWRITE created_at_utc ON TABLE atelier_sourcing_spec TYPE datetime DEFAULT time::now();
 DEFINE INDEX OVERWRITE pk_atelier_sourcing_spec ON TABLE atelier_sourcing_spec FIELDS record_id UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_sourcing_spec_1 ON TABLE atelier_sourcing_spec FIELDS spec_hash UNIQUE;
+DEFINE INDEX OVERWRITE uq_atelier_sourcing_spec_1 ON TABLE atelier_sourcing_spec FIELDS owner_account_id, spec_hash UNIQUE;
 
 DEFINE TABLE OVERWRITE atelier_handler_version_matrix SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');
 DEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_handler_version_matrix TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;
@@ -2074,7 +2076,7 @@ DEFINE FIELD OVERWRITE artifact_ref ON TABLE atelier_media_probe_report TYPE str
 DEFINE FIELD OVERWRITE probed_at ON TABLE atelier_media_probe_report TYPE datetime DEFAULT time::now();
 DEFINE FIELD OVERWRITE created_at_utc ON TABLE atelier_media_probe_report TYPE datetime DEFAULT time::now();
 DEFINE INDEX OVERWRITE pk_atelier_media_probe_report ON TABLE atelier_media_probe_report FIELDS probe_report_id UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_media_probe_report_1 ON TABLE atelier_media_probe_report FIELDS source_media_hash UNIQUE;
+DEFINE INDEX OVERWRITE uq_atelier_media_probe_report_1 ON TABLE atelier_media_probe_report FIELDS owner_account_id, source_media_hash UNIQUE;
 
 DEFINE TABLE OVERWRITE atelier_transcript_artifact SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');
 DEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_transcript_artifact TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;
@@ -2093,7 +2095,7 @@ DEFINE FIELD OVERWRITE format_version ON TABLE atelier_transcript_artifact TYPE 
 DEFINE FIELD OVERWRITE artifact_ref ON TABLE atelier_transcript_artifact TYPE string;
 DEFINE FIELD OVERWRITE created_at_utc ON TABLE atelier_transcript_artifact TYPE datetime DEFAULT time::now();
 DEFINE INDEX OVERWRITE pk_atelier_transcript_artifact ON TABLE atelier_transcript_artifact FIELDS transcript_id UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_transcript_artifact_1 ON TABLE atelier_transcript_artifact FIELDS artifact_ref UNIQUE;
+DEFINE INDEX OVERWRITE uq_atelier_transcript_artifact_1 ON TABLE atelier_transcript_artifact FIELDS owner_account_id, artifact_ref UNIQUE;
 
 DEFINE TABLE OVERWRITE atelier_caption_artifact SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');
 DEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_caption_artifact TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;
@@ -2113,7 +2115,7 @@ DEFINE FIELD OVERWRITE artifact_ref ON TABLE atelier_caption_artifact TYPE strin
 DEFINE FIELD OVERWRITE muxed_media_artifact_id ON TABLE atelier_caption_artifact TYPE option<string>;
 DEFINE FIELD OVERWRITE created_at_utc ON TABLE atelier_caption_artifact TYPE datetime DEFAULT time::now();
 DEFINE INDEX OVERWRITE pk_atelier_caption_artifact ON TABLE atelier_caption_artifact FIELDS caption_artifact_id UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_caption_artifact_1 ON TABLE atelier_caption_artifact FIELDS artifact_ref UNIQUE;
+DEFINE INDEX OVERWRITE uq_atelier_caption_artifact_1 ON TABLE atelier_caption_artifact FIELDS owner_account_id, artifact_ref UNIQUE;
 
 DEFINE TABLE OVERWRITE atelier_transcript_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');
 DEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_transcript_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;
@@ -2524,7 +2526,7 @@ DEFINE TABLE OVERWRITE atelier_image_import_request SCHEMAFULL PERMISSIONS FOR s
 DEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_image_import_request TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;
 DEFINE FIELD OVERWRITE import_id ON TABLE atelier_image_import_request TYPE uuid ASSERT ($value = record::id($this.id));
 DEFINE FIELD OVERWRITE idempotency_key ON TABLE atelier_image_import_request TYPE string;
-DEFINE FIELD OVERWRITE source_kind ON TABLE atelier_image_import_request TYPE 'clipboard' | 'url';
+DEFINE FIELD OVERWRITE source_kind ON TABLE atelier_image_import_request TYPE 'clipboard' | 'url' | 'folder';
 DEFINE FIELD OVERWRITE status ON TABLE atelier_image_import_request TYPE 'materialized' | 'queued';
 DEFINE FIELD OVERWRITE requested_by ON TABLE atelier_image_import_request TYPE string;
 DEFINE FIELD OVERWRITE normalized_url ON TABLE atelier_image_import_request TYPE option<string>;
@@ -2533,7 +2535,7 @@ DEFINE FIELD OVERWRITE source_host ON TABLE atelier_image_import_request TYPE op
 DEFINE FIELD OVERWRITE source_label ON TABLE atelier_image_import_request TYPE option<string>;
 DEFINE FIELD OVERWRITE expected_mime ON TABLE atelier_image_import_request TYPE option<string>;
 DEFINE FIELD OVERWRITE capability_profile_id ON TABLE atelier_image_import_request TYPE option<string>;
-DEFINE FIELD OVERWRITE capability_grant_ref ON TABLE atelier_image_import_request TYPE option<string> ASSERT (($this.source_kind = 'clipboard' AND $this.asset_id != NONE AND $this.artifact_ref != NONE) OR ($this.source_kind = 'url' AND $this.normalized_url != NONE AND $this.source_url_hash != NONE AND $this.source_host != NONE AND $this.capability_profile_id != NONE AND $value != NONE));
+DEFINE FIELD OVERWRITE capability_grant_ref ON TABLE atelier_image_import_request TYPE option<string> ASSERT (($this.source_kind IN ['clipboard', 'folder'] AND $this.asset_id != NONE AND $this.artifact_ref != NONE) OR ($this.source_kind = 'url' AND $this.normalized_url != NONE AND $this.source_url_hash != NONE AND $this.source_host != NONE AND $this.capability_profile_id != NONE AND $value != NONE));
 DEFINE FIELD OVERWRITE required_capabilities ON TABLE atelier_image_import_request TYPE array DEFAULT [];
 DEFINE FIELD OVERWRITE required_capabilities.* ON TABLE atelier_image_import_request TYPE any;
 DEFINE FIELD OVERWRITE asset_id ON TABLE atelier_image_import_request TYPE option<record<atelier_media_asset>> ASSERT ($value = NONE OR record::exists($value)) REFERENCE ON DELETE REJECT;
@@ -2544,7 +2546,7 @@ DEFINE FIELD OVERWRITE preflight.* ON TABLE atelier_image_import_request TYPE an
 DEFINE FIELD OVERWRITE created_at_utc ON TABLE atelier_image_import_request TYPE datetime DEFAULT time::now();
 DEFINE FIELD OVERWRITE updated_at_utc ON TABLE atelier_image_import_request TYPE datetime DEFAULT time::now();
 DEFINE INDEX OVERWRITE pk_atelier_image_import_request ON TABLE atelier_image_import_request FIELDS import_id UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_image_import_request_1 ON TABLE atelier_image_import_request FIELDS idempotency_key UNIQUE;
+DEFINE INDEX OVERWRITE uq_atelier_image_import_request_1 ON TABLE atelier_image_import_request FIELDS owner_account_id, idempotency_key UNIQUE;
 
 DEFINE TABLE OVERWRITE atelier_media_source_provenance_ref SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');
 DEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_media_source_provenance_ref TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;
@@ -3311,8 +3313,8 @@ DEFINE FIELD OVERWRITE source_ref ON TABLE atelier_comfy_workflow_spec TYPE opti
 DEFINE FIELD OVERWRITE created_at_utc ON TABLE atelier_comfy_workflow_spec TYPE datetime DEFAULT time::now();
 DEFINE FIELD OVERWRITE updated_at_utc ON TABLE atelier_comfy_workflow_spec TYPE datetime DEFAULT time::now();
 DEFINE INDEX OVERWRITE pk_atelier_comfy_workflow_spec ON TABLE atelier_comfy_workflow_spec FIELDS spec_id UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_kind_version ON TABLE atelier_comfy_workflow_spec FIELDS workflow_kind, spec_version UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_hash ON TABLE atelier_comfy_workflow_spec FIELDS spec_hash UNIQUE;
+DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_kind_version ON TABLE atelier_comfy_workflow_spec FIELDS owner_account_id, workflow_kind, spec_version UNIQUE;
+DEFINE INDEX OVERWRITE uq_atelier_comfy_workflow_spec_hash ON TABLE atelier_comfy_workflow_spec FIELDS owner_account_id, spec_hash UNIQUE;
 DEFINE INDEX OVERWRITE idx_atelier_comfy_workflow_spec_kind ON TABLE atelier_comfy_workflow_spec FIELDS workflow_kind, created_at_utc;
 
 -- 0107_atelier_comfy_version_metadata
@@ -3865,7 +3867,7 @@ DEFINE INDEX OVERWRITE idx_knowledge_spans_run ON TABLE knowledge_spans FIELDS i
 DEFINE INDEX OVERWRITE idx_knowledge_spans_content ON TABLE knowledge_spans FIELDS content_sha256;
 
 -- 0135_knowledge_entities
-DEFINE TABLE OVERWRITE knowledge_entities SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt120_entity_read(id) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt120_loom_block_access(entity_key, record::id(workspace_id), 'read', 'fs.read')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).content_type = 'view_def' AND type::record('loom_blocks', entity_key).workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).source_rich_document_id = type::record('knowledge_rich_documents', entity_key) AND type::record('knowledge_rich_documents', entity_key).workspace_id = workspace_id AND fn::mt120_document_access(entity_key, record::id(workspace_id), 'read', 'fs.read')) FOR create WHERE fn::mt120_entity_write(id, primary_source_id, workspace_id) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt120_loom_block_access(entity_key, record::id(workspace_id), 'create', 'fs.write')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).content_type = 'view_def' AND type::record('loom_blocks', entity_key).workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'fs.write')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).source_rich_document_id = type::record('knowledge_rich_documents', entity_key) AND type::record('knowledge_rich_documents', entity_key).workspace_id = workspace_id AND fn::mt120_document_access(entity_key, record::id(workspace_id), 'update', 'fs.write')) FOR update WHERE fn::mt120_entity_write(id, primary_source_id, workspace_id) FOR delete WHERE entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt154_stage_card_projection_delete(entity_key, record::id(workspace_id)) AND fn::mt154_stage_compensation(entity_key, record::id(workspace_id)).entity_id = record::id(id);
+DEFINE TABLE OVERWRITE knowledge_entities SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt120_entity_read(id) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt120_loom_block_access(entity_key, record::id(workspace_id), 'read', 'fs.read')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).content_type = 'view_def' AND type::record('loom_blocks', entity_key).workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).source_rich_document_id = type::record('knowledge_rich_documents', entity_key) AND type::record('knowledge_rich_documents', entity_key).workspace_id = workspace_id AND fn::mt120_document_access(entity_key, record::id(workspace_id), 'read', 'fs.read')) FOR create WHERE fn::mt120_entity_write(id, primary_source_id, workspace_id) OR (fn::mt167_module_node(entity_kind, entity_key, primary_source_id) AND fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'memory.propose')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt120_loom_block_access(entity_key, record::id(workspace_id), 'create', 'fs.write')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).content_type = 'view_def' AND type::record('loom_blocks', entity_key).workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'fs.write')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).source_rich_document_id = type::record('knowledge_rich_documents', entity_key) AND type::record('knowledge_rich_documents', entity_key).workspace_id = workspace_id AND fn::mt120_document_access(entity_key, record::id(workspace_id), 'update', 'fs.write')) FOR update WHERE fn::mt120_entity_write(id, primary_source_id, workspace_id) FOR delete WHERE entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt154_stage_card_projection_delete(entity_key, record::id(workspace_id)) AND fn::mt154_stage_compensation(entity_key, record::id(workspace_id)).entity_id = record::id(id);
 DEFINE FIELD OVERWRITE entity_id ON TABLE knowledge_entities TYPE string ASSERT $value = record::id($this.id);
 DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_entities TYPE record<workspaces> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
 DEFINE FIELD OVERWRITE entity_kind ON TABLE knowledge_entities TYPE 'symbol' | 'concept' | 'file' | 'folder' | 'project' | 'person' | 'role' | 'task' | 'api' | 'schema' | 'command' | 'media' | 'manual_entry' | 'product_primitive' | 'spec_topic' | 'work_packet' | 'micro_task' | 'taskboard_row' | 'rich_document' | 'loom_block' | 'user_manual_page';
@@ -4089,7 +4091,7 @@ DEFINE TABLE OVERWRITE knowledge_rich_document_versions SCHEMAFULL
     PERMISSIONS FOR select WHERE rich_document_id != NONE AND rich_document_id.deleted_at = NONE AND fn::mt120_document_access(record::id(rich_document_id), record::id(rich_document_id.workspace_id), 'read', 'fs.read')
                 FOR create WHERE rich_document_id != NONE AND rich_document_id.deleted_at = NONE AND fn::mt120_document_access(record::id(rich_document_id), record::id(rich_document_id.workspace_id), 'update', 'fs.write')
                 FOR update NONE
-                FOR delete NONE;
+                FOR delete WHERE automatic_since != NONE AND automatic_in_session_id = $auth.id AND doc_version > 1 AND doc_version < rich_document_id.doc_version AND rich_document_id.deleted_at = NONE AND fn::mt120_document_access(record::id(rich_document_id), record::id(rich_document_id.workspace_id), 'update', 'fs.write');
 DEFINE FIELD OVERWRITE rich_document_id ON TABLE knowledge_rich_document_versions TYPE record<knowledge_rich_documents> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
 DEFINE FIELD OVERWRITE doc_version ON TABLE knowledge_rich_document_versions TYPE int ASSERT $value >= 1;
 DEFINE FIELD OVERWRITE schema_version ON TABLE knowledge_rich_document_versions TYPE string;
@@ -4947,7 +4949,7 @@ DEFINE FIELD OVERWRITE updated_at ON TABLE user_manual_legacy_aliases TYPE datet
 DEFINE INDEX OVERWRITE pk_user_manual_legacy_aliases ON TABLE user_manual_legacy_aliases FIELDS alias UNIQUE;
 
 -- 0311_parallel_swarm_state_recovery
-DEFINE TABLE OVERWRITE knowledge_agent_worktree_claims SCHEMAFULL PERMISSIONS NONE;
+DEFINE TABLE OVERWRITE knowledge_agent_worktree_claims SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_workspace_claim($this, false) FOR create WHERE fn::mt154_workspace_claim($this, true) FOR update, delete NONE;
 DEFINE FIELD OVERWRITE claim_id ON TABLE knowledge_agent_worktree_claims TYPE string ASSERT $value = record::id($this.id);
 DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_agent_worktree_claims TYPE string;
 DEFINE FIELD OVERWRITE wp_id ON TABLE knowledge_agent_worktree_claims TYPE string;
@@ -5172,16 +5174,16 @@ DEFINE INDEX OVERWRITE idx_knowledge_quick_switcher_recents_event ON TABLE knowl
 
 -- 0323_workbench_layout_state
 DEFINE TABLE OVERWRITE knowledge_workbench_layout_states SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read')
-                FOR create WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write')
-                FOR update WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write')
+    PERMISSIONS FOR select WHERE (principal_id = NONE OR principal_id = $auth.principal_id) AND fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read')
+                FOR create WHERE principal_id = $auth.principal_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write')
+                FOR update WHERE principal_id = $auth.principal_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write')
                 FOR delete NONE;
-DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_workbench_layout_states TYPE record<workspaces> ASSERT (record::exists($value)) AND (record::id($value) = record::id($this.id)) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE layout_state ON TABLE knowledge_workbench_layout_states TYPE object FLEXIBLE ASSERT $value.schema_id = 'hsk.workbench_layout_state@1';
+DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_workbench_layout_states TYPE record<workspaces> ASSERT (record::exists($value)) AND (IF $this.principal_id = NONE { record::id($value) = record::id($this.id) } ELSE { [record::id($value), record::id($this.principal_id)] = record::id($this.id) }) REFERENCE ON DELETE CASCADE;
+DEFINE FIELD OVERWRITE layout_state ON TABLE knowledge_workbench_layout_states TYPE object FLEXIBLE ASSERT $value.schema_id IN ['hsk.native_worksurface_layout@1', 'hsk.workbench_layout_state@1'];
 DEFINE FIELD OVERWRITE layout_state.* ON TABLE knowledge_workbench_layout_states TYPE any;
 DEFINE FIELD OVERWRITE updated_at ON TABLE knowledge_workbench_layout_states TYPE datetime DEFAULT time::now();
 DEFINE FIELD OVERWRITE event_ledger_event_id ON TABLE knowledge_workbench_layout_states TYPE record<kernel_event_ledger> ASSERT record::exists($value) REFERENCE ON DELETE REJECT;
-DEFINE INDEX OVERWRITE pk_knowledge_workbench_layout_states ON TABLE knowledge_workbench_layout_states FIELDS workspace_id UNIQUE;
+DEFINE INDEX OVERWRITE pk_knowledge_workbench_layout_states ON TABLE knowledge_workbench_layout_states FIELDS workspace_id;
 DEFINE INDEX OVERWRITE idx_knowledge_workbench_layout_states_event ON TABLE knowledge_workbench_layout_states FIELDS event_ledger_event_id;
 
 -- 0327_workspace_settings_state
@@ -5608,7 +5610,7 @@ DEFINE INDEX OVERWRITE idx_fems_memory_packs_scope ON TABLE fems_memory_packs FI
 
 -- MT109_AUTHORITY_BEGIN
 DEFINE TABLE OVERWRITE fems_memory_proposals SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::mt109_has_grant('reconciliation_queue', 'mt109-protected-reconciliation:' + record::id(workspace_id), 'reconcile', 'memory.commit') OR ((fn::mt109_has_grant('memory_proposal', record::id(workspace_id), 'read', 'memory.read') OR fn::mt109_proposal_producer_read(record::id(workspace_id), document_id, proposal.actor_id)) AND (fn::mt109_source_read('rich_document', document_id, record::id(workspace_id), 'workspace', record::id(workspace_id)) OR fn::mt109_source_read('knowledge_source', document_id, record::id(workspace_id), 'workspace', record::id(workspace_id)) OR fn::mt109_source_read('loom_block', document_id, record::id(workspace_id), 'workspace', record::id(workspace_id)) OR fn::mt109_source_read('loom_block', document_id, record::id(workspace_id), 'rich_document', document_id)))
+    PERMISSIONS FOR select WHERE fn::mt109_has_grant('reconciliation_queue', 'mt109-protected-reconciliation:' + record::id(workspace_id), 'reconcile', 'memory.commit') OR ((fn::mt109_has_grant('memory_proposal', record::id(workspace_id), 'read', 'memory.read') OR fn::mt109_proposal_producer_read(record::id(workspace_id), document_id, proposal.actor_id)) AND (fn::mt109_source_read('rich_document', document_id, record::id(workspace_id), 'workspace', record::id(workspace_id)) OR fn::mt109_source_read('knowledge_source', document_id, record::id(workspace_id), 'workspace', record::id(workspace_id)) OR fn::mt109_source_read('loom_block', document_id, record::id(workspace_id), 'workspace', record::id(workspace_id)) OR fn::mt109_source_read('loom_block', document_id, record::id(workspace_id), 'rich_document', document_id))) OR fn::mt064_own_proposal_read(record::id(workspace_id), document_id, proposal.actor_id)
                 FOR create WHERE fn::mt109_has_grant('memory_proposal', record::id(workspace_id), 'create', 'memory.propose')
                 FOR update WHERE fn::mt109_has_grant('memory_proposal', record::id(workspace_id), 'update', 'memory.review') OR fn::mt109_has_grant('memory_proposal', record::id(workspace_id), 'update', 'memory.commit')
                 FOR delete NONE;
@@ -6182,6 +6184,8 @@ DEFINE FIELD OVERWRITE updated_at ON TABLE resource_grants TYPE datetime;
 
 DEFINE INDEX OVERWRITE resource_grants_exact_idx ON TABLE resource_grants FIELDS account_id, principal_id, access_space_id, resource_id;
 
+DEFINE INDEX OVERWRITE resource_grants_resource_idx ON TABLE resource_grants FIELDS resource_id;
+
 -- MT109_AUTHORITY_NONCE_EVENT_BEGIN
 DEFINE EVENT OVERWRITE mt109_local_account_authorization_touch ON TABLE local_accounts
 WHEN $event = 'UPDATE' AND $auth != NONE
@@ -6371,9 +6375,9 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_row_live($session: record<authentica
     LET $row = $session.*;
     IF !type::is_object($row) { RETURN false; };
     IF $row.revoked_at != NONE OR !($row.expires_at > time::now()) { RETURN false; };
-    LET $account = $row.account_id.*;
-    LET $principal = $row.principal_id.*;
-    LET $space = $row.access_space_id.*;
+    LET $account = $session.account_id.*;
+    LET $principal = $session.principal_id.*;
+    LET $space = $session.access_space_id.*;
     IF $account.status != 'enabled' OR $principal.status != 'enabled' OR $space.status != 'active' { RETURN false; };
     IF $principal.account_id != $row.account_id OR $space.account_id != $row.account_id { RETURN false; };
     IF $account.revocation_epoch != $row.account_revocation_epoch
@@ -6386,10 +6390,11 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_row_live($session: record<authentica
 
 DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live($session: record<authenticated_sessions>) {
     IF !fn::mt109_session_row_live($session) { RETURN false; };
-    LET $path = $session.ancestor_session_ids ?? [];
-    IF $session.authentication_strength != 'local_delegated_opaque' {
-        RETURN $session.parent_session_id = NONE AND array::len($path) = 0
-            AND array::len($session.delegation_grant_edges ?? []) = 0;
+    LET $row = $session.*;
+    LET $path = $row.ancestor_session_ids ?? [];
+    IF $row.authentication_strength != 'local_delegated_opaque' {
+        RETURN $row.parent_session_id = NONE AND array::len($path) = 0
+            AND array::len($row.delegation_grant_edges ?? []) = 0;
     };
     IF array::len($path) = 0 OR $path CONTAINS $session
         OR array::len(array::distinct($path)) != array::len($path) { RETURN false; };
@@ -6474,23 +6479,26 @@ DEFINE FUNCTION OVERWRITE fn::mt109_live_session() {
 DEFINE FUNCTION OVERWRITE fn::mt109_has_grant($kind: string, $external: string, $action: string, $capability: string) {
     LET $live = fn::mt109_live_session();
     IF !$live { RETURN false; };
-    IF !(($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability)) { RETURN false; };
-    IF !(($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    LET $actor = $auth.*;
+    LET $principal_caps = $auth.principal_id.delegated_capabilities;
+    IF !(($actor.delegated_capabilities CONTAINS '*') OR ($actor.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    IF !(($principal_caps CONTAINS '*') OR ($principal_caps CONTAINS $capability)) { RETURN false; };
     LET $resource = (SELECT VALUE id FROM protected_resources
         WHERE resource_kind = $kind AND external_resource_id = $external LIMIT 1)[0];
     IF !($resource != NONE) { RETURN false; };
-    IF !($resource.resource_kind = $kind) { RETURN false; };
-    IF !($resource.external_resource_id = $external) { RETURN false; };
-    IF !($resource.lifecycle_state = 'active') { RETURN false; };
+    LET $row = $resource.*;
+    IF !($row.resource_kind = $kind) { RETURN false; };
+    IF !($row.external_resource_id = $external) { RETURN false; };
+    IF !($row.lifecycle_state = 'active') { RETURN false; };
     IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
-    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
-    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
-    LET $acct = $auth.account_id;
-    LET $prin = $auth.principal_id;
-    LET $space = $auth.access_space_id;
-    LET $policy = $auth.policy_version;
-    LET $chain = $auth.delegation_chain;
-    LET $resource_policy = $resource.policy_version;
+    IF !($row.owner_account_id = $actor.account_id) { RETURN false; };
+    IF !($row.access_space_id = $actor.access_space_id) { RETURN false; };
+    LET $acct = $actor.account_id;
+    LET $prin = $actor.principal_id;
+    LET $space = $actor.access_space_id;
+    LET $policy = $actor.policy_version;
+    LET $chain = $actor.delegation_chain;
+    LET $resource_policy = $row.policy_version;
     LET $candidates = SELECT * FROM resource_grants
         WHERE account_id = $acct AND principal_id = $prin
           AND access_space_id = $space AND resource_id = $resource;
@@ -6513,23 +6521,26 @@ DEFINE FUNCTION OVERWRITE fn::mt109_has_grant($kind: string, $external: string, 
 DEFINE FUNCTION OVERWRITE fn::mt109_has_workspace_access($external: string, $action: string, $capability: string) {
     LET $live = fn::mt109_live_session();
     IF !$live { RETURN false; };
-    IF !(($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability)) { RETURN false; };
-    IF !(($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    LET $actor = $auth.*;
+    LET $principal_caps = $auth.principal_id.delegated_capabilities;
+    IF !(($actor.delegated_capabilities CONTAINS '*') OR ($actor.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    IF !(($principal_caps CONTAINS '*') OR ($principal_caps CONTAINS $capability)) { RETURN false; };
     LET $resource = (SELECT VALUE id FROM protected_resources
         WHERE resource_kind = 'workspace' AND external_resource_id = $external LIMIT 1)[0];
     IF !($resource != NONE) { RETURN false; };
-    IF !($resource.resource_kind = 'workspace') { RETURN false; };
-    IF !($resource.external_resource_id = $external) { RETURN false; };
-    IF !($resource.lifecycle_state = 'active') { RETURN false; };
+    LET $row = $resource.*;
+    IF !($row.resource_kind = 'workspace') { RETURN false; };
+    IF !($row.external_resource_id = $external) { RETURN false; };
+    IF !($row.lifecycle_state = 'active') { RETURN false; };
     IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
-    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
-    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
-    LET $acct = $auth.account_id;
-    LET $prin = $auth.principal_id;
-    LET $space = $auth.access_space_id;
-    LET $policy = $auth.policy_version;
-    LET $chain = $auth.delegation_chain;
-    LET $resource_policy = $resource.policy_version;
+    IF !($row.owner_account_id = $actor.account_id) { RETURN false; };
+    IF !($row.access_space_id = $actor.access_space_id) { RETURN false; };
+    LET $acct = $actor.account_id;
+    LET $prin = $actor.principal_id;
+    LET $space = $actor.access_space_id;
+    LET $policy = $actor.policy_version;
+    LET $chain = $actor.delegation_chain;
+    LET $resource_policy = $row.policy_version;
     LET $candidates = SELECT * FROM resource_grants
         WHERE account_id = $acct AND principal_id = $prin
           AND access_space_id = $space AND resource_id = $resource;
@@ -6554,39 +6565,43 @@ DEFINE FUNCTION OVERWRITE fn::mt109_source_read($kind: string, $external: string
     IF !$source_grant { RETURN false; };
     LET $workspace_grant = fn::mt109_has_workspace_access($workspace, 'read', 'memory.read');
     IF !$workspace_grant { RETURN false; };
+    LET $actor = $auth.*;
     LET $resource = (SELECT VALUE id FROM protected_resources
         WHERE resource_kind = $kind AND external_resource_id = $external LIMIT 1)[0];
     IF !($resource != NONE) { RETURN false; };
-    IF !($resource.resource_kind = $kind) { RETURN false; };
-    IF !($resource.external_resource_id = $external) { RETURN false; };
-    IF !($resource.lifecycle_state = 'active') { RETURN false; };
-    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
-    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    LET $row = $resource.*;
+    IF !($row.resource_kind = $kind) { RETURN false; };
+    IF !($row.external_resource_id = $external) { RETURN false; };
+    IF !($row.lifecycle_state = 'active') { RETURN false; };
+    IF !($row.owner_account_id = $actor.account_id) { RETURN false; };
+    IF !($row.access_space_id = $actor.access_space_id) { RETURN false; };
     IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
-    LET $parent_resource = $resource.parent_resource_id;
-    IF !($parent_resource.resource_kind = $parent_kind) { RETURN false; };
-    IF !($parent_resource.external_resource_id = $parent_external) { RETURN false; };
-    IF !($parent_resource.lifecycle_state = 'active') { RETURN false; };
-    IF !($parent_resource.owner_account_id = $auth.account_id) { RETURN false; };
-    IF !($parent_resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    LET $parent_resource = $row.parent_resource_id;
+    LET $parent_row = $parent_resource.*;
+    IF !($parent_row.resource_kind = $parent_kind) { RETURN false; };
+    IF !($parent_row.external_resource_id = $parent_external) { RETURN false; };
+    IF !($parent_row.lifecycle_state = 'active') { RETURN false; };
+    IF !($parent_row.owner_account_id = $actor.account_id) { RETURN false; };
+    IF !($parent_row.access_space_id = $actor.access_space_id) { RETURN false; };
     IF !($parent_resource.created_by_principal_id.status = 'enabled') { RETURN false; };
     IF $parent_kind = 'workspace' {
         IF !($parent_external = $workspace) { RETURN false; };
     } ELSE {
         IF !($parent_kind IN ['knowledge_source', 'rich_document']) { RETURN false; };
-        LET $grandparent_resource = $parent_resource.parent_resource_id;
-        IF !($grandparent_resource.resource_kind = 'workspace') { RETURN false; };
-        IF !($grandparent_resource.external_resource_id = $workspace) { RETURN false; };
-        IF !($grandparent_resource.lifecycle_state = 'active') { RETURN false; };
-        IF !($grandparent_resource.owner_account_id = $auth.account_id) { RETURN false; };
-        IF !($grandparent_resource.access_space_id = $auth.access_space_id) { RETURN false; };
+        LET $grandparent_resource = $parent_row.parent_resource_id;
+        LET $grandparent_row = $grandparent_resource.*;
+        IF !($grandparent_row.resource_kind = 'workspace') { RETURN false; };
+        IF !($grandparent_row.external_resource_id = $workspace) { RETURN false; };
+        IF !($grandparent_row.lifecycle_state = 'active') { RETURN false; };
+        IF !($grandparent_row.owner_account_id = $actor.account_id) { RETURN false; };
+        IF !($grandparent_row.access_space_id = $actor.access_space_id) { RETURN false; };
         IF !($grandparent_resource.created_by_principal_id.status = 'enabled') { RETURN false; };
     };
-    LET $acct = $auth.account_id;
-    LET $prin = $auth.principal_id;
-    LET $space = $auth.access_space_id;
-    LET $delegated = $auth.delegated_capabilities;
-    LET $chain = $auth.delegation_chain;
+    LET $acct = $actor.account_id;
+    LET $prin = $actor.principal_id;
+    LET $space = $actor.access_space_id;
+    LET $delegated = $actor.delegated_capabilities;
+    LET $chain = $actor.delegation_chain;
     LET $candidates = SELECT * FROM resource_grants
         WHERE account_id = $acct AND principal_id = $prin
           AND access_space_id = $space AND resource_id = $resource;
@@ -6605,32 +6620,36 @@ DEFINE FUNCTION OVERWRITE fn::mt109_source_read($kind: string, $external: string
 DEFINE FUNCTION OVERWRITE fn::mt120_document_access($document: string, $workspace: string, $action: string, $capability: string) {
     LET $live = fn::mt109_live_session();
     IF !$live { RETURN false; };
-    IF !(($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability)) { RETURN false; };
-    IF !(($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    LET $actor = $auth.*;
+    LET $principal_caps = $auth.principal_id.delegated_capabilities;
+    IF !(($actor.delegated_capabilities CONTAINS '*') OR ($actor.delegated_capabilities CONTAINS $capability)) { RETURN false; };
+    IF !(($principal_caps CONTAINS '*') OR ($principal_caps CONTAINS $capability)) { RETURN false; };
     LET $workspace_grant = fn::mt109_has_workspace_access($workspace, 'read', 'fs.read');
     IF !$workspace_grant { RETURN false; };
     LET $resource = (SELECT VALUE id FROM protected_resources
         WHERE resource_kind = 'rich_document' AND external_resource_id = $document LIMIT 1)[0];
     IF !($resource != NONE) { RETURN false; };
-    IF !($resource.resource_kind = 'rich_document') { RETURN false; };
-    IF !($resource.external_resource_id = $document) { RETURN false; };
-    IF !($resource.lifecycle_state = 'active') { RETURN false; };
-    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
-    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    LET $row = $resource.*;
+    IF !($row.resource_kind = 'rich_document') { RETURN false; };
+    IF !($row.external_resource_id = $document) { RETURN false; };
+    IF !($row.lifecycle_state = 'active') { RETURN false; };
+    IF !($row.owner_account_id = $actor.account_id) { RETURN false; };
+    IF !($row.access_space_id = $actor.access_space_id) { RETURN false; };
     IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
-    LET $parent_resource = $resource.parent_resource_id;
-    IF !($parent_resource.resource_kind = 'workspace') { RETURN false; };
-    IF !($parent_resource.external_resource_id = $workspace) { RETURN false; };
-    IF !($parent_resource.lifecycle_state = 'active') { RETURN false; };
-    IF !($parent_resource.owner_account_id = $auth.account_id) { RETURN false; };
-    IF !($parent_resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    LET $parent_resource = $row.parent_resource_id;
+    LET $parent_row = $parent_resource.*;
+    IF !($parent_row.resource_kind = 'workspace') { RETURN false; };
+    IF !($parent_row.external_resource_id = $workspace) { RETURN false; };
+    IF !($parent_row.lifecycle_state = 'active') { RETURN false; };
+    IF !($parent_row.owner_account_id = $actor.account_id) { RETURN false; };
+    IF !($parent_row.access_space_id = $actor.access_space_id) { RETURN false; };
     IF !($parent_resource.created_by_principal_id.status = 'enabled') { RETURN false; };
-    LET $acct = $auth.account_id;
-    LET $prin = $auth.principal_id;
-    LET $space = $auth.access_space_id;
-    LET $policy = $auth.policy_version;
-    LET $chain = $auth.delegation_chain;
-    LET $resource_policy = $resource.policy_version;
+    LET $acct = $actor.account_id;
+    LET $prin = $actor.principal_id;
+    LET $space = $actor.access_space_id;
+    LET $policy = $actor.policy_version;
+    LET $chain = $actor.delegation_chain;
+    LET $resource_policy = $row.policy_version;
     LET $candidates = SELECT * FROM resource_grants
         WHERE account_id = $acct AND principal_id = $prin
           AND access_space_id = $space AND resource_id = $resource;
@@ -6650,26 +6669,29 @@ DEFINE FUNCTION OVERWRITE fn::mt120_loom_block_access($block: string, $workspace
     IF !$block_grant { RETURN false; };
     LET $workspace_grant = fn::mt109_has_workspace_access($workspace, 'read', 'fs.read');
     IF !$workspace_grant { RETURN false; };
+    LET $actor = $auth.*;
     LET $resource = (SELECT VALUE id FROM protected_resources
         WHERE resource_kind = 'loom_block' AND external_resource_id = $block LIMIT 1)[0];
     IF !($resource != NONE) { RETURN false; };
-    IF !($resource.resource_kind = 'loom_block') { RETURN false; };
-    IF !($resource.external_resource_id = $block) { RETURN false; };
-    IF !($resource.lifecycle_state = 'active') { RETURN false; };
-    IF !($resource.owner_account_id = $auth.account_id) { RETURN false; };
-    IF !($resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    LET $row = $resource.*;
+    IF !($row.resource_kind = 'loom_block') { RETURN false; };
+    IF !($row.external_resource_id = $block) { RETURN false; };
+    IF !($row.lifecycle_state = 'active') { RETURN false; };
+    IF !($row.owner_account_id = $actor.account_id) { RETURN false; };
+    IF !($row.access_space_id = $actor.access_space_id) { RETURN false; };
     IF !($resource.created_by_principal_id.status = 'enabled') { RETURN false; };
-    LET $parent_resource = $resource.parent_resource_id;
-    IF !($parent_resource.resource_kind = 'workspace') { RETURN false; };
-    IF !($parent_resource.external_resource_id = $workspace) { RETURN false; };
-    IF !($parent_resource.lifecycle_state = 'active') { RETURN false; };
-    IF !($parent_resource.owner_account_id = $auth.account_id) { RETURN false; };
-    IF !($parent_resource.access_space_id = $auth.access_space_id) { RETURN false; };
+    LET $parent_resource = $row.parent_resource_id;
+    LET $parent_row = $parent_resource.*;
+    IF !($parent_row.resource_kind = 'workspace') { RETURN false; };
+    IF !($parent_row.external_resource_id = $workspace) { RETURN false; };
+    IF !($parent_row.lifecycle_state = 'active') { RETURN false; };
+    IF !($parent_row.owner_account_id = $actor.account_id) { RETURN false; };
+    IF !($parent_row.access_space_id = $actor.access_space_id) { RETURN false; };
     IF !($parent_resource.created_by_principal_id.status = 'enabled') { RETURN false; };
-    LET $acct = $auth.account_id;
-    LET $prin = $auth.principal_id;
-    LET $space = $auth.access_space_id;
-    LET $chain = $auth.delegation_chain;
+    LET $acct = $actor.account_id;
+    LET $prin = $actor.principal_id;
+    LET $space = $actor.access_space_id;
+    LET $chain = $actor.delegation_chain;
     LET $candidates = SELECT * FROM resource_grants
         WHERE account_id = $acct AND principal_id = $prin
           AND access_space_id = $space AND resource_id = $resource;
@@ -9767,6 +9789,92 @@ DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_verifier_retirement($row: object) 
         AND $row.storage_authority = 'embedded_surrealdb' AND ($row.retired_at = NONE OR $row.retired_at <= time::now());
 };
 
+DEFINE FUNCTION OVERWRITE fn::mt064_own_proposal_read($workspace: string, $document: string, $actor: option<string>) {
+    -- MT-064: a person reads back an own proposal as long as the note or block it was taken from is readable.
+    IF $actor = NONE OR $actor != $auth.principal_id.actor_id { RETURN false; };
+    IF !fn::mt109_has_grant('memory_proposal', $workspace, 'create', 'memory.propose') { RETURN false; };
+    LET $note = type::record('knowledge_rich_documents', $document);
+    IF record::exists($note) {
+        RETURN $note.deleted_at = NONE AND fn::mt120_document_access($document, $workspace, 'read', 'fs.read');
+    };
+    LET $block = type::record('loom_blocks', $document);
+    IF !record::exists($block) OR $block.workspace_id != type::record('workspaces', $workspace) { RETURN false; };
+    IF $block.content_type = 'view_def' { RETURN fn::mt109_has_workspace_access($workspace, 'read', 'fs.read'); };
+    RETURN fn::mt120_loom_block_access($document, $workspace, 'read', 'fs.read');
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt167_module_node($kind: option<string>, $key: option<string>, $source: option<record<knowledge_sources>>) {
+    -- MT-167: a module that code imports is one node per workspace. It has no file of its own, so the right on the
+    -- workspace to read or propose memory decides about the node, as for the rest of the index. The importing file,
+    -- its edge and all evidence keep their own checks.
+    RETURN $kind = 'concept' AND $source = NONE AND $key != NONE AND string::starts_with($key, 'module:');
+};
+
+DEFINE FIELD OVERWRITE owner_account_id ON TABLE knowledge_agent_worktree_claims TYPE option<string>;
+
+DEFINE FIELD OVERWRITE actor_principal_id ON TABLE knowledge_agent_worktree_claims TYPE option<string>;
+
+DEFINE FIELD OVERWRITE authenticated_session_id ON TABLE knowledge_agent_worktree_claims TYPE option<string>;
+
+DEFINE FIELD OVERWRITE access_space_id ON TABLE knowledge_agent_worktree_claims TYPE option<string>;
+
+DEFINE FIELD OVERWRITE authority_resource_id ON TABLE knowledge_agent_worktree_claims TYPE option<record<protected_resources>>;
+
+DEFINE FIELD OVERWRITE authority_grant_id ON TABLE knowledge_agent_worktree_claims TYPE option<record<resource_grants>>;
+
+DEFINE FIELD OVERWRITE authority_session_id ON TABLE knowledge_agent_worktree_claims TYPE option<record<authenticated_sessions>>;
+
+DEFINE FIELD OVERWRITE authority_action ON TABLE knowledge_agent_worktree_claims TYPE option<string>;
+
+DEFINE FIELD OVERWRITE authority_capability_id ON TABLE knowledge_agent_worktree_claims TYPE option<string>;
+
+DEFINE FUNCTION OVERWRITE fn::mt154_claim_origin($row: object, $write: bool) {
+    -- MT-154: the claim of a workspace belongs to the login that made it. Rows without an owner stay hidden from everybody.
+    LET $resource = $row.authority_resource_id;
+    LET $grant = $row.authority_grant_id;
+    IF !fn::mt109_live_session() OR $resource = NONE OR $grant = NONE OR $row.authority_session_id = NONE
+        OR $row.authority_action != 'create' OR $row.authority_capability_id != 'fs.write'
+        OR $auth.principal_id.actor_kind != 'operator' OR $row.actor_id != $auth.principal_id.actor_id
+        OR $row.owner_account_id != record::id($auth.account_id) OR $row.actor_principal_id != record::id($auth.principal_id)
+        OR $row.access_space_id != record::id($auth.access_space_id)
+        OR $resource.resource_kind != 'workspace' OR $resource.external_resource_id != $row.workspace_id
+        OR $resource.owner_account_id != $auth.account_id OR $resource.access_space_id != $auth.access_space_id
+        OR $grant.resource_id != $resource OR $grant.account_id != $auth.account_id
+        OR $grant.principal_id != $auth.principal_id OR $grant.access_space_id != $auth.access_space_id { RETURN false; };
+    -- A person sees the own claims again after a new login. Only the login that makes a claim can write it.
+    IF !$write { RETURN fn::mt109_has_workspace_access($row.workspace_id, 'read', 'fr.read'); };
+    RETURN $row.authority_session_id = $auth.id AND $row.authenticated_session_id = record::id($auth.id)
+        AND $grant.status = 'active' AND $grant.revoked_at = NONE
+        AND $grant.actions CONTAINS 'create' AND $grant.capability_ids CONTAINS 'fs.write'
+        AND fn::mt109_has_workspace_access($row.workspace_id, 'create', 'fs.write');
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt154_claim_receipt($row: object, $write: bool) {
+    IF $row.event_type != 'SESSION_CLAIMED' OR $row.source_component != 'parallel_swarm_state_recovery'
+        OR $row.aggregate_type != 'parallel_swarm_claim' OR $row.actor_kind != 'operator'
+        OR $row.workspace_id = NONE OR $row.wsids != [$row.workspace_id]
+        OR $row.session_run_id != $row.authenticated_session_id { RETURN false; };
+    RETURN fn::mt154_claim_origin($row, $write);
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt154_workspace_claim($row: object, $write: bool) {
+    LET $event = $row.event_ledger_event_id;
+    IF $event = NONE OR $row.scope_kind != 'workspace' OR $row.scope_id != $row.workspace_id OR $row.lane_kind != 'operator'
+        OR $row.session_id != $row.authenticated_session_id
+        OR $row.release_event_ledger_event_id != NONE OR $row.reclaim_event_ledger_event_id != NONE
+        OR $event.event_type != 'SESSION_CLAIMED' OR $event.source_component != 'parallel_swarm_state_recovery'
+        OR $event.aggregate_type != 'parallel_swarm_claim' OR $event.aggregate_id != $row.claim_id
+        OR $event.workspace_id != $row.workspace_id OR $event.authority_session_id != $row.authority_session_id { RETURN false; };
+    IF $write AND $row.status != 'active' { RETURN false; };
+    RETURN fn::mt154_claim_origin($row, $write);
+};
+
+DEFINE FIELD OVERWRITE principal_id ON TABLE knowledge_workbench_layout_states TYPE option<record<principals>>;
+
+DEFINE FIELD OVERWRITE automatic_since ON TABLE knowledge_rich_document_versions TYPE option<datetime>;
+
+DEFINE FIELD OVERWRITE automatic_in_session_id ON TABLE knowledge_rich_document_versions TYPE option<record<authenticated_sessions>>;
+
 -- WP012_REVISION_172_END
 
 COMMIT TRANSACTION;
@@ -10184,7 +10292,8 @@ FOR $source IN $workspace_delete_rows_8 { IF array::len(SELECT id FROM protected
             LET $entity_resources = array::concat($entity_loom_resources, $entity_document_resources);
             LET $view_entity = IF record::exists($entity_block) { $entity_block.content_type = 'view_def' AND $entity_block.workspace_id = $workspace } ELSE { $entity.detection_provenance.content_type = 'view_def' AND array::len($entity_resources) = 0 };
             IF !$view_entity AND array::len($entity_resources[WHERE id IN $resources.id AND lifecycle_state = 'active']) != 1 { RETURN false; };
-        } ELSE IF $entity.primary_source_id = NONE OR $entity.primary_source_id.workspace_id != $workspace OR !fn::mt109_has_grant('knowledge_source', record::id($entity.primary_source_id), 'delete', 'fs.write') { RETURN false; };
+        } ELSE IF !fn::mt167_module_node($entity.entity_kind, $entity.entity_key, $entity.primary_source_id)
+            AND ($entity.primary_source_id = NONE OR $entity.primary_source_id.workspace_id != $workspace OR !fn::mt109_has_grant('knowledge_source', record::id($entity.primary_source_id), 'delete', 'fs.write')) { RETURN false; };
         LET $workspace_delete_rows_13 = SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $entity.id;
         FOR $link IN $workspace_delete_rows_13 {
             IF $link.span_id.source_id.workspace_id != $workspace OR !fn::mt109_has_grant('knowledge_source', record::id($link.span_id.source_id), 'delete', 'fs.write') { RETURN false; };
@@ -10240,20 +10349,37 @@ DEFINE FUNCTION OVERWRITE fn::mt120_index_source_read($source: option<record<kno
         AND fn::mt109_source_read('knowledge_source', record::id($source), record::id($workspace), 'workspace', record::id($workspace));
 };
 DEFINE FUNCTION OVERWRITE fn::mt120_entity_read($entity: record<knowledge_entities>) {
-    IF !record::exists($entity) OR !fn::mt120_index_source_read($entity.primary_source_id, $entity.workspace_id) { RETURN false; };
+    IF !record::exists($entity) { RETURN false; };
+    LET $workspace = $entity.workspace_id;
     LET $evidence_rows = (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $entity);
-    FOR $evidence IN $evidence_rows {
-        IF !fn::mt120_index_source_read($evidence.span_id.source_id, $entity.workspace_id) { RETURN false; };
+    LET $evidence = $evidence_rows.span_id.source_id;
+    LET $module = fn::mt167_module_node($entity.entity_kind, $entity.entity_key, $entity.primary_source_id);
+    IF $module AND !fn::mt109_has_workspace_access(record::id($workspace), 'read', 'memory.read') { RETURN false; };
+    LET $sources = IF $module { $evidence } ELSE { array::append($evidence, $entity.primary_source_id) };
+    FOR $checked IN array::distinct($sources) {
+        IF !fn::mt120_index_source_read($checked, $workspace) { RETURN false; };
     };
     RETURN true;
 };
 DEFINE FUNCTION OVERWRITE fn::mt120_edge_read($edge: record<knowledge_edges>) {
-    IF !record::exists($edge) OR $edge.source_entity_id.workspace_id != $edge.workspace_id
-        OR $edge.target_entity_id.workspace_id != $edge.workspace_id
-        OR !fn::mt120_entity_read($edge.source_entity_id) OR !fn::mt120_entity_read($edge.target_entity_id) { RETURN false; };
-    LET $evidence_rows = (SELECT span_id FROM knowledge_edge_spans WHERE edge_id = $edge);
-    FOR $evidence IN $evidence_rows {
-        IF !fn::mt120_index_source_read($evidence.span_id.source_id, $edge.workspace_id) { RETURN false; };
+    IF !record::exists($edge) { RETURN false; };
+    LET $workspace = $edge.workspace_id;
+    LET $source = $edge.source_entity_id;
+    LET $target = $edge.target_entity_id;
+    IF $edge.source_entity_id.workspace_id != $workspace OR $edge.target_entity_id.workspace_id != $workspace
+        OR $source.workspace_id != $workspace OR $target.workspace_id != $workspace
+        OR !record::exists($source) OR !record::exists($target) { RETURN false; };
+    LET $source_evidence_rows = (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $source);
+    LET $source_evidence = $source_evidence_rows.span_id.source_id;
+    LET $target_evidence_rows = (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $target);
+    LET $target_evidence = $target_evidence_rows.span_id.source_id;
+    LET $edge_evidence_rows = (SELECT span_id FROM knowledge_edge_spans WHERE edge_id = $edge);
+    LET $edge_evidence = $edge_evidence_rows.span_id.source_id;
+    LET $module = fn::mt167_module_node($target.entity_kind, $target.entity_key, $target.primary_source_id);
+    IF $module AND !fn::mt109_has_workspace_access(record::id($workspace), 'read', 'memory.read') { RETURN false; };
+    LET $primaries = IF $module { [$source.primary_source_id] } ELSE { [$source.primary_source_id, $target.primary_source_id] };
+    FOR $checked IN array::distinct(array::concat($primaries, array::distinct($source_evidence), array::distinct($target_evidence), array::distinct($edge_evidence))) {
+        IF !fn::mt120_index_source_read($checked, $workspace) { RETURN false; };
     };
     RETURN true;
 };
@@ -10335,18 +10461,31 @@ DEFINE FUNCTION OVERWRITE fn::mt120_index_source_write($source: option<record<kn
         AND fn::mt109_has_workspace_access(record::id($workspace), 'read', 'memory.read');
 };
 DEFINE FUNCTION OVERWRITE fn::mt120_entity_write($entity: record<knowledge_entities>, $source: option<record<knowledge_sources>>, $workspace: record<workspaces>) {
-    IF !fn::mt120_index_source_write($source, $workspace) { RETURN false; };
-    FOR $evidence IN (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $entity) {
-        IF !fn::mt120_index_source_write($evidence.span_id.source_id, $workspace) { RETURN false; };
+    -- MT-168: write permissions only. Not for use inside a select permission without a new review.
+    LET $evidence_rows = (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $entity);
+    LET $evidence = $evidence_rows.span_id.source_id;
+    LET $module = fn::mt167_module_node($entity.entity_kind, $entity.entity_key, $source);
+    IF $module AND !fn::mt109_has_workspace_access(record::id($workspace), 'update', 'memory.propose') { RETURN false; };
+    LET $sources = IF $module { $evidence } ELSE { array::append($evidence, $source) };
+    FOR $checked IN array::distinct($sources) {
+        IF !fn::mt120_index_source_write($checked, $workspace) { RETURN false; };
     };
     RETURN true;
 };
 DEFINE FUNCTION OVERWRITE fn::mt120_edge_write($edge: record<knowledge_edges>, $source: record<knowledge_entities>, $target: record<knowledge_entities>, $workspace: record<workspaces>) {
-    IF $source.workspace_id != $workspace OR $target.workspace_id != $workspace
-        OR !fn::mt120_entity_write($source, $source.primary_source_id, $workspace)
-        OR !fn::mt120_entity_write($target, $target.primary_source_id, $workspace) { RETURN false; };
-    FOR $evidence IN (SELECT span_id FROM knowledge_edge_spans WHERE edge_id = $edge) {
-        IF !fn::mt120_index_source_write($evidence.span_id.source_id, $workspace) { RETURN false; };
+    -- MT-168: write permissions only. Not for use inside a select permission without a new review.
+    IF $source.workspace_id != $workspace OR $target.workspace_id != $workspace { RETURN false; };
+    LET $source_evidence_rows = (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $source);
+    LET $source_evidence = $source_evidence_rows.span_id.source_id;
+    LET $target_evidence_rows = (SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $target);
+    LET $target_evidence = $target_evidence_rows.span_id.source_id;
+    LET $edge_evidence_rows = (SELECT span_id FROM knowledge_edge_spans WHERE edge_id = $edge);
+    LET $edge_evidence = $edge_evidence_rows.span_id.source_id;
+    LET $module = fn::mt167_module_node($target.entity_kind, $target.entity_key, $target.primary_source_id);
+    IF $module AND !fn::mt109_has_workspace_access(record::id($workspace), 'update', 'memory.propose') { RETURN false; };
+    LET $primaries = IF $module { [$source.primary_source_id] } ELSE { [$source.primary_source_id, $target.primary_source_id] };
+    FOR $checked IN array::distinct(array::concat($primaries, array::distinct($source_evidence), array::distinct($target_evidence), array::distinct($edge_evidence))) {
+        IF !fn::mt120_index_source_write($checked, $workspace) { RETURN false; };
     };
     RETURN true;
 };
