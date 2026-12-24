@@ -1257,7 +1257,7 @@ fn render_album(
     let open_index = clicked_index.or(open_index);
     if let Some(open_idx) = open_index {
         let mut keep_open = true;
-        egui::Window::new("album-modal")
+        crate::app::centred(ui.ctx(), egui::Window::new("album-modal"))
             .id(egui::Id::new(("album-modal", ref_value)))
             .collapsible(false)
             .open(&mut keep_open)

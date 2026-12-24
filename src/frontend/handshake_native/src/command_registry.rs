@@ -1101,10 +1101,9 @@ pub fn effective_disabled(cmd: &AppCommand, ctx: EditorMenuEnableContext) -> boo
 
 pub fn editor_menu_command_enabled(command_id: &str, ctx: EditorMenuEnableContext) -> bool {
     match command_id {
-        CMD_WORKBENCH_SHOW_COMMANDS | CMD_WORKBENCH_QUICK_OPEN => true,
-        CMD_EDITOR_FILE_NEW | CMD_EDITOR_FILE_SAVE | CMD_EDITOR_FILE_SAVE_ALL => {
-            ctx.active_editor()
-        }
+        // A new document needs no open one.
+        CMD_WORKBENCH_SHOW_COMMANDS | CMD_WORKBENCH_QUICK_OPEN | CMD_EDITOR_FILE_NEW => true,
+        CMD_EDITOR_FILE_SAVE | CMD_EDITOR_FILE_SAVE_ALL => ctx.active_editor(),
         CMD_EDITOR_FILE_SAVE_AS
         | CMD_EDITOR_FILE_EXPORT_HTML
         | CMD_EDITOR_FILE_EXPORT_MD

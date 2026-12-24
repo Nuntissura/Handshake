@@ -485,6 +485,7 @@ impl NativeHost {
         let result = (|| -> Result<(PaneProjection, Option<String>)> {
             let committed = kumihimo_egui::workspace::project_with_chrome(&mut controller, surface, &mut bridge, &chrome)
                 .map_err(|error| error.to_string())?;
+            keep_pane_layers_behind_windows(ui.ctx(), &committed);
             let mut report = kumihimo_egui::FrameReport { generation: controller.snapshot().generation,
                 epoch: surface.epoch, control_limit: bridge.policy.max_regions * bridge.policy.tab_page_size,
                 ..Default::default() };
@@ -551,6 +552,13 @@ impl NativeHost {
             }
             }
             if interactive {kumihimo_egui::input::process(ui.ctx(), &mut controller, &projected, surface, &mut bridge, &mut input, &mut report);}
+            // The asset picks dividers and grips by their rectangle alone: a press on a window over them is the window's.
+            if interactive && ui.ctx().input(|i| i.pointer.primary_pressed()) {
+                let covered = input.active_capture().and_then(|capture| ui.ctx().layer_id_at(capture.press))
+                    .is_some_and(|layer| layer.order != egui::Order::Background
+                        && projected.frames.iter().all(|frame| frame.layer() != layer));
+                if covered {input.cancel("a window lies over the pane");}
+            }
             let diagnostic = projected.rejected.first().or_else(|| report.rejected.first()).cloned();
             let [horizontal, vertical] = legacy_dividers.map(|divider| {
                 divider.and_then(|divider| rendered_divider_bounds(&report, divider))
@@ -648,6 +656,37 @@ impl NativeHost {
         self.windows.clear();self.views.clear();self.resources.clear();self.scope=None;
         if result.controller_retired {observe(HostEvent::Shutdown);}
         result
+    }
+}
+
+/// Two layers that are never drawn: the docked panes lie on the first, the floating panes on the second. The host
+/// calls this before it shows any window, so every window, also every dialog, is in front of every pane.
+pub(crate) fn hold_pane_floors(ctx: &egui::Context) -> [egui::LayerId; 2] {
+    ["hsk-docked-panes", "hsk-floating-panes"].map(|name| {
+        let floor = egui::LayerId::new(egui::Order::Middle, egui::Id::new(name));
+        // egui lists a floor only with a layer on it.
+        ctx.set_sublayer(floor, egui::LayerId::new(egui::Order::Middle, floor.id.with("mark")));
+        floor
+    })
+}
+
+/// The asset paints the panes on layers that are no egui `Area`. egui does not know such a layer: it paints it
+/// above every window, and takes the pointer on it for the background, so dialogs were hidden behind the panes and
+/// the wheel scrolled nothing. An `Area` of the same identity makes each layer known, and a floor under it keeps it
+/// behind every window, also after a click on it has raised it.
+fn keep_pane_layers_behind_windows(ctx: &egui::Context, projected: &kumihimo_egui::workspace::Projection) {
+    let mut layers: BTreeMap<u64, (egui::LayerId, egui::Rect, bool)> = BTreeMap::new();
+    for frame in &projected.frames {
+        let (layer, bounds) = (frame.layer(), kumihimo_egui::to_egui(frame.bounds));
+        layers.entry(layer.id.value()).and_modify(|known| known.1 = known.1.union(bounds))
+            .or_insert((layer, bounds, frame.z_root.is_none()));
+    }
+    let floors = hold_pane_floors(ctx);
+    for (layer, bounds, docked) in layers.into_values() {
+        egui::Area::new(layer.id).order(layer.order).fixed_pos(bounds.min).movable(false).constrain(false)
+            .sense(egui::Sense::hover())
+            .show(ctx, |ui| { ui.allocate_space(bounds.size()); });
+        ctx.set_sublayer(floors[usize::from(!docked)], layer);
     }
 }
 

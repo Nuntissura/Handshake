@@ -194,6 +194,18 @@ fn valid_token(token: &str) -> bool {
     token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+/// The first requests after a cold start of the backend take longer than an ordinary one.
+pub(crate) const SIGN_IN_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Why a sign-in request got no answer: a backend that is only slow is not called unavailable.
+pub(crate) fn sign_in_send_error(error: reqwest::Error) -> &'static str {
+    if error.is_timeout() && !error.is_connect() {
+        "The backend is running but did not answer in time. Try again in a moment."
+    } else {
+        "Backend unavailable"
+    }
+}
+
 pub async fn setup_required(
     _client: &reqwest::Client,
     backend: &str,
@@ -201,9 +213,10 @@ pub async fn setup_required(
 ) -> Result<bool, String> {
     let client = &crate::backend_client::shared_http_client();
     let value = channel_request(client.get(format!("{backend}/authority/setup")), channel)?
+        .timeout(SIGN_IN_REQUEST_TIMEOUT)
         .send()
         .await
-        .map_err(|_| "Backend unavailable")?;
+        .map_err(sign_in_send_error)?;
     let value = checked_json(value).await?;
     value
         .get("setup_required")
@@ -221,9 +234,10 @@ pub async fn setup_owner(
     let client = &crate::backend_client::shared_http_client();
     let response = channel_request(client.post(format!("{backend}/authority/setup")), channel)?
         .json(&serde_json::json!({"account_name": account_name, "password": password}))
+        .timeout(SIGN_IN_REQUEST_TIMEOUT)
         .send()
         .await
-        .map_err(|_| "Backend unavailable")?;
+        .map_err(sign_in_send_error)?;
     checked_json(response).await.map(|_| ())
 }
 
@@ -237,9 +251,10 @@ pub async fn login(
     let client = &crate::backend_client::shared_http_client();
     let credential = channel_request(client.post(format!("{backend}/authority/login")), &channel)?
         .json(&serde_json::json!({"account_name": account_name, "password": password}))
+        .timeout(SIGN_IN_REQUEST_TIMEOUT)
         .send()
         .await
-        .map_err(|_| "Backend unavailable")?;
+        .map_err(sign_in_send_error)?;
     #[cfg(feature = "integration")]
     if !credential.status().is_success() {
         eprintln!("NATIVE_AUTH_PROOF phase=owner-login status={}", credential.status());
@@ -255,9 +270,10 @@ pub async fn login(
         "access_space_id": credential.get("access_space_id"),
         "authentication_token": credential.get("token"),
     }))
+    .timeout(SIGN_IN_REQUEST_TIMEOUT)
     .send()
     .await
-    .map_err(|_| "Backend unavailable")?;
+    .map_err(sign_in_send_error)?;
     #[cfg(feature = "integration")]
     if !response.status().is_success() {
         eprintln!("NATIVE_AUTH_PROOF phase=session-exchange status={}", response.status());
@@ -346,7 +362,8 @@ pub async fn activate_workspace(
                 .json(&serde_json::json!({
                     "workspace_id": workspace_id,
                     "operation_id": operation_id,
-                })),
+                }))
+                .timeout(SIGN_IN_REQUEST_TIMEOUT),
         )
         .map_err(WorkspaceActivationError::Denied)?;
     let response = client

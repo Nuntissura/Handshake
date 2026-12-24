@@ -46,6 +46,11 @@ use crate::workspace_settings::SyntaxPaletteMode;
 /// [`Minimap::with_width`].
 pub const DEFAULT_MINIMAP_WIDTH: f32 = 80.0;
 
+/// The tallest a minimap row is drawn.
+const MAX_ROW_HEIGHT: f32 = 3.0;
+/// A line this long or longer fills the width of the minimap.
+const FULL_WIDTH_COLUMNS: usize = 80;
+
 /// The translucent overlay marking the lines currently in the editor viewport (MT impl note). A UI
 /// affordance (like the find-match tint), NOT a syntax token — the one explicit RGBA the contract
 /// names for the minimap. The contract names `from_rgba_unmultiplied(255,255,255,30)`; that ctor is
@@ -225,6 +230,7 @@ impl Minimap {
         &self,
         ui: &mut egui::Ui,
         row_colors: &[egui::Color32],
+        row_lengths: &[usize],
         visible_range: Range<usize>,
         total_lines: usize,
     ) -> MinimapResponse {
@@ -247,7 +253,8 @@ impl Minimap {
         // different length if the panel just resized; paint against the cache length (it refreshes next
         // frame) so the click math + the paint never index out of range.
         let painted_rows = row_colors.len().max(1);
-        let row_height = (panel_height / painted_rows as f32).max(1.0);
+        // A short file stays short: rows are never stretched into blocks to fill the column.
+        let row_height = (panel_height / painted_rows as f32).clamp(1.0, MAX_ROW_HEIGHT);
 
         // Batch every row rect into ONE shape (MT impl note 1: a single draw call, not `painted_rows`).
         // PERF (MT-002 frame budget): RUN-LENGTH-MERGE consecutive rows that share a color into a single
@@ -256,20 +263,32 @@ impl Minimap {
         // from O(painted_rows) toward O(color-runs) with a pixel-identical result (adjacent same-color
         // rects tessellate to the same fill). Worst case (every row a different color) is unchanged.
         let mut shapes: Vec<egui::Shape> = Vec::with_capacity(painted_rows + 1);
+        let length = |row: usize| {
+            row_lengths
+                .get(row)
+                .map_or(0, |&length| length.min(FULL_WIDTH_COLUMNS))
+        };
         let mut run_start = 0usize;
         while run_start < row_colors.len() {
             let color = row_colors[run_start];
+            let columns = length(run_start);
             let mut run_end = run_start + 1;
-            while run_end < row_colors.len() && row_colors[run_end] == color {
+            while run_end < row_colors.len()
+                && row_colors[run_end] == color
+                && length(run_end) == columns
+            {
                 run_end += 1;
             }
-            let y0 = rect.top() + run_start as f32 * row_height;
-            let y1 = rect.top() + run_end as f32 * row_height;
-            let run_rect = egui::Rect::from_min_max(
-                egui::pos2(rect.left(), y0),
-                egui::pos2(rect.left() + self.width, y1),
-            );
-            shapes.push(egui::Shape::rect_filled(run_rect, 0.0, color));
+            if columns > 0 {
+                let y0 = rect.top() + run_start as f32 * row_height;
+                let y1 = rect.top() + run_end as f32 * row_height;
+                let width = self.width * columns as f32 / FULL_WIDTH_COLUMNS as f32;
+                let run_rect = egui::Rect::from_min_max(
+                    egui::pos2(rect.left(), y0),
+                    egui::pos2(rect.left() + width, y1),
+                );
+                shapes.push(egui::Shape::rect_filled(run_rect, 0.0, color));
+            }
             run_start = run_end;
         }
 

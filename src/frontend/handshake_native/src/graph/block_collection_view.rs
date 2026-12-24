@@ -1953,7 +1953,7 @@ impl BlockCollectionView {
         let mutation_enabled = !self.in_flight;
         let mut event = None;
         let mut open = true;
-        egui::Window::new("New view")
+        crate::app::centred(ui.ctx(), egui::Window::new("New view"))
             .collapsible(false)
             // The MCP snapshot is rendered on a fresh AccessKit context. A content-sized
             // first-frame window enters egui's invisible sizing pass, which marks its controls

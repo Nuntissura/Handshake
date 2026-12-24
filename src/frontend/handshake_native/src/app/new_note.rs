@@ -80,7 +80,7 @@ enum LeavingChoice {
 fn leaving_dialog(ctx: &egui::Context, message: &str, can_try_again: bool) -> Option<LeavingChoice> {
     let mut choice = None;
     let id = egui::Id::new("new-note-leaving-dialog");
-    egui::Window::new("Unsaved notes").id(id).collapsible(false).resizable(false).show(ctx, |ui| {
+    crate::app::centred(ctx, egui::Window::new("Unsaved notes")).id(id).collapsible(false).resizable(false).show(ctx, |ui| {
         ui.ctx().accesskit_node_builder(id, |node| {
             node.set_role(egui::accesskit::Role::Dialog);
             node.set_author_id("new-note.leaving.dialog".to_owned());

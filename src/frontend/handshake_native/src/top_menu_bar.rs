@@ -797,7 +797,7 @@ impl MenuBar {
                     "menu.file.new-document",
                     "New Document",
                     Some("Ctrl+N"),
-                    active,
+                    true,
                     MenuBarAction::EditorCommand(crate::command_registry::CMD_EDITOR_FILE_NEW),
                     action,
                 );

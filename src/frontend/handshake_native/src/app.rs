@@ -4677,6 +4677,11 @@ enum UnsavedCloseChoice {
     Cancel,
 }
 
+/// Where a dialog first appears: in the middle of the window. The person can move it.
+pub(crate) fn centred<'a>(ctx: &egui::Context, window: egui::Window<'a>) -> egui::Window<'a> {
+    window.pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center())
+}
+
 /// Ask what to do with unsaved text. The author ids are `{author}.dialog`, `.save`, `.discard`, `.cancel`.
 fn unsaved_close_dialog(
     ctx: &egui::Context,
@@ -4686,7 +4691,7 @@ fn unsaved_close_dialog(
     author: &str,
 ) -> Option<UnsavedCloseChoice> {
     let mut choice = None;
-    egui::Window::new(title)
+    centred(ctx, egui::Window::new(title))
         .id(egui::Id::new(id))
         .collapsible(false)
         .resizable(false)
@@ -7228,6 +7233,17 @@ fn default_panes() -> Vec<PaneRecord> {
             )
         })
         .collect()
+}
+
+/// The page that shows this content. The Loom block of a note has the id of its document (`KRD-`), so
+/// it opens as the note.
+fn page_of(pane_type: PaneType, content_id: Option<&str>) -> PaneType {
+    match content_id {
+        Some(id) if pane_type == PaneType::LoomBlock && id.starts_with("KRD-") => {
+            PaneType::LoomWikiPage
+        }
+        _ => pane_type,
+    }
 }
 
 /// Register a `PlaceholderPaneFactory` for every `PaneType` variant. Concrete factories override
@@ -14600,7 +14616,7 @@ impl HandshakeApp {
                 Some(document_id.clone()),
             ),
             QuickSwitcherTarget::LoomBlock { block_id } => (
-                PaneType::LoomBlock.label().to_owned(),
+                page_of(PaneType::LoomBlock, Some(block_id)).label().to_owned(),
                 Some(block_id.clone()),
             ),
             QuickSwitcherTarget::BlockCollectionView { view_block_id } => (
@@ -15121,6 +15137,9 @@ impl HandshakeApp {
             }
             "theme.toggle" => {
                 self.current_theme = self.current_theme.toggled();
+                self.apply_settings_outcome(crate::settings_dialog::SettingsOutcome::ThemeChanged(
+                    crate::workspace_settings::WorkspaceTheme::from_hs_theme(self.current_theme),
+                ));
                 self.apply_theme_if_changed(ctx);
                 true
             }
@@ -16033,13 +16052,7 @@ impl HandshakeApp {
                 ctx.request_repaint();
                 true
             }
-            cr::CMD_EDITOR_FILE_NEW => {
-                if self.active_editor_target(ctx).is_none() {
-                    tracing::info!("editor New Document requires an active editor target; no-op");
-                    return false;
-                }
-                self.open_new_note()
-            }
+            cr::CMD_EDITOR_FILE_NEW => self.open_new_note(),
             // ── Command Palette / Quick Switcher -> the ONE WP-011 palette / switcher (no second one) ──
             cr::CMD_WORKBENCH_SHOW_COMMANDS => {
                 self.open_command_palette();
@@ -17277,7 +17290,7 @@ impl HandshakeApp {
 
         let mut retry = false;
         let palette = self.current_theme.palette();
-        egui::Window::new("Notes document load failed")
+        centred(ctx, egui::Window::new("Notes document load failed"))
             .id(egui::Id::new("notes-document-load-failure-window"))
             .collapsible(false)
             .resizable(false)
@@ -21044,17 +21057,18 @@ impl HandshakeApp {
         content_id: String,
         label: &str,
     ) -> Option<String> {
-        let surface = pane_type.label();
-        let existing_tab_pane = self.navigator_existing_tab_pane(&pane_type, &content_id);
-        let pane_id = existing_tab_pane
-            .clone()
-            .or_else(|| self.navigator_target_pane(&pane_type))?;
         let sidebar_block_to_bind =
             if matches!(pane_type, PaneType::LoomBlock) && !content_id.is_empty() {
                 Some(content_id.clone())
             } else {
                 None
             };
+        let pane_type = page_of(pane_type, Some(&content_id));
+        let surface = pane_type.label();
+        let existing_tab_pane = self.navigator_existing_tab_pane(&pane_type, &content_id);
+        let pane_id = existing_tab_pane
+            .clone()
+            .or_else(|| self.navigator_target_pane(&pane_type))?;
         // Reopening a Notes document MUST re-dispatch its authoritative load, even when a tab for it
         // already exists.
         //
@@ -21115,6 +21129,7 @@ impl HandshakeApp {
             .keys()
             .find(|candidate| candidate.as_ref() == pane_id)
             .cloned()?;
+        let pane_type = page_of(pane_type, Some(&content_id));
         let surface = pane_type.label();
         let doc_to_reload = (matches!(pane_type, PaneType::LoomWikiPage) && !content_id.is_empty())
             .then(|| content_id.clone());
@@ -22217,7 +22232,7 @@ impl HandshakeApp {
     }
 
     /// Open the pane a drawer card links to (AC-023-12): Agenda -> the daily-journal pane, Lists -> the
-    /// block-collections pane, Notes -> the Loom-block pane. Routes through the same
+    /// block-collections pane, Notes -> the Notes pane. Routes through the same
     /// `open_content_on_active_pane` primitive the command palette / menu navigation use, so the card
     /// opens a REAL pane (not a fake nav).
     fn open_drawer_card_pane(&mut self, kind: crate::stash_shelf::DrawerCardKind) -> bool {
@@ -22230,7 +22245,7 @@ impl HandshakeApp {
                 self.open_content_on_active_pane(Self::block_collections_pane_type(), None)
             }
             DrawerCardKind::Notes => {
-                self.open_content_on_active_pane(PaneType::LoomBlock, Some("note".to_owned()))
+                self.open_content_on_active_pane(PaneType::LoomWikiPage, None)
             }
             // Mail has no pane (handled as a tooltip upstream); never routed here.
             DrawerCardKind::Mail => false,
@@ -25218,7 +25233,7 @@ impl HandshakeApp {
         let mut apply = false;
         let mut cancel = false;
         let target_workspace_id = dialog.workspace_id.clone();
-        let shown = egui::Window::new("Open Workspace Folder")
+        let shown = centred(ctx, egui::Window::new("Open Workspace Folder"))
             .id(egui::Id::new(WORKSPACE_ROOT_DIALOG_AUTHOR_ID))
             .collapsible(false)
             .resizable(false)
@@ -25362,7 +25377,7 @@ impl HandshakeApp {
             self.model_session_launch_status = Some(status.clone());
         }
 
-        let shown = egui::Window::new("Launch Model Session")
+        let shown = centred(ctx, egui::Window::new("Launch Model Session"))
             .id(egui::Id::new(MODEL_SESSION_LAUNCH_DIALOG_AUTHOR_ID))
             .collapsible(false)
             .resizable(false)
@@ -25599,6 +25614,9 @@ impl HandshakeApp {
             // ── Wired (target exists) ──────────────────────────────────────────────────────────────
             MenuBarAction::ToggleTheme => {
                 self.current_theme = self.current_theme.toggled();
+                self.apply_settings_outcome(crate::settings_dialog::SettingsOutcome::ThemeChanged(
+                    crate::workspace_settings::WorkspaceTheme::from_hs_theme(self.current_theme),
+                ));
                 // Apply the new palette THIS frame so the menu's checkmark + the shell flip together
                 // with no one-frame flicker (red-team R4).
                 self.apply_theme_if_changed(ctx);
@@ -25935,7 +25953,7 @@ impl HandshakeApp {
             (pane.map(|pane| pane.to_string()), local, cross)
         });
         let mut open = self.undo_history_open;
-        egui::Window::new("Undo History")
+        centred(ctx, egui::Window::new("Undo History"))
             .id(egui::Id::new("undo-history-inspector"))
             .open(&mut open)
             .resizable(true)
@@ -36628,6 +36646,7 @@ impl HandshakeApp {
         } else {
             None
         };
+        let pane_type = page_of(pane_type, content_id.as_deref());
         let doc_to_reload = if matches!(pane_type, PaneType::LoomWikiPage) {
             content_id.as_ref()
                 .filter(|id| !id.is_empty() && !crate::editor_pane_factories::is_new_note_id(id)).cloned()
@@ -37924,6 +37943,9 @@ impl HandshakeApp {
         // Restore per-pane tab state.
         self.retain_lane_diagnostics_state(&|_| false);
         self.tab_bar_states = snapshot.tab_bars.into_iter().collect();
+        for bar in self.tab_bar_states.values_mut() {
+            bar.retype_tabs(page_of);
+        }
         let legacy_module_binding = snapshot.pane_modules.is_empty();
         *self.editor_mounts.secondary.atelier_modules.lock()
             .unwrap_or_else(|p| p.into_inner()) = snapshot.pane_modules.into_iter()
@@ -39220,6 +39242,8 @@ impl HandshakeApp {
     }
 
     pub fn ui(&mut self, ctx: &egui::Context) {
+        // Before any window is shown: the panes stay behind all of them.
+        crate::kumihimo::hold_pane_floors(ctx);
         self.prepare_kumihimo(ctx);
         if !self.capturing_snapshot {
             let windows = self
@@ -39642,6 +39666,13 @@ impl HandshakeApp {
             ctx.request_repaint();
         }
 
+        let new_chord = !suppress_global_chords
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N));
+        if new_chord {
+            self.dispatch_palette_action(ctx, crate::command_registry::CMD_EDITOR_FILE_NEW);
+            ctx.request_repaint();
+        }
+
         // MT-031: active-editor clipboard fallback for model-driven keyboard paths. A real focused pane
         // consumes Ctrl/Cmd+C/X/V in its own render path; this top-level fallback only fires when no egui
         // widget currently owns focus, so it does not steal paste from text inputs, the command palette,
@@ -39774,6 +39805,10 @@ impl HandshakeApp {
                     );
                     if response.clicked() {
                         self.current_theme = self.current_theme.toggled();
+                        // As in Settings, so that the next settings load keeps the choice.
+                        self.apply_settings_outcome(crate::settings_dialog::SettingsOutcome::ThemeChanged(
+                            crate::workspace_settings::WorkspaceTheme::from_hs_theme(self.current_theme),
+                        ));
                         ui.ctx().request_repaint();
                     }
                 });
@@ -40194,7 +40229,7 @@ impl HandshakeApp {
             let pane_type = if request.content_type == "view_def" {
                 Self::block_collections_pane_type()
             } else {
-                PaneType::LoomBlock
+                page_of(PaneType::LoomBlock, Some(&request.block_id))
             };
             let pane_type_label = pane_type.label();
             let origin_pane_id = request.origin_pane_id.clone();
@@ -43343,6 +43378,12 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
     }
 
     fn open_loom_block(&mut self, block_id: &str) -> crate::quick_switcher::NavDispatchOutcome {
+        if page_of(PaneType::LoomBlock, Some(block_id)) == PaneType::LoomWikiPage {
+            let outcome = self.open_document(block_id);
+            let workspace = self.active_project_id.clone();
+            self.bind_sidebar_active_block(&workspace, block_id);
+            return outcome;
+        }
         let label = self
             .nav_pending_label
             .clone()

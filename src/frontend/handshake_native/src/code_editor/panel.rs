@@ -9287,9 +9287,26 @@ impl CodeEditorPanel {
                 let version = self.document.revision();
                 let row_colors = self.minimap_row_colors(painted_rows, ratio, dark_mode, version);
 
-                let response =
-                    self.minimap
-                        .render(ui, &row_colors, visible_buffer_range.clone(), total_lines);
+                let row_lengths: Vec<usize> = self.with_buffer(|b| {
+                    (0..painted_rows)
+                        .map(|row| {
+                            let line = Minimap::line_for_row(row, ratio);
+                            let start = b.line_to_byte(line).unwrap_or_else(|| b.len_bytes());
+                            let end = b.line_to_byte(line + 1).unwrap_or_else(|| b.len_bytes());
+                            // The line break is not part of what the row shows.
+                            end.saturating_sub(start)
+                                .saturating_sub(usize::from(end < b.len_bytes()))
+                        })
+                        .collect()
+                });
+
+                let response = self.minimap.render(
+                    ui,
+                    &row_colors,
+                    &row_lengths,
+                    visible_buffer_range.clone(),
+                    total_lines,
+                );
                 // Store the minimap's TRUE content rect (exactly the configured width) for the AC-006
                 // midpoint-click geometry + AC-003 width assertion — the enclosing SidePanel adds frame
                 // margins around this, so the panel's outer rect is wider.

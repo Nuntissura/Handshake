@@ -358,7 +358,7 @@ pub fn render_code_symbol_search_dialog(
     let mut open = true;
     let prev_query = state.query.clone();
 
-    egui::Window::new("Insert code reference")
+    crate::app::centred(ctx, egui::Window::new("Insert code reference"))
         .id(egui::Id::new(CODE_SYMBOL_SEARCH_AUTHOR_ID))
         .collapsible(false)
         .resizable(false)

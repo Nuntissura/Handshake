@@ -1384,9 +1384,12 @@ impl HandpickHost {
             self.error = Some(format!("Search admission failed ({error}); restart the search or narrow the query"));
             return;
         }
-        let items: Vec<_> = descriptors.into_iter().zip(&rows).map(|(item, hit)| handpick::PickerItem {
-            item, category: header_category(hit), location: header_location(hit), highlights: Vec::new(), preview: None,
-        }).collect();
+        // `rows` keeps every loaded hit for the paging offset; the list shows each note once.
+        let items: Vec<_> = descriptors.into_iter().zip(&rows)
+            .filter(|(_, hit)| !crate::quick_switcher::is_doubled_note(hit, &rows))
+            .map(|(item, hit)| handpick::PickerItem {
+                item, category: header_category(hit), location: header_location(hit), highlights: Vec::new(), preview: None,
+            }).collect();
         let coverage = handpick::ResultCategory::ALL.into_iter().filter_map(|category| {
             let loaded = items.iter().filter(|row| row.category == category).count() as u32;
             (loaded > 0).then_some(handpick::PickerCoverage { category, status, loaded,

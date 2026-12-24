@@ -434,6 +434,16 @@ pub fn resolve_open_target(hit: &LoomGraphSearchHit) -> QuickSwitcherTarget {
     open_target_for_hit(hit)
 }
 
+/// A note is found twice, as its Loom block and as its document. One note has one line: the block's stays.
+pub(crate) fn is_doubled_note(hit: &LoomGraphSearchHit, all: &[LoomGraphSearchHit]) -> bool {
+    if hit.source_kind != "document" {
+        return false;
+    }
+    let target = resolve_open_target(hit);
+    target.enabled()
+        && all.iter().any(|other| other.source_kind == "loom_block" && resolve_open_target(other) == target)
+}
+
 /// Read a non-empty trimmed STRING field out of a hit's `metadata` object (port of the React
 /// `metadataString`). Returns `None` when metadata is not an object, the key is absent, the value is
 /// not a string, or the string is blank.
@@ -472,13 +482,14 @@ fn content_type_from_hit(hit: &LoomGraphSearchHit) -> Option<String> {
 
 /// Resolve the rich-document id for a hit, requiring the `KRD-` prefix (port of the React
 /// `documentIdFromLoomSearchHit`): metadata `rich_document_id`, then `document_id`, then the block's
-/// `document_id`, then — for a `document` source kind — the hit's own `ref_id`.
+/// `document_id`, then — for a `document`, and for the Loom block of a note, which has the id of its
+/// document — the hit's own `ref_id`.
 fn document_id_from_hit(hit: &LoomGraphSearchHit) -> Option<String> {
     let candidate = metadata_string(hit, "rich_document_id")
         .or_else(|| metadata_string(hit, "document_id"))
         .or_else(|| block_document_id(hit))
         .or_else(|| {
-            if hit.source_kind == "document" {
+            if matches!(hit.source_kind.as_str(), "document" | "loom_block") {
                 let t = hit.ref_id.trim();
                 if t.is_empty() {
                     None
@@ -1057,7 +1068,7 @@ impl SearchManager {
         self.loading = false;
         match delivery.outcome {
             Ok(hits) => {
-                self.results = hits;
+                self.results = hits.iter().filter(|hit| !is_doubled_note(hit, &hits)).cloned().collect();
                 self.error = None;
             }
             Err(msg) => {

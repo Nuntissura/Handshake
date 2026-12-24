@@ -395,7 +395,7 @@ pub fn render_preview(
     let mut action = PreviewAction::None;
     let window_id = egui::Id::new(("code-editor-rename-preview", instance));
 
-    egui::Window::new("Rename Preview")
+    crate::app::centred(ctx, egui::Window::new("Rename Preview"))
         .id(window_id)
         .collapsible(false)
         .resizable(true)

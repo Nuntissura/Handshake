@@ -621,7 +621,7 @@ impl LoomFolderTree {
         }
         if let Some((folder_id, title, descendant_count)) = self.delete_draft.clone() {
             let mut close = false;
-            egui::Window::new("Delete folder")
+            crate::app::centred(ui.ctx(), egui::Window::new("Delete folder"))
                 .collapsible(false)
                 .resizable(false)
                 .show(ui.ctx(), |ui| {
@@ -706,7 +706,7 @@ fn render_cabinet_edit(ui: &egui::Ui, state: &mut cabinet_host::State) -> Option
     };
     let mut submit = false;
     let mut cancel = false;
-    egui::Window::new(title).collapsible(false).resizable(false).show(ui.ctx(), |ui| {
+    crate::app::centred(ui.ctx(), egui::Window::new(title)).collapsible(false).resizable(false).show(ui.ctx(), |ui| {
         let input = ui.add(egui::TextEdit::singleline(state.edit_text_mut()).hint_text("Folder name"));
         set_accessible_text_input(ui, input.id, input_id, "Folder name");
         submit |= input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

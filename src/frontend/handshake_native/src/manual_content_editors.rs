@@ -1012,7 +1012,8 @@ Save your work before you select Reset layout in the confirmation dialog. Before
 the dialog keeps the layout. A workspace or account change cancels the request. Detached panes close through \
 their normal lifecycle before the reset applies. Models inspect layout.reset.dialog, then use \
 layout.reset.cancel or layout.reset.confirm and inspect the resulting panes again. A pane that says 'This \
-page has no content in this version yet.' has no function behind it.\n\n\
+page has no content in this version yet.' has no function behind it. A Loom item that is not a note says that \
+it cannot be shown as a page yet.\n\n\
 When something waits for you or has stopped, one line stands at the top of the window. It appears only with \
 an open workspace, and Handshake looks again every 30 seconds. It says how many things wait for you \
 (waiting-items.count); \"At least\" before the number means that not every request was looked at or could be \

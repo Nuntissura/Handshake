@@ -577,7 +577,11 @@ impl PaneFactory for PlaceholderPaneFactory {
         ui.vertical_centered(|ui| {
             ui.add_space(8.0);
             ui.label(ctx.record.pane_type.label());
-            ui.label("This page has no content in this version yet.");
+            if self.pane_type == PaneType::LoomBlock {
+                ui.label("This item is not a note and cannot be shown as a page yet.");
+            } else {
+                ui.label("This page has no content in this version yet.");
+            }
             // WP-KERNEL-012 MT-080 REMEDIATION (honest surfaces): show the CONTENT the pane was opened
             // on (e.g. a quick-switcher `WP:{id}` / `MT:{id}` hit or a Loom block id) so a navigation
             // that lands on a not-yet-built surface visibly carries its target instead of silently

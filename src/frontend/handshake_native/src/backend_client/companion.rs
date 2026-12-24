@@ -393,7 +393,7 @@ impl BrowserImport {
         }
         let mut open = true;
         let width = (ctx.content_rect().width() - 40.).clamp(200., 430.);
-        egui::Window::new("Browser import").id(egui::Id::new("companion.window")).open(&mut open)
+        crate::app::centred(ctx, egui::Window::new("Browser import")).id(egui::Id::new("companion.window")).open(&mut open)
             .collapsible(false).min_width(180.).default_width(width)
             .default_height((ctx.content_rect().height()-85.).clamp(240.,520.)).vscroll(true).show(ctx,|ui|{
             ui.spacing_mut().interact_size.y = 34.;

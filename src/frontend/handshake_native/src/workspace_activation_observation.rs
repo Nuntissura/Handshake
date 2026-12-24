@@ -168,12 +168,16 @@ pub(crate) async fn fetch_workspace_activation_observation(
         .pop_if_empty()
         .extend(["authority", "workspaces", workspace_id, "activation", &operation]);
     let request = context
-        .authorize(client.get(url))
+        .authorize(client.get(url).timeout(crate::local_account::SIGN_IN_REQUEST_TIMEOUT))
         .map_err(WorkspaceActivationObservationError::Request)?;
     let response = client
         .execute(request)
         .await
-        .map_err(|error| WorkspaceActivationObservationError::Transport(error.to_string()))?;
+        .map_err(|error| WorkspaceActivationObservationError::Transport(if error.is_timeout() {
+            crate::local_account::sign_in_send_error(error).to_owned()
+        } else {
+            error.to_string()
+        }))?;
     let status = response.status();
     context.observe_status(status);
     if !context.is_active() {

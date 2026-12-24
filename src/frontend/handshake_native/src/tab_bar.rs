@@ -415,6 +415,23 @@ impl TabBarState {
             .unwrap_or(appended)
     }
 
+    /// Give every tab the page that shows its content. Tabs that become the same one are one tab.
+    pub(crate) fn retype_tabs(&mut self, page_of: fn(PaneType, Option<&str>) -> PaneType) {
+        let active = self.active_index;
+        let mut kept: Vec<TabState> = Vec::with_capacity(self.tabs.len());
+        for (index, mut tab) in std::mem::take(&mut self.tabs).into_iter().enumerate() {
+            tab.pane_type = page_of(tab.pane_type, tab.content_id.as_deref());
+            let position = kept.iter().position(|other| other.dedup_key() == tab.dedup_key());
+            if index == active {
+                self.active_index = position.unwrap_or(kept.len());
+            }
+            if position.is_none() {
+                kept.push(tab);
+            }
+        }
+        self.tabs = kept;
+    }
+
     /// Insert a tab at a SPECIFIC position (used by inter-pane drop). De-duplicates by key; if the
     /// tab already exists it is activated in place. `insert_before` clamps to the end
     /// ([`usize::MAX`] appends). Pin stabilization runs after insertion so pinned tabs stay leading.
