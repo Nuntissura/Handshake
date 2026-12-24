@@ -434,17 +434,18 @@ pub(crate) fn find_code_nav_files(
         let mut seen = HashSet::new();
         for path in given {
             let path = normalize_source_relative_path(path)?;
-            if !seen.insert(path.clone()) {
-                continue;
-            }
-            let mut folders = path.split('/');
-            folders.next_back();
-            if folders.any(|name| ALWAYS_SKIPPED_DIRS.contains(&name)) || !filter.allows(&path) {
-                found.skipped += 1;
-                continue;
-            }
             match file_without_links(&root_dir, &path) {
-                Ok(Some(file)) => found.files.push((path, file)),
+                Ok(Some((path, file))) => {
+                    let mut folders = path.split('/');
+                    folders.next_back();
+                    if folders.any(|name| ALWAYS_SKIPPED_DIRS.contains(&name))
+                        || !filter.allows(&path)
+                    {
+                        found.skipped += 1;
+                    } else if seen.insert(path.clone()) {
+                        found.files.push((path, file));
+                    }
+                }
                 Ok(None) => found.skipped += 1,
                 Err(error)
                     if matches!(
@@ -484,8 +485,9 @@ pub(crate) fn find_code_nav_files(
     Ok(found)
 }
 
-/// The file at `path` in `root_dir`; `None` when a part of the path is a link, or when it is no file.
-fn file_without_links(root_dir: &Path, path: &str) -> std::io::Result<Option<PathBuf>> {
+/// The file at `path` in `root_dir`, with its path as the disk writes it: Windows finds it in any letter case, but it is
+/// one file. `None` when a part of the path is a link, or when it is no file.
+fn file_without_links(root_dir: &Path, path: &str) -> std::io::Result<Option<(String, PathBuf)>> {
     let mut file = root_dir.to_path_buf();
     let mut is_file = false;
     for name in path.split('/') {
@@ -496,7 +498,20 @@ fn file_without_links(root_dir: &Path, path: &str) -> std::io::Result<Option<Pat
         }
         is_file = kind.is_file();
     }
-    Ok(is_file.then_some(file))
+    if !is_file {
+        return Ok(None);
+    }
+    let on_disk = std::fs::canonicalize(&file)?;
+    Ok(on_disk
+        .strip_prefix(std::fs::canonicalize(root_dir)?)
+        .ok()
+        .map(|on_disk| {
+            let names: Vec<_> = on_disk
+                .components()
+                .map(|name| name.as_os_str().to_string_lossy())
+                .collect();
+            (names.join("/"), file)
+        }))
 }
 
 /// What an index run read of the files of a folder.
