@@ -1008,10 +1008,11 @@ pub(crate) async fn stored_index_rows(
     .ok_or_else(|| StorageError::Database("the stored index rows gave no answer".to_owned()))
 }
 
-/// The stored files of a folder with these paths, by the key that must be unique. For the ids of a portion only, like
-/// `stored_index_rows`.
+/// The stored files of a folder with these paths which the login may read, by the key that must be unique. A file that
+/// it may not read counts as new: storing it fails with the path that is taken, not with a refusal.
 pub(crate) async fn stored_files(
     storage: &SurrealStorage,
+    workspace_id: &str,
     root_id: &str,
     paths: Vec<String>,
 ) -> StorageResult<HashMap<String, String>> {
@@ -1034,8 +1035,17 @@ pub(crate) async fn stored_files(
         },
     )
     .await?;
+    if files.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let readable = super::readable_rows::readable_rows(storage, workspace_id).await?;
     Ok(files
         .into_iter()
+        .filter(|file| {
+            readable
+                .as_ref()
+                .is_none_or(|readable| readable.reads_source(&file.source_id))
+        })
         .map(|file| (file.relative_path, file.source_id))
         .collect())
 }

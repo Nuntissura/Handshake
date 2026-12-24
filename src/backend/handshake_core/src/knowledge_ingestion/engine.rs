@@ -647,7 +647,7 @@ impl IngestionEngine {
                 .iter()
                 .map(|file| file.relative_path.clone())
                 .collect();
-            stored_files(self.db.storage(), &root.root_id, paths).await?
+            stored_files(self.db.storage(), &root.workspace_id, &root.root_id, paths).await?
         } else {
             self.db
                 .list_knowledge_sources_for_root(&root.root_id)
