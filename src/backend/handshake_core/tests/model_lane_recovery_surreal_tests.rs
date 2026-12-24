@@ -2009,6 +2009,7 @@ async fn check_latest_receipts(harness: Harness<&mut IsolatedSurrealTestStore>) 
     let recovered = harness.recover(harness.store.recover_run_after_restart(run_id)).await.expect("recover the run");
     assert_eq!(recovered.replay.run, replay.run);
     assert_eq!(in_lane_order(recovered.replay.lanes), in_lane_order(replay.lanes));
+    assert_eq!(harness.recover(harness.store.recover_restartable_runs_at_boot()).await.expect("search the runs").len(), 1);
 }
 
 /// `error_codes` lists the error code of a recovery event and the code of its failure kind; `error_code` finds only the
