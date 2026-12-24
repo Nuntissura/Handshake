@@ -1986,6 +1986,9 @@ impl PendingSessionCleanup {
 /// Longest wait for one recovery checkpoint, and for all of them together during a shutdown.
 const CHECKPOINT_LIMIT: Duration = Duration::from_secs(2);
 
+/// The checkpoint of a launch goes on behind the launch after that wait, for at most this long.
+const LAUNCH_CHECKPOINT_LIMIT: Duration = Duration::from_secs(30);
+
 enum LimitedCheckpoint<T> {
     Finished(T),
     TimedOut(Duration),
@@ -1993,9 +1996,19 @@ enum LimitedCheckpoint<T> {
     LeftOut,
 }
 
+/// The checkpoint of a launch while it is being stored.
+struct LaunchCheckpoint {
+    /// Cancelled when its lane ends: the checkpoint of the end takes its place.
+    lane_ended: CancellationToken,
+    /// Held by the task that stores it, until that task is over.
+    running: Arc<tokio::sync::Mutex<()>>,
+}
+
 /// The time that checkpoints may take. A checkpoint repeats what the store already holds, so it never
 /// delays a launch, an end or a shutdown beyond these limits, and its failure changes none of them.
 struct CheckpointLimits {
+    /// By run and lane.
+    launches: Mutex<HashMap<(String, String), Arc<LaunchCheckpoint>>>,
     /// Cancelled when the shutdown begins: checkpoints that are still running stop there.
     stopping: CancellationToken,
     /// What the end checkpoints of the shutdown may still take together. They run one after the other.
@@ -2006,10 +2019,27 @@ struct CheckpointLimits {
 impl CheckpointLimits {
     fn new(shutdown_budget: Duration) -> Self {
         Self {
+            launches: Mutex::new(HashMap::new()),
             stopping: CancellationToken::new(),
             left_for_shutdown: tokio::sync::Mutex::new(shutdown_budget),
             left_out: AtomicUsize::new(0),
         }
+    }
+
+    /// Stops the checkpoint of this lane's launch if it is still being stored, and waits until it has stopped: it
+    /// holds the run, and the end of the lane needs that. `true` if one was stopped.
+    async fn end_launch(&self, run_id: &str, lane_id: &str) -> bool {
+        let launch = self
+            .launches
+            .lock()
+            .expect("launch checkpoints poisoned")
+            .remove(&(run_id.to_owned(), lane_id.to_owned()));
+        let Some(launch) = launch else {
+            return false;
+        };
+        launch.lane_ended.cancel();
+        let _ = tokio::time::timeout(CHECKPOINT_LIMIT, launch.running.lock()).await;
+        true
     }
 
     fn leave_out<T>(&self) -> LimitedCheckpoint<T> {
@@ -2054,6 +2084,19 @@ impl CheckpointLimits {
             Err(_) => self.leave_out(),
         }
     }
+}
+
+/// The reason of a launch checkpoint that was stopped for an end that could then not be stored.
+const STOPPED_FOR_AN_UNSTORED_END: &str = "the checkpoint of the launch was stopped for its end, which is not stored yet";
+
+fn warn_checkpoint_missing(run_id: &str, lane_id: &str, reason: &str) {
+    tracing::warn!(
+        target: "handshake_core::swarm_orchestration",
+        %run_id,
+        %lane_id,
+        %reason,
+        "a lane got no new recovery checkpoint; the earlier checkpoints of its run stay valid"
+    );
 }
 
 /// Longest wait for the workspace Create of a caller that ends a session under an Update.
@@ -5956,10 +5999,10 @@ impl SwarmCoordinator {
             .expect("cleanup retry snapshot pause poisoned") = Some((arrived, release));
     }
 
-    /// Every later checkpoint of this coordinator waits until its limit is over.
+    /// While `stalled`, no checkpoint of this coordinator goes on.
     #[cfg(any(test, feature = "test-utils"))]
-    pub fn stall_checkpoints_for_test(&self) {
-        self.inner.stall_checkpoints.store(true, Ordering::SeqCst);
+    pub fn stall_checkpoints_for_test(&self, stalled: bool) {
+        self.inner.stall_checkpoints.store(stalled, Ordering::SeqCst);
     }
 
     #[cfg(any(test, feature = "test-utils"))]
@@ -10633,7 +10676,7 @@ impl SwarmCoordinator {
         };
         use futures::future::Either;
 
-        let (lane_id, status, reason, terminal_authority, launch, launch_known, undecided) = {
+        let (run_id, lane_id, status, reason, terminal_authority, launch, launch_known, undecided) = {
             let registry = self.inner.registry.lock().expect("registry poisoned");
             let Some((handle, cleanup)) = registry
                 .get(&instance_id)
@@ -10671,6 +10714,7 @@ impl SwarmCoordinator {
                 .zip(handle.launch_operation.as_ref())
                 .and_then(|(grant, launch)| Some((launch.operation.clone()?, grant.to_owned())));
             (
+                handle.dexterity_run_id.clone(),
                 lane_id,
                 status,
                 cleanup.reason.clone(),
@@ -10679,6 +10723,10 @@ impl SwarmCoordinator {
                 launch_grant.is_some(),
                 Arc::clone(&cleanup.lane_write_undecided),
             )
+        };
+        let stopped = match run_id.as_deref() {
+            Some(run_id) => self.inner.checkpoints.end_launch(run_id, &lane_id).await,
+            None => false,
         };
         let undecided_before = undecided.load(Ordering::SeqCst);
         let hint = if launch_known && terminal_authority.is_none() && launch.is_none() {
@@ -10730,6 +10778,9 @@ impl SwarmCoordinator {
         } else {
             written
         };
+        if let Some(run_id) = run_id.filter(|_| stopped && !matches!(written, Ok(Ok(_)))) {
+            warn_checkpoint_missing(&run_id, &lane_id, STOPPED_FOR_AN_UNSTORED_END);
+        }
         Ok(match written {
             Ok(Ok(_record)) => {
                 self.settle_terminal_lane_commit(instance_id, spawn_generation);
@@ -11337,6 +11388,71 @@ impl SwarmCoordinator {
         })
     }
 
+    /// Records where a launched lane stands. The launch waits a short time for it; after that it goes on in a task
+    /// of its own, until its limit, the end of the lane or the shutdown.
+    async fn checkpoint_launch(
+        &self,
+        store: &ModelLaneStore,
+        run_id: String,
+        lane_id: String,
+        create: impl std::future::Future<Output = Option<Box<CapturedModelLaneOperation>>>,
+    ) {
+        let checkpoints = &self.inner.checkpoints;
+        let limit = CHECKPOINT_LIMIT.min(self.inner.config.teardown_timeout);
+        let wait_until = tokio::time::Instant::now() + limit;
+        // Only the task of the caller holds it.
+        let create = match checkpoints.run(limit, false, |_| create).await {
+            LimitedCheckpoint::Finished(create) => create,
+            LimitedCheckpoint::LeftOut => return,
+            LimitedCheckpoint::TimedOut(limit) => {
+                let reason = format!("the workspace Create of the caller took longer than {limit:?}");
+                return warn_checkpoint_missing(&run_id, &lane_id, &reason);
+            }
+        };
+        let running = Arc::new(tokio::sync::Mutex::new(()));
+        let guard = Arc::clone(&running)
+            .try_lock_owned()
+            .expect("nobody else knows this lock yet");
+        let launch = Arc::new(LaunchCheckpoint {
+            lane_ended: CancellationToken::new(),
+            running: Arc::clone(&running),
+        });
+        let lane = (run_id, lane_id);
+        checkpoints
+            .launches
+            .lock()
+            .expect("launch checkpoints poisoned")
+            .insert(lane.clone(), Arc::clone(&launch));
+        tokio::spawn({
+            let (coordinator, store, lane) = (self.clone(), store.clone(), lane.clone());
+            async move {
+                let _guard = guard;
+                tokio::select! {
+                    biased;
+                    _ = launch.lane_ended.cancelled() => {}
+                    _ = coordinator.checkpoint_lane(&store, &lane.0, &lane.1, false, LAUNCH_CHECKPOINT_LIMIT, create) => {}
+                }
+                let mut launches = coordinator
+                    .inner
+                    .checkpoints
+                    .launches
+                    .lock()
+                    .expect("launch checkpoints poisoned");
+                if launches.get(&lane).is_some_and(|known| Arc::ptr_eq(known, &launch)) {
+                    launches.remove(&lane);
+                }
+            }
+        });
+        if tokio::time::timeout_at(wait_until, running.lock()).await.is_err() {
+            tracing::info!(
+                target: "handshake_core::swarm_orchestration",
+                run_id = %lane.0,
+                lane_id = %lane.1,
+                "the recovery checkpoint of a launch takes longer than {limit:?}; it is stored behind the launch"
+            );
+        }
+    }
+
     /// Records where a lane stands. The lane itself is already stored, so a failure is only logged.
     async fn checkpoint_lane(
         &self,
@@ -11344,18 +11460,18 @@ impl SwarmCoordinator {
         run_id: &str,
         lane_id: &str,
         at_end: bool,
-        create: impl std::future::Future<Output = Option<Box<CapturedModelLaneOperation>>>,
+        limit: Duration,
+        create: Option<Box<CapturedModelLaneOperation>>,
     ) {
         use crate::storage::surreal::{with_captured_model_lane_operation, SurrealStorage};
 
-        let limit = CHECKPOINT_LIMIT.min(self.inner.config.teardown_timeout);
         let checkpoint = self.inner.checkpoints.run(limit, at_end, |deadline| {
             SurrealStorage::with_operation_deadline(deadline, async move {
                 #[cfg(any(test, feature = "test-utils"))]
-                if self.inner.stall_checkpoints.load(Ordering::SeqCst) {
-                    std::future::pending::<()>().await;
+                while self.inner.stall_checkpoints.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-                let Some(create) = create.await else {
+                let Some(create) = create else {
                     return Err("the caller has no workspace Create for it".to_owned());
                 };
                 with_captured_model_lane_operation(
@@ -11373,13 +11489,7 @@ impl SwarmCoordinator {
             LimitedCheckpoint::Finished(Err(reason)) => reason,
             LimitedCheckpoint::TimedOut(limit) => format!("it took longer than {limit:?}"),
         };
-        tracing::warn!(
-            target: "handshake_core::swarm_orchestration",
-            %run_id,
-            %lane_id,
-            %reason,
-            "a lane got no new recovery checkpoint; the earlier checkpoints of its run stay valid"
-        );
+        warn_checkpoint_missing(run_id, lane_id, &reason);
     }
 
     /// The checkpoint of a lane without a process, after its launch. A failed start gets none.
@@ -11394,7 +11504,7 @@ impl SwarmCoordinator {
             self.capture_workspace_create()
                 .map(|create| create.operation)
         };
-        self.checkpoint_lane(store, &lane.run_id, &lane.lane_id, false, create)
+        self.checkpoint_launch(store, lane.run_id.clone(), lane.lane_id.clone(), create)
             .await;
     }
 
@@ -11440,8 +11550,7 @@ impl SwarmCoordinator {
             };
             create.map(|create| create.operation)
         };
-        self.checkpoint_lane(store, &run_id, &lane_id, false, create)
-            .await;
+        self.checkpoint_launch(store, run_id, lane_id, create).await;
     }
 
     /// The checkpoint of a lane whose end this session has stored, under the operation that stored it. The
@@ -11470,7 +11579,8 @@ impl SwarmCoordinator {
         let Some(((run_id, lane_id), create)) = ended else {
             return;
         };
-        self.checkpoint_lane(store, &run_id, &lane_id, true, async { create })
+        let limit = CHECKPOINT_LIMIT.min(self.inner.config.teardown_timeout);
+        self.checkpoint_lane(store, &run_id, &lane_id, true, limit, create)
             .await;
     }
 

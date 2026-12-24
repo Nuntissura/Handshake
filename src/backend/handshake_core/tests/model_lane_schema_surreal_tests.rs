@@ -724,16 +724,24 @@ async fn dexterity_launch_records_real_swarm_spawn_session_runtime_path() {
         replay.lanes[0].tool_gate_decision_refs,
         vec![format!("toolgate://{}", tool_decision.tool_decision_id)]
     );
-    // The launch also stores one recovery checkpoint of the lane on the run's stream. It waits at most 2 s for it
-    // (`CHECKPOINT_LIMIT` in coordinator.rs), which this unoptimized build can exceed. So none may be there, but never
-    // a second one or another kind.
-    let (checkpoints, launch_rows): (Vec<_>, Vec<_>) = harness.ledger_kinds_on_stream("mlane-stream-runtime-001").await
-        .into_iter().partition(|(aggregate_type, _)| aggregate_type == "recovery_checkpoint");
+    // The launch also stores one recovery checkpoint of the lane on the run's stream. It waits only a short time for it
+    // (`CHECKPOINT_LIMIT` in coordinator.rs); after that the checkpoint is stored behind the launch.
+    let (checkpoints, launch_rows) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            let (checkpoints, launch_rows): (Vec<_>, Vec<_>) = harness.ledger_kinds_on_stream("mlane-stream-runtime-001").await
+                .into_iter().partition(|(aggregate_type, _)| aggregate_type == "recovery_checkpoint");
+            if !checkpoints.is_empty() {
+                return (checkpoints, launch_rows);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the recovery checkpoint of the launch is stored");
     model_lane_schema_pg_tests::runtime_assert!(equal, launch_rows.len(), 2);
-    model_lane_schema_pg_tests::runtime_assert!(condition,
-        checkpoints.is_empty()
-            || checkpoints == [("recovery_checkpoint".to_owned(), "MODEL_LANE_RECOVERY_CHECKPOINT_RECORDED".to_owned())],
-        "the launch stores at most one recovery checkpoint: {checkpoints:?}"
+    model_lane_schema_pg_tests::runtime_assert!(equal,
+        checkpoints,
+        [("recovery_checkpoint".to_owned(), "MODEL_LANE_RECOVERY_CHECKPOINT_RECORDED".to_owned())]
     );
     let receipts = harness.read.run(harness.store.test_scoped_authority_receipts("run-runtime-001", 16)).await
         .expect("runtime launch receipts");
