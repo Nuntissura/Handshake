@@ -1472,7 +1472,7 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  process ledger and Palmistry) keep their own schema files in the same directory. \
                  Startup proves the exact bytes of the global schema against a pinned SHA-256, parses \
                  the same source into a sorted semantic catalog, and verifies exact identities and \
-                 counts for 326 tables, 4,116 authored fields, 898 indexes, 50 events, two views, and \
+                 counts for 323 tables, 4,085 authored fields, 895 indexes, 50 events, two views, and \
                  two sequences. The \
                  live catalog is then read from the pinned SurrealDB 3.2 engine and compared with an \
                  exact structured fingerprint. A fresh embedded RocksDB bootstrap, adversarial \
@@ -1528,9 +1528,9 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                     ],
                     "revision_166_predecessor_pin": "EXPECTED_SCHEMA_INFO_SHA256",
                     "catalog_counts": {
-                        "tables": 326,
-                        "authored_fields": 4116,
-                        "indexes": 898,
+                        "tables": 323,
+                        "authored_fields": 4085,
+                        "indexes": 895,
                         "events": 50,
                         "views": 2,
                         "sequences": 2
