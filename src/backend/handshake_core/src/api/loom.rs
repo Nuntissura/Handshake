@@ -3914,6 +3914,9 @@ async fn import_loom_asset_inner(
     if bytes.len() > LOOM_IMPORT_MAX_BYTES {
         return Err(import_too_large());
     }
+    if bytes.is_empty() {
+        return Err(bad_request("HSK-400-LOOM-EMPTY-PAYLOAD"));
+    }
     let content_hash = sha256_hex(&bytes);
     let handshake_root = resolve_handshake_root().map_err(internal_error)?;
 
@@ -11313,6 +11316,16 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert!(stored == png, "the stored picture differs: {} of {} bytes", stored.len(), png.len());
+
+        let (status, empty) = loom_create_request(
+            &router,
+            "POST",
+            &format!("/workspaces/{ws}/loom/import"),
+            &headers,
+            serde_json::json!({"bytes_b64": "", "original_filename": "empty.png", "mime": "image/png"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "an empty file is refused: {empty}");
     }
 
     #[cfg(feature = "os-keychain")]
