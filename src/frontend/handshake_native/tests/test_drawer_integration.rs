@@ -1,32 +1,47 @@
 //! WP-KERNEL-011 MT-023 (C6) — PROOF-023-3 live integration against a REAL SurrealDB-backed
-//! handshake_core server. `#[ignore]` by default; run with a live backend on 127.0.0.1:37501:
+//! handshake_core server. `#[ignore]` by default; the shared fixture attaches to `HSK_TEST_BASE` or
+//! starts `HSK_TEST_BACKEND_BIN` (see backend_proof_support):
 //!
 //! ```text
 //! cargo test -p handshake-native --test test_drawer_integration -- --ignored
 //! ```
 //!
-//! Requires env `HSK_TEST_WORKSPACE_ID` pointing at a workspace that has at least one Loom block with
-//! `content_type = "note"` (the contract's example uses a `list`, but `list` is not a real
-//! `LoomBlockContentType` — the verified note view is the honest equivalent; see the MT-023 deviation
-//! notes). Asserts the Notes card badge count is >= 1 within 3 seconds, proving the REAL off-thread
-//! fetch path resolves against the real SurrealDB/EventLedger backend.
+//! Each test signs in with the fixture's proof account and works in a workspace of its own, on a note it
+//! creates there (the contract's example uses a `list`, but `list` is not a real `LoomBlockContentType`;
+//! the verified note view is the honest equivalent, see the MT-023 deviation notes). Asserts the Notes
+//! card badge count is >= 1 within 3 seconds, proving the REAL off-thread fetch path resolves against the
+//! real SurrealDB/EventLedger backend.
 //!
 //! HBR-INT: this is the integration test the MT-023 contract mandates, marked `#[ignore]` so the default
 //! `cargo test` run (no backend) does not depend on a running server.
 
+mod backend_proof_support;
+
+use backend_proof_support::{require_live_backend, LiveBackend};
 use handshake_native::backend_client::{
     DrawerActionCell, DrawerActionClient, DrawerDataCell, DrawerDataClient, DrawerDataKind,
 };
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const BACKEND_BASE_URL: &str = "http://127.0.0.1:37501";
+/// A note of the test's own in the fixture's workspace; returns its block id.
+fn create_note(live: &LiveBackend) -> String {
+    let block = live.post_json(
+        &format!("/workspaces/{}/loom/blocks", live.workspace_id),
+        &serde_json::json!({"content_type": "note", "title": "MT-127 drawer proof note"}),
+    );
+    block["block_id"]
+        .as_str()
+        .expect("Loom block create returns block_id")
+        .to_owned()
+}
 
 #[test]
-#[ignore = "needs a live handshake_core + SurrealDB on 127.0.0.1:37501 and HSK_TEST_WORKSPACE_ID"]
+#[ignore = "needs a live handshake_core: HSK_TEST_BASE or HSK_TEST_BACKEND_BIN"]
 fn notes_card_badge_count_is_at_least_one_from_real_surrealdb() {
-    let workspace_id = std::env::var("HSK_TEST_WORKSPACE_ID")
-        .expect("set HSK_TEST_WORKSPACE_ID to a workspace with at least one note block");
+    let live = require_live_backend();
+    let workspace_id = live.workspace_id.clone();
+    create_note(&live);
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
@@ -34,7 +49,8 @@ fn notes_card_badge_count_is_at_least_one_from_real_surrealdb() {
         .build()
         .expect("build multi-thread runtime");
 
-    let client = DrawerDataClient::new(BACKEND_BASE_URL, rt.handle().clone());
+    let client = DrawerDataClient::new(live.base.clone(), rt.handle().clone())
+        .with_authenticated_context(live.account());
     let cell: DrawerDataCell = Arc::new(Mutex::new(None));
 
     // The SAME off-thread fetch the open drawer fires.
@@ -74,15 +90,14 @@ fn notes_card_badge_count_is_at_least_one_from_real_surrealdb() {
 /// cargo test -p handshake-native --test test_drawer_integration -- --ignored
 /// ```
 ///
-/// Requires env `HSK_TEST_WORKSPACE_ID` (a workspace) and `HSK_TEST_BLOCK_ID` (a block in it to stow).
+/// The block that is stowed is a note the test creates in the fixture's workspace.
 /// HBR-INT: the integration test the MT-024 contract mandates for a persisting card action.
 #[test]
-#[ignore = "needs a live handshake_core + SurrealDB on 127.0.0.1:37501, HSK_TEST_WORKSPACE_ID + HSK_TEST_BLOCK_ID"]
+#[ignore = "needs a live handshake_core: HSK_TEST_BASE or HSK_TEST_BACKEND_BIN"]
 fn stow_dispatch_tags_block_into_stash_hub_on_real_surrealdb() {
-    let workspace_id =
-        std::env::var("HSK_TEST_WORKSPACE_ID").expect("set HSK_TEST_WORKSPACE_ID to a workspace");
-    let block_id =
-        std::env::var("HSK_TEST_BLOCK_ID").expect("set HSK_TEST_BLOCK_ID to a block to stow");
+    let live = require_live_backend();
+    let workspace_id = live.workspace_id.clone();
+    let block_id = create_note(&live);
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
@@ -90,7 +105,8 @@ fn stow_dispatch_tags_block_into_stash_hub_on_real_surrealdb() {
         .build()
         .expect("build multi-thread runtime");
 
-    let client = DrawerActionClient::new(BACKEND_BASE_URL, rt.handle().clone());
+    let client = DrawerActionClient::new(live.base.clone(), rt.handle().clone())
+        .with_authenticated_context(live.account());
     let cell: DrawerActionCell = Arc::new(Mutex::new(None));
 
     // The SAME off-thread dispatch apply_drawer_action(Stow) fires.
