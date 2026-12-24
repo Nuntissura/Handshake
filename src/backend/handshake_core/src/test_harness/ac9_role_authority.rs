@@ -177,7 +177,14 @@ impl Ac9RoleAuthorityRuntime {
             ),
             Err(error) => return Err(prerequisite(error)),
         };
-        let (launch, _) = config.clone().into_parts();
+        let (mut launch, allowlist) = config.into_parts();
+        // Two reviewers can be alive at once, and a live one holds its folder. So each gets a folder of its own.
+        let working_dir = launch.working_dir.as_ref()
+            .ok_or_else(|| prerequisite("configured CLI working directory is absent"))?
+            .join(format!("reviewer-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&working_dir).map_err(prerequisite)?;
+        launch.working_dir = Some(working_dir.clone());
+        let config = crate::model_runtime::cloud::AllowlistedCliBridgeConfig::new(launch.clone(), allowlist);
         let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).map_err(prerequisite)?)
             .map_err(prerequisite)?;
         let models = record.get("model_allowlist").and_then(serde_json::Value::as_array)
@@ -190,8 +197,6 @@ impl Ac9RoleAuthorityRuntime {
         if !config.clone().into_parts().1.contains(&model) {
             return Err(prerequisite("CLI configuration changed while selecting its model"));
         }
-        let working_dir = launch.working_dir.clone()
-            .ok_or_else(|| prerequisite("configured CLI working directory is absent"))?;
         let scope = store.access().exact_read_scope().cloned()
             .ok_or_else(|| prerequisite("authenticated exact workspace scope is absent"))?;
         let storage = store.surreal_storage().clone();
