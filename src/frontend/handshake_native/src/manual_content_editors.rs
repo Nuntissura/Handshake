@@ -521,11 +521,14 @@ Handshake, the app starts that backend itself, without a window, and a line at t
 Handshake and the backend the app started ends too, after it has stored its data; a start right after that can \
 say 'Handshake is still closing...' for a moment. A backend that already runs is used and is left running, \
 and the line says 'The backend was already running'. When the backend stops unexpectedly the line says so and \
-offers 'Start again'; the app does not start it again by itself. A second start while Handshake is open only \
-says 'Handshake is already open'. The backend's logs are in the folder 'logs' inside the data folder. \
+offers 'Start again'; the app does not start it again by itself. After 'Start again' you stay logged in and \
+the app opens the same workspace again. A second start while Handshake is open only says 'Handshake is already \
+open'; an automated run (HANDSHAKE_NATIVE_TEST=1) gets no dialog, one line on stderr and exit code 3. The backend's logs are in the folder 'logs' inside the data folder. \
 Without any setting the data folder is %LOCALAPPDATA%\\handshake, and the app makes this computer's name \
 (HANDSHAKE_HOST_SCOPE_ID) once and keeps it there in host-scope-<computer>.txt. HANDSHAKE_DATA_DIR and \
-HANDSHAKE_HOST_SCOPE_ID, when they are set, win.\n\
+HANDSHAKE_HOST_SCOPE_ID, when they are set, win. The app gives the backend it starts the folders 'workspace' \
+and 'artifacts' in the data folder as HANDSHAKE_WORKSPACE_ROOT and HANDSHAKE_ARTIFACTS_ROOT, unless these are \
+set.\n\
 \n\
 When the backend program is not beside the app, as when both are run from the source, start two programs, \
 the backend first, each in its own PowerShell window at the root of the repository:\n\

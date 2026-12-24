@@ -494,15 +494,18 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
             section_with_json(
                 "startup",
                 "Start the backend",
-                "From the repo root:\n\n\
+                "An installed Handshake needs none of this: the app starts its backend itself, see `Start the \
+                 app`. To start the backend by hand, as when both programs are run from the source, use the \
+                 repo root:\n\n\
                  ```\n\
                  $env:HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'\n\
                  cargo run --manifest-path src/backend/handshake_core/Cargo.toml --bin handshake_core --features app-runtime\n\
                  ```\n\n\
                  The first line is PowerShell; in a POSIX shell write `export \
-                 HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'`. `HANDSHAKE_HOST_SCOPE_ID` is \
-                 required, and there is no automatic value. It names this computer: choose one name of at most \
-                 256 bytes. Give the same value to the backend and to the app, also after every restart. Another \
+                 HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'`. A backend started by hand \
+                 requires `HANDSHAKE_HOST_SCOPE_ID` and has no automatic value for it. It names this computer: \
+                 choose one name of at most 256 bytes. Give the same value to the backend and to the app, also after every \
+                 restart. Another \
                  computer needs another value, so never copy it.\n\n\
                  Without the value the backend starts, answers `/health` and takes the sign-in, but it ends with \
                  exit code 1 when a workspace is opened. The app opens the first workspace by itself, so this \
@@ -526,9 +529,23 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
             section(
                 "startup",
                 "Start the app",
-                "The app does not start the backend. Start the backend first and leave it running. An installed \
-                 Handshake has both programs side by side: `handshake_core.exe`, then `handshake-native.exe`. From \
-                 the source, open a second window in the repo root:\n\n\
+                "Start `handshake-native.exe`. When `handshake_core.exe` lies in the same folder, as in an \
+                 installed Handshake, the app starts that backend itself, without a window, and a line at the \
+                 bottom of the window says `Starting the backend...` until it answers. Quit Handshake and the \
+                 backend the app started ends too, after it has stored its data; a start right after that can \
+                 say `Handshake is still closing...` for a moment. A backend that already runs is used and is \
+                 left running. When the backend stops unexpectedly the line says so and offers `Start again`; \
+                 the app does not start it again by itself. After `Start again` you stay logged in and the app \
+                 opens the same workspace again. A second start while Handshake is open only says `Handshake \
+                 is already open`; an automated run (`HANDSHAKE_NATIVE_TEST=1`) gets no dialog, one line on \
+                 stderr and exit code 3. The backend's logs are in the folder `logs` inside the data folder.\n\n\
+                 Without any setting the data folder is `%LOCALAPPDATA%\\handshake`. The app makes this \
+                 computer's name (`HANDSHAKE_HOST_SCOPE_ID`) once and keeps it there in \
+                 `host-scope-<computer>.txt`, and it gives the backend it starts the folders `workspace` and \
+                 `artifacts` in the data folder as `HANDSHAKE_WORKSPACE_ROOT` and \
+                 `HANDSHAKE_ARTIFACTS_ROOT`. A value that is already set wins.\n\n\
+                 When the backend program is not beside the app, start the backend first and leave it \
+                 running. Then, from the source, open a second window in the repo root:\n\n\
                  ```\n\
                  $env:HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'\n\
                  cargo run --manifest-path src/frontend/handshake_native/Cargo.toml -p handshake-native\n\
@@ -4985,7 +5002,9 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  identity and a typed repair error; they never panic or poison later rows in the \
                  bounded sweep. \
                  Re-run the sweep after adapter recovery; never fabricate STOP from unknown evidence. \
-                  `HANDSHAKE_HOST_SCOPE_ID` is required, and there is no automatic value. It names this computer \
+                  `HANDSHAKE_HOST_SCOPE_ID` is required. A backend started by hand has no automatic value for \
+                 it; an app that starts its own backend makes one and keeps it in the data folder, see \
+                 [[startup-and-run-commands]]. It names this computer \
                  in the process rows and in the lease. It must be stable: the backend and the app use the same \
                  value, also after every restart. It has at most 256 bytes, must be globally unique per OS or \
                  network namespace and must never be copied to another host. Without it, or with a longer one, \
