@@ -1176,6 +1176,24 @@ async fn raw_rows_at<R>(
 where
     R: SurrealValue + Send + 'static,
 {
+    raw_response(storage, statement, binds, move |response| {
+        Ok(response.take(index)?)
+    })
+    .await
+}
+
+/// [`raw_rows_at`] for a caller that needs more than one result set: `decode` takes them.
+async fn raw_response<R>(
+    storage: &SurrealStorage,
+    statement: impl Into<String>,
+    binds: Binds,
+    decode: impl FnOnce(&mut super::ObservedQueryResults) -> Result<R, SurrealStorageError>
+        + Send
+        + 'static,
+) -> Result<R, SurrealStorageError>
+where
+    R: Send + 'static,
+{
     let statement = statement.into();
     #[cfg(any(test, feature = "surreal-test-support"))]
     let _ = KNOWLEDGE_QUERY_COUNT.try_with(|count| count.set(count.get() + 1));
@@ -1195,10 +1213,7 @@ where
                     meaningful_check(response)
                 })
                 .await?;
-                observe_result("storage_response_decode", async {
-                    Ok(response.take(index)?)
-                })
-                .await
+                observe_result("storage_response_decode", async { decode(&mut response) }).await
             })
         })
         .await
@@ -1677,6 +1692,49 @@ impl SurrealDatabase {
     ) -> StorageResult<Vec<KnowledgeEntity>> {
         self.lookup_knowledge_code_symbols(workspace_id, name, prefix, path, limit)
             .await
+    }
+
+    /// `KnowledgeStore::save_knowledge_rich_document_version` that also writes `receipt` in the
+    /// transaction of the save. The second value is the id of the stored receipt, and `None` when
+    /// there was no receipt or the ledger permission refused it.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn save_knowledge_rich_document_version_with_receipt(
+        &self,
+        rich_document_id: &str,
+        expected_version: i64,
+        content_json: &JsonValue,
+        crdt_document_id: Option<&str>,
+        crdt_snapshot_id: Option<&str>,
+        promotion_receipt_event_id: Option<&str>,
+        receipt: Option<&NewKernelEvent>,
+    ) -> StorageResult<(KnowledgeRichDocument, Option<String>)> {
+        let next_version = checked_next_rich_document_version(expected_version)?;
+        // Replay-safe in the API's sense: `expected_version` makes a re-run
+        // succeed once or report the typed stale outcome (MT-142 item 4).
+        let keys = vec![LockKey::record(
+            KNOWLEDGE_RICH_DOCUMENTS_TABLE,
+            rich_document_id.to_owned(),
+        )];
+        let replay_key = format!("krd-save:{rich_document_id}:{expected_version}");
+        guarded_mutation(self, keys, replay_key, None, || {
+            save_rich_document_version_transaction(
+                self.storage(),
+                rich_document_id,
+                expected_version,
+                next_version,
+                content_json,
+                crdt_document_id,
+                crdt_snapshot_id,
+                promotion_receipt_event_id,
+                None,
+                receipt,
+            )
+        })
+        .await?
+        .ok_or(StorageError::Database(
+            "knowledge rich document save without an idempotency claim cannot lose a key race"
+                .to_owned(),
+        ))
     }
 
     /// Tombstone one live RichDocument and remove every addressable projection
@@ -2356,6 +2414,11 @@ fn idempotency_claim_binds(
 /// re-run after an engine commit conflict either succeeds once or reports the
 /// typed stale outcome (MT-142 item 4).
 #[allow(clippy::too_many_arguments)]
+/// Returns the saved document and the id of `receipt`, when the store wrote it.
+///
+/// `receipt` is written by the same transaction, under the same signed-in user and the same ledger
+/// permission as an append of its own: document and receipt are stored together or not at all.
+/// A receipt that this permission refuses writes nothing and does not stop the save.
 async fn save_rich_document_version_transaction(
     storage: &SurrealStorage,
     rich_document_id: &str,
@@ -2366,7 +2429,8 @@ async fn save_rich_document_version_transaction(
     crdt_snapshot_id: Option<&str>,
     promotion_receipt_event_id: Option<&str>,
     claim: Option<IdempotentSaveClaim>,
-) -> StorageResult<Option<KnowledgeRichDocument>> {
+    receipt: Option<&NewKernelEvent>,
+) -> StorageResult<Option<(KnowledgeRichDocument, Option<String>)>> {
     let current = read_live_rich_document(storage, rich_document_id)
         .await?
         .ok_or(StorageError::NotFound("knowledge rich document"))?;
@@ -2398,13 +2462,20 @@ async fn save_rich_document_version_transaction(
     .await?;
 
     // Statements: BEGIN(0) guarded-update(1) loom(2) search(3) version(4)
-    // draft-delete(5) [claim(6)] final-select(6|7) COMMIT.
+    // draft-delete(5) [claim] [receipt] final-select COMMIT.
     let claim_statement = if claim.is_some() {
         IDEMPOTENCY_CLAIM_STATEMENT
     } else {
         ""
     };
-    let final_select_index = if claim.is_some() { 7 } else { 6 };
+    let receipt_index = receipt.map(|_| if claim.is_some() { 7 } else { 6 });
+    let final_select_index = 6 + usize::from(claim.is_some()) + usize::from(receipt.is_some());
+    let receipt_statement = receipt.map_or_else(String::new, |_| {
+        format!(
+            "{} RETURN VALUE event_id;",
+            super::event_ledger::CREATE_LEDGER_ROW.replace("$event.", "$save_receipt.")
+        )
+    });
     let statement = format!(
         "BEGIN TRANSACTION;\n\
          IF array::len((UPDATE knowledge_rich_documents SET doc_version = $next_version, content_json = $content_json, content_sha256 = $doc_content_sha256, crdt_document_id = $crdt_document_id ?? crdt_document_id, crdt_snapshot_id = $crdt_snapshot_id, promotion_receipt_event_id = $promotion_receipt, updated_at = time::now() WHERE rich_document_id = $doc_id AND doc_version = $expected_version AND deleted_at = NONE AND ($crdt_document_id = NONE OR crdt_document_id = NONE OR crdt_document_id = $crdt_document_id) RETURN AFTER)) != 1 {{ THROW 'HSK-KRD-SAVE-STALE'; }};\n\
@@ -2413,6 +2484,7 @@ async fn save_rich_document_version_transaction(
          CREATE knowledge_rich_document_versions CONTENT {{ rich_document_id: type::record('knowledge_rich_documents', $doc_id), doc_version: $next_version, schema_version: $schema_version, content_json: $content_json, content_sha256: $doc_content_sha256, crdt_snapshot_id: $crdt_snapshot_id, promotion_receipt_event_id: $promotion_receipt }} RETURN NONE;\n\
          DELETE knowledge_rich_document_drafts WHERE rich_document_id = type::record('knowledge_rich_documents', $doc_id);\n\
          {claim_statement}\n\
+         {receipt_statement}\n\
          SELECT * FROM knowledge_rich_documents WHERE rich_document_id = $doc_id;\n\
          COMMIT TRANSACTION;"
     );
@@ -2458,17 +2530,31 @@ async fn save_rich_document_version_transaction(
             Some(rich_document_id),
         ));
     }
+    if let Some(receipt) = receipt {
+        let (_, write) = super::event_ledger::prepare_event(receipt.clone())?;
+        binds.push(b("save_receipt", write));
+    }
     binds = dedup_binds(binds);
 
-    let result: Result<Vec<RichDocRecord>, SurrealStorageError> =
-        raw_rows_at(storage, statement, binds, final_select_index).await;
+    let result: Result<(Vec<RichDocRecord>, Option<String>), SurrealStorageError> =
+        raw_response(storage, statement, binds, move |response| {
+            let receipts: Vec<String> = match receipt_index {
+                Some(index) => response.take(index)?,
+                None => Vec::new(),
+            };
+            Ok((
+                response.take(final_select_index)?,
+                receipts.into_iter().next(),
+            ))
+        })
+        .await;
     match result {
-        Ok(rows) => rows
+        Ok((rows, receipt_event_id)) => rows
             .into_iter()
             .next()
             .ok_or(StorageError::NotFound("knowledge rich document"))
             .and_then(rich_document_to_domain)
-            .map(Some),
+            .map(|document| Some((document, receipt_event_id))),
         Err(error) => {
             let rendered = error.to_string();
             if rendered.contains("HSK-KIDEM-RACE") {
@@ -4396,33 +4482,17 @@ impl KnowledgeStore for SurrealDatabase {
         crdt_snapshot_id: Option<&str>,
         promotion_receipt_event_id: Option<&str>,
     ) -> StorageResult<KnowledgeRichDocument> {
-        let next_version = checked_next_rich_document_version(expected_version)?;
-        // Replay-safe in the API's sense: `expected_version` makes a re-run
-        // succeed once or report the typed stale outcome (MT-142 item 4).
-        let keys = vec![LockKey::record(
-            KNOWLEDGE_RICH_DOCUMENTS_TABLE,
-            rich_document_id.to_owned(),
-        )];
-        let replay_key = format!("krd-save:{rich_document_id}:{expected_version}");
-        let content_json = &content_json;
-        guarded_mutation(self, keys, replay_key, None, || {
-            save_rich_document_version_transaction(
-                self.storage(),
-                rich_document_id,
-                expected_version,
-                next_version,
-                content_json,
-                crdt_document_id,
-                crdt_snapshot_id,
-                promotion_receipt_event_id,
-                None,
-            )
-        })
-        .await?
-        .ok_or(StorageError::Database(
-            "knowledge rich document save without an idempotency claim cannot lose a key race"
-                .to_owned(),
-        ))
+        self.save_knowledge_rich_document_version_with_receipt(
+            rich_document_id,
+            expected_version,
+            &content_json,
+            crdt_document_id,
+            crdt_snapshot_id,
+            promotion_receipt_event_id,
+            None,
+        )
+        .await
+        .map(|(document, _)| document)
     }
 
     async fn list_knowledge_rich_document_versions(
@@ -5388,13 +5458,14 @@ impl KnowledgeStore for SurrealDatabase {
                     crdt_snapshot_id,
                     promotion_receipt_event_id,
                     Some(claim),
+                    None,
                 )
                 .await
             },
         )
         .await;
         match save_result {
-            Ok(Some(document)) => Ok(KnowledgeIdempotentWrite {
+            Ok(Some((document, _))) => Ok(KnowledgeIdempotentWrite {
                 value: document,
                 replayed: false,
             }),

@@ -228,6 +228,25 @@ fn take_document_post_commit_failpoint(
         .remove(&(rich_document_id.to_owned(), point))
 }
 
+/// Whether the next receipt of the document must fail. The receipt step itself takes the failpoint.
+fn document_receipt_failure_armed(rich_document_id: &str) -> bool {
+    #[cfg(any(test, feature = "surreal-test-support"))]
+    {
+        KNOWLEDGE_DOCUMENT_POST_COMMIT_FAILPOINTS
+            .lock()
+            .expect("knowledge document failpoint registry poisoned")
+            .contains(&(
+                rich_document_id.to_owned(),
+                KnowledgeDocumentPostCommitFailpoint::Receipt,
+            ))
+    }
+    #[cfg(not(any(test, feature = "surreal-test-support")))]
+    {
+        let _ = rich_document_id;
+        false
+    }
+}
+
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route(
@@ -2312,6 +2331,60 @@ impl handshake_document::operations::DocumentHost for OperationHost<'_> {
         )
         .await
     }
+    /// The request was authorized for this document as `fs.write` update, and the save and the
+    /// receipt run under that same scope. The store checks session, grant, resource and action
+    /// again for each row, so no second authorization is needed for the receipt.
+    async fn save_version(
+        &self,
+        id: &str,
+        body: &SaveDocumentBody,
+        crdt_document_id: Option<&str>,
+        mut receipt_payload: Value,
+    ) -> Result<handshake_document::operations::SavedVersion, StorageError> {
+        if let Some(fields) = receipt_payload.as_object_mut() {
+            fields.insert(
+                "doc_version".into(),
+                json!(body.expected_version.saturating_add(1)),
+            );
+            fields.insert(
+                "content_hash".into(),
+                json!(knowledge_canonical_json_sha256(&body.content_json)),
+            );
+        }
+        let receipt = if document_receipt_failure_armed(id) {
+            None
+        } else {
+            build_receipt_event(
+                self.ctx,
+                KernelEventType::KnowledgeRichDocumentSaved,
+                id,
+                receipt_payload.clone(),
+            )
+            .ok()
+        };
+        let (document, stored) = db_for(self.state)
+            .save_knowledge_rich_document_version_with_receipt(
+                id,
+                body.expected_version,
+                &body.content_json,
+                crdt_document_id,
+                body.crdt_snapshot_id.as_deref(),
+                body.promotion_receipt_event_id.as_deref(),
+                receipt.as_ref(),
+            )
+            .await?;
+        // Without a stored receipt the save still stands: the receipt step then authorizes on its
+        // own and gives the reason.
+        let (receipt_event_id, receipt_error) = match stored {
+            Some(event_id) => (Some(event_id), None),
+            None => self.record_saved_receipt(id, receipt_payload).await,
+        };
+        Ok(handshake_document::operations::SavedVersion {
+            document,
+            receipt_event_id,
+            receipt_error,
+        })
+    }
 }
 
 #[async_trait::async_trait]
@@ -2349,20 +2422,6 @@ impl handshake_document::operations::DocumentStore for SurrealDatabase {
             self,
             value,
             profile_can_read_fs,
-        )
-        .await
-    }
-    async fn save_knowledge_rich_document_version(
-        &self,
-        id: &str,
-        expected: i64,
-        content: Value,
-        crdt: Option<&str>,
-        snapshot: Option<&str>,
-        receipt: Option<&str>,
-    ) -> Result<KnowledgeRichDocument, StorageError> {
-        KnowledgeStore::save_knowledge_rich_document_version(
-            self, id, expected, content, crdt, snapshot, receipt,
         )
         .await
     }

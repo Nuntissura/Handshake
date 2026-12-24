@@ -6600,8 +6600,6 @@ impl SurrealStorage {
         }
         let resource_id = Uuid::now_v7().to_string();
         let resource = RecordId::new("protected_resources", resource_id.clone());
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         let account = RecordId::new("local_accounts", owner.account_id.clone());
         let principal = RecordId::new("principals", owner.principal_id.clone());
         let space = RecordId::new("access_spaces", owner.access_space_id.clone());
@@ -6617,10 +6615,6 @@ impl SurrealStorage {
             .with_lease(move |client| {
                 Box::pin(async move {
                     let authority = client.clone();
-                    authority
-                        .use_ns(namespace)
-                        .use_db(database.clone())
-                        .await?;
                     let mut response = authority
                         .query(
                             "IF array::len(SELECT id FROM protected_resources WHERE resource_kind = $kind AND external_resource_id = $external LIMIT 1) = 0 { CREATE $resource SET resource_kind = $kind, external_resource_id = $external, owner_account_id = $account, created_by_principal_id = $principal, created_in_session_id = NONE, access_space_id = $space, parent_resource_id = $parent, schema_version = 1, lifecycle_state = 'active', policy_version = 1, classification = $classification, storage_locator_hash = $locator_hash, created_at = $now, updated_at = $now; }; SELECT id, external_resource_id FROM protected_resources WHERE resource_kind = $kind AND external_resource_id = $external AND owner_account_id = $account AND access_space_id = $space LIMIT 1;",
@@ -6674,8 +6668,6 @@ impl SurrealStorage {
             validate_nonempty(capability)?;
         }
         let grant_id = Uuid::now_v7().to_string();
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         let grant = RecordId::new("resource_grants", grant_id.clone());
         let account = RecordId::new("local_accounts", account_id.to_owned());
         let principal = RecordId::new("principals", spec.principal_id.clone());
@@ -6699,10 +6691,6 @@ impl SurrealStorage {
         self.with_lease(move |client| {
             Box::pin(async move {
                 let authority = client.clone();
-                authority
-                    .use_ns(namespace)
-                    .use_db(database.clone())
-                    .await?;
                 authority
                     .query(
                         // The right to a crash watcher is only made by its registration. One statement, so the refusal
@@ -6744,13 +6732,10 @@ impl SurrealStorage {
     pub(crate) async fn canonical_resource_locator(
         &self, kind: ResourceKind, external: &str,
     ) -> Result<Option<CanonicalResourceLocator>, ResourceAuthorityError> {
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         let kind = kind.as_str().to_owned();
         let external = external.to_owned();
         let rows = self.with_lease(move |client| Box::pin(async move {
             let authority = client.clone();
-            authority.use_ns(namespace).use_db(database).await?;
             let mut response = handshake_storage_support::diagnostics::observe_result("authority_resource_query", authority.query(
                 "SELECT id, external_resource_id, owner_account_id, access_space_id, parent_resource_id, lifecycle_state, policy_version FROM protected_resources WHERE resource_kind = $kind AND external_resource_id = $external LIMIT 2;",
             ).bind(("kind", kind)).bind(("external", external))).await?.check()?;
@@ -6776,13 +6761,10 @@ impl SurrealStorage {
         let session = super::current_record_user_scope()
             .ok_or(ResourceAuthorityError::InvalidInput("a signed-in user is required"))?.session_id;
         if view_ids.is_empty() { return Ok(Vec::new()); }
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         let session = RecordId::new("authenticated_sessions", session);
         let workspace = RecordId::new("workspaces", workspace_id.to_owned());
         Ok(self.with_lease(move |client| Box::pin(async move {
             let authority = client.clone();
-            authority.use_ns(namespace).use_db(database).await?;
             // SurrealDB refuses a parameter named `session`.
             // An absent session would make NONE equal to NONE, so its fields must exist first.
             let mut response = handshake_storage_support::diagnostics::observe_result("authority_resource_query", authority.query(
@@ -7297,14 +7279,10 @@ impl SurrealStorage {
             .with_lease(move |client| {
                 Box::pin(async move {
                     let authority = client.clone();
-                    handshake_storage_support::diagnostics::observe_result("authority_namespace", authority
-                        .use_ns(namespace.clone())
-                        .use_db(database.clone()))
-                        .await?;
                     if handshake_storage_support::diagnostics::observe_result("authority_signin", authority
                         .signin(RecordSignin {
                             namespace,
-                            database: database.clone(),
+                            database,
                             access: AUTHORITY_ACCESS_METHOD.to_owned(),
                             params: SigninParams {
                                 token_hash,
@@ -7417,8 +7395,6 @@ impl SurrealStorage {
         denied_session: Option<&SessionAuthorityRow>,
         result: &'static str,
     ) -> Result<(), ResourceAuthorityError> {
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         let audit = RecordId::new("authorization_audit_events", Uuid::now_v7().to_string());
         let account = decision
             .map(|value| RecordId::new("local_accounts", value.account_id.clone()))
@@ -7457,10 +7433,6 @@ impl SurrealStorage {
         self.with_lease(move |client| {
             Box::pin(async move {
                 let authority = client.clone();
-                handshake_storage_support::diagnostics::observe_result("authority_audit_namespace", authority
-                    .use_ns(namespace)
-                    .use_db(database.clone()))
-                        .await?;
                 handshake_storage_support::diagnostics::observe_result("authority_audit_query", authority
                     .query(
                         "CREATE $audit SET decision_id = $decision_id, account_id = $account, principal_id = $principal, session_id = $session_record, access_space_id = $space, delegation_chain = $delegation_chain, resource_id = $resource, requested_resource_hash = $requested_resource_hash, resource_kind = $resource_kind, action = $action, capability_id = $capability, result = $result, policy_version = $policy_version, occurred_at = time::now();",
@@ -7844,18 +7816,12 @@ impl SurrealStorage {
         external_resource_id: &str,
     ) -> Result<RegisteredResource, ResourceAuthorityError> {
         validate_nonempty(external_resource_id)?;
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         let kind_name = kind.as_str().to_owned();
         let external = external_resource_id.to_owned();
         let row = self
             .with_lease(move |client| {
                 Box::pin(async move {
                     let authority = client.clone();
-                    authority
-                        .use_ns(namespace)
-                        .use_db(database.clone())
-                        .await?;
                     let mut response = authority
                         .query(
                             "SELECT id, external_resource_id FROM protected_resources WHERE resource_kind = $kind AND external_resource_id = $external AND lifecycle_state = 'active' LIMIT 1;",

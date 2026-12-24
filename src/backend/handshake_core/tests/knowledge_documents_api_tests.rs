@@ -3942,6 +3942,190 @@ async fn mt120_authenticated_save_stamps_derived_principal_without_rebinding_act
         .expect("cleanup embedded knowledge test store");
 }
 
+/// A save and its receipt are stored together. A login that is revoked after the request was
+/// authorized, but before the save is written, leaves neither.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt169_a_login_revoked_before_the_save_leaves_neither_the_version_nor_its_receipt() {
+    let store = open_embedded_store()
+        .await
+        .expect("MT-169 requires an isolated embedded store");
+    let account = AccountFixture::install(&store.storage).await;
+    let workspace_id = owned_workspace(&store, &account).await;
+    let (base, http, server) = doc_server(&store, &account).await;
+    let (doc_id, version) = mt120_seed_document(&base, &http, &workspace_id, "MT169 save").await;
+    let save = |version: i64, text: &str| {
+        headers_with_kind(
+            http.put(format!("{base}/knowledge/documents/{doc_id}/save")),
+            "mt169-save",
+            "operator",
+        )
+        .json(&mt120_save_body(version, text))
+        .send()
+    };
+
+    let saved = save(version, "kept").await.expect("first save");
+    assert_eq!(saved.status(), 200);
+    let saved: Value = saved.json().await.expect("first save body");
+    let before = mt120_save_receipts(&store, &doc_id).await;
+    let receipt = before
+        .iter()
+        .find(|event| Some(event.event_id.as_str()) == saved["save_receipt_event_id"].as_str())
+        .expect("the receipt of the first save");
+    assert_eq!(receipt.payload["doc_version"], version + 1);
+    assert_eq!(
+        receipt.payload["content_hash"],
+        saved["document"]["content_sha256"]
+    );
+
+    let point = docs_api::KnowledgeDocumentTestPausePoint::SaveBeforeMutation;
+    docs_api::test_arm_document_pause(&doc_id, point);
+    let waiting = tokio::spawn(save(version + 1, "refused"));
+    docs_api::test_wait_for_document_pause(&doc_id, point).await;
+    store
+        .storage
+        .revoke_session(&account.session_id)
+        .await
+        .expect("revoke the login");
+    docs_api::test_release_document_pause(&doc_id, point);
+    let refused = waiting.await.expect("join").expect("refused save");
+    assert!(!refused.status().is_success(), "{}", refused.status());
+
+    let document = store
+        .db
+        .get_knowledge_rich_document(&doc_id)
+        .await
+        .expect("read the document")
+        .expect("the document remains");
+    assert_eq!(document.doc_version, version + 1);
+    assert_eq!(
+        mt120_save_receipts(&store, &doc_id).await.len(),
+        before.len()
+    );
+    server.shutdown().await;
+    store
+        .close_and_remove()
+        .await
+        .expect("cleanup embedded knowledge test store");
+}
+
+/// A receipt that cannot be written stops the whole save. The answer is a server error, for which the desktop
+/// keeps the unsaved text, and the same save goes through as soon as the ledger takes receipts again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt169_a_save_without_its_receipt_leaves_nothing_half_and_can_be_repeated() {
+    let store = open_embedded_store()
+        .await
+        .expect("MT-169 requires an isolated embedded store");
+    let account = AccountFixture::install(&store.storage).await;
+    let workspace_id = owned_workspace(&store, &account).await;
+    let (base, http, server) = doc_server(&store, &account).await;
+    let (doc_id, version) = mt120_seed_document(&base, &http, &workspace_id, "MT169 receipt").await;
+    let ledger = |statement: &'static str| {
+        store.storage.with_data_operation(move |ctx| {
+            Box::pin(async move { ctx.query_values::<Value, _>(statement, ()).await })
+        })
+    };
+    let save = || {
+        headers_with_kind(
+            http.put(format!("{base}/knowledge/documents/{doc_id}/save")),
+            "mt169-receipt",
+            "operator",
+        )
+        .json(&mt120_save_body(version, "typed text"))
+        .send()
+    };
+    let before = store
+        .db
+        .get_knowledge_rich_document(&doc_id)
+        .await
+        .expect("read the document")
+        .expect("the document exists");
+    let receipts = mt120_save_receipts(&store, &doc_id).await.len();
+
+    ledger(
+        "RETURN true; DEFINE EVENT mt169_refuse_receipt ON TABLE kernel_event_ledger \
+         WHEN $event = 'CREATE' AND $after.event_type = 'KNOWLEDGE_RICH_DOCUMENT_SAVED' \
+         THEN { THROW 'mt169 no receipt'; };",
+    )
+    .await
+    .expect("let the ledger refuse the receipt");
+    let refused = save().await.expect("refused save");
+    assert_eq!(refused.status(), 500);
+    let refused: Value = refused.json().await.expect("refused save body");
+    assert_eq!(refused, json!({"error": "internal_error"}));
+    let after = store
+        .db
+        .get_knowledge_rich_document(&doc_id)
+        .await
+        .expect("read the document")
+        .expect("the document remains");
+    assert_eq!(after.doc_version, before.doc_version);
+    assert_eq!(after.content_json, before.content_json);
+    assert_eq!(mt120_save_receipts(&store, &doc_id).await.len(), receipts);
+
+    ledger("RETURN true; REMOVE EVENT mt169_refuse_receipt ON TABLE kernel_event_ledger;")
+        .await
+        .expect("let the ledger take receipts again");
+    let saved = save().await.expect("repeated save");
+    assert_eq!(saved.status(), 200);
+    let saved: Value = saved.json().await.expect("repeated save body");
+    assert_eq!(saved["document"]["doc_version"], version + 1);
+    assert!(saved["save_receipt_event_id"].is_string(), "{saved}");
+    server.shutdown().await;
+    store
+        .close_and_remove()
+        .await
+        .expect("cleanup embedded knowledge test store");
+}
+
+/// AC-169-3: creating a note stays fast when the same person has many notes in another workspace.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt169_document_create_cost_is_independent_of_other_workspaces() {
+    const SAMPLES: usize = 5;
+    const OTHER_DOCUMENTS: usize = 60;
+    const MAXIMUM_MEDIAN: std::time::Duration = std::time::Duration::from_secs(2);
+    let store = open_embedded_store()
+        .await
+        .expect("MT-169 requires an isolated embedded store");
+    let account = AccountFixture::install(&store.storage).await;
+    let measured = owned_workspace(&store, &account).await;
+    let other = owned_workspace(&store, &account).await;
+    let (base, http, server) = doc_server(&store, &account).await;
+
+    let mut medians = Vec::new();
+    for round in 0..2 {
+        create_doc(&base, &http, &measured, &format!("MT169 warm-up {round}")).await;
+        let mut samples = Vec::new();
+        for sample in 0..SAMPLES {
+            let started = std::time::Instant::now();
+            let created = create_doc(
+                &base,
+                &http,
+                &measured,
+                &format!("MT169 {round} {sample}"),
+            )
+            .await;
+            samples.push(started.elapsed());
+            assert_eq!(created["knowledge_indexed"], true, "{created}");
+            assert!(created["save_receipt_event_id"].is_string(), "{created}");
+        }
+        samples.sort();
+        medians.push(samples[SAMPLES / 2]);
+        if round == 0 {
+            for other_document in 0..OTHER_DOCUMENTS {
+                create_doc(&base, &http, &other, &format!("MT169 other {other_document}")).await;
+            }
+        }
+    }
+    println!("MT169_CREATE_MEDIANS before={:?} after={:?}", medians[0], medians[1]);
+    assert!(medians[1] < MAXIMUM_MEDIAN, "{medians:?}");
+    assert!(medians[1] < medians[0] * 2, "{medians:?}");
+    server.shutdown().await;
+    store
+        .close_and_remove()
+        .await
+        .expect("cleanup embedded knowledge test store");
+}
+
 /// A standalone `note` Loom block created through the real Loom route by the client's owner.
 async fn mt170_create_note(
     base: &str,

@@ -406,6 +406,23 @@ fn create_document_receipt_first(event: &KernelEvent) -> bool {
         )
 }
 
+/// Writes `$event` (a [`LedgerWrite`]) as one ledger row. A create that the permissions refuse
+/// returns no row and no error.
+pub(crate) const CREATE_LEDGER_ROW: &str = "CREATE $event.record CONTENT { \
+    event_id: $event.event_id, event_version: $event.event_version, \
+    kernel_task_run_id: $event.kernel_task_run_id, \
+    session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, \
+    aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, \
+    event_type: $event.event_type, actor_kind: $event.actor_kind, \
+    actor_id: $event.actor_id, causation_id: $event.causation_id, \
+    correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, \
+    source_component: $event.source_component, payload: $event.payload, \
+    wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, \
+    authority_session_id: $event.authority_session_id, \
+    authority_capability_id: $event.authority_capability_id, \
+    authority_action: $event.authority_action, created_at: $event.created_at \
+}";
+
 pub(crate) async fn append(
     storage: &SurrealStorage,
     event: NewKernelEvent,
@@ -421,20 +438,6 @@ pub(crate) async fn append(
                 if create_first {
                     // This selector changes query ordering only. CREATE and recovery
                     // still use the caller's record-user permissions and deadline.
-                    const CREATE: &str = "CREATE $event.record CONTENT { \
-                        event_id: $event.event_id, event_version: $event.event_version, \
-                        kernel_task_run_id: $event.kernel_task_run_id, \
-                        session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, \
-                        aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, \
-                        event_type: $event.event_type, actor_kind: $event.actor_kind, \
-                        actor_id: $event.actor_id, causation_id: $event.causation_id, \
-                        correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, \
-                        source_component: $event.source_component, payload: $event.payload, \
-                        wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, \
-                        authority_session_id: $event.authority_session_id, \
-                        authority_capability_id: $event.authority_capability_id, \
-                        authority_action: $event.authority_action, created_at: $event.created_at \
-                    }";
                     if let Some(timing) = timing {
                         // One top-level statement retains the implicit write transaction.
                         // Zero lookup time denotes a skipped lookup, emitted explicitly.
@@ -465,7 +468,7 @@ pub(crate) async fn append(
                         return decode_timed_append(measured, &timing, false);
                     }
                     return database
-                        .query_first(CREATE, EventBindings { event_key: write.idempotency_key.clone(), event: write })
+                        .query_first(CREATE_LEDGER_ROW, EventBindings { event_key: write.idempotency_key.clone(), event: write })
                         .await;
                 }
                 if let Some(timing) = timing {
@@ -989,10 +992,6 @@ impl SurrealStorage {
             .with_lease(move |client| {
                 Box::pin(async move {
                     let ordinary = client.clone();
-                    ordinary
-                        .use_ns(namespace.clone())
-                        .use_db(database.clone())
-                        .await?;
                     ordinary
                         .signin(Record {
                             namespace,

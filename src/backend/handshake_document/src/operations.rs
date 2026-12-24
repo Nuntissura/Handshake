@@ -34,15 +34,6 @@ pub trait DocumentStore: Send + Sync {
         self.create_knowledge_rich_document_if_title_absent(value)
             .await
     }
-    async fn save_knowledge_rich_document_version(
-        &self,
-        id: &str,
-        expected: i64,
-        content: Value,
-        crdt: Option<&str>,
-        snapshot: Option<&str>,
-        receipt: Option<&str>,
-    ) -> Result<KnowledgeRichDocument, StorageError>;
     async fn replace_knowledge_document_backlinks(
         &self,
         id: &str,
@@ -91,6 +82,21 @@ pub trait DocumentHost: Send + Sync {
         id: &str,
         payload: Value,
     ) -> (Option<String>, Option<String>);
+    /// Stores the next version of the document and its save receipt, in one transaction.
+    /// `receipt_payload` is an object; the host adds the version and the content hash.
+    async fn save_version(
+        &self,
+        id: &str,
+        body: &SaveDocumentBody,
+        crdt_document_id: Option<&str>,
+        receipt_payload: Value,
+    ) -> Result<SavedVersion, StorageError>;
+}
+/// A committed save. A receipt that could not be stored is reported, never an error of the save.
+pub struct SavedVersion {
+    pub document: KnowledgeRichDocument,
+    pub receipt_event_id: Option<String>,
+    pub receipt_error: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 pub struct SaveDocumentBody {
@@ -297,7 +303,11 @@ pub async fn create_document(
     )
     .ok();
     if let Some(created_tree) = created_tree {
-        if let Ok(validated) = validate_block_embeds(&created_tree) {
+        // A document that is created now has no stored embeds, so without embeds in its content there is nothing to write.
+        if let Some(validated) = validate_block_embeds(&created_tree)
+            .ok()
+            .filter(|embeds| !embeds.is_empty())
+        {
             match observe_document_phase(
                 "create_embeds",
                 db.replace_knowledge_document_embeds(
@@ -358,21 +368,6 @@ pub async fn save_document(
     document_link_references: DocumentLinkReferences,
     receipt_reference_targets: Vec<String>,
 ) -> Result<Value, StorageError> {
-    let saved = observe_document_phase(
-        "save_transaction",
-        db.save_knowledge_rich_document_version(
-            &document_id,
-            body.expected_version,
-            body.content_json.clone(),
-            crdt_document_id.as_deref(),
-            body.crdt_snapshot_id.as_deref(),
-            body.promotion_receipt_event_id.as_deref(),
-        ),
-        Result::is_err,
-    )
-    .await?;
-
-    // ---- post-commit (MT-149): nothing below may error a committed save. ----
     // WP-KERNEL-012 MT-120: when (and only when) the caller authenticated a live native-MCP session,
     // stamp the SERVER-DERIVED principal into the receipt payload. This is the anchor the Flight
     // Recorder's `document_saved` receipt-ownership clause compares against. The ledger `actor_id`
@@ -382,9 +377,6 @@ pub async fn save_document(
     // the same clause compares those against the client-supplied Flight Recorder payload.
     let mut receipt_payload = json!({
         "event": "saved",
-        "doc_version": saved.doc_version,
-        "workspace_id": saved.workspace_id.clone(),
-        "content_hash": saved.content_sha256.clone(),
         "reference_targets": receipt_reference_targets,
     });
     if let Some(principal) = host.minted_by_principal() {
@@ -395,13 +387,23 @@ pub async fn save_document(
             );
         }
     }
-    let (receipt, receipt_error) = observe_document_phase(
-        "save_receipt",
-        host.record_saved_receipt(&saved.rich_document_id, receipt_payload),
-        |result| result.1.is_some(),
+    let SavedVersion {
+        document: saved,
+        receipt_event_id: receipt,
+        receipt_error,
+    } = observe_document_phase(
+        "save_transaction",
+        host.save_version(
+            document_id,
+            &body,
+            crdt_document_id.as_deref(),
+            receipt_payload,
+        ),
+        Result::is_err,
     )
-    .await;
+    .await?;
 
+    // ---- post-commit (MT-149): nothing below may error a committed save. ----
     // MT-155 backlinks + MT-152 embeds: re-extract + persist from the new
     // content (the document content is the source of truth; both rebuilds are
     // idempotent). Index permission is checked, but a denial is non-fatal to

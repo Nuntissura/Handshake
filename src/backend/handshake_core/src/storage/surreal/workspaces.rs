@@ -586,10 +586,6 @@ COMMIT TRANSACTION;
                 Box::pin(async move {
                     let ordinary = client.clone();
                     ordinary
-                        .use_ns(namespace.clone())
-                        .use_db(database.clone())
-                        .await?;
-                    ordinary
                         .signin(Record {
                             namespace,
                             database,

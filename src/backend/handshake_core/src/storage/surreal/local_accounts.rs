@@ -205,11 +205,8 @@ impl SurrealStorage {
         embed_id: &str,
     ) -> Result<Option<String>, ResourceAuthorityError> {
         let embed_id = embed_id.to_owned();
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         self.with_lease(move |client| Box::pin(async move {
             let broker = client.clone();
-            broker.use_ns(namespace).use_db(database).await?;
             let mut response = broker.query("SELECT VALUE record::id(rich_document_id) FROM knowledge_document_embeds WHERE embed_id = $embed_id LIMIT 1;")
                 .bind(("embed_id", embed_id)).await?.check()?;
             let mut rows: Vec<String> = response.take(0)?;
@@ -224,11 +221,8 @@ impl SurrealStorage {
     ) -> Result<Option<String>, ResourceAuthorityError> {
         let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
         let channel_hash = channel_hash.to_owned();
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         self.with_lease(move |client| Box::pin(async move {
             let broker = client.clone();
-            broker.use_ns(namespace).use_db(database).await?;
             let mut response = broker.query("SELECT VALUE record::id(id) FROM authenticated_sessions WHERE token_hash = $token_hash AND channel_binding_hash = $channel_hash AND revoked_at != NONE LIMIT 1;")
                 .bind(("token_hash", token_hash)).bind(("channel_hash", channel_hash)).await?.check()?;
             let mut rows: Vec<String> = response.take(0)?;
@@ -285,11 +279,8 @@ impl SurrealStorage {
         let resource = RecordId::new("protected_resources", resource_id.to_owned());
         let account = RecordId::new("local_accounts", account_id.to_owned());
         let space = RecordId::new("access_spaces", space_id.to_owned());
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         self.with_lease(move |client| Box::pin(async move {
             let broker = client.clone();
-            broker.use_ns(namespace).use_db(database).await?;
             let mut response = broker.query("SELECT VALUE parent_resource_id.external_resource_id FROM $resource WHERE resource_kind = 'rich_document' AND lifecycle_state = 'active' AND owner_account_id = $account AND access_space_id = $space AND parent_resource_id.resource_kind = 'workspace' AND parent_resource_id.owner_account_id = $account AND parent_resource_id.access_space_id = $space AND parent_resource_id.lifecycle_state = 'active' LIMIT 1;")
                 .bind(("resource", resource)).bind(("account", account)).bind(("space", space)).await?.check()?;
             let mut rows: Vec<String> = response.take(0)?;
@@ -328,11 +319,8 @@ impl SurrealStorage {
             workspace_resource: RecordId::new("protected_resources", scope.resource_id.clone()),
             workspace_grant: RecordId::new("resource_grants", grant_id.to_owned()),
         };
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         self.with_lease(move |client| Box::pin(async move {
             let broker = client.clone();
-            broker.use_ns(namespace).use_db(database).await?;
             // MT-109 C3 (C2 follow-up b): a text card places its RichDocument's same-id Loom
             // projection, whose protected resource is the `rich_document`.
             let mut response = broker.query(
@@ -381,8 +369,6 @@ impl SurrealStorage {
         let channel_binding_hash = Some(channel_hash.to_owned());
         let row = self.with_lease(move |client| Box::pin(async move {
             let ordinary = client.clone();
-            ordinary.use_ns(namespace.clone()).use_db(database.clone()).await
-                .map_err(|error| session_authentication_error("select_context", error))?;
             ordinary.signin(Record { namespace, database, access: AUTHORITY_ACCESS_METHOD.to_owned(),
                 params: SigninParams { token_hash, channel_binding_hash } }).await
                 .map_err(|error| session_authentication_error("signin", error))?;
@@ -436,7 +422,6 @@ impl SurrealStorage {
         let channel_binding_hash = Some(channel_hash.to_owned());
         let rows = self.with_lease(move |client| Box::pin(async move {
             let ordinary = client.clone();
-            ordinary.use_ns(namespace.clone()).use_db(database.clone()).await?;
             ordinary.signin(Record { namespace, database, access: AUTHORITY_ACCESS_METHOD.to_owned(),
                 params: SigninParams { token_hash, channel_binding_hash } }).await?;
             let mut response = ordinary.query("SELECT VALUE external_resource_id FROM protected_resources WHERE resource_kind = 'account_administration' LIMIT 2;").await?.check()?;
@@ -452,11 +437,8 @@ impl SurrealStorage {
 
     /// First-run status is installation state only. It never returns account names or ids.
     pub async fn local_owner_setup_required(&self) -> Result<bool, ResourceAuthorityError> {
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         let needed = self.with_lease(move |client| Box::pin(async move {
             let admin = client.clone();
-            admin.use_ns(namespace).use_db(database).await?;
             let mut response = admin.query("RETURN !record::exists(local_account_setup:primary) AND array::len(SELECT VALUE id FROM local_accounts WHERE account_role = 'Owner' LIMIT 1) = 0;").await?.check()?;
             Ok(response.take::<Option<bool>>(0)?.unwrap_or(false))
         })).await?;

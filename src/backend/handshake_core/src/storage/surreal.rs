@@ -4339,8 +4339,6 @@ impl SurrealStorage {
             }).await;
         }
         let record_user_scope = current_record_user_scope();
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
         let leased_operation = async move {
             if self.inner.lifecycle.load(Ordering::Acquire) != LIFECYCLE_OPEN {
                 return Err(SurrealStorageError::Closed);
@@ -4354,12 +4352,10 @@ impl SurrealStorage {
             INSIDE_SURREAL_OPERATION
                 .scope((), async move {
                     if let Some(scope) = record_user_scope {
+                        // A clone carries the namespace and database that the open selected, and
+                        // the sign-in sets both itself. Selecting them again would commit one
+                        // more write transaction (SurrealDB 3.2.0 `kvs/ds.rs`, `process_use`).
                         let scoped = client.clone();
-                        observe_result(
-                            "storage_namespace",
-                            scoped.use_ns(namespace).use_db(database),
-                        )
-                        .await?;
                         observe_result(
                             "storage_signin",
                             scoped.signin(RecordSignin {
@@ -5700,11 +5696,6 @@ impl SurrealStorage {
                             if let TransactionInvocation::WatcherAdmission { admission, .. } = &worker_invocation {
                                 admission.state.lock().await.stage = WatcherAdmissionStage::OrdinaryAuthentication;
                             }
-                            observe_result("transaction_namespace",
-                                scoped.use_ns(transaction_storage.config().namespace()).use_db(transaction_storage.config().database())).await?;
-                        if read_window.is_some_and(|(deadline, _)| Instant::now() >= deadline) {
-                            return Err(SurrealStorageError::TransactionCancelled);
-                        }
                             observe_result("transaction_signin", scoped.signin(RecordSignin {
                                 namespace: transaction_storage.config().namespace().to_owned(),
                                 database: transaction_storage.config().database().to_owned(),
