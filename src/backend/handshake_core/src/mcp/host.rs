@@ -786,7 +786,9 @@ fn gate_config(config: &McpServerConfig, limits: McpLimits) -> GateConfig {
             tool_id.clone(),
             ToolPolicy {
                 required_capability: Some(tool.capability.clone()),
-                requires_consent: false,
+                // The gate on its own asks only for some capabilities; the server list decides
+                // for every tool.
+                requires_consent: true,
                 path_argument: tool.path_argument.clone(),
             },
         );
@@ -922,5 +924,261 @@ async fn stop_mcp_server(
         Json(routes.host.status()).into_response()
     } else {
         StatusCode::NOT_FOUND.into_response()
+    }
+}
+
+#[cfg(all(test, windows))]
+pub(crate) mod tests {
+    use super::*;
+    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::mcp::config::McpConfigError;
+    use crate::mcp::transport::server_process::tests::{
+        is_running, RecordingStore, PROBE_ENV, PROBE_TEST,
+    };
+    use crate::process_ledger::{LedgerBatcherConfig, NoopOverflowSink};
+    use crate::sandbox::handshake_native::process_creation_time_100ns;
+    use crate::sandbox::HandshakeNativeSandboxAdapter;
+    use crate::storage::{AccessMode, JobKind, JobMetrics, SafetyMode};
+
+    struct Listed(McpServerConfig);
+
+    impl McpServerStore for Listed {
+        fn load(&self) -> Result<Vec<McpServerConfig>, McpConfigError> {
+            Ok(vec![self.0.clone()])
+        }
+    }
+
+    fn probe_host(approved: bool) -> (Arc<McpHost>, Arc<RecordingStore>) {
+        probe_host_for(
+            ReclaimResourceScope {
+                account_uuid: Uuid::now_v7(),
+                actor_uuid: Uuid::now_v7(),
+                session_uuid: Uuid::now_v7(),
+                workspace_id: "mcp-probe".to_string(),
+                access_space_uuid: Uuid::now_v7(),
+            },
+            approved,
+        )
+    }
+
+    /// The host of one owner with the native sandbox and a server that is this test program.
+    pub(crate) fn probe_host_for(
+        scope: ReclaimResourceScope,
+        approved: bool,
+    ) -> (Arc<McpHost>, Arc<RecordingStore>) {
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let rows = Arc::new(RecordingStore::default());
+        let (ledger, _writer) = LedgerBatcher::spawn(
+            rows.clone(),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+        let server: McpServerConfig = serde_json::from_value(json!({
+            "id": "probe",
+            "program": std::env::current_exe().expect("test executable"),
+            "args": ["--ignored", "--exact", PROBE_TEST, "--nocapture"],
+            "env": { PROBE_ENV: "mcp" },
+            "startup_timeout_ms": 60_000,
+            "tools": [{
+                "name": "act",
+                "input_schema": {"type": "object"},
+                "side_effect": "EXECUTE",
+                "capability": "doc.summarize",
+                "approved_without_prompt": approved,
+            }],
+        }))
+        .expect("probe configuration");
+        let host = Arc::new(McpHost {
+            store: Arc::new(Listed(server)),
+            flight_recorder: recorder.clone(),
+            diagnostics: recorder,
+            capability_registry: Arc::new(CapabilityRegistry::new()),
+            adapter: Some(Arc::new(HandshakeNativeSandboxAdapter::new())),
+            ledger,
+            scope,
+            servers: Mutex::default(),
+            requests: Mutex::default(),
+            closed: AtomicBool::new(false),
+        });
+        (host, rows)
+    }
+
+    fn owner(host: &McpHost, allowed: bool) -> McpCaller {
+        let recheck: DispatchCheck = Arc::new(
+            move || -> Pin<Box<dyn Future<Output = McpResult<()>> + Send>> {
+                Box::pin(async move {
+                    if allowed {
+                        Ok(())
+                    } else {
+                        Err(McpError::CapabilityDenied("revoked".to_string()))
+                    }
+                })
+            },
+        );
+        McpCaller {
+            account_id: host.scope.account_uuid.to_string(),
+            access_space_id: host.scope.access_space_uuid.to_string(),
+            workspace_id: host.scope.workspace_id.clone(),
+            recheck,
+        }
+    }
+
+    fn job(act: &str) -> AiJob {
+        AiJob {
+            job_id: Uuid::now_v7(),
+            trace_id: Uuid::now_v7(),
+            workflow_run_id: None,
+            job_kind: JobKind::WorkflowRun,
+            state: JobState::Running,
+            error_message: None,
+            protocol_id: MCP_TOOL_CALL_PROTOCOL_ID.to_string(),
+            profile_id: "Analyst".to_string(),
+            capability_profile_id: "Analyst".to_string(),
+            access_mode: AccessMode::AnalysisOnly,
+            safety_mode: SafetyMode::Normal,
+            entity_refs: Vec::new(),
+            planned_operations: Vec::new(),
+            metrics: JobMetrics::zero(),
+            status_reason: String::new(),
+            job_inputs: Some(json!({"server_id": "probe", "tool": "act", "arguments": {"act": act}})),
+            job_outputs: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{what}"));
+    }
+
+    /// The call was handed to the server and waits for its answer.
+    fn waits_for_the_server(host: &McpHost) -> bool {
+        host.status().servers.first().is_some_and(|server| {
+            server
+                .health
+                .as_ref()
+                .is_some_and(|health| health.pending == 1 && health.queue.queued_requests == 0)
+        })
+    }
+
+    fn server_identity(host: &McpHost) -> (u32, u64) {
+        let pid = host.status().servers[0].process.pid.expect("pid");
+        (pid, process_creation_time_100ns(pid).expect("creation time"))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mcp_call_of_another_account_or_workspace_starts_no_server() {
+        let (host, rows) = probe_host(true);
+        let mut others = [owner(&host, true), owner(&host, true), owner(&host, true)];
+        others[0].account_id = Uuid::now_v7().to_string();
+        others[1].access_space_id = Uuid::now_v7().to_string();
+        others[2].workspace_id = "another-workspace".to_string();
+        for caller in others {
+            let outcome = host.run_tool_call(&job("answer"), Uuid::now_v7(), caller).await;
+            assert_eq!(outcome.status_reason, "mcp_denied");
+            assert!(outcome.output.is_none());
+        }
+        let status = host.status();
+        assert_eq!(status.servers[0].process.state, McpServerProcessState::NotStarted);
+        assert!(status.requests.is_empty());
+        assert_eq!(rows.starts_and_stops(), (0, 0));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mcp_tool_without_approval_is_refused() {
+        let (host, _rows) = probe_host(false);
+        let outcome = host
+            .run_tool_call(&job("answer"), Uuid::now_v7(), owner(&host, true))
+            .await;
+        assert_eq!(outcome.status_reason, "consent_denied");
+        host.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mcp_call_is_refused_when_the_dispatch_check_fails() {
+        let (host, _rows) = probe_host(true);
+        let outcome = host
+            .run_tool_call(&job("answer"), Uuid::now_v7(), owner(&host, false))
+            .await;
+        assert_eq!(outcome.status_reason, "capability_denied");
+        let allowed = host
+            .run_tool_call(&job("answer"), Uuid::now_v7(), owner(&host, true))
+            .await;
+        assert_eq!(allowed.status_reason, "completed");
+        host.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mcp_ignored_cancel_and_stop_leave_no_process() {
+        let (host, rows) = probe_host(true);
+        let running = {
+            let (host, caller) = (Arc::clone(&host), owner(&host, true));
+            tokio::spawn(async move {
+                host.run_tool_call(&job("ignore"), Uuid::now_v7(), caller).await
+            })
+        };
+        until("the call reaches the server", || waits_for_the_server(&host)).await;
+        let (pid, created) = server_identity(&host);
+        let request_id = host.status().requests[0].request_id;
+        assert!(host.cancel_request(request_id));
+
+        let outcome = running.await.expect("the job ends");
+        assert_eq!(outcome.state, JobState::Cancelled);
+        assert_eq!(outcome.output.expect("output")["remote_outcome"], "unknown");
+        assert_eq!(host.status().requests[0].state, McpRequestState::CancelRequested);
+        assert!(!host.cancel_request(request_id));
+
+        assert!(host.stop_server("probe").await);
+        assert!(!is_running(pid, created));
+        assert_eq!(rows.starts_and_stops(), (1, 1));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mcp_stop_ends_the_server_and_its_descendants() {
+        let (host, _rows) = probe_host(true);
+        let outcome = host
+            .run_tool_call(&job("child"), Uuid::now_v7(), owner(&host, true))
+            .await;
+        assert_eq!(outcome.status_reason, "completed", "{:?}", outcome.error_message);
+        let child = outcome.output.expect("output")["result"]["childPid"]
+            .as_u64()
+            .expect("child pid") as u32;
+        let child_created = process_creation_time_100ns(child).expect("creation time");
+        assert!(is_running(child, child_created));
+        let (pid, created) = server_identity(&host);
+
+        host.shutdown().await;
+
+        assert!(!is_running(pid, created));
+        until("the child of the server ends", || !is_running(child, child_created)).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mcp_caller_that_goes_away_leaves_a_cancel_request() {
+        let (host, _rows) = probe_host(true);
+        let running = {
+            let (host, caller) = (Arc::clone(&host), owner(&host, true));
+            tokio::spawn(async move {
+                host.run_tool_call(&job("ignore"), Uuid::now_v7(), caller).await
+            })
+        };
+        until("the call reaches the server", || waits_for_the_server(&host)).await;
+        running.abort();
+        until("the call is given up", || {
+            let status = host.status();
+            status.requests[0].state == McpRequestState::CancelRequested
+                && status.servers[0]
+                    .health
+                    .as_ref()
+                    .is_some_and(|health| health.pending == 0)
+        })
+        .await;
+        host.shutdown().await;
     }
 }

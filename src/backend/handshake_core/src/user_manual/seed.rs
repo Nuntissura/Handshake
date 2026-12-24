@@ -1633,8 +1633,8 @@ fn page_mcp_servers() -> NewUserManualPage {
                  Tool fields: `name`, `input_schema`, `side_effect` (`READ`, `WRITE`, `EXECUTE`), \
                  `idempotency` (default `NON_IDEMPOTENT`), `capability`, \
                  `approved_without_prompt` (default false), `path_argument`. A server runs only the \
-                 tools listed here. A tool whose capability starts with `fs.` or `net.` needs consent. There is no consent prompt yet: such a call is \
-                 refused unless the tool has `approved_without_prompt`.\n\n\
+                 tools listed here. Every call needs consent and there is no consent prompt yet, so a tool is \
+                 refused unless it has `approved_without_prompt`.\n\n\
                  `args` and `env` may hold secrets. They do not appear in logs, the Flight Recorder \
                  or the routes; keep the file readable for your Windows account only.",
                 json!({

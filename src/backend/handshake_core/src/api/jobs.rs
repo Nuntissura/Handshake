@@ -1252,6 +1252,85 @@ mod tests {
         Ok(())
     }
 
+    /// MT-204/MT-205 through the login: a job reaches a configured MCP server for the account that
+    /// the host belongs to, only a signed-in request sees the servers, and the grant of the job is
+    /// asked again before a call.
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "signs in and writes Windows password-storage entries; needs the Operator's approval"]
+    async fn mcp_tool_call_job_runs_for_its_login_and_not_after_the_grant_is_revoked(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::api::workspaces::tests::owned_route_json;
+        let (state, _store) = setup_state().await?;
+        let (_binding, headers, workspace_id) = authenticated_workspace(&state).await?;
+        let session = crate::api::authority::authenticated_session(&state, &headers)
+            .await
+            .map_err(|_| "no session")?;
+        let (host, _rows) = crate::mcp::host::tests::probe_host_for(
+            crate::process_ledger::ReclaimResourceScope {
+                account_uuid: uuid::Uuid::parse_str(&session.identity.account_id)?,
+                actor_uuid: uuid::Uuid::now_v7(),
+                session_uuid: uuid::Uuid::now_v7(),
+                workspace_id: workspace_id.clone(),
+                access_space_uuid: uuid::Uuid::parse_str(&session.identity.access_space_id)?,
+            },
+            true,
+        );
+        state.session_registry.mcp_host.mount(Arc::clone(&host));
+
+        let body = json!({
+            "job_kind": "workflow_run",
+            "protocol_id": crate::mcp::host::MCP_TOOL_CALL_PROTOCOL_ID,
+            "workspace_id": workspace_id,
+            "job_inputs": {"server_id": "probe", "tool": "act", "arguments": {"act": "answer"}},
+        });
+        owned_route_json(routes(state.clone()), "POST", "/jobs", &headers, Some(body)).await?;
+        let jobs = state.storage.list_ai_jobs(Default::default()).await?;
+        assert_eq!(jobs.len(), 1);
+        assert!(
+            matches!(jobs[0].state, JobState::Completed),
+            "{:?} {:?}",
+            jobs[0].state,
+            jobs[0].error_message
+        );
+        assert_eq!(
+            jobs[0].job_outputs.as_ref().ok_or("no output")?["server_id"],
+            "probe"
+        );
+
+        let status = crate::mcp::host::routes(Arc::clone(&host), state.clone());
+        let (seen, _) =
+            owned_route_json(status.clone(), "GET", "/mcp/status", &headers, None).await?;
+        assert_eq!(seen, StatusCode::OK);
+        let (denied, _) =
+            owned_route_json(status, "GET", "/mcp/status", &HeaderMap::new(), None).await?;
+        assert_ne!(denied, StatusCode::OK);
+
+        let (_, scope) = job_workspace_authority(
+            &state,
+            &headers,
+            Some(workspace_id),
+            crate::storage::surreal::resource_authority::ResourceAction::Create,
+        )
+        .await
+        .map_err(|_| "no rights on the workspace")?;
+        let grant_id = scope.grant_id.clone().ok_or("the scope names no grant")?;
+        let recheck = crate::mcp::host::grant_recheck(
+            state.surreal.clone(),
+            state.capability_registry.clone(),
+            scope,
+        );
+        assert!(recheck().await.is_ok());
+        state.surreal.revoke_grant(&grant_id).await?;
+        assert!(matches!(
+            recheck().await,
+            Err(crate::mcp::errors::McpError::CapabilityDenied(_))
+        ));
+
+        host.shutdown().await;
+        Ok(())
+    }
+
     #[tokio::test]
     async fn create_model_run_job_binds_workflow_before_workflow_start(
     ) -> Result<(), Box<dyn std::error::Error>> {

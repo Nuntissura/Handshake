@@ -303,13 +303,16 @@ impl McpTransport for ServerProcessTransport {
                 (process, true)
             }
             Err(OwnedAttachedSpawnError::Unsettled { settlement, .. }) => {
-                // The adapter ends a late child; a replacement waits for that.
-                self.unsettled_start = Some(tokio::spawn(async move {
-                    drop(settlement.await);
-                }));
                 let problem = "the start of the server did not finish in time";
                 self.observer
                     .set(McpServerProcessState::StartUnsettled, Some(problem));
+                // The adapter ends a late child; a replacement waits for the proof of that.
+                let observer = Arc::clone(&self.observer);
+                self.unsettled_start = Some(tokio::spawn(async move {
+                    if settlement.await.is_some() {
+                        observer.set(McpServerProcessState::Stopped, Some(problem));
+                    }
+                }));
                 return Err(McpError::Transport(problem.to_string()));
             }
         };
@@ -520,7 +523,7 @@ fn launch_spec(server: &McpServerConfig) -> Result<AttachedProcessSpec, McpError
 }
 
 #[cfg(all(test, target_os = "windows"))]
-mod tests {
+pub(crate) mod tests {
     use std::io::{BufRead, Write};
 
     use super::*;
@@ -530,10 +533,11 @@ mod tests {
     };
     use crate::sandbox::HandshakeNativeSandboxAdapter;
 
-    const PROBE_ENV: &str = "HANDSHAKE_MCP_PROBE";
+    pub(crate) const PROBE_ENV: &str = "HANDSHAKE_MCP_PROBE";
+    pub(crate) const PROBE_TEST: &str = "mcp::transport::server_process::tests::echo_server_probe";
 
     #[derive(Default)]
-    struct RecordingStore(Mutex<Vec<LedgerEvent>>);
+    pub(crate) struct RecordingStore(Mutex<Vec<LedgerEvent>>);
 
     #[async_trait]
     impl ProcessLedgerStore for RecordingStore {
@@ -544,7 +548,7 @@ mod tests {
     }
 
     impl RecordingStore {
-        fn starts_and_stops(&self) -> (usize, usize) {
+        pub(crate) fn starts_and_stops(&self) -> (usize, usize) {
             let events = lock(&self.0);
             let starts = events
                 .iter()
@@ -554,7 +558,8 @@ mod tests {
         }
     }
 
-    /// Stands in for a server: repeats every line, or ends at once.
+    /// Stands in for a server: repeats every line, speaks a little MCP, sleeps as a child of one,
+    /// or ends at once.
     #[test]
     #[ignore]
     fn echo_server_probe() {
@@ -570,6 +575,55 @@ mod tests {
                 std::io::stdout().flush().expect("flush");
             }
         }
+        match mode.as_str() {
+            "mcp" => speak_mcp(),
+            "sleep" => std::thread::sleep(Duration::from_secs(600)),
+            _ => {}
+        }
+    }
+
+    /// The tool call says what the server does with it: `ignore` never answers, `child` starts a
+    /// process of its own and names it.
+    fn speak_mcp() {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            let Ok(message) = serde_json::from_str::<serde_json::Value>(&line) else {
+                continue;
+            };
+            let Some(id) = message.get("id") else {
+                continue;
+            };
+            let result = match message["method"].as_str() {
+                Some("initialize") => json!({
+                    "protocolVersion": message["params"]["protocolVersion"],
+                    "capabilities": {},
+                }),
+                Some("tools/call") => match message["params"]["arguments"]["act"].as_str() {
+                    Some("ignore") => continue,
+                    Some("child") => json!({ "childPid": start_sleeping_child() }),
+                    _ => json!({ "content": [] }),
+                },
+                _ => json!({}),
+            };
+            println!("{}", json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+            std::io::stdout().flush().expect("flush");
+        }
+    }
+
+    #[allow(clippy::zombie_processes)] // The sandbox ends it with its parent.
+    fn start_sleeping_child() -> u32 {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args(["--ignored", "--exact", PROBE_TEST])
+            .env(PROBE_ENV, "sleep")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .expect("start a child")
+            .id()
     }
 
     fn probe_transport(mode: &str) -> (ServerProcessTransport, Arc<RecordingStore>) {
@@ -583,8 +637,7 @@ mod tests {
         let server: McpServerConfig = serde_json::from_value(json!({
             "id": "probe",
             "program": program,
-            "args": ["--ignored", "--exact",
-                "mcp::transport::server_process::tests::echo_server_probe", "--nocapture"],
+            "args": ["--ignored", "--exact", PROBE_TEST, "--nocapture"],
             "env": { PROBE_ENV: mode },
             "startup_timeout_ms": 60_000,
         }))
@@ -607,9 +660,28 @@ mod tests {
         (transport, store)
     }
 
-    fn is_running(pid: u32, created: u64) -> bool {
-        crate::sandbox::handshake_native::process_creation_time_100ns(pid)
+    /// True while the process of this id and creation time runs.
+    pub(crate) fn is_running(pid: u32, created: u64) -> bool {
+        use windows_sys::Win32::{
+            Foundation::CloseHandle,
+            System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        };
+        // Another process may have taken the id.
+        if !crate::sandbox::handshake_native::process_creation_time_100ns(pid)
             .is_ok_and(|now| now == created)
+        {
+            return false;
+        }
+        // A handle that is still held keeps an ended process queryable.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return false;
+        }
+        let mut exit_code = 0;
+        let read = unsafe { GetExitCodeProcess(process, &mut exit_code) };
+        unsafe { CloseHandle(process) };
+        const STILL_ACTIVE: u32 = 259;
+        read == 0 || exit_code == STILL_ACTIVE
     }
 
     #[tokio::test(flavor = "multi_thread")]
