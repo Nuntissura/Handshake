@@ -1995,7 +1995,7 @@ async fn rename_document(
     let mut knowledge_indexed = false;
     let mut knowledge_index_error: Option<String> = None;
     if ctx.require(DocumentAction::Index).is_ok() {
-        (knowledge_indexed, knowledge_index_error) = index_document_non_fatal(&db, &updated).await;
+        (knowledge_indexed, knowledge_index_error) = index_document_non_fatal(&db, &updated, false).await;
     }
     Ok(Json(json!({
         "document": updated,
