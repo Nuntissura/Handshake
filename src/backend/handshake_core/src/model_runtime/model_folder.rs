@@ -267,6 +267,9 @@ fn write_state(saved: &Saved) -> std::io::Result<()> {
 /// Chooses the folder. It has to be there.
 pub fn set_folder(folder: &str) -> Result<(), String> {
     let folder = folder.trim();
+    if folder.is_empty() {
+        return Err("Write the whole path of the folder that holds your model files first.".into());
+    }
     if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() {
         return Err(format!("There is no folder {folder}. Give the whole path of a folder on this computer."));
     }

@@ -3774,13 +3774,48 @@ fn render_model_folder(
         ui.colored_label(ui.visuals().warn_fg_color, problem);
     }
 
-    let mut saveable = false;
+    // The models that the chosen preset opens come first, in the order of the list.
+    let (mut listed, closed): (Vec<_>, Vec<_>) = view.models.iter().partition(|model| match preset {
+        ModelPreset::Candle => model.candle.is_none(),
+        ModelPreset::LlamaCpp => model.llama_cpp.is_none(),
+        ModelPreset::GenieX => model.genie_x.is_none(),
+    });
+    let saveable = preset_problem.is_none()
+        && listed.iter().any(|model| models.selected.as_ref() == Some(&model.model));
+    listed.extend(closed);
     let mut to_llama_cpp = None;
+
+    // Above the list, so that a long list never pushes it out of the window.
+    let mut save = false;
+    ui.add_enabled_ui(free && saveable && state.registry.is_some(), |ui| {
+        save = engine_profile_button(ui, "settings.engine-profiles.model.save", "Save profile of this model");
+    });
+    if save {
+        if let Some(model) = models.selected.clone() {
+            let call = ModelFolderCall::Prepare { model, engine: preset.engine() };
+            models.preparing = Some(call.clone());
+            models.progress = Some((0, 0));
+            models.message = None;
+            choose = Some(call);
+        }
+    }
+    if let Some((done, total)) = models.progress {
+        if total > 0 {
+            ui.add(egui::ProgressBar::new(done as f32 / total as f32).text(format!(
+                "Reading the model: {:.1} of {:.1} GB", done as f64 / 1e9, total as f64 / 1e9,
+            )));
+        } else {
+            ui.label("Reading the model...");
+        }
+    }
+    if let Some(message) = &models.message {
+        ui.label(message);
+    }
     egui::ScrollArea::vertical()
         .id_salt("settings.engine-profiles.models")
         .max_height(260.0)
         .show(ui, |ui| {
-            for model in &view.models {
+            for model in listed {
                 let (reason, memory) = match preset {
                     ModelPreset::Candle => (&model.candle, &model.candle_memory),
                     ModelPreset::LlamaCpp => (&model.llama_cpp, &model.llama_cpp_memory),
@@ -3797,7 +3832,6 @@ fn render_model_folder(
                     format!("opens with {}", opens.join(", "))
                 };
                 let selected = models.selected.as_ref() == Some(&model.model);
-                saveable |= selected && reason.is_none() && preset_problem.is_none();
                 ui.add_enabled_ui(free && reason.is_none() && preset_problem.is_none(), |ui| {
                     let row = ui.selectable_label(selected, &model.name);
                     set_author_id(ui, row.id, &format!("settings.engine-profiles.model.{}", model.model));
@@ -3824,32 +3858,6 @@ fn render_model_folder(
     if to_llama_cpp.is_some() {
         models.preset = ModelPreset::LlamaCpp;
         models.selected = to_llama_cpp;
-    }
-
-    let mut save = false;
-    ui.add_enabled_ui(free && saveable && state.registry.is_some(), |ui| {
-        save = engine_profile_button(ui, "settings.engine-profiles.model.save", "Save profile of this model");
-    });
-    if save {
-        if let Some(model) = models.selected.clone() {
-            let call = ModelFolderCall::Prepare { model, engine: preset.engine() };
-            models.preparing = Some(call.clone());
-            models.progress = Some((0, 0));
-            models.message = None;
-            choose = Some(call);
-        }
-    }
-    if let Some((done, total)) = models.progress {
-        if total > 0 {
-            ui.add(egui::ProgressBar::new(done as f32 / total as f32).text(format!(
-                "Reading the model: {:.1} of {:.1} GB", done as f64 / 1e9, total as f64 / 1e9,
-            )));
-        } else {
-            ui.label("Reading the model...");
-        }
-    }
-    if let Some(message) = &models.message {
-        ui.label(message);
     }
     if choose.is_some() { models.next = choose; }
 
