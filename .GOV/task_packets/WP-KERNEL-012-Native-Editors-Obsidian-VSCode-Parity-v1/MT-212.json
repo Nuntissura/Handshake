@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-212",
   "created_at_utc": "2026-10-26T12:53:14.7419363Z",
-  "updated_at_utc": "2026-11-25T19:06:54Z",
+  "updated_at_utc": "2026-12-24T20:31:42.638679+00:00",
   "identity": {
     "mt_id": "MT-212",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Remaining native GUI implementation for folded WP012, CKC and WP1",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "closure_unit": {
     "outcome": "Implement and wire the remaining applicable GUI work from every original WP012, CKC and WP1 MT through actual Vulkan and pinned Kumihimo, retaining original acceptance and independently proving affected workflows",
@@ -42581,5 +42581,71 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "picotask_state_note_20261224": {
+    "recorded_at_utc": "2026-12-24T20:31:42.638679+00:00",
+    "reported_by": "ae55a7cb5e70fb3d8, from reading the joined line 7f9d06f5d. Nothing was built or run.",
+    "evidence": "../Handshake_Artifacts/WP-KERNEL-012/after-172/MT-212-state.md",
+    "evidence_sha256": "1ee1839f9ff4fe8ef6e76b8b3a5e304da18f5cb9804326389722718ec3847d58",
+    "meaning": "The state texts of the items below in picotask_plan/items are out of date. They stay there as history. No item is proven on this head and none is recorded as passed.",
+    "totals_over_92_items": "80 in the code, 8 partly, 1 waits for a build and run, 1 waits for the new shell, 2 wait for the person's redesign of the character sheet.",
+    "items": [
+      {
+        "ids": [
+          "GUI-WP012-172-ROUTING"
+        ],
+        "now": "The gap is closed in the code: the returned execution is parsed and checked (operator_chat_pane.rs, from line 1317). Also read by the writer of this record."
+      },
+      {
+        "ids": [
+          "GUI-CKC-MT-004-atelier-entry",
+          "GUI-CKC-MT-007-argus",
+          "GUI-CKC-MT-009-sheet",
+          "GUI-CKC-MT-010-media",
+          "GUI-CKC-MT-011-search",
+          "GUI-CKC-MT-012-story-moodboard",
+          "GUI-CKC-MT-013-book-layout",
+          "GUI-CKC-MT-014-posekit-export",
+          "GUI-CKC-MT-015-markers-framing",
+          "GUI-CKC-MT-016-artifact-links",
+          "GUI-CKC-MT-017-ingest",
+          "GUI-CKC-MT-018-contact-sheet",
+          "GUI-CKC-MT-030-facial-review",
+          "GUI-CKC-MT-020-prompt-feedback",
+          "GUI-CKC-MT-042-settings",
+          "GUI-CKC-MT-062-model-ops",
+          "GUI-CKC-MT-047-media-lifetime",
+          "GUI-CKC-MT-050-png-recovery",
+          "GUI-CKC-MT-021-manual",
+          "GUI-CKC-MT-005-vulkan-host"
+        ],
+        "now": "The panels exist in the egui host on Vulkan (atelier_panel.rs). Items 8 and 15 of the plan (CKC MT-009 sheet, MT-016 artifact links) wait for the redesign of the character sheet. Partly done are items 19 (review verdict per case and rule-pack list missing), 21 (renew and lease list missing), 24 (manual texts missing) and 25 (teardown and Palmistry identity wait for MT-199 and MT-202)."
+      },
+      {
+        "ids": [
+          "GUI-WP1-MT015-001",
+          "GUI-WP1-MT015-002",
+          "GUI-WP1-MT021-001",
+          "GUI-WP1-MT021-002",
+          "GUI-WP1-MT021-003"
+        ],
+        "now": "Code and tests exist; the tests were not run on this head."
+      },
+      {
+        "ids": [
+          "GUI-WP012-runtime-mcp",
+          "GUI-WP012-runtime-budget",
+          "GUI-WP012-runtime-recovery"
+        ],
+        "now": "The rows exist in dev_command_center/projection.rs."
+      },
+      {
+        "ids": [
+          "GUI-WP012-runtime-fences"
+        ],
+        "now": "Partly: only the retry of an unconfirmed attempt. Claimant, generation and revision are not shown."
+      }
+    ],
+    "unchanged": "Status, claim, acceptance criteria and the state texts of the items. Each item still owes the independent proof that this contract names."
   }
 }
