@@ -30,7 +30,8 @@ use super::transport::{
 pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
 const SUPPORTED_PROTOCOL_VERSIONS: [&str; 4] =
     ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const SHUTDOWN_LIMIT: Duration = Duration::from_secs(10);
+/// Long enough for a server process to be ended and its stop to be recorded.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(20);
 
 /// Finite bounds and deadlines of one client.
 #[derive(Clone, Debug)]
@@ -560,7 +561,7 @@ impl ConnectionOwner for ClientCore {
 pub struct JsonRpcMcpClient {
     core: Arc<ClientCore>,
     next_id: AtomicI64,
-    connection: Option<tokio::task::JoinHandle<()>>,
+    connection: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl JsonRpcMcpClient {
@@ -598,7 +599,7 @@ impl JsonRpcMcpClient {
         Ok(Self {
             core,
             next_id: AtomicI64::new(1),
-            connection: Some(connection),
+            connection: Mutex::new(Some(connection)),
         })
     }
 
@@ -799,9 +800,10 @@ impl JsonRpcMcpClient {
     }
 
     /// Ends admission and waits until the connection has been retired.
-    pub async fn shutdown(mut self) {
+    pub async fn shutdown(&self) {
         self.core.retire_all(McpCallerState::ClientDropped);
-        if let Some(connection) = self.connection.take() {
+        let connection = lock(&self.connection).take();
+        if let Some(connection) = connection {
             let _ = tokio::time::timeout(SHUTDOWN_LIMIT, connection).await;
         }
     }

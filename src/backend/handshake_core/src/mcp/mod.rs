@@ -1,8 +1,10 @@
 pub mod client;
+pub mod config;
 pub mod discovery;
 pub mod errors;
 pub mod fr_events;
 pub mod gate;
+pub mod host;
 pub mod jsonrpc;
 pub mod schema;
 pub mod security;

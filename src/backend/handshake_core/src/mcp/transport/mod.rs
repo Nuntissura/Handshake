@@ -2,7 +2,7 @@ pub mod duplex;
 pub(crate) mod framing;
 mod queue;
 pub mod reconnect;
-pub mod stdio;
+pub mod server_process;
 
 use std::sync::{Arc, OnceLock};
 

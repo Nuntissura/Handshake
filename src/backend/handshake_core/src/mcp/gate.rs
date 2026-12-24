@@ -790,7 +790,7 @@ impl GatedMcpClient {
     }
 
     /// Ends admission and waits until the connection and what it owns are retired.
-    pub async fn shutdown(self) {
+    pub async fn shutdown(&self) {
         self.inner.shutdown().await;
     }
 
@@ -944,6 +944,19 @@ impl GatedMcpClient {
         ctx: McpContext,
         tool_id_or_alias: &str,
         arguments: Value,
+    ) -> McpResult<Value> {
+        self.tools_call_checked(ctx, tool_id_or_alias, arguments, None)
+            .await
+    }
+
+    /// `caller_check` guards the dispatch of a call that has no model session whose grants could be
+    /// read again.
+    pub(crate) async fn tools_call_checked(
+        &self,
+        ctx: McpContext,
+        tool_id_or_alias: &str,
+        arguments: Value,
+        caller_check: Option<DispatchCheck>,
     ) -> McpResult<Value> {
         let started_at_utc = Utc::now();
         let started_at_instant = Instant::now(); // WAIVER [CX-573E] duration/timeout bookkeeping only
@@ -1804,7 +1817,9 @@ impl GatedMcpClient {
         }
 
         let request_id = request_id.unwrap_or_else(|| self.inner.next_request_id());
-        let check = self.dispatch_check(session_id, &required_caps);
+        let check = self
+            .dispatch_check(session_id, &required_caps)
+            .or(caller_check);
         // A refused admission is recorded below like any other failed call.
         let result = match self.inner.send_request_checked(
             request_id,

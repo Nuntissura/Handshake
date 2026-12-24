@@ -7,6 +7,7 @@ use crate::flight_recorder::FlightRecorder;
 use super::client::McpLifecycleEvent;
 use super::errors::{McpError, McpResult};
 use super::gate::McpContext;
+use super::transport::server_process::McpServerProcessStatus;
 
 fn next_event_id(conn: &duckdb::Connection) -> McpResult<i64> {
     conn.prepare("SELECT COALESCE(MAX(event_id), 0) + 1 FROM fr_events")
@@ -376,6 +377,29 @@ pub fn record_lifecycle(
         "WARN",
         "mcp request or connection outcome",
         payload,
+    )
+}
+
+/// Launch, unexpected exit, observed stop and unresolved clean-up of a server process. No program
+/// arguments or environment are recorded.
+pub fn record_server_state(
+    flight_recorder: Arc<dyn FlightRecorder>,
+    server_id: &str,
+    status: &McpServerProcessStatus,
+) -> McpResult<()> {
+    let level = if status.problem.is_some() {
+        "WARN"
+    } else {
+        "INFO"
+    };
+    insert_fr_event(
+        flight_recorder.as_ref(),
+        None,
+        "mcp.server",
+        server_id,
+        level,
+        "mcp server process state",
+        json!({ "server_id": server_id, "process": status }),
     )
 }
 

@@ -8,6 +8,7 @@ pub struct ApiRoutes {
 
 #[derive(Clone)]
 pub struct ApiRouteRuntime {
+    mcp_host: Option<Arc<crate::mcp::host::McpHost>>,
     shared_process_runtime: Option<crate::process_ledger::ProcessReclaimRuntime>,
     operator_chat_process_ledger: Option<crate::process_ledger::RetainedLedgerBatcher>,
     process_reclaim_task: Option<crate::process_ledger::ManagedStalenessReclaimTask>,
@@ -92,6 +93,12 @@ impl ApiRouteRuntime {
     }
 
     pub async fn drain_and_join(&self, timeout: std::time::Duration) -> ApiRouteRuntimeDrainReport {
+        // MCP server processes end, and their stops are recorded, before the ledger closes.
+        if let Some(host) = &self.mcp_host {
+            if tokio::time::timeout(timeout, host.shutdown()).await.is_err() {
+                tracing::error!(target: "handshake_core::mcp", "MCP servers did not end in time");
+            }
+        }
         let coordinator_error = self.quiesce_swarm(timeout).await.err();
         if coordinator_error.is_some() {
             let swarm_events_flushed = self.store_queued_before_retention().await;
@@ -157,15 +164,23 @@ pub fn routes_with_process_reclaim_runtime(
         process_runtime.reclaim(),
     ).with_capability_registry(state.capability_registry.clone());
     let (streams_end, streams_ended) = tokio::sync::watch::channel(false);
+    let mcp_host =
+        crate::mcp::host::McpHost::production(&state, &process_runtime, product_scope.exact());
+    let mut mounted = routes(state.clone())
+        .merge(model_access::authenticated_routes(model_access_state, state.clone()))
+        .merge(palmistry::receipt_routes(palmistry_state));
+    if let Some(host) = &mcp_host {
+        state.session_registry.mcp_host.mount(Arc::clone(host));
+        mounted = mounted.merge(crate::mcp::host::routes(Arc::clone(host), state.clone()));
+    }
     ApiRoutes {
-        router: routes(state.clone())
-            .merge(model_access::authenticated_routes(model_access_state, state.clone()))
-            .merge(palmistry::receipt_routes(palmistry_state))
+        router: mounted
             .layer(axum::Extension(MountedStreamsEnd(streams_ended)))
             .layer(axum::Extension(product_scope))
             .layer(axum::Extension(state.surreal.resource_access_lifecycle()))
             .layer(axum::middleware::from_fn_with_state(state.clone(), authority::configured_registry_context)),
         runtime: ApiRouteRuntime {
+            mcp_host,
             shared_process_runtime: Some(process_runtime),
             operator_chat_process_ledger: None,
             process_reclaim_task: None,
@@ -486,6 +501,7 @@ mod coordinator_failure_tests {
                 .expect("liveness lease");
             let lease_address = (lease.descriptor().loopback_address, lease.descriptor().loopback_port).into();
             let runtime = ApiRouteRuntime {
+                mcp_host: None,
                 shared_process_runtime: None,
                 operator_chat_process_ledger: Some(ledger.clone()),
                 process_reclaim_task: None,

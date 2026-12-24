@@ -132,7 +132,11 @@ pub(crate) async fn run_connection<T: McpTransport>(
     config: ReconnectConfig,
     owner: Arc<dyn ConnectionOwner>,
 ) {
+    // Attempts that led to connections which were lost again at once; they stay counted, so a
+    // server that always dies right after its start is not restarted without end.
+    let mut unstable_attempts: u32 = 0;
     loop {
+        let connected_at = Instant::now();
         let ConnectedTransport { io, tasks } = connected;
         let TransportIo {
             outgoing,
@@ -165,23 +169,31 @@ pub(crate) async fn run_connection<T: McpTransport>(
             let _ = transport.retire().await;
             return;
         }
-        match restore(&mut transport, &queue, &config, owner.as_ref()).await {
-            Some(next) => connected = next,
+        if connected_at.elapsed() >= config.max_elapsed {
+            unstable_attempts = 0;
+        }
+        match restore(&mut transport, &queue, &config, owner.as_ref(), unstable_attempts).await {
+            Some((next, attempts)) => {
+                connected = next;
+                unstable_attempts = attempts;
+            }
             None => return,
         }
     }
 }
 
-/// Returns the next connection, or `None` once the client is closed.
+/// Returns the next connection and the attempts it took, or `None` once the client is closed.
+/// `used_attempts` count against the first round only.
 async fn restore<T: McpTransport>(
     transport: &mut T,
     queue: &OutboundQueue,
     config: &ReconnectConfig,
     owner: &dyn ConnectionOwner,
-) -> Option<ConnectedTransport> {
+    mut used_attempts: u32,
+) -> Option<(ConnectedTransport, u32)> {
     loop {
         let started = Instant::now();
-        let mut attempt: u32 = 0;
+        let mut attempt: u32 = std::mem::take(&mut used_attempts);
         let mut reason = "reconnect attempts are used up";
         let connected = loop {
             // No replacement while the old server is not shown to be gone.
@@ -211,7 +223,7 @@ async fn restore<T: McpTransport>(
         if let Some(next) = connected {
             queue.connection_restored();
             owner.connection_restored(attempt);
-            return Some(next);
+            return Some((next, attempt));
         }
         owner.circuit_opened(reason, Instant::now() + config.cooldown);
         tokio::select! {

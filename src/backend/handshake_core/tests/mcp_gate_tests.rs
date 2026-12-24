@@ -17,7 +17,6 @@ use handshake_core::mcp::jsonrpc::{
 };
 use handshake_core::mcp::security::canonicalize_under_roots;
 use handshake_core::mcp::transport::duplex::DuplexTransport;
-use handshake_core::mcp::transport::stdio::StdioTransport;
 use handshake_core::mcp::transport::{
     ConnectedTransport, DispatchCheck, McpTransport, ReconnectConfig, TransportIo, TransportTasks,
 };
@@ -1813,51 +1812,6 @@ async fn mcp_path_escape_and_symlink_are_blocked() -> Result<(), Box<dyn std::er
         assert!(matches!(err, McpError::SecurityViolation(_)));
     }
 
-    Ok(())
-}
-
-#[tokio::test]
-async fn stdio_transport_roundtrips_jsonrpc_and_rejects_double_connect(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let (cmd, args): (&str, Vec<&str>) = if cfg!(windows) {
-        ("cmd", vec!["/c", "more"])
-    } else {
-        ("cat", vec![])
-    };
-
-    let mut transport = StdioTransport::new(cmd, args.into_iter().map(|s| s.to_string()).collect());
-    let mut connected = transport.connect().await?;
-
-    connected
-        .io
-        .outgoing
-        .send(JsonRpcMessage::Notification(JsonRpcNotification::new(
-            "ping",
-            Some(json!({ "n": 1 })),
-        )))
-        .await?;
-
-    let echoed = tokio::time::timeout(Duration::from_secs(2), connected.io.incoming.recv())
-        .await
-        .expect("expected echoed jsonrpc message")
-        .expect("transport closed");
-
-    match echoed {
-        JsonRpcMessage::Notification(n) => {
-            assert_eq!(n.method, "ping");
-            assert_eq!(n.params.as_ref().and_then(|p| p.get("n")), Some(&json!(1)));
-        }
-        other => panic!("unexpected echoed message: {other:?}"),
-    }
-
-    let err = match transport.connect().await {
-        Ok(_) => panic!("expected double connect error"),
-        Err(e) => e,
-    };
-    assert!(matches!(err, McpError::Transport(_)));
-
-    drop(connected);
-    drop(transport);
     Ok(())
 }
 

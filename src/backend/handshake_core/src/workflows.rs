@@ -615,6 +615,7 @@ pub struct SessionRegistry {
     inner: Arc<RwLock<SessionRegistryInner>>,
     dispatch_lock: Arc<TokioMutex<()>>,
     pub(crate) registry_extractions: Arc<crate::capability_registry_workflow::extraction::InvocationRegistry>,
+    pub(crate) mcp_host: crate::mcp::host::McpHostSlot,
 }
 
 struct OperatorChatAdmissionOwner {
@@ -1531,6 +1532,7 @@ impl SessionRegistry {
             })),
             dispatch_lock: Arc::new(TokioMutex::new(())),
             registry_extractions: Arc::new(crate::capability_registry_workflow::extraction::InvocationRegistry::default()),
+            mcp_host: Default::default(),
         }
     }
 
@@ -7724,6 +7726,41 @@ async fn session_of_the_request(
     Ok(session)
 }
 
+/// One tool call on a configured MCP server, for the account whose request runs the job.
+async fn run_mcp_tool_call_job(
+    state: &AppState,
+    job: &AiJob,
+    workflow_run_id: Uuid,
+) -> Result<RunJobOutcome, WorkflowError> {
+    let refused = || WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into());
+    let scope = crate::storage::surreal::current_record_user_scope().ok_or_else(refused)?;
+    let session = session_of_the_request(state, &scope).await?;
+    let recheck = crate::mcp::host::session_recheck(
+        state.surreal.clone(),
+        scope.session_token.clone(),
+        scope.channel_binding_hash.clone().ok_or_else(refused)?,
+        scope.session_id.clone(),
+    );
+    let caller = crate::mcp::host::McpCaller {
+        account_id: session.identity.account_id,
+        access_space_id: session.identity.access_space_id,
+        workspace_id: scope.workspace_id.ok_or_else(refused)?,
+        recheck,
+    };
+    let host = state.session_registry.mcp_host.get()
+        .ok_or_else(|| WorkflowError::Terminal("no MCP host is mounted".into()))?;
+    let outcome = host.run_tool_call(job, workflow_run_id, caller).await;
+    if outcome.output.is_some() {
+        state.storage.set_job_outputs(&job.job_id.to_string(), outcome.output.clone()).await?;
+    }
+    Ok(RunJobOutcome {
+        state: outcome.state,
+        status_reason: outcome.status_reason,
+        output: outcome.output,
+        error_message: outcome.error_message,
+    })
+}
+
 fn build_dcc_workflow_summary_from_task_board_entry(
     entry: &locus::task_board::TaskBoardEntryRecordV1,
     workflow_run_id: Option<String>,
@@ -12612,6 +12649,10 @@ async fn run_job(
                         .to_string(),
                 ),
             });
+        }
+
+        if job.protocol_id == crate::mcp::host::MCP_TOOL_CALL_PROTOCOL_ID {
+            return run_mcp_tool_call_job(state, job, workflow_run_id).await;
         }
 
         if is_fems_protocol(&job.protocol_id) {
