@@ -10422,7 +10422,8 @@ COMMIT TRANSACTION;
         }).collect())
     }
 
-    /// How many runs of other logins of the person of `scope` have an open lane that no proof shows as cut off, at most 1001
+    /// How many runs of other logins of the person of `scope` have an open lane that no proof shows as cut off and that no
+    /// consent revocation ended, at most 1001
     /// lanes looked at, and whether more may exist. The table permission hides these rows, so this reads with backend rights and
     /// gives out only the number. `scope` must be the scope of the current login, never a value of the request.
     pub(crate) async fn count_open_earlier_runs(&self, scope: &ModelLaneScope) -> Result<(usize, bool), SurrealStorageError> {
@@ -10441,7 +10442,13 @@ COMMIT TRANSACTION;
                 "SELECT VALUE run_key FROM model_lane_run_summary
                  WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
                    AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND state = 'open'
-                   AND earlier_session_id != $authenticated_session_id AND !fn::wp012_run_cut_off(run_key) LIMIT 1001;", bindings,
+                   AND earlier_session_id != $authenticated_session_id
+                   AND array::len((SELECT VALUE event_id FROM model_lane_cloud_authority
+                       WHERE kind = 'lane_terminal' AND aggregate_id = $parent.aggregate_id
+                         AND owner_account_id = $parent.owner_account_id AND actor_principal_id = $parent.actor_principal_id
+                         AND authenticated_session_id = $parent.earlier_session_id
+                         AND access_space_id = $parent.access_space_id AND workspace_id = $parent.workspace_id LIMIT 1)) = 0
+                   AND !fn::wp012_run_cut_off(run_key) LIMIT 1001;", bindings,
             ).await?.take(0)?;
             Ok(run_keys)
         }));

@@ -8125,7 +8125,7 @@ impl ModelLaneStore {
     pub async fn earlier_runs(&self, before: Option<i64>, limit: usize) -> ModelLaneResult<EarlierRuns> {
         let scope = self.surreal_read_scope("earlier run list")?;
         let provider = self.provider().await?;
-        let page = crate::storage::surreal::with_model_lane_operation(
+        let mut page = crate::storage::surreal::with_model_lane_operation(
             crate::storage::surreal::ContextCoordinationPurpose::NavigationRead,
             provider.list_earlier_runs(before.unwrap_or(i64::MAX), limit, &scope),
         ).await?;
@@ -8133,6 +8133,10 @@ impl ModelLaneStore {
         let acting = require_active_exact_scope(&self.access, || {
             ModelLaneError::AuthorityDenied("earlier run list requires an exact scope".into())
         })?;
+        let cloud = page.lanes.iter()
+            .filter(|lane| lane.state == "open" && matches!(lane.shown["provider_kind"].as_str(), Some("open_ai" | "anthropic")))
+            .map(|lane| lane.record_id.clone()).collect();
+        end_revoked_lanes(&mut page, revoked_lane_ends(self.storage.clone(), acting.clone(), cloud).await?);
         let open = page.lanes.iter().filter(|lane| lane.state == "open").map(|lane| lane.record_id.clone()).collect();
         let words = session_clean_up::why_open(self.storage.clone(), acting.clone(), open).await;
         Ok(earlier_runs_of(page, before.is_none(), EarlierRunsNotListed { open_runs, at_least }, &words))
@@ -8173,7 +8177,7 @@ impl ModelLaneStore {
         let stored = provider.replay_rows(run_id, &scope).await?;
         let receipts = provider.list_run_receipts(SurrealRecordKind::Message, run_id, &scope).await?;
         let recorded_lanes = provider.recorded_lanes(run_id, &scope).await?;
-        let replay = self.replay_run_source(run_id).await?;
+        let mut replay = self.replay_run_source(run_id).await?;
         Self::require_recorded_lanes(&recorded_lanes, &replay.lanes)?;
         let hidden = |kind: SurrealRecordKind, readable: BTreeSet<&str>| stored.iter()
             .any(|(stored_kind, id)| stored_kind == kind.as_str() && !readable.contains(id.as_str()));
@@ -8188,7 +8192,33 @@ impl ModelLaneStore {
                 "a recorded message of this run is missing or differs from its receipt".into(),
             ));
         }
+        self.read_revoked_ends(run_id, &mut replay.lanes).await?;
         Ok(replay)
+    }
+
+    /// A consent revocation stores the end of a lane beside the lane, not in it. Who may read the lane under this purpose may
+    /// read that end. Each lane keeps the event of its own row.
+    async fn read_revoked_ends(&self, run_id: &str, lanes: &mut [ModelLaneRecord]) -> ModelLaneResult<()> {
+        if !lanes.iter().any(|lane| is_cloud_lane_record(lane) && !lane_has_ended(lane)) {
+            return Ok(());
+        }
+        let exact = require_active_exact_scope(&self.access, || {
+            ModelLaneError::AuthorityDenied("ModelLane replay requires an exact scope".into())
+        })?;
+        let scope = cloud_model_lane_scope(exact);
+        let stored = self.cloud_authority().await?.list_run(CloudModelLaneRecordKind::CloudLane, run_id, &scope).await?;
+        for row in &stored {
+            let Some(end) = revoked_end(row)? else { continue };
+            if let Some(lane) = lanes.iter_mut().find(|lane| lane.lane_id == end.lane_id && !lane_has_ended(lane)) {
+                lane.inner.status = end.status;
+                lane.inner.recovery_state = end.recovery_state;
+                lane.inner.failstate_code = end.failstate_code;
+                lane.inner.reason_ref = end.reason_ref;
+                lane.inner.recovery_hint_ref = end.recovery_hint_ref;
+                lane.inner.last_runtime_status_ref = end.last_runtime_status_ref;
+            }
+        }
+        Ok(())
     }
 
     /// Every lane with a receipt must be readable in its newest version. A lane that was only planned has no receipt.
@@ -8448,10 +8478,41 @@ impl ModelLaneStore {
         let stored = with_model_lane_operation(RoutingDiagnosticsRead, provider.diagnostics_rows(&run_id, &scope)).await;
         let store = self.clone();
         let requested = run_id.clone();
-        self.with_routing_read_operation("diagnostics.read", RoutingDiagnosticsRead,
+        let mut projection = self.with_routing_read_operation("diagnostics.read", RoutingDiagnosticsRead,
             run_id.clone(), String::new(), move || async move {
                 store.diagnostics_projection_source(&run_id, expected_seq, stored).await
-            }).await.map_err(|error| Self::diagnostics_content_error(error, &requested))
+            }).await.map_err(|error| Self::diagnostics_content_error(error, &requested))?;
+        self.show_revoked_ends(&mut projection.lanes, &scope).await
+            .map_err(|error| Self::diagnostics_content_error(error, &requested))?;
+        Ok(projection)
+    }
+
+    /// The right to read diagnostics does not include the end that a consent revocation stored beside a lane.
+    async fn show_revoked_ends(
+        &self, lanes: &mut [ModelLaneDiagnosticsLane], scope: &SurrealModelLaneScope,
+    ) -> ModelLaneResult<()> {
+        let key = |lane: &ModelLaneDiagnosticsLane| {
+            crate::storage::surreal::record_key(SurrealRecordKind::Lane, &lane.lane_id, scope)
+        };
+        let cloud = lanes.iter()
+            .filter(|lane| lane.runtime_binding == "cloud" || matches!(lane.provider_kind.as_str(), "openai" | "anthropic"))
+            .filter(|lane| !matches!(lane.status.as_str(), "completed" | "failed" | "cancelled"))
+            .map(key).collect();
+        let acting = require_active_exact_scope(&self.access, || {
+            ModelLaneError::AuthorityDenied("ModelLane diagnostics require an exact scope".into())
+        })?;
+        let mut ends = revoked_lane_ends(self.storage.clone(), acting.clone(), cloud).await?;
+        for lane in lanes {
+            let Some(end) = ends.remove(&key(&*lane)) else { continue };
+            let end = end?;
+            lane.status = end.status.as_str().to_owned();
+            lane.recovery_state = end.recovery_state.as_str().to_owned();
+            lane.failstate_code = end.failstate_code;
+            lane.reason_ref = end.reason_ref;
+            lane.recovery_hint_ref = end.recovery_hint_ref;
+            lane.last_runtime_status_ref = end.last_runtime_status_ref;
+        }
+        Ok(())
     }
 
     async fn diagnostics_projection_source(
@@ -15593,6 +15654,72 @@ impl Deref for ModelLaneRunRecord {
     }
 }
 
+/// The lane as a consent revocation ended it, or `None` when none did. The store has checked the end against its receipt.
+fn revoked_end(stored: &CloudModelLaneStoredRow) -> ModelLaneResult<Option<NewModelLane>> {
+    let lane: ModelLaneRecord = serde_json::from_str(&stored.record_json)?;
+    Ok((lane.status == ModelLaneStatus::Cancelled).then_some(lane.inner))
+}
+
+/// Those of these cloud lanes that a consent revocation ended, by the key of their row. The caller names only lanes that the
+/// rules have just shown to its login. That login may not read the ends, so a task of its own reads them as the program, and
+/// only for lanes of the person and the workspace of `acting`.
+async fn revoked_lane_ends(
+    storage: SurrealStorage, acting: ExactResourceScopeAttribution, lanes: Vec<String>,
+) -> ModelLaneResult<BTreeMap<String, ModelLaneResult<NewModelLane>>> {
+    if lanes.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    tokio::spawn(async move {
+        let cloud = CloudModelLaneStore::new(storage.clone());
+        let mut ends = BTreeMap::new();
+        for key in lanes {
+            let end = async {
+                let Some(lane) = crate::storage::surreal::row_with_key(&storage, key.clone()).await? else {
+                    return Ok::<_, ModelLaneError>(None);
+                };
+                let scope = CloudModelLaneScope {
+                    authenticated_session_id: lane.authenticated_session_id, ..cloud_model_lane_scope(&acting)
+                };
+                match cloud.get(CloudModelLaneRecordKind::CloudLane, &lane.aggregate_id, &scope).await? {
+                    Some(stored) => revoked_end(&stored),
+                    None => Ok(None),
+                }
+            }.await;
+            if let Some(end) = end.transpose() {
+                ends.insert(key, end);
+            }
+        }
+        ends
+    }).await.map_err(|error| ModelLaneError::IntegrityViolation(format!("the read of the revoked lanes stopped: {error}")))
+}
+
+/// The list keeps a lane open when a consent revocation ended it. Here it is shown as ended, and a run without another lane
+/// that was cut off leaves the page. A lane whose end cannot be read stays open.
+fn end_revoked_lanes(
+    page: &mut crate::storage::surreal::EarlierRunsPage, mut ends: BTreeMap<String, ModelLaneResult<NewModelLane>>,
+) {
+    let mut changed = BTreeSet::new();
+    for lane in &mut page.lanes {
+        match ends.remove(&lane.record_id) {
+            Some(Ok(end)) => {
+                lane.state = "ended".to_owned();
+                lane.shown["status"] = json!(end.status);
+                lane.shown["recovery_state"] = json!(end.recovery_state);
+                lane.shown["failstate_code"] = json!(end.failstate_code);
+                lane.shown["reason_ref"] = json!(end.reason_ref);
+                lane.shown["recovery_hint_ref"] = json!(end.recovery_hint_ref);
+                changed.insert(lane.run_key.clone());
+            }
+            Some(Err(error)) => tracing::error!(%error, "the end of a revoked lane of an earlier run cannot be read"),
+            None => {}
+        }
+    }
+    let (lanes, lanes_cut) = (&page.lanes, page.lanes_cut);
+    page.runs.retain(|(run_key, _)| lanes_cut || !changed.contains(run_key) || lanes.iter().any(|lane| {
+        &lane.run_key == run_key && matches!(lane.state.as_str(), "open" | "closed_by_clean_up")
+    }));
+}
+
 /// `words` says why an open lane is still open, by the key of its row.
 fn earlier_runs_of(
     page: crate::storage::surreal::EarlierRunsPage,
@@ -15617,7 +15744,7 @@ fn earlier_runs_of(
                 .map(|lane| earlier_run_lane(lane, words)).collect(),
         }
     }).collect::<Vec<_>>();
-    let empty_because = (first_page && runs.is_empty()).then_some("none_found");
+    let empty_because = (first_page && runs.is_empty() && page.next.is_none()).then_some("none_found");
     EarlierRuns { runs, next: page.next, lanes_cut: page.lanes_cut, empty_because, not_listed }
 }
 
@@ -24630,6 +24757,80 @@ mod ended_lane_write_tests {
             "record_id": "after-the-run", "kind": "unexpected_exit", "observed_at": "2030-01-02T03:04:05Z" } }));
 
         drop((read, store, next));
+        case.close().await;
+    }
+
+    /// A consent revocation ends the last open lane of a run. Red when the run then still counts as open or is listed as cut
+    /// off, or when the read of the end answers for another account.
+    #[tokio::test]
+    async fn a_run_whose_last_lane_was_revoked_is_not_an_open_earlier_run() {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        const NAVIGATE: &str = "model_lane.navigation.read";
+        let case = Case::open_with("revoked-earlier-run", &[NAVIGATE], None).await;
+        let (fixture, store) = (&case.fixture, &case.store);
+        let registry = || fixture.capabilities.clone();
+
+        let mut lane = case.lane(&case.posture.lane_id).await.inner;
+        let session = format!("swarm-session:{}#1", ModelId::new_v7());
+        lane.lane_id = "lane-revoked".into();
+        lane.lane_span_id = "span-lane-revoked".into();
+        lane.session_id = session.clone();
+        lane.model_session_id = session.clone();
+        let locus = lane.locus_binding.as_mut().expect("lane locus");
+        locus.session_id = session.clone();
+        locus.model_session_id = session;
+        lane.kind = ModelLaneKind::CloudModel;
+        lane.runtime_binding = RuntimeBinding::Cloud;
+        lane.launch_authority = LaunchAuthority::CloudLane;
+        lane.provider_kind = ModelLaneProviderKind::OpenAi;
+        lane.backend = "cloud_lane_openai".into();
+        lane.adapter_id = "openai_byok".into();
+        lane.model_id = Some("consented-cloud-model".into());
+        lane.projection_plan_ref = Some("projection-plan://lane-revoked".into());
+        lane.consent_receipt_ref = Some("cloud-consent-receipt://lane-revoked".into());
+        lane.process_ownership_ref = Some(format!("process-ledger://{}", Uuid::now_v7()));
+        lane.last_runtime_status_ref = lane.process_ownership_ref.clone();
+        fixture.record_consent_for(&lane).await.expect("store the consent");
+        case.create.run_with_configured_registry(registry(), store.record_lane(lane)).await.expect("store the lane");
+        case.create
+            .run(store.record_lane_terminal_status(&case.posture.lane_id, ModelLaneStatus::Failed, "the worker stopped"))
+            .await
+            .expect("the other lane ends by itself");
+
+        let earlier_runs = async |login: &AuthenticatedModelLaneFixture| {
+            let read = login
+                .operation(ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Read, NAVIGATE)
+                .await
+                .expect("the login may navigate");
+            let list = read.run(login.store().earlier_runs(None, 20)).await.expect("the list of earlier runs");
+            (list.runs.len(), list.not_listed.open_runs)
+        };
+        let beside = fixture.another_login().await.expect("a second login");
+        assert_eq!(earlier_runs(&beside).await, (0, 1), "the lane runs under a live login");
+        fixture
+            .operation(ResourceKind::Workspace, &fixture.identity.workspace_id, ResourceAction::Update, "fs.write")
+            .await
+            .expect("workspace Update")
+            .run_with_configured_registry(registry(), store.test_commit_cloud_consent_revocation(
+                "cloud-consent-receipt://lane-revoked", "operator-action://revoke", "withdraw consent"))
+            .await
+            .expect("revoke the consent");
+        assert_eq!(earlier_runs(&beside).await, (0, 0), "no lane runs any more");
+
+        let key = crate::storage::surreal::record_key(SurrealRecordKind::Lane, "lane-revoked", &case.scope);
+        let own = fixture.identity.exact.clone();
+        let stranger = ExactResourceScopeAttribution {
+            owner_account_id: crate::swarm_orchestration::resource_scope::OwnerAccountId::mint(), ..own.clone()
+        };
+        let ends = async |acting: ExactResourceScopeAttribution| {
+            revoked_lane_ends(fixture.storage.clone(), acting, vec![key.clone()]).await.expect("read the ends")
+        };
+        assert_eq!(ends(own).await[&key].as_ref().expect("a sound end").status, ModelLaneStatus::Cancelled);
+        assert!(ends(stranger).await.is_empty(), "another account gets nothing");
+
+        let next = fixture.log_in_again().await.expect("logout and login");
+        assert_eq!(earlier_runs(&next).await, (0, 0), "the run was not cut off");
+        drop((beside, next));
         case.close().await;
     }
 

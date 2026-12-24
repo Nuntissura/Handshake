@@ -4,6 +4,8 @@ mod cloud_model_lane_surreal_support;
 mod large_stack_support;
 #[path = "model_lane_launch_tests.rs"]
 mod lane_launch;
+#[allow(dead_code)]
+mod user_manual_support;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -155,8 +157,6 @@ async fn assert_lane_history(
     ready: &ModelLaneRecord,
     ended: Option<&ModelLaneRecord>,
 ) {
-    use handshake_core::storage::surreal::RowFilter;
-
     let replay = read
         .run_source_read_with_configured_registry(
             harness.capabilities.clone(),
@@ -168,6 +168,11 @@ async fn assert_lane_history(
         replay.lanes.as_slice(),
         std::slice::from_ref(ended.unwrap_or(ready))
     );
+    assert_lane_ledger(harness, ready, ended).await;
+}
+
+async fn assert_lane_ledger(harness: &Harness, ready: &ModelLaneRecord, ended: Option<&ModelLaneRecord>) {
+    use handshake_core::storage::surreal::RowFilter;
 
     // Count even orphaned events that authenticated head replay would not expose.
     let inspector = harness.storage.test_inspector();
@@ -314,7 +319,19 @@ async fn check_cloud_completion(
         !refused.to_string().contains("HSK-CLOUD-CONSENT-EXPIRED"),
         "a revoked consent is not an expired one: {refused}"
     );
-    assert_lane_history(harness, read, &revoked, None).await;
+    // The replay shows the end that the revocation stored beside the lane; the lane keeps its only event.
+    let replay = read
+        .run_source_read_with_configured_registry(
+            harness.capabilities.clone(),
+            harness.store.replay_run(&revoked.run_id),
+        )
+        .await
+        .expect("owner reads the revoked lane");
+    assert_eq!(
+        replay.lanes,
+        [ModelLaneRecord { inner: cancelled[0].inner.clone(), ..revoked.clone() }]
+    );
+    assert_lane_ledger(harness, &revoked, None).await;
 
     let ready = prepared_cloud_lane(
         harness,
@@ -3733,6 +3750,130 @@ fn a_failed_cleanup_reaches_the_caller_and_a_retry_ends_the_lane_once() {
     });
 }
 
+/// Red when the lane panel shows a lane that a consent revocation ended as if it still ran.
+#[test]
+fn the_lane_panel_shows_the_end_of_a_revoked_lane() {
+    use cloud_model_lane_surreal_support::account_session_support::{NativeBindingEnv, NATIVE_BINDING_ENV_LOCK};
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneDiagnosticTier, ModelLaneDiagnosticTierState, NewModelLaneDiagnosticTierStatus,
+    };
+    use handshake_core::test_harness::crdt_workspace::{
+        build_surreal_admissible_crdt_posture_authenticated, diagnostics_owner,
+    };
+    const LABEL: &str = "revoked-lane-panel";
+    const LANE: &str = "lane-revoked-panel";
+    const CONSENT: &str = "cloud-consent-receipt://lane-revoked-panel";
+    run_batch_test(LABEL, || async {
+        let _lock = NATIVE_BINDING_ENV_LOCK.lock().await;
+        let binding = NativeBindingEnv::install();
+        diagnostics_owner::with_owner_sessions(
+            LABEL,
+            binding.token(),
+            async |storage: &SurrealStorage| {
+                let db = handshake_core::storage::surreal::SurrealDatabase::new(storage.clone());
+                user_manual_support::app_state_for(&db).await
+            },
+            async move |fixture, _, _, _| {
+                let store = fixture.store();
+                let workspace = fixture.identity.workspace_id.clone();
+                let registry = || fixture.capabilities.clone();
+                let document = fixture.create_document(LABEL).await.expect("document");
+                let create = fixture.workspace_create().await.expect("workspace Create");
+                let document_update = fixture.document_update(&document).await.expect("document Update");
+                let posture = build_surreal_admissible_crdt_posture_authenticated(
+                    &store, &workspace, LABEL, "model://local/mt172", &document, &create, &document_update,
+                )
+                .await
+                .expect("a run with one local lane");
+                for tier in [
+                    ModelLaneDiagnosticTier::FlightRecorder,
+                    ModelLaneDiagnosticTier::InternalDiagnostics,
+                    ModelLaneDiagnosticTier::Palmistry,
+                ] {
+                    let name = tier.as_str();
+                    create
+                        .run(store.record_diagnostic_tier_status(NewModelLaneDiagnosticTierStatus {
+                            diagnostic_status_id: format!("diagnostic-{}-{name}", posture.run_id),
+                            behavior_id: "HBR-INT-009".into(),
+                            run_id: posture.run_id.clone(),
+                            tier,
+                            state: ModelLaneDiagnosticTierState::Wired,
+                            reason: format!("{name} is wired"),
+                            evidence_ref: format!("eventledger://diagnostics/{}/{name}", posture.run_id),
+                            follow_up_ref: Some("usermanual://model-lane/diagnostics".into()),
+                            event_ledger_stream_id: posture.message.event_ledger_stream_id.clone(),
+                            work_packet_id: "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1".into(),
+                            micro_task_id: "MT-008".into(),
+                            task_board_id: "task-board://wp-1".into(),
+                            owner_session: posture.message.owner_session.clone(),
+                            idempotency_key: format!("idem-diagnostic-{}-{name}", posture.run_id),
+                            diagnostic_payload: json!({}),
+                        }))
+                        .await
+                        .expect("a diagnostic tier of the run");
+                }
+
+                let replay = fixture
+                    .workspace_read()
+                    .await
+                    .expect("workspace Read")
+                    .run_source_read_with_configured_registry(registry(), store.replay_run(&posture.run_id))
+                    .await
+                    .expect("the run");
+                let mut lane = replay.lanes[0].inner.clone();
+                let session = format!("swarm-session:{}#1", ModelId::new_v7());
+                lane.lane_id = LANE.into();
+                lane.lane_span_id = format!("span-{LANE}");
+                lane.session_id = session.clone();
+                lane.model_session_id = session.clone();
+                let locus = lane.locus_binding.as_mut().expect("lane locus");
+                locus.session_id = session.clone();
+                locus.model_session_id = session;
+                lane.kind = ModelLaneKind::CloudModel;
+                lane.runtime_binding = RuntimeBinding::Cloud;
+                lane.launch_authority = LaunchAuthority::CloudLane;
+                lane.provider_kind = ModelLaneProviderKind::OpenAi;
+                lane.backend = "cloud_lane_openai".into();
+                lane.adapter_id = "openai_byok".into();
+                lane.model_id = Some("consented-cloud-model".into());
+                lane.projection_plan_ref = Some(format!("projection-plan://{LANE}"));
+                lane.consent_receipt_ref = Some(CONSENT.into());
+                lane.process_ownership_ref = Some(format!("process-ledger://{}", Uuid::now_v7()));
+                lane.last_runtime_status_ref = lane.process_ownership_ref.clone();
+                fixture.record_consent_for(&lane).await.expect("store the consent");
+                create
+                    .run_with_configured_registry(registry(), store.record_lane(lane))
+                    .await
+                    .expect("store the cloud lane");
+                fixture
+                    .operation(ResourceKind::Workspace, &workspace, ResourceAction::Update, "fs.write")
+                    .await
+                    .expect("workspace Update")
+                    .run_with_configured_registry(
+                        registry(),
+                        store.test_commit_cloud_consent_revocation(CONSENT, BATCH_REVOKER, BATCH_REVOKE_REASON),
+                    )
+                    .await
+                    .expect("revoke the consent");
+
+                let panel = fixture
+                    .workspace_diagnostics_read()
+                    .await
+                    .expect("diagnostics Read")
+                    .run_with_configured_registry(registry(), store.diagnostics_projection(&posture.run_id))
+                    .await
+                    .expect("the lane panel");
+                let shown = panel.lanes.iter().find(|lane| lane.lane_id == LANE).expect("the revoked lane");
+                assert_eq!(
+                    (shown.status.as_str(), shown.failstate_code.as_deref()),
+                    ("cancelled", Some("CX-MM-007"))
+                );
+            },
+        )
+        .await;
+    });
+}
+
 /// Lane A runs. Lane B was cancelled, but its clean-up failed. Red when `revoke_cloud_consent_receipt` leaves out a
 /// session whose lane has ended while nobody runs its clean-up (the first revocation then succeeds), or when it returns
 /// the error of B before the lane of A is stored as cancelled. The last part is red when a lane that was cancelled is
@@ -3779,6 +3920,10 @@ fn a_failed_cleanup_of_an_ended_lane_does_not_keep_another_lane_open() {
         assert_eq!(
             status_of(&replay_batch(&harness, run).await, &live.lane_id),
             Some(ModelLaneStatus::Cancelled)
+        );
+        assert_eq!(
+            revoked_ends(&harness, run).await,
+            std::collections::BTreeMap::from([(live.lane_id.clone(), json!(true))])
         );
 
         rig.probe.failing_teardown.store(0, Ordering::SeqCst);
@@ -4315,12 +4460,13 @@ fn a_repeated_launch_request_leaves_the_running_batch_alone() {
         let started = rig.probe.started();
         let kinds = authority_kinds(&harness, run).await;
 
-        // The running batch holds the checkout. In another checkout the stored consent is what conflicts, because
-        // every request builds new lanes.
-        let moved = OperatorChatSingleRunCloudLaunchRequest {
+        // The running batch holds the checkout. In another checkout and for another run nothing refuses the reservation,
+        // so the grant is refused: its plan and its consent are already stored for the first run.
+        let mut moved = OperatorChatSingleRunCloudLaunchRequest {
             grant: request.grant.clone(),
             selections: elsewhere.two_providers(),
         };
+        moved.grant.projection_plan.run_id = "run-batch-repeated-elsewhere".into();
         for (repeat, expected) in
             [(&request, "launch_failed_closed"), (&moved, "model_lane_error")]
         {
