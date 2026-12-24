@@ -141,6 +141,19 @@ fn source_control_commit_log_branch_and_blame_use_real_git_history() {
     assert_eq!(text(StoredVersion::Parent, &first_commit.id), "");
     assert!(repo.commit_files("--all").is_err());
 
+    fs::create_dir_all(repo_dir.path().join("plain/inner")).expect("folder");
+    init_repo(&repo_dir.path().join("plain/inner"));
+    write(repo_dir.path(), "plain/inner/kept.txt", "kept\n");
+    write(repo_dir.path(), "plain/new.txt", "new\n");
+    let receipt = repo.discard(&["plain"], true).expect("discard folder");
+    assert_eq!(receipt.left_alone, ["plain/inner"]);
+    assert!(!repo_dir.path().join("plain/new.txt").exists());
+    assert!(repo_dir.path().join("plain/inner/kept.txt").exists());
+    assert!(matches!(
+        repo.discard(&["plain/inner"], true),
+        Err(SourceControlError::RepositoryLeftAlone { .. })
+    ));
+
     assert!(SourceControlRepository::without_history(repo_dir.path()).is_err());
     let bare = tempdir().expect("folder without history");
     let folder = SourceControlRepository::without_history(bare.path()).expect("no history yet");

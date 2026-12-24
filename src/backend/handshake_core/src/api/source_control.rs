@@ -566,6 +566,7 @@ fn map_error(err: SourceControlError) -> (StatusCode, Json<Value>) {
     let status = match err {
         SourceControlError::DiscardRequiresConfirmation
         | SourceControlError::DiscardInConflict { .. }
+        | SourceControlError::RepositoryLeftAlone { .. }
         | SourceControlError::NothingToDiscard { .. } => StatusCode::CONFLICT,
         SourceControlError::InvalidPath { .. }
         | SourceControlError::InvalidRepository { .. }

@@ -125,6 +125,9 @@ pub struct SourceControlCommitFiles {
 pub struct SourceControlReceipt {
     pub operation: String,
     pub paths: Vec<String>,
+    /// Repositories of their own among or in these paths; a discard does not touch them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_alone: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_ledger_event_id: Option<String>,
 }
@@ -186,6 +189,8 @@ pub enum SourceControlError {
     DiscardInConflict { path: String },
     #[error("There is nothing to discard in {path}: what changed there is staged or new.")]
     NothingToDiscard { path: String },
+    #[error("{path} is a repository of its own. It was left as it is.")]
+    RepositoryLeftAlone { path: String },
     #[error("git was stopped")]
     Stopped,
     #[error("invalid git repository {path}: {reason}")]
@@ -345,6 +350,7 @@ impl SourceControlRepository {
         Ok(SourceControlReceipt {
             operation: "stage".to_string(),
             paths,
+            left_alone: Vec::new(),
             event_ledger_event_id: None,
         })
     }
@@ -366,6 +372,7 @@ impl SourceControlRepository {
         Ok(SourceControlReceipt {
             operation: "unstage".to_string(),
             paths,
+            left_alone: Vec::new(),
             event_ledger_event_id: None,
         })
     }
@@ -384,6 +391,7 @@ impl SourceControlRepository {
         Ok(SourceControlReceipt {
             operation: "discard_unstaged".to_string(),
             paths,
+            left_alone: Vec::new(),
             event_ledger_event_id: None,
         })
     }
@@ -425,11 +433,32 @@ impl SourceControlRepository {
             .map(|entry| entry.path.as_str())
             .collect();
 
+        // Git names a repository inside the folder with a slash at its end, and nothing in it.
+        let left_alone: Vec<String> = if untracked.iter().any(|path| path.ends_with('/')) {
+            self.status_with(true)?
+                .entries
+                .into_iter()
+                .filter(|entry| entry.worktree == Some(StatusCode::Untracked))
+                .filter_map(|entry| entry.path.strip_suffix('/').map(str::to_string))
+                .filter(|inner| {
+                    paths
+                        .iter()
+                        .any(|path| path == inner || is_below(path, inner))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
         let mut tracked_paths = Vec::new();
         let mut untracked_paths = Vec::new();
         let mut mixed_paths = Vec::new();
         for path in &paths {
-            if untracked.contains(path) {
+            if left_alone.contains(path) {
+                if paths.len() == 1 {
+                    return Err(SourceControlError::RepositoryLeftAlone { path: path.clone() });
+                }
+            } else if untracked.contains(path) {
                 untracked_paths.push(path.clone());
             } else if mixed.contains(path.as_str()) {
                 mixed_paths.push(path.as_str());
@@ -497,6 +526,7 @@ impl SourceControlRepository {
         Ok(SourceControlReceipt {
             operation: "discard".to_string(),
             paths,
+            left_alone,
             event_ledger_event_id: None,
         })
     }
@@ -605,6 +635,7 @@ impl SourceControlRepository {
         Ok(SourceControlReceipt {
             operation: "init".to_string(),
             paths: Vec::new(),
+            left_alone: Vec::new(),
             event_ledger_event_id: None,
         })
     }
@@ -642,6 +673,7 @@ impl SourceControlRepository {
         Ok(SourceControlReceipt {
             operation: "create_branch".to_string(),
             paths: vec![name],
+            left_alone: Vec::new(),
             event_ledger_event_id: None,
         })
     }
@@ -653,6 +685,7 @@ impl SourceControlRepository {
         Ok(SourceControlReceipt {
             operation: "switch_branch".to_string(),
             paths: vec![name],
+            left_alone: Vec::new(),
             event_ledger_event_id: None,
         })
     }
