@@ -719,7 +719,7 @@ fn default_shell_command_builder() -> CommandBuilder {
 }
 
 #[cfg(windows)]
-fn resolve_windows_default_shell() -> String {
+pub(crate) fn resolve_windows_default_shell() -> String {
     let path_var = std::env::var_os("PATH");
     resolve_windows_default_shell_from_path(path_var.as_deref())
 }

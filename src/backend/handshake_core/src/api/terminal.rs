@@ -2,8 +2,9 @@
 //!
 //! Only the account session of a person opens, reads, types into or closes one, and only for the
 //! account session and workspace that opened it. Model sessions, jobs and tools have no way here.
-//! The shell runs outside the model jail, with the rights of the person's Windows user. What the
-//! person types and reads is not stored; opening and closing go to the Flight Recorder.
+//! The shell runs outside the model jail, with the rights of the person's Windows user. Opening,
+//! closing and the command lines entered at a PowerShell prompt go to the Flight Recorder; other
+//! input and all output are not stored.
 //! A terminal ends when the person closes it, when its login ends, or when its window has stopped
 //! asking for output; on Windows every program started in it ends with it.
 
@@ -57,6 +58,7 @@ struct Open {
     pty: Arc<PtySession>,
     tree: Mutex<Option<tree::ProcessTree>>,
     last_seen: Mutex<Instant>,
+    commands: Mutex<command_log::Scan>,
 }
 
 pub fn routes(state: AppState) -> Router {
@@ -136,10 +138,23 @@ impl Terminals {
         self.open.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// Records the command lines the shell has reported since the last call.
+    async fn record_commands(&self, terminal_id: &str, open: &Open) {
+        let lines = open
+            .commands
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .read(&open.pty);
+        for line in lines {
+            self.runtime.record_typed_command(terminal_id, &line).await;
+        }
+    }
+
     async fn end(&self, terminal_id: &str) {
         let Some(open) = self.lock().remove(terminal_id) else {
             return;
         };
+        self.record_commands(terminal_id, &open).await;
         // The programs first, so none outlives its shell.
         drop(open.tree.lock().unwrap_or_else(|p| p.into_inner()).take());
         if let Err(error) = self.runtime.close_session(terminal_id).await {
@@ -156,6 +171,7 @@ impl Terminals {
                 if !terminals.lock().contains_key(&terminal_id) {
                     return;
                 }
+                terminals.record_commands(&terminal_id, &open).await;
                 let idle = open
                     .last_seen
                     .lock()
@@ -226,6 +242,7 @@ async fn open(
         ));
     }
     let (rows, cols) = bounded(request.rows, request.cols);
+    let (shell, args) = command_log::shell();
     let info = terminals
         .runtime
         .create_session(
@@ -236,6 +253,8 @@ async fn open(
             },
             Vec::new(),
             PtySpawnConfig {
+                shell,
+                args,
                 cwd: Some(cwd),
                 rows,
                 cols,
@@ -263,6 +282,7 @@ async fn open(
         pty,
         tree: Mutex::new(Some(tree)),
         last_seen: Mutex::new(Instant::now()),
+        commands: Mutex::default(),
     });
     terminals
         .lock()
@@ -383,6 +403,98 @@ async fn close(
         .await?;
     terminals.end(&terminal_id).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Command lines, as PowerShell itself reports them: what is typed at a password or other input
+/// prompt never reaches its history handler, and a line that handler keeps out of the history is
+/// not reported either. `cmd.exe` reports nothing.
+mod command_log {
+    use base64::Engine as _;
+
+    use crate::terminal::pty::PtySession;
+
+    const START: &[u8] = b"\x1b]633;E;";
+    const LONGEST: usize = 64 * 1024;
+    /// No double quote may appear here: the script is one quoted argument.
+    #[cfg(windows)]
+    const REPORT: &str = "try { $o = (Get-PSReadLineOption).AddToHistoryHandler; \
+        Set-PSReadLineOption -AddToHistoryHandler ({ param($line) \
+        $keep = if ($o) { $o.Invoke($line) } else { $true }; \
+        if (('' + $keep) -notin 'False','SkipAdding','MemoryOnly') { \
+        [Console]::Write([string][char]27 + ']633;E;' + \
+        [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($line)) + [char]7) }; \
+        $keep }.GetNewClosure()) } catch {}";
+
+    /// The person's shell and the arguments that make it report its commands.
+    pub fn shell() -> (Option<String>, Vec<String>) {
+        #[cfg(windows)]
+        {
+            let shell = crate::terminal::pty::resolve_windows_default_shell();
+            let name = shell.to_ascii_lowercase();
+            if name.ends_with("pwsh.exe") || name.ends_with("powershell.exe") {
+                let args = ["-NoExit", "-Command", REPORT].map(str::to_owned).to_vec();
+                return (Some(shell), args);
+            }
+            (Some(shell), Vec::new())
+        }
+        #[cfg(not(windows))]
+        {
+            (None, Vec::new())
+        }
+    }
+
+    /// How far the output has been searched.
+    #[derive(Default)]
+    pub struct Scan {
+        offset: u64,
+        held: Vec<u8>,
+    }
+
+    impl Scan {
+        pub fn read(&mut self, pty: &PtySession) -> Vec<String> {
+            let mut lines = Vec::new();
+            loop {
+                let (bytes, next, skipped) = pty.output_since(self.offset, LONGEST);
+                if skipped {
+                    self.held.clear();
+                }
+                self.offset = next;
+                if bytes.is_empty() {
+                    return lines;
+                }
+                self.held.extend_from_slice(&bytes);
+                self.take(&mut lines);
+            }
+        }
+
+        fn take(&mut self, lines: &mut Vec<String>) {
+            loop {
+                let Some(start) = self.held.windows(START.len()).position(|w| w == START) else {
+                    // The start of a report may be cut in two.
+                    let keep = self.held.len().saturating_sub(START.len() - 1);
+                    self.held.drain(..keep);
+                    return;
+                };
+                let from = start + START.len();
+                let Some(length) = self.held[from..]
+                    .iter()
+                    .position(|&byte| byte == 0x07 || byte == 0x1b)
+                else {
+                    self.held.drain(..start);
+                    if self.held.len() > LONGEST {
+                        self.held.clear();
+                    }
+                    return;
+                };
+                let line = base64::engine::general_purpose::STANDARD
+                    .decode(&self.held[from..from + length])
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok());
+                lines.extend(line.filter(|line| !line.trim().is_empty()));
+                self.held.drain(..from + length);
+            }
+        }
+    }
 }
 
 /// Every program a shell starts, held so that they end with the terminal.
