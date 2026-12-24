@@ -17,7 +17,9 @@ use crate::child_stall::{
     ChildProcessState, ChildProgress, ChildStallDetector, ChildStallReport, ChildStallState,
     CHILD_STALL_THRESHOLD,
 };
-use crate::survivor_store::{SurvivorChild, SurvivorChildState, MAX_SURVIVOR_CHILDREN};
+use crate::survivor_store::{
+    SurvivorChild, SurvivorChildKind, SurvivorChildState, MAX_SURVIVOR_CHILDREN,
+};
 
 /// Ended children kept for the record of a host failure; the oldest goes first.
 const MAX_ENDED_CHILDREN: usize = MAX_SURVIVOR_CHILDREN;
@@ -80,6 +82,9 @@ pub struct ChildEnd {
     pub creation_time_100ns: Option<u64>,
     /// `None` when the exit code cannot be read.
     pub exit_code: Option<u32>,
+    pub kind: SurvivorChildKind,
+    /// Whether the app did not ask for this end.
+    pub unexpected: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,6 +98,7 @@ struct WatchedChild {
     liveness: ChildLivenessSource,
     probe: Box<dyn ChildProcessProbe + Send + Sync>,
     creation_time_100ns: Option<u64>,
+    kind: SurvivorChildKind,
     /// MT-108 (MT-106 residual): the last non-healthy observation discriminant emitted for this child,
     /// so `poll_observations` fires a Suspected/NoBaseline diagnostic ONCE on entry (edge-triggered)
     /// rather than every poll while the condition persists.
@@ -104,6 +110,9 @@ impl WatchedChild {
         ChildEnd {
             creation_time_100ns: self.creation_time_100ns,
             exit_code: self.probe.exit_code(),
+            kind: self.kind,
+            // The launcher of an MCP server says so when it deregisters; the others do not say.
+            unexpected: self.kind != SurvivorChildKind::McpServer,
         }
     }
 }
@@ -164,6 +173,7 @@ impl ChildRegistry {
             pid,
             child_session_id,
             None,
+            SurvivorChildKind::Other,
             liveness_path,
             threshold,
             now,
@@ -177,6 +187,7 @@ impl ChildRegistry {
         pid: u32,
         child_session_id: u64,
         creation_time_100ns: Option<u64>,
+        kind: SurvivorChildKind,
         liveness_path: impl Into<PathBuf>,
         threshold: Duration,
         now: Instant,
@@ -204,6 +215,7 @@ impl ChildRegistry {
             liveness: ChildLivenessSource::FileCounter(liveness_path),
             probe,
             creation_time_100ns: creation_time_100ns.or(held),
+            kind,
             last_observation: None,
         };
         let mut guard = self
@@ -220,6 +232,12 @@ impl ChildRegistry {
     }
 
     pub fn deregister(&self, pid: u32, child_session_id: u64) -> bool {
+        self.deregister_child(pid, child_session_id, false)
+    }
+
+    /// [`deregister`](Self::deregister) with the word of the launcher that the child ended without being asked
+    /// to. An end already reported without it is reported again, so that its record is corrected.
+    pub fn deregister_child(&self, pid: u32, child_session_id: u64, unexpected_end: bool) -> bool {
         let Ok(mut guard) = self.children.lock() else {
             return false;
         };
@@ -230,17 +248,30 @@ impl ChildRegistry {
         if let Some(watched) = guard.watched.remove(&key) {
             // An end that no poll has seen yet is still reported once.
             if watched.probe.state() == ChildProcessState::Exited {
+                let mut end = watched.end();
+                end.unexpected |= unexpected_end;
                 guard.unreported.push(ChildObservation {
                     child_pid: pid,
                     child_session_id,
-                    kind: ChildObservationKind::Exited(watched.end()),
+                    kind: ChildObservationKind::Exited(end),
                 });
             }
             return true;
         }
-        let ended = guard.ended.len();
-        guard.ended.retain(|(ended, _)| *ended != key);
-        guard.ended.len() != ended
+        let Some(position) = guard.ended.iter().position(|(ended, _)| *ended == key) else {
+            return false;
+        };
+        if let Some((_, mut end)) = guard.ended.remove(position) {
+            if unexpected_end && !end.unexpected {
+                end.unexpected = true;
+                guard.unreported.push(ChildObservation {
+                    child_pid: pid,
+                    child_session_id,
+                    kind: ChildObservationKind::Exited(end),
+                });
+            }
+        }
+        true
     }
 
     /// The registered children and whether each one still runs, running ones first, at most

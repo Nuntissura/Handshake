@@ -131,6 +131,15 @@ pub enum SurvivorProbeResult {
     NotApplicable,
 }
 
+/// What a registered child is. The launcher of an MCP server tells later whether an end was asked for; the
+/// end of any other child is taken as unexpected.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SurvivorChildKind {
+    #[default]
+    Other,
+    McpServer,
+}
+
 /// Whether a registered child still ran when its host failed. Sorted as written: running ones first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SurvivorChildState {
@@ -220,6 +229,12 @@ pub struct SurvivorRecord {
     /// CHILD-EXIT only: the creation time of the ended process.
     #[serde(default)]
     pub child_creation_time_100ns: Option<u64>,
+    /// CHILD-EXIT only: what the ended process was.
+    #[serde(default)]
+    pub child_kind: SurvivorChildKind,
+    /// CHILD-EXIT only: whether the app did not ask for this end. The panel shows only those.
+    #[serde(default)]
+    pub unexpected_end: bool,
     /// CRASH only: the children that were registered when the host failed.
     #[serde(default)]
     pub children: Vec<SurvivorChild>,
@@ -268,6 +283,8 @@ impl SurvivorRecord {
             last_progress_ts_nanos: None,
             child_stall_reason_code: None,
             child_creation_time_100ns: None,
+            child_kind: SurvivorChildKind::Other,
+            unexpected_end: false,
             children: Vec::new(),
             captured_at_unix_ms: now_unix_ms(),
             forwarded: false,
@@ -300,6 +317,8 @@ impl SurvivorRecord {
             last_progress_ts_nanos: None,
             child_stall_reason_code: None,
             child_creation_time_100ns: None,
+            child_kind: SurvivorChildKind::Other,
+            unexpected_end: false,
             children: Vec::new(),
             captured_at_unix_ms: now_unix_ms(),
             forwarded: false,
@@ -336,6 +355,8 @@ impl SurvivorRecord {
             last_progress_ts_nanos: Some(report.last_progress_ts_nanos),
             child_stall_reason_code: Some(report.reason_code.as_u16()),
             child_creation_time_100ns: None,
+            child_kind: SurvivorChildKind::Other,
+            unexpected_end: false,
             children: Vec::new(),
             captured_at_unix_ms: now_unix_ms(),
             forwarded: false,
@@ -373,6 +394,8 @@ impl SurvivorRecord {
             last_progress_ts_nanos: None,
             child_stall_reason_code: None,
             child_creation_time_100ns: end.creation_time_100ns,
+            child_kind: end.kind,
+            unexpected_end: end.unexpected,
             children: Vec::new(),
             captured_at_unix_ms: now_unix_ms(),
             forwarded: false,
@@ -422,6 +445,8 @@ impl SurvivorRecord {
             "last_progress_ts_nanos",
             "child_stall_reason_code",
             "child_creation_time_100ns",
+            "child_kind",
+            "unexpected_end",
             "children",
             // the fields of one entry of `children`:
             "creation_time_100ns",

@@ -56,7 +56,7 @@ use lifecycle::{
 };
 use palmistry_control_protocol::SurvivorMinidumpStatus;
 use ring_reader::{PalmistryRingReader, PalmistryRingReaderV2};
-use survivor_store::{SurvivorChild, SurvivorStore};
+use survivor_store::{SurvivorChild, SurvivorChildKind, SurvivorStore};
 
 /// Startup-error exit code (refused partial start / could not bind control socket).
 const EXIT_CONFIG_ERROR: i32 = 2;
@@ -1032,6 +1032,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
                             liveness_ref,
                             threshold_ms,
                             creation_time_100ns,
+                            mcp_server,
                         } => match liveness_kind {
                             control::ControlChildLivenessKind::FileCounter => {
                                 if let Err(err) = control_child_registry
@@ -1039,6 +1040,11 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
                                         *pid,
                                         *child_session_id,
                                         *creation_time_100ns,
+                                        if *mcp_server {
+                                            SurvivorChildKind::McpServer
+                                        } else {
+                                            SurvivorChildKind::Other
+                                        },
                                         liveness_ref.clone(),
                                         Duration::from_millis(*threshold_ms),
                                         std::time::Instant::now(),
@@ -1064,9 +1070,13 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
                         control::ControlMessage::DeregisterChild {
                             pid,
                             child_session_id,
+                            unexpected_end,
                         } => {
-                            let removed =
-                                control_child_registry.deregister(*pid, *child_session_id);
+                            let removed = control_child_registry.deregister_child(
+                                *pid,
+                                *child_session_id,
+                                *unexpected_end,
+                            );
                             tracing::debug!(
                                 child_pid = *pid,
                                 child_session_id = *child_session_id,

@@ -73,6 +73,9 @@ pub enum ControlMessage {
         /// `pid` with another creation time is not the child.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         creation_time_100ns: Option<u64>,
+        /// The child is an MCP server, whose launcher says on deregistration whether it ended unasked.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mcp_server: bool,
     },
     /// Stop watching a previously registered child process.
     DeregisterChild {
@@ -80,6 +83,9 @@ pub enum ControlMessage {
         pid: u32,
         /// Opaque launcher-supplied child-session token.
         child_session_id: u64,
+        /// The launcher did not ask the child to end, and it did.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unexpected_end: bool,
     },
     /// The ONE deliberate exit command. On receipt Palmistry shuts down promptly + cleanly and records
     /// NO crash (the §6.13 clean-shutdown rule). This is the ONLY message that ends the watcher's life
@@ -658,10 +664,12 @@ mod tests {
                 liveness_ref: PathBuf::from("child.progress"),
                 threshold_ms: 5000,
                 creation_time_100ns: None,
+                mcp_server: false,
             },
             ControlMessage::DeregisterChild {
                 pid: 9,
                 child_session_id: 44,
+                unexpected_end: false,
             },
         ];
         for msg in cases {
@@ -702,6 +710,7 @@ mod tests {
             liveness_ref: PathBuf::from("child.progress"),
             threshold_ms: 5000,
             creation_time_100ns: None,
+            mcp_server: false,
         });
         assert_eq!(o3, ControlOutcome::Continue);
     }
@@ -751,6 +760,7 @@ mod tests {
             liveness_ref: PathBuf::from("child.progress"),
             threshold_ms: 5000,
             creation_time_100ns: None,
+            mcp_server: false,
         })
         .unwrap();
         assert_eq!(

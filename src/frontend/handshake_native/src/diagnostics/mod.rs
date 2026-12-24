@@ -134,8 +134,8 @@ pub use survivor_forward::{
 pub use palmistry_launch::{
     control_socket_name, crash_socket_path, drain_palmistry_child_watch_commands,
     enqueue_palmistry_child_deregister, enqueue_palmistry_child_liveness_file,
-    enqueue_palmistry_identified_child_liveness_file, launch_palmistry, launch_palmistry_at,
-    launch_palmistry_or_degrade, resolve_palmistry_exe, set_preinstalled_diag_session,
-    take_preinstalled_diag_session, PalmistryHandle, ShutdownOutcome, ENV_PALMISTRY_EXE,
-    SPAWN_NOT_KILL_ON_JOB_CLOSE,
+    enqueue_palmistry_mcp_server, enqueue_palmistry_mcp_server_deregister, launch_palmistry,
+    launch_palmistry_at, launch_palmistry_or_degrade, resolve_palmistry_exe,
+    set_preinstalled_diag_session, take_preinstalled_diag_session, PalmistryHandle,
+    ShutdownOutcome, ENV_PALMISTRY_EXE, SPAWN_NOT_KILL_ON_JOB_CLOSE,
 };

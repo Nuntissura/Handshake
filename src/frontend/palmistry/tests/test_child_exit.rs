@@ -152,6 +152,16 @@ impl Watched {
     }
 
     fn register(&self, child: &Child, child_session_id: u64, creation_time_100ns: u64) -> String {
+        self.register_kind(child, child_session_id, creation_time_100ns, false)
+    }
+
+    fn register_kind(
+        &self,
+        child: &Child,
+        child_session_id: u64,
+        creation_time_100ns: u64,
+        mcp_server: bool,
+    ) -> String {
         self.send(&json!({
             "type": "RegisterChild",
             "pid": child.id(),
@@ -160,6 +170,7 @@ impl Watched {
             "liveness_ref": self.directory.join("never-written"),
             "threshold_ms": 60_000,
             "creation_time_100ns": creation_time_100ns,
+            "mcp_server": mcp_server,
         }))
     }
 
@@ -218,9 +229,44 @@ fn an_ended_child_leaves_one_record_with_its_exit_code() {
     assert_eq!(records.len(), 1, "one record for the ended child");
     let record = &records[0];
     assert_eq!(record["exit_code"], 7, "{record}");
+    assert_eq!(record["unexpected_end"], true, "{record}");
     assert_eq!(record["child_process_id"], child.0.id(), "{record}");
     assert_eq!(record["child_session_id"], 2, "{record}");
     assert_eq!(record["child_creation_time_100ns"], created, "{record}");
+}
+
+#[test]
+fn the_end_of_an_mcp_server_is_unexpected_only_on_the_word_of_the_app() {
+    let watched = Watched::start("server-end");
+    let child = spawn_ending_child();
+    let registered = watched.register_kind(&child.0, 3, creation_time_100ns(&child.0), true);
+    assert!(registered.contains("Ack"), "{registered}");
+
+    let records = watched.wait_for_records("survivor-child-exit-");
+    assert_eq!(records.len(), 1, "one record for the ended server");
+    assert_eq!(records[0]["child_kind"], "McpServer");
+    assert_eq!(records[0]["unexpected_end"], false, "{}", records[0]);
+
+    let reply = watched.send(&json!({
+        "type": "DeregisterChild",
+        "pid": child.0.id(),
+        "child_session_id": 3,
+        "unexpected_end": true,
+    }));
+    assert!(reply.contains("Ack"), "{reply}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let records = watched.records("survivor-child-exit-");
+        assert!(records.len() <= 1, "the record is corrected, not repeated");
+        if records
+            .first()
+            .is_some_and(|record| record["unexpected_end"] == true)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the record was not corrected");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]

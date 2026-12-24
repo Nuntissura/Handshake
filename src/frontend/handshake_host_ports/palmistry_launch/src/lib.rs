@@ -210,10 +210,12 @@ enum PalmistryChildWatchCommand {
         liveness_path: PathBuf,
         threshold: Duration,
         creation_time_100ns: Option<u64>,
+        mcp_server: bool,
     },
     Deregister {
         pid: u32,
         child_session_id: u64,
+        unexpected_end: bool,
     },
 }
 
@@ -295,12 +297,14 @@ pub fn enqueue_palmistry_child_liveness_file(
         liveness_path: liveness_path.into(),
         threshold,
         creation_time_100ns: None,
+        mcp_server: false,
     });
 }
 
-/// [`enqueue_palmistry_child_liveness_file`] for a child whose creation time is known, so that Palmistry never
-/// takes a process that reused the pid for it.
-pub fn enqueue_palmistry_identified_child_liveness_file(
+/// [`enqueue_palmistry_child_liveness_file`] for an MCP server. Its creation time keeps Palmistry from taking a
+/// process that reused the pid for it, and its end counts as asked for unless
+/// [`enqueue_palmistry_mcp_server_deregister`] says otherwise.
+pub fn enqueue_palmistry_mcp_server(
     pid: u32,
     child_session_id: u64,
     creation_time_100ns: Option<u64>,
@@ -313,6 +317,7 @@ pub fn enqueue_palmistry_identified_child_liveness_file(
         liveness_path: liveness_path.into(),
         threshold,
         creation_time_100ns,
+        mcp_server: true,
     });
 }
 
@@ -322,6 +327,20 @@ pub fn enqueue_palmistry_child_deregister(pid: u32, child_session_id: u64) {
     enqueue_child_watch_command(PalmistryChildWatchCommand::Deregister {
         pid,
         child_session_id,
+        unexpected_end: false,
+    });
+}
+
+/// Deregisters an MCP server and tells Palmistry whether it ended without being asked to.
+pub fn enqueue_palmistry_mcp_server_deregister(
+    pid: u32,
+    child_session_id: u64,
+    unexpected_end: bool,
+) {
+    enqueue_child_watch_command(PalmistryChildWatchCommand::Deregister {
+        pid,
+        child_session_id,
+        unexpected_end,
     });
 }
 
@@ -344,17 +363,20 @@ pub fn drain_palmistry_child_watch_commands(handle: &mut PalmistryHandle) -> usi
                 liveness_path,
                 threshold,
                 creation_time_100ns,
+                mcp_server,
             } => handle.register_child(
                 pid,
                 child_session_id,
                 creation_time_100ns,
+                mcp_server,
                 &liveness_path,
                 threshold,
             ),
             PalmistryChildWatchCommand::Deregister {
                 pid,
                 child_session_id,
-            } => handle.deregister_child(pid, child_session_id),
+                unexpected_end,
+            } => handle.deregister(pid, child_session_id, unexpected_end),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "failed to drain Palmistry child-watch command");
@@ -773,9 +795,16 @@ enum LauncherControlMessage {
         threshold_ms: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         creation_time_100ns: Option<u64>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        mcp_server: bool,
     },
     /// Remove a child process from Palmistry's passive child-stall watch.
-    DeregisterChild { pid: u32, child_session_id: u64 },
+    DeregisterChild {
+        pid: u32,
+        child_session_id: u64,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        unexpected_end: bool,
+    },
     /// The one deliberate exit command: Palmistry shuts down promptly + cleanly, recording NO crash.
     Shutdown,
 }
@@ -1441,7 +1470,7 @@ impl PalmistryHandle {
         liveness_path: &Path,
         threshold: Duration,
     ) -> io::Result<()> {
-        self.register_child(pid, child_session_id, None, liveness_path, threshold)
+        self.register_child(pid, child_session_id, None, false, liveness_path, threshold)
     }
 
     fn register_child(
@@ -1449,6 +1478,7 @@ impl PalmistryHandle {
         pid: u32,
         child_session_id: u64,
         creation_time_100ns: Option<u64>,
+        mcp_server: bool,
         liveness_path: &Path,
         threshold: Duration,
     ) -> io::Result<()> {
@@ -1460,6 +1490,7 @@ impl PalmistryHandle {
                 liveness_ref: liveness_path.to_path_buf(),
                 threshold_ms: threshold.as_millis() as u64,
                 creation_time_100ns,
+                mcp_server,
             },
             "palmistry register child",
         )
@@ -1467,10 +1498,20 @@ impl PalmistryHandle {
 
     /// Deregister a child process from Palmistry's MT-106 passive stall watcher.
     pub fn deregister_child(&mut self, pid: u32, child_session_id: u64) -> io::Result<()> {
+        self.deregister(pid, child_session_id, false)
+    }
+
+    fn deregister(
+        &mut self,
+        pid: u32,
+        child_session_id: u64,
+        unexpected_end: bool,
+    ) -> io::Result<()> {
         self.send_control_expect_ack(
             &LauncherControlMessage::DeregisterChild {
                 pid,
                 child_session_id,
+                unexpected_end,
             },
             "palmistry deregister child",
         )
@@ -2398,6 +2439,7 @@ mod tests {
             liveness_ref: PathBuf::from("child.progress"),
             threshold_ms: 5000,
             creation_time_100ns: None,
+            mcp_server: false,
         };
         assert_eq!(
             serde_json::to_string(&register).unwrap(),

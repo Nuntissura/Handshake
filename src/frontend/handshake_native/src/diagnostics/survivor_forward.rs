@@ -41,6 +41,8 @@ pub enum PalmistrySurvivorKind {
     Crash,
     /// A child process that stayed alive while passive progress stopped advancing (MT-106).
     ChildStall,
+    /// A helper program that Palmistry watched ended without the app asking it to.
+    ChildExit { mcp_server: bool },
     /// An unrecognized kind tag (forward-compat: a future palmistry kind this Handshake build does not
     /// know). Rendered as "other" rather than dropped, so nothing is silently lost.
     Other,
@@ -53,6 +55,7 @@ impl PalmistrySurvivorKind {
             PalmistrySurvivorKind::Freeze => "Freeze",
             PalmistrySurvivorKind::Crash => "Crash",
             PalmistrySurvivorKind::ChildStall => "ChildStall",
+            PalmistrySurvivorKind::ChildExit { .. } => "ChildExit",
             PalmistrySurvivorKind::Other => "Other",
         }
     }
@@ -62,6 +65,7 @@ impl PalmistrySurvivorKind {
             "Freeze" => PalmistrySurvivorKind::Freeze,
             "Crash" => PalmistrySurvivorKind::Crash,
             "ChildStall" => PalmistrySurvivorKind::ChildStall,
+            "ChildExit" => PalmistrySurvivorKind::ChildExit { mcp_server: false },
             _ => PalmistrySurvivorKind::Other,
         }
     }
@@ -88,7 +92,7 @@ pub struct PalmistrySurvivorView {
     pub exit_code: Option<u32>,
     /// The LOCAL minidump path string, if a crash wrote one (a local reference — never the bytes).
     pub minidump_path: Option<String>,
-    /// CHILD-STALL only: OS pid of the stalled child process.
+    /// CHILD records only: OS pid of the stalled or ended child process.
     pub child_process_id: Option<u32>,
     /// CHILD-STALL only: opaque child-session token.
     pub child_session_id: Option<u64>,
@@ -142,6 +146,12 @@ struct SurvivorRecordOnDisk {
     captured_at_unix_ms: u128,
     #[serde(default)]
     forwarded: bool,
+    /// CHILD-EXIT only: what the ended process was (`"McpServer"` or `"Other"`).
+    #[serde(default)]
+    child_kind: String,
+    /// CHILD-EXIT only: whether the app did not ask for the end.
+    #[serde(default)]
+    unexpected_end: bool,
 }
 
 fn deserialize_last_events<'de, D>(deserializer: D) -> Result<Vec<DiagEvent>, D::Error>
@@ -197,9 +207,17 @@ impl SurvivorKindOnDisk {
 }
 
 impl SurvivorRecordOnDisk {
-    fn into_view(self) -> PalmistrySurvivorView {
-        PalmistrySurvivorView {
-            kind: PalmistrySurvivorKind::from_tag(self.kind.tag()),
+    /// The row of the record; `None` for a stop that the app asked for, which stays in the store only.
+    fn into_view(self) -> Option<PalmistrySurvivorView> {
+        let mut kind = PalmistrySurvivorKind::from_tag(self.kind.tag());
+        if let PalmistrySurvivorKind::ChildExit { mcp_server } = &mut kind {
+            if !self.unexpected_end {
+                return None;
+            }
+            *mcp_server = self.child_kind == "McpServer";
+        }
+        Some(PalmistrySurvivorView {
+            kind,
             session_id: self.session_id,
             process_id: self.process_id,
             event_code: self.event_code,
@@ -215,7 +233,7 @@ impl SurvivorRecordOnDisk {
             child_stall_reason_code: self.child_stall_reason_code,
             captured_at_unix_ms: self.captured_at_unix_ms,
             forwarded: self.forwarded,
-        }
+        })
     }
 }
 
@@ -265,7 +283,7 @@ pub fn read_survivor_records(dir: &Path) -> Vec<PalmistrySurvivorView> {
         }
         if let Ok(bytes) = std::fs::read(&path) {
             if let Ok(rec) = serde_json::from_slice::<SurvivorRecordOnDisk>(&bytes) {
-                views.push(rec.into_view());
+                views.extend(rec.into_view());
             }
         }
     }
@@ -316,6 +334,32 @@ fn read_survivor_records_of(dirs: &[PathBuf]) -> Vec<PalmistrySurvivorView> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn only_an_end_that_nobody_asked_for_gives_a_row() {
+        let dir = temp_dir("child-exit");
+        for (name, unexpected) in [("asked", false), ("unasked", true)] {
+            write_record(
+                &dir,
+                &format!("survivor-child-exit-{name}.json"),
+                &format!(
+                    r#"{{"kind":"ChildExit","session_id":"{name}","child_process_id":9,"exit_code":1,
+                        "child_kind":"McpServer","unexpected_end":{unexpected}}}"#
+                ),
+            );
+        }
+
+        let views = read_survivor_records(&dir);
+
+        assert_eq!(views.len(), 1, "{views:?}");
+        assert_eq!(views[0].session_id, "unasked");
+        assert_eq!(
+            views[0].kind,
+            PalmistrySurvivorKind::ChildExit { mcp_server: true }
+        );
+        assert_eq!(views[0].exit_code, Some(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn temp_dir(label: &str) -> PathBuf {
         let nanos = SystemTime::now()
