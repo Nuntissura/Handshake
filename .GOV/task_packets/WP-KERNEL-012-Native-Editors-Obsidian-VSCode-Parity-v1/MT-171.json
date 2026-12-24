@@ -4842,5 +4842,608 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "path_account_bf58c9ae_20261224": {
+    "recorded_at_utc": "2026-12-24T20:03:40.089666+00:00",
+    "author": "subagent a3828a84685ec3291 (record writer, implementing side); reading only, nothing compiled or run; this is no verdict",
+    "judged_code": "bf58c9ae74fd453e840ab566e7b9959be405413b",
+    "import_checkpoint": "34fb6f344",
+    "depth_key": {
+      "bodies": "source and present items compared",
+      "bodies of the absent items": "the items absent from the file were followed to their replacement",
+      "names and lock guards": "items listed by name and the guards replacing the process mutex followed",
+      "diff": "source-to-present diff lines read",
+      "names": "every item listed by name, bodies not compared line by line",
+      "named behaviours": "only the behaviours named in the line were followed",
+      "import row": "taken from the import row",
+      "not compared": "content not compared"
+    },
+    "counts": {
+      "paths": 85,
+      "equal": 50,
+      "changed": 26,
+      "replaced": 9
+    },
+    "equal_paths": [
+      "src/backend/handshake_core/.gitattributes",
+      "src/backend/handshake_core/src/ace/validators/atelier_scope.rs",
+      "src/backend/handshake_core/src/ai_ready_data/chunking.rs",
+      "src/backend/handshake_core/src/ai_ready_data/pipeline.rs",
+      "src/backend/handshake_core/src/atelier/action_receipt.rs",
+      "src/backend/handshake_core/src/atelier/core.rs",
+      "src/backend/handshake_core/src/atelier/facial.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/common.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/identity.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/landmarks.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/mod.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/models.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/plugins/ediffiqa.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/plugins/facet.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/plugins/imagededup.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/plugins/mod.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/plugins/python_ofiq.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/registry.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/review.rs",
+      "src/backend/handshake_core/src/atelier/facial_native/run.rs",
+      "src/backend/handshake_core/src/atelier/prompt_feedback/adapter.rs",
+      "src/backend/handshake_core/src/atelier/prompt_feedback/model.rs",
+      "src/backend/handshake_core/src/atelier/settings.rs",
+      "src/backend/handshake_core/src/atelier/sheet_artifacts.rs",
+      "src/backend/handshake_core/src/atelier/sourcing.rs",
+      "src/backend/handshake_core/src/atelier/templates/CHARACTER_SHEET__v2.00.txt",
+      "src/backend/handshake_core/src/atelier/templates/LLM_SAFE_SUBSET__v2.00.json",
+      "src/backend/handshake_core/src/bin/mt249_code_intelligence_fixture.rs",
+      "src/backend/handshake_core/src/bundles/zip.rs",
+      "src/backend/handshake_core/src/governance_pack.rs",
+      "src/backend/handshake_core/src/inspector_read/trace_projection.rs",
+      "src/backend/handshake_core/src/kernel/validation/diff_capture.rs",
+      "src/backend/handshake_core/src/knowledge_wiki/mod.rs",
+      "src/backend/handshake_core/src/loom_fs.rs",
+      "src/backend/handshake_core/src/memory/injection.rs",
+      "src/backend/handshake_core/src/mex/supply_chain.rs",
+      "src/backend/handshake_core/src/role_mailbox.rs",
+      "src/backend/handshake_core/tests/atelier_action_receipt_tests.rs",
+      "src/backend/handshake_core/tests/atelier_ckc_sheets_api_tests.rs",
+      "src/backend/handshake_core/tests/atelier_facial_identity_tests.rs",
+      "src/backend/handshake_core/tests/atelier_facial_quality_dedupe_tests.rs",
+      "src/backend/handshake_core/tests/atelier_facial_review_tests.rs",
+      "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs",
+      "src/backend/handshake_core/tests/atelier_kernel_smoke_tests.rs",
+      "src/backend/handshake_core/tests/atelier_media_bytes_api_tests.rs",
+      "src/backend/handshake_core/tests/atelier_model_ops_api_tests.rs",
+      "src/backend/handshake_core/tests/atelier_moodboard_tests.rs",
+      "src/backend/handshake_core/tests/atelier_prompt_feedback_tests.rs",
+      "src/backend/handshake_core/tests/atelier_settings_preference_tests.rs",
+      "src/backend/handshake_core/tests/atelier_sheet_artifact_link_tests.rs"
+    ],
+    "differing_paths": {
+      "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs": "changed: WP012 login work: actor/operator identity comes from the authenticated account, not from request headers (34fb6f344, b5273d826, 9044e6fc8), function kept; routes not mounted at bf58c9ae = LOST 4 (repair 5229a9fb8 reported, outside the judged code) [checked: bodies] [import: new_source_path] [commits: 1 since the import, latest: b5273d826 refactor(WP-KERNEL-012): extract shared crates and preserve host contr]",
+      "src/backend/handshake_core/src/api/atelier_ckc_media.rs": "changed: WP012 login work: actor/operator identity comes from the authenticated account, not from request headers (34fb6f344, b5273d826, 9044e6fc8), function kept [checked: bodies] [import: new_source_path] [commits: 1 since the import, latest: 9044e6fc8 Integrate Core authority and runtime services]",
+      "src/backend/handshake_core/src/api/atelier_ckc_ops.rs": "changed: WP012 login work: actor/operator identity comes from the authenticated account, not from request headers (34fb6f344, b5273d826, 9044e6fc8), function kept; operation lease now binds actor and session to the login, calling_model_ops_actor replaced by atelier_account [checked: bodies] [import: new_source_path] [commits: none since the import]",
+      "src/backend/handshake_core/src/api/atelier_ckc_prompt_feedback.rs": "changed: WP012 login work: actor/operator identity comes from the authenticated account, not from request headers (34fb6f344, b5273d826, 9044e6fc8), function kept [checked: bodies] [import: new_source_path] [commits: none since the import]",
+      "src/backend/handshake_core/src/api/atelier_ckc_sheets.rs": "changed: WP012 login work: actor/operator identity comes from the authenticated account, not from request headers (34fb6f344, b5273d826, 9044e6fc8), function kept [checked: bodies] [import: new_source_path] [commits: none since the import]",
+      "src/backend/handshake_core/src/atelier/collections.rs": "changed: reorder (3d4e25525), function kept [checked: bodies] [import: source_delta_destination_unchanged] [commits: 3 since the import, latest: 3d4e25525 MT-172 let the reorder of an album find its members by index; fb5624af0 checkpoint(WP-KERNEL-012): preserve Phase 2 product work]",
+      "src/backend/handshake_core/src/atelier/contact_sheet.rs": "replaced by src/backend/handshake_contact_sheet/src/lib.rs (21 items identical; b5273d826) [checked: bodies] [import: new_source_path] [commits: 1 since the import, latest: b5273d826 refactor(WP-KERNEL-012): extract shared crates and preserve host contr]",
+      "src/backend/handshake_core/src/atelier/documents.rs": "changed: 433315d8a, function kept [checked: bodies] [import: clean_three_way] [commits: 1 since the import, latest: 433315d8a refactor(MT-008,MT-012,MT-017,MT-059,MT-065): checkpoint reviewed sour]",
+      "src/backend/handshake_core/src/atelier/editable_surface_authority.rs": "changed: 0-1 lines, clean or manual merge keeping the WP012 guards, function kept [checked: diff] [import: clean_three_way] [commits: none since the import]",
+      "src/backend/handshake_core/src/atelier/exports.rs": "changed: 0-1 lines, clean or manual merge keeping the WP012 guards, function kept [checked: diff] [import: manual_three_way_preserve_WP012_guards] [commits: none since the import]",
+      "src/backend/handshake_core/src/atelier/intake.rs": "changed: ca01af944, a81f7152e, a2efd2070, function kept [checked: bodies] [import: manual_three_way_preserve_WP012_guards] [commits: 3 since the import, latest: a81f7152e MT-172 store an intake classification together with its receipt, or no; a2efd2070 MT-172 let the intake, the scope activation and the operator evidence ]",
+      "src/backend/handshake_core/src/atelier/media.rs": "changed: 0-1 lines, clean or manual merge keeping the WP012 guards, function kept [checked: diff] [import: manual_three_way_preserve_WP012_guards] [commits: none since the import]",
+      "src/backend/handshake_core/src/atelier/model_lease.rs": "changed: 0-1 lines, clean or manual merge keeping the WP012 guards, function kept [checked: diff] [import: clean_three_way] [commits: none since the import]",
+      "src/backend/handshake_core/src/atelier/model_manual_merge.rs": "changed: 0-1 lines, clean or manual merge keeping the WP012 guards, function kept [checked: diff] [import: clean_three_way] [commits: none since the import]",
+      "src/backend/handshake_core/src/atelier/moodboards.rs": "validators moved to handshake_ckc_moodboard, only the error type differs (433315d8a), function kept [checked: bodies] [import: manual_three_way_preserve_WP012_guards] [commits: 1 since the import, latest: 433315d8a refactor(MT-008,MT-012,MT-017,MT-059,MT-065): checkpoint reviewed sour]",
+      "src/backend/handshake_core/src/atelier/pose.rs": "openpose rendering moved to handshake_openpose_render, only the error type differs (a9ea5db86), function kept [checked: bodies] [import: manual_three_way_preserve_WP012_guards] [commits: 1 since the import, latest: a9ea5db86 refactor(CKC): extract OpenPose rendering and raster algorithms]",
+      "src/backend/handshake_core/src/atelier/prompt_feedback/engine.rs": "replaced by src/backend/handshake_prompt_feedback/src/engine.rs and rules.rs (48 items identical; 12b6c4a1c); this is the removal record the validator found missing [checked: bodies] [import: new_source_path] [commits: 1 since the import, latest: 12b6c4a1c refactor(CKC): extract deterministic prompt feedback engine]",
+      "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs": "changed: 12b6c4a1c, e4fa41e8c, function kept [checked: bodies] [import: new_source_path] [commits: 2 since the import, latest: e4fa41e8c fix(wp012): S1 scope correction, seven production writers, palmistry O; 12b6c4a1c refactor(CKC): extract deterministic prompt feedback engine]",
+      "src/backend/handshake_core/src/atelier/refs.rs": "replaced by re-export of handshake_ckc_provenance@578f2c6 (bodies identical; 9044e6fc8) [checked: bodies] [import: new_source_path] [commits: 1 since the import, latest: 9044e6fc8 Integrate Core authority and runtime services]",
+      "src/backend/handshake_core/src/atelier/relationships.rs": "changed: 0-1 lines, clean or manual merge keeping the WP012 guards, function kept [checked: diff] [import: clean_three_way] [commits: none since the import]",
+      "src/backend/handshake_core/src/atelier/search.rs": "similarity and text functions moved to handshake_ckc_search_metrics, only error type and signature differ (20d47df8b), function kept [checked: bodies] [import: manual_three_way_preserve_WP012_guards] [commits: 1 since the import, latest: 20d47df8b refactor: extract swarm scheduling breaker and search metrics]",
+      "src/backend/handshake_core/src/atelier/sheet.rs": "sheet parser functions moved to handshake_ckc_sheet_parser, only the error type differs (60e5fec6c, 9044e6fc8), function kept [checked: bodies] [import: manual_three_way_preserve_WP012_guards] [commits: 2 since the import, latest: 9044e6fc8 Integrate Core authority and runtime services; 60e5fec6c refactor(MT-009,MT-017): checkpoint sheet parser and target declaratio]",
+      "src/backend/handshake_core/src/atelier/sheet_templates.rs": "replaced by handshake_ckc_sheet_template (re-exports and include_str; a4cb97199), function kept [checked: bodies] [import: new_source_path] [commits: 1 since the import, latest: a4cb97199 refactor: extract routing policy and sheet template semantics]",
+      "src/backend/handshake_core/src/atelier/source_evidence.rs": "replaced by handshake_ckc_provenance@578f2c6 evidence.rs for the four moved items (identical; 9044e6fc8), rest kept in place [checked: bodies] [import: source_delta_destination_unchanged] [commits: 1 since the import, latest: 9044e6fc8 Integrate Core authority and runtime services]",
+      "src/backend/handshake_core/src/capability_registry_workflow.rs": "moved to handshake_capability_registry_document, items identical (b3e563f87, 999cbf813, b5273d826), function kept [checked: bodies] [import: source_delta_destination_unchanged] [commits: 4 since the import, latest: 999cbf813 Checkpoint owned registry extraction and binding tests; b5273d826 refactor(WP-KERNEL-012): extract shared crates and preserve host contr]",
+      "src/backend/handshake_core/src/kernel/context_bundle.rs": "changed: one re-export line for sha256_hex, function kept [checked: diff] [import: manual_three_way_preserve_WP012_guards] [commits: none since the import]",
+      "src/backend/handshake_core/src/knowledge_code_index/engine.rs": "changed: f13cb1f3f, function kept [checked: bodies] [import: clean_three_way] [commits: 1 since the import, latest: f13cb1f3f Deleting a note and indexing code: update the sources by their record,]",
+      "src/backend/handshake_core/tests/atelier_ckc_media_api_tests.rs": "test changed: fb5624af0; no source test function missing [checked: names] [import: new_source_path] [commits: 1 since the import, latest: fb5624af0 checkpoint(WP-KERNEL-012): preserve Phase 2 product work]",
+      "src/backend/handshake_core/tests/atelier_contact_sheet_tests.rs": "test changed: b5273d826; no source test function missing [checked: names] [import: new_source_path] [commits: 1 since the import, latest: b5273d826 refactor(WP-KERNEL-012): extract shared crates and preserve host contr]",
+      "src/backend/handshake_core/tests/atelier_core_data_tests.rs": "test changed by the import merge; no source test function missing [checked: names] [import: manual_three_way_preserve_WP012_guards] [commits: none since the import]",
+      "src/backend/handshake_core/tests/atelier_facial_api_tests.rs": "test changed: a81f7152e; no source test function missing [checked: names] [import: new_source_path] [commits: 1 since the import, latest: a81f7152e MT-172 store an intake classification together with its receipt, or no]",
+      "src/backend/handshake_core/tests/atelier_pose_tests.rs": "test changed: d045575b4, af80ca0c0; no source test function missing [checked: names] [import: clean_three_way] [commits: 2 since the import, latest: af80ca0c0 Cover fail-closed PoseKit source-image reads; d045575b4 Serve account-owned PoseKit source images]",
+      "src/backend/handshake_core/tests/atelier_surreal_support/mod.rs": "test support changed: fixture keep-directory helpers removed (149c86636) [checked: bodies] [import: retained_WP012_owned_temp_cleanup_and_fixture_root] [commits: 1 since the import, latest: 149c86636 MT-172 lanes-22: the file import tests use an owner named as in the ap]",
+      "src/backend/handshake_core/tests/loom_artifact_migration_tests.rs": "test changed: 5249ae0d4; no source test function missing [checked: names] [import: new_source_path] [commits: 1 since the import, latest: 5249ae0d4 fix: resolve canonical embedded knowledge test support]",
+      "src/backend/handshake_core/tests/loom_media_tiers_tests.rs": "test changed: fb5624af0, 4caf8e4e4, 149c86636; no source test function missing [checked: names] [import: manual_three_way_preserve_WP012_guards] [commits: 3 since the import, latest: 4caf8e4e4 MT-142/MT-259 test: the swarm deletes sign in, the range test keeps it; 149c86636 MT-172 lanes-22: the file import tests use an owner named as in the ap]"
+    },
+    "lost": [
+      "LOST 4 (with MT-174): api/atelier_ckc_intake_facial.rs routes mounted nowhere. Repair reported: 5229a9fb8"
+    ],
+    "not_found_out": [],
+    "source_tests_not_present": {
+      "meaning": "test functions the source added whose name exists nowhere under src/ at bf58c9ae (git-pinned crates not searched); a renamed successor was not searched per test",
+      "by_file": {}
+    },
+    "criterion_2": {
+      "entries": [
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-014",
+          "acceptance": "/original_contract_records/187/acceptance_and_requirement_map",
+          "requirements": 4,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 1,
+          "note": "the source names no check command; the validator must name the proof per requirement"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-015",
+          "acceptance": "/original_contract_records/188/acceptance_and_requirement_map",
+          "requirements": 4,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 1,
+          "note": "the source names no check command; the validator must name the proof per requirement"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-018",
+          "acceptance": "/original_contract_records/191/acceptance_and_requirement_map",
+          "requirements": 15,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 42,
+          "named_runs": [
+            "lib_filter:contact_sheet",
+            "test_manual_pane_editors"
+          ],
+          "named_checks_not_present": [
+            "lib_filter:atelier_client_builds_contact_sheet_export_request",
+            "lib_filter:atelier_contact_sheet_export_parser_requires_layout_artifacts_and_lineage",
+            "test_atelier_panel"
+          ],
+          "other_cargo_commands": 2
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-019",
+          "acceptance": "/original_contract_records/192/acceptance_and_requirement_map",
+          "requirements": 11,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 42,
+          "named_runs": [
+            "lib_filter:facial_ingest"
+          ],
+          "named_checks_not_present": [
+            "lib_filter:atelier_facial_ingest_analysis_parser_requires_summary_artifacts_and_schema",
+            "test_atelier_panel"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-020",
+          "acceptance": "/original_contract_records/193/acceptance_and_requirement_map",
+          "requirements": 4,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 42,
+          "note": "the source names no check command; the validator must name the proof per requirement"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-025",
+          "acceptance": "/original_contract_records/198/acceptance_and_requirement_map",
+          "requirements": 9,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 35,
+          "named_runs": [
+            "lib_filter:facial_ingest",
+            "lib_filter:facial_native"
+          ],
+          "other_cargo_commands": 1
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-026",
+          "acceptance": "/original_contract_records/199/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 35,
+          "named_runs": [
+            "atelier_facial_quality_dedupe_tests",
+            "lib_filter:facial_dedupe",
+            "lib_filter:facial_ingest",
+            "lib_filter:facial_quality",
+            "user_manual_content_tests"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-027",
+          "acceptance": "/original_contract_records/200/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 35,
+          "named_runs": [
+            "atelier_facial_identity_tests",
+            "atelier_facial_quality_dedupe_tests",
+            "lib_filter:facial_identity",
+            "lib_filter:facial_ingest_analysis_groups_duplicates_and_scores_quality",
+            "lib_filter:facial_native_run_selects_profile_features_and_degraded_reasons"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-028",
+          "acceptance": "/original_contract_records/201/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 36,
+          "named_runs": [
+            "lib_filter:facial_review"
+          ],
+          "named_checks_not_present": [
+            "test_atelier_panel"
+          ],
+          "other_cargo_commands": 1
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-029",
+          "acceptance": "/original_contract_records/202/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 14,
+          "named_runs": [
+            "atelier_facial_api_tests",
+            "lib_filter:atelier_facial",
+            "lib_filter:facial_api"
+          ],
+          "named_checks_not_present": [
+            "lib_filter:backend_client::tests::atelier_client_builds_facial_command_and_review_requests",
+            "lib_filter:facial_api_client"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-031",
+          "acceptance": "/original_contract_records/204/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 1,
+          "named_runs": [
+            "atelier_facial_api_tests",
+            "lib_filter:atelier_facial_command_response"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-033",
+          "acceptance": "/original_contract_records/206/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 1,
+          "named_runs": [
+            "atelier_stealth_window_tests",
+            "test_manual_pane_editors"
+          ],
+          "named_checks_not_present": [
+            "test_atelier_panel"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-034",
+          "acceptance": "/original_contract_records/207/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 1,
+          "named_runs": [
+            "atelier_stealth_window_tests"
+          ],
+          "named_checks_not_present": [
+            "test_atelier_panel"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-035",
+          "acceptance": "/original_contract_records/208/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 2,
+          "named_runs": [
+            "atelier_stealth_window_tests"
+          ],
+          "named_checks_not_present": [
+            "test_atelier_panel"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-036",
+          "acceptance": "/original_contract_records/209/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-173, MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 2,
+          "named_runs": [
+            "atelier_stealth_window_tests"
+          ],
+          "named_checks_not_present": [
+            "test_atelier_panel"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-042",
+          "acceptance": "/original_contract_records/215/acceptance_and_requirement_map",
+          "requirements": 5,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "note": "the source names no check command; the validator must name the proof per requirement",
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-043",
+          "acceptance": "/original_contract_records/216/acceptance_and_requirement_map",
+          "requirements": 5,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "note": "the source names no check command; the validator must name the proof per requirement",
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-045",
+          "acceptance": "/original_contract_records/218/acceptance_and_requirement_map",
+          "requirements": 6,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 2,
+          "named_runs": [
+            "lib_filter:result"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-050",
+          "acceptance": "/original_contract_records/223/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-173, MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 1,
+          "named_runs": [
+            "test_manual_pane_editors"
+          ]
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-052",
+          "acceptance": "/original_contract_records/225/acceptance_and_requirement_map",
+          "requirements": 7,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 3,
+          "note": "the source names no check command; the validator must name the proof per requirement"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-055",
+          "acceptance": "/original_contract_records/228/acceptance_and_requirement_map",
+          "requirements": 8,
+          "owner": "WP-KERNEL-012 MT-171 (files also under MT-174, MT-175)",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 2,
+          "note": "the source names no check command; the validator must name the proof per requirement"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-057",
+          "acceptance": "/original_contract_records/230/acceptance_and_requirement_map",
+          "requirements": 3,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "atelier_media_bytes_api_tests"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-059",
+          "acceptance": "/original_contract_records/232/acceptance_and_requirement_map",
+          "requirements": 0,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "lib_filter:test"
+          ],
+          "other_cargo_commands": 1,
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-060",
+          "acceptance": "/original_contract_records/233/acceptance_and_requirement_map",
+          "requirements": 0,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "note": "the source names no check command; the validator must name the proof per requirement",
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-061",
+          "acceptance": "/original_contract_records/234/acceptance_and_requirement_map",
+          "requirements": 0,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "note": "the source names no check command; the validator must name the proof per requirement",
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-062",
+          "acceptance": "/original_contract_records/235/acceptance_and_requirement_map",
+          "requirements": 0,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "note": "the source names no check command; the validator must name the proof per requirement",
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-063",
+          "acceptance": "/original_contract_records/236/acceptance_and_requirement_map",
+          "requirements": 0,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "atelier_prompt_feedback_tests",
+            "whole_suite:?"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-064",
+          "acceptance": "/original_contract_records/237/acceptance_and_requirement_map",
+          "requirements": 0,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "note": "the source names no check command; the validator must name the proof per requirement",
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-CKC-posekit-overhaul MT-068",
+          "acceptance": "/original_contract_records/241/acceptance_and_requirement_map",
+          "requirements": 6,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "loom_artifact_migration_tests",
+            "loom_media_tiers_tests",
+            "whole_suite:src/backend/handshake_core"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 MT-004",
+          "acceptance": "/original_contract_records/247/acceptance_and_requirement_map",
+          "requirements": 16,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "model_lane_promotion_surreal_tests",
+            "model_lane_schema_surreal_tests",
+            "user_manual_api_tests"
+          ],
+          "other_cargo_commands": 2,
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 MT-005",
+          "acceptance": "/original_contract_records/248/acceptance_and_requirement_map",
+          "requirements": 17,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "model_lane_context_bundle_surreal_tests",
+            "user_manual_api_tests"
+          ],
+          "other_cargo_commands": 2,
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 MT-010",
+          "acceptance": "/original_contract_records/253/acceptance_and_requirement_map",
+          "requirements": 14,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "model_lane_navigation_api_tests",
+            "model_lane_navigation_surreal_tests",
+            "test_argus_production_socket_live_surfaces",
+            "user_manual_api_tests"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        },
+        {
+          "contract": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 MT-011",
+          "acceptance": "/original_contract_records/254/acceptance_and_requirement_map",
+          "requirements": 20,
+          "owner": "WP-KERNEL-012 MT-171",
+          "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
+          "files_of_this_contract_in_this_mt": 0,
+          "named_runs": [
+            "test_swarm_lane_diagnostics_argus",
+            "user_manual_api_tests",
+            "user_manual_behavior_coverage_tests",
+            "user_manual_freshness_fixture_tests",
+            "user_manual_storage_tests"
+          ],
+          "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
+        }
+      ],
+      "run_commands": {
+        "src/backend/handshake_core": "cargo test --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,surreal-test-support,test-utils then per name: --test <target>, or --lib <filter> for lib_filter:",
+        "src/frontend/handshake_native": "cargo test --manifest-path src/frontend/handshake_native/Cargo.toml then per name: --test <target>, or --lib <filter> for lib_filter:"
+      },
+      "runs_needed": {
+        "src/backend/handshake_core": [
+          "atelier_facial_api_tests",
+          "atelier_facial_quality_dedupe_tests",
+          "atelier_media_bytes_api_tests",
+          "atelier_prompt_feedback_tests",
+          "atelier_stealth_window_tests",
+          "lib_filter:contact_sheet",
+          "lib_filter:facial_api",
+          "lib_filter:facial_dedupe",
+          "lib_filter:facial_identity",
+          "lib_filter:facial_ingest",
+          "lib_filter:facial_native",
+          "lib_filter:facial_quality",
+          "lib_filter:facial_review",
+          "lib_filter:test",
+          "loom_artifact_migration_tests",
+          "loom_media_tiers_tests",
+          "model_lane_context_bundle_surreal_tests",
+          "model_lane_navigation_api_tests",
+          "model_lane_navigation_surreal_tests",
+          "model_lane_promotion_surreal_tests",
+          "model_lane_schema_surreal_tests",
+          "user_manual_api_tests",
+          "user_manual_behavior_coverage_tests",
+          "user_manual_content_tests",
+          "user_manual_freshness_fixture_tests",
+          "user_manual_storage_tests",
+          "whole_suite:src/backend/handshake_core"
+        ],
+        "src/frontend/handshake_native": [
+          "lib_filter:atelier_facial",
+          "lib_filter:atelier_facial_command_response",
+          "test_argus_production_socket_live_surfaces",
+          "test_manual_pane_editors",
+          "test_swarm_lane_diagnostics_argus"
+        ],
+        "crate not named by the source command": [
+          "atelier_facial_identity_tests",
+          "atelier_facial_quality_dedupe_tests",
+          "lib_filter:facial_ingest_analysis_groups_duplicates_and_scores_quality",
+          "lib_filter:facial_native_run_selects_profile_features_and_degraded_reasons",
+          "lib_filter:result",
+          "user_manual_api_tests",
+          "user_manual_behavior_coverage_tests",
+          "user_manual_storage_tests",
+          "whole_suite:?"
+        ]
+      },
+      "named_checks_not_present": {
+        "src/frontend/handshake_native": [
+          "lib_filter:atelier_client_builds_contact_sheet_export_request",
+          "lib_filter:atelier_contact_sheet_export_parser_requires_layout_artifacts_and_lineage",
+          "lib_filter:atelier_facial_ingest_analysis_parser_requires_summary_artifacts_and_schema",
+          "lib_filter:backend_client::tests::atelier_client_builds_facial_command_and_review_requests",
+          "lib_filter:facial_api_client",
+          "test_atelier_panel"
+        ]
+      },
+      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08"
+    }
   }
 }
