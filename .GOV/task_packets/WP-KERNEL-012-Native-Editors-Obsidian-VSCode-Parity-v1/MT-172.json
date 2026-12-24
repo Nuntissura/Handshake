@@ -72021,5 +72021,42 @@
     "correction": "Seven commits, one per patch in the order of the record, lie on b5da03e3; bcd095f4 is the last one. The content is exactly the released tree. Checked by the host lead in the clone.",
     "clone": "r52/last-head-11",
     "unchanged": "everything else in the release"
+  },
+  "operator_direction_20261224_only_the_failing_points": {
+    "recorded_at_utc": "2026-12-24T11:09:30.817749+00:00",
+    "operator_verbatim": "Only test for the failing points don't keep shifting the goalpost",
+    "failing_points": "B1-B7 of #/r172_validator_verdict_20261213",
+    "replaces_run_list_of": "host_lead_20261224_release_builds_head_11",
+    "runs_kept_once_each": {
+      "0973": "B1 row 5",
+      "0974": "B2, check 27 of the replacement owners",
+      "0957": "B5 launch test and B1 row 0"
+    },
+    "runs_dropped": [
+      "0972",
+      "0830",
+      "0984",
+      "PT034 an_operator_acknowledgement_completes_the_execution_and_holds_no_publication_lock",
+      "0953",
+      "0822",
+      "0816",
+      "0778",
+      "0782",
+      "0879",
+      "0881",
+      "0884",
+      "0014",
+      "0519",
+      "0971",
+      "0987"
+    ],
+    "builds_kept": [
+      "model_lane_promotion_surreal_tests",
+      "model_lane_launch_surreal_tests"
+    ],
+    "library_test_program": "not built",
+    "dropped_means": "The last result stays as it is, red or NOT_RUN, and is told to the validator openly. Nothing dropped is counted as green. The repairs lanes-33, 34, 37 and 38 therefore have no run on head 11.",
+    "no_new_repair_round": "Head bcd095f45494203b78ff43922d3ea24768fffc8f goes to the independent validator as it is, also if one of the three runs is red. The validator starts at once and runs the contract compile (B7) on disk D: beside them.",
+    "validator_scope": "B1-B7, AC1, AC2 and the contract. No new criteria."
   }
 }
