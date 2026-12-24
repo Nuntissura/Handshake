@@ -613,7 +613,7 @@ pub struct EditorKeybinding {
 /// The full persisted workspace settings state. Port of the React `WorkspaceSettingsState`.
 ///
 /// `PartialEq` only (not `Eq`) since MT-072's [`EditorPrefs::editor_font_size`] is an `f32`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct WorkspaceSettingsState {
     /// Workspace-scoped shell theme (wired: drives `HsTheme`).
     pub theme: WorkspaceTheme,
@@ -637,9 +637,10 @@ pub struct WorkspaceSettingsState {
     /// MT-072 editor keybinding OVERRIDES (kept SEPARATE from the WP-011 `keybindings` map — the
     /// backend deny-unknown-validates that map's keys, so editor bindings live here; RISK-001).
     pub editor_keybindings: Vec<EditorKeybinding>,
-    /// What the loaded `settings_state` holds and this state has no field for, such as the run limits under
-    /// `settings`. A save replaces the stored object, so this is written back with it.
-    pub preserved: serde_json::Map<String, Value>,
+    /// The `settings_state` as it was loaded, `null` when nothing was. A save replaces the stored object, so
+    /// [`Self::to_settings_state`] writes this document with only the changed values laid over it. That keeps
+    /// what this build does not edit, such as custom theme tokens and the run limits under `settings`.
+    pub loaded: Value,
 }
 
 /// A limit on model runs that Settings > Swarm offers. An empty field means that no limit is set.
@@ -741,55 +742,67 @@ impl SwarmLimit {
     }
 }
 
-/// The objects of `settings_state` whose keys are kept one by one.
-const SETTINGS_OBJECTS: [&str; 4] = ["settings", "custom_theme_tokens", "editor_prefs", "syntax_palette"];
+/// Two states are equal when a save of either writes the same document.
+impl PartialEq for WorkspaceSettingsState {
+    fn eq(&self, other: &Self) -> bool {
+        self.to_settings_state() == other.to_settings_state()
+    }
+}
 
-/// The part of `loaded` that `written`, this build's own writing of the same state, does not have.
-fn not_written_by_this_build(
-    loaded: &serde_json::Map<String, Value>,
-    written: &Value,
-) -> serde_json::Map<String, Value> {
-    let mut kept = serde_json::Map::new();
-    for (key, value) in loaded {
-        match written.get(key) {
-            None => {
-                kept.insert(key.clone(), value.clone());
-            }
-            Some(written) if SETTINGS_OBJECTS.contains(&key.as_str()) => {
-                let Some(value) = value.as_object() else {
+/// `target` with what `edited` changed from `baseline`: objects key by key, arrays and scalars as a whole. A key
+/// that neither of the two has stays as it is.
+fn overlay_changes(target: Value, baseline: &Value, edited: &Value) -> Value {
+    if baseline == edited {
+        return target;
+    }
+    match (target, baseline, edited) {
+        (Value::Object(mut target), Value::Object(baseline), Value::Object(edited)) => {
+            let keys: std::collections::BTreeSet<_> = baseline.keys().chain(edited.keys()).collect();
+            for key in keys {
+                if baseline.get(key) == edited.get(key) {
                     continue;
-                };
-                let extra: serde_json::Map<String, Value> = value
-                    .iter()
-                    .filter(|(key, _)| written.get(key.as_str()).is_none())
-                    .map(|(key, value)| (key.clone(), value.clone()))
-                    .collect();
-                if !extra.is_empty() {
-                    kept.insert(key.clone(), Value::Object(extra));
+                }
+                match (baseline.get(key), edited.get(key)) {
+                    (_, None) => {
+                        target.remove(key);
+                    }
+                    (None, Some(edited_value)) => {
+                        target.insert(key.clone(), edited_value.clone());
+                    }
+                    (Some(baseline_value), Some(edited_value)) => {
+                        let value = target.remove(key).unwrap_or(Value::Null);
+                        target.insert(key.clone(), overlay_changes(value, baseline_value, edited_value));
+                    }
                 }
             }
-            Some(_) => {}
+            Value::Object(target)
         }
+        (_, _, edited) => edited.clone(),
     }
-    kept
 }
 
 impl WorkspaceSettingsState {
     /// The stored value of a run limit, `None` when no limit is set. A value that is not a whole number is
     /// returned as it is, so that it can be seen and corrected.
     pub fn swarm_limit_value(&self, key: &str) -> Option<&Value> {
-        self.preserved
-            .get("settings")?
-            .get(key)
-            .filter(|value| !value.is_null())
+        self.loaded_setting(key).filter(|value| !value.is_null())
+    }
+
+    fn loaded_setting(&self, key: &str) -> Option<&Value> {
+        self.loaded.get("settings")?.get(key)
     }
 
     /// Set a run limit, or with `None` take it away. Taking it away stores `null`, so that the change is not lost
     /// when the settings are loaded again.
     pub fn set_swarm_limit(&mut self, key: &str, value: Option<u64>) {
-        let settings = self
-            .preserved
-            .entry("settings".to_owned())
+        if !self.loaded.is_object() {
+            self.loaded = self.written_by_this_build();
+        }
+        let Some(loaded) = self.loaded.as_object_mut() else {
+            return;
+        };
+        let settings = loaded
+            .entry("settings")
             .or_insert_with(|| Value::Object(serde_json::Map::new()));
         if let Some(settings) = settings.as_object_mut() {
             settings.insert(key.to_owned(), value.map_or(Value::Null, Value::from));
@@ -863,10 +876,24 @@ impl WorkspaceSettingsState {
         self.editor_keybindings.clear();
     }
 
-    /// Serialize to the backend `settings_state` JSON shape (React `WorkspaceSettingsState` JSON).
+    /// The `settings_state` to store: the loaded document with the values changed since then laid over it, or,
+    /// when nothing was loaded, this state as a whole.
+    pub fn to_settings_state(&self) -> Value {
+        let written = self.written_by_this_build();
+        match parse_settings_state(&self.loaded, &default_workspace_settings_state()) {
+            Some(unchanged) => overlay_changes(
+                self.loaded.clone(),
+                &unchanged.written_by_this_build(),
+                &written,
+            ),
+            None => written,
+        }
+    }
+
+    /// The fields of this state in the backend JSON shape (React `WorkspaceSettingsState` JSON).
     /// `keybindings` is emitted as a JSON object keyed by action id (React parity), `settings` is the
     /// nested object the React schema uses for view_mode + swarm_board_default_open.
-    pub fn to_settings_state(&self) -> Value {
+    fn written_by_this_build(&self) -> Value {
         let mut keybindings = serde_json::Map::new();
         for binding in &self.keybindings {
             keybindings.insert(
@@ -881,7 +908,7 @@ impl WorkspaceSettingsState {
             .iter()
             .map(|b| serde_json::json!({ "action": b.action_id, "chord": b.chord }))
             .collect();
-        let mut written = serde_json::json!({
+        serde_json::json!({
             "schema_id": WORKSPACE_SETTINGS_SCHEMA_ID,
             "theme": self.theme.as_str(),
             "custom_theme_tokens": {},
@@ -898,22 +925,7 @@ impl WorkspaceSettingsState {
             "editor_prefs": self.editor_prefs.to_json(),
             "syntax_palette": self.syntax_palette.to_json(),
             "editor_keybindings": Value::Array(editor_keybindings),
-        });
-        if let Some(written) = written.as_object_mut() {
-            for (key, value) in &self.preserved {
-                match (written.get_mut(key).and_then(Value::as_object_mut), value.as_object()) {
-                    (Some(own), Some(extra)) => {
-                        for (key, value) in extra {
-                            own.entry(key.clone()).or_insert_with(|| value.clone());
-                        }
-                    }
-                    _ => {
-                        written.entry(key.clone()).or_insert_with(|| value.clone());
-                    }
-                }
-            }
-        }
-        written
+        })
     }
 }
 
@@ -941,7 +953,7 @@ pub fn default_workspace_settings_state() -> WorkspaceSettingsState {
         editor_prefs: EditorPrefs::default(),
         syntax_palette: SyntaxPalette::default(),
         editor_keybindings: Vec::new(),
-        preserved: serde_json::Map::new(),
+        loaded: Value::Null,
     }
 }
 
@@ -954,42 +966,23 @@ pub fn merge_loaded_settings_preserving_local_changes(
     load_baseline: &WorkspaceSettingsState,
     local_now: &WorkspaceSettingsState,
 ) -> WorkspaceSettingsState {
-    fn overlay(remote: Value, baseline: &Value, local: &Value) -> Value {
-        if baseline == local {
-            return remote;
-        }
-        match (remote, baseline, local) {
-            (Value::Object(mut remote), Value::Object(baseline), Value::Object(local)) => {
-                let keys: std::collections::BTreeSet<_> = baseline.keys().chain(local.keys()).collect();
-                for key in keys {
-                    if baseline.get(key) == local.get(key) {
-                        continue;
-                    }
-                    match (baseline.get(key), local.get(key)) {
-                        (_, None) => { remote.remove(key); }
-                        (None, Some(local_value)) => {
-                            remote.insert(key.clone(), local_value.clone());
-                        }
-                        (Some(baseline_value), Some(local_value)) => {
-                            let remote_value = remote.remove(key).unwrap_or(Value::Null);
-                            remote.insert(key.clone(), overlay(remote_value, baseline_value, local_value));
-                        }
-                    }
-                }
-                Value::Object(remote)
-            }
-            (_, _, local) => local.clone(),
-        }
-    }
-
     let fallback = default_workspace_settings_state();
     let remote = normalize_workspace_settings_state(remote, &fallback).to_settings_state();
-    let merged = overlay(
+    let merged = overlay_changes(
         remote,
-        &load_baseline.to_settings_state(),
-        &local_now.to_settings_state(),
+        &load_baseline.written_by_this_build(),
+        &local_now.written_by_this_build(),
     );
-    normalize_workspace_settings_state(&merged, &fallback)
+    let mut merged = normalize_workspace_settings_state(&merged, &fallback);
+    // A run limit has no field: it is changed in the loaded document.
+    for limit in &SWARM_LIMITS {
+        if let Some(value) = local_now.loaded_setting(limit.key) {
+            if load_baseline.loaded_setting(limit.key) != Some(value) {
+                merged.set_swarm_limit(limit.key, value.as_u64());
+            }
+        }
+    }
+    merged
 }
 
 /// Normalize a keybinding chord to canonical form. Verbatim port of the React `normalizeChordInput`:
@@ -1120,11 +1113,21 @@ pub fn normalize_workspace_settings_state(
     value: &Value,
     fallback: &WorkspaceSettingsState,
 ) -> WorkspaceSettingsState {
-    let Some(obj) = value.as_object() else {
+    let Some(mut state) = parse_settings_state(value, fallback) else {
         return fallback.clone();
     };
+    state.loaded = value.clone();
+    state
+}
+
+/// The fields of a `settings_state`, `None` for a value that is not one.
+fn parse_settings_state(
+    value: &Value,
+    fallback: &WorkspaceSettingsState,
+) -> Option<WorkspaceSettingsState> {
+    let obj = value.as_object()?;
     if obj.get("schema_id").and_then(Value::as_str) != Some(WORKSPACE_SETTINGS_SCHEMA_ID) {
-        return fallback.clone();
+        return None;
     }
 
     let raw_keybindings = obj.get("keybindings").and_then(Value::as_object);
@@ -1202,7 +1205,7 @@ pub fn normalize_workspace_settings_state(
         None => fallback.editor_keybindings.clone(),
     };
 
-    let mut state = WorkspaceSettingsState {
+    Some(WorkspaceSettingsState {
         theme,
         reduce_motion,
         keybindings,
@@ -1213,10 +1216,8 @@ pub fn normalize_workspace_settings_state(
         editor_prefs,
         syntax_palette,
         editor_keybindings,
-        preserved: serde_json::Map::new(),
-    };
-    state.preserved = not_written_by_this_build(obj, &state.to_settings_state());
-    state
+        loaded: Value::Null,
+    })
 }
 
 /// Resolve the operating-system timezone to an IANA tzdb identifier, with a
@@ -1683,12 +1684,15 @@ mod tests {
         let stored = serde_json::json!({
             "schema_id": WORKSPACE_SETTINGS_SCHEMA_ID,
             "later_feature": { "on": true },
+            "custom_theme_tokens": { "accent": "#ff8800" },
             "settings": { "swarm_max_total_tokens": 5000, "later_choice": "x" },
         });
         let mut state = normalize_workspace_settings_state(&stored, &fallback);
         state.theme = WorkspaceTheme::Light;
         let saved = state.to_settings_state();
+        assert_eq!(saved["theme"], "light");
         assert_eq!(saved["later_feature"], stored["later_feature"]);
+        assert_eq!(saved["custom_theme_tokens"], stored["custom_theme_tokens"]);
         assert_eq!(saved["settings"]["later_choice"], "x");
         assert_eq!(saved["settings"]["swarm_max_total_tokens"], 5000);
 

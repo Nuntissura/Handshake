@@ -850,7 +850,7 @@ impl DialogState {
             editor_prefs: live.editor_prefs,
             syntax_palette: live.syntax_palette.clone(),
             editor_keybindings: live.editor_keybindings.clone(),
-            preserved: live.preserved.clone(),
+            loaded: live.loaded.clone(),
         }
     }
 }
