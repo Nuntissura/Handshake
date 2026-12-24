@@ -547,11 +547,17 @@ impl SaveManager {
         snapshot: DocumentSaveSnapshot,
         gate: &mut DocumentSaveGate<'_>,
     ) -> Option<AdmittedSaveAttempt> {
-        if !self.accepts_snapshot(&snapshot, gate)
-            || gate.current_context() != Some(snapshot.context())
-            || self.uncertain || self.has_conflict()
-        { return None; }
+        if self.uncertain || self.has_conflict() { return None; }
         self.dirty = true;
+        if !self.accepts_snapshot(&snapshot, gate) || gate.current_context() != Some(snapshot.context()) {
+            // A save that is still on its way reports the changed context itself.
+            if self.active.is_none() {
+                self.state = SaveState::Error(
+                    "The save was not sent because the account or workspace of this note has changed. \
+                     The text is still here and not saved.".to_owned());
+            }
+            return None;
+        }
         if self.active.is_some() {
             self.queued = Some(snapshot);
             return None;
