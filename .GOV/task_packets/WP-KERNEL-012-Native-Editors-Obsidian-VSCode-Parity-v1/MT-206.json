@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-206",
   "created_at_utc": "2026-10-25T00:00:00Z",
-  "updated_at_utc": "2026-12-24T20:43:20.115697+00:00",
+  "updated_at_utc": "2026-12-24T20:48:13.753361+00:00",
   "identity": {
     "mt_id": "MT-206",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Bind production resource policy to swarm admission",
     "version": 1,
-    "contract_revision": 3
+    "contract_revision": 4
   },
   "closure_unit": {
     "outcome": "Configured resource policy governs actual production swarm launches and releases resources only after proven lifecycle settlement.",
@@ -116,7 +116,8 @@
       "src/frontend/handshake_native/src/operator_chat_pane.rs (#/host_lead_decision_20261224_write_paths)",
       "src/frontend/handshake_native/src/settings_dialog.rs (#/host_lead_decision_20261224_write_paths)",
       "src/frontend/handshake_native/src/workspace_settings.rs (#/host_lead_decision_20261224_write_paths)",
-      "src/backend/handshake_core/src/api/workspaces.rs (#/host_lead_decision_20261224_run_limits)"
+      "src/backend/handshake_core/src/api/workspaces.rs (#/host_lead_decision_20261224_run_limits)",
+      "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs (#/host_lead_decision_20261224_run_limits)"
     ],
     "forbidden_write_paths": [
       ".GOV/** during Product implementation",
@@ -289,7 +290,8 @@
       "src/frontend/handshake_native/src/operator_chat_pane.rs (#/host_lead_decision_20261224_write_paths)",
       "src/frontend/handshake_native/src/settings_dialog.rs (#/host_lead_decision_20261224_write_paths)",
       "src/frontend/handshake_native/src/workspace_settings.rs (#/host_lead_decision_20261224_write_paths)",
-      "src/backend/handshake_core/src/api/workspaces.rs (#/host_lead_decision_20261224_run_limits)"
+      "src/backend/handshake_core/src/api/workspaces.rs (#/host_lead_decision_20261224_run_limits)",
+      "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs (#/host_lead_decision_20261224_run_limits)"
     ],
     "forbidden_paths": [
       ".GOV/** during Product implementation",
@@ -804,14 +806,23 @@
     "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
     "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
     "decision": "The run limits are changed only by the person. Models may read them.",
-    "not_covered_yet": "The setting \"Model sessions max concurrent\" is not part of this record yet: a8ebbb4efc38dd379 is still checking the text of MT-021 for it. This contract names a set registration for it in user_manual_obligation/target_entries/1 (operator_chat.swarm.max_concurrent.read/set).",
+    "session_cap_added": {
+      "recorded_at_utc": "2026-12-24T20:48:13.753361+00:00",
+      "note": "All of the person's run limits, the model-session cap included, are changed by the person only; a model reads them. MT-021 AC-3 (the setting works) is unchanged; only its live test now presses the value through Windows accessibility and checks that argus.click does not apply (host-lead decision, not an Operator decision; R/app-desktop-join-1 596c6f503, not compiled or run).",
+      "source": "Text from a8ebbb4efc38dd379 after his check of MT-021. It replaces the earlier entry not_covered_yet, which left the setting \"Model sessions max concurrent\" open.",
+      "read_in_the_code": "At 596c6f503 the registered action operator_chat.swarm.max_concurrent.set answers 403 to a login that is not the person's (src/backend/handshake_core/src/api/operator_chat.rs), and its manual text says so. Read only, not run."
+    },
     "paths_outside_the_list": [
-      "src/backend/handshake_core/src/api/workspaces.rs"
+      "src/backend/handshake_core/src/api/workspaces.rs",
+      "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs"
     ],
-    "why": "The settings route must refuse a login that is not the person's when it changes one of the run limits.",
+    "why": "The settings route must refuse a login that is not the person's when it changes one of the run limits. This is the reason for workspaces.rs; the reason for the test file is in path_reasons.",
     "writer": "a8ebbb4efc38dd379",
     "reviewer": "afe34c560918f0b95",
-    "not_forbidden": "The forbidden list of this MT does not name this path. Other MTs list the same file: one writer at a time.",
-    "unchanged": "Status, acceptance criteria and forbidden lists. No criterion of this MT says who may change a limit."
+    "not_forbidden": "The forbidden list of this MT names neither path. Other MTs list the same files: one writer at a time.",
+    "unchanged": "Status, acceptance criteria and forbidden lists. No criterion of this MT says who may change a limit.",
+    "path_reasons": {
+      "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs": "The live test of MT-021 now sets the cap the way a person does and checks that a model's click is refused. Writer a8ebbb4efc38dd379, reviewer acf3ee6968cb34ec6."
+    }
   }
 }

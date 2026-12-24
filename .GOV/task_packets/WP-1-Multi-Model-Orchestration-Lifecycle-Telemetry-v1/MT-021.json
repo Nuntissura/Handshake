@@ -5,7 +5,7 @@
   "wp_id": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
   "mt_id": "MT-021",
   "created_at_utc": "2026-07-30T00:30:00Z",
-  "updated_at_utc": "2026-09-05T01:30:39.947Z",
+  "updated_at_utc": "2026-12-24T20:48:13.753Z",
   "authority_files": [
     "../handshake_main/AGENTS.md",
     ".GOV/codex/Handshake_Codex_v1.4.md",
@@ -875,5 +875,14 @@
       "reread_kernel_commit": "878598bc3c6ec7f58c715a7776d70cf7a1318a12",
       "scope": "Add only the registered WP1 legacy WGC capture source and identify the absent route witness. Preserve the adopted capture and runtime limitations and original exact-HWND WGC requirement."
     }
+  },
+  "host_lead_decision_20261224_run_limits": {
+    "recorded_at_utc": "2026-12-24T20:48:13.753361+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "authority": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
+    "note": "All of the person's run limits, the model-session cap included, are changed by the person only; a model reads them. MT-021 AC-3 (the setting works) is unchanged; only its live test now presses the value through Windows accessibility and checks that argus.click does not apply (host-lead decision, not an Operator decision; R/app-desktop-join-1 596c6f503, not compiled or run).",
+    "recorded_in_wp_kernel_012": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-206.json#/host_lead_decision_20261224_run_limits",
+    "for_the_validator": "The surface text in gui_obligation/surfaces/0 also says \"Validate account/workspace switch, stale acknowledgement and keyboard/model routes.\" For this cap the model route is now reading plus a refused change. Whether that meets the surface text is for the validator to judge; the text is not changed.",
+    "unchanged": "Status, verdict, acceptance criteria and proof commands."
   }
 }
