@@ -1804,9 +1804,10 @@ impl SurrealDatabase {
             LET $unique_title = array::len((SELECT id FROM knowledge_rich_documents \
                 WHERE workspace_id = $workspace AND title = $expected_title \
                     AND deleted_at = NONE)) = 1; \
-            LET $source_count = array::len((SELECT id FROM knowledge_sources \
+            LET $sources = (SELECT VALUE id FROM knowledge_sources \
                 WHERE workspace_id = $workspace AND source_kind = 'rich_document' \
-                    AND provenance.rich_document_id = $doc_id)); \
+                    AND provenance.rich_document_id = $doc_id); \
+            LET $source_count = array::len($sources); \
             LET $backlink_count = array::len((SELECT id FROM knowledge_document_backlinks \
                 WHERE workspace_id = $workspace AND (source_document_id = $document \
                     OR target = $doc_id OR ($unique_title AND target = $expected_title)))); \
@@ -1820,7 +1821,7 @@ impl SurrealDatabase {
                 correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, \
                 source_component: $event.source_component, payload: $event.payload, wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, authority_session_id: $event.authority_session_id, authority_capability_id: $event.authority_capability_id, authority_action: $event.authority_action, \
                 created_at: $event.created_at } RETURN NONE; \
-            UPDATE knowledge_sources SET stale = true, updated_at = time::now() \
+            UPDATE $sources SET stale = true, updated_at = time::now() \
                 WHERE workspace_id = $workspace AND source_kind = 'rich_document' \
                     AND provenance.rich_document_id = $doc_id RETURN AFTER; \
             DELETE knowledge_document_backlinks WHERE workspace_id = $workspace \
