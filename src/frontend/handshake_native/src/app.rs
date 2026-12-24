@@ -35126,7 +35126,10 @@ impl HandshakeApp {
                     // The Stage gets what the card stands for: its Atelier item, or its document. A
                     // card with neither is named by its node.
                     let content = match atelier_item(0) {
-                        Some(item) => StageContent::AtelierItem(item.with_loom_block(node_id)),
+                        Some(item) => StageContent::AtelierItem(crate::interop::AtelierRef {
+                            loom_block_id: Some(node_id.to_owned()),
+                            ..item
+                        }),
                         None if page_of(PaneType::LoomBlock, Some(node_id))
                             == PaneType::LoomWikiPage =>
                         {
