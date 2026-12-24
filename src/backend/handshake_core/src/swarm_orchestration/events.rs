@@ -968,7 +968,14 @@ async fn retry_one_terminal_outbox(
     };
     let event_id = row.event_id.clone();
     let recorded = match serde_json::from_str::<FlightRecorderEvent>(&row.event_json) {
-        Ok(event) if event.event_id.to_string() == event_id => recorder.record_event(event).await,
+        Ok(event) if event.event_id.to_string() == event_id => {
+            let recorded_id = event.event_id;
+            // The recorder may write later. The outbox row is the only safe copy until then.
+            match recorder.record_event(event).await {
+                Ok(()) => recorder.confirm_recorded(recorded_id).await,
+                failed => failed,
+            }
+        }
         Ok(_) => Err(RecorderError::InvalidEvent(
             "embedded swarm outbox event identity mismatch".to_string(),
         )),
@@ -1669,6 +1676,50 @@ pub(super) mod tests {
         drop((bridge, drain, outbox));
         backend.close_and_remove().await?;
         Ok(())
+    }
+
+    /// Takes every event and never gets it into its store.
+    struct UnwritingRecorder;
+
+    #[async_trait::async_trait]
+    impl crate::flight_recorder::FlightRecorder for UnwritingRecorder {
+        async fn record_event(
+            &self,
+            _event: FlightRecorderEvent,
+        ) -> Result<(), crate::flight_recorder::RecorderError> {
+            Ok(())
+        }
+
+        async fn confirm_recorded(
+            &self,
+            _event_id: Uuid,
+        ) -> Result<(), crate::flight_recorder::RecorderError> {
+            Err(crate::flight_recorder::RecorderError::SinkError(
+                "injected: the event is not written".to_string(),
+            ))
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, crate::flight_recorder::RecorderError> {
+            Ok(0)
+        }
+
+        async fn list_events(
+            &self,
+            _filter: crate::flight_recorder::EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, crate::flight_recorder::RecorderError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_session_end_the_store_does_not_have_stays_in_the_outbox() {
+        let durable = DurableSwarmEvents::open(Arc::new(UnwritingRecorder)).await;
+        let (event_id, event) = session_end(1, "queued but not written");
+        durable.sink.emit(event).expect("the event is stored in the outbox");
+        assert!(!durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        let pending = durable.outbox.next_pending().await.unwrap().expect("the row waits");
+        assert_eq!(pending.event_id, event_id.to_string());
+        durable.close().await;
     }
 
     /// Holds every delivery until it is opened.

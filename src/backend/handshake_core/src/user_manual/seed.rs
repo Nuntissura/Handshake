@@ -2523,8 +2523,9 @@ fn page_embedded_store_recovery() -> NewUserManualPage {
                 "Flight Recorder storage, retention and access",
                 "The Flight Recorder keeps its events, diagnostics, tool breadcrumbs, tool payloads \
                  and terminal output in the embedded SurrealDB store of Handshake. Rows are written in \
-                 batches in the background from a bounded queue. A row that is not queued or not \
-                 written is counted and logged, and the recorder records a system event about the loss. \
+                 batches in the background from a bounded queue. Rows that the store cannot write \
+                 stay queued and are tried again. A row that is not queued or that the store refuses \
+                 is counted and logged, and the recorder records a system event about the loss. \
                  `GET /health` gives the counts of the running backend as `flight_recorder_loss` \
                  (`dropped`, `failed`, `conflicts`); the system event has no workspace, so the event \
                  list of a workspace does not show it. \
@@ -2536,7 +2537,11 @@ fn page_embedded_store_recovery() -> NewUserManualPage {
                  the store stays the authority.\n\n\
                  Recorder files of earlier versions (`data/flight_recorder.db`, \
                  `swarm_flight_recorder.duckdb`, `flight_recorder/distillation_jobs.duckdb`) are left \
-                 on disk. They are not read, changed or moved.",
+                 on disk. They are not read, changed or moved. Mailbox threads, messages and the \
+                 spec session log that are in `data/flight_recorder.db` are not carried over: the \
+                 mailbox starts empty. An earlier mailbox export that names threads the store does \
+                 not have is copied to `index.kept-*.json` and `export_manifest.kept-*.json` before \
+                 the next export.",
             ),
         ],
         anchors: vec![

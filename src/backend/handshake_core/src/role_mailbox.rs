@@ -1655,6 +1655,7 @@ impl RoleMailbox {
             }));
         }
 
+        keep_export_of_unknown_threads(&self.export_dir, &thread_files)?;
         let index_path = self.export_dir.join("index.json");
         fs::write(&index_path, &index_bytes)?;
         let index_sha256 = sha256_hex(&index_bytes);
@@ -1743,6 +1744,44 @@ impl RoleMailbox {
             self.export_root_display.trim_end_matches('/')
         )
     }
+}
+
+/// Before an index is overwritten that names a thread the store does not have, such as a thread
+/// from before the mailbox moved into SurrealDB, copies the index and its manifest aside.
+/// `thread_files` are those of the new export. The thread files themselves are never removed.
+fn keep_export_of_unknown_threads(
+    export_dir: &std::path::Path,
+    thread_files: &[(String, Vec<u8>, u64)],
+) -> Result<(), RoleMailboxError> {
+    let index = match fs::read(export_dir.join("index.json")) {
+        Ok(index) => index,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let known = |thread: &Value| {
+        thread["thread_file"]
+            .as_str()
+            .is_some_and(|file| thread_files.iter().any(|(path, _, _)| path == file))
+    };
+    let all_known = serde_json::from_slice::<Value>(&index)
+        .ok()
+        .and_then(|index| Some(index["threads"].as_array()?.iter().all(known)))
+        .unwrap_or(false);
+    if all_known {
+        return Ok(());
+    }
+    let tag = sha256_hex(&index);
+    let tag = &tag[..16];
+    fs::write(export_dir.join(format!("index.kept-{tag}.json")), &index)?;
+    match fs::read(export_dir.join("export_manifest.json")) {
+        Ok(manifest) => fs::write(
+            export_dir.join(format!("export_manifest.kept-{tag}.json")),
+            manifest,
+        )?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -2020,6 +2059,29 @@ fn write_canonical_json_string(out: &mut String, value: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_export_that_names_unknown_threads_is_copied_aside() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let index = br#"{"threads":[{"thread_file":"threads/earlier.jsonl"}]}"#;
+        std::fs::write(dir.path().join("index.json"), index).expect("index");
+        std::fs::write(dir.path().join("export_manifest.json"), b"{}").expect("manifest");
+        let kept = |name: &str| {
+            std::fs::read_dir(dir.path())
+                .expect("list")
+                .filter_map(Result::ok)
+                .find(|entry| entry.file_name().to_string_lossy().starts_with(name))
+                .map(|entry| std::fs::read(entry.path()).expect("read"))
+        };
+
+        let known = [("threads/earlier.jsonl".to_string(), Vec::new(), 0)];
+        super::keep_export_of_unknown_threads(dir.path(), &known).expect("check");
+        assert_eq!(kept("index.kept-"), None, "nothing is unknown");
+
+        super::keep_export_of_unknown_threads(dir.path(), &[]).expect("keep");
+        assert_eq!(kept("index.kept-"), Some(index.to_vec()));
+        assert_eq!(kept("export_manifest.kept-"), Some(b"{}".to_vec()));
+    }
+
     use super::*;
     use crate::flight_recorder::{surreal::SurrealFlightRecorder, FlightRecorder};
 

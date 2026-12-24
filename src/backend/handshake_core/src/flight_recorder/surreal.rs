@@ -1,15 +1,16 @@
 //! The Flight Recorder in the SurrealDB that Handshake manages (MT-225).
 //!
 //! Recording checks the event and its id and queues it; one writer task commits the queue in
-//! batches. A read first writes what is queued, so a caller always sees what it recorded. Nothing
-//! is lost silently: a full queue refuses the event, a failed write is counted and logged, and the
-//! store is closed only after the queue is written or the rest is counted.
+//! batches. A read first writes what is queued, so a caller sees what it recorded. Rows that the
+//! store cannot write stay queued and are tried again. Nothing is lost silently: a full queue
+//! refuses the event, a row that the store does not take is counted and logged, and the store is
+//! closed only after the queue is written or the rest is counted.
 
 use std::{
     collections::{BTreeMap, HashMap},
     str::FromStr,
     sync::{
-        atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering},
         Arc, Mutex, OnceLock, Weak,
     },
     time::{Duration, Instant},
@@ -29,7 +30,7 @@ use crate::diagnostics::{
     LinkConfidence, ProblemGroup,
 };
 use crate::storage::surreal::flight_recorder::{RecorderDrain, RecorderSession};
-use crate::storage::surreal::SurrealStorage;
+use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
 use crate::storage::StorageError;
 use crate::swarm_orchestration::resource_scope::{
     ExactResourceScopeAttribution, ResourceScopeQuery,
@@ -52,6 +53,15 @@ const QUEUE_CAPACITY: usize = 10_000;
 const BATCH_ROWS: usize = 256;
 /// How long the writer waits for more rows before it commits a part batch.
 const BATCH_LINGER: Duration = Duration::from_millis(10);
+/// The most time that a read, a delete or a confirmation waits for queued rows.
+const FLUSH_LIMIT: Duration = Duration::from_secs(5);
+/// The pause before rows that the store did not write are tried again. It doubles up to the second.
+const RETRY_PAUSE: Duration = Duration::from_millis(250);
+const RETRY_PAUSE_MAX: Duration = Duration::from_secs(2);
+/// A row is dropped when the store refused it this often while it wrote other rows.
+const REFUSALS_BEFORE_DROP: u32 = 3;
+/// So many refused rows without a written one end a pass: the store is then not writing.
+const REFUSED_BEFORE_PAUSE: usize = 3;
 /// The result window of a bounded event read.
 const EVENT_WINDOW: &str = " LIMIT 200";
 /// The rows that one delete statement removes.
@@ -228,7 +238,7 @@ enum Row {
 
 enum Command {
     Write(Row),
-    /// Answered when every row queued before it has been written or counted as failed.
+    /// Answered when every row queued before it has been written or dropped.
     Flush(oneshot::Sender<()>),
 }
 
@@ -239,7 +249,7 @@ pub struct RecorderHealth {
     pub written: u64,
     /// Refused because the queue was full.
     pub dropped: u64,
-    /// Queued, but the store did not take them.
+    /// Queued, but refused by the store.
     pub failed: u64,
     /// Queued, but the id had been written meanwhile with other content.
     pub conflicts: u64,
@@ -258,9 +268,11 @@ struct QueueState {
     failed: AtomicU64,
     conflicts: AtomicU64,
     unwritten_at_close: AtomicU64,
-    /// Makes the store take no row.
+    /// Rows wait for another try, so a read does not wait for them.
+    stalled: AtomicBool,
+    /// Makes every write fail.
     #[cfg(test)]
-    fail_writes: std::sync::atomic::AtomicBool,
+    fail_writes: AtomicBool,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -280,6 +292,9 @@ struct RecorderInner {
     /// Makes the read of the own-request events fail.
     #[cfg(test)]
     fail_owner_reads: std::sync::atomic::AtomicBool,
+    /// Makes the check for a recorded diagnostic fail.
+    #[cfg(test)]
+    fail_diagnostic_reads: AtomicBool,
     /// The store of [`SurrealFlightRecorder::new_for_test`]. Dropped last.
     _test_store: Option<crate::storage::tests::EmbeddedTestBackend>,
 }
@@ -865,6 +880,8 @@ impl SurrealFlightRecorder {
             proof_control: Arc::new(super::shutdown_proof::RecorderProofControl::default()),
             #[cfg(test)]
             fail_owner_reads: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            fail_diagnostic_reads: AtomicBool::new(false),
             _test_store: test_store,
         });
         let drain: Arc<dyn RecorderDrain> = inner.clone();
@@ -892,19 +909,30 @@ impl SurrealFlightRecorder {
     /// Fails unless `event`, recorded before, is in the store now. For a caller that is about to
     /// state durably that the event was recorded.
     pub async fn confirm(&self, event_id: Uuid) -> Result<(), RecorderError> {
-        self.flush().await?;
+        // An event that is stored counts, also while another row holds the queue up.
+        let waited = self.flush().await;
         match self.stored_content(event_id).await? {
             Some(_) => Ok(()),
-            None => Err(sink(format!("event {event_id} was not written"))),
+            None => Err(waited
+                .err()
+                .unwrap_or_else(|| sink(format!("event {event_id} was not written")))),
         }
     }
 
-    /// A read sees what was recorded before it.
-    async fn settle(&self) -> Result<(), RecorderError> {
-        if self.inner.state.queued.load(Ordering::Acquire) == 0 {
-            return Ok(());
+    /// A read sees what was recorded before it, unless the store is not writing just now: then it
+    /// sees what is stored.
+    async fn settle(&self) {
+        let state = &self.inner.state;
+        if state.queued.load(Ordering::Acquire) == 0 || state.stalled.load(Ordering::Acquire) {
+            return;
         }
-        self.flush().await
+        if let Err(error) = self.flush().await {
+            tracing::warn!(
+                target: "handshake_core::flight_recorder",
+                %error,
+                "a Flight Recorder read does not see the rows that still wait"
+            );
+        }
     }
 
     /// Order of admission; rises also across starts.
@@ -1039,10 +1067,10 @@ impl SurrealFlightRecorder {
         match filter.event_id {
             Some(event_id) => {
                 if locked(&self.inner.state.pending_events).contains_key(&event_id) {
-                    self.flush().await?;
+                    self.settle().await;
                 }
             }
-            None => self.settle().await?,
+            None => self.settle().await,
         }
         let mut bindings = Object::new();
         let mut statement = String::new();
@@ -1131,7 +1159,7 @@ impl SurrealFlightRecorder {
             event_id: Uuid,
             memory_receipt_key: String,
         }
-        self.settle().await?;
+        self.settle().await;
         let mut bindings = Object::new();
         let mut statement = String::new();
         let mut index = 0;
@@ -1173,7 +1201,7 @@ impl SurrealFlightRecorder {
         if self.inner.fail_owner_reads.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(sink("INJECTED_OWNER_READ_FAULT"));
         }
-        self.settle().await?;
+        self.settle().await;
         let mut bindings = Object::new();
         let mut statement = String::new();
         let mut index = 0;
@@ -1205,6 +1233,11 @@ impl SurrealFlightRecorder {
     }
 
     #[cfg(test)]
+    pub(crate) fn fail_diagnostic_reads(&self, fail: bool) {
+        self.inner.fail_diagnostic_reads.store(fail, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
     pub(crate) fn fail_owner_reads(&self) {
         self.inner
             .fail_owner_reads
@@ -1217,7 +1250,7 @@ impl SurrealFlightRecorder {
         &self,
         workspace_id: Option<&str>,
     ) -> Result<Vec<Uuid>, RecorderError> {
-        self.settle().await?;
+        self.settle().await;
         let mut bindings = Object::new();
         let mut conditions = vec!["owner_session_id != NONE".to_string()];
         if let Some(workspace_id) = workspace_id {
@@ -1243,7 +1276,7 @@ impl SurrealFlightRecorder {
             event_type: String,
             owner_session_id: Option<String>,
         }
-        self.settle().await?;
+        self.settle().await;
         let statement = format!(
             "SELECT job_id, event_type, owner_session_id FROM {EVENTS} ORDER BY job_id, event_type;"
         );
@@ -1290,7 +1323,7 @@ impl SurrealFlightRecorder {
             model_id: Option<String>,
             payload: Option<String>,
         }
-        self.settle().await?;
+        self.settle().await;
         let statement = format!(
             "SELECT instance_id, timestamp, model_id, \
              IF string::contains(payload, '\"worktree_id\"') THEN payload END AS payload \
@@ -1330,7 +1363,7 @@ impl SurrealFlightRecorder {
         column: CorrelationColumn,
         id: &str,
     ) -> Result<Vec<Uuid>, RecorderError> {
-        self.settle().await?;
+        self.settle().await;
         let column = match column {
             CorrelationColumn::Job => "job_id",
             CorrelationColumn::Workflow => "workflow_id",
@@ -1400,7 +1433,7 @@ impl SurrealFlightRecorder {
 
     /// The tool breadcrumbs in the order of recording.
     pub async fn list_breadcrumbs(&self) -> Result<Vec<FrBreadcrumb>, RecorderError> {
-        self.settle().await?;
+        self.settle().await;
         let statement = format!(
             "SELECT event_id, ts_utc, session_id, task_id, job_id, workflow_run_id, event_kind, \
              source, level, message, payload FROM {FR_EVENTS} ORDER BY event_id ASC;"
@@ -1414,7 +1447,7 @@ impl SurrealFlightRecorder {
         tool_call_id: Uuid,
         payload_kind: &str,
     ) -> Result<Option<ToolPayloadRow>, RecorderError> {
-        self.settle().await?;
+        self.settle().await;
         let mut bindings = Object::new();
         bind(&mut bindings, "tool_call_id", tool_call_id);
         bind(&mut bindings, "payload_kind", payload_kind.to_owned());
@@ -1433,7 +1466,7 @@ impl SurrealFlightRecorder {
         &self,
         event_id: Uuid,
     ) -> Result<Option<TerminalOutputRow>, RecorderError> {
-        self.settle().await?;
+        self.settle().await;
         let mut bindings = Object::new();
         bind(&mut bindings, "row", RecordId::new(TERMINAL_OUTPUT, event_id));
         Ok(self
@@ -1471,23 +1504,27 @@ impl SurrealFlightRecorder {
         let statement = format!(
             "{prelude}LET $ids = (SELECT VALUE id FROM {table} WHERE {condition} LIMIT {DELETE_BATCH}); \
              DELETE $ids RETURN NONE; \
-             RETURN array::len($ids);"
+             RETURN [array::len($ids), array::len((SELECT VALUE id FROM $ids))];"
         );
         let mut deleted = 0;
         loop {
-            let step = self
+            let counts = self
                 .rows::<i64>(
                     RecorderSession::Purge,
                     statement.clone(),
                     bindings.clone(),
                     prelude_statements + 2,
                 )
-                .await?
-                .into_iter()
-                .next()
-                .unwrap_or_default();
-            deleted += step.unsigned_abs();
-            if step.unsigned_abs() < DELETE_BATCH as u64 {
+                .await?;
+            let (Some(&selected), Some(&left)) = (counts.first(), counts.get(1)) else {
+                return Err(sink(format!("no count of the rows deleted from {table}")));
+            };
+            // A delete that the store refuses without an error would select the same rows again.
+            if left != 0 {
+                return Err(sink(format!("the store did not delete {left} rows of {table}")));
+            }
+            deleted += selected.unsigned_abs();
+            if selected.unsigned_abs() < DELETE_BATCH as u64 {
                 return Ok(deleted);
             }
         }
@@ -1496,7 +1533,8 @@ impl SurrealFlightRecorder {
     /// Deletes what is older than the retention window at `now`. A diagnostic stays while an event
     /// names it, so it is kept at least as long as its events.
     pub async fn purge_older_than_window(&self, now: DateTime<Utc>) -> Result<u64, RecorderError> {
-        self.flush().await?;
+        // Old rows are removed also while new ones cannot be written: it may be what frees space.
+        self.settle().await;
         let cutoff = now - chrono::Duration::days(i64::from(self.inner.retention_days));
         let mut bindings = Object::new();
         bind(&mut bindings, "cutoff", cutoff);
@@ -1535,7 +1573,7 @@ impl SurrealFlightRecorder {
         if owner.is_some_and(|owner| owner.sessions.is_empty()) {
             return Ok(Vec::new());
         }
-        self.settle().await.map_err(failed)?;
+        self.settle().await;
         let mut conditions = Vec::new();
         let mut bindings = Object::new();
         if let Some(owner) = owner {
@@ -1655,15 +1693,18 @@ impl SurrealFlightRecorder {
             owner_workspace_id: owner.and_then(|(_, workspace_id)| workspace_id),
         };
         let id = row.diagnostic_id;
-        // A diagnostic id is stored once.
-        let pending = locked(&self.inner.state.pending_diagnostics)
-            .insert(id, ())
-            .is_some();
-        let mut bindings = Object::new();
-        bind(&mut bindings, "diagnostic", RecordId::new(DIAGNOSTICS, id));
-        let stored = if pending {
-            true
-        } else {
+        // A diagnostic id is stored once, and one id is admitted at a time.
+        let shard = usize::from(id.as_bytes()[15]) % self.inner.admission.len();
+        let _admitted = self.inner.admission[shard].lock().await;
+        #[cfg(test)]
+        if self.inner.fail_diagnostic_reads.load(Ordering::SeqCst) {
+            return Err(failed(sink("injected diagnostic read failure")));
+        }
+        // Pending first: the writer removes an entry only after its commit.
+        let pending = locked(&self.inner.state.pending_diagnostics).contains_key(&id);
+        let stored = pending || {
+            let mut bindings = Object::new();
+            bind(&mut bindings, "diagnostic", RecordId::new(DIAGNOSTICS, id));
             !self
                 .rows::<Uuid>(
                     RecorderSession::Writer,
@@ -1676,13 +1717,11 @@ impl SurrealFlightRecorder {
                 .is_empty()
         };
         if stored {
-            if !pending {
-                locked(&self.inner.state.pending_diagnostics).remove(&id);
-            }
             return Err(StorageError::Database(format!(
                 "diagnostic {id} is already recorded"
             )));
         }
+        locked(&self.inner.state.pending_diagnostics).insert(id, ());
         let queued = self.enqueue(Row::Diagnostic(Box::new(row)));
         if queued.is_err() {
             locked(&self.inner.state.pending_diagnostics).remove(&id);
@@ -1710,15 +1749,21 @@ pub(crate) enum CorrelationColumn {
 }
 
 impl RecorderInner {
+    /// Waits until the rows queued before are written or dropped, at most [`FLUSH_LIMIT`].
     async fn flush(&self) -> Result<(), RecorderError> {
-        let (answer, written) = oneshot::channel();
-        self.queue
-            .send(Command::Flush(answer))
+        let written = async {
+            let (answer, written) = oneshot::channel();
+            self.queue
+                .send(Command::Flush(answer))
+                .await
+                .map_err(|_| sink("the flight recorder writer has ended"))?;
+            written
+                .await
+                .map_err(|_| sink("the flight recorder writer has ended"))
+        };
+        tokio::time::timeout(FLUSH_LIMIT, written)
             .await
-            .map_err(|_| sink("the flight recorder writer has ended"))?;
-        written
-            .await
-            .map_err(|_| sink("the flight recorder writer has ended"))
+            .map_err(|_| sink("flight recorder rows still wait to be written"))?
     }
 }
 
@@ -1754,7 +1799,7 @@ struct Batch {
 }
 
 impl Batch {
-    fn of(rows: &[Row]) -> Self {
+    fn of(rows: &[&Row]) -> Self {
         let mut batch = Self::default();
         for row in rows {
             match row {
@@ -1799,8 +1844,8 @@ fn row_record(row: &Row) -> RecordId {
 /// the queued content. A write that the store refuses without an error is found here too.
 async fn commit(
     storage: &SurrealStorage,
-    rows: &[Row],
-) -> Result<Vec<Stored>, crate::storage::surreal::SurrealStorageError> {
+    rows: &[&Row],
+) -> Result<Vec<Stored>, SurrealStorageError> {
     storage
         .flight_recorder_query(
             RecorderSession::Writer,
@@ -1817,7 +1862,7 @@ async fn commit(
     bind(
         &mut bindings,
         "rows",
-        rows.iter().map(row_record).collect::<Vec<_>>(),
+        rows.iter().map(|row| row_record(row)).collect::<Vec<_>>(),
     );
     let present: Vec<Present> = storage
         .flight_recorder_query(
@@ -1833,7 +1878,7 @@ async fn commit(
             let wanted = row_record(row);
             match present.iter().find(|present| present.id == wanted) {
                 None => Stored::Missing,
-                Some(present) => match row {
+                Some(present) => match *row {
                     Row::Event(row)
                         if present.content_sha256.as_deref() != Some(&row.content_sha256) =>
                     {
@@ -1853,62 +1898,126 @@ enum Stored {
     Missing,
 }
 
-/// Writes `rows`; if the batch as a whole fails, one by one, so one bad row loses only itself.
-async fn write_rows(storage: &SurrealStorage, state: &QueueState, rows: &[Row]) {
+/// [`commit`], which a test can make fail.
+async fn store(
+    storage: &SurrealStorage,
+    state: &QueueState,
+    rows: &[&Row],
+) -> Result<Vec<Stored>, SurrealStorageError> {
     #[cfg(test)]
-    let faulted = state.fail_writes.load(Ordering::SeqCst);
+    if state.fail_writes.load(Ordering::SeqCst) {
+        return Err(SurrealStorageError::InvalidModelLaneRecord {
+            reason: "injected flight recorder write failure",
+        });
+    }
     #[cfg(not(test))]
-    let faulted = false;
-    let written = if faulted {
-        Ok(vec![Stored::Missing; rows.len()])
-    } else {
-        commit(storage, rows).await
-    };
-    let outcomes = match written {
-        Ok(outcomes) => outcomes,
+    let _ = state;
+    commit(storage, rows).await
+}
+
+/// A row that the writer holds.
+struct Held {
+    /// Place in the order of arrival.
+    place: u64,
+    /// How often the store refused the row while it wrote other rows.
+    refusals: u32,
+    row: Row,
+}
+
+/// Writes the held rows. Afterwards `held` keeps only those to try again: all of them while the
+/// store does not write. A row is dropped only when the store answers and does not take it: it
+/// reports no error and has no row, or it refused the row [`REFUSALS_BEFORE_DROP`] times while it
+/// wrote other rows. The store gives no reliable kind of error for a refused content.
+async fn write_rows(storage: &SurrealStorage, state: &QueueState, held: &mut Vec<Held>) {
+    let rows: Vec<&Row> = held.iter().map(|held| &held.row).collect();
+    let mut outcomes: Vec<Option<Stored>> = vec![None; rows.len()];
+    let mut refused = Vec::new();
+    let mut unproven = 0;
+    match store(storage, state, &rows).await {
+        Ok(all) => {
+            for (slot, outcome) in outcomes.iter_mut().zip(all) {
+                *slot = Some(outcome);
+            }
+        }
         Err(error) => {
-            tracing::warn!(
-                target: "handshake_core::flight_recorder",
-                %error,
-                rows = rows.len(),
-                "a Flight Recorder batch failed; its rows are written one by one"
-            );
-            let mut outcomes = Vec::with_capacity(rows.len());
-            for row in rows {
-                match commit(storage, std::slice::from_ref(row)).await {
-                    Ok(one) => outcomes.extend(one),
-                    Err(error) => {
-                        tracing::error!(
-                            target: "handshake_core::flight_recorder",
-                            %error,
-                            "a Flight Recorder row was not written"
-                        );
-                        outcomes.push(Stored::Missing);
+            // The first failure is loud; the tries that follow are not.
+            if !state.stalled.load(Ordering::Acquire) {
+                tracing::warn!(
+                    target: "handshake_core::flight_recorder",
+                    %error,
+                    rows = rows.len(),
+                    "a Flight Recorder batch was not written"
+                );
+            }
+            // After a timeout every further statement would wait as long again.
+            if !matches!(error, SurrealStorageError::StatementTimeout { .. }) {
+                let mut wrote = false;
+                for (index, row) in rows.iter().enumerate() {
+                    match store(storage, state, std::slice::from_ref(row)).await {
+                        Ok(one) => {
+                            outcomes[index] = one.first().copied();
+                            wrote = true;
+                        }
+                        Err(SurrealStorageError::StatementTimeout { .. }) => break,
+                        Err(_) => {
+                            refused.push(index);
+                            if !wrote && refused.len() >= REFUSED_BEFORE_PAUSE {
+                                break;
+                            }
+                        }
                     }
                 }
+                // Without one written row the store may be down, and nothing is said about a
+                // row. Those tried go last, so that other rows are tried first.
+                if !wrote {
+                    unproven = refused.len();
+                    refused.clear();
+                }
             }
-            outcomes
         }
-    };
-    for outcome in outcomes {
+    }
+    drop(rows);
+    for index in refused {
+        held[index].refusals += 1;
+        if held[index].refusals >= REFUSALS_BEFORE_DROP {
+            tracing::error!(
+                target: "handshake_core::flight_recorder",
+                "the store refuses a Flight Recorder row; it is dropped"
+            );
+            outcomes[index] = Some(Stored::Missing);
+        }
+    }
+
+    let mut kept = Vec::new();
+    for (held, outcome) in held.drain(..).zip(outcomes) {
+        let Some(outcome) = outcome else {
+            kept.push(held);
+            continue;
+        };
         match outcome {
             Stored::Written => state.written.fetch_add(1, Ordering::AcqRel),
             Stored::Different => state.conflicts.fetch_add(1, Ordering::AcqRel),
             Stored::Missing => state.failed.fetch_add(1, Ordering::AcqRel),
         };
+        forget(state, &held.row);
     }
-    for row in rows {
-        match row {
-            Row::Event(row) => {
-                locked(&state.pending_events).remove(&row.event_id);
-            }
-            Row::Diagnostic(row) => {
-                locked(&state.pending_diagnostics).remove(&row.diagnostic_id);
-            }
-            _ => {}
+    let unproven = unproven.min(kept.len());
+    kept.rotate_left(unproven);
+    *held = kept;
+}
+
+/// A row has left the queue.
+fn forget(state: &QueueState, row: &Row) {
+    match row {
+        Row::Event(row) => {
+            locked(&state.pending_events).remove(&row.event_id);
         }
+        Row::Diagnostic(row) => {
+            locked(&state.pending_diagnostics).remove(&row.diagnostic_id);
+        }
+        _ => {}
     }
-    state.queued.fetch_sub(rows.len(), Ordering::AcqRel);
+    state.queued.fetch_sub(1, Ordering::AcqRel);
 }
 
 /// A stored notice that rows were lost, so the loss is visible in the recorder itself.
@@ -1923,62 +2032,115 @@ fn loss_notice(dropped: u64, failed: u64, conflicts: u64) -> Option<Row> {
     Some(Row::Event(Box::new(row)))
 }
 
-/// The writer of one recorder. It ends when the recorder is gone and its queue is written.
+/// What the writer has received and not yet settled.
+#[derive(Default)]
+struct Inbox {
+    held: Vec<Held>,
+    /// Waiting callers, each with the number of rows that arrived before it.
+    flushes: Vec<(u64, oneshot::Sender<()>)>,
+    arrived: u64,
+}
+
+impl Inbox {
+    fn take(&mut self, command: Command) {
+        match command {
+            Command::Write(row) => {
+                self.held.push(Held {
+                    place: self.arrived,
+                    refusals: 0,
+                    row,
+                });
+                self.arrived += 1;
+            }
+            Command::Flush(answer) => self.flushes.push((self.arrived, answer)),
+        }
+    }
+
+    /// Answers the callers whose rows have all left the queue.
+    fn answer(&mut self) {
+        let oldest = self.held.iter().map(|held| held.place).min();
+        let (done, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flushes)
+            .into_iter()
+            .partition(|(before, _)| oldest.is_none_or(|oldest| oldest >= *before));
+        self.flushes = waiting;
+        for (_, answer) in done {
+            let _ = answer.send(());
+        }
+    }
+}
+
+/// The writer of one recorder. It ends when the recorder is gone and its queue is written, or with
+/// one last try when the store does not write then.
 async fn write_queue(
     storage: SurrealStorage,
     state: Arc<QueueState>,
     mut commands: mpsc::Receiver<Command>,
 ) {
-    let mut rows: Vec<Row> = Vec::with_capacity(BATCH_ROWS);
-    let mut waiting: Vec<oneshot::Sender<()>> = Vec::new();
+    let mut inbox = Inbox::default();
+    let mut pause = RETRY_PAUSE;
+    let mut ended = false;
     let mut reported = 0;
     let mut last_report: Option<Instant> = None;
-    while let Some(first) = commands.recv().await {
-        let mut next = Some(first);
+    loop {
+        if inbox.held.is_empty() {
+            match commands.recv().await {
+                Some(command) => inbox.take(command),
+                None => break,
+            }
+        } else {
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(RETRY_PAUSE_MAX);
+        }
         let deadline = tokio::time::Instant::now() + BATCH_LINGER;
-        while let Some(command) = next.take() {
-            match command {
-                Command::Write(row) => rows.push(row),
-                Command::Flush(answer) => waiting.push(answer),
-            }
-            if rows.len() >= BATCH_ROWS {
-                break;
-            }
-            next = match commands.try_recv() {
-                Ok(command) => Some(command),
+        while inbox.held.len() < BATCH_ROWS {
+            match commands.try_recv() {
+                Ok(command) => inbox.take(command),
                 // Nothing to hurry for: wait a moment for more rows of this transaction.
-                Err(_) if waiting.is_empty() => {
-                    tokio::time::timeout_at(deadline, commands.recv())
-                        .await
-                        .ok()
-                        .flatten()
+                Err(mpsc::error::TryRecvError::Empty) if inbox.flushes.is_empty() => {
+                    match tokio::time::timeout_at(deadline, commands.recv()).await {
+                        Ok(Some(command)) => inbox.take(command),
+                        _ => break,
+                    }
                 }
-                Err(_) => None,
-            };
+                Err(mpsc::error::TryRecvError::Empty) => break,
+                Err(mpsc::error::TryRecvError::Disconnected) => {
+                    ended = true;
+                    break;
+                }
+            }
         }
-        if !rows.is_empty() {
-            write_rows(&storage, &state, &rows).await;
-            rows.clear();
+        if !inbox.held.is_empty() {
+            write_rows(&storage, &state, &mut inbox.held).await;
         }
-        for answer in waiting.drain(..) {
-            let _ = answer.send(());
+        if inbox.held.is_empty() {
+            pause = RETRY_PAUSE;
+        } else if ended || commands.is_closed() {
+            for held in inbox.held.drain(..) {
+                state.failed.fetch_add(1, Ordering::AcqRel);
+                forget(&state, &held.row);
+            }
         }
+        state
+            .stalled
+            .store(!inbox.held.is_empty(), Ordering::Release);
+        inbox.answer();
 
         let dropped = state.dropped.load(Ordering::Acquire);
         let failed = state.failed.load(Ordering::Acquire);
         let conflicts = state.conflicts.load(Ordering::Acquire);
         let lost = dropped + failed + conflicts;
         if lost > reported && last_report.is_none_or(|at| at.elapsed() >= LOSS_NOTICE_PAUSE) {
-            reported = lost;
             last_report = Some(Instant::now());
             if let Some(notice) = loss_notice(dropped, failed, conflicts) {
                 // Not counted in `queued`: written here and now.
-                if let Err(error) = commit(&storage, std::slice::from_ref(&notice)).await {
-                    tracing::error!(
+                match commit(&storage, &[&notice]).await {
+                    // Until the notice is stored, the loss is reported again.
+                    Ok(_) => reported = lost,
+                    Err(error) => tracing::error!(
                         target: "handshake_core::flight_recorder",
                         %error, dropped, failed, conflicts,
                         "Flight Recorder rows were lost and the notice was not stored"
-                    );
+                    ),
                 }
             }
         }
@@ -2056,7 +2218,7 @@ impl FlightRecorder for SurrealFlightRecorder {
         from: Option<DateTime<Utc>>,
         to: Option<DateTime<Utc>>,
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
-        self.settle().await?;
+        self.settle().await;
         let mut bindings = Object::new();
         bind(&mut bindings, "session_key", session_id.to_owned());
         let mut conditions =
@@ -2077,7 +2239,7 @@ impl FlightRecorder for SurrealFlightRecorder {
         to: Option<DateTime<Utc>>,
         scope: ResourceScopeQuery,
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
-        self.settle().await?;
+        self.settle().await;
         let mut bindings = Object::new();
         bind(&mut bindings, "session_key", session_id.to_owned());
         let mut conditions = vec![
@@ -2101,7 +2263,7 @@ impl FlightRecorder for SurrealFlightRecorder {
         &self,
         scope: ResourceScopeQuery,
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
-        self.settle().await?;
+        self.settle().await;
         let mut bindings = Object::new();
         let conditions = scope_conditions(&scope, &mut bindings);
         let statement = format!(
@@ -2638,14 +2800,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_row_the_store_does_not_take_is_counted_and_not_confirmed() -> TestResult {
+    async fn rows_the_store_cannot_write_are_kept_and_written_later() -> TestResult {
         let recorder = recorder().await?;
         recorder.fail_writes(true);
         let event = test_event(None);
         let event_id = event.event_id;
         recorder.record_event(event).await?;
         assert!(recorder.confirm(event_id).await.is_err());
-        assert!(recorder.health().failed >= 1);
+        let health = recorder.health();
+        assert_eq!((health.queued, health.failed, health.dropped), (1, 0, 0));
+        recorder.fail_writes(false);
+        recorder.confirm(event_id).await?;
+        assert_eq!(recorder.health().failed, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_diagnostic_whose_check_failed_can_be_recorded_later() -> TestResult {
+        let recorder = recorder().await?;
+        let diagnostic = serde_json::from_value::<DiagnosticInput>(json!({
+            "title": "Compiler error",
+            "message": "Missing semicolon",
+            "severity": "error",
+            "source": "validator",
+            "surface": "monaco",
+            "actor": "system",
+            "link_confidence": "unlinked"
+        }))?
+        .into_diagnostic()?;
+        recorder.fail_diagnostic_reads(true);
+        assert!(recorder.record_diagnostic(diagnostic.clone()).await.is_err());
+        recorder.fail_diagnostic_reads(false);
+        recorder.record_diagnostic(diagnostic.clone()).await?;
+        assert_eq!(
+            recorder.get_diagnostic(diagnostic.id).await?.fingerprint,
+            diagnostic.fingerprint
+        );
         Ok(())
     }
 
