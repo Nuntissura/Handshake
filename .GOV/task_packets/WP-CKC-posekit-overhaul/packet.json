@@ -722,5 +722,16 @@
     "native_drawing_gate_applies_to": "Affected native drawing and migration rows only. Use the individual row's disposition and dependencies.",
     "verified_source_contract_count": 68,
     "scope_effect": "Direct navigation to existing requirements and work. Original claims, accepted proof, task scope, pins and validation authority remain as recorded."
+  },
+  "operator_note_20261224_character_sheet_refactor_later": {
+    "said_by": "Operator, 2026-12-24, in chat, after an explanation of where the character sheet belongs (this WP; WP-KERNEL-012 only for the links to notes and canvas; Master Spec nearly silent)",
+    "words": "Correct but I feel we are going to be refactoring this heavely because I found a better way when building cui studio But that's a refactor for later",
+    "status": "NOTED_FOR_LATER; no refactor is ordered now",
+    "host_lead_reading": [
+      "Do not extend the present character sheet beyond what running MTs need.",
+      "Do not write a Master Spec chapter on the sheet from this WP or from the old CastKit Codex before the Operator has said what the better way is.",
+      "Before the refactor: read how CUI-Studio does it and let the Operator confirm it.",
+      "MT-033 of WP-KERNEL-012 goes on: it links by the stable ids of characters and sheet versions."
+    ]
   }
 }
