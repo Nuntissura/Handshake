@@ -68811,5 +68811,13 @@
         "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca"
       }
     }
+  },
+  "host_lead_20261224_release_builds_c5028af3_amendment_2": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "core_clone": "the core build uses the new clone MT-172/r52/c8-core at e8e7f84b5b84e2a05a56f1ea4f040129f79c811c, tree e4b796589ac14f1ffc3b86fda9da0922acf49255, detached and clean; c7-core was not moved, because the check before a build demands sources newer than the last compile",
+    "production_build": "does not wait for the jail repair: the production build does not contain the windows native jail (its start log says the adapter is not in the build); if a later repair changes program source, the head for the validator is built again",
+    "desktop_tests_build": "starts directly after the production build with -j 4; only steps that open a store are agreed with a668e1b86ce6575e9",
+    "repeat_list": "48 tests first: 44 of the lanes-4 list, 2 new ones and the 2 of model_lane_schema; the greens of e049e082 count for all others, every red of e049e082 runs again"
   }
 }
