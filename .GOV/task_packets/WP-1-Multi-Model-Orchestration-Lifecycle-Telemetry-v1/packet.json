@@ -602,5 +602,6 @@
     "native_drawing_gate_applies_to": "Affected native drawing and migration rows only. Use the individual row's disposition and dependencies.",
     "verified_source_contract_count": 30,
     "scope_effect": "Direct navigation to existing requirements and work. Original claims, accepted proof, task scope, pins and validation authority remain as recorded."
-  }
+  },
+  "open_before_closing_20261224": "2026-12-24, host lead, not an Operator decision: this work package must not close before the open work in MT-003.json#/host_lead_note_20261224_model_tool_loop is answered."
 }
