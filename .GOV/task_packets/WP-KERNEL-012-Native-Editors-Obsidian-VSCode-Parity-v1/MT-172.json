@@ -69255,5 +69255,33 @@
     "at": "2026-12-24T09:18+local",
     "trace_build_2": "on 149c8663 with only trace-4-lanes-23-30-31-and-print-each-step.patch, sha256 8df23f98012c4833282baa7ed4d5f0346a9b012d75cc841450daf705384b827b; programs model_lane_promotion and user_manual_knowledge in one cargo call; 0830 then 0962, one run each; counts as neither green nor red; patch taken out afterwards, never in a head",
     "head_9": "commit 11f133e623e393f0c1e608c9f5d5a764c9611303, tree dfab43d7e1900963a8f1688f0cbbe6134d2c6e73, compared by the host lead. Its build waits for the host lead's word: if the trace build confirms lanes-31, head 10 (head 9 + lanes-30 + lanes-31, no schema change) is released and built in its place."
+  },
+  "operator_direction_20261224_no_invented_criteria": {
+    "date": "2026-12-24",
+    "operator_verbatim": "stop inventing criteria for mts to pass,",
+    "applies_to": "every MT and picotask, MT-172 first",
+    "rule": "An MT passes on its own contract: its acceptance criteria, its picotasks, the open points of its last verdict, and an independent verdict. The host lead, reviewers and validators add nothing.",
+    "mt172_passes_when": [
+      "AC1 and AC2 of #/scope, with the contract's compile command on the final head",
+      "the outcomes of the 41 picotasks, judged on the results that exist",
+      "B1 to B7 of r172_validator_verdict_20261213 closed",
+      "an independent PASS"
+    ],
+    "host_lead_admission": "The contract names one compile check and no number of tests. operator_direction_20261224_sole_operator_and_short_proof aimed at about 150 store tests; the host lead's selection grew to 987 and all of them were made a condition, and builds were held for it. That was an addition of the host lead.",
+    "cancelled_as_conditions": [
+      "the never-run tests that are still open, in and outside the library",
+      "the 720 storeless tests on the final head",
+      "the repeats of older greens on the final head, also the 12 for lanes-24 and lanes-29",
+      "tests that must run alone, unless listed under last_runs",
+      "the production build, its second build and comparison, the native steps, desktop tests, check 110 and the hand check: they follow the verdict and serve the copy the Operator uses",
+      "host_lead_20261224_hold_builds_for_unrun_tests"
+    ],
+    "head": {
+      "release": "R/last-head-10, commit b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455, tree 2552f37b66e704eaf121e30cc10259922c73370a; the host lead rebuilt the tree from the reviewed patches: identical",
+      "start": "as soon as the running trace build has freed the slot; head 9 is not built"
+    },
+    "last_runs": "Only the tests that are red at their last run, once each on head 10 (0864 stays the open whole-WP condition the Operator accepted): 0800, 0801, 0815, 0822, 0830, 0852, 0920, 0938, 0949, 0951, 0953, 0955, 0962, 0973, 0984, the other red ones of the promotion, diagnostics and user manual programs, and 0816 in the library as the last one, beside the validator's reading. A failure that shows a real fault of the app is repaired with only its own program built again; a fault of the test alone is written down and does not hold the MT.",
+    "honesty": "What was not run is listed as NOT_RUN, never as passed. Known faults and limits are told to the validator, who judges against the contract only.",
+    "unchanged": "access, privacy and data protections, independence of the verdict, no force push, no edits to main"
   }
 }
