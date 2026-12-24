@@ -640,6 +640,12 @@ fn main() -> eframe::Result<()> {
         std::process::exit(code);
     }
 
+    // MT-227: start the backend that lies beside the app. It sets the computer's name in the environment, so
+    // it comes before everything that reads it; a second start with one app open ends here.
+    if !handshake_native::own_backend::start_beside_app() {
+        return Ok(());
+    }
+
     // WP-KERNEL-012 MT-083 (D2 — internal_diagnostics, Tier 2): install the durable-local-crash-record
     // panic hook EARLY — before tracing init and `eframe::run_native` — so a panic during STARTUP is
     // also captured. Generate the process-start session id HERE; the panic hook names the crash file

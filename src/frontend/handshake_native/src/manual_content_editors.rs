@@ -515,9 +515,20 @@ Operator Chat (menu.models.operator-chat); the topic 'Notes Worksurface and Chat
 fn startup_and_run_body() -> String {
     "The editor panes mount inside the WP-011 shell as named tiles in the docking layout managed by \
 split_layout.rs + pane_registry.rs + layout_persistence.rs (the layout persists per workspace). To start \
-Handshake, start two programs, the backend first. An installed Handshake has both side by side: \
-handshake_core.exe, then handshake-native.exe. From the source, run both from the root of the repository, each \
-in its own PowerShell window:\n\
+Handshake, start handshake-native.exe. When handshake_core.exe lies in the same folder, as in an installed \
+Handshake, the app starts that backend itself, without a window, and a line at the bottom of the window says \
+'Starting the backend...' until it answers. Then log in at the top of the window and open a workspace. Quit \
+Handshake and the backend the app started ends too, after it has stored its data; a start right after that can \
+say 'Handshake is still closing...' for a moment. A backend that already runs is used and is left running, \
+and the line says 'The backend was already running'. When the backend stops unexpectedly the line says so and \
+offers 'Start again'; the app does not start it again by itself. A second start while Handshake is open only \
+says 'Handshake is already open'. The backend's logs are in the folder 'logs' inside the data folder. \
+Without any setting the data folder is %LOCALAPPDATA%\\handshake, and the app makes this computer's name \
+(HANDSHAKE_HOST_SCOPE_ID) once and keeps it there in host-scope-<computer>.txt. HANDSHAKE_DATA_DIR and \
+HANDSHAKE_HOST_SCOPE_ID, when they are set, win.\n\
+\n\
+When the backend program is not beside the app, as when both are run from the source, start two programs, \
+the backend first, each in its own PowerShell window at the root of the repository:\n\
 \n\
     $env:HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'\n\
     cargo run --manifest-path src/backend/handshake_core/Cargo.toml --bin handshake_core --features app-runtime\n\
@@ -526,8 +537,7 @@ in its own PowerShell window:\n\
     cargo run --manifest-path src/frontend/handshake_native/Cargo.toml -p handshake-native\n\
 \n\
 Give both the same value of HANDSHAKE_HOST_SCOPE_ID, always the same on this computer; without it the backend \
-ends when a workspace is opened. The app does not start the backend by itself. It connects to 127.0.0.1:37501, \
-and when the backend answers, log in at the top of the window and open a workspace.\n\
+ends when a workspace is opened. The app connects to 127.0.0.1:37501.\n\
 \n\
 The cargo package is 'handshake-native' and the binary target is also 'handshake-native' (verified \
 against src/frontend/handshake_native/Cargo.toml [[bin]] name). For a swarm/headless session the MCP \

@@ -407,6 +407,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
     "Win32_Storage_Xps",
+    # MT-227: CreateMutexW takes a security type, also when none is passed.
+    "Win32_Security",
 ] }
 # image: the production Windows screenshot path encodes the captured GDI bitmap to PNG. The cross-platform
 # `image` runtime dep in [dependencies] (MT-014, features png+jpeg+webp+gif) now covers this Windows use

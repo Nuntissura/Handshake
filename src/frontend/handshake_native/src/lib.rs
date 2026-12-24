@@ -72,6 +72,8 @@ pub mod source_control;
 pub mod fems;
 pub mod find_in_files;
 pub mod installer;
+/// MT-227: the app starts the backend beside it.
+pub mod own_backend;
 pub mod interop;
 pub mod layout_persistence;
 pub mod left_rail;

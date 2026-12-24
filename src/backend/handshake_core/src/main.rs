@@ -1,12 +1,15 @@
 use handshake_core::backend_runtime::{RuntimeHandle, RuntimeOptions};
+use tokio::sync::oneshot;
 
 fn main() {
+    // Before the store opens, so that an app that starts meanwhile can see this backend.
+    let owner = watch_owner();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_stack_size(10 * 1024 * 1024)
         .build()
         .expect("Failed building the Runtime")
-        .block_on(tokio::task::LocalSet::new().run_until(async {
+        .block_on(tokio::task::LocalSet::new().run_until(async move {
             let options = match RuntimeOptions::from_env().await {
                 Ok(options) => options,
                 Err(error) => {
@@ -27,6 +30,10 @@ fn main() {
                     return;
                 }
                 _ = shutdown_signal() => runtime.request_shutdown(),
+                _ = owner_ended(owner) => {
+                    tracing::info!(target: "handshake_core", "the app that started this backend ended; beginning graceful shutdown");
+                    runtime.request_shutdown();
+                }
             }
             if let Err(error) = runtime.wait().await {
                 tracing::error!(error = %error, "handshake_core runtime failed");
@@ -74,3 +81,49 @@ async fn shutdown_signal() {
     tracing::info!(target: "handshake_core", "shutdown signal received; beginning graceful shutdown");
 }
 
+
+async fn owner_ended(owner: Option<oneshot::Receiver<()>>) {
+    match owner {
+        Some(ended) => {
+            let _ = ended.await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+/// The app starts its backend with `--stop-with-process <app pid>` (MT-227): when that process ends, this one
+/// shuts down the same way as on Ctrl-C. Without the argument nothing changes.
+#[cfg(windows)]
+fn watch_owner() -> Option<oneshot::Receiver<()>> {
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::Threading::{
+        CreateMutexW, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+    };
+    let mut arguments = std::env::args().skip(1);
+    arguments.find(|argument| argument == "--stop-with-process")?;
+    let owner: u32 = arguments.next()?.parse().ok()?;
+    // The app waits on this name before it starts a new backend (handshake_native/src/own_backend.rs). The
+    // name lasts as long as this process.
+    let address = std::env::var("HANDSHAKE_BACKEND_LISTEN_ADDR")
+        .unwrap_or_else(|_| "127.0.0.1:37501".to_owned());
+    let name: Vec<u16> = format!("Local\\HandshakeOwnedBackend-{address}\0")
+        .encode_utf16()
+        .collect();
+    unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, owner) } as usize;
+    let (ended, wait) = oneshot::channel();
+    // A thread of its own: the runtime must not wait for it when it ends for another reason.
+    std::thread::spawn(move || {
+        // No handle: the owner is already gone.
+        if process != 0 {
+            unsafe { WaitForSingleObject(process as HANDLE, INFINITE) };
+        }
+        let _ = ended.send(());
+    });
+    Some(wait)
+}
+
+#[cfg(not(windows))]
+fn watch_owner() -> Option<oneshot::Receiver<()>> {
+    None
+}

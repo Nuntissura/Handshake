@@ -39802,6 +39802,39 @@ impl HandshakeApp {
         }
     }
 
+    /// MT-227: what the app knows about the backend it started or found, and the action to start it again.
+    fn show_own_backend_line(&self, ctx: &egui::Context) {
+        let Some(backend) = crate::own_backend::current() else {
+            return;
+        };
+        let Some((text, offers_start)) = backend.notice(self.backend_down) else {
+            return;
+        };
+        egui::TopBottomPanel::bottom("handshake_own_backend_line").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let color = self.current_theme.palette().text_subtle;
+                let response = ui.add(egui::Label::new(egui::RichText::new(&text).color(color)));
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_role(egui::accesskit::Role::Status);
+                    node.set_author_id("status.own-backend".to_owned());
+                    node.set_label(text.clone());
+                });
+                if offers_start {
+                    let button = ui.small_button("Start again");
+                    ui.ctx().accesskit_node_builder(button.id, |node| {
+                        node.set_author_id("status.own-backend.start-again".to_owned());
+                    });
+                    if button.clicked() {
+                        backend.start_again();
+                    }
+                }
+            });
+        });
+        if backend.is_starting() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
+    }
+
     pub fn ui(&mut self, ctx: &egui::Context) {
         // Before any window is shown: the panes stay behind all of them.
         crate::kumihimo::hold_pane_floors(ctx);
@@ -39826,6 +39859,8 @@ impl HandshakeApp {
             self.runtime_handle.as_ref(),
             !self.capturing_snapshot,
         );
+        // Before everything below, so that it is there with and without a login and a workspace.
+        self.show_own_backend_line(ctx);
         if !self.capturing_snapshot {
             self.bind_mcp_capture_owner(&self.active_project_id);
         }
