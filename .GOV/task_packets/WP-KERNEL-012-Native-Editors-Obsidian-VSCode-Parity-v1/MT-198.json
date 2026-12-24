@@ -1749,11 +1749,20 @@
     ],
     "conclusion": "AC198-8 is not met: conditions 5 and 6 are open and 3 and 4 are only partly observed, while handshake_shell_gate already depends on the pinned revision.",
     "known_exception": "The host lead allowed that dependency for MT-213 S4 on 2026-12-17 (MT-213.json#/host_lead_decision_20261217_s4_precondition). That decision did not change AC198-8.",
-    "ways_out": [
+    "verdict": "NONE. No status is changed.",
+    "decision": {
+      "at": "2026-12-24",
+      "by": "host lead",
+      "decision": "AC198-8 stays not met and is not narrowed. The way out is an asset revision that meets KG-03 and KG-05, made in the Vulkan lane. Then the pin moves to that revision and all six conditions are observed there.",
+      "not_chosen": [
+        "Take the dependency out of handshake_shell_gate until then.",
+        "Narrow AC198-8."
+      ]
+    },
+    "ways_out_considered": [
       "Publish a revision that meets conditions 5 and 6, then move the pin and observe all six again.",
       "Take the dependency out of handshake_shell_gate until then.",
       "The Operator narrows AC198-8."
-    ],
-    "verdict": "NONE. No status is changed."
+    ]
   }
 }

@@ -427,17 +427,42 @@
         {
           "binary": "test_e7_knowledge_accesskit_argus",
           "commit": "6ed4a2719",
-          "fact": "Before, no text with 'fems.' or 'fems-' was allowed anywhere in the tree. Now three exact ids of the FEMS dialog are forbidden, next to the check on dialog role and modal scrim. Another FEMS node in the tree is no longer caught. Reason in the commit: two observers that are always present only mention the name."
+          "fact": "Before, no text with 'fems.' or 'fems-' was allowed anywhere in the tree. Now three exact ids of the FEMS dialog are forbidden, next to the check on dialog role and modal scrim. Another FEMS node in the tree is no longer caught. Reason in the commit: two observers that are always present only mention the name.",
+          "real_fault_can_pass_unseen": true,
+          "example": "After an action the notice window 'Propose to Memory' appears with the buttons to approve or reject. That window is not a dialog and has no modal scrim, and none of its ids is on the list. record_latest checks the tree right after an action, without clearing notices first, so the proof is accepted with an unrelated window on the screen. The old check stopped there.",
+          "limit": "The fault would be in the proof picture or in a notice at the wrong moment, not in the graph itself. inspect_clean clears such notices before it looks.",
+          "smallest_repair": "In assert_no_modal_contamination, add the five exact ids FEMS_PROPOSE_STATUS_AUTHOR_ID, FEMS_REVIEW_STATUS_AUTHOR_ID, FEMS_REVIEW_APPROVE_AUTHOR_ID, FEMS_REVIEW_REJECT_AUTHOR_ID and FEMS_REVIEW_REFRESH_RETRY_AUTHOR_ID to the list. The two permanent observers stay allowed.",
+          "evidence": [
+            "tests/test_e7_knowledge_accesskit_argus.rs 104-114, 275-311, 415-419",
+            "app.rs 27236-27290"
+          ]
         },
         {
           "binary": "test_manual_pane_editors",
           "commit": "c81ad862e",
-          "fact": "Manual rows with a {placeholder} are now compared by prefix only. The exact comparison could never succeed for such a row. The set of live ids was also extended with parts of the registry that the test had not read."
+          "fact": "Manual rows with a {placeholder} are now compared by prefix only. The exact comparison could never succeed for such a row. The set of live ids was also extended with parts of the registry that the test had not read.",
+          "real_fault_can_pass_unseen": true,
+          "example": "The manual row says note-ref-{document_id}.open while the app gives the row the id note-ref-<id>. Only the part before the brace is compared, so the test passes and a model that follows the manual finds no such control. For code-ref-chip- the test also compares with its own text and not with the app, so this test does not notice a changed id in the app.",
+          "limit": "The unit test in inline_view.rs 591 does notice a changed code-ref-chip- id. A new prefix that is not in the list still fails.",
+          "smallest_repair": "Replace the placeholder in each of the three rows with a sample value and require that the result equals what the app's own function returns: note_refs_panel::row_author_id, slash_commands::code_symbol_result_author_id and wikilinks::inline_view::code_ref_chip_author_id. No own text list is needed then.",
+          "evidence": [
+            "tests/test_manual_pane_editors.rs, templated rows in id_audit_no_documented_author_id_missing_from_live_registry",
+            "manual_content_editors.rs 3851, 3858, 3872",
+            "note_refs_panel.rs 50"
+          ]
         },
         {
           "binary": "test_menu_wireup",
           "commit": "9fe1d89b7",
-          "fact": "The scan for todo!, unimplemented! and panic! skips test modules at top level. Product code is still scanned, and the test checks that the scan does not end inside a test module."
+          "fact": "The scan for todo!, unimplemented! and panic! skips test modules at top level. Product code is still scanned, and the test checks that the scan does not end inside a test module.",
+          "real_fault_can_pass_unseen": true,
+          "example": "A line '#[cfg(test)]' above a single 'mod x;' or 'use x;' starts the skip too, and the skip runs to the next closing brace at the start of a line. A product function that follows directly is then skipped whole, with a todo!() inside it. This already happens in app.rs: lines 48 to 67 are skipped, and lines 51 to 67 are product code.",
+          "limit": "Those lines hold imports and one short function and contain none of the three forbidden macros, so nothing is hidden today. top_menu_bar.rs and command_registry.rs have no such place.",
+          "smallest_repair": "Start the skip only when the item after the attribute lines is a module that opens with a brace ('mod name {'). For an item that ends with ';' go on scanning at the next line.",
+          "evidence": [
+            "tests/test_menu_wireup.rs, no_todo_unimplemented_or_panic_on_wired_handlers",
+            "app.rs 48-67"
+          ]
         }
       ],
       "changed_expectation": [
@@ -473,7 +498,8 @@
         "test_swarm_concurrency: the limit of 2 seconds on a refused wait became the request deadline plus 100 ms.",
         "test_sidebar_panel_argus (3ea8456db): expects 'response_exact' and no longer 'resolved' as receipt lookup, the value the product writes."
       ],
-      "verdict": "NONE. The validator judges AC-127-5 with these facts."
+      "verdict": "NONE. The validator judges AC-127-5 with these facts.",
+      "repairs_state": "Named only. No test was changed."
     }
   },
   "hbr_obligations": {

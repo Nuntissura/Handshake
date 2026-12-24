@@ -1730,5 +1730,40 @@
     ],
     "related_text_left_unchanged": "scope.proof_targets 1 to 3 still use the old node names. Read them with the amended criteria; the target for the canvas belongs to AC-003, which is not amended.",
     "effect": "Wording of the criterion only. No verdict and no status is given or changed here."
+  },
+  "open_findings_20261224": {
+    "schema_id": "hsk.open_findings@1",
+    "at": "2026-12-24",
+    "by": "papers agent af7b957f013b5deab, on order of the host lead",
+    "read_at_head": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+    "state": "OPEN",
+    "promise": "The summary of this MT and packet.json promise dragging media, characters and moodboards into a note or a canvas.",
+    "findings": [
+      {
+        "id": "OF033-1",
+        "fact": "Characters and moodboards have no drag source. The Atelier side panel gives every item the kind media, and atelier_panel.rs has drag sources only for media, albums, folders and source URLs.",
+        "evidence": [
+          "atelier_side_panel.rs 606-650",
+          "atelier_panel.rs 14914-15190"
+        ]
+      },
+      {
+        "id": "OF033-2",
+        "fact": "Albums, folders, source URLs and character sheets are refused on a canvas with the text 'canonical Loom projection unavailable'.",
+        "evidence": [
+          "backend_client.rs 5487-5505"
+        ]
+      },
+      {
+        "id": "OF033-3",
+        "fact": "A media item without a Loom block is refused on a canvas. See criterion_amendment_20261224/not_amended for AC-003.",
+        "evidence": [
+          "backend_client.rs 5341-5353"
+        ]
+      }
+    ],
+    "being_built_in": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-atelier-1",
+    "host_lead_decision": "AC-003 stays as it is until that build is reviewed.",
+    "verdict": "NONE. No status is changed."
   }
 }
