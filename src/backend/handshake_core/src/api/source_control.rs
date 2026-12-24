@@ -25,9 +25,9 @@ use uuid::Uuid;
 
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::source_control::{
-    normalize_paths, validate_branch_name, DiffScope, SourceControlCommit, SourceControlError,
-    SourceControlFileVersion, SourceControlReceipt, SourceControlRepository, SourceControlStatus,
-    StoredVersion,
+    normalize_paths, validate_branch_name, DiffScope, SourceControlCommit,
+    SourceControlCommitFiles, SourceControlError, SourceControlFileVersion, SourceControlReceipt,
+    SourceControlRepository, SourceControlStatus, StoredVersion,
 };
 use crate::storage::Database;
 use crate::AppState;
@@ -153,7 +153,9 @@ pub fn routes_with_event_recorder(event_recorder: Arc<dyn SourceControlEventReco
             get(branches).post(create_branch),
         )
         .route("/source-control/switch", post(switch_branch))
+        .route("/source-control/init", post(init))
         .route("/source-control/log", get(log))
+        .route("/source-control/commit-files", get(commit_files))
         .route("/source-control/blame", get(blame))
         .with_state(SourceControlApiState { event_recorder })
 }
@@ -183,6 +185,14 @@ struct FileVersionQuery {
     repo_path: String,
     path: String,
     version: StoredVersion,
+    #[serde(default)]
+    commit: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CommitQuery {
+    repo_path: String,
+    commit: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -284,8 +294,17 @@ async fn file_version(
         repo_path,
         path,
         version,
+        commit,
     } = query;
-    read_repo(repo_path, move |repo| repo.file_version(&path, version)).await
+    read_repo(repo_path, move |repo| {
+        repo.file_version(&path, version, commit.as_deref())
+    })
+    .await
+}
+
+async fn commit_files(Query(query): Query<CommitQuery>) -> ApiResult<SourceControlCommitFiles> {
+    let CommitQuery { repo_path, commit } = query;
+    read_repo(repo_path, move |repo| repo.commit_files(&commit)).await
 }
 
 async fn stage(
@@ -420,6 +439,20 @@ async fn switch_branch(
     )
     .await?;
     let mut receipt = git_work(move || repo.switch_branch(&branch_name)).await?;
+    receipt.event_ledger_event_id = Some(event_ledger_event_id);
+    Ok(Json(receipt))
+}
+
+async fn init(
+    State(state): State<SourceControlApiState>,
+    headers: HeaderMap,
+    Json(payload): Json<RepoQuery>,
+) -> ApiResult<SourceControlReceipt> {
+    let repo =
+        git_work(move || SourceControlRepository::without_history(payload.repo_path)).await?;
+    let event_ledger_event_id =
+        record_write_receipt(&state, &headers, &repo, "init", Vec::new(), None).await?;
+    let mut receipt = git_work(move || repo.init()).await?;
     receipt.event_ledger_event_id = Some(event_ledger_event_id);
     Ok(Json(receipt))
 }

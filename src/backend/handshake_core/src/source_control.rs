@@ -90,6 +90,10 @@ pub enum StoredVersion {
     Head,
     /// What is staged.
     Index,
+    /// A named commit.
+    Commit,
+    /// The commit before the named one.
+    Parent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +112,13 @@ pub struct SourceControlFileVersion {
     pub version: StoredVersion,
     pub state: VersionState,
     pub text: String,
+}
+
+/// The files that a commit changed against the commit before it; their code stands in `index`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlCommitFiles {
+    pub commit: String,
+    pub entries: Vec<StatusEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,15 +283,20 @@ impl SourceControlRepository {
     }
 
     /// The text of a file as it was committed or staged, with the line ends git writes to disk.
+    /// `commit` names the commit for the versions that need one.
     pub fn file_version(
         &self,
         path: &str,
         version: StoredVersion,
+        commit: Option<&str>,
     ) -> Result<SourceControlFileVersion, SourceControlError> {
         let path = normalize_repo_path(path)?;
+        let commit = || commit_id(commit.unwrap_or_default());
         let object = match version {
             StoredVersion::Head => format!("HEAD:{path}"),
             StoredVersion::Index => format!(":{path}"),
+            StoredVersion::Commit => format!("{}:{path}", commit()?),
+            StoredVersion::Parent => format!("{}^:{path}", commit()?),
         };
         let answer = |state: VersionState, text: String| SourceControlFileVersion {
             path: path.clone(),
@@ -522,6 +538,74 @@ impl SourceControlRepository {
         };
         Ok(SourceControlLog {
             entries: parse_log_entries(&output, format),
+        })
+    }
+
+    pub fn commit_files(
+        &self,
+        commit: &str,
+    ) -> Result<SourceControlCommitFiles, SourceControlError> {
+        let commit = commit_id(commit)?;
+        let output = self.git_bytes([
+            "show",
+            "-m",
+            "--first-parent",
+            "-M",
+            "--name-status",
+            "-z",
+            "--format=",
+            commit.as_str(),
+        ])?;
+        let text = String::from_utf8_lossy(&output);
+        let mut fields = text.split('\0');
+        let mut entries = Vec::new();
+        while let Some(letter) = fields.next().and_then(|field| field.chars().next()) {
+            let code = match letter {
+                'A' => StatusCode::Added,
+                'D' => StatusCode::Deleted,
+                'R' => StatusCode::Renamed,
+                'C' => StatusCode::Copied,
+                _ => StatusCode::Modified,
+            };
+            let old_path = matches!(code, StatusCode::Renamed | StatusCode::Copied)
+                .then(|| fields.next().unwrap_or_default().to_string());
+            let Some(path) = fields.next() else { break };
+            entries.push(StatusEntry {
+                path: path.to_string(),
+                old_path,
+                index: Some(code),
+                worktree: None,
+            });
+        }
+        Ok(SourceControlCommitFiles { commit, entries })
+    }
+
+    /// A folder that is not inside a repository yet. `init` makes it one.
+    pub fn without_history(path: impl AsRef<Path>) -> Result<Self, SourceControlError> {
+        let path = path.as_ref();
+        match Self::open(path) {
+            Ok(repo) => Err(SourceControlError::InvalidRepository {
+                path: path.display().to_string(),
+                reason: format!("git already keeps its history in {}", repo.root.display()),
+            }),
+            Err(SourceControlError::GitCommandFailed { stderr, .. })
+                if stderr.contains("not a git repository") =>
+            {
+                Ok(Self {
+                    root: path.to_path_buf(),
+                    stop: None,
+                })
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn init(&self) -> Result<SourceControlReceipt, SourceControlError> {
+        self.git_bytes(["init"])?;
+        Ok(SourceControlReceipt {
+            operation: "init".to_string(),
+            paths: Vec::new(),
+            event_ledger_event_id: None,
         })
     }
 
@@ -884,6 +968,18 @@ fn normalize_repo_path(path: &str) -> Result<String, SourceControlError> {
     }
 
     Ok(parts.join("/"))
+}
+
+/// Only the id of a commit, never an option or another name that git would understand.
+fn commit_id(commit: &str) -> Result<String, SourceControlError> {
+    let commit = commit.trim();
+    if (7..=64).contains(&commit.len()) && commit.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Ok(commit.to_string());
+    }
+    Err(SourceControlError::InvalidPath {
+        path: commit.to_string(),
+        reason: "this is not the id of a commit".to_string(),
+    })
 }
 
 fn is_below(folder: &str, path: &str) -> bool {

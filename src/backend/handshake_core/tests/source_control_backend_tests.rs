@@ -127,6 +127,25 @@ fn source_control_commit_log_branch_and_blame_use_real_git_history() {
     assert!(blame.lines.iter().any(|line| line.line_number == 2
         && line.commit_id == second_commit.id
         && line.content == "two"));
+
+    let files = repo.commit_files(&second_commit.id).expect("files");
+    assert_eq!(files.entries.len(), 1);
+    assert_eq!(files.entries[0].path, "story.txt");
+    assert_eq!(files.entries[0].index, Some(StatusCode::Modified));
+    let text = |version, commit: &str| {
+        let stored = repo.file_version("story.txt", version, Some(commit));
+        stored.expect("stored version").text.replace('\r', "")
+    };
+    assert_eq!(text(StoredVersion::Parent, &second_commit.id), "one\n");
+    assert_eq!(text(StoredVersion::Commit, &second_commit.id), "one\ntwo\n");
+    assert_eq!(text(StoredVersion::Parent, &first_commit.id), "");
+    assert!(repo.commit_files("--all").is_err());
+
+    assert!(SourceControlRepository::without_history(repo_dir.path()).is_err());
+    let bare = tempdir().expect("folder without history");
+    let folder = SourceControlRepository::without_history(bare.path()).expect("no history yet");
+    folder.init().expect("init");
+    assert!(SourceControlRepository::open(bare.path()).is_ok());
 }
 
 #[test]
@@ -345,14 +364,16 @@ fn source_control_keeps_the_staged_part_and_reads_the_stored_versions() {
     }
 
     let text = |version| {
-        let stored = repo.file_version("a.txt", version).expect("stored version");
+        let stored = repo
+            .file_version("a.txt", version, None)
+            .expect("stored version");
         assert_eq!(stored.state, VersionState::Text);
         stored.text.replace('\r', "")
     };
     assert_eq!(text(StoredVersion::Head), "one\n");
     assert_eq!(text(StoredVersion::Index), "one\ntwo\n");
     let absent = repo
-        .file_version("none.txt", StoredVersion::Head)
+        .file_version("none.txt", StoredVersion::Head, None)
         .expect("no version");
     assert_eq!(absent.state, VersionState::Absent);
 
