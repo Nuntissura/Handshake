@@ -14663,5 +14663,12 @@
     "recorded_by": "host lead",
     "what": "test_native_window_authority.rs::native_entrypoint_disables_competing_eframe_window_persistence expects app.rs to send ViewportCommand::MinInnerSize(640x480) and InnerSize(1280x800). app.rs has neither at 34fb6f344, 5979c3aa or 3fc71cdd (git log -S finds none in src/frontend/handshake_native/src), so it is red independently of the MT-172 patches. main.rs sets both sizes on the viewport builder and persist_window false; the test's first three checks cover that.",
     "to_decide_here": "Either add the runtime geometry commands to app.rs or show the contract does not require them; do not only delete the two asserts."
+  },
+  "host_lead_20261224_correct_mt014_command": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "fault": "two proof commands in this file run mt014_dim_mismatch_degrades_not_errors_on_reindex_and_search with --test loom_search_v2_tests; the test is in the library (src/loom_search/mod.rs), so these commands run 0 tests and prove nothing",
+    "right_command": "cargo test -j 1 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib loom_search::tests::mt014_dim_mismatch_degrades_not_errors_on_reindex_and_search -- --exact --nocapture",
+    "rule": "a run with --exact counts only when it shows 1 passed; 0 tests is no result"
   }
 }
