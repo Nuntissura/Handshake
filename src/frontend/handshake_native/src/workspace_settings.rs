@@ -637,9 +637,165 @@ pub struct WorkspaceSettingsState {
     /// MT-072 editor keybinding OVERRIDES (kept SEPARATE from the WP-011 `keybindings` map — the
     /// backend deny-unknown-validates that map's keys, so editor bindings live here; RISK-001).
     pub editor_keybindings: Vec<EditorKeybinding>,
+    /// What the loaded `settings_state` holds and this state has no field for, such as the run limits under
+    /// `settings`. A save replaces the stored object, so this is written back with it.
+    pub preserved: serde_json::Map<String, Value>,
+}
+
+/// A limit on model runs that Settings > Swarm offers. An empty field means that no limit is set.
+pub struct SwarmLimit {
+    /// The key under `settings` in `settings_state`; the backend reads the same key.
+    pub key: &'static str,
+    pub label: &'static str,
+    /// The stored whole number is the typed number times this.
+    pub unit: u64,
+    pub help: &'static str,
+    /// Shown under the closed "Advanced" header.
+    pub advanced: bool,
+}
+
+pub const SWARM_LIMITS: [SwarmLimit; 6] = [
+    SwarmLimit {
+        key: "swarm_max_committed_memory_bytes",
+        label: "Memory for models on this computer (GB)",
+        unit: 1 << 30,
+        help: "A model that would not fit is not started. A model whose size cannot be told is not started either.",
+        advanced: false,
+    },
+    SwarmLimit {
+        key: "swarm_max_total_tokens",
+        label: "Tokens in total",
+        unit: 1,
+        help: "Counted only while the app runs: the count starts again at 0 after a restart. An answer that is already being written can pass the limit.",
+        advanced: false,
+    },
+    SwarmLimit {
+        key: "swarm_max_total_cost_micros",
+        label: "Cost in total, in your provider's currency",
+        unit: 1_000_000,
+        help: "No provider reports what a call costs, so while this is set no paid cloud model that uses your key is started. Command-line tools are not counted.",
+        advanced: false,
+    },
+    SwarmLimit {
+        key: "swarm_max_lifetime_spawns",
+        label: "Model sessions started in total",
+        unit: 1,
+        help: "Counted only while the app runs: the count starts again at 0 after a restart. It can only lower the built-in ceiling.",
+        advanced: false,
+    },
+    SwarmLimit {
+        key: "swarm_max_concurrent_cold_starts",
+        label: "Models starting up at the same time",
+        unit: 1,
+        help: "A further start is refused while this many models are starting.",
+        advanced: true,
+    },
+    SwarmLimit {
+        key: "swarm_max_concurrent_work_units",
+        label: "Microtasks worked on at the same time",
+        unit: 1,
+        help: "A chat that belongs to no microtask is not counted.",
+        advanced: true,
+    },
+];
+
+impl SwarmLimit {
+    /// The text of the field for a stored value.
+    pub fn shown(&self, stored: Option<&Value>) -> String {
+        match stored.and_then(Value::as_u64) {
+            Some(whole) if self.unit == 1 => whole.to_string(),
+            Some(scaled) => format!("{:.6}", scaled as f64 / self.unit as f64)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned(),
+            None => stored.map(Value::to_string).unwrap_or_default(),
+        }
+    }
+
+    /// The value to store for a typed text; `Ok(None)` for an empty field, which sets no limit.
+    pub fn parse(&self, typed: &str) -> Result<Option<u64>, &'static str> {
+        let typed = typed.trim();
+        if typed.is_empty() {
+            return Ok(None);
+        }
+        let number = if self.unit == 1 {
+            typed.parse::<u64>().ok()
+        } else {
+            typed
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'.')
+                .then(|| typed.parse::<f64>().ok())
+                .flatten()
+                .map(|number| number * self.unit as f64)
+                .filter(|scaled| *scaled < i64::MAX as f64)
+                .map(|scaled| scaled.round() as u64)
+        };
+        number
+            .filter(|number| (1..=i64::MAX as u64).contains(number))
+            .map(Some)
+            .ok_or(if self.unit == 1 {
+                "Type a whole number above zero, or leave the field empty for no limit."
+            } else {
+                "Type a number above zero, or leave the field empty for no limit."
+            })
+    }
+}
+
+/// The objects of `settings_state` whose keys are kept one by one.
+const SETTINGS_OBJECTS: [&str; 4] = ["settings", "custom_theme_tokens", "editor_prefs", "syntax_palette"];
+
+/// The part of `loaded` that `written`, this build's own writing of the same state, does not have.
+fn not_written_by_this_build(
+    loaded: &serde_json::Map<String, Value>,
+    written: &Value,
+) -> serde_json::Map<String, Value> {
+    let mut kept = serde_json::Map::new();
+    for (key, value) in loaded {
+        match written.get(key) {
+            None => {
+                kept.insert(key.clone(), value.clone());
+            }
+            Some(written) if SETTINGS_OBJECTS.contains(&key.as_str()) => {
+                let Some(value) = value.as_object() else {
+                    continue;
+                };
+                let extra: serde_json::Map<String, Value> = value
+                    .iter()
+                    .filter(|(key, _)| written.get(key.as_str()).is_none())
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect();
+                if !extra.is_empty() {
+                    kept.insert(key.clone(), Value::Object(extra));
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    kept
 }
 
 impl WorkspaceSettingsState {
+    /// The stored value of a run limit, `None` when no limit is set. A value that is not a whole number is
+    /// returned as it is, so that it can be seen and corrected.
+    pub fn swarm_limit_value(&self, key: &str) -> Option<&Value> {
+        self.preserved
+            .get("settings")?
+            .get(key)
+            .filter(|value| !value.is_null())
+    }
+
+    /// Set a run limit, or with `None` take it away. Taking it away stores `null`, so that the change is not lost
+    /// when the settings are loaded again.
+    pub fn set_swarm_limit(&mut self, key: &str, value: Option<u64>) {
+        let settings = self
+            .preserved
+            .entry("settings".to_owned())
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if let Some(settings) = settings.as_object_mut() {
+            settings.insert(key.to_owned(), value.map_or(Value::Null, Value::from));
+        }
+    }
+
     /// The chord currently assigned to `action_id`, if present.
     pub fn chord_for(&self, action_id: &str) -> Option<&str> {
         self.keybindings
@@ -725,7 +881,7 @@ impl WorkspaceSettingsState {
             .iter()
             .map(|b| serde_json::json!({ "action": b.action_id, "chord": b.chord }))
             .collect();
-        serde_json::json!({
+        let mut written = serde_json::json!({
             "schema_id": WORKSPACE_SETTINGS_SCHEMA_ID,
             "theme": self.theme.as_str(),
             "custom_theme_tokens": {},
@@ -742,7 +898,22 @@ impl WorkspaceSettingsState {
             "editor_prefs": self.editor_prefs.to_json(),
             "syntax_palette": self.syntax_palette.to_json(),
             "editor_keybindings": Value::Array(editor_keybindings),
-        })
+        });
+        if let Some(written) = written.as_object_mut() {
+            for (key, value) in &self.preserved {
+                match (written.get_mut(key).and_then(Value::as_object_mut), value.as_object()) {
+                    (Some(own), Some(extra)) => {
+                        for (key, value) in extra {
+                            own.entry(key.clone()).or_insert_with(|| value.clone());
+                        }
+                    }
+                    _ => {
+                        written.entry(key.clone()).or_insert_with(|| value.clone());
+                    }
+                }
+            }
+        }
+        written
     }
 }
 
@@ -770,6 +941,7 @@ pub fn default_workspace_settings_state() -> WorkspaceSettingsState {
         editor_prefs: EditorPrefs::default(),
         syntax_palette: SyntaxPalette::default(),
         editor_keybindings: Vec::new(),
+        preserved: serde_json::Map::new(),
     }
 }
 
@@ -1030,7 +1202,7 @@ pub fn normalize_workspace_settings_state(
         None => fallback.editor_keybindings.clone(),
     };
 
-    WorkspaceSettingsState {
+    let mut state = WorkspaceSettingsState {
         theme,
         reduce_motion,
         keybindings,
@@ -1041,7 +1213,10 @@ pub fn normalize_workspace_settings_state(
         editor_prefs,
         syntax_palette,
         editor_keybindings,
-    }
+        preserved: serde_json::Map::new(),
+    };
+    state.preserved = not_written_by_this_build(obj, &state.to_settings_state());
+    state
 }
 
 /// Resolve the operating-system timezone to an IANA tzdb identifier, with a
@@ -1500,6 +1675,46 @@ mod tests {
             got.chord_for("app.command_palette.open"),
             Some("Mod-Shift-p"),
         );
+    }
+
+    #[test]
+    fn a_save_keeps_the_limits_and_the_keys_this_build_does_not_edit() {
+        let fallback = default_workspace_settings_state();
+        let stored = serde_json::json!({
+            "schema_id": WORKSPACE_SETTINGS_SCHEMA_ID,
+            "later_feature": { "on": true },
+            "settings": { "swarm_max_total_tokens": 5000, "later_choice": "x" },
+        });
+        let mut state = normalize_workspace_settings_state(&stored, &fallback);
+        state.theme = WorkspaceTheme::Light;
+        let saved = state.to_settings_state();
+        assert_eq!(saved["later_feature"], stored["later_feature"]);
+        assert_eq!(saved["settings"]["later_choice"], "x");
+        assert_eq!(saved["settings"]["swarm_max_total_tokens"], 5000);
+
+        // A change made while the settings were still loading keeps what the store holds.
+        let mut early = fallback.clone();
+        early.theme = WorkspaceTheme::Light;
+        let merged = merge_loaded_settings_preserving_local_changes(&stored, &fallback, &early);
+        assert_eq!(merged.to_settings_state()["settings"]["swarm_max_total_tokens"], 5000);
+
+        state.set_swarm_limit("swarm_max_total_tokens", None);
+        let merged = merge_loaded_settings_preserving_local_changes(&stored, &fallback, &state);
+        assert_eq!(merged.swarm_limit_value("swarm_max_total_tokens"), None);
+    }
+
+    #[test]
+    fn a_limit_field_takes_only_a_number_above_zero_or_nothing() {
+        let memory = &SWARM_LIMITS[0];
+        let tokens = &SWARM_LIMITS[1];
+        assert_eq!(memory.parse(" "), Ok(None));
+        assert_eq!(memory.parse("2.5"), Ok(Some(5 << 29)));
+        assert_eq!(memory.shown(Some(&Value::from(5_u64 << 29))), "2.5");
+        for nonsense in ["0", "-1", "lots", "1e9", "1.2.3", "."] {
+            assert!(memory.parse(nonsense).is_err(), "{nonsense}");
+        }
+        assert!(tokens.parse("1.5").is_err());
+        assert_eq!(tokens.parse("5000"), Ok(Some(5000)));
     }
 
     #[test]

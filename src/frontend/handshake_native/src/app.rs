@@ -23827,6 +23827,7 @@ impl HandshakeApp {
                 | O::ViewModeChanged(_) | O::CalendarTimezoneChanged(_)
                 | O::KeybindingChanged { .. } | O::KeybindingReset { .. }
                 | O::SwarmBoardDefaultOpenChanged(_) | O::SwarmModelSessionsMaxConcurrentChanged(_)
+                | O::SwarmLimitChanged { .. }
                 | O::ResetLayout
                 | O::EditorPrefsChanged(_) | O::SyntaxPaletteChanged(_)
                 | O::EditorKeybindingChanged { .. } | O::EditorKeybindingReset { .. }
@@ -23840,6 +23841,11 @@ impl HandshakeApp {
             }
             O::EngineProfileMutationRequested { token, request } => {
                 self.dispatch_engine_profile_request(token, Some(request));
+                true
+            }
+            O::SwarmLimitChanged { key, value } => {
+                self.workspace_settings.set_swarm_limit(key, value);
+                self.schedule_settings_save();
                 true
             }
             O::SwarmModelSessionsMaxConcurrentChanged(value) => {

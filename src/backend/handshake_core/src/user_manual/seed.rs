@@ -4435,7 +4435,14 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  `swarm_max_total_tokens`, `swarm_max_total_cost_micros`, \
                  `swarm_max_committed_memory_bytes`. Settings that cannot be read, or a key that \
                  is not a whole number, refuse the launch. The coordinator's `effective_budget` \
-                 returns the budget in force.",
+                 returns the budget in force.\n\n\
+                 In the app these limits are set under Settings > Swarm; the two on starting at \
+                 the same time and on microtasks are under Advanced there. An empty field sets no \
+                 limit, and a save keeps the settings that the app does not edit. Token, cost and \
+                 session counts are kept by the running app only: after a restart they start again \
+                 at 0, while the limits stay. A launch that a limit refuses answers 409 with a code \
+                 that names the limit, such as token_limit_reached or memory_limit_reached, and \
+                 Operator Chat says it in words.",
             ),
             section(
                 "workflows",
@@ -9000,6 +9007,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 launch_failed_closed / model_lane_error / recorder_error (fail-closed authority path)"
                 .into(),
             "409 folder_in_use (another launch still runs in this folder or Git repository)".into(),
+            "409 a limit under Settings > Swarm refused the launch (the code names it, such as token_limit_reached)".into(),
             "409 validator_runner_refused / artifact_approval_id_used / routing_decision_refused (see Review an artifact with a validator)".into(),
             "503 earlier_runs_not_listed_yet (the list of earlier chats is not complete after a start)".into(),
             "500 selection_audit_failed (durable selection audit write failed)".into(),

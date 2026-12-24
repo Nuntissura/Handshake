@@ -59,6 +59,7 @@ use crate::module_switcher::{ModuleId, MODULE_DEFINITIONS, pane_type_tab_id};
 use crate::pane_registry::PaneType;
 
 use crate::workspace_settings::{
+    SwarmLimit, SWARM_LIMITS,
     find_keybinding_conflicts, keybinding_label_for_conflict, normalize_chord_input,
     setting_matches_query, Keybinding, NotYetWiredSetting, SettingsViewMode,
     WorkspaceSettingsState, WorkspaceTheme, ABOUT_APP_NAME, ABOUT_VERSION, APP_KEYBINDING_ACTIONS,
@@ -685,6 +686,8 @@ pub enum SettingsOutcome {
     /// The Swarm board default-open checkbox was toggled. WIRED.
     SwarmBoardDefaultOpenChanged(bool),
     SwarmModelSessionsMaxConcurrentChanged(usize),
+    /// A run limit was set, or with `None` taken away. `key` is one of [`crate::workspace_settings::SWARM_LIMITS`].
+    SwarmLimitChanged { key: &'static str, value: Option<u64> },
     /// The Reset panes & drawers button was clicked (same action as VIEW > Reset Layout). WIRED.
     ResetLayout,
     /// Settings -> Model Session requested the same launch dialog as Run / command palette. WIRED.
@@ -847,8 +850,60 @@ impl DialogState {
             editor_prefs: live.editor_prefs,
             syntax_palette: live.syntax_palette.clone(),
             editor_keybindings: live.editor_keybindings.clone(),
+            preserved: live.preserved.clone(),
         }
     }
+}
+
+/// One run limit: its field, the button that sets it, and one line that says what is in force or what is wrong.
+fn swarm_limit_row(
+    ui: &mut egui::Ui,
+    limit: &SwarmLimit,
+    settings: &WorkspaceSettingsState,
+    state: &mut DialogState,
+    outcome: &mut SettingsOutcome,
+) {
+    let stored = settings.swarm_limit_value(limit.key);
+    let mut draft = state
+        .draft_for(limit.key)
+        .map(str::to_owned)
+        .unwrap_or_else(|| limit.shown(stored));
+    let author_id = format!("settings.swarm.limit.{}", limit.key);
+    ui.horizontal(|ui| {
+        ui.label(limit.label);
+        let input = ui.add(
+            egui::TextEdit::singleline(&mut draft)
+                .desired_width(120.0)
+                .hint_text("no limit"),
+        );
+        set_author_id_and_label(ui, input.id, &author_id, limit.label);
+        if input.changed() {
+            state.set_draft(limit.key, draft.clone());
+        }
+        let parsed = limit.parse(&draft);
+        let changed = matches!(parsed, Ok(value) if value.map(serde_json::Value::from).as_ref() != stored);
+        let set = ui.add_enabled(changed, egui::Button::new("Set"));
+        set_author_id(ui, set.id, &format!("{author_id}.set"));
+        if let (true, Ok(value)) = (set.clicked() && *outcome == SettingsOutcome::None, parsed) {
+            *outcome = SettingsOutcome::SwarmLimitChanged {
+                key: limit.key,
+                value,
+            };
+        }
+    });
+    let (line, wrong) = match limit.parse(&draft) {
+        Err(message) => (message.to_owned(), true),
+        Ok(None) => (format!("No limit set, works as now. {}", limit.help), false),
+        Ok(Some(_)) => (limit.help.to_owned(), false),
+    };
+    let text = egui::RichText::new(&line).small();
+    let text = if wrong {
+        text.color(ui.visuals().error_fg_color)
+    } else {
+        text.weak()
+    };
+    let status = ui.add(egui::Label::new(text).wrap());
+    set_author_id_and_label(ui, status.id, &format!("{author_id}.status"), &line);
 }
 
 /// Render the settings dialog overlay and return the [`SettingsOutcome`] for this frame.
@@ -1776,7 +1831,7 @@ fn render_sections(
         query,
         &[
             "swarm", "board", "reconcile", "resource", "poll", "model", "sessions",
-            "concurrency", "concurrent",
+            "concurrency", "concurrent", "limit", "limits", "memory", "tokens", "cost", "advanced", "microtasks",
         ],
     );
     if section_visible(selected_section, "swarm") && show_swarm {
@@ -1894,6 +1949,29 @@ fn render_sections(
                         outcome = SettingsOutcome::SwarmModelSessionsMaxConcurrentChanged(selected);
                     }
                 });
+                ui.separator();
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "Limits apply from the next model session you start. An empty field means no limit is set, and everything works as now.",
+                        )
+                        .small()
+                        .weak(),
+                    )
+                    .wrap(),
+                );
+                for limit in SWARM_LIMITS.iter().filter(|limit| !limit.advanced) {
+                    swarm_limit_row(ui, limit, settings, state, &mut outcome);
+                }
+                let advanced = egui::CollapsingHeader::new("Advanced")
+                    .id_salt("settings.swarm.advanced")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        for limit in SWARM_LIMITS.iter().filter(|limit| limit.advanced) {
+                            swarm_limit_row(ui, limit, settings, state, &mut outcome);
+                        }
+                    });
+                set_author_id(ui, advanced.header_response.id, "settings.swarm.advanced");
             });
         keep_section_choice(ui, "swarm", &swarm_header.header_response);
         set_author_id(
