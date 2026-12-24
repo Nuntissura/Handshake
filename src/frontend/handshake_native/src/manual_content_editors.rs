@@ -1693,7 +1693,20 @@ fn wiki_projection_body() -> String {
 }
 
 fn code_files_body() -> String {
-    "Opening. A code file is opened as text only when it is UTF-8 (with or without a byte order mark), holds no \
+    "\
+The code folder (left rail, Files activity, lower panel). code-explorer.open-folder shows the normal Windows \
+window; the chosen folder is listed and becomes the workspace folder (as FILE > Open Workspace does). \
+code-explorer.open-file opens any one file. A folder is read only when it is opened, .git is not shown, links \
+are shown and not followed out of the folder. code-explorer.row.<path below the folder> opens a file or a \
+folder; code-explorer.page-up / page-down move through a long folder. code-explorer.new-file, new-folder, \
+rename and delete (also on a row's right-click menu) ask in code-explorer.dialog (code-explorer.name, \
+code-explorer.confirm, code-explorer.cancel); delete goes to the Windows Recycle Bin, and a file with unsaved \
+code is not renamed or deleted. Opening a folder or file with the Windows window, new, rename and delete are \
+for the person at the computer; a model opens and reads the files of the folder the person opened. After a \
+restart the tree of that folder is shown again for its workspace; the workspace folder for terminals and model \
+sessions is chosen again. A file or folder that cannot go to the Recycle Bin (a drive without one, or an item \
+too large for it) is not deleted and the status line says so.\n\n\
+Opening. A code file is opened as text only when it is UTF-8 (with or without a byte order mark), holds no \
 NUL byte and is at most 10 MB; otherwise the status line says in plain words why it is not opened.\n\n\
 Saving (Ctrl+S, FILE > Save) keeps the byte order mark and the line endings of the file (CRLF stays CRLF; a \
 file with mixed line endings is written as typed). The content of the file is compared with what was opened or \

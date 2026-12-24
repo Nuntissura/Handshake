@@ -88,7 +88,7 @@ impl HandshakeApp {
     }
 
     /// The recovery folder of the account that signed in to this shell.
-    fn unsaved_code_dir(&mut self) -> Option<std::path::PathBuf> {
+    pub(super) fn unsaved_code_dir(&mut self) -> Option<std::path::PathBuf> {
         if self.code_files.unsaved.dir.is_none() {
             self.code_files.unsaved.dir = self
                 .local_account

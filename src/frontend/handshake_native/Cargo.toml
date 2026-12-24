@@ -407,7 +407,13 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
     "Win32_Storage_Xps",
+    # Code files: rename without replacing.
+    "Win32_Storage_FileSystem",
 ] }
+# Delete to the Recycle Bin (code files): `IFileOperation` says before each delete whether the item goes to the
+# bin, and windows-sys has no COM interfaces. Both crates are in Cargo.lock already (accesskit_windows).
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows-core = "0.61"
 # image: the production Windows screenshot path encodes the captured GDI bitmap to PNG. The cross-platform
 # `image` runtime dep in [dependencies] (MT-014, features png+jpeg+webp+gif) now covers this Windows use
 # (png is included), so the previous cfg(windows)-only `image = {png}` declaration is REMOVED here to keep

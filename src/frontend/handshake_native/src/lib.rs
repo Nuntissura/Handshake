@@ -23,6 +23,8 @@ pub mod atelier_side_panel;
 pub mod atelier_panel;
 pub mod backend_client;
 pub mod canvas_board;
+// The tree of a code folder (no screen toolkit).
+pub mod code_explorer;
 pub mod code_editor;
 pub mod command_palette;
 pub mod command_registry;

@@ -18,6 +18,7 @@ pub(super) struct CodeFiles {
     looked: Arc<Mutex<Option<Looked>>>,
     last_look: Option<std::time::Instant>,
     pub(super) unsaved: super::code_recovery_view::UnsavedCode,
+    pub(super) explorer: super::code_explorer_view::Explorer,
 }
 
 impl CodeFiles {
@@ -71,6 +72,7 @@ impl HandshakeApp {
         self.apply_looked(ctx);
         self.look_at_open_files(ctx);
         self.drive_conflict_dialog(ctx);
+        self.drive_code_explorer(ctx);
         self.keep_unsaved_code(Some(ctx), false);
     }
 

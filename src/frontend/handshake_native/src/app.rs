@@ -4,6 +4,8 @@
 //! driveable headlessly by egui_kittest.
 
 mod code_documents;
+mod code_explorer_view;
+mod code_files;
 mod code_files_view;
 mod code_recovery_view;
 mod journal_editor;
@@ -25704,6 +25706,11 @@ impl HandshakeApp {
             match self.bind_workspace_root(&target_workspace_id, dialog.path.trim()) {
                 Ok(()) => match self.project_tabs.workspace_root_text(&target_workspace_id) {
                     Ok(root) => {
+                        // The person who opens a folder also sees its files.
+                        if !code_explorer_view::by_model(ctx) {
+                            let folder = code_documents::plain(std::path::Path::new(&root));
+                            self.open_chosen_folder(ctx, &target_workspace_id, folder.into());
+                        }
                         self.terminal_launch_status = Some(format!(
                                 "Terminal: WorkspaceRootBound workspace_id={target_workspace_id} root={root}; retry terminal launch"
                             ));
@@ -40707,13 +40714,20 @@ impl HandshakeApp {
             crate::person_view::forget_shown_width(ctx, "left-rail");
         }
         let rail_width = crate::person_view::panel_width(ctx, "left-rail", 220.0);
+        let explorer_shown = rail_open && self.left_rail.state.files_open;
+        let mut explorer_actions = Vec::new();
         let rail_event = {
             let left_rail = &mut self.left_rail;
+            let explorer = &mut self.code_files.explorer;
+            let explorer_workspace = self.active_project_id.as_str();
             let rail = egui::SidePanel::left("left-rail")
                 .resizable(rail_open)
                 .min_width(if rail_open { 180.0 } else { 40.0 })
                 .default_width(if rail_open { rail_width } else { 40.0 })
                 .show(ctx, |ui| {
+                    if explorer_shown {
+                        explorer_actions = explorer.show(ui, explorer_workspace);
+                    }
                     left_rail.show(ui, rail_open, &quick_link_entries, left_rail_colors)
                 });
             if rail_open {
@@ -40726,6 +40740,7 @@ impl HandshakeApp {
                 ctx.request_repaint();
             }
         }
+        self.apply_explorer_actions(ctx, explorer_actions);
         // MT-020 explorer-row rename: drain any delivered PATCH result, then render the rename dialog.
         self.drive_rename(ctx);
         self.drive_dirty_code_tab_close_dialog(ctx);
@@ -44265,6 +44280,7 @@ impl eframe::App for HandshakeApp {
     /// events here is exactly the path the in-process steering test proves.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if raw_input.viewport_id == egui::ViewportId::ROOT {
+            code_explorer_view::note_model_acting(ctx, false);
             let windows = self.mcp_window_registry();
             windows.install_output_plugin(ctx);
             if windows.divider_witness.is_active() { ctx.enable_accesskit(); }
@@ -44304,6 +44320,7 @@ impl eframe::App for HandshakeApp {
         };
         if !events.is_empty() {
             self.mcp_window_registry().note_model_acted();
+            code_explorer_view::note_model_acting(ctx, true);
             raw_input.events.extend(events);
         }
     }

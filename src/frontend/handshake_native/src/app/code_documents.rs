@@ -406,6 +406,26 @@ pub(super) fn records_to_restore(dir: &Path, workspace_id: &str) -> Vec<Unsaved>
     found
 }
 
+/// The folder the person opened in each workspace, kept beside the unsaved code of the account.
+pub(super) fn opened_folders(dir: &Path) -> HashMap<String, String> {
+    std::fs::read(dir.join("code-folders.map"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub(super) fn remember_folder(dir: &Path, workspace_id: &str, folder: &str) -> std::io::Result<()> {
+    let mut folders = opened_folders(dir);
+    folders.insert(workspace_id.to_owned(), folder.to_owned());
+    std::fs::create_dir_all(dir)?;
+    let temporary = dir.join("code-folders.tmp");
+    let mut file = std::fs::File::create(&temporary)?;
+    file.write_all(&serde_json::to_vec(&folders)?)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temporary, dir.join("code-folders.map"))
+}
+
 enum Job {
     Write(PathBuf, Unsaved, TextBuffer),
     Remove(PathBuf, String, String),
@@ -577,6 +597,12 @@ mod tests {
         keeper.remove(data.path(), "x", "a");
         assert!(keeper.flush(Duration::from_secs(10)));
         assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+
+        // The folder the person opened is remembered for its workspace, and is no record of unsaved text.
+        remember_folder(data.path(), "w", "C:/a").unwrap();
+        remember_folder(data.path(), "x", "C:/b").unwrap();
+        assert_eq!(opened_folders(data.path()).get("w").map(String::as_str), Some("C:/a"));
+        assert!(records_to_restore(data.path(), "w").is_empty());
     }
 
     #[test]
