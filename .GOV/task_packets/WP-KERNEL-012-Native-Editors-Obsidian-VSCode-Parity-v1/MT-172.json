@@ -68911,5 +68911,13 @@
     "amends": "host_lead_20261224_release_last_head_89ebb72d",
     "slot_c_clone": "MT-172/r52/c8-core, checked out at the named head after the library build has ended, commit and tree checked against the record before the build",
     "why": "cargo compares file times: the files of r52/last-head are older than the end of the library build, so old parts could be kept; in c8-core only the changed files are written, after that build"
+  },
+  "host_lead_20261224_release_last_head_89ebb72d_amendment_2": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "amends": "host_lead_20261224_release_last_head_89ebb72d",
+    "fact": "library tests of c5c85ef2 not built: linker misses a symbol with one wrong bit (handshace_core), exit 101 after 1214 s, no source error",
+    "released_slot_c": "either the same link command once more, if the object files are still there and hold no wrong name; or, after the 5 programs, the library tests from 89ebb72d (or its named successor), debuginfo=0 for this crate, -j 1",
+    "replaces": "counts_from_before.c5c85ef2, unless the repeated linking succeeds"
   }
 }
