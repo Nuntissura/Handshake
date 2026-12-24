@@ -3390,7 +3390,7 @@ fn loom_document_score(
     if !loom_search_path_matches(filters, &[&row.rich_document_id, &document_id, &row.title]) {
         return Ok(None);
     }
-    let content = row.content_json.to_string();
+    let content = note_plain_text(&row.content_json);
     Ok(loom_graph_match_score(
         matcher,
         fuzzy_query,
@@ -3727,7 +3727,9 @@ pub(crate) async fn search_loom_graph(
                     if page.is_empty() {
                         break;
                     }
-                    results.extend(read_graph_hits(&db, &workspace_id, page).await?);
+                    results.extend(
+                        read_graph_hits(&db, &workspace_id, page, &query, &filters).await?,
+                    );
                 }
                 Ok(SearchAnswer {
                     results,
@@ -3744,6 +3746,8 @@ async fn read_graph_hits(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
     hits: Vec<GraphHit>,
+    query: &str,
+    filters: &LoomSearchFilters,
 ) -> StorageResult<Vec<LoomGraphSearchResult>> {
     let (mut blocks, mut entities, mut documents) = (Vec::new(), Vec::new(), Vec::new());
     for hit in hits.iter().filter(|hit| hit.result.is_none()) {
@@ -3787,7 +3791,7 @@ async fn read_graph_hits(
             results.push(*result);
         } else if hit.source_kind == LoomSearchSourceKind::Document {
             if let Some(row) = documents.remove(&hit.ref_id) {
-                results.push(document_result(row, hit.score)?);
+                results.push(document_result(row, hit.score, query, filters)?);
             }
         } else if ENTITY_SOURCE_KINDS.contains(&hit.source_kind) {
             results.extend(
@@ -3799,7 +3803,7 @@ async fn read_graph_hits(
             results.extend(
                 blocks
                     .remove(&hit.ref_id)
-                    .map(|block| block_result(block, hit.score)),
+                    .map(|block| block_result(block, hit.score, query, filters)),
             );
         }
     }
@@ -3827,7 +3831,12 @@ async fn reader_records<R: SurrealValue>(
     .map_err(map_err)
 }
 
-fn block_result(block: LoomBlock, score: f64) -> LoomGraphSearchResult {
+fn block_result(
+    block: LoomBlock,
+    score: f64,
+    query: &str,
+    filters: &LoomSearchFilters,
+) -> LoomGraphSearchResult {
     LoomGraphSearchResult {
         result_kind: LoomSearchResultKind::LoomBlock,
         source_kind: source_kind(&block),
@@ -3841,7 +3850,7 @@ fn block_result(block: LoomBlock, score: f64) -> LoomGraphSearchResult {
             .derived
             .full_text_index
             .as_deref()
-            .map(loom_search_excerpt)
+            .map(|text| loom_search_excerpt_at(text, query, filters))
             .unwrap_or_default(),
         metadata: loom_retrieval_bias_metadata(&block, score),
         block: Some(block),
@@ -3870,17 +3879,19 @@ fn entity_result(
     }
 }
 
-fn document_result(row: RichDocumentSearchRow, score: f64) -> StorageResult<LoomGraphSearchResult> {
+fn document_result(
+    row: RichDocumentSearchRow,
+    score: f64,
+    query: &str,
+    filters: &LoomSearchFilters,
+) -> StorageResult<LoomGraphSearchResult> {
     let document_id = opt_record_key(row.document_id, "documents")?;
     Ok(LoomGraphSearchResult {
         result_kind: LoomSearchResultKind::KnowledgeEntity,
         source_kind: LoomSearchSourceKind::Document,
         ref_id: row.rich_document_id.clone(),
         title: row.title,
-        excerpt: loom_search_excerpt(&crate::knowledge_wiki::compiler::prosemirror_excerpt(
-            &row.content_json,
-            240,
-        )),
+        excerpt: loom_search_excerpt_at(&note_plain_text(&row.content_json), query, filters),
         block: None,
         score,
         metadata: json!({
@@ -5658,9 +5669,85 @@ pub(crate) async fn test_insert_loom_traversal_perf_fixture(
     Ok(start_block_id)
 }
 
+/// The words of a note as a person reads them: text runs of a block are joined, so that formatting does
+/// not split a word, each block is a line, and links and code count with what they show. No key or node
+/// name of the stored JSON is in it.
+fn note_plain_text(content: &JsonValue) -> String {
+    fn push(out: &mut String, value: &str) {
+        out.push(' ');
+        out.push_str(value);
+        out.push(' ');
+    }
+    fn walk(node: &JsonValue, out: &mut String, depth: usize) {
+        if depth > 64 {
+            return;
+        }
+        if let Some(text) = node.get("text").and_then(JsonValue::as_str) {
+            out.push_str(text);
+        }
+        for key in ["code", "label", "refValue"] {
+            if let Some(value) = node.get("attrs").and_then(|attrs| attrs.get(key)).and_then(JsonValue::as_str) {
+                push(out, value);
+            }
+        }
+        for mark in node.get("marks").and_then(JsonValue::as_array).into_iter().flatten() {
+            if let Some(href) = mark.pointer("/attrs/href").and_then(JsonValue::as_str) {
+                push(out, href);
+            }
+        }
+        if let Some(children) = node.get("content").and_then(JsonValue::as_array) {
+            for child in children {
+                walk(child, out, depth + 1);
+            }
+            out.push('\n');
+        } else if node.get("type").and_then(JsonValue::as_str) == Some("hardBreak") {
+            out.push('\n');
+        }
+    }
+    let mut out = String::new();
+    walk(content, &mut out, 0);
+    out
+}
+
+/// The excerpt of a search result: the first line that has a searched word, from a little before it, so
+/// that the result shows the place. The start of the text when only a name matched.
+fn loom_search_excerpt_at(text: &str, query: &str, filters: &LoomSearchFilters) -> String {
+    let pattern = if filters.is_regex {
+        query.to_owned()
+    } else {
+        query.split_whitespace().map(regex::escape).collect::<Vec<_>>().join("|")
+    };
+    let pattern = if filters.case_sensitive { pattern } else { format!("(?i:{pattern})") };
+    let place = Regex::new(&pattern)
+        .ok()
+        .filter(|_| !query.trim().is_empty())
+        .and_then(|regex| text.lines().find_map(|line| regex.find(line).map(|found| (line, found.start()))));
+    let Some((line, at)) = place else {
+        return loom_search_excerpt(text);
+    };
+    let before = line[..at].chars().count();
+    if before <= 40 {
+        return loom_search_excerpt(line);
+    }
+    let cut: String = line.chars().skip(before - 40).collect();
+    format!("\u{2026}{}", loom_search_excerpt(&cut))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_is_searched_by_its_words_and_shows_where() {
+        let note = json!({"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "x ".repeat(200)}]},
+            {"type": "paragraph", "content": [
+                {"type": "text", "text": "The ket"},
+                {"type": "text", "text": "tle boils", "marks": [{"type": "bold"}]}]}]});
+        let text = note_plain_text(&note);
+        assert!(!text.contains("paragraph"), "the stored form is not searched");
+        assert_eq!(loom_search_excerpt_at(&text, "KETTLE", &LoomSearchFilters::default()), "The kettle boils");
+    }
 
     #[test]
     fn loom_folder_sibling_key_is_injective_for_legal_adversarial_components() {
