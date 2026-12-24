@@ -34,10 +34,15 @@ use uuid::Uuid;
 
 use super::{
     atelier_event_sql, collections::collections_event_family, event_ref_for_text,
-    media::MEDIA_ORIGINAL_RETENTION_CLASS, reject_legacy_runtime_ref, search::normalize_tag,
-    AtelierError, AtelierResult, AtelierStore, PreparedAtelierEvent, RecordEventBindings,
+    media::NewMediaAsset, media::MEDIA_ORIGINAL_RETENTION_CLASS, reject_legacy_runtime_ref,
+    search::normalize_tag, AtelierError, AtelierResult, AtelierStore, PreparedAtelierEvent,
+    RecordEventBindings,
 };
-use crate::storage::artifacts::sha256_hex;
+use crate::storage::artifacts::{
+    artifact_root_rel, remove_file_artifact, resolve_workspace_root, sha256_hex,
+    write_file_artifact, ArtifactClassification, ArtifactLayer, ArtifactManifest,
+    ArtifactPayloadKind,
+};
 use crate::storage::surreal::keyed_lock::LockKey;
 
 struct IntakeRow(serde_json::Map<String, serde_json::Value>);
@@ -117,6 +122,65 @@ pub mod intake_event_family {
 }
 
 const MAX_INBOX_FOLDER_SCAN_FILES: usize = 1000;
+
+/// Largest picture the folder import takes.
+pub const MAX_FOLDER_PICTURE_BYTES: usize = 64 * 1024 * 1024;
+
+/// One picture of a folder the person chose. The bytes travel; no path does.
+#[derive(Clone, Debug)]
+pub struct FolderPicture {
+    /// sha256 of the chosen folder's path, made by the desktop: the same folder resumes its batch.
+    pub folder_ref: String,
+    pub folder_label: String,
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+    pub account_ref: String,
+}
+
+/// The item one picture became.
+#[derive(Clone, Debug)]
+pub struct FolderPictureImport {
+    pub batch_id: Uuid,
+    pub item: IntakeItem,
+    pub already_imported: bool,
+}
+
+/// Why a picture was not taken. `Refused` concerns this picture or its batch and names the reason.
+#[derive(Debug)]
+pub enum FolderPictureError {
+    Refused(&'static str),
+    Store(AtelierError),
+}
+
+impl From<AtelierError> for FolderPictureError {
+    fn from(error: AtelierError) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// The picture type the bytes themselves declare, after they have been read as that picture. WebP has
+/// no decoder here, so only its container length is checked.
+fn folder_picture_mime(bytes: &[u8]) -> Result<&'static str, FolderPictureError> {
+    let broken = FolderPictureError::Refused("broken_picture");
+    let (mime, format) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        ("image/png", image::ImageFormat::Png)
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        ("image/jpeg", image::ImageFormat::Jpeg)
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        let declared = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        return if (declared as u64) + 8 <= bytes.len() as u64 {
+            Ok("image/webp")
+        } else {
+            Err(broken)
+        };
+    } else {
+        return Err(FolderPictureError::Refused("not_a_picture"));
+    };
+    image::ImageReader::with_format(std::io::Cursor::new(bytes), format)
+        .decode()
+        .map_err(|_| broken)?;
+    Ok(mime)
+}
 
 /// Lifecycle lane for an intake item. `Pending` is the untriaged inbox lane.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -2734,6 +2798,164 @@ impl AtelierStore {
             workspace_id: row.get("workspace_id"),
             linked_by: row.get("linked_by"),
             linked_at_utc: row.get("linked_at_utc"),
+        })
+    }
+
+    /// Take one picture of a chosen folder into the folder's batch: its bytes go into the
+    /// ArtifactStore, the account's media asset is made (one per content), and a pending item points
+    /// at the stored payload. Sending the same file again changes nothing, so a stopped import goes on
+    /// where it was.
+    pub async fn import_folder_picture(
+        &self,
+        picture: FolderPicture,
+    ) -> Result<FolderPictureImport, FolderPictureError> {
+        let FolderPicture {
+            folder_ref,
+            folder_label,
+            file_name,
+            bytes,
+            account_ref,
+        } = picture;
+        if folder_ref.len() != 64 || !folder_ref.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(FolderPictureError::Refused("folder_ref"));
+        }
+        if file_name.trim().is_empty()
+            || file_name.len() > 512
+            || file_name.contains(['/', '\\'])
+            || file_name == "."
+            || file_name == ".."
+        {
+            return Err(FolderPictureError::Refused("file_name"));
+        }
+        if bytes.len() > MAX_FOLDER_PICTURE_BYTES {
+            return Err(FolderPictureError::Refused("picture_too_large"));
+        }
+        let (bytes, mime) = tokio::task::spawn_blocking(move || {
+            let mime = folder_picture_mime(&bytes);
+            (bytes, mime)
+        })
+        .await
+        .map_err(|error| AtelierError::Internal(format!("reading a picture failed: {error}")))?;
+        let mime = mime?;
+
+        let label = folder_label.trim();
+        let label = if label.is_empty() || reject_legacy_runtime_ref("source_label", label).is_err()
+        {
+            "folder import"
+        } else {
+            label
+        };
+        let batch = self
+            .open_intake_batch(&NewIntakeBatch {
+                idempotency_key: format!(
+                    "folder-import:{}",
+                    sha256_hex(format!("{account_ref}|{folder_ref}").as_bytes())
+                ),
+                source_label: label.to_owned(),
+                source_ref: Some(format!("source://folder-import/{folder_ref}")),
+                mode: IntakeBatchMode::FolderScan,
+                profile_mode: IntakeProfileMode::LooseProfile,
+                character_internal_id: None,
+                target_character_id: None,
+                target_sheet_version_id: None,
+                target_collection_id: None,
+                resume_cursor: None,
+            })
+            .await?;
+        let _picture_guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                batch.batch_id.to_string(),
+                "atelier_intake_item",
+                "folder-import",
+            ))
+            .await;
+
+        let content_hash = sha256_hex(&bytes);
+        let items = self.list_intake_items(batch.batch_id, None).await?;
+        if let Some(item) = items.iter().find(|item| {
+            item.file_name == file_name
+                && item.content_hash.as_deref() == Some(content_hash.as_str())
+        }) {
+            return Ok(FolderPictureImport {
+                batch_id: batch.batch_id,
+                item: item.clone(),
+                already_imported: true,
+            });
+        }
+        if batch.status == BatchStatus::Closed {
+            return Err(FolderPictureError::Refused("batch_closed"));
+        }
+        if items.len() >= MAX_INBOX_FOLDER_SCAN_FILES {
+            return Err(FolderPictureError::Refused("folder_full"));
+        }
+
+        let byte_len = bytes.len() as i64;
+        let workspace_root =
+            resolve_workspace_root().map_err(|error| AtelierError::Internal(error.to_string()))?;
+        let artifact_id = Uuid::now_v7();
+        let manifest = ArtifactManifest {
+            artifact_id,
+            layer: ArtifactLayer::L1,
+            kind: ArtifactPayloadKind::File,
+            mime: mime.to_owned(),
+            filename_hint: Some(file_name.clone()),
+            created_at: Utc::now(),
+            created_by_job_id: None,
+            source_entity_refs: Vec::new(),
+            source_artifact_refs: Vec::new(),
+            content_hash: content_hash.clone(),
+            size_bytes: byte_len as u64,
+            classification: ArtifactClassification::Low,
+            exportable: true,
+            retention_ttl_days: None,
+            pinned: Some(true),
+            hash_basis: Some("atelier-folder-import".to_owned()),
+            hash_exclude_paths: Vec::new(),
+        };
+        write_file_artifact(&workspace_root, &manifest, &bytes)
+            .map_err(|error| AtelierError::Internal(error.to_string()))?;
+        let artifact_ref = format!(
+            "artifact://{}/payload",
+            artifact_root_rel(ArtifactLayer::L1, artifact_id)
+        );
+        if let Err(error) = self
+            .materialize_media_asset(&NewMediaAsset {
+                content_hash: content_hash.clone(),
+                mime: mime.to_owned(),
+                byte_len,
+                source_provenance: Some("folder-import".to_owned()),
+                artifact_ref: artifact_ref.clone(),
+            })
+            .await
+        {
+            if let Err(cleanup) =
+                remove_file_artifact(&workspace_root, ArtifactLayer::L1, artifact_id)
+            {
+                tracing::warn!(target: "handshake_core::atelier", %cleanup, "unused picture payload kept");
+            }
+            // The content hash is unique across accounts, and another account's asset is invisible.
+            return Err(if error.to_string().contains("uq_atelier_media_asset_1") {
+                FolderPictureError::Refused("picture_in_another_library")
+            } else {
+                error.into()
+            });
+        }
+        let item = self
+            .add_intake_item(
+                batch.batch_id,
+                &NewIntakeItem {
+                    source_path: artifact_ref,
+                    file_name,
+                    byte_len,
+                    content_hash: Some(content_hash),
+                },
+            )
+            .await?;
+        Ok(FolderPictureImport {
+            batch_id: batch.batch_id,
+            item,
+            already_imported: false,
         })
     }
 

@@ -148,7 +148,10 @@ impl ArcFaceEmbedder {
     }
 
     fn embed_file(&self, path: &Path) -> Result<Vec<f32>, String> {
-        let image = image::open(path)
+        let image = image::ImageReader::open(path)
+            .and_then(|reader| reader.with_guessed_format())
+            .map_err(image::ImageError::IoError)
+            .and_then(|reader| reader.decode())
             .map_err(|err| format!("decode image for arcface identity: {err}"))?
             .to_rgb8();
         self.embed_image(&image)

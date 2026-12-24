@@ -284,6 +284,12 @@ impl AtelierSidePanel {
         }
     }
 
+    /// Reload the batches and show this one opened.
+    pub fn open_batch(&mut self, batch_id: &str) {
+        self.request_load();
+        self.expand_batch(batch_id);
+    }
+
     fn invalidate_items(&mut self) {
         self.items_generation = self.items_generation.wrapping_add(1);
         self.expanded_counts = None;

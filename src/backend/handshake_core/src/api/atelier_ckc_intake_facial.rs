@@ -927,25 +927,36 @@ async fn facial_analysis_items(
         .owned_media_artifact_refs(refs)
         .await
         .map_err(atelier_error)?;
-    Ok(items
-        .into_iter()
-        .map(|item| {
-            let source_path = item.source_path;
-            let local_path_hint = owned
-                .contains(&source_path)
-                .then(|| resolve_facial_ingest_local_path(&source_path))
-                .flatten();
-            FacialIngestAnalysisItem {
-                item_id: item.item_id.to_string(),
-                source_ref: source_path,
-                local_path_hint,
-                file_name: item.file_name,
-                byte_len: item.byte_len,
-                content_hash: item.content_hash,
-                lane: item.lane.as_str().to_owned(),
+    let mut analysis_items = Vec::with_capacity(items.len());
+    for item in items {
+        let source_path = item.source_path;
+        let mut local_path_hint = owned
+            .contains(&source_path)
+            .then(|| resolve_facial_ingest_local_path(&source_path))
+            .flatten();
+        // A second file with the same content keeps its own payload ref; its asset is the account's
+        // one asset of that content.
+        if local_path_hint.is_none() && parse_native_artifact_payload_ref(&source_path).is_ok() {
+            if let Some(content_hash) = item.content_hash.as_deref() {
+                let asset = store
+                    .get_media_asset_by_hash(content_hash)
+                    .await
+                    .map_err(atelier_error)?;
+                local_path_hint =
+                    asset.and_then(|asset| resolve_facial_ingest_local_path(&asset.artifact_ref));
             }
-        })
-        .collect())
+        }
+        analysis_items.push(FacialIngestAnalysisItem {
+            item_id: item.item_id.to_string(),
+            source_ref: source_path,
+            local_path_hint,
+            file_name: item.file_name,
+            byte_len: item.byte_len,
+            content_hash: item.content_hash,
+            lane: item.lane.as_str().to_owned(),
+        });
+    }
+    Ok(analysis_items)
 }
 
 #[allow(clippy::too_many_arguments)]

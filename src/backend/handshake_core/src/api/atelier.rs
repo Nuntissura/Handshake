@@ -12,7 +12,8 @@
 //! relational fallback exists.
 
 use axum::{
-    extract::{Path, Query, State},
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -25,8 +26,8 @@ use uuid::Uuid;
 
 use crate::api::authority::{authorize_account_session, AccountSessionAuthority};
 use crate::atelier::intake::{
-    IntakeBatchMode, IntakeItemLoomProjection, IntakeLaneCounts, IntakeProfileMode, NewIntakeBatch,
-    NewIntakeItem,
+    FolderPicture, FolderPictureError, IntakeBatchMode, IntakeItemLoomProjection, IntakeLaneCounts,
+    IntakeProfileMode, NewIntakeBatch, NewIntakeItem, MAX_FOLDER_PICTURE_BYTES,
 };
 use crate::atelier::media::{
     canonical_sha256_content_hash, MediaAssetBytes, MediaAssetBytesError,
@@ -49,6 +50,10 @@ pub fn routes(state: AppState) -> Router {
         .route(
             "/atelier/intake/batches",
             get(list_intake_batches).post(create_intake_batch),
+        )
+        .route(
+            "/atelier/intake/folder-import",
+            post(import_folder_picture).layer(DefaultBodyLimit::max(MAX_FOLDER_PICTURE_BYTES)),
         )
         .route(
             "/atelier/intake/batches/:batch_id/items",
@@ -881,6 +886,57 @@ async fn restore_deletion_targets(
     );
 
     Ok((StatusCode::CREATED, Json(receipt)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FolderPictureQuery {
+    folder_ref: String,
+    folder_label: String,
+    file_name: String,
+}
+
+#[derive(Debug, Serialize)]
+struct FolderPictureResponse {
+    batch_id: Uuid,
+    item_id: Uuid,
+    already_imported: bool,
+}
+
+/// POST /atelier/intake/folder-import: one picture of a folder the person chose, as its bytes. The
+/// route takes no path, so a caller cannot make the server read anything from disk.
+async fn import_folder_picture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<FolderPictureQuery>,
+    body: Bytes,
+) -> Result<(StatusCode, Json<FolderPictureResponse>), ApiError> {
+    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
+    let store = atelier_store(&state);
+    let picture = FolderPicture {
+        folder_ref: query.folder_ref,
+        folder_label: query.folder_label,
+        file_name: query.file_name,
+        bytes: body.to_vec(),
+        account_ref: account.actor_id.clone(),
+    };
+    let imported = as_account(&state, &account, store.import_folder_picture(picture))
+        .await
+        .map_err(|error| match error {
+            FolderPictureError::Refused(reason) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse { error: reason }),
+            ),
+            FolderPictureError::Store(error) => atelier_error(error),
+        })?;
+    Ok((
+        StatusCode::CREATED,
+        Json(FolderPictureResponse {
+            batch_id: imported.batch_id,
+            item_id: imported.item.item_id,
+            already_imported: imported.already_imported,
+        }),
+    ))
 }
 
 #[derive(Debug, Deserialize)]

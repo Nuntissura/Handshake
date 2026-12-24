@@ -1511,7 +1511,15 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  Order: classify the items or analyze the batch, create a review session, claim a \
                  shard, record decisions, then status, montage and export. The tool entry of each \
                  route names its fields. Health and audit posture (HBR-INT-009): every change writes \
-                 an EventLedger event or a receipt artifact, and nothing runs in the background.",
+                 an EventLedger event or a receipt artifact, and nothing runs in the background.\n\n\
+                 Folder import: in the desktop, Ingest, the person presses Choose folder and picks a \
+                 folder in the Windows window (a model's click does not open it). The desktop sends \
+                 each picture's bytes to `POST /atelier/intake/folder-import`; no path is sent or \
+                 stored. PNG, JPEG and WebP up to 64 MiB, up to 1000 per folder, no subfolders; a \
+                 link that leads out of the folder and a broken picture are named and the rest goes \
+                 on. Stop leaves a batch; choosing the same folder again continues it. A kept \
+                 (accepted) item is the account's media asset. A picture that was not opened (WebP has \
+                 no decoder in analysis) is recommended for review, never culled.",
             ),
             section(
                 "recovery",
@@ -1530,6 +1538,7 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
         anchors: vec![
             route_anchor("GET", "/atelier/overview"),
             route_anchor("GET", "/atelier/command-corpus"),
+            route_anchor("POST", "/atelier/intake/folder-import"),
             route_anchor("POST", "/atelier/intake/items/:item_id/classification"),
             route_anchor("POST", "/atelier/intake/batches/:batch_id/facial/analyze"),
             route_anchor("POST", "/atelier/intake/batches/:batch_id/facial/review/session"),

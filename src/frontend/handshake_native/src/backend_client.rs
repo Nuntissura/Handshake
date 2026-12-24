@@ -24604,3 +24604,62 @@ mod atelier_canvas_tests {
             .any(|request| request.starts_with("GET /workspaces/ws/loom/blocks/")));
     }
 }
+
+// Folder import: one picture's bytes per request (`POST /atelier/intake/folder-import`).
+
+/// Why one picture was not taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FolderPictureError {
+    /// This picture is not taken; the next one can be sent.
+    Refused(String),
+    /// The backend cannot be used: sending on would fail the same way.
+    Failed(String),
+}
+
+impl AtelierClient {
+    /// Send one picture and return its batch id. Blocks, so it is for a worker thread only.
+    pub fn import_folder_picture_blocking(
+        &self,
+        folder_ref: &str,
+        folder_label: &str,
+        file_name: &str,
+        bytes: Vec<u8>,
+    ) -> Result<String, FolderPictureError> {
+        let request = self
+            .client
+            .post(format!("{}/atelier/intake/folder-import", self.base_url))
+            .query(&[
+                ("folder_ref", folder_ref),
+                ("folder_label", folder_label),
+                ("file_name", file_name),
+            ])
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(bytes)
+            .timeout(Duration::from_secs(120));
+        self.runtime.block_on(async {
+            let response =
+                send_canvas_request(&self.client, self.authenticated_context.clone(), request)
+                    .await
+                    .map_err(|error| FolderPictureError::Failed(error.to_string()))?;
+            let status = response.status();
+            let body: serde_json::Value = response.json().await.unwrap_or_default();
+            if status.is_success() {
+                return body["batch_id"]
+                    .as_str()
+                    .map(ToOwned::to_owned)
+                    .ok_or_else(|| {
+                        FolderPictureError::Failed("folder import reply has no batch".to_owned())
+                    });
+            }
+            let reason = body["error"]
+                .as_str()
+                .unwrap_or("refused")
+                .replace('_', " ");
+            Err(if matches!(status.as_u16(), 400 | 413 | 422) {
+                FolderPictureError::Refused(reason)
+            } else {
+                FolderPictureError::Failed(format!("{reason} ({status})"))
+            })
+        })
+    }
+}

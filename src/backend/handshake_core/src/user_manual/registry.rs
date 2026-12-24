@@ -1989,6 +1989,15 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "image/png bytes; 404 for an export without a rig."
     ),
     surface!(
+        "atelier.intake.folder_import",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/intake/folder-import",
+        "Take one picture of a chosen folder into that folder's batch as a media asset and a pending item. The route reads no path.",
+        "Query: folder_ref (64 hex), folder_label, file_name. Body: the picture's bytes, at most 64 MiB.",
+        "JSON {batch_id, item_id, already_imported}. 422 names the reason: not_a_picture, broken_picture, picture_too_large, folder_full, batch_closed, picture_in_another_library."
+    ),
+    surface!(
         "atelier.intake.item_classification",
         SurfaceGroup::Atelier,
         "POST",

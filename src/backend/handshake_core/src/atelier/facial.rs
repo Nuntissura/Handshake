@@ -314,7 +314,11 @@ pub fn generate_facial_ingest_analysis(
     let mut rows = Vec::with_capacity(request.items.len());
     for ctx in &contexts {
         let quality = facet::quality_score(ctx);
-        let quality_band = facet::quality_band(quality);
+        let quality_band = if ctx.is_decoded() {
+            facet::quality_band(quality)
+        } else {
+            "not_assessed"
+        };
         let assignment = dedupe_assignments
             .get(&ctx.item_id)
             .ok_or_else(|| format!("missing dedupe assignment for {}", ctx.item_id))?;
@@ -545,7 +549,12 @@ fn inspect_image_path(path_ref: &str, status_prefix: &str) -> ImageProbe {
             megapixels: None,
         };
     }
-    match image::image_dimensions(path) {
+    // An ArtifactStore payload has no extension: the format comes from the bytes.
+    let dimensions = image::ImageReader::open(path)
+        .and_then(|reader| reader.with_guessed_format())
+        .map_err(image::ImageError::IoError)
+        .and_then(|reader| reader.into_dimensions());
+    match dimensions {
         Ok((width, height)) => ImageProbe {
             decode_status: "decoded".to_owned(),
             width: Some(width),
@@ -594,10 +603,12 @@ fn review_recommendation(
         reasons.push("missing_content_hash_limits_dedupe".to_owned());
     }
 
-    let recommendation = if matches!(quality_band, "reject" | "weak") {
+    // A picture that was not opened has not been judged: it is never culled or rejected.
+    let recommendation = if !ctx.is_decoded() {
+        "review"
+    } else if matches!(quality_band, "reject" | "weak") {
         "cull"
     } else if duplicate_role == "duplicate"
-        || !ctx.is_decoded()
         || quality_band == "usable"
         || matches!(
             identity_verdict,
@@ -1078,7 +1089,7 @@ mod tests {
             items: vec![FacialIngestAnalysisItem {
                 item_id: "item-local".to_owned(),
                 source_ref: "missing-local-file.jpg".to_owned(),
-                local_path_hint: None,
+                local_path_hint: Some("missing-local-file.jpg".to_owned()),
                 file_name: "missing-local-file.jpg".to_owned(),
                 byte_len: 0,
                 content_hash: None,
@@ -1087,10 +1098,10 @@ mod tests {
         })
         .expect("missing local files are per-row diagnostics, not fatal");
         assert_eq!(export.profile, "quality+review");
-        assert_eq!(export.rows[0].decode_status, "external_ref_not_decoded");
-        assert_eq!(export.rows[0].quality_band, "reject");
+        assert_eq!(export.rows[0].decode_status, "resolved_ref_missing_file");
+        assert_eq!(export.rows[0].quality_band, "not_assessed");
         assert!(!export.rows[0].headshot_candidate);
-        assert_eq!(export.rows[0].review_recommendation, "cull");
+        assert_eq!(export.rows[0].review_recommendation, "review");
         assert!(export.rows[0]
             .reasons
             .iter()

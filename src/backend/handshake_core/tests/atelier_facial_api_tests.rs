@@ -2538,7 +2538,7 @@ async fn atelier_facial_analysis_opens_only_the_accounts_artifacts() {
                         content_hash: format!("sha256:{}", manifest.content_hash),
                         mime: manifest.mime.clone(),
                         byte_len: png.len() as i64,
-                        source_provenance: None,
+                        source_provenance: Some("facial-path-rule-fixture".to_owned()),
                         artifact_ref: owned.clone(),
                     })
                     .await
@@ -2578,6 +2578,99 @@ async fn atelier_facial_analysis_opens_only_the_accounts_artifacts() {
             })
             .await
             .expect("owner account scope");
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn atelier_folder_import_takes_a_folder_to_a_kept_picture() {
+    shared_workspace_root();
+    let harness = AtelierSurrealHarness::create().await;
+    let owner = AccountFixture::install(&harness.storage).await;
+    let state = app_state(&harness);
+    let actors = facial_actor_sessions(&harness, &owner, &["operator"]).await;
+
+    let folder = tempfile::tempdir().expect("chosen folder");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(2, 2, image::Rgb([200, 120, 90]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("encode png");
+    let png = png.into_inner();
+    std::fs::write(folder.path().join("a.png"), &png).expect("write picture");
+    std::fs::write(folder.path().join("copy.png"), &png).expect("write copy");
+    std::fs::write(folder.path().join("broken.png"), &png[..20]).expect("write broken");
+    let folder_ref = sha256_hex(folder.path().to_string_lossy().as_bytes());
+
+    AUTHENTICATED_FACIAL_ACTORS
+        .scope(actors, async {
+            let (base, client, server) = serve(state.clone()).await;
+            let mut sent = Vec::new();
+            for name in ["a.png", "copy.png", "broken.png", "a.png"] {
+                let bytes = std::fs::read(folder.path().join(name)).expect("read picture");
+                let response = operator_actor(
+                    client
+                        .post(format!("{base}/atelier/intake/folder-import"))
+                        .query(&[
+                            ("folder_ref", folder_ref.as_str()),
+                            ("folder_label", "shoot"),
+                            ("file_name", name),
+                        ])
+                        .body(bytes),
+                )
+                .send()
+                .await
+                .expect("send picture");
+                let status = response.status().as_u16();
+                sent.push((
+                    status,
+                    response.json::<Value>().await.expect("import response"),
+                ));
+            }
+            let statuses: Vec<u16> = sent.iter().map(|(status, _)| *status).collect();
+            assert_eq!(statuses, [201, 201, 422, 201], "{sent:?}");
+            assert_eq!(sent[2].1["error"], json!("broken_picture"));
+            assert_ne!(sent[0].1["item_id"], sent[1].1["item_id"]);
+            assert_eq!(sent[3].1["item_id"], sent[0].1["item_id"]);
+            assert_eq!(sent[3].1["already_imported"], json!(true));
+
+            let batch_id = sent[0].1["batch_id"].as_str().expect("batch id");
+            let response = operator_actor(client.post(format!(
+                "{base}/atelier/intake/batches/{batch_id}/facial/analyze"
+            )))
+            .json(&json!({ "profile": "quality" }))
+            .send()
+            .await
+            .expect("send analyze request");
+            let analysis: Value = response.json().await.expect("analyze response");
+            assert_eq!(analysis["summary"]["item_count"], json!(2), "{analysis}");
+            assert_eq!(analysis["summary"]["decoded_count"], json!(2), "{analysis}");
+
+            let mut assets = Vec::new();
+            for (_, imported) in &sent[..2] {
+                let item_id = imported["item_id"].as_str().expect("item id");
+                let response = operator_actor(client.post(format!(
+                    "{base}/atelier/intake/items/{item_id}/classification"
+                )))
+                .json(&json!({ "lane": "accepted" }))
+                .send()
+                .await
+                .expect("keep picture");
+                assert!(response.status().is_success(), "{}", response.status());
+                let kept: Value = response.json().await.expect("kept response");
+                assets.push(kept["asset_id"].as_str().expect("asset id").to_owned());
+            }
+            assert_eq!(assets[0], assets[1], "one content is one asset");
+            let response = operator_actor(
+                client.get(format!("{base}/atelier/media-assets/{}/bytes", assets[0])),
+            )
+            .send()
+            .await
+            .expect("open the kept picture");
+            assert_eq!(
+                response.bytes().await.expect("picture bytes").as_ref(),
+                &png[..]
+            );
+            server.abort();
         })
         .await;
 }

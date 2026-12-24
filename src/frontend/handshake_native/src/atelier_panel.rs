@@ -707,6 +707,10 @@ pub const ATELIER_INGEST_FACIAL_RECEIPT_AUTHOR_ID: &str = "atelier-ingest-facial
 pub const ATELIER_INGEST_QUEUE_READOUT_AUTHOR_ID: &str = "atelier-ingest-queue-readout";
 pub const ATELIER_INGEST_BATCH_SUMMARY_AUTHOR_ID: &str = "atelier-ingest-batch-summary";
 pub const ATELIER_INGEST_STATUS_AUTHOR_ID: &str = "atelier-ingest-status";
+pub const ATELIER_INGEST_FOLDER_CHOOSE_AUTHOR_ID: &str = "atelier-ingest-folder-choose";
+pub const ATELIER_INGEST_FOLDER_STOP_AUTHOR_ID: &str = "atelier-ingest-folder-stop";
+pub const ATELIER_INGEST_FOLDER_STATUS_AUTHOR_ID: &str = "atelier-ingest-folder-status";
+pub const ATELIER_INGEST_FACIAL_NOT_OPENED_AUTHOR_ID: &str = "atelier-ingest-facial-not-opened";
 pub const ATELIER_INGEST_LAST_RECEIPT_AUTHOR_ID: &str = "atelier-ingest-last-receipt";
 
 // MT-030 Facial Review sub-mode (nested under INGEST): the review-queue / montage / export command
@@ -7751,6 +7755,7 @@ struct AtelierPanelRuntime {
     ingest_facial_features_cell: AtelierFacialFeatureListCell,
     ingest_facial_command_cell: AtelierFacialCommandCell,
     ingest_classification_cell: AtelierIntakeClassificationCell,
+    folder_import: crate::atelier_folder_import::FolderImport,
     /// WP-CKC MT-042 delivery cells: load/reload effective defaults, save-batch
     /// outcome (with the failing key on error), and single reset-to-default result.
     /// Drained each frame (HBR-QUIET).
@@ -7821,6 +7826,7 @@ impl AtelierPanelRuntime {
             ingest_facial_features_cell: Arc::new(Mutex::new(None)),
             ingest_facial_command_cell: Arc::new(Mutex::new(None)),
             ingest_classification_cell: Arc::new(Mutex::new(None)),
+            folder_import: Default::default(),
             settings_cell: Arc::new(Mutex::new(None)),
             settings_save_cell: Arc::new(Mutex::new(None)),
             settings_reset_cell: Arc::new(Mutex::new(None)),
@@ -17251,6 +17257,82 @@ impl AtelierPanelRuntime {
         );
     }
 
+    /// "Choose folder": the person picks a folder, its pictures become a batch, the batch opens.
+    fn show_folder_import(&self, ui: &mut egui::Ui, palette: &HsPalette) {
+        if let Some(batch_id) = self.folder_import.take_batch_to_open() {
+            if let Ok(mut side_panel) = self.side_panel.lock() {
+                side_panel.open_batch(&batch_id);
+            }
+        }
+        let view = self.folder_import.view();
+        ui.horizontal(|ui| {
+            let ready = self.ckc_client.is_some() && !view.running;
+            let choose = ui.add_enabled(ready, egui::Button::new("Choose folder"));
+            emit_node(
+                ui.ctx(),
+                choose.id,
+                accesskit::Role::Button,
+                ATELIER_INGEST_FOLDER_CHOOSE_AUTHOR_ID,
+                "Choose a folder of pictures to import",
+                false,
+            );
+            if choose.clicked() {
+                // A model's click reaches this frame as an AccessKit request. The folder is the
+                // person's choice, and the window would take the focus from them.
+                let by_model = ui.input(|input| {
+                    input.events.iter().any(|event| {
+                        matches!(event, egui::Event::AccessKitActionRequest(request)
+                            if request.action == accesskit::Action::Click)
+                    })
+                });
+                if by_model {
+                    self.folder_import
+                        .say("Only the person at the computer can choose a folder");
+                } else if let Some(client) = self.ckc_client.clone() {
+                    self.folder_import
+                        .choose_and_import(client, ui.ctx().clone());
+                }
+            }
+            if view.running {
+                ui.label(egui::RichText::new(&view.progress).color(palette.text));
+                let stop = ui.button("Stop");
+                emit_node(
+                    ui.ctx(),
+                    stop.id,
+                    accesskit::Role::Button,
+                    ATELIER_INGEST_FOLDER_STOP_AUTHOR_ID,
+                    "Stop the folder import",
+                    false,
+                );
+                if stop.clicked() {
+                    self.folder_import.stop();
+                }
+            }
+        });
+        if view.message.is_empty() && view.refused.is_empty() {
+            return;
+        }
+        let mut status = format!("{} {}", view.message, view.progress);
+        for (name, reason) in &view.refused {
+            status.push_str(&format!("\n{name}: {reason}"));
+        }
+        let response = egui::ScrollArea::vertical()
+            .id_salt("atelier-folder-import-status")
+            .max_height(96.0)
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new(&status).color(palette.text_subtle))
+            })
+            .inner;
+        emit_value_node(
+            ui.ctx(),
+            response.id,
+            accesskit::Role::Label,
+            ATELIER_INGEST_FOLDER_STATUS_AUTHOR_ID,
+            "Folder import status",
+            &status,
+        );
+    }
+
     fn show_ingest(&self, ui: &mut egui::Ui, palette: &HsPalette) {
         self.drain_contact_sheet_export_backend();
         self.drain_facial_analysis_backend();
@@ -17294,6 +17376,7 @@ impl AtelierPanelRuntime {
             }
             IngestMode::DatasetIntake => {}
         }
+        self.show_folder_import(ui, palette);
         ui.label(egui::RichText::new("Intake batch source").color(palette.text));
         if let Ok(mut side_panel) = self.side_panel.lock() {
             side_panel.show(ui, palette);
@@ -17956,6 +18039,26 @@ impl AtelierPanelRuntime {
             "Ingest Facial analysis summary",
             &facial_summary,
         );
+        if let Some(snapshot) = state
+            .ingest_last_facial_analysis
+            .as_ref()
+            .filter(|snapshot| snapshot.item_count > snapshot.decoded_count)
+        {
+            let not_opened = format!(
+                "{} of {} pictures not opened",
+                snapshot.item_count - snapshot.decoded_count,
+                snapshot.item_count
+            );
+            let response = ui.label(egui::RichText::new(&not_opened).color(palette.error_text));
+            emit_value_node(
+                ui.ctx(),
+                response.id,
+                accesskit::Role::Label,
+                ATELIER_INGEST_FACIAL_NOT_OPENED_AUTHOR_ID,
+                "Pictures the facial analysis did not open",
+                &not_opened,
+            );
+        }
         let last_apply_receipt = state.ingest_last_apply_receipt.clone();
         let last_apply_receipt_visible = compact_visual_cell(&last_apply_receipt, 96);
         let receipt = ui
