@@ -90,8 +90,9 @@ pub const SCHEMA_REVISION: i64 = 172;
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d85eba2ed2ceb96400173371533d2fcc8b20f76d818a25c0f25ace58e8af23af.
 // A repeated approval finds the stored one (MT-172 lanes-15), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b1ee454fa4ecabdc619aa5fe2cdbe390c1cda24bc687b73504e75b1d44e9bd0c.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 8e187a5a5fd87ebcb764122f75b324008c463cba47db921e1412a1c5fbbbe3d6.
+// Naming a validator (MT-172 lanes-23), CALCULATED, NOT MEASURED by an engine: fn::wp012_validator_association_snapshot. Previous af133841.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "af1338410a16cd829f343628c3da491aa63d248626897d8414d522f2e16c2301",
+    "dbb3554ee63fe5580cb8f772493998d7f124ddcf531c87fc1c753ec34b910db7",
     4650,
     943,
 ));

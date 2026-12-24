@@ -343,6 +343,35 @@ impl From<ResourceAuthorityError> for ValidatorAssociationFault {
     fn from(error: ResourceAuthorityError) -> Self { Self::Authority(error) }
 }
 
+/// Why naming a validator failed, for the log: the caller gets only the phase. An error of the engine can quote a stored
+/// value, so every long hexadecimal text (a hash of a token) is left out.
+pub(crate) fn log_designation_failure(operation_id: Uuid, step: &'static str, reason: &str) {
+    let reason: String = reason.split_inclusive(|c: char| !c.is_ascii_hexdigit())
+        .map(|part| if part.len() >= 64 { "[hash] " } else { part }).collect();
+    tracing::error!(%operation_id, step, %reason, "a validator could not be named");
+}
+
+impl ValidatorAssociationFault {
+    pub(crate) fn log_text(&self) -> String {
+        match self {
+            Self::Authority(error) => error.to_string(),
+            Self::Storage(error) => error.to_string(),
+            Self::Runtime(error) => error.to_string(),
+            Self::Codec(error) => error.to_string(),
+            Self::DriverJoin(error) => error.to_string(),
+            Self::CanonicalSourceJson(error) | Self::TaskSnapshotDecode(error) => error.to_string(),
+            Self::Scope(error) => error.to_string(),
+            Self::Designation(error) => error.to_string(),
+            Self::ControlledIdentityRetained { phase } => format!("stopped at {phase}"),
+            Self::Panicked(_) => "panicked".to_owned(),
+            Self::MissingCanonicalSourceCapture => "the captured sources are missing".to_owned(),
+            Self::MissingControlledIdentityWorker => "the worker of the login is missing".to_owned(),
+            Self::OriginalDeadlineReached { .. } => "out of time".to_owned(),
+            Self::DriverFinishedWithoutOutcome => "ended without a result".to_owned(),
+        }
+    }
+}
+
 struct ConfirmedValidatorAssociation {
     seal: std::sync::Arc<AuthenticatedValidatorLaunchSeal>,
     child_read: std::sync::Arc<OwnedCanonicalAuthSnapshot>,
@@ -482,6 +511,7 @@ impl OwnedValidatorAssociation {
                 }),
             )
         ).await;
+        if let Err(error) = &write_wait { owner.log_failure("association_write", &error.log_text()); }
         owner.state.lock().unwrap_or_else(|p| p.into_inner()).initial_write.engine_wait = Some(Box::new(write_wait));
         let write_readback = {
             let state = owner.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -514,6 +544,7 @@ impl OwnedValidatorAssociation {
                 }),
             )
         ).await;
+        if let Err(error) = &read_wait { owner.log_failure("association_read", &error.log_text()); }
         owner.state.lock().unwrap_or_else(|p| p.into_inner()).initial_read.engine_wait = Some(Box::new(read_wait));
         owner.require_current_sources().await?;
         seal.auth.revalidate_for_publication(&owner.storage, &owner.registry).await?;
@@ -556,6 +587,7 @@ impl OwnedValidatorAssociation {
                     Ok(outcome) => outcome,
                     Err(payload) => Err(ValidatorAssociationFault::Panicked(payload)),
                 };
+                if let Err(error) = &outcome { worker_owner.log_failure("association", &error.log_text()); }
                 let mut state = worker_owner.state.lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 // No caller takes/replaces the result and no second driver runs.
@@ -1069,7 +1101,8 @@ LET $read_authority = {
     capability_profile_id: $parent_principal.capability_profile_id,
     statuses: [$read_grant.status, $resource.lifecycle_state, $account.status, $parent_principal.status, $space.status],
     resource_kind: $resource.resource_kind, grant_expires_at: $read_grant.expires_at,
-    session_expires_at: $parent.expires_at
+    session_expires_at: $parent.expires_at,
+    administration_lifetime: $resource.account_administration_lifetime
 };
 LET $create_authority = {
     grant_id: $grant.id, resource_id: $grant.resource_id,
@@ -1087,7 +1120,8 @@ LET $create_authority = {
     capability_profile_id: $parent_principal.capability_profile_id,
     statuses: [$grant.status, $resource.lifecycle_state, $account.status, $parent_principal.status, $space.status],
     resource_kind: $resource.resource_kind, grant_expires_at: $grant.expires_at,
-    session_expires_at: $parent.expires_at
+    session_expires_at: $parent.expires_at,
+    administration_lifetime: $resource.account_administration_lifetime
 };
 IF $parent = NONE
     OR $account.account_role != 'Owner' OR $parent_principal.principal_kind != 'human_account'
@@ -1197,7 +1231,8 @@ const CONTROLLED_VALIDATOR_CHILD_CAPTURE: &str = r#"LET $child_create_authority 
     capability_profile_id: $principal.capability_profile_id,
     statuses: [$child_grant.status, $resource.lifecycle_state, $account.status, $principal.status, $space.status],
     resource_kind: $resource.resource_kind, grant_expires_at: $child_grant.expires_at,
-    session_expires_at: $child_session.expires_at
+    session_expires_at: $child_session.expires_at,
+    administration_lifetime: $resource.account_administration_lifetime
 };
 LET $child_read_authority = {
     grant_id: $child_read_grant.id, resource_id: $child_read_grant.resource_id,
@@ -1215,7 +1250,8 @@ LET $child_read_authority = {
     capability_profile_id: $principal.capability_profile_id,
     statuses: [$child_read_grant.status, $resource.lifecycle_state, $account.status, $principal.status, $space.status],
     resource_kind: $resource.resource_kind, grant_expires_at: $child_read_grant.expires_at,
-    session_expires_at: $child_session.expires_at
+    session_expires_at: $child_session.expires_at,
+    administration_lifetime: $resource.account_administration_lifetime
 };
 IF !fn::mt109_session_lineage_live($child_session) { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 SELECT VALUE {
@@ -1430,12 +1466,19 @@ impl OwnedValidatorAssociation {
         })
     }
 
+    fn log_failure(&self, step: &'static str, reason: &str) {
+        log_designation_failure(self.input.invocation.operation_id(), step, reason);
+    }
+
     fn retain_controlled_query_errors(
         &self, phase: &'static str, response: &mut surrealdb::IndexedResults,
     ) -> Result<(), ValidatorAssociationFault> {
         let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
         errors.sort_by_key(|(index, _)| *index);
         if errors.is_empty() { return Ok(()); }
+        for (index, error) in &errors {
+            self.log_failure(phase, &format!("statement {index}: {error}"));
+        }
         self.controlled_identity.lock().unwrap_or_else(|p| p.into_inner())
             .query_errors.push((phase, errors));
         Err(ValidatorAssociationFault::ControlledIdentityRetained { phase })
@@ -1619,6 +1662,7 @@ impl OwnedValidatorAssociation {
             let (kind, original_failed) = match attempt {
                 Ok(()) => (ControlledValidatorTerminalKind::Commit, false),
                 Err(error) => {
+                    owner.log_failure("child_login", &error.log_text());
                     // Preserve the complete original fault BEFORE awaiting
                     // rollback, including cancellation of this driver.
                     owner.controlled_identity.lock().unwrap_or_else(|p| p.into_inner())
@@ -2828,6 +2872,7 @@ impl OwnedValidatorAssociation {
                 }),
             )
         ).await;
+        if let Err(error) = &worker_result { owner.log_failure("designation_write", &error.to_string()); }
         // Cache this caller-side typed engine wait result too, independently of
         // the callback/result cache maintained by the engine worker.
         stage.retain_engine_wait(worker_result);
@@ -2955,6 +3000,7 @@ impl ValidatorAssociationIssuanceHandle {
             if complete { return; }
             if slot.is_none() {
                 let driver_owner = std::sync::Arc::clone(&owner);
+                let log_owner = std::sync::Arc::clone(&owner);
                 let driver_stage = std::sync::Arc::clone(&stage);
                 *slot = Some(Box::pin(async move {
                     let attempt = std::panic::AssertUnwindSafe(
@@ -2965,6 +3011,7 @@ impl ValidatorAssociationIssuanceHandle {
                         Ok(result) => result,
                         Err(payload) => Err(ValidatorAssociationFault::Panicked(payload)),
                     };
+                    if let Err(error) = &result { log_owner.log_failure("designation", &error.log_text()); }
                     driver_stage.end_attempt(result);
                 }));
             }

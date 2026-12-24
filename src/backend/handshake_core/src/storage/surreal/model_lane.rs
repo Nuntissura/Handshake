@@ -9554,6 +9554,9 @@ COMMIT TRANSACTION;
         let query_result = issuer.with_protected_role_authority_creation("validator_designation", &creation_record_id, &creation_event_id, &creation_hash,
             transaction.query_values_at::<StoredRow, _>(DESIGNATION_INSERT_QUERY, bindings, 1)).await;
         let rows = if let Some(observation) = &observation {
+            if let Err(error) = &query_result {
+                super::resource_authority::log_designation_failure(issuer.operation_id(), "designation_query", &error.to_string());
+            }
             observation.retain_query(query_result);
             observation.with_observation(|query, _| query.and_then(|result| result.as_ref().ok()).cloned())
                 .ok_or(SurrealStorageError::TransactionSettlementPending { operation_id: issuer.operation_id() })?
@@ -9570,6 +9573,9 @@ COMMIT TRANSACTION;
         let link_result = issuer.with_protected_role_authority_creation("validator_designation", &creation_record_id, &creation_event_id, &creation_hash,
             self.validate_event_link_in_transaction(transaction, ModelLaneRecordKind::ValidatorDesignation, &record, &scope)).await;
         if let Some(observation) = &observation {
+            if let Err(error) = &link_result {
+                super::resource_authority::log_designation_failure(issuer.operation_id(), "designation_link", &error.to_string());
+            }
             observation.retain_link(link_result);
             if !observation.with_observation(|_, link| matches!(link, Some(Ok(())))) {
                 return Err(SurrealStorageError::TransactionSettlementPending { operation_id: issuer.operation_id() });
@@ -14583,7 +14589,14 @@ fn validator_association_rows<R: Clone>(
 ) -> Result<Vec<R>, SurrealStorageError> {
     retained.with_observation(|pre, query, post| match (pre, query, post) {
         (Some(Ok(())), Some(Ok(rows)), Some(Ok(()))) => Ok(rows.clone()),
-        _ => Err(SurrealStorageError::TransactionSettlementPending { operation_id }),
+        _ => {
+            use super::resource_authority::log_designation_failure;
+            if let Some(Err(error)) = query { log_designation_failure(operation_id, "association_query", &error.to_string()); }
+            for check in [pre, post] {
+                if let Some(Err(error)) = check { log_designation_failure(operation_id, "association_right", &error.log_text()); }
+            }
+            Err(SurrealStorageError::TransactionSettlementPending { operation_id })
+        }
     })
 }
 

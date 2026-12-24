@@ -2997,7 +2997,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_validator_association_snapshot($expected: ob
         statuses: [$grant.status, $grant.resource_id.lifecycle_state, $grant.account_id.status,
             $grant.principal_id.status, $grant.access_space_id.status],
         resource_kind: $grant.resource_id.resource_kind, grant_expires_at: $grant.expires_at,
-        session_expires_at: $authority_session.expires_at
+        session_expires_at: $authority_session.expires_at,
+        administration_lifetime: $grant.resource_id.account_administration_lifetime
     };
     RETURN $current = $expected;
 };

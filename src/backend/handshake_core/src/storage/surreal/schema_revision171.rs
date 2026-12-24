@@ -3972,6 +3972,13 @@ THEN {
 };"#),
     ),
     (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_validator_association_snapshot(",
+        Inverse::Fragments(&[(
+            "$authority_session.expires_at,\n        administration_lifetime: $grant.resource_id.account_administration_lifetime\n",
+            "$authority_session.expires_at\n",
+        )]),
+    ),
+    (
         "DEFINE FUNCTION OVERWRITE fn::wp012_validator_association_authority(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_validator_association_authority($write: bool) {
     LET $binding = $wp012_validator_association;

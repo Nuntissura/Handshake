@@ -29,6 +29,7 @@ pub(crate) use validator_sessions::{
     ValidatorAssociationReadbackGuard,
     RetainedValidatorAssociationQuery,
     RetainedValidatorDesignationQuery,
+    log_designation_failure,
 };
 pub(crate) use artifact_publications::RegisteredArtifactWitness;
 
