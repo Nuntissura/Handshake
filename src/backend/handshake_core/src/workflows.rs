@@ -11267,7 +11267,7 @@ pub async fn stop_job(state: &AppState, job: &AiJob) -> Result<JobStopOutcome, W
                 let running = RUNNING_JOBS
                     .lock()
                     .map_err(|_| WorkflowError::Terminal("job run set poisoned".to_string()))?;
-                // The MCP host also tells the server. A call that it does not have yet ends with the run.
+                // The MCP host also tells the server, and keeps the stop for a call it does not have yet.
                 let told_the_host = state
                     .session_registry
                     .mcp_host
