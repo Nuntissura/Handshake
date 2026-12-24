@@ -3113,7 +3113,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
             "versions",
         ],
         cli_flag: None,
-        description: "Return the append-only promoted revision history (every doc_version with its content hash and EventLedger promotion receipt) plus the current authority label and owner. (MT-156)",
+        description: "Return the promoted revision history, oldest first (each kept doc_version with its content hash and EventLedger promotion receipt; numbers can be missing, because automatic saves of one login share one version) plus the current authority label and owner. (MT-156)",
         expected_input: "GET /knowledge/documents/:document_id/history with identity headers.",
         expected_output: "{rich_document_id, current_version, authority_label, owner_*, versions[]}.",
         common_errors: &["Document not found (404)"],

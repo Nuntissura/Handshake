@@ -630,23 +630,26 @@ fn live_backend_layout_round_trips_through_surrealdb() {
     let client = WorkbenchLayoutClient::new(live.base.clone(), rt.handle().clone())
         .with_authenticated_context(Some(live.account_context.clone()));
 
-    // Build a non-default snapshot, PUT it, GET it back, assert the layout_state round-trips.
-    let mut app = ok_app();
-    app.set_layout_manager(LayoutPersistenceManager::new(
-        Box::new(
-            WorkbenchLayoutClient::new(live.base.clone(), rt.handle().clone())
-                .with_authenticated_context(Some(live.account_context.clone())),
-        ),
-        std::time::Duration::ZERO,
-    ));
-    *app.split_weights_mut() = SplitWeights {
+    // A drawn shell with a changed split, a pinned second tab and a detached pane, as the app captures it.
+    let mut shell = shell(MemoryTransport::new());
+    shell.run();
+    *shell.state_mut().split_weights_mut() = SplitWeights {
         vertical: 0.37,
         horizontal: 0.63,
     };
+    let bars = shell.state_mut().tab_bar_states_mut();
+    let bar = bars.get_mut(&pid("pane-a")).expect("pane-a tab bar");
+    let mut tab = TabState::new(PaneType::Problems);
+    tab.pinned = true;
+    bar.tabs.push(tab);
+    bar.stabilize_pins();
+    shell.state_mut().request_pop_out(pid("pane-b"));
+    shell.run();
     // Re-stamp the snapshot's project_id to the live workspace id so the load's project check passes.
-    let mut snap = app.capture_layout_snapshot();
+    let mut snap = shell.state().capture_layout_snapshot();
     snap.project_id = workspace_id.clone();
     let expected = snap.to_layout_state();
+    assert_eq!(expected["kumihimo"]["state"], "captured");
 
     client
         .save(&workspace_id, expected.clone())
@@ -659,6 +662,13 @@ fn live_backend_layout_round_trips_through_surrealdb() {
         got, expected,
         "live SurrealDB layout_state round-trips identically"
     );
+
+    // A layout without one of the panes is refused, and the stored one stays.
+    let mut wrong = expected.clone();
+    wrong["panes"].as_object_mut().unwrap().remove("pane-c");
+    let refused = client.save(&workspace_id, wrong).expect_err("a layout without pane-c is refused");
+    assert!(refused.to_string().contains("400"), "{refused}");
+    assert_eq!(client.load(&workspace_id).expect("read again"), Some(expected));
 }
 
 #[path = "backend_proof_support/mod.rs"]

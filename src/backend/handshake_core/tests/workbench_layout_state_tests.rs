@@ -111,7 +111,7 @@ async fn mt246_workbench_layout_rejects_wrong_schema_id() {
     assert!(matches!(
         err,
         StorageError::Validation(
-            "workbench layout_state schema_id must be hsk.workbench_layout_state@1"
+            "workbench layout_state schema_id must be hsk.native_worksurface_layout@1 or hsk.workbench_layout_state@1"
         )
     ));
     backend

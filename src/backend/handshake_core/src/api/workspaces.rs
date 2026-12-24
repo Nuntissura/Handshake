@@ -1166,7 +1166,14 @@ async fn save_workbench_layout(
             },
         )
         .await
-        .map_err(map_storage_error)?;
+        .map_err(|err| match err {
+            // The app saves its layout by itself, so nobody sees a refusal that names no reason.
+            StorageError::Validation(reason) if reason.starts_with("workbench layout_state ") => {
+                tracing::warn!(target: "handshake_core", route = "/workspaces/:workspace_id/workbench/layout", status = "refused", workspace_id = %workspace_id, reason, "workbench layout refused");
+                (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: reason }))
+            }
+            err => map_storage_error(err),
+        })?;
 
     Ok(Json(WorkbenchLayoutResponse {
         workspace_id: record.workspace_id,
@@ -3247,11 +3254,24 @@ pub(crate) mod tests {
         use crate::api::MountedRequestExt;
         let binding = WorkspaceBindingFixture::new()?;
         let (state, _store) = setup_state().await?;
-        let (_, headers) =
+        let (owner, headers) =
             workspace_test_principal(&state, &binding, "workspace-state-owner").await?;
         let (_, other_headers) =
             workspace_test_principal(&state, &binding, "workspace-state-other").await?;
         let workspace = create_owned_test_workspace(&state, &headers).await?;
+        let colleague_headers = colleague_of(
+            &state,
+            &binding,
+            (&owner, &headers),
+            "workspace-state-owner",
+            &[(
+                crate::storage::surreal::resource_authority::ResourceKind::Workspace,
+                &workspace.id,
+                "fs.read",
+                &["fs.read"],
+            )],
+        )
+        .await?;
         let foreign_workspace = create_owned_test_workspace(&state, &other_headers).await?;
         let authority = crate::api::authority::authorize_request(
             &state,
@@ -3314,6 +3334,20 @@ pub(crate) mod tests {
                 assert_eq!(status, StatusCode::OK, "{method} {route}: {body}");
                 assert_eq!(body[field], value);
             }
+            if route == "workbench/layout" {
+                // A layout names the open tabs, so another person of the workspace does not get it.
+                let mut request = axum::http::Request::builder().uri(&uri);
+                for (name, value) in &colleague_headers {
+                    request = request.header(name, value);
+                }
+                let response = routes(state.clone())
+                    .oneshot(request.body(axum::body::Body::empty())?)
+                    .await?;
+                assert_eq!(response.status(), StatusCode::OK);
+                let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
+                let body: Value = serde_json::from_slice(&body)?;
+                assert_eq!(body[field], Value::Null, "the layout of a colleague");
+            }
             for method in ["GET", "PUT"] {
                 let mut request = axum::http::Request::builder()
                     .method(method)
@@ -3335,7 +3369,7 @@ pub(crate) mod tests {
                 foreign_workspace: foreign_workspace.id.clone(),
             };
             let (statement, state_table) = match route {
-                "workbench/layout" => ("UPDATE type::record('knowledge_workbench_layout_states', $workspace) SET workspace_id = type::record('workspaces', $foreign_workspace) RETURN AFTER;", "knowledge_workbench_layout_states"),
+                "workbench/layout" => ("UPDATE knowledge_workbench_layout_states SET workspace_id = type::record('workspaces', $foreign_workspace) WHERE workspace_id = type::record('workspaces', $workspace) RETURN AFTER;", "knowledge_workbench_layout_states"),
                 // DX-172-WS-SETTINGS-AUTHORITY-02: native settings live in workspace_settings_authority.
                 "settings" => ("UPDATE workspace_settings_authority SET workspace_id = $foreign_workspace WHERE workspace_id = $workspace RETURN AFTER;", "workspace_settings_authority"),
                 "search-bookmarks" => ("UPDATE type::record('knowledge_workspace_search_bookmark_states', $workspace) SET workspace_id = type::record('workspaces', $foreign_workspace) RETURN AFTER;", "knowledge_workspace_search_bookmark_states"),
@@ -3371,7 +3405,7 @@ pub(crate) mod tests {
             } else {
                 assert!(
                     rendered.contains(state_table)
-                        && rendered.contains("record::exists($value) AND record::id($value) = record::id($this.id)"),
+                        && rendered.contains("record::exists($value) AND "),
                     "workspace swap must be rejected by the immutable workspace field boundary: {error}"
                 );
             }

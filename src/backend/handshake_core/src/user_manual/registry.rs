@@ -386,7 +386,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         SurfaceGroup::RichDocuments,
         "GET",
         "/knowledge/documents/:document_id/history",
-        "Append-only revision history, PAGINATED (limit/offset), newest first.",
+        "Revision history, PAGINATED (limit/offset), oldest first. Numbers can be missing: automatic saves of one login share one version.",
         "Identity headers; limit+offset query params (bounded).",
         "JSON revision list (doc_version, saved_by, receipt id, content hash)."
     ),

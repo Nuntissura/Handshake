@@ -18,7 +18,8 @@ use crate::storage::{
     QuickSwitcherRecent, QuickSwitcherRecentInput, StorageError, StorageResult,
     WorkbenchLayoutState, WorkbenchLayoutStateInput, WorkspaceSearchBookmarkState,
     WorkspaceSearchBookmarkStateInput, WorkspaceSettingsState, WorkspaceSettingsStateInput,
-    WORKBENCH_LAYOUT_SCHEMA_ID, WORKSPACE_SEARCH_BOOKMARK_SCHEMA_ID, WORKSPACE_SETTINGS_SCHEMA_ID,
+    NATIVE_LAYOUT_SCHEMA_ID, WORKBENCH_LAYOUT_SCHEMA_ID, WORKSPACE_SEARCH_BOOKMARK_SCHEMA_ID,
+    WORKSPACE_SETTINGS_SCHEMA_ID,
 };
 
 const WORKSPACES: &str = "workspaces";
@@ -406,28 +407,37 @@ pub(crate) async fn list_quick_switcher_recents(
     rows.into_iter().map(map_quick_recent).collect()
 }
 
+/// The layout of this person in the workspace. Without one, the layout that an older app kept for the whole workspace.
 pub(crate) async fn get_workbench_layout_state(
     storage: &SurrealStorage,
     workspace_id: &str,
 ) -> StorageResult<Option<WorkbenchLayoutState>> {
-    let row: Option<WorkbenchLayoutRow> = storage
-        .with_data_operation({
-            let workspace = RecordId::new(WORKSPACES, workspace_id.to_owned());
-            move |database| {
-                Box::pin(async move {
-                    database
-                        .query_first(
-                            "SELECT workspace_id, layout_state, updated_at, event_ledger_event_id \
-                             FROM knowledge_workbench_layout_states WHERE workspace_id = $workspace LIMIT 1;",
-                            WorkspaceBinding { workspace },
-                        )
-                        .await
-                })
-            }
-        })
-        .await
-        .map_err(StorageError::from)?;
-    row.map(map_workbench_layout).transpose()
+    for statement in [
+        "SELECT workspace_id, layout_state, updated_at, event_ledger_event_id \
+         FROM type::record('knowledge_workbench_layout_states', \
+           IF $auth.principal_id = NONE { record::id($workspace) } \
+           ELSE { [record::id($workspace), record::id($auth.principal_id)] });",
+        "SELECT workspace_id, layout_state, updated_at, event_ledger_event_id \
+         FROM type::record('knowledge_workbench_layout_states', record::id($workspace));",
+    ] {
+        let row: Option<WorkbenchLayoutRow> = storage
+            .with_data_operation({
+                let workspace = RecordId::new(WORKSPACES, workspace_id.to_owned());
+                move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_first(statement, WorkspaceBinding { workspace })
+                            .await
+                    })
+                }
+            })
+            .await
+            .map_err(StorageError::from)?;
+        if let Some(row) = row {
+            return map_workbench_layout(row).map(Some);
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) async fn save_workbench_layout_state(
@@ -440,14 +450,35 @@ pub(crate) async fn save_workbench_layout_state(
             "workbench layout_state must be a JSON object",
         ));
     }
-    if input.layout_state.get("schema_id").and_then(Value::as_str)
-        != Some(WORKBENCH_LAYOUT_SCHEMA_ID)
-    {
-        return Err(StorageError::Validation(
-            "workbench layout_state schema_id must be hsk.workbench_layout_state@1",
-        ));
-    }
-    validate_workbench_layout_state_shape(&input.layout_state)?;
+    let receipt = match input.layout_state.get("schema_id").and_then(Value::as_str) {
+        // The receipt names the layout by size and hash. A copy would grow the ledger with every opened tab, and would
+        // show the open tabs of one person to everybody who reads the ledger of the workspace.
+        Some(NATIVE_LAYOUT_SCHEMA_ID) => {
+            let bytes = serde_json::to_vec(&input.layout_state)
+                .map_err(|_| StorageError::Validation(NATIVE_LAYOUT_SHAPE_ERROR))?;
+            validate_native_layout(workspace_id, &input.layout_state, bytes.len())?;
+            json!({
+                "type": "knowledge_workbench_layout_state_recorded",
+                "workspace_id": workspace_id,
+                "layout_schema_id": NATIVE_LAYOUT_SCHEMA_ID,
+                "layout_bytes": bytes.len(),
+                "layout_sha256": hex::encode(Sha256::digest(&bytes)),
+            })
+        }
+        Some(WORKBENCH_LAYOUT_SCHEMA_ID) => {
+            validate_workbench_layout_state_shape(&input.layout_state)?;
+            json!({
+                "type": "knowledge_workbench_layout_state_recorded",
+                "workspace_id": workspace_id,
+                "layout_state": input.layout_state.clone(),
+            })
+        }
+        _ => {
+            return Err(StorageError::Validation(
+                "workbench layout_state schema_id must be hsk.native_worksurface_layout@1 or hsk.workbench_layout_state@1",
+            ))
+        }
+    };
     let event = build_event(
         storage,
         format!("WORKBENCH-LAYOUT-{workspace_id}"),
@@ -456,11 +487,7 @@ pub(crate) async fn save_workbench_layout_state(
         "workbench_layout_state",
         workspace_id.to_owned(),
         "workbench_layout_state",
-        json!({
-            "type": "knowledge_workbench_layout_state_recorded",
-            "workspace_id": workspace_id,
-            "layout_state": input.layout_state.clone(),
-        }),
+        receipt,
     )
     .await?;
     let rows: Vec<WorkbenchLayoutRow> = storage
@@ -476,8 +503,11 @@ pub(crate) async fn save_workbench_layout_state(
                     database
                         .query_values_at(
                             atomic_with_event!(
-                                "LET $state_record = type::record('knowledge_workbench_layout_states', $workspace); \
-                                 UPSERT $state_record SET workspace_id = $workspace, layout_state = $state, \
+                                "LET $state_record = type::record('knowledge_workbench_layout_states', \
+                                   IF $auth.principal_id = NONE { record::id($workspace) } \
+                                   ELSE { [record::id($workspace), record::id($auth.principal_id)] }); \
+                                 UPSERT $state_record SET principal_id = $auth.principal_id, \
+                                   workspace_id = $workspace, layout_state = $state, \
                                    updated_at = time::now(), event_ledger_event_id = $event.record;",
                                 "SELECT workspace_id, layout_state, updated_at, event_ledger_event_id \
                                  FROM $state_record;"
@@ -1091,6 +1121,129 @@ fn validate_workbench_layout_state_shape(layout_state: &Value) -> StorageResult<
         ));
     }
     Ok(())
+}
+
+const NATIVE_LAYOUT_SHAPE_ERROR: &str =
+    "workbench layout_state must match hsk.native_worksurface_layout@1 shape";
+/// Far above a real layout, and below the 2 MB at which the route itself refuses a request.
+const NATIVE_LAYOUT_MAX_BYTES: usize = 1024 * 1024;
+/// The panes that the app itself requires in every layout (`CANONICAL_PANE_IDS`).
+const NATIVE_LAYOUT_PANE_IDS: [&str; 3] = ["pane-a", "pane-b", "pane-c"];
+
+/// Accepts what the app can restore. The names of the surfaces, and the dock model that the app keeps as text, stay
+/// with the app, which checks them in full before it uses a layout.
+fn validate_native_layout(workspace_id: &str, layout: &Value, bytes: usize) -> StorageResult<()> {
+    if bytes > NATIVE_LAYOUT_MAX_BYTES {
+        return Err(StorageError::Validation(
+            "workbench layout_state is larger than 1 MiB",
+        ));
+    }
+    if layout["project_id"].as_str() != Some(workspace_id) {
+        return Err(StorageError::Validation(
+            "workbench layout_state belongs to another workspace",
+        ));
+    }
+    let id = |value: &Value| value.as_str().is_some_and(|id| !id.trim().is_empty());
+    let optional_text =
+        |value: Option<&Value>| matches!(value, Some(Value::Null | Value::String(_)));
+    let flag = |value: &Value| value.is_boolean();
+    let point = |value: &Value| value["x"].is_number() && value["y"].is_number();
+    // A surface or an author is a name, or a name with one text.
+    let named = |value: &Value| {
+        id(value)
+            || value
+                .as_object()
+                .is_some_and(|variant| variant.len() == 1 && variant.values().all(Value::is_string))
+    };
+    let share = |value: &Value| {
+        value
+            .as_f64()
+            .is_some_and(|part| (0.0..=1.0).contains(&part))
+    };
+    let module = |value: &Value| json_string_in(Some(value), &WORKBENCH_LAYOUT_MODULE_IDS);
+    let valid = || -> Option<bool> {
+        let panes = layout["panes"].as_object()?;
+        let tab_bars = layout["tab_bars"].as_object()?;
+        let pop_outs = layout["pop_outs"].as_object()?;
+        let dock = match layout.get("kumihimo") {
+            None => true,
+            Some(dock) => {
+                let dock = (dock["state"] == "captured").then(|| &dock["layout"])?;
+                let windows = dock["windows"].as_array()?;
+                serde_json::from_str::<Value>(dock["model_json"].as_str()?)
+                    .is_ok_and(|model| model.is_object())
+                    && windows
+                        .iter()
+                        .any(|window| window["window"]["kind"] == "root")
+                    && windows.iter().all(|window| {
+                        window["frames"].is_object()
+                            && window["active"]
+                                .as_array()
+                                .is_some_and(|ids| ids.iter().all(id))
+                    })
+                    && dock["views"].as_array()?.iter().all(|view| {
+                        view["window"].is_object()
+                            && id(&view["pane_id"])
+                            && view["resource_key"].is_string()
+                    })
+            }
+        };
+        Some(
+            dock && layout["version"] == 1
+                && share(&layout["split_weights"]["vertical"])
+                && share(&layout["split_weights"]["horizontal"])
+                && module(&layout["active_module"])
+                && layout.get("pane_modules").is_none_or(|modules| {
+                    modules
+                        .as_object()
+                        .is_some_and(|modules| modules.values().all(module))
+                })
+                && flag(&layout["drawers"]["project"])
+                && flag(&layout["drawers"]["bottom"])
+                && NATIVE_LAYOUT_PANE_IDS
+                    .iter()
+                    .all(|pane| panes.contains_key(*pane) && tab_bars.contains_key(*pane))
+                && match layout.get("active_pane")? {
+                    Value::Null => true,
+                    active => panes.contains_key(active.as_str()?),
+                }
+                && panes.iter().all(|(key, pane)| {
+                    pane["pane_id"] == key.as_str()
+                        && named(&pane["pane_type"])
+                        && pane["project_id"].is_string()
+                        && optional_text(pane.get("content_id"))
+                        && json_string_in(pane.get("lock_state"), &["Unlocked", "Locked"])
+                        && json_string_in(pane.get("dirty"), &["Clean", "Dirty"])
+                        && named(&pane["authority"])
+                })
+                && tab_bars.iter().all(|(key, bar)| {
+                    let (Some(tabs), Some(active)) =
+                        (bar["tabs"].as_array(), bar["active_index"].as_u64())
+                    else {
+                        return false;
+                    };
+                    bar["pane_id"] == key.as_str()
+                        && (tabs.is_empty() || active < tabs.len() as u64)
+                        && tabs.iter().all(|tab| {
+                            named(&tab["pane_type"])
+                                && optional_text(tab.get("content_id"))
+                                && optional_text(tab.get("label_override"))
+                                && flag(&tab["pinned"])
+                                && flag(&tab["dirty"])
+                        })
+                })
+                && pop_outs.values().all(|pop_out| {
+                    flag(&pop_out["open"])
+                        && point(&pop_out["geometry"]["pos"])
+                        && point(&pop_out["geometry"]["size"])
+                }),
+        )
+    };
+    if valid() == Some(true) {
+        Ok(())
+    } else {
+        Err(StorageError::Validation(NATIVE_LAYOUT_SHAPE_ERROR))
+    }
 }
 
 const WORKSPACE_SETTINGS_SHAPE_VALIDATION_ERROR: &str =

@@ -70,6 +70,9 @@ pub(crate) fn block_briefly<T>(wait: impl FnOnce() -> T) -> T {
 
 pub type StorageResult<T> = Result<T, StorageError>;
 
+/// The layout of the native app, as `LayoutSnapshot` in src/frontend/layout_snapshot writes it.
+pub const NATIVE_LAYOUT_SCHEMA_ID: &str = "hsk.native_worksurface_layout@1";
+/// The layout of the older browser app.
 pub const WORKBENCH_LAYOUT_SCHEMA_ID: &str = "hsk.workbench_layout_state@1";
 pub const WORKSPACE_SETTINGS_SCHEMA_ID: &str = "hsk.workspace_settings_state@1";
 pub const WORKSPACE_SEARCH_BOOKMARK_SCHEMA_ID: &str = "hsk.workspace_search_bookmark_state@1";
