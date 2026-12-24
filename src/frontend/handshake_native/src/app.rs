@@ -37555,8 +37555,11 @@ impl HandshakeApp {
             }
             self.commit_workspace_selection(&request.workspace_id);
             self.workspace_activation.admit(request.account.clone(), request.workspace_id.clone());
-            request.backend_readiness_lost = false;
             self.project_tabs.set_active_id(&request.workspace_id);
+            // Text that the backend refused while no workspace was open goes out again.
+            if std::mem::take(&mut request.backend_readiness_lost) {
+                self.send_unsaved_text();
+            }
             if let Some(runtime) = self.runtime_handle.clone() {
                 self.left_rail.project_tree.set_workspace(&request.workspace_id, &runtime);
             }
@@ -39810,6 +39813,8 @@ impl HandshakeApp {
         if !restarted || !self.workspace_activation.required() {
             return;
         }
+        // A workspace chosen while the backend was down waits here; it comes before the earlier one.
+        let chosen = self.workspace_activation.take_desired();
         let asked = self
             .workspace_activation
             .requests()
@@ -39822,8 +39827,13 @@ impl HandshakeApp {
             .workspace_activation
             .has_committed_workspace()
             .then(|| self.active_project_id.clone());
-        if let Some(workspace) = asked.or(open) {
+        if let Some(workspace) = chosen.or(asked).or(open) {
             self.request_workspace_activation(&workspace);
+            if let Some(index) = self.workspace_activation.requests().len().checked_sub(1) {
+                let mut request = self.workspace_activation.take_request(index);
+                request.backend_readiness_lost = true;
+                self.workspace_activation.reinsert_request(index, request);
+            }
         }
     }
 
