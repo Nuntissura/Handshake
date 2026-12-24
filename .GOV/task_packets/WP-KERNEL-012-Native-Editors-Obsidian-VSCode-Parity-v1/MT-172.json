@@ -69052,5 +69052,16 @@
     "start_condition": "the production build starts only on the word of a668e1b86ce6575e9 that, on f273db86 or d581f41b (same source, one test file differs), three of the schema pins are proven by a plain store test and the four reds are green, and that the repeats outside the library program are through without a new open red. Named as open at that moment: PRODUCTION_ATELIER_CATALOG_SHA256 (first library test; if wrong, the build is stopped) and the diagnostics test repaired by lanes-8 (must be green before the verdict). No further word of the host lead is needed. After it: composition with PT013, desktop tests, remaining native steps; -j at most 4 while slot c is taken",
     "later_test_only_changes": "once the build has started, a repair of only a test file neither stops nor repeats it; the program counts for the successor head by a list of changed files and inputs",
     "carried": "native-build and watcher-build of c5028af3 count: r52/native-run-c5028af3/carried-to-d581f41b.json, sha256 7c709900031a3b8d914ad74cb68d868682986031312a6030a79772f946cf6976"
+  },
+  "host_lead_20261224_hold_builds_for_unrun_tests": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "amends": "start_condition of host_lead_20261224_release_builds_last_head",
+    "fact": "205 of the 990 selected tests have no result on any head (40d100f1, e049e082, e8e7f84b): 82 in the library program, 123 in others; every round was stopped for a new head before its end",
+    "decision": "the production build waits for the word of the host lead after the 123 tests outside the library have a result; all repairs they need go into one new head. The library tests are built and run beside it",
+    "open_reds": [
+      "two llm_routing tests of PT008, red twice on e8e7f84b: store the model list without a login (app path being read)",
+      "login of a validator, fn::mt109_session_lineage_live: expected red by reading, tests running (lanes-10)"
+    ]
   }
 }
