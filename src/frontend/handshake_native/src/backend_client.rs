@@ -5380,17 +5380,16 @@ async fn resolve_atelier_projection_and_place(
     // One at a time: a double click must find the first click's block and placement, not race it.
     let _one_at_a_time = ATELIER_PLACEMENT_LOCK.lock().await;
     let block_id = match atelier_ref.loom_block_id {
-        Some(_) => verify_published_atelier_block(
-            client,
-            &authenticated_context,
-            base_url,
-            workspace_id,
-            atelier_ref,
-        )
-        .await
-        .map_err(atelier_step_failed(
-            "its Atelier block could not be checked; try again",
-        ))?,
+        Some(_) => {
+            verify_published_atelier_block(
+                client,
+                &authenticated_context,
+                base_url,
+                workspace_id,
+                atelier_ref,
+            )
+            .await?
+        }
         None => {
             create_atelier_block(
                 client,
@@ -5486,20 +5485,33 @@ async fn verify_published_atelier_block(
     base_url: &str,
     workspace_id: &str,
     atelier_ref: &crate::interop::AtelierRef,
-) -> Result<String, AppError> {
-    let block_id = canonical_atelier_projection_block_id(atelier_ref)?.to_owned();
+) -> Result<String, String> {
+    const NOT_CHECKED: &str = "its Atelier block could not be checked; try again";
+    let block_id = canonical_atelier_projection_block_id(atelier_ref)
+        .map_err(atelier_step_failed(NOT_CHECKED))?
+        .to_owned();
     let block_url = format!("{base_url}/workspaces/{workspace_id}/loom/blocks/{block_id}");
     let response = send_canvas_request(
         client,
         Some(authenticated_context.clone()),
         client.get(&block_url).timeout(Duration::from_secs(5)),
     )
-    .await?;
+    .await
+    .map_err(atelier_step_failed(NOT_CHECKED))?;
     let status = response.status();
+    // The library belongs to the account, and an item keeps the block of the workspace where it was
+    // first placed. Trying again cannot help there.
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Err(
+            "it is already linked to a block in another workspace, or to one that no longer exists, \
+             so it cannot be placed here"
+                .to_owned(),
+        );
+    }
     if !status.is_success() {
-        return Err(AppError::Http(format!(
+        return Err(atelier_step_failed(NOT_CHECKED)(AppError::Http(format!(
             "Atelier Loom projection GET non-success status {status}"
-        )));
+        ))));
     }
     verify_atelier_projection_response(
         authenticated_context,
@@ -5507,7 +5519,8 @@ async fn verify_published_atelier_block(
         &block_id,
         atelier_ref.item_kind,
     )
-    .await?;
+    .await
+    .map_err(atelier_step_failed(NOT_CHECKED))?;
     Ok(block_id)
 }
 
@@ -13118,7 +13131,8 @@ pub struct AtelierCorpusRow {
 pub struct AtelierSidePanelData {
     pub batches: Vec<AtelierBatchRow>,
     pub corpus: Vec<AtelierCorpusRow>,
-    pub characters: Vec<AtelierCharacterRow>,
+    /// Loaded on its own: an error here leaves the batches and the corpus usable.
+    pub characters: Result<Vec<AtelierCharacterRow>, String>,
 }
 
 /// FIFO deliveries for off-thread side-panel loads. A queue is required because a slower stale request
@@ -13280,15 +13294,20 @@ async fn load_atelier_side_panel(
     corpus_url: &str,
     characters_url: &str,
 ) -> Result<AtelierSidePanelData, AppError> {
-    let (batches, corpus, characters) = tokio::try_join!(
-        fetch_atelier_batches(client, account.clone(), batches_url),
-        fetch_atelier_corpus(client, account.clone(), corpus_url),
-        fetch_atelier_characters(client, account, characters_url)
-    )?;
+    let (shell, characters) = tokio::join!(
+        async {
+            tokio::try_join!(
+                fetch_atelier_batches(client, account.clone(), batches_url),
+                fetch_atelier_corpus(client, account.clone(), corpus_url)
+            )
+        },
+        fetch_atelier_characters(client, account.clone(), characters_url)
+    );
+    let (batches, corpus) = shell?;
     Ok(AtelierSidePanelData {
         batches,
         corpus,
-        characters,
+        characters: characters.map_err(|error| error.to_string()),
     })
 }
 

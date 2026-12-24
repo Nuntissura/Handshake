@@ -125,6 +125,8 @@ pub struct AtelierSidePanel {
     /// The batch rows (top-level "Media / Characters / Moodboards" section source).
     batches: Vec<crate::backend_client::AtelierBatchRow>,
     characters: Vec<AtelierCharacterRow>,
+    /// Why the character list is missing; shown in its section.
+    characters_error: Option<String>,
     /// The character whose moodboards are open, and the load result once it arrives.
     moodboards: Option<(
         String,
@@ -171,6 +173,7 @@ impl AtelierSidePanel {
             client,
             batches: Vec::new(),
             characters: Vec::new(),
+            characters_error: None,
             moodboards: None,
             moodboards_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             corpus: Vec::new(),
@@ -238,6 +241,7 @@ impl AtelierSidePanel {
         self.client = client;
         self.batches.clear();
         self.characters.clear();
+        self.characters_error = None;
         self.moodboards = None;
         self.moodboards_cell = Arc::new(Mutex::new(std::collections::VecDeque::new()));
         self.corpus.clear();
@@ -305,7 +309,10 @@ impl AtelierSidePanel {
                     match result {
                         Ok(data) => {
                             self.batches = data.batches;
-                            self.characters = data.characters;
+                            (self.characters, self.characters_error) = match data.characters {
+                                Ok(rows) => (rows, None),
+                                Err(message) => (Vec::new(), Some(message)),
+                            };
                             self.characters.retain(|row| !row.character_ref.is_empty());
                             self.corpus = data.corpus;
                             self.state = LoadState::Loaded;
@@ -602,7 +609,12 @@ impl AtelierSidePanel {
                 .strong()
                 .color(palette.text),
         );
-        if self.characters.is_empty() {
+        if let Some(message) = &self.characters_error {
+            ui.colored_label(
+                palette.error_text,
+                format!("Characters unavailable: {message}. Refresh the panel to try again."),
+            );
+        } else if self.characters.is_empty() {
             ui.label(egui::RichText::new("No characters yet.").color(palette.text_subtle));
         }
         for character in &self.characters.clone() {
@@ -979,7 +991,7 @@ mod tests {
                         status: "open".to_owned(),
                     }],
                     corpus: vec![],
-                    characters: vec![],
+                    characters: Ok(vec![]),
                 }),
             ));
             queue.push_back((1, Err("stale failure".to_owned())));
