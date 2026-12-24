@@ -394,21 +394,21 @@ async fn mt186_graph_search_spans_loom_knowledge_and_usermanual_with_filters() {
     let distinct: std::collections::HashSet<_> = hit_keys.iter().collect();
     assert_eq!(distinct.len(), hit_keys.len(), "every result comes once: {hit_keys:?}");
 
-    // Own notes with the word stand before a manual page that only has its letters in order.
+    // Own notes with the word stand before a manual page whose title only has its letters in order. A page that has them
+    // only in its text is no hit: nearly every long text has the letters of a short word in order.
     for title in ["First kettle note", "Second kettle note"] {
         insert_loom_block(&store.db, &ctx, &ws, LoomBlockContentType::Note, title, Some("Buy a kettle")).await;
     }
-    insert_user_manual_page(&store.db, "letters-only", "Letters", "knew every tall tree left early").await;
+    insert_user_manual_page(&store.db, "letters-in-title", "Knew every tall tree left early", "Leaves").await;
+    insert_user_manual_page(&store.db, "letters-in-text", "Leaves", "knew every tall tree left early").await;
     let kettle = store
         .db
         .search_loom_graph(&ws, "kettle", LoomSearchFilters::default(), 20, 0)
         .await
         .expect("search a word");
     let sources: Vec<_> = kettle.iter().map(|hit| hit.source_kind.as_str()).collect();
-    assert!(
-        sources.starts_with(&["loom_block", "loom_block"]) && sources.contains(&"user_manual_page"),
-        "{sources:?}"
-    );
+    assert_eq!(sources, ["loom_block", "loom_block", "user_manual_page"]);
+    assert_eq!(kettle[2].ref_id, "letters-in-title");
 
     let symbol_only = store
         .db
