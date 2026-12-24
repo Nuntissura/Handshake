@@ -173,8 +173,9 @@ fn ingestion_error(err: IngestionError) -> ApiError {
             StatusCode::CONFLICT,
             Json(json!({
                 "error": "path_already_indexed",
-                "detail": "Someone else indexed a file with the same path in this workspace. \
-                           Index the folder above yours, so that its name becomes part of the path.",
+                "detail": "A file with the same path is already indexed in this workspace. Put your \
+                           folder in a folder with a name of its own that holds nothing else, and \
+                           index that one.",
             })),
         );
     }

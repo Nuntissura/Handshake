@@ -1135,8 +1135,9 @@ pub struct NewKnowledgeWikiProjection {
 // EditorCodeNode payloads (spec 2.3.13.11 RichDocument / EditorCodeNode).
 //
 // Versioning model: `knowledge_rich_documents` holds the CURRENT authority
-// revision; `knowledge_rich_document_versions` is the append-only promoted
-// revision history (v1 is recorded at creation). Saves are optimistic
+// revision; `knowledge_rich_document_versions` is the promoted revision
+// history (v1 is recorded at creation), in which only an automatic save takes
+// the place of the previous one of the same login. Saves are optimistic
 // (expected_version) so concurrent writers fail closed with a typed
 // `StorageError::Conflict` instead of overwriting each other.
 // ---------------------------------------------------------------------------
@@ -1872,7 +1873,7 @@ pub trait KnowledgeStore: Send + Sync {
 
     // -- MT-059 rich documents + editor code nodes ----------------------------------
     /// Creates a rich document at `doc_version = 1` and records revision 1 in
-    /// the append-only history, in one transaction.
+    /// the history, in one transaction.
     async fn create_knowledge_rich_document(
         &self,
         new_document: NewKnowledgeRichDocument,
@@ -1931,7 +1932,7 @@ pub trait KnowledgeStore: Send + Sync {
     /// Optimistic-concurrency save: succeeds only when `expected_version`
     /// matches the current `doc_version`; bumps the version, recomputes the
     /// content hash, and appends the revision (with its EventLedger promotion
-    /// receipt) to the append-only history. A stale `expected_version` fails
+    /// receipt) to the history. A stale `expected_version` fails
     /// closed with a typed `StorageError::Conflict`.
     async fn save_knowledge_rich_document_version(
         &self,
@@ -1943,7 +1944,7 @@ pub trait KnowledgeStore: Send + Sync {
         promotion_receipt_event_id: Option<&str>,
     ) -> StorageResult<KnowledgeRichDocument>;
 
-    /// Lists the append-only promoted revision history in version order.
+    /// Lists the promoted revision history in version order.
     async fn list_knowledge_rich_document_versions(
         &self,
         rich_document_id: &str,

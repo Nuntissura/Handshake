@@ -454,7 +454,7 @@ pub struct NewKnowledgeRichDocument {
     pub owner_actor_id: Option<String>,
 }
 
-/// One promoted revision in the append-only version history.
+/// One promoted revision in the version history.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct KnowledgeRichDocumentVersion {
     pub rich_document_id: String,

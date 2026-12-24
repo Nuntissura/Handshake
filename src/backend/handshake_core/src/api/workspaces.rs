@@ -3896,9 +3896,9 @@ pub(crate) mod tests {
     }
 
     /// A path names one file in the graph of a workspace. A colleague who indexes a file with the path of somebody
-    /// else's file hears what to do, and doing that works: the folder above gives the file a path of its own.
+    /// else's file hears what to do, and doing that works: a folder of its own around it gives the file a path of its own.
     #[tokio::test]
-    async fn mt167_a_colleague_with_a_file_of_the_same_path_indexes_the_folder_above(
+    async fn mt167_a_colleague_with_a_file_of_the_same_path_indexes_a_folder_around_it(
     ) -> Result<(), Box<dyn std::error::Error>> {
         use crate::storage::surreal::resource_authority::ResourceKind;
         let binding = WorkspaceBindingFixture::new()?;
@@ -3944,7 +3944,7 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "the same path: {refused}");
         assert_eq!(refused["error"], "path_already_indexed");
         let (status, indexed) = index(colleague_headers, colleagues.path().to_owned()).await?;
-        assert_eq!(status, StatusCode::OK, "the folder above: {indexed}");
+        assert_eq!(status, StatusCode::OK, "the folder around it: {indexed}");
         assert_eq!(indexed["files_indexed"], 1, "{indexed}");
         Ok(())
     }

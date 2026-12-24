@@ -808,9 +808,9 @@ fn stable_transcript_uuid(kind: &str, key: &str) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-/// The id of a transcript or a caption. For a signed-in person it also comes from the own record it belongs to
+/// The id of a new transcript or caption. For a signed-in person it also comes from the own record it belongs to
 /// (`parent`), because two accounts can have the same `artifact_ref`.
-fn own_artifact_uuid(kind: &str, parent: Uuid, artifact_ref: &str) -> Uuid {
+fn new_artifact_uuid(kind: &str, parent: Uuid, artifact_ref: &str) -> Uuid {
     match crate::storage::surreal::current_record_user_scope() {
         Some(_) => stable_transcript_uuid(kind, &format!("{parent}|{artifact_ref}")),
         None => stable_transcript_uuid(kind, artifact_ref),
@@ -892,6 +892,11 @@ struct WriteReceiptBindings {
 }
 
 #[derive(SurrealValue)]
+struct ArtifactRefBinding {
+    artifact_ref: String,
+}
+
+#[derive(SurrealValue)]
 struct JobIdBinding {
     job_id: String,
 }
@@ -947,6 +952,14 @@ const WRITE_TRANSCRIPT_STATEMENT: &str = concat!(
              WHERE artifact_ref = $domain.artifact_ref \
                AND owner_account_id = $auth.account_id LIMIT 1); };"
 );
+
+const OWN_TRANSCRIPT_ID_STATEMENT: &str =
+    "SELECT VALUE transcript_id FROM atelier_transcript_artifact \
+     WHERE artifact_ref = $artifact_ref AND owner_account_id = $auth.account_id LIMIT 1;";
+
+const OWN_CAPTION_ID_STATEMENT: &str =
+    "SELECT VALUE caption_artifact_id FROM atelier_caption_artifact \
+     WHERE artifact_ref = $artifact_ref AND owner_account_id = $auth.account_id LIMIT 1;";
 
 const GET_TRANSCRIPT_STATEMENT: &str =
     "SELECT transcript_id, media_source_id, source_media_hash.source_media_hash AS source_media_hash, \
@@ -1128,6 +1141,25 @@ impl AtelierStore {
         Ok(row.map(Into::into))
     }
 
+    /// The id of the own stored transcript or caption with this `artifact_ref`, so that the event of a
+    /// repeated recording names the row that exists.
+    async fn own_artifact_id(
+        &self,
+        statement: &'static str,
+        artifact_ref: &str,
+    ) -> AtelierResult<Option<Uuid>> {
+        let bindings = ArtifactRefBinding {
+            artifact_ref: artifact_ref.to_owned(),
+        };
+        let id: Option<SurrealUuid> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move { ctx.query_first(statement, bindings).await })
+            })
+            .await?;
+        Ok(id.map(Into::into))
+    }
+
     /// Persist a canonical `TranscriptArtifactV1` record (6.11.4), written by a
     /// governed `asr.transcribe` job. Enforces the lineage LAW (6.11.6): the
     /// transcript's `source_media_hash` MUST match an existing probe report's
@@ -1172,8 +1204,21 @@ impl AtelierStore {
                 ))
             })?;
 
-        let transcript_id =
-            own_artifact_uuid("transcript", probe.probe_report_id, &new.artifact_ref);
+        let _transcript_guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                new.artifact_ref.clone(),
+                "atelier_transcript_artifact",
+                "record",
+            ))
+            .await;
+        let transcript_id = match self
+            .own_artifact_id(OWN_TRANSCRIPT_ID_STATEMENT, &new.artifact_ref)
+            .await?
+        {
+            Some(own) => own,
+            None => new_artifact_uuid("transcript", probe.probe_report_id, &new.artifact_ref),
+        };
         let row: TranscriptRow = self
             .write_with_event(
                 WRITE_TRANSCRIPT_STATEMENT,
@@ -1256,8 +1301,21 @@ impl AtelierStore {
         // source_media_hash + media_source_id; reject if it does not exist.
         let transcript = self.get_transcript(new.transcript_id).await?;
 
-        let caption_artifact_id =
-            own_artifact_uuid("caption", transcript.transcript_id, &new.artifact_ref);
+        let _caption_guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                new.artifact_ref.clone(),
+                "atelier_caption_artifact",
+                "record",
+            ))
+            .await;
+        let caption_artifact_id = match self
+            .own_artifact_id(OWN_CAPTION_ID_STATEMENT, &new.artifact_ref)
+            .await?
+        {
+            Some(own) => own,
+            None => new_artifact_uuid("caption", transcript.transcript_id, &new.artifact_ref),
+        };
         let row: CaptionRow = self
             .write_with_event(
                 WRITE_CAPTION_STATEMENT,
