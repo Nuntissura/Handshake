@@ -93,6 +93,15 @@ pub enum StageContent {
 impl StageContent {
     /// A one-line human/agent summary of the staged content (shown in the pane + the AccessKit value).
     pub fn summary(&self) -> String {
+        self.described(80)
+    }
+
+    /// [`Self::summary`] with the whole of a selection instead of its beginning.
+    pub fn whole_text(&self) -> String {
+        self.described(usize::MAX)
+    }
+
+    fn described(&self, selection_chars: usize) -> String {
         match self {
             StageContent::Empty => "(nothing routed to Stage)".to_owned(),
             StageContent::Document(doc) => {
@@ -104,7 +113,7 @@ impl StageContent {
                 format!("Document: {title}")
             }
             StageContent::Selection(text, doc_id) => {
-                let preview: String = text.chars().take(80).collect();
+                let preview: String = text.chars().take(selection_chars).collect();
                 format!("Selection from {doc_id}: \"{preview}\"")
             }
             StageContent::AtelierItem(r) => {
@@ -710,11 +719,15 @@ impl StagePane {
                                 .color(palette.text_subtle)
                                 .small(),
                         );
-                        ui.label(egui::RichText::new(self.content.summary()).color(palette.text));
+                        // A long selection scrolls, so that the button below stays in the pane.
+                        let height = (ui.available_height() * 0.6).max(60.0);
+                        egui::ScrollArea::vertical().id_salt("stage-routed-text").max_height(height).show(ui, |ui| {
+                            ui.label(egui::RichText::new(self.content.whole_text()).color(palette.text));
+                        });
                     })
                     .response;
                 let routed_author = STAGE_ROUTED_CONTENT_AUTHOR_ID.to_owned();
-                let routed_value = self.content.summary();
+                let routed_value = self.content.whole_text();
                 ui.ctx()
                     .accesskit_node_builder(routed_resp.id, move |node| {
                         node.set_role(accesskit::Role::GenericContainer);

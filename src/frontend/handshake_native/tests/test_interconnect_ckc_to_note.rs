@@ -160,7 +160,8 @@ fn first_hs_link(content_json: &serde_json::Value) -> Option<(String, String)> {
 #[test]
 fn interconnect_ic05_route_selection_to_stage() {
     let attempt = ScenarioAttempt::begin("IC-05");
-    const SELECTED: &str = "the routed melt-together selection";
+    // Longer than the 80 characters of the one-line summary, so the end is checked too.
+    const SELECTED: &str = "the routed melt-together selection, long enough that only the whole text holds its last words: END-OF-SELECTION";
     const SOURCE_DOCUMENT: &str = "DOC-IC05-MOUNTED";
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
