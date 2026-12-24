@@ -489,9 +489,9 @@ impl SignedInAccount {
         &self,
         launcher: Arc<dyn CliBridgeLoginLauncher>,
     ) -> (String, tokio::task::JoinHandle<()>) {
-        use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
         use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new(self.fixture.storage.clone(), 7).expect("own test recorder"));
         let app_state = AppState {
             storage: Arc::new(SurrealDatabase::new(self.fixture.storage.clone())),
             surreal: self.fixture.storage.clone(),

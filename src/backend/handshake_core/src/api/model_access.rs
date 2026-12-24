@@ -812,7 +812,7 @@ pub fn routes(state: ModelAccessState) -> Router {
         .with_state(state)
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::workspaces::tests::{

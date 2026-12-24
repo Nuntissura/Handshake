@@ -2,7 +2,7 @@
 //!
 //! This module layers the cluster-X durable Role Mailbox primitives on top of
 //! the legacy KERNEL-002 `crate::role_mailbox` projection layer. The legacy
-//! module remains the operator-facing DuckDB export surface; this module owns
+//! module remains the operator-facing export surface; this module owns
 //! the authoritative embedded-SurrealDB thread + message + lease + handoff state
 //! per spec v02.186 §02-system-architecture.md role mailbox subsection [ADD
 //! v02.173] and [ADD v02.176].

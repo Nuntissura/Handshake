@@ -474,7 +474,7 @@ async fn ac9_local_input_producers_reread_memory_and_stop_the_pidless_lifecycle(
         // The existing recorder's own in-memory fixture uses seven retention days;
         // this is not the PromptPayload artifact retention policy.
         let recorder = std::sync::Arc::new(
-            crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+            crate::flight_recorder::surreal::SurrealFlightRecorder::new_for_test(7).await
                 .expect("actual in-memory Flight Recorder"),
         );
         let (service, factory) = in_process_service(harness.store().clone(), ledger.clone(), recorder);

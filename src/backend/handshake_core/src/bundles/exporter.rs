@@ -30,6 +30,7 @@ use crate::flight_recorder::{
     EventFilter, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
     FrEvt005DebugBundleExport,
 };
+use crate::flight_recorder::surreal::CorrelationColumn;
 use crate::governance_pack::{
     DeterminismLevel, ExportActor, ExportRecord, ExportTarget, ExporterInfo,
 };
@@ -493,44 +494,22 @@ impl DefaultDebugBundleExporter {
         }
     }
 
-    fn list_event_ids_by_correlation(
+    async fn list_event_ids_by_correlation(
         &self,
-        column: &str,
+        column: CorrelationColumn,
         correlation_id: &str,
     ) -> Result<Vec<Uuid>, BundleExportError> {
-        let conn = self
-            .state
+        self.state
             .flight_recorder
-            .duckdb_connection()
+            .recorder_store()
             .ok_or_else(|| {
                 BundleExportError::ExportFailed(
-                    "workflow-correlated export requires a DuckDB-backed flight recorder for complete event recovery".to_string(),
+                    "workflow-correlated export requires the stored flight recorder for complete event recovery".to_string(),
                 )
-            })?;
-        let conn = conn.lock().map_err(|_| {
-            BundleExportError::ExportFailed("duckdb connection lock error".to_string())
-        })?;
-        let mut stmt = conn
-            .prepare(&format!(
-                "SELECT event_id FROM events WHERE {column} = ? ORDER BY timestamp DESC, event_id DESC"
-            ))
-            .map_err(|e| BundleExportError::ExportFailed(e.to_string()))?;
-        let rows = stmt
-            .query_map(duckdb::params![correlation_id], |row| {
-                row.get::<_, String>(0)
-            })
-            .map_err(|e| BundleExportError::ExportFailed(e.to_string()))?;
-
-        let mut event_ids = Vec::new();
-        for row in rows {
-            let event_id = row.map_err(|e| BundleExportError::ExportFailed(e.to_string()))?;
-            event_ids.push(Uuid::parse_str(&event_id).map_err(|e| {
-                BundleExportError::ExportFailed(format!(
-                    "invalid flight recorder event_id `{event_id}`: {e}"
-                ))
-            })?);
-        }
-        Ok(event_ids)
+            })?
+            .event_ids_by_correlation(column, correlation_id)
+            .await
+            .map_err(|e| BundleExportError::ExportFailed(e.to_string()))
     }
 
     async fn collect_workflow_events(
@@ -545,10 +524,14 @@ impl DefaultDebugBundleExporter {
         let mut events = Vec::new();
         let mut seen_event_ids = HashSet::new();
 
-        let mut correlated_event_ids =
-            self.list_event_ids_by_correlation("workflow_id", workflow_run_id)?;
+        let mut correlated_event_ids = self
+            .list_event_ids_by_correlation(CorrelationColumn::Workflow, workflow_run_id)
+            .await?;
         for job in &job_ids {
-            correlated_event_ids.extend(self.list_event_ids_by_correlation("job_id", job)?);
+            correlated_event_ids.extend(
+                self.list_event_ids_by_correlation(CorrelationColumn::Job, job)
+                    .await?,
+            );
         }
 
         for event_id in correlated_event_ids {
@@ -2463,11 +2446,11 @@ impl DebugBundleExporter for DefaultDebugBundleExporter {
     }
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::capabilities::CapabilityRegistry;
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::flight_recorder::surreal::SurrealFlightRecorder;
     use crate::llm::InMemoryLlmClient;
     use crate::storage::{
         tests::embedded_test_backend, AccessMode, Database, EntityRef, JobMetrics, JobStatusUpdate,
@@ -2527,7 +2510,7 @@ mod tests {
     {
         let backend = embedded_test_backend().await?;
 
-        let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let flight_recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 7)?);
 
         let state = AppState {
             storage: backend.database.clone(),
@@ -2733,7 +2716,6 @@ mod tests {
     }
 
     /// Both export events are recorded by a task of their own, which does not inherit the login.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "current_thread")]
     async fn export_events_belong_to_the_login_that_exported(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -2779,24 +2761,13 @@ mod tests {
             .await;
         emit("no-login");
 
-        let connection = state
+        let recorder = state
             .flight_recorder
-            .duckdb_connection()
-            .ok_or("the DuckDB recorder has a connection")?;
+            .recorder_store()
+            .ok_or("the recorder of the store")?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let stored: Vec<(String, String, Option<String>)> = loop {
-            let rows = {
-                let connection = connection.lock().map_err(|_| "recorder lock")?;
-                let mut statement = connection.prepare(
-                    "SELECT e.job_id, e.event_type, o.session_id FROM events e \
-                     LEFT JOIN event_owners o ON o.event_id = e.event_id \
-                     ORDER BY e.job_id, e.event_type",
-                )?;
-                let rows = statement
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-                    .collect::<Result<Vec<_>, _>>()?;
-                rows
-            };
+            let rows = recorder.event_logins().await?;
             if rows.len() == 4 || std::time::Instant::now() > deadline {
                 break rows;
             }
@@ -2813,7 +2784,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "current_thread")]
     async fn workflow_run_scope_exports_only_bound_jobs_and_nodes(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -2903,7 +2873,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "current_thread")]
     async fn workflow_node_execution_scope_exports_single_node_lineage(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -2998,7 +2967,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "current_thread")]
     async fn list_exportable_includes_workflow_correlation_anchors(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -3048,7 +3016,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "current_thread")]
     async fn workflow_run_scope_rejects_invalid_uuid() -> Result<(), Box<dyn std::error::Error>> {
         let (state, _store) = setup_state().await?;
@@ -3081,7 +3048,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test(flavor = "current_thread")]
     async fn workflow_node_execution_scope_rejects_invalid_node_uuid(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -3120,7 +3086,7 @@ mod tests {
     /// a writer without custody is refused (ERROR_SHARING_VIOLATION) for rename-into, replace,
     /// and directory rename at every phase: entries written, just before the one publication
     /// rename, and after publication until the gate is released.
-    #[cfg(all(windows, feature = "duckdb-flight-recorder"))]
+    #[cfg(windows)]
     #[tokio::test(flavor = "current_thread")]
     async fn export_refuses_outside_writers_until_whole_directory_publication(
     ) -> Result<(), Box<dyn std::error::Error>> {

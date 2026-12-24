@@ -14,7 +14,7 @@
 //! existing payload validator without migration.
 //!
 //! Tests in `tests/distillation_corpus_extractor_tests.rs` compose this
-//! adapter against a real `DuckDbFlightRecorder` (`new_in_memory(7)`)
+//! adapter against a real `SurrealFlightRecorder` (`new_in_memory(7)`)
 //! end-to-end through `CorpusExtractor::extract` to discharge the
 //! Sub-rule 2 obligation: the adversarial / validator round on MT-119
 //! flagged the prior in-memory `MockLedger` / `OneTriple` test stubs as

@@ -1339,7 +1339,7 @@ async fn delegation_launch(
 ) -> (Result<crate::swarm_orchestration::operator_chat::OperatorChatLaunched, crate::swarm_orchestration::operator_chat::OperatorChatError>, usize) {
     let (ledger, _drain) = super::ledger_pair();
     let recorder = Arc::new(
-        crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+        crate::flight_recorder::surreal::SurrealFlightRecorder::new_for_test(7).await
             .expect("actual in-memory Flight Recorder"),
     );
     let (service, factory) = super::ac9_policy_surreal_tests::in_process_service(

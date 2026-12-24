@@ -658,7 +658,7 @@ impl NavigationFixture {
         let mut account = account_session_support::AccountFixture::install(storage).await;
         account.owner = account_session_support::OwnerSession::provision_with_capabilities(storage,
             account.binding_token(), &["model_lane.navigation.read"]).await;
-        let recorder = std::sync::Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7).expect("bounded navigation fixture recorder"));
+        let recorder = std::sync::Arc::new(handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(storage.clone(), 7).expect("bounded navigation fixture recorder"));
         let state = handshake_core::AppState {
             storage: std::sync::Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(storage.clone())),
             surreal: storage.clone(), flight_recorder: recorder.clone(), diagnostics: recorder,

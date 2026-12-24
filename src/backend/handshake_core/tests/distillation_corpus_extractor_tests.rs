@@ -16,7 +16,7 @@ use handshake_core::distillation::corpus_extractor::{
 };
 use handshake_core::distillation::flight_recorder_ledger::FlightRecorderEventLedger;
 use handshake_core::flight_recorder::{
-    duckdb::DuckDbFlightRecorder, FlightRecorder, FlightRecorderActor, FlightRecorderEvent,
+    surreal::SurrealFlightRecorder, FlightRecorder, FlightRecorderActor, FlightRecorderEvent,
     FlightRecorderEventType,
 };
 
@@ -119,21 +119,21 @@ fn corpus_extractor_returns_assembled_turn_when_opted_in() {
 }
 
 /// MT-119 Spec-Realism Gate Sub-rule 2 rework: compose the real
-/// production `DuckDbFlightRecorder` (KERNEL-001 EventLedger) with the
+/// production `SurrealFlightRecorder` (KERNEL-001 EventLedger) with the
 /// production `FlightRecorderEventLedger` adapter and the production
 /// `CorpusExtractor::extract` pipeline end-to-end. No mock event ledger
 /// crosses the trait boundary; the real FlightRecorder is seeded via
 /// its `record_event` API and queried via `list_events`, exactly the
 /// composition the prior validator flagged as missing.
-#[test]
-fn corpus_extractor_composes_with_real_flight_recorder() {
+#[tokio::test]
+async fn corpus_extractor_composes_with_real_flight_recorder() {
     let session_id = "session-mt119-real-fr";
     let trace_id = Uuid::now_v7();
     let model_call_correlation_id = Uuid::now_v7().to_string();
 
     let recorder: Arc<dyn FlightRecorder> = Arc::new(
-        DuckDbFlightRecorder::new_in_memory(7)
-            .expect("DuckDbFlightRecorder in-memory construction"),
+        SurrealFlightRecorder::new_for_test(7).await
+            .expect("SurrealFlightRecorder in-memory construction"),
     );
 
     let make_event = |phase: &str, ordered_index: u64, payload_extras: serde_json::Value| {
@@ -222,8 +222,8 @@ fn corpus_extractor_composes_with_real_flight_recorder() {
 /// sessions' events must not leak into the corpus and a session with no
 /// events returns an empty corpus rather than an error (opt-in is the
 /// gate, not corpus presence).
-#[test]
-fn corpus_extractor_via_flight_recorder_filters_other_sessions() {
+#[tokio::test]
+async fn corpus_extractor_via_flight_recorder_filters_other_sessions() {
     let target_session = "session-target-real";
     let other_session = "session-other-real";
     let trace_id_target = Uuid::now_v7();
@@ -232,8 +232,8 @@ fn corpus_extractor_via_flight_recorder_filters_other_sessions() {
     let correlation_other = Uuid::now_v7().to_string();
 
     let recorder: Arc<dyn FlightRecorder> = Arc::new(
-        DuckDbFlightRecorder::new_in_memory(7)
-            .expect("DuckDbFlightRecorder in-memory construction"),
+        SurrealFlightRecorder::new_for_test(7).await
+            .expect("SurrealFlightRecorder in-memory construction"),
     );
 
     let event = |session: &str,

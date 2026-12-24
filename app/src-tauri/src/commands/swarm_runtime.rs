@@ -728,7 +728,7 @@ impl SwarmRuntimeState {
     }
 
     /// rank-3: production swarm runtime that PERSISTS every SwarmEvent into
-    /// `recorder` (the deployed app passes the app-data-root DuckDB Flight
+    /// `recorder` (the deployed app passes its Flight
     /// Recorder) via `swarm_recorder_sink`, so swarm/VM lifecycle events are
     /// durable + replayable for the board drill-down + audit -- not just stderr.
     /// Mirrors `production()`'s cloud-lane wiring.
@@ -2397,7 +2397,7 @@ pub struct SwarmWorktreeIpc {
 
 /// Discover the DISTINCT non-empty worktree ids currently assigned across the
 /// LIVE coordinator registry (reconciled side-table), each with its live session
-/// count. Live-only is the honest v1: it needs no new core seam and no FR/DuckDB
+/// count. Live-only is the honest v1: it needs no new core seam and no Flight Recorder
 /// dependency in the swarm command path. The UI always ALSO offers a free-text
 /// "new worktree" entry, so live-only discovery never blocks assigning a brand-new
 /// worktree. (A live+recent union over `json_extract_string(payload,'$.worktree_id')`
@@ -3749,7 +3749,7 @@ fn is_provider_not_configured(error: &SwarmError) -> bool {
 mod tests {
     use super::*;
     use handshake_core::capabilities::CapabilityRegistry;
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::flight_recorder::{EventFilter, RecorderError};
     use handshake_core::swarm_orchestration::state_recovery::AttributionMode;
     use handshake_core::terminal::TerminalRuntime;
@@ -3764,16 +3764,16 @@ mod tests {
 
     /// The real recorder behind a fault in its first `faults` calls.
     struct FaultyRecorder {
-        inner: DuckDbFlightRecorder,
+        inner: SurrealFlightRecorder,
         fault: RecorderFault,
         faults: usize,
         calls: Mutex<usize>,
     }
 
     impl FaultyRecorder {
-        fn new(fault: RecorderFault, faults: usize) -> Arc<Self> {
+        async fn new(fault: RecorderFault, faults: usize) -> Arc<Self> {
             Arc::new(Self {
-                inner: DuckDbFlightRecorder::new_in_memory(7).expect("test recorder"),
+                inner: SurrealFlightRecorder::new_for_test(7).await.expect("test recorder"),
                 fault,
                 faults,
                 calls: Mutex::new(0),
@@ -3848,7 +3848,7 @@ mod tests {
     #[tokio::test]
     async fn an_end_event_that_is_refused_once_is_stored_exactly_once_and_not_counted() {
         for fault in [RecorderFault::Refuse, RecorderFault::StoreAndRefuse] {
-            let recorder = FaultyRecorder::new(fault, 1);
+            let recorder = FaultyRecorder::new(fault, 1).await;
             let (sink, unrecorded) = test_swarm_sink(recorder.clone());
             let event_id = Uuid::now_v7();
 
@@ -3861,7 +3861,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_recorder_that_always_refuses_lets_the_session_end_and_counts_the_event_once() {
-        let recorder = FaultyRecorder::new(RecorderFault::Refuse, usize::MAX);
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, usize::MAX).await;
         let (sink, unrecorded) = test_swarm_sink(recorder.clone());
 
         assert_eq!(sink.emit(swarm_end_event(Uuid::now_v7())), Ok(()));
@@ -3873,7 +3873,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_start_event_does_not_stop_the_start_and_is_counted() {
-        let recorder = FaultyRecorder::new(RecorderFault::Refuse, 1);
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, 1).await;
         let (sink, unrecorded) = test_swarm_sink(recorder.clone());
         let end = Uuid::now_v7();
 
@@ -3888,7 +3888,7 @@ mod tests {
 
     #[tokio::test]
     async fn events_are_counted_when_the_writer_dies_with_them_in_its_queue() {
-        let recorder = FaultyRecorder::new(RecorderFault::Panic, 1);
+        let recorder = FaultyRecorder::new(RecorderFault::Panic, 1).await;
         let (sink, unrecorded) = test_swarm_sink(recorder.clone());
 
         assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
@@ -3966,7 +3966,7 @@ mod tests {
     /// `block_in_place` would panic here, although the runtime has several threads.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_end_event_can_wait_for_its_answer_inside_a_local_set() {
-        let recorder = FaultyRecorder::new(RecorderFault::Refuse, 0);
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, 0).await;
         let (sink, unrecorded) = test_swarm_sink(recorder.clone());
         let event_id = Uuid::now_v7();
         let answer = tokio::task::LocalSet::new()
@@ -4845,9 +4845,9 @@ mod tests {
         .with_spawn_template_store(SpawnTemplateStore::new(app_data_root))
     }
 
-    fn test_terminal_runtime() -> TerminalRuntime {
+    async fn test_terminal_runtime() -> TerminalRuntime {
         let recorder =
-            Arc::new(DuckDbFlightRecorder::new_in_memory(1).expect("in-memory flight recorder"));
+            Arc::new(SurrealFlightRecorder::new_for_test(1).await.expect("in-memory flight recorder"));
         TerminalRuntime::new(Arc::new(CapabilityRegistry::new()), recorder)
     }
 
@@ -5742,7 +5742,7 @@ mod tests {
     #[tokio::test]
     async fn cloud_escalation_without_receipt_context_does_not_spawn_or_capture_cloud_output() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let terminal = test_terminal_runtime();
+        let terminal = test_terminal_runtime().await;
         let builder = Arc::new(StaticCloudBuilder::openai_sequence(vec![
             StaticGenerateResponse::Error("local runtime failed".to_string()),
             StaticGenerateResponse::Text("cloud-output-without-context".to_string()),
@@ -5889,7 +5889,7 @@ mod tests {
     async fn forced_cloud_without_receipt_context_is_refused_by_the_receipt_guard() {
         const REFUSAL: &str = "cloud assistance receipt context is required for cloud output";
         let tmp = tempfile::tempdir().expect("tempdir");
-        let terminal = test_terminal_runtime();
+        let terminal = test_terminal_runtime().await;
         let builder = Arc::new(StaticCloudBuilder::openai("cloud-output-without-context"));
         let (state, receipt_recorder) =
             state_with_static_openai_cloud_and_recorder(builder.clone(), tmp.path());

@@ -2790,10 +2790,17 @@ async fn import_own_report(
         .ok_or_else(RecoveryError::not_available)?;
     // The right can have ended meanwhile. The stored row then stays, and the next try goes on from there.
     import_rights(state, authentication, workspace_id).await?;
+    let event_id = event.event_id;
     state.recorder.record_event(event).await.map_err(|error| match error {
         crate::flight_recorder::RecorderError::InvalidEvent(_) => RecoveryError::conflict(),
         error => PalmistryLaunchError::unavailable(error.to_string()).into(),
     })?;
+    // The answer says that the report is imported, so its event has to be in the store.
+    state
+        .recorder
+        .confirm_recorded(event_id)
+        .await
+        .map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
     // The slot of the asking app itself stays: its secret signs the next request.
     if imported.retired && source.session_id != request.current_session_id {
         remove_matching_active_slot(&state.active, source.session_id, source.launch_nonce, process_uuid);
@@ -3013,6 +3020,12 @@ async fn recover_survivor(
     state
         .recorder
         .record_event(event)
+        .await
+        .map_err(|e| PalmistryLaunchError::unavailable(e.to_string()))?;
+    // The source is shut down and retired below, so its event has to be in the store first.
+    state
+        .recorder
+        .confirm_recorded(request.summary.record_id)
         .await
         .map_err(|e| PalmistryLaunchError::unavailable(e.to_string()))?;
     let source_shutdown_signal = diagnostics_root().join(format!(
@@ -5727,7 +5740,7 @@ mod tests {
     #[cfg(feature = "surreal-test-support")]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_repeated_import_reclaims_the_recovered_watcher_once_and_retires_its_verifier() {
-        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::flight_recorder::surreal::SurrealFlightRecorder;
         use crate::process_ledger::{
             drain_and_join_ledger_writer, KillError, LedgerBatcherConfig, LedgerDrainJoinOutcome, LedgerEvent,
             NoopOverflowSink, ProcessLedgerStore, ReclaimKillOperationStatus, ReclaimResourceScope, ScopedSandboxKill,
@@ -5769,7 +5782,7 @@ mod tests {
             LedgerBatcher::spawn(processes.clone(), Arc::new(NoopOverflowSink), LedgerBatcherConfig::default());
         let killer = Arc::new(CountingKill::default());
         let reclaim = Arc::new(ScopedReclaim::new(processes.clone(), killer.clone(), Arc::new(ledger.clone())));
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new(storage.clone(), 7).expect("own test recorder"));
         let state = PalmistryLaunchState::new(ledger.clone(), recorder.clone(), storage.clone(), scope.clone(), reclaim);
 
         // The process and the verifier of the earlier watcher, as its launch stored them.
@@ -5921,7 +5934,7 @@ mod tests {
     #[cfg(feature = "surreal-test-support")]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mt172_an_unready_watcher_is_closed_only_with_a_proven_end() {
-        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::flight_recorder::surreal::SurrealFlightRecorder;
         use crate::process_ledger::{
             drain_and_join_ledger_writer, KillError, LedgerBatcherConfig, LedgerDrainJoinOutcome, NoopOverflowSink,
             ReclaimKillOperationStatus, ReclaimResourceScope, ScopedSandboxKill,
@@ -5958,7 +5971,7 @@ mod tests {
         let (ledger, writer) =
             LedgerBatcher::spawn(processes.clone(), Arc::new(NoopOverflowSink), LedgerBatcherConfig::default());
         let reclaim = Arc::new(ScopedReclaim::new(processes.clone(), Arc::new(NoKill), Arc::new(ledger.clone())));
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new(storage.clone(), 7).expect("own test recorder"));
         let state = PalmistryLaunchState::new(ledger.clone(), recorder, storage.clone(), scope.clone(), reclaim);
         let store = state.palmistry_store.clone();
         let watcher_pid = std::process::id();
@@ -6495,7 +6508,7 @@ mod adoption_wire_tests {
     }
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod argus_receipt_tests {
     use super::*;
     use crate::api::workspaces::tests::{
@@ -6669,7 +6682,7 @@ mod adoption_lock_tests {
     //! the store; those of a registration bring it and the adoption to their commit, with an invented answer of the
     //! watcher.
     use super::*;
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::flight_recorder::surreal::SurrealFlightRecorder;
     use crate::process_ledger::{
         KillError, LedgerBatcherConfig, NoopOverflowSink, ProcessLedgerError, ProcessRuntimeOwner,
         ReclaimKillOperationStatus, ReclaimResourceScope, ScopedSandboxKill,
@@ -6745,7 +6758,7 @@ mod adoption_lock_tests {
                 lease_address: Ipv4Addr::LOCALHOST.to_string(), lease_port: 43_211,
             });
             let reclaim = Arc::new(ScopedReclaim::new(processes, Arc::new(NoKill), Arc::new(ledger.clone())));
-            let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+            let recorder = Arc::new(SurrealFlightRecorder::new(storage.clone(), 7).expect("own test recorder"));
             let state = PalmistryLaunchState::new(
                 ledger, recorder, storage.clone(), fixture.identity.exact.clone(), reclaim,
             ).with_capability_registry(fixture.capabilities.clone());

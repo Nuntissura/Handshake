@@ -772,7 +772,7 @@ async fn mt195_runtime_real_handshake_core_binary_runs_startup_recovery_and_pers
         "real handshake_core startup recovery; end of handshake-core-stderr.log:\n{}",
         process.stderr_tail
     );
-    let diagnostic_file = if cfg!(all(feature = "test-utils", feature = "duckdb-flight-recorder")) {
+    let diagnostic_file = if cfg!(feature = "test-utils") {
         "handshake-core-stderr.log"
     } else {
         "handshake-core-stdout.log"
@@ -1439,7 +1439,7 @@ mod startup_hold {
     }
 }
 
-#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "test-utils")]
 mod full_main_shutdown_acceptance {
     use crate::runtime_child::FullMainChild;
     use handshake_core::{
@@ -2026,7 +2026,7 @@ mod full_main_shutdown_acceptance {
         child.request(ProofAction::ReleaseEvent { event_id: target_event })?;
         if inject_insert_fault {
             match child.request(ProofAction::AwaitFailure)?.receipt {
-                ProofObservation::StickyFailure { event_id, failure_class: ProofFailureClass::OwnedTemporarySequenceExhausted,
+                ProofObservation::StickyFailure { event_id, failure_class: ProofFailureClass::InjectedWriteFailure,
                     error, restore_error: None } if event_id == target_event && !error.is_empty() => {},
                 _ => return Err(incomplete("actual target INSERT error, sticky failure and local physical restoration were not all observed")),
             }

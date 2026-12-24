@@ -1,4 +1,3 @@
-#![cfg(feature = "duckdb-flight-recorder")]
 //! MT-225 AC225-4 and AC225-10: the queries of the Flight Recorder over a fixed corpus, and the time
 //! they take. The earlier DuckDB store writes `tests/fixtures/flight_recorder_query_corpus.json`
 //! (with `FR_CORPUS_WRITE=1`); the store in SurrealDB has to give the same results. Both versions of
@@ -21,12 +20,8 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 async fn recorder() -> Result<impl FlightRecorder + DiagnosticsStore, Box<dyn std::error::Error>> {
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
-    // On the disk of the embedded test stores, so that the timings compare.
-    let root = std::env::var_os("HANDSHAKE_SURREAL_TEST_STORE_ROOT")
-        .ok_or("HANDSHAKE_SURREAL_TEST_STORE_ROOT names the directory for test stores")?;
-    let path = PathBuf::from(root).join(format!("fr-corpus-{}.duckdb", Uuid::now_v7().simple()));
-    Ok(DuckDbFlightRecorder::new_on_path(&path, 7)?)
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
+    Ok(SurrealFlightRecorder::new_for_test(7).await?)
 }
 
 const EVENT_IDS: u128 = 0x0198_0000_0000_7000_8000_0000_0000_0000;

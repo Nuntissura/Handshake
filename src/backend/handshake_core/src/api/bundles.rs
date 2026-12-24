@@ -79,7 +79,7 @@ pub fn routes(state: AppState) -> Router {
             get(download_bundle),
         )
         // MT-156 (Master Spec 02-system-architecture.md:2758): deny by default before any handler,
-        // table, filesystem or DuckDB access.
+        // table or filesystem access.
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::api::authority::require_authenticated_session,

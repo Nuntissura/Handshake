@@ -889,11 +889,11 @@ async fn list_jobs(
     Ok(Json(items))
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::capabilities::CapabilityRegistry;
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::flight_recorder::surreal::SurrealFlightRecorder;
     use crate::jobs::create_job;
     use crate::llm::in_memory::InMemoryLlmClient;
     use crate::storage::{
@@ -916,7 +916,7 @@ mod tests {
     {
         let backend = embedded_test_backend().await?;
 
-        let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let flight_recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 7)?);
 
         let state = AppState {
             storage: backend.database.clone(),

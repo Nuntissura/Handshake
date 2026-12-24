@@ -15,7 +15,7 @@ use handshake_core::api::calendar as calendar_api;
 use handshake_core::api::flight_recorder as flight_recorder_api;
 use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::diagnostics::{DiagFilter, DiagnosticsStore};
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 use handshake_core::flight_recorder::{
     EventFilter, FlightRecorder, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
 };
@@ -51,8 +51,8 @@ use handshake_core::AppState;
 use tempfile::tempdir;
 use uuid::Uuid;
 
-fn recorder() -> Arc<DuckDbFlightRecorder> {
-    Arc::new(DuckDbFlightRecorder::new_in_memory(32).expect("flight recorder should init"))
+async fn recorder() -> Arc<SurrealFlightRecorder> {
+    Arc::new(SurrealFlightRecorder::new_for_test(32).await.expect("flight recorder should init"))
 }
 
 struct EchoLlmClient {
@@ -88,7 +88,7 @@ impl LlmClient for EchoLlmClient {
 
 async fn calendar_sync_test_state() -> Result<MexTestState, Box<dyn std::error::Error>> {
     let backend = embedded_test_backend().await?;
-    let flight_recorder = recorder();
+    let flight_recorder = recorder().await;
     Ok(MexTestState {
         state: AppState {
             storage: backend.database.clone(),
@@ -305,7 +305,9 @@ fn conformance_harness_runs_all_cases() {
     let registry = single_engine_registry("engine.spatial");
     let capability_registry = CapabilityRegistry::new();
     let adapter = Arc::new(TestEngineAdapter);
-    let recorder = recorder();
+    // The harness runs each case on a runtime of its own; this one keeps the store of the recorder.
+    let runtime = tokio::runtime::Runtime::new().expect("recorder runtime");
+    let recorder = runtime.block_on(recorder());
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let diagnostics: Arc<dyn DiagnosticsStore> = recorder.clone();
     let harness = ConformanceHarness::new(
@@ -359,7 +361,7 @@ impl EngineAdapter for PassThroughAdapter {
 #[tokio::test]
 async fn runtime_executes_with_gates_and_adapter() {
     let registry = single_engine_registry("engine.spatial");
-    let recorder = recorder();
+    let recorder = recorder().await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let diagnostics: Arc<dyn DiagnosticsStore> = recorder.clone();
     let gates = GatePipeline::new(vec![
@@ -413,7 +415,7 @@ async fn runtime_executes_with_gates_and_adapter() {
 #[tokio::test]
 async fn gate_pass_logs_outcome() {
     let registry = single_engine_registry("engine.spatial");
-    let recorder = recorder();
+    let recorder = recorder().await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let diagnostics: Arc<dyn DiagnosticsStore> = recorder.clone();
     let gates = GatePipeline::new(vec![
@@ -506,7 +508,7 @@ async fn gate_pass_logs_outcome() {
 #[tokio::test]
 async fn gate_denial_records_diagnostic_and_event() {
     let registry = single_engine_registry("engine.spatial");
-    let recorder = recorder();
+    let recorder = recorder().await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let diagnostics: Arc<dyn DiagnosticsStore> = recorder.clone();
     let gates = GatePipeline::new(vec![
@@ -616,7 +618,7 @@ async fn gate_denial_records_diagnostic_and_event() {
 #[tokio::test]
 async fn d0_missing_evidence_records_diagnostic() {
     let registry = single_engine_registry("engine.spatial");
-    let recorder = recorder();
+    let recorder = recorder().await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let diagnostics: Arc<dyn DiagnosticsStore> = recorder.clone();
     let gates = GatePipeline::new(vec![
@@ -728,7 +730,7 @@ fn mex_gates() -> GatePipeline {
 
 fn build_runtime_with_supply_chain_adapter(
     registry: MexRegistry,
-    recorder: Arc<DuckDbFlightRecorder>,
+    recorder: Arc<SurrealFlightRecorder>,
     tool_runner: Arc<dyn ToolRunner>,
     artifact_root: PathBuf,
 ) -> MexRuntime {
@@ -753,7 +755,7 @@ fn build_runtime_with_supply_chain_adapter(
 
 #[tokio::test]
 async fn calendar_sync_runtime_denies_wrong_profile_without_unknown_capability() {
-    let recorder = recorder();
+    let recorder = recorder().await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let diagnostics: Arc<dyn DiagnosticsStore> = recorder.clone();
     let runtime = MexRuntime::new(
@@ -1339,7 +1341,7 @@ async fn calendar_sync_workflow_imports_read_only_source_and_updates_sync_state(
 #[tokio::test]
 async fn supply_chain_vuln_release_mode_high_records_diagnostic_and_events() {
     let temp = tempdir().expect("tempdir should create");
-    let recorder = recorder();
+    let recorder = recorder().await;
 
     let osv_report = serde_json::json!({
         "results": [{
@@ -1437,7 +1439,7 @@ async fn supply_chain_vuln_release_mode_high_records_diagnostic_and_events() {
 #[tokio::test]
 async fn supply_chain_license_release_mode_unknown_records_diagnostic() {
     let temp = tempdir().expect("tempdir should create");
-    let recorder = recorder();
+    let recorder = recorder().await;
 
     let scancode_report = serde_json::json!({
         "files": [{
@@ -1520,7 +1522,7 @@ async fn supply_chain_license_release_mode_unknown_records_diagnostic() {
 #[tokio::test]
 async fn secret_scan_no_findings_emits_terminal_command_event() {
     let temp = tempdir().expect("tempdir should create");
-    let recorder = recorder();
+    let recorder = recorder().await;
 
     let tool_runner: Arc<dyn ToolRunner> = Arc::new(FakeToolRunner::new(
         recorder.clone(),
@@ -1619,9 +1621,9 @@ fn env_release_mode() -> bool {
         .unwrap_or(false)
 }
 
-fn on_disk_recorder(db_path: &std::path::Path) -> Arc<DuckDbFlightRecorder> {
+async fn on_disk_recorder(db_path: &std::path::Path) -> Arc<SurrealFlightRecorder> {
     Arc::new(
-        DuckDbFlightRecorder::new_on_path(db_path, 32).expect("flight recorder db should init"),
+        SurrealFlightRecorder::new_for_test(32).await.expect("flight recorder db should init"),
     )
 }
 
@@ -1635,7 +1637,7 @@ async fn ci_secret_scan_runs_via_terminal_service() {
         .join(op_id.to_string());
     std::fs::create_dir_all(&op_dir).expect("op_dir should create");
 
-    let recorder = on_disk_recorder(&op_dir.join("flight_recorder.db"));
+    let recorder = on_disk_recorder(&op_dir.join("flight_recorder.db")).await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let redactor: Arc<dyn handshake_core::terminal::redaction::SecretRedactor> =
         Arc::new(PatternRedactor);
@@ -1718,7 +1720,7 @@ async fn ci_vuln_scan_runs_via_terminal_service() {
         .join(op_id.to_string());
     std::fs::create_dir_all(&op_dir).expect("op_dir should create");
 
-    let recorder = on_disk_recorder(&op_dir.join("flight_recorder.db"));
+    let recorder = on_disk_recorder(&op_dir.join("flight_recorder.db")).await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let redactor: Arc<dyn handshake_core::terminal::redaction::SecretRedactor> =
         Arc::new(PatternRedactor);
@@ -1797,7 +1799,7 @@ async fn ci_sbom_generate_runs_via_terminal_service() {
         .join(op_id.to_string());
     std::fs::create_dir_all(&op_dir).expect("op_dir should create");
 
-    let recorder = on_disk_recorder(&op_dir.join("flight_recorder.db"));
+    let recorder = on_disk_recorder(&op_dir.join("flight_recorder.db")).await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let redactor: Arc<dyn handshake_core::terminal::redaction::SecretRedactor> =
         Arc::new(PatternRedactor);
@@ -1876,7 +1878,7 @@ async fn ci_license_scan_runs_via_terminal_service() {
         .join(op_id.to_string());
     std::fs::create_dir_all(&op_dir).expect("op_dir should create");
 
-    let recorder = on_disk_recorder(&op_dir.join("flight_recorder.db"));
+    let recorder = on_disk_recorder(&op_dir.join("flight_recorder.db")).await;
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
     let redactor: Arc<dyn handshake_core::terminal::redaction::SecretRedactor> =
         Arc::new(PatternRedactor);

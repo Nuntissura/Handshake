@@ -211,7 +211,7 @@ export interface TranscriptGetRequest {
 // Cross-session search (ROI #4 "I-forget-something" recall). Mirrors the
 // handshake_core::commands::session_transcript `kernel_session_search` serde
 // (camelCase). The backend scans the SAME aggregator corpus (chat.jsonl + the FR
-// DuckDB events) through the SAME correlation seam the transcript uses, runs each
+// recorder events) through the SAME correlation seam the transcript uses, runs each
 // captured snippet through the SecretRedactor, bounds the result (session-hit
 // limit + per-session snippet cap), and returns ranked SessionSearchHit[] each
 // openable straight into that session's transcript via the EXISTING select path.

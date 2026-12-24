@@ -96,27 +96,13 @@ pub(super) fn init_janitor_config() -> JanitorConfig {
     }
 }
 
-pub(super) async fn init_flight_recorder() -> Result<Arc<DuckDbFlightRecorder>, Box<dyn std::error::Error>> {
-    let data_dir = if let Some(configured) = std::env::var_os("HANDSHAKE_DATA_DIR") {
-        PathBuf::from(configured)
-    } else {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let root_dir = manifest_dir
-            .parent()
-            .and_then(Path::parent)
-            .and_then(Path::parent)
-            .map(Path::to_path_buf)
-            .ok_or("failed to resolve repo root")?;
-        root_dir.join("data")
-    };
-    if !data_dir.exists() {
-        std::fs::create_dir_all(&data_dir)?;
-    }
-    // Flight recorder gets its own file
-    let fr_db_path = data_dir.join("flight_recorder.db");
-
-    let recorder = DuckDbFlightRecorder::new_on_path(&fr_db_path, 7)?;
-    tracing::info!(target: "handshake_core", db_path = %fr_db_path.display(), "flight recorder ready");
+/// The Flight Recorder in the control-plane store. Files that an earlier build wrote below the data
+/// directory stay where they are and are not read.
+pub(super) fn init_flight_recorder(
+    storage: SurrealStorage,
+) -> Result<Arc<SurrealFlightRecorder>, Box<dyn std::error::Error>> {
+    let recorder = SurrealFlightRecorder::new(storage, FLIGHT_RECORDER_RETENTION_DAYS)?;
+    tracing::info!(target: "handshake_core", "flight recorder ready");
 
     Ok(Arc::new(recorder))
 }

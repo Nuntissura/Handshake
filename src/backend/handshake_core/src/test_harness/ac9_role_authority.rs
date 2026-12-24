@@ -1,7 +1,7 @@
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use crate::{
-    flight_recorder::{duckdb::DuckDbFlightRecorder, FlightRecorder},
+    flight_recorder::{surreal::SurrealFlightRecorder, FlightRecorder},
     model_runtime::cloud::{CliBridgeProvider, LiveCliSpawner},
     process_ledger::{
         production_process_sandbox_registry_async, resolve_embedded_runtime_host_scope,
@@ -200,13 +200,8 @@ impl Ac9RoleAuthorityRuntime {
         let scope = store.access().exact_read_scope().cloned()
             .ok_or_else(|| prerequisite("authenticated exact workspace scope is absent"))?;
         let storage = store.surreal_storage().clone();
-        // The process temp root keeps the DuckDB path under MAX_PATH: DuckDB opens it without a
-        // long-path prefix, and the store directory name alone is 100+ characters.
-        let recorder_path = std::env::temp_dir().join(format!(
-            "ac9-role-{}.duckdb", uuid::Uuid::now_v7()
-        ));
         let recorder: Arc<dyn FlightRecorder> = Arc::new(
-            DuckDbFlightRecorder::new_on_path(&recorder_path, 7).map_err(prerequisite)?
+            SurrealFlightRecorder::new_for_test(7).await.map_err(prerequisite)?
         );
         let resource_scope = ReclaimResourceScope::from_exact(&scope).map_err(prerequisite)?;
         let registry = production_process_sandbox_registry_async().await.map_err(prerequisite)?;

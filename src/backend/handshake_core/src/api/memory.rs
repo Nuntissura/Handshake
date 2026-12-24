@@ -1934,7 +1934,7 @@ fn deterministic_uuid_from_seed(seed: &str) -> Uuid {
 fn same_review_event(left: &FlightRecorderEvent, right: &FlightRecorderEvent) -> bool {
     left.event_id == right.event_id
         && left.trace_id == right.trace_id
-        // SurrealDB/DuckDB persist timestamps at microsecond precision. Compare the exact persisted
+        // The store and the recorder persist timestamps at microsecond precision. Compare the exact persisted
         // instant rather than chrono's unused sub-microsecond component so a read-back retry is stable.
         && left.timestamp.timestamp_micros() == right.timestamp.timestamp_micros()
         && left.actor == right.actor
@@ -1990,7 +1990,12 @@ async fn record_review_event_idempotent(
         }
         return Err(flight_recorder_error(write_error));
     }
-    Ok(())
+    // The caller marks the publication as done, so the row has to be in the store first.
+    state
+        .flight_recorder
+        .confirm_recorded(event.event_id)
+        .await
+        .map_err(flight_recorder_error)
 }
 
 fn flight_recorder_error(error: RecorderError) -> ApiError {
@@ -2014,12 +2019,12 @@ fn is_content_hash(value: &str) -> bool {
             .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::ace::{FemsSourceRef, FemsSourceRefKind, MemoryPackItem};
     use crate::capabilities::CapabilityRegistry;
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::flight_recorder::surreal::SurrealFlightRecorder;
     use crate::flight_recorder::FlightRecorder;
     use crate::llm::{
         CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
@@ -2202,8 +2207,10 @@ mod tests {
             self.inner.delete_workspace_events(workspace_id).await
         }
 
-        fn duckdb_connection(&self) -> Option<Arc<std::sync::Mutex<::duckdb::Connection>>> {
-            self.inner.duckdb_connection()
+        fn recorder_store(
+            &self,
+        ) -> Option<crate::flight_recorder::surreal::SurrealFlightRecorder> {
+            self.inner.recorder_store()
         }
 
         async fn enforce_retention(&self) -> Result<u64, RecorderError> {
@@ -2241,8 +2248,10 @@ mod tests {
             self.inner.delete_workspace_events(workspace_id).await
         }
 
-        fn duckdb_connection(&self) -> Option<Arc<std::sync::Mutex<::duckdb::Connection>>> {
-            self.inner.duckdb_connection()
+        fn recorder_store(
+            &self,
+        ) -> Option<crate::flight_recorder::surreal::SurrealFlightRecorder> {
+            self.inner.recorder_store()
         }
 
         async fn enforce_retention(&self) -> Result<u64, RecorderError> {
@@ -2307,7 +2316,7 @@ mod tests {
     ) -> Result<(crate::storage::tests::EmbeddedTestBackend, AppState), Box<dyn std::error::Error>>
     {
         let backend = embedded_test_backend().await?;
-        let recorder = match DuckDbFlightRecorder::new_in_memory(32) {
+        let recorder = match SurrealFlightRecorder::new(backend.storage.clone(), 32) {
             Ok(recorder) => Arc::new(recorder),
             Err(error) => {
                 let cleanup = backend.close_and_remove().await;
@@ -2829,21 +2838,15 @@ mod tests {
                     && event.actor_id == actor_id
             }));
             // Only the granted decisions belong to a login, so only they get an owner.
-            let connection = state
+            let owned = state
                 .flight_recorder
-                .duckdb_connection()
-                .expect("the DuckDB recorder has a connection");
-            let owned: Vec<String> = {
-                let connection = connection.lock().expect("recorder lock");
-                let mut statement = connection.prepare(
-                    "SELECT CAST(event_id AS VARCHAR) FROM event_owners WHERE workspace_id = ?",
-                )?;
-                let rows = statement.query_map([&workspace_id], |row| row.get::<_, String>(0))?;
-                rows.collect::<Result<Vec<_>, _>>()?
-            };
+                .recorder_store()
+                .ok_or("the recorder of the store")?
+                .owned_event_ids(Some(workspace_id.as_str()))
+                .await?;
             for decision in &decisions {
                 assert_eq!(
-                    owned.contains(&decision.event_id.to_string()),
+                    owned.contains(&decision.event_id),
                     decision.payload["decision_outcome"] == "allow",
                     "{decision:?}"
                 );

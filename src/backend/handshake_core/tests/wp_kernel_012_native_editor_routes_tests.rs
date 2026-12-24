@@ -2981,8 +2981,8 @@ async fn stage_denial_limits_and_attribution_apply_at_the_authentication_boundar
 
 // ---------------------------------------------------------------------------
 // 12. route3_calendar_events_returns_events_in_window
-//     (mex_tests.rs:910 exercises the `calendar_sync` WORKFLOW, requires the
-//     `duckdb` feature, and has not been executed in this WP's runs; it does
+//     (mex_tests.rs:910 exercises the `calendar_sync` WORKFLOW and has not been
+//     executed in this WP's runs; it does
 //     not touch this HTTP route at all, so the windowed-route assertions are
 //     restored in full here.)
 // ---------------------------------------------------------------------------

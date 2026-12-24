@@ -6,13 +6,13 @@ where S: axum::ServiceExt<axum::extract::Request, Response = axum::response::Res
     service.call(request).await.unwrap()
 }
 
-#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "test-utils")]
 pub(super) struct RecorderProofAttachment {
     control: Arc<crate::flight_recorder::shutdown_proof::RecorderProofControl>,
     task: tokio::task::JoinHandle<()>,
 }
 
-#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "test-utils")]
 impl Drop for RecorderProofAttachment {
     fn drop(&mut self) {
         if !self.task.is_finished() {
@@ -22,7 +22,7 @@ impl Drop for RecorderProofAttachment {
     }
 }
 
-#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "test-utils")]
 async fn proof_transport_wait<T>(
     control: &crate::flight_recorder::shutdown_proof::RecorderProofControl,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
@@ -40,7 +40,7 @@ async fn proof_transport_wait<T>(
     }
 }
 
-#[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+#[cfg(feature = "test-utils")]
 pub(super) fn attach_recorder_shutdown_proof(
     control: Arc<crate::flight_recorder::shutdown_proof::RecorderProofControl>,
     shutdown_tx: tokio::sync::watch::Sender<bool>,

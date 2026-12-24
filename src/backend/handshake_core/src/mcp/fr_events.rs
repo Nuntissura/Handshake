@@ -2,17 +2,11 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::flight_recorder::surreal::FrBreadcrumb;
 use crate::flight_recorder::FlightRecorder;
 
 use super::errors::{McpError, McpResult};
 use super::gate::McpContext;
-
-fn next_event_id(conn: &duckdb::Connection) -> McpResult<i64> {
-    conn.prepare("SELECT COALESCE(MAX(event_id), 0) + 1 FROM fr_events")
-        .map_err(|e| McpError::FlightRecorder(e.to_string()))?
-        .query_row(duckdb::params![], |row| row.get(0))
-        .map_err(|e| McpError::FlightRecorder(e.to_string()))
-}
 
 fn insert_fr_event(
     flight_recorder: &dyn FlightRecorder,
@@ -23,58 +17,23 @@ fn insert_fr_event(
     message: &str,
     payload: Value,
 ) -> McpResult<()> {
-    let Some(conn) = flight_recorder.duckdb_connection() else {
+    let Some(store) = flight_recorder.recorder_store() else {
         return Ok(());
     };
-    let conn = conn
-        .lock()
-        .map_err(|_| McpError::FlightRecorder("duckdb connection lock error".to_string()))?;
-    let next_id = next_event_id(&conn)?;
-    let payload_str = serde_json::to_string(&payload)?;
-
-    let (session_id, task_id, job_id, workflow_run_id) = ctx
-        .map(|c| {
-            (
-                c.session_id.as_deref(),
-                c.task_id.as_deref(),
-                c.job_id.map(|j| j.to_string()),
-                c.workflow_run_id.as_deref(),
-            )
+    store
+        .record_breadcrumb(FrBreadcrumb {
+            session_id: ctx.and_then(|c| c.session_id.clone()),
+            task_id: ctx.and_then(|c| c.task_id.clone()),
+            job_id: ctx.and_then(|c| c.job_id).map(|j| j.to_string()),
+            workflow_run_id: ctx.and_then(|c| c.workflow_run_id.clone()),
+            event_kind: event_kind.to_string(),
+            source: source.to_string(),
+            level: Some(level.to_string()),
+            message: Some(message.to_string()),
+            payload: Some(serde_json::to_string(&payload)?),
+            ..FrBreadcrumb::default()
         })
-        .unwrap_or((None, None, None, None));
-
-    conn.execute(
-        r#"
-        INSERT INTO fr_events (
-            event_id,
-            ts_utc,
-            session_id,
-            task_id,
-            job_id,
-            workflow_run_id,
-            event_kind,
-            source,
-            level,
-            message,
-            payload
-        ) VALUES (?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    "#,
-        duckdb::params![
-            next_id,
-            session_id,
-            task_id,
-            job_id.as_deref(),
-            workflow_run_id,
-            event_kind,
-            source,
-            level,
-            message,
-            payload_str
-        ],
-    )
-    .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
-
-    Ok(())
+        .map_err(|e| McpError::FlightRecorder(e.to_string()))
 }
 
 pub fn record_tool_call(
@@ -288,47 +247,23 @@ pub fn record_logging_message(
         .and_then(|v| v.as_str())
         .unwrap_or(logger);
 
-    let Some(conn) = flight_recorder.duckdb_connection() else {
+    let Some(store) = flight_recorder.recorder_store() else {
         return Ok(());
     };
-    let conn = conn
-        .lock()
-        .map_err(|_| McpError::FlightRecorder("duckdb connection lock error".to_string()))?;
-    let next_id = next_event_id(&conn)?;
-    let payload_str = serde_json::to_string(params)?;
-
-    conn.execute(
-        r#"
-        INSERT INTO fr_events (
-            event_id,
-            ts_utc,
-            session_id,
-            task_id,
-            job_id,
-            workflow_run_id,
-            event_kind,
-            source,
-            level,
-            message,
-            payload
-        ) VALUES (?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    "#,
-        duckdb::params![
-            next_id,
-            session_id,
-            task_id,
-            job_id,
-            workflow_run_id,
-            event_kind,
-            source,
-            level,
-            message,
-            payload_str
-        ],
-    )
-    .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
-
-    drop(conn);
+    store
+        .record_breadcrumb(FrBreadcrumb {
+            session_id: session_id.map(str::to_owned),
+            task_id: task_id.map(str::to_owned),
+            job_id: job_id.map(str::to_owned),
+            workflow_run_id: workflow_run_id.map(str::to_owned),
+            event_kind: event_kind.to_string(),
+            source: source.to_string(),
+            level: Some(level.to_string()),
+            message: Some(message.to_string()),
+            payload: Some(serde_json::to_string(params)?),
+            ..FrBreadcrumb::default()
+        })
+        .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
     if event_kind != "mcp.logging" {
         let breadcrumb = json!({

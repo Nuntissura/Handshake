@@ -575,42 +575,16 @@ async fn discover_fr_sessions(state: &SessionTranscriptState) -> Vec<SessionSumm
     let Some(recorder) = &state.recorder else {
         return Vec::new();
     };
-    let Some(conn) = recorder.duckdb_connection() else {
+    let Some(store) = recorder.recorder_store() else {
         return Vec::new();
     };
-    let conn = match conn.lock() {
-        Ok(c) => c,
-        Err(_) => return Vec::new(),
-    };
-    let mut stmt = match conn.prepare(
-        "SELECT json_extract_string(payload, '$.instance_id') AS sid, \
-         CAST(EXTRACT(EPOCH FROM min(timestamp)) AS DOUBLE), \
-         CAST(EXTRACT(EPOCH FROM max(timestamp)) AS DOUBLE), \
-         count(*), any_value(model_id), \
-         any_value(json_extract_string(payload, '$.worktree_id')) \
-         FROM events \
-         WHERE json_extract_string(payload, '$.instance_id') IS NOT NULL \
-         GROUP BY sid",
-    ) {
-        Ok(s) => s,
-        Err(_) => return Vec::new(),
-    };
-    let rows = stmt.query_map([], |row| {
-        let sid: String = row.get(0)?;
-        let min_epoch: f64 = row.get(1)?;
-        let max_epoch: f64 = row.get(2)?;
-        let count: i64 = row.get(3)?;
-        let model_id: Option<String> = row.get(4)?;
-        let worktree_id: Option<String> = row.get(5)?;
-        Ok((sid, min_epoch, max_epoch, count, model_id, worktree_id))
-    });
-    let rows = match rows {
-        Ok(r) => r,
-        Err(_) => return Vec::new(),
+    let Ok(instances) = store.recorded_instances().await else {
+        return Vec::new();
     };
     let mut out = Vec::new();
-    for row in rows.flatten() {
-        let (sid, min_epoch, max_epoch, count, model_id, worktree_id) = row;
+    for instance in instances {
+        let sid = instance.instance_id;
+        let worktree_id = instance.worktree_id;
         if sid.trim().is_empty() {
             continue;
         }
@@ -623,13 +597,13 @@ async fn discover_fr_sessions(state: &SessionTranscriptState) -> Vec<SessionSumm
         out.push(SessionSummary {
             session_id: sid.clone(),
             kind: "swarm".to_string(),
-            started_at: epoch_to_dt(min_epoch),
-            last_activity_at: epoch_to_dt(max_epoch),
-            model_id: model_id.or(split_model),
+            started_at: Some(instance.first_seen),
+            last_activity_at: Some(instance.last_seen),
+            model_id: instance.model_id.or(split_model),
             provider,
             title: Some(sid),
             counts: SourceCounts {
-                fr: count.max(0) as u64,
+                fr: instance.events,
                 ..Default::default()
             },
             worktree_id,
@@ -639,12 +613,6 @@ async fn discover_fr_sessions(state: &SessionTranscriptState) -> Vec<SessionSumm
         });
     }
     out
-}
-
-fn epoch_to_dt(epoch: f64) -> Option<DateTime<Utc>> {
-    let secs = epoch.trunc() as i64;
-    let nanos = (epoch.fract() * 1_000_000_000f64) as u32;
-    DateTime::<Utc>::from_timestamp(secs, nanos)
 }
 
 fn truncate_title(content: &str) -> String {
@@ -1543,14 +1511,14 @@ mod tests {
         assert!(empty.sessions.is_empty());
     }
 
-    /// End-to-end over a REAL temp `app_data_root` + in-memory DuckDB recorder:
+    /// End-to-end over a REAL temp `app_data_root` + a test recorder:
     /// write a `sessions/<uuid>/chat.jsonl`, record FR swarm + terminal events
     /// for a composite instance id, then assert (a) discovery finds BOTH the
     /// chat session and the FR instance, and (b) the transcript IO path (both
     /// seams) returns a merged, ordered transcript with honest `source_status`.
     #[tokio::test]
     async fn end_to_end_list_and_transcript_over_real_state() {
-        use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 
         let tmp = tempfile::tempdir().expect("tempdir");
         let app_data_root = tmp.path().to_path_buf();
@@ -1576,7 +1544,7 @@ mod tests {
 
         // (2) An in-memory recorder with swarm + terminal events for a composite.
         let recorder: Arc<dyn FlightRecorder> =
-            Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+            Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("recorder"));
         let instance = "qwen#0";
         recorder
             .record_event(swarm_event(50, instance))
@@ -1841,7 +1809,7 @@ mod tests {
         assert_eq!(hit.snippets[0].entry_kind, "terminal_chunk");
     }
 
-    /// End-to-end search over a REAL temp `app_data_root` + in-memory DuckDB
+    /// End-to-end search over a REAL temp `app_data_root` + a test
     /// recorder, mirroring `end_to_end_list_and_transcript_over_real_state`. Seeds
     /// a chat session ("operator forgot the gate" + a secret line) and a swarm
     /// session with a `cargo build` terminal event, then asserts the search core
@@ -1849,7 +1817,7 @@ mod tests {
     /// filters.
     #[tokio::test]
     async fn end_to_end_search_over_real_state() {
-        use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 
         let tmp = tempfile::tempdir().expect("tempdir");
         let app_data_root = tmp.path().to_path_buf();
@@ -1879,7 +1847,7 @@ mod tests {
 
         // (2) Swarm session: a terminal `cargo build` event, worktree wt-recovery-1.
         let recorder: Arc<dyn FlightRecorder> =
-            Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+            Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("recorder"));
         let instance = "qwen#0";
         recorder
             .record_event(swarm_event(50, instance))
@@ -2244,7 +2212,7 @@ mod tests {
     /// terminal event carries a secret, plus a recorder, and return the state +
     /// root + composite instance id.
     async fn seed_export_state() -> (tempfile::TempDir, PathBuf, SessionTranscriptState, String) {
-        use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 
         let tmp = tempfile::tempdir().expect("tempdir");
         let app_data_root = tmp.path().to_path_buf();
@@ -2270,7 +2238,7 @@ mod tests {
 
         // A swarm session with a swarm spawn + a terminal command carrying a secret.
         let recorder: Arc<dyn FlightRecorder> =
-            Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+            Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("recorder"));
         let instance = "qwen#0";
         recorder
             .record_event(swarm_event(50, instance))

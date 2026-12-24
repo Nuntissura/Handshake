@@ -55,7 +55,7 @@ impl LoomFixture {
     async fn open(source: embedded_knowledge_support::EmbeddedKnowledgeStore) -> Self {
         bootstrap_production_schemas(&source.storage).await.expect("canonical Loom schemas");
         let account = account_session_support::AccountFixture::install(&source.storage).await;
-        let recorder = Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+        let recorder = Arc::new(handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(source.storage.clone(), 7)
             .expect("bounded Loom recorder"));
         let state = handshake_core::AppState {
             storage: Arc::new(source.db.clone()), surreal: source.storage.clone(),

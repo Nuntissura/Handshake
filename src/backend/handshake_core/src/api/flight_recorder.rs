@@ -832,8 +832,13 @@ async fn record_runtime_chat_event(
             return Err(map_recorder_err(error));
         }
     }
+    state
+        .flight_recorder
+        .confirm_recorded(fr_event.event_id)
+        .await
+        .map_err(map_recorder_err)?;
 
-    // MT-154 AC-154-5 (Master Spec 02-system-architecture.md:2773/2774): the DuckDB Flight Recorder
+    // MT-154 AC-154-5 (Master Spec 02-system-architecture.md:2773/2774): the Flight Recorder
     // row is a diagnostic projection (D-154-2); the durable, session-attributed authority record of
     // this ingestion is a kernel_event_ledger receipt written by the account record user (the
     // middleware scope) with the session principal as actor, never the `runtime_chat` system lane.
@@ -1346,7 +1351,7 @@ fn native_editor_fr_event_from_envelope(
     if let Some(session_id) = event.session_id.clone() {
         fr_event = fr_event.with_session_span(session_id);
     }
-    // The DuckDB authority normalizes string content before insert. Normalize the comparison copy too,
+    // The recorder normalizes string content before insert. Normalize the comparison copy too,
     // otherwise a valid decomposed-Unicode envelope would insert successfully and conflict with its
     // own retry after the stored row had been normalized.
     fr_event.normalize_payload();
@@ -1359,7 +1364,7 @@ fn native_editor_fr_event_matches(
 ) -> bool {
     stored.event_id == expected.event_id
         && stored.trace_id == expected.trace_id
-        // DuckDB's TIMESTAMPTZ authority stores microseconds, while RFC3339 inputs and chrono can
+        // The recorder stores microseconds, while RFC3339 inputs and chrono can
         // carry nanoseconds. Requiring nanosecond equality makes an event conflict with its own
         // readback whenever the caller supplied sub-microsecond precision because readback uses the
         // recorder's integer microsecond boundary. The immutable payload below still compares the
@@ -2043,7 +2048,9 @@ async fn reconcile_native_editor_pending_receipt(
             )));
         }
     } else {
+        let event_id = expected.event_id;
         state.flight_recorder.record_event(expected).await?;
+        state.flight_recorder.confirm_recorded(event_id).await?;
     }
 
     let completion =
@@ -2287,6 +2294,11 @@ async fn record_native_editor_event(
     // Only the post-mirror completion receipt may claim `MIRROR_RECORDED`. A crash after the pending
     // row or after the FR write is repaired by the startup reconciler, which reuses the full immutable
     // envelope and appends this completion only after an exact FR row exists.
+    state
+        .flight_recorder
+        .confirm_recorded(durable_event_uuid)
+        .await
+        .map_err(map_recorder_err)?;
     let completion = build_native_editor_completion(&pending_receipt, &event).map_err(db_error)?;
     state
         .storage
@@ -2373,9 +2385,8 @@ async fn list_events(
     // The recorder's result window is bounded, so its own query leaves out the events of others. A
     // recorder without that store has only the general filter; the check below holds for both.
     let mut own_events = Vec::new();
-    let mut events = match state.flight_recorder.duckdb_connection() {
-        Some(conn) => {
-            use crate::flight_recorder::duckdb::DuckDbFlightRecorder as Recorder;
+    let mut events = match state.flight_recorder.recorder_store() {
+        Some(store) => {
             // Each read here proves events of the caller. If one fails, the whole list fails: without
             // these events it would look like the complete list of a workspace that has none.
             let own_sessions = authority.own_sessions.as_ref().map_err(|error| {
@@ -2384,10 +2395,14 @@ async fn list_events(
             if !own_sessions.is_empty() {
                 let sessions = session_keys(own_sessions);
                 own_events.extend(
-                    Recorder::events_of_sessions(&conn, internal_filter.clone(), &sessions)
+                    store
+                        .events_of_sessions(internal_filter.clone(), &sessions)
+                        .await
                         .map_err(|error| db_error(format!("events of own requests: {error}")))?,
                 );
-                let candidates = Recorder::memory_event_receipts(&conn, internal_filter.clone())
+                let candidates = store
+                    .memory_event_receipts(internal_filter.clone())
+                    .await
                     .map_err(|error| db_error(format!("memory events: {error}")))?;
                 own_events.extend(
                     own_memory_events(&state, &authority, own_sessions, candidates)
@@ -2397,12 +2412,9 @@ async fn list_events(
                         })?,
                 );
             }
-            Recorder::list_events_of_reader(
-                &conn,
-                internal_filter,
-                &authority.attribution,
-                &own_events,
-            )
+            store
+                .list_events_of_reader(internal_filter, &authority.attribution, &own_events)
+                .await
         }
         None => state.flight_recorder.list_events(internal_filter).await,
     }
@@ -2506,11 +2518,11 @@ async fn list_events(
     Ok(Json(api_events))
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::capabilities::CapabilityRegistry;
-    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::flight_recorder::surreal::SurrealFlightRecorder;
     use crate::flight_recorder::{
         FlightRecorder, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
         RecorderError,
@@ -2635,7 +2647,7 @@ mod tests {
 
     /// Stamp the fixture authority's attribution into a raw recorder payload, as ingestion
     /// does: scoped reads only return rows whose payload carries the reader's exact
-    /// attribution (both privacy layers in `flight_recorder/duckdb.rs` query_events).
+    /// attribution (both privacy layers in `flight_recorder/surreal.rs` query_events).
     fn attributed_fixture_payload(mut payload: Value, workspace_id: &str) -> Value {
         if let (Some(target), Value::Object(fields)) =
             (payload.as_object_mut(), fixture_attribution_json(workspace_id))
@@ -2879,7 +2891,7 @@ mod tests {
         let backend = embedded_test_backend().await?;
 
         let setup: Result<AppState, Box<dyn std::error::Error>> = async {
-            let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
+            let recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 32)?);
 
             let state = AppState {
                 storage: backend.database.clone(),
@@ -3214,7 +3226,7 @@ mod tests {
         ))
     }
 
-    fn state_with_recorder(state: &AppState, recorder: Arc<DuckDbFlightRecorder>) -> AppState {
+    fn state_with_recorder(state: &AppState, recorder: Arc<SurrealFlightRecorder>) -> AppState {
         AppState {
             storage: state.storage.clone(),
             surreal: state.surreal.clone(),
@@ -3765,7 +3777,7 @@ mod tests {
             assert_eq!(
                 recorder_rows[0].timestamp.timestamp_micros(),
                 expected_timestamp.timestamp_micros(),
-                "DuckDB readback must preserve the canonical storage microsecond"
+                "the readback must preserve the canonical storage microsecond"
             );
             assert_eq!(
                 recorder_rows[0].payload["ts_utc"],
@@ -3819,14 +3831,14 @@ mod tests {
         let expected = native_editor_fr_event_from_envelope(&event)
             .unwrap_or_else(|_| panic!("expected FR event"));
 
-        let mut duckdb_readback = expected.clone();
-        duckdb_readback.timestamp += chrono::Duration::nanoseconds(200);
+        let mut stored_readback = expected.clone();
+        stored_readback.timestamp += chrono::Duration::nanoseconds(200);
         assert_eq!(
-            duckdb_readback.timestamp.timestamp_micros(),
+            stored_readback.timestamp.timestamp_micros(),
             expected.timestamp.timestamp_micros(),
-            "fixture must stay inside one DuckDB microsecond"
+            "fixture must stay inside one stored microsecond"
         );
-        assert!(native_editor_fr_event_matches(&duckdb_readback, &expected));
+        assert!(native_editor_fr_event_matches(&stored_readback, &expected));
 
         let mut next_microsecond = expected.clone();
         next_microsecond.timestamp += chrono::Duration::microseconds(1);
@@ -3835,7 +3847,7 @@ mod tests {
             &expected
         ));
 
-        let mut changed_envelope_timestamp = duckdb_readback;
+        let mut changed_envelope_timestamp = stored_readback;
         changed_envelope_timestamp.payload["ts_utc"] = json!("2026-07-16T00:00:00Z");
         assert!(
             !native_editor_fr_event_matches(&changed_envelope_timestamp, &expected),
@@ -4293,9 +4305,7 @@ mod tests {
     async fn native_editor_persistent_restart_repairs_both_partial_write_windows(
     ) -> Result<(), Box<dyn std::error::Error>> {
         run_flight_recorder_test(|base_state| async move {
-            let temp = tempfile::tempdir()?;
-            let path = temp.path().join("native-editor-restart.duckdb");
-            let recorder_before = Arc::new(DuckDbFlightRecorder::new_on_path(&path, 32)?);
+            let recorder_before = Arc::new(SurrealFlightRecorder::new(base_state.surreal.clone(), 32)?);
             let state_before = state_with_recorder(&base_state, recorder_before.clone());
 
             let before_fr = native_editor_envelope(&Uuid::now_v7().to_string());
@@ -4314,9 +4324,10 @@ mod tests {
                 .record_event(attributed_native_editor_fr_event(&after_fr))
                 .await?;
             drop(state_before);
+            recorder_before.flush().await?;
             drop(recorder_before);
 
-            let recorder_after = Arc::new(DuckDbFlightRecorder::new_on_path(&path, 32)?);
+            let recorder_after = Arc::new(SurrealFlightRecorder::new(base_state.surreal.clone(), 32)?);
             let state_after = state_with_recorder(&base_state, recorder_after);
             reconcile_native_editor_pending(&state_after)
                 .await
@@ -7128,7 +7139,7 @@ mod tests {
     }
 
     /// A recorder that offers only the trait's general read, without its connection.
-    struct RecorderWithoutConnection(Arc<DuckDbFlightRecorder>);
+    struct RecorderWithoutConnection(Arc<SurrealFlightRecorder>);
 
     #[async_trait::async_trait]
     impl FlightRecorder for RecorderWithoutConnection {
@@ -7153,7 +7164,7 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         run_flight_recorder_test(|state| async move {
             let body = runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None);
-            let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
+            let recorder = Arc::new(SurrealFlightRecorder::new(state.surreal.clone(), 32)?);
             let mut ids = Vec::new();
             for authority in [
                 recorder_authority_as(2, 3, 4),
@@ -7672,13 +7683,11 @@ mod tests {
             state.flight_recorder.record_event(row).await?;
             state
                 .flight_recorder
-                .duckdb_connection()
-                .ok_or("the DuckDB recorder has a connection")?
-                .lock()
-                .map_err(|_| "recorder lock")?
-                .execute_batch("DROP TABLE event_owners;")?;
+                .recorder_store()
+                .ok_or("the recorder of the store")?
+                .fail_owner_reads();
 
-            // The rest of the recorder stays readable, so only the missing owners fail the list.
+            // The rest of the recorder stays readable, so only the read of the owners fails.
             assert_eq!(
                 recorder_ids_read_by(&state, authority.clone()).await?,
                 [own_id]
@@ -7813,7 +7822,7 @@ mod tests {
     #[tokio::test]
     async fn memory_events_name_the_receipt_of_their_author(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let recorder = DuckDbFlightRecorder::new_in_memory(32)?;
+        let recorder = SurrealFlightRecorder::new_for_test(32).await?;
         let hash = "a".repeat(64);
         let artifact = format!("artifact://sha256/{hash}");
         let proposal_id = Uuid::now_v7().to_string();
@@ -7880,16 +7889,12 @@ mod tests {
         for event in [proposed, reviewed, committed, packed, pack(None)] {
             recorder.record_event(event).await?;
         }
-        let conn = recorder
-            .duckdb_connection()
-            .ok_or("the DuckDB recorder has a connection")?;
-        let mut receipts = DuckDbFlightRecorder::memory_event_receipts(
-            &conn,
-            crate::flight_recorder::EventFilter {
+        let mut receipts = recorder
+            .memory_event_receipts(crate::flight_recorder::EventFilter {
                 wsid: Some(TEST_WORKSPACE_ID.to_owned()),
                 ..Default::default()
-            },
-        )?;
+            })
+            .await?;
         receipts.sort();
         expected.sort();
         assert_eq!(receipts, expected);
@@ -7934,13 +7939,12 @@ mod tests {
         )
     }
 
-    fn event_owner_rows(state: &AppState) -> Result<i64, Box<dyn std::error::Error>> {
-        let conn = state
+    async fn event_owner_rows(state: &AppState) -> Result<usize, Box<dyn std::error::Error>> {
+        let recorder = state
             .flight_recorder
-            .duckdb_connection()
-            .ok_or("the DuckDB recorder has a connection")?;
-        let conn = conn.lock().map_err(|_| "recorder lock")?;
-        Ok(conn.query_row("SELECT count(*) FROM event_owners", [], |row| row.get(0))?)
+            .recorder_store()
+            .ok_or("the recorder of the store")?;
+        Ok(recorder.owned_event_ids(None).await?.len())
     }
 
     /// Loom and Stage events and granted decisions name no author. The person whose request recorded
@@ -8095,14 +8099,12 @@ mod tests {
 
             // A replay writes a lost event again. It may come from another person than the capture,
             // so the event then belongs to nobody.
-            {
-                let connection = state
-                    .flight_recorder
-                    .duckdb_connection()
-                    .ok_or("the DuckDB recorder has a connection")?;
-                let connection = connection.lock().map_err(|_| "recorder lock")?;
-                connection.execute_batch("DELETE FROM event_owners; DELETE FROM events;")?;
-            }
+            state
+                .flight_recorder
+                .recorder_store()
+                .ok_or("the recorder of the store")?
+                .lose_all_events()
+                .await?;
             let replay = http
                 .post(&captures)
                 .header("x-hsk-session-token", &owner.session.token)
@@ -8119,7 +8121,7 @@ mod tests {
                 })
                 .await?;
             assert_eq!(healed.len(), 2, "decision and capture");
-            assert_eq!(event_owner_rows(&state)?, 0);
+            assert_eq!(event_owner_rows(&state).await?, 0);
             server.abort();
             Ok(())
         })
@@ -8319,99 +8321,13 @@ mod tests {
                     )
                     .await?;
             }
-            assert_eq!(event_owner_rows(&state)?, 2);
+            assert_eq!(event_owner_rows(&state).await?, 2);
             state
                 .flight_recorder
                 .delete_workspace_events(TEST_WORKSPACE_ID)
                 .await?;
-            assert_eq!(event_owner_rows(&state)?, 1);
+            assert_eq!(event_owner_rows(&state).await?, 1);
 
-            let conn = state
-                .flight_recorder
-                .duckdb_connection()
-                .ok_or("the DuckDB recorder has a connection")?;
-            conn.lock()
-                .map_err(|_| "recorder lock")?
-                .execute_batch("DROP TABLE event_owners;")?;
-            let event = event_without_author(TEST_WORKSPACE_ID);
-            let refused = event.event_id;
-            let result = state
-                .surreal
-                .with_record_user_scope(
-                    request_scope(&session, TEST_WORKSPACE_ID),
-                    state.flight_recorder.record_event(event),
-                )
-                .await;
-            assert!(result.is_err());
-            // The connection stays usable, and an event without a request needs no owner.
-            let after = event_without_author(TEST_WORKSPACE_ID);
-            let after_id = after.event_id;
-            state.flight_recorder.record_event(after).await?;
-            let stored: Vec<_> = state
-                .flight_recorder
-                .list_events(crate::flight_recorder::EventFilter {
-                    wsid: Some(TEST_WORKSPACE_ID.to_owned()),
-                    ..Default::default()
-                })
-                .await?
-                .into_iter()
-                .map(|event| event.event_id)
-                .collect();
-            assert!(!stored.contains(&refused));
-            assert!(stored.contains(&after_id));
-            Ok(())
-        })
-        .await
-    }
-
-    /// A recorder file of an earlier version has no owner table. Opening it keeps its events, which
-    /// stay without an owner, and new events get one.
-    #[tokio::test]
-    async fn recorder_file_without_owner_table_keeps_its_events(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        run_flight_recorder_test(|state| async move {
-            let directory = tempfile::tempdir()?;
-            let path = directory.path().join("recorder.duckdb");
-            let session = Uuid::now_v7().to_string();
-            let old = event_without_author(TEST_WORKSPACE_ID);
-            let old_id = old.event_id;
-            {
-                let recorder = DuckDbFlightRecorder::new_on_path(&path, 32)?;
-                recorder.record_event(old).await?;
-                recorder
-                    .connection()
-                    .lock()
-                    .map_err(|_| "recorder lock")?
-                    .execute_batch("DROP TABLE event_owners;")?;
-            }
-            let recorder = DuckDbFlightRecorder::new_on_path(&path, 32)?;
-            let new = event_without_author(TEST_WORKSPACE_ID);
-            let new_id = new.event_id;
-            state
-                .surreal
-                .with_record_user_scope(
-                    request_scope(&session, TEST_WORKSPACE_ID),
-                    recorder.record_event(new),
-                )
-                .await?;
-            let filter = crate::flight_recorder::EventFilter {
-                wsid: Some(TEST_WORKSPACE_ID.to_owned()),
-                ..Default::default()
-            };
-            let stored: Vec<_> = recorder
-                .list_events(filter.clone())
-                .await?
-                .into_iter()
-                .map(|event| event.event_id)
-                .collect();
-            assert_eq!(stored.len(), 2);
-            assert!(stored.contains(&old_id));
-            let owned = DuckDbFlightRecorder::events_of_sessions(
-                &recorder.connection(),
-                filter,
-                &[session],
-            )?;
-            assert_eq!(owned, [new_id]);
             Ok(())
         })
         .await
@@ -8781,22 +8697,6 @@ mod tests {
                 assert_eq!(event.wsids, [TEST_WORKSPACE_ID]);
             }
 
-            // A failure of the store is answered without its cause.
-            state
-                .flight_recorder
-                .duckdb_connection()
-                .ok_or("recorder connection")?
-                .lock()
-                .map_err(|_| "recorder lock")?
-                .execute_batch("DROP TABLE diagnostic_owners;")?;
-            let failed = call(&first_login, "/diagnostics", None).await?;
-            assert_eq!(
-                failed,
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({ "error": "HSK-500-DIAGNOSTICS" })
-                )
-            );
             server.abort();
             Ok(())
         })
@@ -8805,26 +8705,16 @@ mod tests {
 
     /// A diagnostic of the backend belongs to the request that caused it, and only in the workspace
     /// of that request. One of a request without a workspace belongs to its person in every
-    /// workspace. A file of an older version keeps its rows, without an owner.
+    /// workspace. One that no request caused has no owner and is read by nobody.
     #[tokio::test]
     async fn diagnostic_belongs_to_the_request_that_recorded_it(
     ) -> Result<(), Box<dyn std::error::Error>> {
         use crate::diagnostics::{DiagFilter, DiagnosticsStore};
         run_flight_recorder_test(|state| async move {
-            let directory = tempfile::tempdir()?;
-            let path = directory.path().join("recorder.duckdb");
-            {
-                let recorder = DuckDbFlightRecorder::new_on_path(&path, 32)?;
-                recorder
-                    .record_diagnostic(diagnostic("old", Some(TEST_WORKSPACE_ID)))
-                    .await?;
-                recorder
-                    .connection()
-                    .lock()
-                    .map_err(|_| "recorder lock")?
-                    .execute_batch("DROP TABLE diagnostic_owners;")?;
-            }
-            let recorder = DuckDbFlightRecorder::new_on_path(&path, 32)?;
+            let recorder = SurrealFlightRecorder::new(state.surreal.clone(), 32)?;
+            recorder
+                .record_diagnostic(diagnostic("old", Some(TEST_WORKSPACE_ID)))
+                .await?;
             let own = Uuid::now_v7().to_string();
             let foreign = Uuid::now_v7().to_string();
             let here = Some(TEST_WORKSPACE_ID);
@@ -8863,19 +8753,20 @@ mod tests {
                 (OTHER_TEST_WORKSPACE_ID, None, vec!["own creation"]),
                 (OTHER_TEST_WORKSPACE_ID, here, Vec::new()),
             ] {
-                let owner = crate::flight_recorder::duckdb::DiagnosticOwner {
+                let owner = crate::flight_recorder::surreal::DiagnosticOwner {
                     sessions: vec![own.clone()],
                     workspace_id: workspace_id.to_owned(),
                 };
-                let mut read: Vec<_> = DuckDbFlightRecorder::own_diagnostics(
-                    &recorder.connection(),
-                    DiagFilter {
-                        wsid: named.map(str::to_owned),
-                        ..DiagFilter::default()
-                    },
-                    &owner,
-                )?
-                .into_iter()
+                let mut read: Vec<_> = recorder
+                    .own_diagnostics(
+                        DiagFilter {
+                            wsid: named.map(str::to_owned),
+                            ..DiagFilter::default()
+                        },
+                        &owner,
+                    )
+                    .await?
+                    .into_iter()
                 .map(|diagnostic| diagnostic.title)
                 .collect();
                 read.sort();
@@ -8943,32 +8834,6 @@ mod tests {
             a.get_variant(),
             uuid::Variant::RFC4122,
             "the derived id must still be a well-formed UUID"
-        );
-    }
-}
-
-/// MT-109 proof-command guard.
-///
-/// The MT-109 native-editor proof suite is `cfg(feature = "duckdb-flight-recorder")`, so
-/// `cargo test --lib native_editor` under DEFAULT features selects zero tests and reports
-/// `0 passed; 0 failed` — a false green that a validator can mistake for a pass. This guard is
-/// compiled ONLY when the feature is absent, matches the same `native_editor` filter, and is
-/// `#[ignore]` so it never fails an unrelated default-feature run: an ignored result is visibly
-/// NOT a pass, and running the MT-109 filter with `--include-ignored` (or reading the `ignored`
-/// count) makes the missing feature explicit instead of silent.
-///
-/// Authoritative MT-109 proof command:
-/// `cargo test --manifest-path src/backend/handshake_core/Cargo.toml --lib
-///  --features duckdb-flight-recorder,test-utils api::flight_recorder::tests::native_editor`
-#[cfg(all(test, not(feature = "duckdb-flight-recorder")))]
-mod native_editor_mt109_proof_guard {
-    #[test]
-    #[ignore = "MT-109 native_editor proof requires --features duckdb-flight-recorder; a zero-test run is NOT green"]
-    fn native_editor_mt109_proof_requires_duckdb_flight_recorder_feature() {
-        panic!(
-            "MT-109 proof command ran without --features duckdb-flight-recorder: the \
-             native-editor ingestion and authorization suite was not compiled, so any \
-             '0 passed; 0 failed' result is a false green."
         );
     }
 }

@@ -322,7 +322,7 @@ pub async fn start_peft_training_job_inner(
         num_steps: provenance.num_steps,
         // The Tauri command bridge name is the canonical event type
         // tag the FlightRecorder ingests follow-on (the recorder write
-        // itself lands when the DuckDB recorder is attached to Tauri
+        // itself lands when the Flight Recorder is attached to Tauri
         // State; the receipt always carries the event type for
         // FR-EVT-DISTILL-STUDENT-RUN downstream emission).
         event_type: "FR-EVT-DISTILL-STUDENT-RUN".to_string(),

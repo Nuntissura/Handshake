@@ -308,14 +308,14 @@ struct MountedConsole {
 
 impl MountedConsole {
     async fn mount(accounts: &ConsoleAccounts, reader: &ConsoleReader) -> Self {
-        use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
         use handshake_core::process_ledger::{
             production_process_sandbox_registry, ProcessReclaimRuntime, ReclaimResourceScope,
         };
         use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 
         let storage = reader.authority.surreal.clone();
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new(storage.clone(), 7).expect("own test recorder"));
         let process = ProcessReclaimRuntime::production(
             storage.clone(),
             ReclaimResourceScope::from_exact(&reader.exact).expect("reclaim scope"),

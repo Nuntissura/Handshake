@@ -1,5 +1,5 @@
 use super::*;
-use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+use crate::flight_recorder::surreal::SurrealFlightRecorder;
 use crate::model_runtime::cloud::secrets_vault::{
     OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
 };
@@ -66,14 +66,8 @@ impl RoutingOwners {
             .as_ref()
             .ok_or("account bootstrap was retired")?
             .clone();
-        let recorder_path = fixture
-            .native_channel
-            .as_ref()
-            .ok_or("native channel was retired")?
-            .directory_path
-            .join("routing.duckdb");
         let recorder = Arc::new(
-            DuckDbFlightRecorder::new_on_path(&recorder_path, 7)
+            SurrealFlightRecorder::new_for_test(7).await
                 .map_err(|error| error.to_string())?,
         );
         fixture.recorders.push(RecorderOwner::new(recorder.clone()));

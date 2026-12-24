@@ -4,7 +4,7 @@ use crate::{
     atelier::AtelierStore,
     capabilities::CapabilityRegistry,
     diagnostics::DiagnosticsStore,
-    flight_recorder::{duckdb::DuckDbFlightRecorder, FlightRecorder},
+    flight_recorder::{surreal::SurrealFlightRecorder, FlightRecorder},
     llm::{boot::resolve_default_llm_client, LlmClient},
     logging,
     model_runtime::{ModelRegistryStore, ScopedModelRegistryAuthority},
@@ -21,7 +21,7 @@ use crate::{
     storage::{
         self,
         retention::{Janitor, JanitorConfig},
-        surreal::SurrealDatabase,
+        surreal::{SurrealDatabase, SurrealStorage},
     },
     user_manual, workflows, AppState,
 };
@@ -35,6 +35,9 @@ use std::{
 };
 use tokio::net::TcpListener;
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+
+/// How long the Flight Recorder keeps its rows.
+const FLIGHT_RECORDER_RETENTION_DAYS: u32 = 7;
 
 /// The only web pages that may read an answer of this backend: the window of the desktop app in `app`
 /// (tauri.conf.json), installed and from its development server. Programs send no origin.
@@ -317,7 +320,7 @@ async fn run(
         settled.store(true, std::sync::atomic::Ordering::Release);
         return report_result;
     }
-    let recorder = init_flight_recorder().await?;
+    let recorder = init_flight_recorder(control_plane.surreal.clone())?;
     let capability_registry = Arc::new(CapabilityRegistry::new());
     #[cfg(feature = "os-keychain")]
     let mut recipient_startup = member_recipient_startup::member_recipient_startup(control_plane.surreal.clone());
@@ -414,7 +417,7 @@ async fn run(
     };
     let actual_addr = retain_on_error!(listener.local_addr());
     retain_on_error!(write_backend_listen_report(actual_addr));
-    #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
+    #[cfg(feature = "test-utils")]
     let _recorder_proof_attachment = retain_on_error!(attach_recorder_shutdown_proof(
         retain_on_error!(recorder.recorder_proof_control().ok_or("recorder proof control unavailable")),
         shutdown_tx.clone(),
@@ -1161,7 +1164,7 @@ mod model_access_tests {
             format!("cli-recorder-{}", uuid::Uuid::now_v7()),
             Duration::from_secs(30),
         ).await.expect("process runtime");
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("recorder"));
 
         let (state, cloud, registry, providers) = {
             let _variable = CliConfigVariable::set(&record);

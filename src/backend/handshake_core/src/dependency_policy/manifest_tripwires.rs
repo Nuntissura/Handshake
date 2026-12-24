@@ -323,8 +323,7 @@ mod tests {
     /// MT-025 authoritative Rust-side proof: the feature-activated closure of
     /// BOTH product manifests contains no sqlite/redis/testcontainers crate,
     /// direct or transitive. The dormant sqlx-sqlite union entries stay
-    /// dormant because no enabled feature activates them. (duckdb is not
-    /// sqlite and is intentionally not a forbidden substring.)
+    /// dormant because no enabled feature activates them.
     #[test]
     fn resolved_dependency_graph_contains_no_forbidden_crates() {
         let repo_root = repo_root_from_manifest_dir();

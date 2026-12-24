@@ -26,7 +26,7 @@ use axum::{
 use handshake_core::{
     api,
     capabilities::CapabilityRegistry,
-    flight_recorder::duckdb::DuckDbFlightRecorder,
+    flight_recorder::surreal::SurrealFlightRecorder,
     llm::DisabledLlmClient,
     storage::{
         knowledge::{KnowledgeStore, NewKnowledgeRichDocument},
@@ -240,7 +240,7 @@ fn path_to_file_url(path: &str) -> String {
 }
 
 fn app_state_for(backend: &EmbeddedTestBackend) -> Result<AppState, Box<dyn std::error::Error>> {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+    let recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 7)?);
     Ok(AppState {
         storage: backend.database.clone(),
         surreal: backend.storage.clone(),

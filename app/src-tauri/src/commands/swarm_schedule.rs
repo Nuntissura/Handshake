@@ -1212,7 +1212,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let store = SwarmScheduleStore::new(tmp.path());
         let recorder: Arc<dyn FlightRecorder> = Arc::new(
-            handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+            handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new_for_test(7).await
                 .expect("recorder"),
         );
 

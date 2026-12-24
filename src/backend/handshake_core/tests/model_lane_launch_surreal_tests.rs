@@ -917,7 +917,7 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
     // The owner revokes through the scoped product route under its own Workspace Update
     // authority (as R172-24/R172-25), the only production revocation path.
     let recorder = Arc::new(
-        handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+        handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new_for_test(7).await
             .expect("own test recorder"),
     );
     let service = Arc::new(handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService::new(
@@ -1479,7 +1479,7 @@ fn model_lane_first_byok_launch_with_failed_factory_stores_the_consented_lane() 
 }
 
 async fn model_lane_first_byok_launch_with_failed_factory_stores_the_consented_lane_body() {
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::process_ledger::{drain_and_join_ledger_writer, LedgerDrainJoinOutcome};
     use handshake_core::storage::surreal::{
         resource_authority::{ResourceAction, ResourceKind},
@@ -1528,7 +1528,7 @@ async fn model_lane_first_byok_launch_with_failed_factory_stores_the_consented_l
     let service = OperatorChatLaunchService::new(
         coordinator.clone(),
         None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
-        Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder")),
+        Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("own test recorder")),
     );
     let selection = |provider: &str, model: &str| OperatorChatSelection {
         engine_profile_session: None,
@@ -2471,7 +2471,7 @@ async fn product_launched_runs_are_found_by_their_own_bundle_id_and_the_chat_pro
         Arc::new(coordinator.clone()),
         None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
         Arc::new(
-            handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+            handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new_for_test(7).await
                 .expect("own test recorder"),
         ),
     );
@@ -2572,7 +2572,7 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
         account_scope::ProductLocalResourceScope, operator_chat, workspaces,
     };
     use handshake_core::capabilities::CapabilityRegistry;
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::process_ledger::{
         drain_and_join_ledger_writer, LedgerDrainJoinOutcome, LedgerEventKind, ReclaimResourceScope,
     };
@@ -2700,7 +2700,7 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
         Uuid::now_v7(),
         move |event| bridge.emit(event),
     ));
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("own test recorder"));
     let service = Arc::new(OperatorChatLaunchService::new(
         coordinator.clone(),
         None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
@@ -3257,7 +3257,7 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
 async fn model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes() {
     use handshake_core::api::{account_scope::ProductLocalResourceScope, operator_chat, workspaces};
     use handshake_core::capabilities::CapabilityRegistry;
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::process_ledger::{drain_and_join_ledger_writer, LedgerDrainJoinOutcome};
     use handshake_core::storage::surreal::{
         resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind},
@@ -3372,7 +3372,7 @@ async fn model_lane_scoped_revoke_without_workspace_update_authority_is_denied_w
         Uuid::now_v7(),
         move |event| bridge.emit(event),
     ));
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("own test recorder"));
     let service = Arc::new(OperatorChatLaunchService::new(
         coordinator.clone(),
         None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
@@ -4436,7 +4436,7 @@ fn dexterity_load_spec_for_request(request: &SpawnRequest) -> LoadSpec {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_scoped_selection_route_records_durable_audit() {
     use handshake_core::api::{account_scope::ProductLocalResourceScope, operator_chat};
-    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
     use handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService;
 
     let (harness, auth) = authenticated_launch_harness("scoped-selection").await;
@@ -4487,7 +4487,7 @@ async fn operator_chat_scoped_selection_route_records_durable_audit() {
         .expect("authenticate Workspace Create")
         .expect("launch the owner's Locus-bound run");
 
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("own test recorder"));
     let service = Arc::new(OperatorChatLaunchService::new(
         coordinator.clone(),
         None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
@@ -4621,7 +4621,7 @@ impl MountedProduct {
             account_scope::ProductLocalResourceScope, model_access::ModelAccessState,
             operator_chat::OperatorChatState, routes_with_scoped_operator_chat, ApiRoutes,
         };
-        use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
         use handshake_core::model_runtime::{cloud::InMemoryAccessRegistry, ModelCatalog};
         use handshake_core::process_ledger::{
             production_process_sandbox_registry, ProcessReclaimRuntime, ReclaimResourceScope,
@@ -4634,7 +4634,7 @@ impl MountedProduct {
         use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 
         let storage = harness.storage.clone();
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("own test recorder"));
         let sessions = Arc::new(SessionRegistry::new(SessionSchedulerConfig::default()));
         for (session_id, parent, spawn_depth) in
             [("mounted-root", None, 0), (REGISTERED_OWNER_SESSION, Some("mounted-root"), 1)]

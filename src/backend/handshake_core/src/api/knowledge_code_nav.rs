@@ -992,7 +992,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 mod authority_tests {
     use super::*;
     use crate::api::workspaces::tests::{

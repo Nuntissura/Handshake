@@ -1898,14 +1898,14 @@ mod workspace_settings_error_tests {
     }
 }
 
-#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::api::MountedRequestExt;
     use crate::capabilities::CapabilityRegistry;
     use crate::diagnostics::DiagFilter;
     use crate::flight_recorder::{
-        duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorderEventType,
+        surreal::SurrealFlightRecorder, EventFilter, FlightRecorderEventType,
     };
     use crate::llm::in_memory::InMemoryLlmClient;
     use crate::storage::knowledge::{
@@ -1927,7 +1927,7 @@ pub(crate) mod tests {
     {
         let backend = embedded_test_backend().await?;
 
-        let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let flight_recorder = Arc::new(SurrealFlightRecorder::new(backend.storage.clone(), 7)?);
 
         let state = AppState {
             storage: backend.database.clone(),

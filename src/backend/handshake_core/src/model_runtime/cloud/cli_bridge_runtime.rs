@@ -1807,14 +1807,13 @@ mod tests {
 
     /// The inference events belong to the login whose request generates: its session finds them in its
     /// own workspace, another session does not, and without a signed-in request they have no owner.
-    #[cfg(feature = "duckdb-flight-recorder")]
     #[tokio::test]
     async fn infer_events_belong_to_the_login_that_generates() {
-        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter};
+        use crate::flight_recorder::{surreal::SurrealFlightRecorder, EventFilter};
         use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
 
         const WORKSPACE: &str = "ws-infer-owner";
-        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("recorder"));
         let mut rt = CliBridgeModelRuntime::new(
             Arc::new(ChunkSpawner { chunks: vec![b"x".to_vec()] }),
             good_config(),
@@ -1826,12 +1825,16 @@ mod tests {
         }));
         let id = rt.load(official_cli_load_spec("claude-sonnet")).await.expect("load");
         let owned_by = |session: &str| {
-            DuckDbFlightRecorder::events_of_sessions(
-                &recorder.connection(),
-                EventFilter { wsid: Some(WORKSPACE.to_owned()), ..Default::default() },
-                &[session.to_owned()],
-            )
-            .expect("read the events of a session")
+            let (recorder, sessions) = (recorder.clone(), [session.to_owned()]);
+            async move {
+                recorder
+                    .events_of_sessions(
+                        EventFilter { wsid: Some(WORKSPACE.to_owned()), ..Default::default() },
+                        &sessions,
+                    )
+                    .await
+                    .expect("read the events of a session")
+            }
         };
 
         // No signed-in request: both events are stored, neither has an owner.
@@ -1866,10 +1869,10 @@ mod tests {
             .collect::<Vec<_>>();
         own.sort();
         assert_eq!(own.len(), 2);
-        let mut owned = owned_by(&session);
+        let mut owned = owned_by(&session).await;
         owned.sort();
         assert_eq!(owned, own);
-        assert!(owned_by(&Uuid::now_v7().to_string()).is_empty());
+        assert!(owned_by(&Uuid::now_v7().to_string()).await.is_empty());
         assert!(stored.iter().all(|event| !event.payload.to_string().contains(&"0".repeat(64))));
     }
 

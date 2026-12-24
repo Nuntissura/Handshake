@@ -6,7 +6,7 @@ use handshake_core::ace::validators::role_registry_append_only::{
     RoleRegistryDiagnosticContext, RoleRegistrySnapshot, RoleRegistryViolation, RoleSpecEntry,
 };
 use handshake_core::diagnostics::{DiagFilter, DiagnosticsStore};
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 use handshake_core::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEventType};
 use serde_json::json;
 use uuid::Uuid;
@@ -176,7 +176,7 @@ fn canonical_hashing_is_stable_across_key_order() {
 
 #[tokio::test]
 async fn recording_violation_creates_diagnostic_and_fr_evt_003() {
-    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder should init"));
+    let recorder = Arc::new(SurrealFlightRecorder::new_for_test(7).await.expect("recorder should init"));
     let diagnostics: Arc<dyn DiagnosticsStore> = recorder.clone();
     let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
 

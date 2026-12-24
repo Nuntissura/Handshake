@@ -52,7 +52,7 @@ function startFixture(): Promise<FixtureHandle> {
       "--manifest-path",
       path.join(repoRoot, "src", "backend", "handshake_core", "Cargo.toml"),
       "--features",
-      "runtime-full,duckdb-flight-recorder",
+      "runtime-full",
       "--target-dir",
       cargoTargetDir,
       "--bin",

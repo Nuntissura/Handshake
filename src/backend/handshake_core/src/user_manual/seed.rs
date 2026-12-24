@@ -1107,7 +1107,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  ingestion run as the signed-in account (the account's record user), never as the \
                  database root:\n\n\
                  - No account session + live native channel binding: the constant 403 \
-                 `{\"error\":\"HSK-403-PROTECTED-RESOURCE\"}` before any table, file, DuckDB store or \
+                 `{\"error\":\"HSK-403-PROTECTED-RESOURCE\"}` before any table, file or \
                  process is touched.\n\
                  - Workspace surfaces need the workspace grant: reads Read + `fs.read`, creates \
                  Create + `fs.write`, edits Update + `fs.write`, deletes Delete + `fs.write` \
@@ -1892,7 +1892,7 @@ fn page_notes_loom_surface() -> NewUserManualPage {
                  aggregate_id) — the payload carries the post-mutation field values.\n\
                  - Diagnostic posture (HBR-INT-009): Tier 1 Flight Recorder = WIRED (folder \
                  mutations emit `loom_folder_mutated`; tag-edge mutations emit \
-                 `loom_edge_created`/`loom_edge_deleted`; these best-effort DuckDB mirrors are \
+                 `loom_edge_created`/`loom_edge_deleted`; these best-effort recorder mirrors are \
                  secondary to the durable atomic EventLedger receipt above). Tier 2 \
                  internal_diagnostics = WIRED for the hosting surface, DEFERRED for panel-specific \
                  counters: the native diag_ring event ring, frame-timing sampler, panic hook, and \
@@ -2517,6 +2517,23 @@ fn page_embedded_store_recovery() -> NewUserManualPage {
                  session neither lists nor resumes it. \
                  There is no legacy server database compatibility or \
                  fallback path in any of these flows.",
+            ),
+            section(
+                "workflows",
+                "Flight Recorder storage, retention and access",
+                "The Flight Recorder keeps its events, diagnostics, tool breadcrumbs, tool payloads \
+                 and terminal output in the embedded SurrealDB store of Handshake. Rows are written in \
+                 batches in the background from a bounded queue. A row that is not queued or not \
+                 written is counted and logged, and the recorder records a system event about the loss. \
+                 A normal close writes the queue and waits at most five seconds.\n\n\
+                 Retention is 7 days and has no setting. The backend removes older rows when it starts \
+                 and then every `JANITOR_INTERVAL_SECS` (default 3600).\n\n\
+                 Reading over the API needs a signed-in account with `fr.read` on the workspace, and \
+                 the list holds the events of that account. A debug bundle is a copy; \
+                 the store stays the authority.\n\n\
+                 Recorder files of earlier versions (`data/flight_recorder.db`, \
+                 `swarm_flight_recorder.duckdb`, `flight_recorder/distillation_jobs.duckdb`) are left \
+                 on disk. They are not read, changed or moved.",
             ),
         ],
         anchors: vec![

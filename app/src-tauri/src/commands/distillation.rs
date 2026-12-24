@@ -31,7 +31,7 @@
 //!     the in-memory production stores (`InMemorySessionFlagStore`,
 //!     `CandidateRegistry`) so a seeded write surfaces through the
 //!     read; the FlightRecorder path is exercised against a seeded
-//!     DuckDB in-memory recorder.
+//!     in-memory recorder.
 //!   Sub-rule 3: validator signs off separately.
 
 use std::sync::Arc;
@@ -110,7 +110,7 @@ impl DistillationJobsState {
 
     /// The default (no recorder attached) returns an empty job list and
     /// is the safe stance until the kernel orchestrator wires the
-    /// production DuckDB FlightRecorder into Tauri State.
+    /// production FlightRecorder into Tauri State.
     pub fn detached() -> Self {
         Self { recorder: None }
     }
@@ -809,12 +809,11 @@ mod tests {
     // SR-Gate Sub-rule 2 evidence: list_jobs_inner reads through the real
     // `FlightRecorder` trait. The test below uses an in-test impl
     // (`TestEventLedger`) that satisfies the same trait the production
-    // DuckDbFlightRecorder satisfies. Seeded FR-EVT-DISTILL-* events
+    // SurrealFlightRecorder satisfies. Seeded FR-EVT-DISTILL-* events
     // surface through the real Tauri command code path; the aggregation
     // logic in `aggregate_distill_jobs` runs unchanged from production.
-    // (We avoid the DuckDB recorder in tests because the Tauri crate is
-    // built without the `duckdb-flight-recorder` feature; the production
-    // app composition root wires the DuckDB impl into `DistillationJobsState`.)
+    // (These tests use a small recorder of their own; the production app composition
+    // root wires the store-backed one into `DistillationJobsState`.)
     // ----------------------------------------------------------------------
 
     use async_trait::async_trait;

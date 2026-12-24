@@ -7,7 +7,7 @@ use std::{
 
 use async_trait::async_trait;
 use handshake_core::capabilities::CapabilityRegistry;
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 use handshake_core::flight_recorder::{
     EventFilter, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
 };
@@ -232,7 +232,7 @@ async fn setup_state() -> Result<(AppState, SchedulerFixture), Box<dyn std::erro
     );
     let harness = atelier_surreal_support::AtelierSurrealHarness::create().await;
 
-    let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
+    let flight_recorder = Arc::new(SurrealFlightRecorder::new(harness.storage.clone(), 32)?);
     let llm_client: Arc<dyn LlmClient> = Arc::new(EchoLlmClient::new());
 
     Ok((

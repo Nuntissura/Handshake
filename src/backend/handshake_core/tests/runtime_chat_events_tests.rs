@@ -1,4 +1,4 @@
-use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+use handshake_core::flight_recorder::surreal::SurrealFlightRecorder;
 use handshake_core::flight_recorder::{
     EventFilter, FlightRecorder, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
 };
@@ -30,7 +30,7 @@ async fn records_runtime_chat_ans001_validation_event() {
     let message_id = Uuid::now_v7();
     let payload = valid_ans001_validation_payload(session_id, message_id);
 
-    let recorder = DuckDbFlightRecorder::new_in_memory(7).expect("recorder init");
+    let recorder = SurrealFlightRecorder::new_for_test(7).await.expect("recorder init");
     let event = FlightRecorderEvent::new(
         FlightRecorderEventType::RuntimeChatAns001Validation,
         FlightRecorderActor::System,

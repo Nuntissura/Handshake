@@ -61,7 +61,7 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         .expect("open isolated MT-003 embedded SurrealDB");
     bootstrap_production_schemas(&storage).await.expect("bootstrap canonical launch schemas");
     let account = account_session_support::AccountFixture::install(&storage).await;
-    let recorder = Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+    let recorder = Arc::new(handshake_core::flight_recorder::surreal::SurrealFlightRecorder::new(storage.clone(), 7)
         .expect("create bounded launch recorder"));
     let state = handshake_core::AppState {
         storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(storage.clone())),

@@ -106,7 +106,7 @@ pub(crate) fn build_event(
         metadata.timestamp.timestamp_micros(),
     )
     .ok_or_else(|| StorageError::Serialization("invalid block-view event time".to_owned()))?;
-    // DuckDB normalizes these fields before persistence. Normalize the
+    // The recorder normalizes these fields before persistence. Normalize the
     // SurrealDB authority copy before hashing so a crash after recorder
     // insertion but before publish acknowledgement remains idempotent.
     event.normalize_payload();
