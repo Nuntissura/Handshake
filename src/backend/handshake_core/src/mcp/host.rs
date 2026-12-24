@@ -1181,4 +1181,107 @@ pub(crate) mod tests {
         .await;
         host.shutdown().await;
     }
+
+    /// MT-204/MT-205 through the login: a job reaches a configured MCP server for the account that
+    /// the host belongs to, only a signed-in request sees the servers, and the grant of the job is
+    /// asked again before a call.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "signs in and writes Windows password-storage entries; needs the Operator's approval"]
+    async fn mcp_tool_call_job_runs_for_its_login_and_not_after_the_grant_is_revoked(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::api::workspaces::tests::{
+            create_owned_test_workspace, owned_route_json, workspace_test_principal,
+            WorkspaceBindingFixture,
+        };
+        let backend = crate::storage::tests::embedded_test_backend().await?;
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        let state = AppState {
+            storage: backend.database.clone(),
+            surreal: backend.storage.clone(),
+            flight_recorder: recorder.clone(),
+            diagnostics: recorder,
+            llm_client: Arc::new(crate::llm::in_memory::InMemoryLlmClient::new("ok".into())),
+            capability_registry: Arc::new(CapabilityRegistry::new()),
+            session_registry: Arc::new(crate::workflows::SessionRegistry::new(
+                crate::workflows::SessionSchedulerConfig::default(),
+            )),
+        };
+        let binding = WorkspaceBindingFixture::new()?;
+        let (_principal, headers) =
+            workspace_test_principal(&state, &binding, "mcp-route-owner").await?;
+        let workspace_id = create_owned_test_workspace(&state, &headers).await?.id;
+        let session = crate::api::authority::authenticated_session(&state, &headers)
+            .await
+            .map_err(|_| "no session")?;
+        let (host, _rows) = probe_host_for(
+            ReclaimResourceScope {
+                account_uuid: Uuid::parse_str(&session.identity.account_id)?,
+                actor_uuid: Uuid::now_v7(),
+                session_uuid: Uuid::now_v7(),
+                workspace_id: workspace_id.clone(),
+                access_space_uuid: Uuid::parse_str(&session.identity.access_space_id)?,
+            },
+            true,
+        );
+        state.session_registry.mcp_host.mount(Arc::clone(&host));
+
+        let body = json!({
+            "job_kind": "workflow_run",
+            "protocol_id": MCP_TOOL_CALL_PROTOCOL_ID,
+            "workspace_id": workspace_id,
+            "job_inputs": {"server_id": "probe", "tool": "act", "arguments": {"act": "answer"}},
+        });
+        owned_route_json(
+            crate::api::jobs::routes(state.clone()),
+            "POST",
+            "/jobs",
+            &headers,
+            Some(body),
+        )
+        .await?;
+        let jobs = state.storage.list_ai_jobs(Default::default()).await?;
+        assert_eq!(jobs.len(), 1);
+        assert!(
+            matches!(jobs[0].state, JobState::Completed),
+            "{:?} {:?}",
+            jobs[0].state,
+            jobs[0].error_message
+        );
+        assert_eq!(
+            jobs[0].job_outputs.as_ref().ok_or("no output")?["server_id"],
+            "probe"
+        );
+
+        let served = routes(Arc::clone(&host), state.clone());
+        let (seen, _) =
+            owned_route_json(served.clone(), "GET", "/mcp/status", &headers, None).await?;
+        assert_eq!(seen, StatusCode::OK);
+        let (denied, _) =
+            owned_route_json(served, "GET", "/mcp/status", &HeaderMap::new(), None).await?;
+        assert_ne!(denied, StatusCode::OK);
+
+        let scope = crate::api::authority::authorize_request_or_fault(
+            "jobs.workspace_rights",
+            &state,
+            &headers,
+            "fs.write",
+            ResourceKind::Workspace,
+            &workspace_id,
+            crate::storage::surreal::resource_authority::ResourceAction::Create,
+        )
+        .await
+        .map_err(|_| "no rights on the workspace")?
+        .record_user_scope;
+        let grant_id = scope.grant_id.clone().ok_or("the scope names no grant")?;
+        let recheck = grant_recheck(state.surreal.clone(), state.capability_registry.clone(), scope);
+        assert!(recheck().await.is_ok());
+        state.surreal.revoke_grant(&grant_id).await?;
+        assert!(matches!(
+            recheck().await,
+            Err(McpError::CapabilityDenied(_))
+        ));
+
+        host.shutdown().await;
+        Ok(())
+    }
 }
