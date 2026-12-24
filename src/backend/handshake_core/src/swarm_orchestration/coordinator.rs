@@ -27,7 +27,9 @@ use crate::process_ledger::{
     ProcessOwnershipRecordId, ProcessStart, ProcessStop, ScopedReclaim, ScopedReclaimTrigger,
     StopRecordOutcome,
 };
-use crate::storage::surreal::CapturedModelLaneOperation;
+use crate::storage::surreal::{
+    CapturedModelLaneOperation, SurrealStorage, SurrealWorkspaceSettingsStore,
+};
 
 use super::breaker::{AdmitDecision, BreakerConfig, FailureFingerprint, FailureFingerprintBreaker};
 use super::checkout_lease::{CheckoutLeaseGuard, CloudBatchCheckout};
@@ -35,7 +37,8 @@ use super::error::{SwarmError, SwarmResult};
 use super::events::{SwarmEvent, SwarmEventSink};
 use super::factory::{LiveSession, ModelSessionFactory, SessionReadyHook, SessionTeardown};
 use super::ids::{
-    BudgetRemaining, ModelInstanceId, RoutingAttemptIdentity, RunBudget, SpawnRequest,
+    BudgetRemaining, ModelInstanceId, PersonRunLimits, RoutingAttemptIdentity, RunBudget,
+    SpawnRequest,
 };
 use super::model_lane::{
     build_failed_launch_records, build_successful_launch_records, DexterityLaunchAdapterKind,
@@ -46,7 +49,7 @@ use super::model_lane::{
     ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLane,
     NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage, RuntimeBinding as ModelLaneRuntimeBinding,
 };
-use super::resource_scope::{ExactResourceScopeAttribution, ScopeDenied};
+use super::resource_scope::{ExactResourceScopeAttribution, ResourceScope, ScopeDenied};
 use super::state::ModelSessionState;
 use crate::kernel::{KernelActor, ModelAdapter, ModelAdapterOutput, ModelAdapterRequest};
 
@@ -926,7 +929,7 @@ pub struct SessionHandle {
     _checkout_lease: Option<CheckoutLeaseGuard>,
     cleanup: Option<PendingSessionCleanup>,
     /// Held for the lifetime of the slot; dropping it returns the permit.
-    permit: Option<OwnedSemaphorePermit>,
+    permit: Option<RunSlot>,
     started_at: DateTime<Utc>,
     profile_deadline: Option<tokio::time::Instant>,
     /// Board/lineage grouping (rank-2): the swarm + VM/sandbox worktree this
@@ -1108,6 +1111,14 @@ struct Inner {
     /// separately from `semaphore` (run-concurrency). Held only during boot, so a
     /// burst of admitted spawns does not stampede the boot/networking layer.
     cold_start_semaphore: Arc<Semaphore>,
+    /// The budget in force: `config.budget` with the limits that the person set.
+    budget: Mutex<RunBudget>,
+    /// Where the set limits are stored. `None` for a coordinator that no person owns.
+    person_limits_source: OnceLock<PersonLimitsSource>,
+    person_limits: Mutex<PersonRunLimits>,
+    /// Launches and sessions per work unit.
+    work_units: WorkUnits,
+    cold_starts_in_flight: Arc<AtomicUsize>,
     /// Monotonic lifetime spawn counter — never decremented. The hard ceiling
     /// is `budget.max_lifetime_spawns` (HBR-SWARM-002 loop-cap semantics).
     lifetime_spawns: AtomicU64,
@@ -1215,6 +1226,49 @@ impl Drop for CommittedMemoryReservation {
             self.inner.release_committed_memory(self.bytes);
             self.armed = false;
         }
+    }
+}
+
+/// Where the limits that the person set are stored: the settings of the workspace of this coordinator.
+struct PersonLimitsSource {
+    settings: SurrealWorkspaceSettingsStore,
+    scope: ResourceScope,
+    workspace_id: String,
+}
+
+type WorkUnitKey = (Option<String>, Option<String>);
+type WorkUnits = Arc<Mutex<HashMap<WorkUnitKey, usize>>>;
+
+/// What a launch and then its session holds: its place under the concurrency cap and under the work-unit cap.
+/// It is dropped where the concurrency permit is released, so both stay charged until the teardown is proven.
+struct RunSlot {
+    _permit: OwnedSemaphorePermit,
+    _work_unit: Option<WorkUnitHold>,
+}
+
+struct WorkUnitHold {
+    units: WorkUnits,
+    key: WorkUnitKey,
+}
+
+impl Drop for WorkUnitHold {
+    fn drop(&mut self) {
+        let mut units = self.units.lock().expect("work units poisoned");
+        if let Some(held) = units.get_mut(&self.key) {
+            *held -= 1;
+            if *held == 0 {
+                units.remove(&self.key);
+            }
+        }
+    }
+}
+
+/// One boot in progress.
+struct ColdStartHold(Arc<AtomicUsize>);
+
+impl Drop for ColdStartHold {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -1915,12 +1969,12 @@ impl Drop for RoutingSpawnAdmissionGuard {
 enum TryInsertLoadingError {
     Duplicate {
         live: LiveSession,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         checkout_lease: Option<CheckoutLeaseGuard>,
     },
     EventSink {
         live: LiveSession,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         checkout_lease: Option<CheckoutLeaseGuard>,
         error: SwarmError,
     },
@@ -2484,7 +2538,7 @@ pub struct TerminateTraceEvent {
 struct PendingOrphanCleanup {
     instance_id: ModelInstanceId,
     live: LiveSession,
-    permit: Option<OwnedSemaphorePermit>,
+    permit: Option<RunSlot>,
     checkout_lease: Option<CheckoutLeaseGuard>,
     committed_memory_bytes: u64,
     /// Why the session was refused; its STOP carries this.
@@ -2515,6 +2569,22 @@ impl Drop for OrphanCleanupOwnershipGuard {
             if cleanup.owner_generation == self.generation { cleanup.in_progress = false; }
         }
     }
+}
+
+/// The bytes of the model files: the least memory that loading them commits. `None` when they cannot be read.
+fn model_weight_bytes(artifact_path: &str) -> Option<u64> {
+    let metadata = std::fs::metadata(artifact_path).ok()?;
+    if metadata.is_file() {
+        return Some(metadata.len());
+    }
+    let mut bytes = 0u64;
+    for entry in std::fs::read_dir(artifact_path).ok()? {
+        let metadata = entry.ok()?.metadata().ok()?;
+        if metadata.is_file() {
+            bytes = bytes.saturating_add(metadata.len());
+        }
+    }
+    (bytes > 0).then_some(bytes)
 }
 
 fn reserves_host_committed_memory(request: &SpawnRequest) -> bool {
@@ -2691,6 +2761,11 @@ impl SwarmCoordinator {
             accounting: Mutex::new(Accounting::default()),
             semaphore,
             cold_start_semaphore,
+            budget: Mutex::new(config.budget),
+            person_limits_source: OnceLock::new(),
+            person_limits: Mutex::new(PersonRunLimits::default()),
+            work_units: WorkUnits::default(),
+            cold_starts_in_flight: Arc::new(AtomicUsize::new(0)),
             lifetime_spawns: AtomicU64::new(0),
             spawn_admission_closed: AtomicBool::new(false),
             checkpoints: CheckpointLimits::new(CHECKPOINT_LIMIT.min(config.teardown_timeout)),
@@ -3350,7 +3425,7 @@ impl SwarmCoordinator {
 
     /// Snapshot of remaining budget across every dimension.
     pub fn remaining(&self) -> BudgetRemaining {
-        let budget = &self.inner.config.budget;
+        let budget = self.inner.budget();
         let lifetime = self.inner.lifetime_spawns.load(Ordering::SeqCst);
         let acc = self.inner.accounting.lock().expect("accounting poisoned");
         let tokens_remaining = budget
@@ -3372,6 +3447,7 @@ impl SwarmCoordinator {
             lifetime_spawns_remaining: lifetime_remaining,
             tokens_remaining,
             cost_micros_remaining: cost_remaining,
+            cost_usage_unknown: cost_remaining.is_some() && acc.cost_micros_used == 0,
             committed_memory_bytes_remaining,
             exhausted,
         }
@@ -3682,9 +3758,9 @@ impl SwarmCoordinator {
         &self,
         request: &SpawnRequest,
         live: LiveSession,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         committed_memory_bytes: u64,
-    ) -> Result<(), (LiveSession, OwnedSemaphorePermit)> {
+    ) -> Result<(), (LiveSession, RunSlot)> {
         let now = Utc::now();
         // rank-7: a per-spawn time_box overrides the configured lease_ttl, so a
         // time-boxed (e.g. calendar-scheduled) session expires after its box and
@@ -3771,7 +3847,7 @@ impl SwarmCoordinator {
         request: &SpawnRequest,
         live: LiveSession,
         checkout_lease: Option<CheckoutLeaseGuard>,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         mut memory: CommittedMemoryReservation,
         cleanup_reason: &str,
     ) -> SwarmResult<()> {
@@ -4020,6 +4096,55 @@ impl SwarmCoordinator {
             .store(enabled, Ordering::SeqCst);
     }
 
+    /// Applies the limits that the person stored in the settings of the workspace of `scope` before each launch.
+    pub(crate) fn with_person_limits(self, storage: SurrealStorage, scope: ResourceScope) -> Self {
+        if let Some(workspace_id) = scope.workspace.as_ref() {
+            let source = PersonLimitsSource {
+                settings: SurrealWorkspaceSettingsStore::new(storage),
+                workspace_id: workspace_id.as_str().to_owned(),
+                scope,
+            };
+            // A new coordinator has no source yet.
+            let _ = self.inner.person_limits_source.set(source);
+        }
+        self
+    }
+
+    /// Reads the stored limits, puts them in force and returns the budget in force. Each launch calls this.
+    /// Settings that cannot be read refuse the launch: a limit that the person set is never dropped silently.
+    /// Without stored settings nothing changes.
+    pub async fn effective_budget(&self) -> SwarmResult<RunBudget> {
+        let inner = &self.inner;
+        let Some(source) = inner.person_limits_source.get() else {
+            return Ok(inner.budget());
+        };
+        let stored = source
+            .settings
+            .get(&source.scope, &source.workspace_id)
+            .await
+            .map_err(|error| {
+                SwarmError::LedgerFailed(format!("cannot read the set resource limits: {error}"))
+            })?;
+        if let Some(stored) = stored {
+            let limits = PersonRunLimits::from_settings_state(&stored.settings_state).map_err(|key| {
+                SwarmError::LedgerFailed(format!(
+                    "the set resource limit '{key}' is not a whole number of at least zero"
+                ))
+            })?;
+            let previous = std::mem::replace(
+                &mut *inner.person_limits.lock().expect("person limits poisoned"),
+                limits,
+            );
+            let budget = limits.applied_to(inner.config.budget);
+            *inner.budget.lock().expect("budget poisoned") = budget;
+            // Only a changed setting moves the live cap, so a cap set through `set_max_concurrent` stays until then.
+            if previous.max_concurrent != limits.max_concurrent {
+                self.set_max_concurrent(budget.max_concurrent);
+            }
+        }
+        Ok(inner.budget())
+    }
+
     pub fn with_process_reclaimer(self, reclaimer: Arc<ScopedReclaim>) -> Self {
         *self
             .inner
@@ -4118,23 +4243,29 @@ impl SwarmCoordinator {
         // (1) Budget: token/cost ceilings exhausted? These are global run
         // ceilings. Committed memory is provider-aware and checked below so
         // cloud lanes can still escape saturated local host memory.
-        if let Some(dimension) = inner.exhausted_global_budget_dimension() {
+        Box::pin(self.effective_budget()).await?;
+        if let Some(dimension) = inner
+            .exhausted_global_budget_dimension()
+            .or_else(|| inner.unmeasured_cost_dimension(&request))
+        {
             self.emit_spawn_rejected(instance_id, &format!("budget:{dimension}"))?;
             return Err(SwarmError::BudgetExhausted { dimension });
         }
         let committed_memory_bytes = if !reserves_host_committed_memory(&request) {
             0
-        } else if inner.config.budget.max_committed_memory_bytes.is_some() {
-            match request.committed_memory_bytes {
+        } else {
+            match request
+                .committed_memory_bytes
+                .or_else(|| model_weight_bytes(request.model_artifact_path.as_deref()?))
+            {
                 Some(bytes) => bytes,
+                None if inner.budget().max_committed_memory_bytes.is_none() => 0,
                 None => {
                     let dimension = "committed_memory_unestimated".to_string();
                     self.emit_spawn_rejected(instance_id, &format!("budget:{dimension}"))?;
                     return Err(SwarmError::BudgetExhausted { dimension });
                 }
             }
-        } else {
-            request.committed_memory_bytes.unwrap_or(0)
         };
         let mut committed_memory_reservation =
             match CommittedMemoryReservation::reserve(Arc::clone(&inner), committed_memory_bytes) {
@@ -4150,7 +4281,7 @@ impl SwarmCoordinator {
         // a rejected spawn does not permanently consume budget.
         let mut lifetime_reservation = LifetimeSpawnReservation::reserve(Arc::clone(&inner));
         let reserved = lifetime_reservation.reserved;
-        let ceiling = inner.config.budget.max_lifetime_spawns;
+        let ceiling = inner.budget().max_lifetime_spawns;
         if reserved > ceiling {
             self.emit_spawn_rejected(instance_id, "lifetime_ceiling")?;
             return Err(SwarmError::LifetimeSpawnCeilingReached {
@@ -4169,7 +4300,7 @@ impl SwarmCoordinator {
         // free, so permits released since the request must be retired here,
         // before this spawn could be admitted on one of them.
         inner.reconcile_concurrency_cap();
-        let permit = match inner.semaphore.clone().try_acquire_owned() {
+        let concurrency_permit = match inner.semaphore.clone().try_acquire_owned() {
             Ok(p) => p,
             Err(_) => {
                 let cap = inner.effective_max_concurrent.load(Ordering::SeqCst);
@@ -4181,10 +4312,26 @@ impl SwarmCoordinator {
             }
         };
 
+        let (work_unit, cold_start) = match inner
+            .hold_work_unit(&request)
+            .and_then(|work_unit| Ok((work_unit, inner.hold_cold_start()?)))
+        {
+            Ok(holds) => holds,
+            Err(dimension) => {
+                self.emit_spawn_rejected(instance_id, &format!("budget:{dimension}"))?;
+                return Err(SwarmError::BudgetExhausted { dimension });
+            }
+        };
+        let permit = RunSlot {
+            _permit: concurrency_permit,
+            _work_unit: work_unit,
+        };
+
         // (3b) Cold-start admission: bound SIMULTANEOUS boots separately from
-        // run-concurrency. An admitted spawn waits here for a boot slot, then
-        // releases it the instant boot completes (the permit is scoped to the
-        // create() call), so a RUNNING session never holds a boot slot. The
+        // run-concurrency. A cold-start limit that the person set refused the
+        // launch above. Without one an admitted spawn waits here for a boot slot,
+        // then releases it the instant boot completes (the permit is scoped to
+        // the create() call), so a RUNNING session never holds a boot slot. The
         // boot/networking layer (TAP/CNI) is the scale wall, not the running count.
         // (4) Factory create — the real (or controllable) load. The factory
         // records the process-ledger START (C7): it owns the START so that any
@@ -4434,6 +4581,7 @@ impl SwarmCoordinator {
             spawn.checkout_lease = checkout_lease;
         }
         let (create_result, cancelled_during_create, create_abandoned) = {
+            let _cold_start = cold_start;
             let boot = inner.cold_start_semaphore.clone().acquire_owned();
             tokio::pin!(boot);
             let _boot_permit = if let Some(deadline) = profile_deadline {
@@ -5040,6 +5188,7 @@ impl SwarmCoordinator {
                     ))
                 })?;
         }
+        Box::pin(self.effective_budget()).await?;
         self.require_room_for_batch(&requests)?;
         let checkout = CloudBatchCheckout::reserve(&requests)?;
         store
@@ -5067,14 +5216,18 @@ impl SwarmCoordinator {
                 "spawn rejected: coordinator is draining".to_string(),
             ));
         }
-        if let Some(dimension) = inner.exhausted_global_budget_dimension() {
+        if let Some(dimension) = inner.exhausted_global_budget_dimension().or_else(|| {
+            requests
+                .iter()
+                .find_map(|request| inner.unmeasured_cost_dimension(request))
+        }) {
             return refuse(
                 &format!("budget:{dimension}"),
                 SwarmError::BudgetExhausted { dimension },
             );
         }
         let spawned = inner.lifetime_spawns.load(Ordering::SeqCst);
-        let ceiling = inner.config.budget.max_lifetime_spawns;
+        let ceiling = inner.budget().max_lifetime_spawns;
         if spawned.saturating_add(requests.len() as u64) > ceiling {
             return refuse(
                 "lifetime_ceiling",
@@ -5082,6 +5235,28 @@ impl SwarmCoordinator {
             );
         }
         let cap = inner.reconcile_concurrency_cap();
+        // All lanes of a batch run together, so their new work units must fit at once.
+        let new_work_units = {
+            let units = inner.work_units.lock().expect("work units poisoned");
+            let new = requests
+                .iter()
+                .map(|request| (request.wp_id.clone(), request.mt_id.clone()))
+                .filter(|key| *key != (None, None) && !units.contains_key(key))
+                .collect::<std::collections::HashSet<_>>();
+            (!new.is_empty()).then(|| units.len() + new.len())
+        };
+        if inner
+            .budget()
+            .max_concurrent_work_units
+            .zip(new_work_units)
+            .is_some_and(|(ceiling, needed)| needed > ceiling)
+        {
+            let dimension = "work_units".to_string();
+            return refuse(
+                "budget:work_units",
+                SwarmError::BudgetExhausted { dimension },
+            );
+        }
         let free = inner.semaphore.available_permits();
         if free < requests.len() {
             return refuse(
@@ -9182,7 +9357,7 @@ impl SwarmCoordinator {
         &self,
         request: &SpawnRequest,
         live: LiveSession,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         committed_memory_bytes: u64,
         checkout_lease: Option<CheckoutLeaseGuard>,
         spawn_generation: u64,
@@ -9293,7 +9468,7 @@ impl SwarmCoordinator {
         &self,
         request: &SpawnRequest,
         live: LiveSession,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         checkout_lease: Option<CheckoutLeaseGuard>,
         mut committed_memory_reservation: CommittedMemoryReservation,
         spawn_generation: u64,
@@ -9327,7 +9502,7 @@ impl SwarmCoordinator {
         request: &SpawnRequest,
         live: LiveSession,
         checkout_lease: Option<CheckoutLeaseGuard>,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         committed_memory_reservation: CommittedMemoryReservation,
         cleanup_reason: &str,
         primary_error: SwarmError,
@@ -9354,7 +9529,7 @@ impl SwarmCoordinator {
         &self,
         request: &SpawnRequest,
         live: LiveSession,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         checkout_lease: Option<CheckoutLeaseGuard>,
         committed_memory_reservation: CommittedMemoryReservation,
     ) -> SwarmResult<ModelInstanceId> {
@@ -9375,7 +9550,7 @@ impl SwarmCoordinator {
         &self,
         request: &SpawnRequest,
         live: LiveSession,
-        permit: OwnedSemaphorePermit,
+        permit: RunSlot,
         checkout_lease: Option<CheckoutLeaseGuard>,
         committed_memory_reservation: CommittedMemoryReservation,
         event_error: SwarmError,
@@ -9414,6 +9589,7 @@ impl SwarmCoordinator {
             .semaphore
             .clone()
             .try_acquire_owned()
+            .map(|permit| RunSlot { _permit: permit, _work_unit: None })
             .map_err(|_| SwarmError::ConcurrencyCapReached {
                 in_flight: cap.saturating_sub(self.inner.semaphore.available_permits()),
                 cap,
@@ -9493,6 +9669,7 @@ impl SwarmCoordinator {
             .semaphore
             .clone()
             .try_acquire_owned()
+            .map(|permit| RunSlot { _permit: permit, _work_unit: None })
             .map_err(|_| SwarmError::ConcurrencyCapReached {
                 in_flight: cap.saturating_sub(self.inner.semaphore.available_permits()),
                 cap,
@@ -11855,8 +12032,54 @@ fn model_lane_terminal_status(terminal: ModelSessionState) -> Option<ModelLaneSt
 }
 
 impl Inner {
+    fn budget(&self) -> RunBudget {
+        *self.budget.lock().expect("budget poisoned")
+    }
+
+    /// Takes the work-unit share of a launch. A launch without a work packet and microtask has no work unit.
+    fn hold_work_unit(&self, request: &SpawnRequest) -> Result<Option<WorkUnitHold>, String> {
+        let key = (request.wp_id.clone(), request.mt_id.clone());
+        if key == (None, None) {
+            return Ok(None);
+        }
+        let ceiling = self.budget().max_concurrent_work_units;
+        let mut units = self.work_units.lock().expect("work units poisoned");
+        if !units.contains_key(&key) && ceiling.is_some_and(|ceiling| units.len() >= ceiling) {
+            return Err("work_units".to_string());
+        }
+        *units.entry(key.clone()).or_insert(0) += 1;
+        Ok(Some(WorkUnitHold {
+            units: Arc::clone(&self.work_units),
+            key,
+        }))
+    }
+
+    fn hold_cold_start(&self) -> Result<ColdStartHold, String> {
+        let budget = self.budget();
+        let ceiling = budget
+            .refuse_saturated_cold_start
+            .then_some(budget.max_concurrent_cold_starts);
+        self.cold_starts_in_flight
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |booting| {
+                match ceiling {
+                    Some(ceiling) if booting >= ceiling => None,
+                    _ => Some(booting + 1),
+                }
+            })
+            .map_err(|_| "cold_start".to_string())?;
+        Ok(ColdStartHold(Arc::clone(&self.cold_starts_in_flight)))
+    }
+
+    /// No provider reports what a call costs, so under a cost limit a paid cloud launch cannot be checked and
+    /// is refused, as an unestimated local launch is refused under a memory limit.
+    fn unmeasured_cost_dimension(&self, request: &SpawnRequest) -> Option<String> {
+        (self.budget().max_total_cost_micros.is_some()
+            && request.provider == Some(ProviderKind::ByokCloud))
+        .then(|| "cost_unmeasured".to_string())
+    }
+
     fn exhausted_global_budget_dimension(&self) -> Option<String> {
-        let budget = &self.config.budget;
+        let budget = self.budget();
         let acc = self.accounting.lock().expect("accounting poisoned");
         if let Some(max) = budget.max_total_tokens {
             if acc.tokens_used >= max {
@@ -11879,12 +12102,11 @@ impl Inner {
         if bytes == 0 {
             return Ok(());
         }
-        let Some(max) = self.config.budget.max_committed_memory_bytes else {
-            return Ok(());
-        };
+        // Charged also without a ceiling, so that a ceiling set later counts the sessions that already run.
+        let max = self.budget().max_committed_memory_bytes;
         let mut acc = self.accounting.lock().expect("accounting poisoned");
         let next = acc.committed_memory_bytes_used.saturating_add(bytes);
-        if next > max {
+        if max.is_some_and(|max| next > max) {
             return Err("committed_memory".to_string());
         }
         acc.committed_memory_bytes_used = next;

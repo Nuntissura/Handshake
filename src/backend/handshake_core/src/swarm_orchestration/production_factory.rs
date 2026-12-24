@@ -448,6 +448,8 @@ pub(crate) fn build_scoped_operator_chat_launch_service_with_outbox(
     .with_session(exact_scope.authenticated_session_id)
     .with_access_space(exact_scope.access_space_id)
     .with_workspace(exact_scope.workspace_id.clone());
+    // The person who owns this coordinator sets its limits in the settings of this workspace.
+    let (settings_storage, settings_scope) = (surreal_storage.clone(), resource_scope.clone());
     let model_lane_store = match lifecycle {
         Some(lifecycle) => {
             ModelLaneStore::new_scoped_with_lifecycle(surreal_storage, resource_scope, lifecycle)
@@ -477,7 +479,8 @@ pub(crate) fn build_scoped_operator_chat_launch_service_with_outbox(
         trace_id,
         move |event| terminal_bridge.emit(event),
     )
-    .with_process_reclaimer(process_reclaimer);
+    .with_process_reclaimer(process_reclaimer)
+    .with_person_limits(settings_storage, settings_scope);
     let service = Arc::new(
         super::operator_chat::OperatorChatLaunchService::new_with_process_ledger_runtime(
             Arc::new(coordinator),

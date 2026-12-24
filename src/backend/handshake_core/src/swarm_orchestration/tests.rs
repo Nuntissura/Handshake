@@ -41,7 +41,7 @@ use super::coordinator::{SwarmConfig, SwarmCoordinator};
 use super::error::SwarmError;
 use super::events::{RecordingSwarmSink, SwarmEvent, SwarmEventSink, SwarmFrEventId};
 use super::factory::{LiveSession, ModelSessionFactory};
-use super::ids::{ModelInstanceId, RunBudget, SpawnRequest};
+use super::ids::{ModelInstanceId, PersonRunLimits, RunBudget, SpawnRequest};
 use super::state::ModelSessionState;
 
 // ---------------------------------------------------------------------------
@@ -3480,6 +3480,151 @@ async fn rank6_cold_start_bound_throttles_concurrent_boots_below_run_concurrency
         n,
         "all spawns are admitted (queued on the boot bound, not rejected)"
     );
+}
+
+// ===========================================================================
+// MT-206: the limits that a person set.
+// ===========================================================================
+
+#[test]
+fn mt206_set_limits_apply_unset_limits_keep_defaults_and_junk_is_refused() {
+    let built = RunBudget::defaulted(4);
+    let none = PersonRunLimits::from_settings_state(&serde_json::json!({ "settings": {} })).unwrap();
+    assert_eq!(none.applied_to(built), built, "no stored limit changes nothing");
+
+    let set = PersonRunLimits::from_settings_state(&serde_json::json!({ "settings": {
+        "swarm_model_sessions_max_concurrent": 2,
+        "swarm_max_concurrent_cold_starts": 1,
+        "swarm_max_lifetime_spawns": u64::MAX,
+        "swarm_max_total_tokens": 500,
+        "swarm_max_total_cost_micros": 700,
+        "swarm_max_committed_memory_bytes": 900
+    }}))
+    .unwrap()
+    .applied_to(built);
+    assert_eq!(set.max_concurrent, 2);
+    assert_eq!(set.max_concurrent_cold_starts, 1);
+    assert!(set.refuse_saturated_cold_start);
+    assert_eq!(set.max_lifetime_spawns, built.max_lifetime_spawns, "the loop cap cannot be raised");
+    assert_eq!(set.max_total_tokens, Some(500));
+    assert_eq!(set.max_total_cost_micros, Some(700));
+    assert_eq!(set.max_committed_memory_bytes, Some(900));
+
+    assert_eq!(
+        PersonRunLimits::from_settings_state(
+            &serde_json::json!({ "settings": { "swarm_max_total_tokens": "many" } })
+        ),
+        Err("swarm_max_total_tokens")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mt206_work_unit_ceiling_refuses_another_work_unit_until_teardown() {
+    let (ledger, _drain) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    ));
+    let budget = RunBudget::defaulted(4)
+        .with_concurrency(4)
+        .with_work_unit_ceiling(1);
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(budget),
+        factory.clone(),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    );
+    let launch = |i: u32, mt: &str| spawn_req(instance(i)).with_wp("WP-TEST").with_mt(mt);
+
+    let first = instance(60);
+    coordinator
+        .spawn_session(spawn_req(first).with_wp("WP-TEST").with_mt("MT-1"))
+        .await
+        .expect("the first work unit fits");
+    coordinator
+        .spawn_session(launch(61, "MT-1"))
+        .await
+        .expect("a second lane of the same work unit fits");
+    let refused = coordinator.spawn_session(launch(62, "MT-2")).await.unwrap_err();
+    assert!(matches!(refused, SwarmError::BudgetExhausted { dimension } if dimension == "work_units"));
+    assert_eq!(factory.create_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mt206_cost_limit_refuses_paid_cloud_and_memory_limit_charges_model_files() {
+    let (ledger, _drain) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    ));
+    let model = tempfile::NamedTempFile::new().expect("model file");
+    std::fs::write(model.path(), [0u8; 20]).expect("model bytes");
+    let artifact = model.path().to_string_lossy().into_owned();
+    let budget = RunBudget::defaulted(4)
+        .with_concurrency(4)
+        .with_cost_ceiling(1_000)
+        .with_committed_memory_ceiling(30);
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(budget),
+        factory.clone(),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    );
+    let local = |i: u32| spawn_req(instance(i)).with_local_artifact(artifact.clone(), "sha");
+
+    let cloud = coordinator
+        .spawn_session(
+            spawn_req(instance(63)).with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o"),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(cloud, SwarmError::BudgetExhausted { dimension } if dimension == "cost_unmeasured"));
+    assert_eq!(factory.create_calls.load(Ordering::SeqCst), 0);
+
+    coordinator.spawn_session(local(64)).await.expect("20 of 30 bytes fit");
+    let second = coordinator.spawn_session(local(65)).await.unwrap_err();
+    assert!(matches!(second, SwarmError::BudgetExhausted { dimension } if dimension == "committed_memory"));
+    assert_eq!(factory.create_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(coordinator.remaining().committed_memory_bytes_remaining, Some(10));
+    assert!(coordinator.remaining().cost_usage_unknown);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mt206_set_cold_start_limit_refuses_instead_of_waiting() {
+    let (ledger, _drain) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(200),
+        ledger.clone(),
+    ));
+    let mut budget = RunBudget::defaulted(4)
+        .with_concurrency(4)
+        .with_cold_start_concurrency(1);
+    budget.refuse_saturated_cold_start = true;
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(budget),
+        factory.clone(),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    );
+
+    let (first, second) = tokio::join!(
+        coordinator.spawn_session(spawn_req(instance(66))),
+        coordinator.spawn_session(spawn_req(instance(67))),
+    );
+    assert_eq!(
+        [&first, &second].iter().filter(|result| result.is_ok()).count(),
+        1,
+        "one boots and one is refused"
+    );
+    for result in [first, second] {
+        if let Err(error) = result {
+            assert!(matches!(error, SwarmError::BudgetExhausted { dimension } if dimension == "cold_start"));
+        }
+    }
+    assert_eq!(factory.create_calls.load(Ordering::SeqCst), 1);
 }
 
 // ===========================================================================

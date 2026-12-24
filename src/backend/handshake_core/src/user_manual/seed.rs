@@ -4409,9 +4409,22 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  - `max_total_tokens`, `max_total_cost_micros` — optional accounting ceilings.\n\
                  - `max_committed_memory_bytes` — optional no-overcommit cap on total live \
                  committed memory; reserved BEFORE create/boot and released after terminal \
-                 teardown.\n\n\
+                 teardown. A local launch without an estimate is charged the size of its model \
+                 files, which is the least it commits.\n\
+                 - `max_concurrent_work_units` — optional cap on distinct work units (work packet \
+                 and microtask) with a live launch at once.\n\n\
                  `RunBudget::defaulted(n)` caps concurrency at `min(cpus, n)` and draws the \
-                 lifetime ceiling from the HBR-SWARM-002 loop cap.",
+                 lifetime ceiling from the HBR-SWARM-002 loop cap.\n\n\
+                 The person's limits are stored in the workspace settings (route \
+                 `/workspaces/:workspace_id/settings`, keys under `settings`) and are read before \
+                 every launch, so they survive a restart. A key that is absent or `null` sets no \
+                 limit. Keys: `swarm_model_sessions_max_concurrent`, \
+                 `swarm_max_concurrent_work_units`, `swarm_max_concurrent_cold_starts`, \
+                 `swarm_max_lifetime_spawns` (can only lower the loop cap), \
+                 `swarm_max_total_tokens`, `swarm_max_total_cost_micros`, \
+                 `swarm_max_committed_memory_bytes`. Settings that cannot be read, or a key that \
+                 is not a whole number, refuse the launch. The coordinator's `effective_budget` \
+                 returns the budget in force.",
             ),
             section(
                 "workflows",
@@ -4421,20 +4434,22 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  2. Breaker ADMISSION gate — before any expensive work. If this instance's most \
                  recent failure signature is currently suppressed, the spawn is refused \
                  immediately so an Open breaker never pays the full load.\n\
-                 3. Global budget ceilings — tokens, then cost.\n\
+                 3. Global budget ceilings — the stored limits are read, then tokens and cost.\n\
                  4. Committed-memory reservation.\n\
                  5. Lifetime spawn ceiling — reserved atomically and rolled back if anything \
                  downstream fails, so a rejected spawn does not permanently consume budget.\n\
                  6. Concurrency permit — `try_acquire`, so an over-cap spawn returns a typed \
                  error immediately instead of blocking forever.\n\
-                 7. Cold-start admission, then factory create.\n\n\
-                 Every refusal from steps 2-6 emits a spawn-rejection event BEFORE returning \
+                 7. Work-unit cap, then cold-start admission, then factory create.\n\n\
+                 Every refusal from steps 2-7 emits a spawn-rejection event BEFORE returning \
                  its typed error, so a refusal is never silent.\n\n\
                  Live headroom without reaching into coordinator internals: \
                  `SwarmCoordinator::remaining` returns a `BudgetRemaining` snapshot with \
                  `concurrency_permits_available`, `lifetime_spawns_remaining`, \
                  `tokens_remaining`, `cost_micros_remaining`, \
-                 `committed_memory_bytes_remaining`, and `exhausted`.",
+                 `committed_memory_bytes_remaining`, and `exhausted`. No provider reports cost: \
+                 `cost_usage_unknown` = true means `cost_micros_remaining` is the whole limit, \
+                 not a measurement.",
             ),
             section(
                 "failure_modes",
@@ -4448,9 +4463,14 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  - `budget:cost` — paired with `SwarmError::BudgetExhausted`.\n\
                  - `budget:committed_memory` — the reservation would exceed \
                  `max_committed_memory_bytes`.\n\
-                 - `budget:committed_memory_unestimated` — a memory ceiling is configured but \
-                 the request carried no estimate; fail-closed rather than admit an unbounded \
-                 reservation.\n\
+                 - `budget:committed_memory_unestimated` — a memory ceiling is configured, the \
+                 request carried no estimate and its model files cannot be read; fail-closed \
+                 rather than admit an unbounded reservation.\n\
+                 - `budget:cost_unmeasured` — a cost limit is set and the launch is a paid cloud \
+                 lane (BYOK), whose cost nobody reports.\n\
+                 - `budget:work_units` — the work-unit cap is taken by other work units.\n\
+                 - `budget:cold_start` — the person set a cold-start limit and every boot slot \
+                 is busy. Without a set limit a launch waits for a slot instead.\n\
                  - `lifetime_ceiling` — paired with \
                  `SwarmError::LifetimeSpawnCeilingReached { spawned, ceiling }`.\n\
                  - `concurrency_cap` — paired with \
@@ -4506,6 +4526,9 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  - `budget:committed_memory_unestimated`: supply `committed_memory_bytes` on the \
                  spawn request, or clear `max_committed_memory_bytes` if you do not want the \
                  no-overcommit cap.\n\
+                 - `budget:cost_unmeasured`: use a local or CLI model, or clear the cost limit.\n\
+                 - `budget:work_units` / `budget:cold_start`: retry after a running launch ends, \
+                 or raise the limit.\n\
                  - `breaker_open`: DO NOT hammer. Read `cooldown_remaining_ms` from the error, \
                  fix the underlying systemic failure (that is what the shared signature is \
                  telling you), then retry after the cooldown. The breaker heals through \

@@ -447,6 +447,14 @@ pub struct RunBudget {
     /// after terminal teardown, so the admitted set cannot exceed this ceiling.
     #[serde(default)]
     pub max_committed_memory_bytes: Option<u64>,
+    /// Most distinct work units (work packet and microtask) with a live launch at once (Master Spec 4.3.9.5.2).
+    /// `None` adds no limit of its own: a session has at most one work unit.
+    #[serde(default)]
+    pub max_concurrent_work_units: Option<usize>,
+    /// A launch that finds no free cold-start slot is refused instead of waiting for one.
+    /// Set when the person set the cold-start limit.
+    #[serde(default)]
+    pub refuse_saturated_cold_start: bool,
 }
 
 impl RunBudget {
@@ -465,6 +473,8 @@ impl RunBudget {
             max_total_tokens: None,
             max_total_cost_micros: None,
             max_committed_memory_bytes: None,
+            max_concurrent_work_units: None,
+            refuse_saturated_cold_start: false,
         }
     }
 
@@ -496,6 +506,11 @@ impl RunBudget {
         self
     }
 
+    pub fn with_work_unit_ceiling(mut self, max_concurrent_work_units: usize) -> Self {
+        self.max_concurrent_work_units = Some(max_concurrent_work_units.max(1));
+        self
+    }
+
     /// Rank-6: cap total committed memory of live sessions, in bytes.
     pub fn with_committed_memory_ceiling(mut self, max_committed_memory_bytes: u64) -> Self {
         self.max_committed_memory_bytes = Some(max_committed_memory_bytes);
@@ -509,6 +524,77 @@ impl Default for RunBudget {
     }
 }
 
+/// The limits that the person set, read from `settings` of the stored workspace settings.
+/// A limit that is not set keeps the value that the coordinator was built with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PersonRunLimits {
+    pub max_concurrent: Option<usize>,
+    pub max_concurrent_work_units: Option<usize>,
+    pub max_concurrent_cold_starts: Option<usize>,
+    pub max_lifetime_spawns: Option<u64>,
+    pub max_total_tokens: Option<u64>,
+    pub max_total_cost_micros: Option<u64>,
+    pub max_committed_memory_bytes: Option<u64>,
+}
+
+impl PersonRunLimits {
+    pub const MAX_CONCURRENT_KEY: &'static str = "swarm_model_sessions_max_concurrent";
+    pub const MAX_WORK_UNITS_KEY: &'static str = "swarm_max_concurrent_work_units";
+    pub const MAX_COLD_STARTS_KEY: &'static str = "swarm_max_concurrent_cold_starts";
+    pub const MAX_LIFETIME_SPAWNS_KEY: &'static str = "swarm_max_lifetime_spawns";
+    pub const MAX_TOKENS_KEY: &'static str = "swarm_max_total_tokens";
+    pub const MAX_COST_MICROS_KEY: &'static str = "swarm_max_total_cost_micros";
+    pub const MAX_MEMORY_BYTES_KEY: &'static str = "swarm_max_committed_memory_bytes";
+
+    /// An absent or `null` key is not set. Any other value that is not a whole number of at least zero is an
+    /// error that names the key: a limit that the person wrote is never dropped silently.
+    pub fn from_settings_state(settings_state: &serde_json::Value) -> Result<Self, &'static str> {
+        let settings = settings_state.get("settings");
+        let read = |key: &'static str| -> Result<Option<u64>, &'static str> {
+            match settings.and_then(|settings| settings.get(key)) {
+                None | Some(serde_json::Value::Null) => Ok(None),
+                Some(value) => value.as_u64().map(Some).ok_or(key),
+            }
+        };
+        let count = |key: &'static str| -> Result<Option<usize>, &'static str> {
+            Ok(read(key)?.map(|value| usize::try_from(value).unwrap_or(usize::MAX).clamp(1, tokio::sync::Semaphore::MAX_PERMITS)))
+        };
+        Ok(Self {
+            max_concurrent: count(Self::MAX_CONCURRENT_KEY)?,
+            max_concurrent_work_units: count(Self::MAX_WORK_UNITS_KEY)?,
+            max_concurrent_cold_starts: count(Self::MAX_COLD_STARTS_KEY)?,
+            max_lifetime_spawns: read(Self::MAX_LIFETIME_SPAWNS_KEY)?,
+            max_total_tokens: read(Self::MAX_TOKENS_KEY)?,
+            max_total_cost_micros: read(Self::MAX_COST_MICROS_KEY)?,
+            max_committed_memory_bytes: read(Self::MAX_MEMORY_BYTES_KEY)?,
+        })
+    }
+
+    /// The budget in force: `built` with the set limits. The loop cap of `built` can only be lowered.
+    pub fn applied_to(self, built: RunBudget) -> RunBudget {
+        let max_concurrent = self.max_concurrent.unwrap_or(built.max_concurrent);
+        RunBudget {
+            max_concurrent,
+            max_concurrent_cold_starts: self
+                .max_concurrent_cold_starts
+                .unwrap_or(built.max_concurrent_cold_starts),
+            max_lifetime_spawns: self
+                .max_lifetime_spawns
+                .map_or(built.max_lifetime_spawns, |set| set.min(built.max_lifetime_spawns)),
+            max_total_tokens: self.max_total_tokens.or(built.max_total_tokens),
+            max_total_cost_micros: self.max_total_cost_micros.or(built.max_total_cost_micros),
+            max_committed_memory_bytes: self
+                .max_committed_memory_bytes
+                .or(built.max_committed_memory_bytes),
+            max_concurrent_work_units: self
+                .max_concurrent_work_units
+                .or(built.max_concurrent_work_units),
+            refuse_saturated_cold_start: self.max_concurrent_cold_starts.is_some()
+                || built.refuse_saturated_cold_start,
+        }
+    }
+}
+
 /// Live snapshot of what remains of a [`RunBudget`] mid-run. Returned by
 /// `SwarmCoordinator::remaining()` so an operator dashboard / scheduler can see
 /// headroom without reaching into coordinator internals.
@@ -518,6 +604,10 @@ pub struct BudgetRemaining {
     pub lifetime_spawns_remaining: u64,
     pub tokens_remaining: Option<u64>,
     pub cost_micros_remaining: Option<u64>,
+    /// A cost limit is set and no cost was ever reported, so `cost_micros_remaining` is the whole limit and
+    /// not a measurement.
+    #[serde(default)]
+    pub cost_usage_unknown: bool,
     #[serde(default)]
     pub committed_memory_bytes_remaining: Option<u64>,
     pub exhausted: bool,
