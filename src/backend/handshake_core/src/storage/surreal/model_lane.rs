@@ -846,6 +846,9 @@ COMMIT TRANSACTION;
 // recovery head authority), where the engine rejects a nested BEGIN ("Cannot BEGIN a transaction
 // within a transaction", MT-172 batch-14 r1/A-1): the statements carry no BEGIN/COMMIT of their own.
 const RECORD_RECOVERY_CHECKPOINT_QUERY: &str = r#"
+    -- The select permission of a refusal throws when its document is closed to the login. Only a read outside of LET and
+    -- of a block keeps the text of that error: inside of them the engine answers 'Failed to check permission' alone.
+    SELECT VALUE event_id FROM model_lane_cloud_event_ledger WHERE aggregate_kind = 'consent_denial' AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
     LET $existing = (SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM type::record('model_lane_authority', $record_id) WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);
 IF array::len($existing) = 1 {
         RETURN $existing;
@@ -7897,7 +7900,7 @@ impl SurrealModelLaneStore {
                         .query_values_at::<StoredRow, _>(
                             RECORD_RECOVERY_CHECKPOINT_QUERY,
                             bindings,
-                            1,
+                            2,
                         )
                         .await
                 })
@@ -11844,13 +11847,15 @@ COMMIT TRANSACTION;
             access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(),
         };
+        // A checkpoint may read the current event of its run, not the one before. The select permission of the run row
+        // (fn::wp012_run_attachment_identity) has then already found that event and compared it.
         let rows = self
             .storage
             .with_data_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values::<StoredEventLink, _>(
-                            "SELECT e.event_id AS event_id, e.event_sequence AS event_seq, e.payload.event_stream_version AS event_stream_version, e.event_sequence AS transaction_seq, e.aggregate_id AS aggregate_id, e.payload.run_id AS run_id, e.kernel_task_run_id AS kernel_task_run_id, e.session_run_id AS session_run_id, e.payload_hash AS payload_hash, e.payload.event_payload_json AS event_payload_json FROM (SELECT event_stream_version, event_ledger_event_id.* AS e FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id AND run_id = $run_id AND event_id = $event_id AND event_ledger_event_id = type::record('kernel_event_ledger', $event_id) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2) WHERE e.source_component = 'model_lane' AND e.aggregate_type = $record_kind AND e.aggregate_id = $aggregate_id AND e.kernel_task_run_id = $run_id AND e.payload.run_id = $run_id AND e.session_run_id = IF $event_ledger_stream_id = NONE { $run_id } ELSE { $event_ledger_stream_id } AND e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id AND ($record_kind != 'run' OR event_stream_version = 1 OR (event_stream_version > 1 AND e.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' AND encoding::json::decode(e.payload.event_payload_json).schema_id = 'hsk.model_lane_run_extension@1' AND type::is_string(e.causation_id) AND string::trim(e.causation_id) != '' AND record::exists(type::record('kernel_event_ledger', e.causation_id)))) LIMIT 2;",
+                            "SELECT e.event_id AS event_id, e.event_sequence AS event_seq, e.payload.event_stream_version AS event_stream_version, e.event_sequence AS transaction_seq, e.aggregate_id AS aggregate_id, e.payload.run_id AS run_id, e.kernel_task_run_id AS kernel_task_run_id, e.session_run_id AS session_run_id, e.payload_hash AS payload_hash, e.payload.event_payload_json AS event_payload_json FROM (SELECT event_stream_version, event_ledger_event_id.* AS e FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id AND run_id = $run_id AND event_id = $event_id AND event_ledger_event_id = type::record('kernel_event_ledger', $event_id) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2) WHERE e.source_component = 'model_lane' AND e.aggregate_type = $record_kind AND e.aggregate_id = $aggregate_id AND e.kernel_task_run_id = $run_id AND e.payload.run_id = $run_id AND e.session_run_id = IF $event_ledger_stream_id = NONE { $run_id } ELSE { $event_ledger_stream_id } AND e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id AND ($record_kind != 'run' OR event_stream_version = 1 OR (event_stream_version > 1 AND e.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' AND encoding::json::decode(e.payload.event_payload_json).schema_id = 'hsk.model_lane_run_extension@1' AND type::is_string(e.causation_id) AND string::trim(e.causation_id) != '' AND ($wp012_original_purpose = 'recovery_checkpoint_record' OR record::exists(type::record('kernel_event_ledger', e.causation_id))))) LIMIT 2;",
                             bindings,
                         )
                         .await
