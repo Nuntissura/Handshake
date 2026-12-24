@@ -5447,8 +5447,19 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  engine profile is listed with `chat_requires_engine_profile = true`: a chat with it is \
                  refused, but when it is `ready` a routing stage can run it. A GenieX model runs only with a \
                  profile, so without one it is never `ready`.\n\n\
-                 Each Launch starts a new run, and the model receives only the prompt of that launch, not \
-                 the earlier turns that the pane still shows above it. After a new login the pane is empty. The \
+                 Each Launch starts a new run. With `previous_run_id`, the last run of the chat, the model also \
+                 gets the earlier prompts and answers of that chat; both chat panes send it by themselves, and \
+                 \"New chat\" (`operator-chat.action.new-chat`) begins without them. The backend reads the \
+                 earlier turns itself, with the caller's right to read, only from ended runs of the same login \
+                 and the same owner session, and records that read in the Flight Recorder (run ids and a hash). \
+                 Any other run answers 409 `previous_chat_unavailable`, and no model starts. For a cloud model \
+                 the stored consent names the number and the SHA-256 of the turns that go along. The oldest turns \
+                 stay out when they no longer fit: a model inside the backend has the context limit of its \
+                 engine profile, a cloud model gets at most 98,304 bytes of earlier turns, and a command-line \
+                 tool what fits in its command line. `HANDSHAKE_CHAT_HISTORY_BYTES_<PROVIDER>` (for example \
+                 `_ANTHROPIC`, `_OPENAI`, `_CODEX`) sets another number of bytes. `history` in the answer gives \
+                 `sent_turns` and `older_left_out`. A helper agent gets no earlier turns. After a new login the \
+                 pane is empty and a new chat begins. The \
                  chats of earlier logins can be listed and read over the API (`GET /operator-chat/earlier-chats` \
                  and `GET /operator-chat/transcript/:run_id`); in the pane they are in the closed fold \"Earlier \
                  chats and runs\" (`operator-chat.earlier`). \"Read\" (`operator-chat.earlier.read.<run_id>`) \

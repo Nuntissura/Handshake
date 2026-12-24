@@ -9,13 +9,15 @@ use crate::operator_chat_pane::{
     launch_refusal_reason, model_gone, models_that_cannot_have_a_profile, profile_offers, same_model, usable_models,
     FolderCheck, FolderOffer, LaunchCell, MadeProfileCell, ModelsCell, OperatorChatBackend,
     OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell, CHOOSE_FOLDER_WIDTH,
-    FOLDER_PURPOSE, NO_MODEL_HINT, PROFILE_NOT_MADE,
+    BEGINS_NEW_CHAT, CONTINUES_CHAT, FOLDER_PURPOSE, NO_MODEL_HINT, OLDER_LEFT_OUT,
+    PREVIOUS_CHAT_UNAVAILABLE, PROFILE_NOT_MADE,
 };
 use crate::theme::HsPalette;
 
 const CHOOSE_MODEL_AUTHOR_ID: &str = "runtime-chat-choose-model";
 const FOLDER_AUTHOR_ID: &str = "runtime-chat-folder";
 const CHOOSE_FOLDER_AUTHOR_ID: &str = "runtime-chat-choose-folder";
+const NEW_CHAT_AUTHOR_ID: &str = "runtime-chat-new-chat";
 const NOTE_AUTHOR_ID: &str = "runtime-chat-note";
 /// Under this name the model and the folder of this chat are kept.
 const KEPT_CHAT: &str = "runtime-chat";
@@ -66,6 +68,8 @@ pub(super) struct ChatRoute {
     folder_offer: FolderOffer,
     folder_check: FolderCheck,
     pending: Option<Pending>,
+    /// The last run of the chat that the next message continues. A new sign-in begins with none.
+    previous_run_id: Option<String>,
     note: Option<String>,
     /// What the stored layout holds for this chat, as far as it was taken over.
     kept: ChatChoice,
@@ -100,6 +104,7 @@ impl ChatRoute {
             folder_offer: FolderOffer::default(),
             folder_check: FolderCheck::default(),
             pending: None,
+            previous_run_id: None,
             note: None,
             kept: ChatChoice::default(),
             wanted: None,
@@ -183,6 +188,7 @@ impl ChatRoute {
             session,
             self.folder.trim(),
             message,
+            self.previous_run_id.as_deref(),
             Arc::clone(&cell),
         );
         self.note = None;
@@ -257,6 +263,10 @@ impl ChatRoute {
                 let answer = cell.lock().ok()?.take()?;
                 match answer {
                     Ok(launched) if !launched.run_id.trim().is_empty() => {
+                        self.note = launched
+                            .left_out_older_turns()
+                            .then(|| OLDER_LEFT_OUT.to_owned());
+                        self.previous_run_id = Some(launched.run_id.clone());
                         pending.step = Step::Read {
                             run_id: launched.run_id,
                             left: READS,
@@ -269,9 +279,14 @@ impl ChatRoute {
                     Ok(_) => Err(format!(
                         "The backend did not say which run this was. {SEE_EARLIER}"
                     )),
-                    Err(error) => Err(launch_refusal_reason(&error)
-                        .unwrap_or("The message was not accepted, and no model has answered.")
-                        .to_owned()),
+                    Err(error) => {
+                        if error.contains(PREVIOUS_CHAT_UNAVAILABLE) {
+                            self.previous_run_id = None;
+                        }
+                        Err(launch_refusal_reason(&error)
+                            .unwrap_or("The message was not accepted, and no model has answered.")
+                            .to_owned())
+                    }
                 }
             }
             Step::Read {
@@ -396,8 +411,10 @@ impl ChatRoute {
             "Choose a model, then write a message."
         } else if self.folder.trim().is_empty() {
             "Name the folder in which the model works."
+        } else if self.previous_run_id.is_some() {
+            CONTINUES_CHAT
         } else {
-            "Ready. Each message is a new question: the model does not see the earlier ones."
+            BEGINS_NEW_CHAT
         }
     }
 
@@ -425,6 +442,18 @@ impl ChatRoute {
                     CHOOSE_MODEL_AUTHOR_ID,
                 );
                 read = choose.clicked();
+                if self.previous_run_id.is_some() {
+                    let new_chat = ui.button("New chat");
+                    crate::accessibility::emit_interactive_node(ui.ctx(), new_chat.id, NEW_CHAT_AUTHOR_ID);
+                    if new_chat.clicked() {
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                            ui.ctx(),
+                            NEW_CHAT_AUTHOR_ID,
+                        );
+                        self.previous_run_id = None;
+                        self.note = None;
+                    }
+                }
             });
             if self.choosing
                 && self.models.is_none()

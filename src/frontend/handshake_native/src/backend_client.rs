@@ -14273,6 +14273,7 @@ mod tests {
             "owner",
             "/work",
             "prompt",
+            None,
             cell.clone(),
         );
         // The request is only accepted, and so answered, once the former limit has passed.
@@ -16865,6 +16866,7 @@ impl OperatorChatClient {
         owner_session_id: &str,
         working_dir: &str,
         prompt: &str,
+        previous_run_id: Option<&str>,
     ) -> RequestSpec {
         RequestSpec {
             method: HttpMethod::Post,
@@ -16877,7 +16879,8 @@ impl OperatorChatClient {
                 "working_dir": working_dir,
                 "prompt": prompt,
                 "owner_session_id": owner_session_id,
-                "engine_profile": &selection.engine_profile
+                "engine_profile": &selection.engine_profile,
+                "previous_run_id": previous_run_id
             })),
         }
     }
@@ -17217,9 +17220,10 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         owner_session_id: &str,
         working_dir: &str,
         prompt: &str,
+        previous_run_id: Option<&str>,
         cell: crate::operator_chat_pane::LaunchCell,
     ) {
-        let spec = self.launch_request(&selection, owner_session_id, working_dir, prompt);
+        let spec = self.launch_request(&selection, owner_session_id, working_dir, prompt, previous_run_id);
         let client = self.client.clone();
         let account = self.authenticated_context.clone();
         let body = spec.body.unwrap_or_default();

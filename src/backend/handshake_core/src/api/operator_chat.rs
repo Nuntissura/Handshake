@@ -61,6 +61,7 @@ struct ScopedOperatorChatLaunchRequest {
     request: OperatorChatLaunchRequest,
     local_execution_revisions: Option<(i64, i64)>,
     validator_runner: Option<ValidatorRunnerLaunch>,
+    previous_run_id: Option<String>,
 }
 
 /// The fields of [`OperatorChatLaunchRequest`] and of the route. An unknown field is refused, because a misspelt
@@ -81,6 +82,8 @@ struct OperatorChatLaunchBody {
     #[serde(default)] micro_task_id: Option<String>,
     #[serde(default)] local_execution_revisions: Option<(i64, i64)>,
     #[serde(default, deserialize_with = "given")] validator_runner: Option<ValidatorRunnerLaunch>,
+    /// The chat run of the same login that the prompt continues. The backend reads the earlier messages itself.
+    #[serde(default)] previous_run_id: Option<String>,
 }
 
 /// Starts the session as the validator runner of the run `run_id`, not as a chat.
@@ -110,6 +113,7 @@ impl From<OperatorChatLaunchBody> for ScopedOperatorChatLaunchRequest {
             },
             local_execution_revisions: body.local_execution_revisions,
             validator_runner: body.validator_runner,
+            previous_run_id: body.previous_run_id,
         }
     }
 }
@@ -900,14 +904,29 @@ async fn scoped_launch_session(
             session.session_token, session.channel_binding_hash,
         );
         let Json(mut input) = request;
+        let previous_run_id = input.previous_run_id.take();
         if let Some(runner) = input.validator_runner.take() {
+            if previous_run_id.is_some() {
+                return Err(launch_api_error(OperatorChatError::Invalid("a validator runner continues no chat".into())));
+            }
             return launch_validator_runner(
                 &state, input, runner, scope.exact(), &bootstrap, authentication, caller.record_user_scope,
             ).await;
         }
+        // The earlier messages are read with the right to read, which ends here; the launch itself has the right to create.
+        let history = match previous_run_id {
+            Some(run_id) => {
+                let service = routing_service(&state)?;
+                let reader = crate::api::authority::authorize_mounted_scope(&bootstrap, &headers, scope.exact(),
+                    "fs.read", crate::storage::surreal::resource_authority::ResourceAction::Read).await?;
+                let read = Box::pin(service.read_chat_history(&run_id));
+                Some(read_as_caller(reader, scope.exact(), read).await.map_err(launch_api_error)?)
+            }
+            None => None,
+        };
         launch_session_for_scope(
             state, Json(input), Some(scope.exact()),
-            Some((bootstrap, authentication, caller.record_user_scope)),
+            Some((bootstrap, authentication, caller.record_user_scope)), history,
         ).await
     }
     #[cfg(not(feature = "runtime-full"))]
@@ -1896,6 +1915,8 @@ async fn launch_session(
         State(state), Json(input), None,
         #[cfg(feature = "runtime-full")]
         None,
+        #[cfg(feature = "runtime-full")]
+        None,
     ).await
 }
 
@@ -2004,9 +2025,11 @@ async fn launch_session_for_scope(
         crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
         crate::storage::surreal::resource_authority::RecordUserScope,
     )>,
+    #[cfg(feature = "runtime-full")]
+    history: Option<crate::swarm_orchestration::chat_history::ChatHistory>,
 ) -> Result<Json<Value>, ApiError> {
-    // Only the scoped route starts a validator runner, and it has taken the field out.
-    if input.validator_runner.is_some() {
+    // Only the scoped route starts a validator runner or continues a chat, and it has taken the fields out.
+    if input.validator_runner.is_some() || input.previous_run_id.is_some() {
         return Err((StatusCode::FORBIDDEN, Json(json!({"error": "resource_scope_unavailable"}))));
     }
     let request = input.request;
@@ -2103,7 +2126,7 @@ async fn launch_session_for_scope(
     #[cfg(feature = "runtime-full")]
     let launched = match (request_scope, authentication) {
         (Some(scope), Some((bootstrap, authentication, _))) => service
-            .launch_authenticated_scoped(&selection, scope, &bootstrap, authentication, local_execution_revisions)
+            .launch_authenticated_scoped(&selection, scope, &bootstrap, authentication, local_execution_revisions, history)
             .await,
         (Some(scope), None) => service.launch_scoped(&selection, scope).await,
         (None, None) => service.launch(&selection).await,
@@ -2236,6 +2259,10 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
         OperatorChatError::EngineProfilePromptTooLong(tokens) => (
             StatusCode::BAD_REQUEST,
             Json(json!({"error": "engine_profile_prompt_too_long", "tokens_too_many": tokens})),
+        ),
+        OperatorChatError::PreviousChatUnavailable => (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "previous_chat_unavailable"})),
         ),
         OperatorChatError::ValidatorDesignationIdsUsed => (
             StatusCode::CONFLICT,

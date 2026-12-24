@@ -1043,7 +1043,9 @@ answer, the pane says what is missing.\n\
 4. Check the folder in which the model works (runtime-chat-folder).\n\
 5. Write the message (runtime-chat-input) and click Send (runtime-chat-send). The answer comes as a whole when \
 the turn of the model has ended; the app waits up to 330 seconds.\n\
-Each message is a new question: the model does not see the earlier ones. Cancel stops only the waiting here; \
+The model also gets the earlier messages of the chat, a cloud model too. When they no longer fit, the oldest stay \
+out and runtime-chat-note says so. \"New chat\" (runtime-chat-new-chat, in Operator Chat operator-chat.action.new-chat) \
+begins without them, and so does every new sign-in: older chats can then be read, but not continued. Cancel stops only the waiting here; \
 the model may still finish, and the text is then in Operator Chat under \"Earlier chats and runs\". When no \
 answer comes, runtime-chat-note says why.\n\n\
 Operator Chat (runtime-chat-open-operator-chat, or RUN > Open Operator Chat) does the same with more choices. \

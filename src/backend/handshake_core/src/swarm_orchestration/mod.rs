@@ -43,6 +43,7 @@
 //! - [`crate::flight_recorder`]: `FlightRecorderEvent` for the production sink.
 
 pub use handshake_swarm_breaker::breaker;
+pub(crate) mod chat_history;
 pub(crate) mod checkout_lease;
 pub mod coordinator;
 pub mod error;

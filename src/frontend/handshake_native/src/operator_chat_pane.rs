@@ -78,6 +78,9 @@ pub const WAITING_REVIEW_AUTHOR_ID: &str = "operator-chat.waiting.review";
 pub const WAITING_SEND_AGAIN_AUTHOR_ID: &str = "operator-chat.waiting.send-again";
 /// The fold over the chats and runs of earlier logins.
 pub const EARLIER_AUTHOR_ID: &str = "operator-chat.earlier";
+/// Says whether the next message continues the chat.
+pub const CONTINUES_AUTHOR_ID: &str = "operator-chat.continues";
+pub const NEW_CHAT_AUTHOR_ID: &str = "operator-chat.action.new-chat";
 pub const EARLIER_REFRESH_AUTHOR_ID: &str = "operator-chat.earlier.refresh";
 pub const EARLIER_MORE_AUTHOR_ID: &str = "operator-chat.earlier.more";
 
@@ -288,7 +291,28 @@ pub struct OperatorChatLaunched {
     pub run_id: String,
     #[serde(default)]
     pub lane_id: String,
+    /// Set when the message continued an earlier one.
+    #[serde(default)]
+    pub history: Option<ChatHistoryUse>,
 }
+
+/// What of the earlier turns of its chat went to the model.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChatHistoryUse {
+    pub older_left_out: bool,
+}
+
+impl OperatorChatLaunched {
+    pub(crate) fn left_out_older_turns(&self) -> bool {
+        self.history.as_ref().is_some_and(|history| history.older_left_out)
+    }
+}
+
+pub(crate) const OLDER_LEFT_OUT: &str = "The oldest messages of this chat no longer went along to the model.";
+pub(crate) const PREVIOUS_CHAT_UNAVAILABLE: &str = "previous_chat_unavailable";
+pub(crate) const BEGINS_NEW_CHAT: &str =
+    "The next message begins a new chat. Chats of an earlier sign-in can be read, but not continued.";
+pub(crate) const CONTINUES_CHAT: &str = "The model also gets the earlier messages of this chat.";
 
 /// A model that can answer a chat now.
 pub(crate) struct UsableModel {
@@ -388,6 +412,7 @@ pub(crate) fn launch_refusal_reason(error: &str) -> Option<&'static str> {
         "workspace_activation_required" => "The workspace is not open yet. Wait a moment and try again.",
         "launch_failed_closed" => "The model could not be started, or it ended with an error.",
         "folder_in_use" => "Another chat is still answering in this folder or in the same Git repository, and one of the two may change files there. Nothing was sent. Wait until the other one has ended, or name another folder.",
+        PREVIOUS_CHAT_UNAVAILABLE => "The earlier messages of this chat cannot go along any more, and nothing was sent. Send the message again to begin a new chat.",
         "invalid_owner_session" => "The chosen session has ended. Choose \"Your chat in this workspace\".",
         "chat_session_not_opened" => "Your chat session could not be opened. Try again.",
         "model_selection_unavailable" => "This model is not available any more. Read the models again and choose one.",
@@ -1131,13 +1156,15 @@ pub trait OperatorChatBackend: Send + Sync {
         working_dir: Option<String>,
         cell: SelectionCell,
     );
-    /// Launch a CLI session for the operator selection into `cell`.
+    /// Launch a CLI session for the operator selection into `cell`. The model also gets the earlier turns of the chat whose
+    /// last run is `previous_run_id`.
     fn launch(
         &self,
         selection: OperatorChatLaunchSelection,
         owner_session_id: &str,
         working_dir: &str,
         prompt: &str,
+        previous_run_id: Option<&str>,
         cell: LaunchCell,
     );
     /// Fetch the captured transcript rows for a launched run into `cell` (F8,
@@ -1310,6 +1337,8 @@ struct OperatorChatUiState {
     folder_check: FolderCheck,
     folder_offer: FolderOffer,
     prompt: String,
+    /// The last run of the chat that the next message continues, and its owner session.
+    continues: Option<(String, String)>,
     launch_status: Option<String>,
     transcript: Transcripts,
     waiting: WaitingCards,
@@ -1340,6 +1369,12 @@ struct OperatorChatUiState {
 }
 
 impl OperatorChatUiState {
+    /// The run that the next message continues: only within the same owner session.
+    fn previous_run(&self) -> Option<&str> {
+        let (run_id, owner) = self.continues.as_ref()?;
+        (self.selected_owner_session_id.as_ref() == Some(owner)).then_some(run_id)
+    }
+
     fn prune_routing_observations(&mut self) {
         let pending = &self.pending_routing;
         let visible = &self.routing_results;
@@ -1814,12 +1849,22 @@ impl OperatorChatLaunchPaneFactory {
                                         && !launched.instance_id.trim().is_empty();
                                     if accepted {
                                         self.forget_launch_receipt(&cell);
+                                        // A subagent only stores the prompt, so there is no answer to go on from.
+                                        if pending.selection.lane_kind != "subagent" {
+                                            state.continues =
+                                                Some((launched.run_id.clone(), pending.owner_session_id.clone()));
+                                        }
                                         state.selected = Some(pending.selection.clone());
                                         state.selected_model = pending.display;
                                         state.local_candidate = None;
                                     }
                                     state.launch_status = Some(if accepted {
-                                        format!("launched run {} lane {} (instance {})",
+                                        let left_out = if launched.left_out_older_turns() {
+                                            format!(". {OLDER_LEFT_OUT}")
+                                        } else {
+                                            String::new()
+                                        };
+                                        format!("launched run {} lane {} (instance {}){left_out}",
                                             launched.run_id, launched.lane_id, launched.instance_id)
                                     } else {
                                         format!("Backend returned run {} lane {} (instance {})",
@@ -1842,6 +1887,9 @@ impl OperatorChatLaunchPaneFactory {
                                     }
                                 }
                                 Err(error) => {
+                                    if error.contains(PREVIOUS_CHAT_UNAVAILABLE) {
+                                        state.continues = None;
+                                    }
                                     if pending.selection.lane_kind == "local" {
                                         state.local_candidate = None;
                                         state.selected = None;
@@ -2037,7 +2085,8 @@ impl OperatorChatLaunchPaneFactory {
                 cell: Arc::new(Mutex::new(None)),
             };
             let args = (pending.selection.clone(), pending.owner_session_id.clone(),
-                pending.working_dir.clone(), pending.prompt.clone(), pending.cell.clone());
+                pending.working_dir.clone(), pending.prompt.clone(), pending.cell.clone(),
+                state.previous_run().map(str::to_owned));
             if !self.recovery_scope_is_active() {
                 state.error = Some("The captured launch account is no longer active.".to_owned());
                 return false;
@@ -2065,7 +2114,7 @@ impl OperatorChatLaunchPaneFactory {
             args
         };
         if let Some(client) = &self.client {
-            client.launch(pending.0, &pending.1, &pending.2, &pending.3, pending.4);
+            client.launch(pending.0, &pending.1, &pending.2, &pending.3, pending.5.as_deref(), pending.4);
             return true;
         }
         if let Ok(mut state) = self.state.lock() {
@@ -2874,6 +2923,22 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     labelled_line(ui, LAUNCH_MISSING_AUTHOR_ID, &format!("Still missing: {}.{load}", missing.join(", ")));
                 }
             });
+            let subagent = state.selected.as_ref().is_some_and(|selection| selection.lane_kind == "subagent");
+            if self.recovery_scope_is_active() && !recording && !subagent {
+                ui.horizontal_wrapped(|ui| {
+                    if state.previous_run().is_none() {
+                        labelled_line(ui, CONTINUES_AUTHOR_ID, BEGINS_NEW_CHAT);
+                    } else {
+                        labelled_line(ui, CONTINUES_AUTHOR_ID, CONTINUES_CHAT);
+                        if labelled_button(ui, NEW_CHAT_AUTHOR_ID, "New chat") {
+                            state.continues = None;
+                            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                                ui.ctx(), NEW_CHAT_AUTHOR_ID,
+                            );
+                        }
+                    }
+                });
+            }
             if state.local_candidate.is_some() && !state.pending_launch && !state.profile_inventory_stale {
                 ui.label("Pending profile. Complete owner, folder and prompt, then launch.");
             }
@@ -3145,6 +3210,7 @@ mod client_safety_tests {
                 _: &str,
                 _: &str,
                 _: &str,
+                _: Option<&str>,
                 cell: LaunchCell,
             ) {
                 self.launches.lock().unwrap().push(selection);
@@ -3345,7 +3411,7 @@ mod client_safety_tests {
             fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, _: SelectionCell) {
                 panic!("local selection belongs to launch");
             }
-            fn launch(&self, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, cell: LaunchCell) {
+            fn launch(&self, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, cell: LaunchCell) {
                 self.launches.lock().unwrap().push(cell);
             }
             fn fetch_transcript(&self, _: &str, cell: TranscriptCell) {
@@ -3425,7 +3491,7 @@ mod client_safety_tests {
         assert_eq!(factory.state.lock().unwrap().local_candidate.as_ref().map(|row| &row.0), Some(&selection));
         *launch_cell.lock().unwrap() = Some(Ok(OperatorChatLaunched {
             engine_profile: Some(snapshot), instance_id: "instance".to_owned(),
-            run_id: "run".to_owned(), lane_id: "lane".to_owned(),
+            run_id: "run".to_owned(), lane_id: "lane".to_owned(), history: None,
         }));
         factory.drain_cells();
         {

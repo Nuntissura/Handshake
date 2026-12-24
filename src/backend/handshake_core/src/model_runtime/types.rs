@@ -459,11 +459,34 @@ impl LoadSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GenPrompt {
     pub text: String,
+    /// Earlier turns of the conversation, the oldest first. Only the cloud adapters send them, as messages of their own;
+    /// for every other runtime the text has to hold them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<PromptTurn>,
+}
+
+/// One earlier turn of a conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptTurn {
+    pub prompt: String,
+    pub answer: String,
 }
 
 impl GenPrompt {
     pub fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into() }
+        Self { text: text.into(), history: Vec::new() }
+    }
+
+    pub fn with_history(mut self, history: Vec<PromptTurn>) -> Self {
+        self.history = history;
+        self
+    }
+
+    /// The conversation as messages: the role and the text of each.
+    pub(crate) fn messages(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        self.history.iter()
+            .flat_map(|turn| [("user", turn.prompt.as_str()), ("assistant", turn.answer.as_str())])
+            .chain([("user", self.text.as_str())])
     }
 
     pub fn as_str(&self) -> &str {

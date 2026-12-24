@@ -1345,7 +1345,7 @@ async fn delegation_launch(
     let (service, factory) = super::ac9_policy_surreal_tests::in_process_service(
         store, ledger, recorder,
     );
-    let result = service.launch_authenticated_scoped(selection, exact, bootstrap, credentials, None).await;
+    let result = service.launch_authenticated_scoped(selection, exact, bootstrap, credentials, None, None).await;
     (result, factory.create_calls.load(std::sync::atomic::Ordering::SeqCst))
 }
 

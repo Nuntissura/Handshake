@@ -164,6 +164,8 @@ struct LaunchProbe {
     answer_held: AtomicBool,
     /// While set, a generation answers with this text, as a cloud model does, instead of the block of a tool.
     plain_answer: Mutex<Option<&'static str>>,
+    /// The last prompt that a generation got.
+    prompt: Mutex<Option<handshake_core::model_runtime::GenPrompt>>,
     /// While set, the prefix has no line end, so the launch stores it only after the generation ended.
     open_prefix: AtomicBool,
     /// Set once the caller asks for more after the prefix, so it has finished with the prefix.
@@ -325,6 +327,7 @@ impl ModelRuntime for ProofRuntime {
     }
 
     fn generate(&self, request: GenerateRequest) -> TokenStream {
+        *self.probe.prompt.lock().expect("prompt probe") = Some(request.prompt.clone());
         // Registered as the shipped runtimes do; a profile turn accepts output only when the
         // generation it owns has settled.
         let activity = self
@@ -7484,6 +7487,8 @@ async fn operator_chat_launch_route_starts_cloud_command_line_and_helper_chats_f
 
 /// In a workspace without any session a person starts a chat under the chat session that the model list names, also
 /// after a restart. Another person of the same workspace has another chat session, and is refused under this one.
+/// A cloud model gets the earlier turns of the chat that a message continues, and the person's consent names just these;
+/// another person and a new login cannot continue that chat.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
     use axum::http::StatusCode;
@@ -7508,6 +7513,7 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
         )
         .await
         .expect("the other person may work in the workspace");
+    let prompt = std::sync::Mutex::new(None);
     // Every request meets a new session registry, as after a restart.
     let send = async |caller: &AuthenticatedModelLaneFixture, method: &str, path: &str, body: Value| {
         let mut harness = build_service_durable(
@@ -7524,7 +7530,11 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
             Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
             harness.service.clone(),
         );
+        if body["lane_kind"] == json!("cloud") {
+            *harness.probe.plain_answer.lock().expect("plain answer") = Some("An answer.");
+        }
         let answer = send_as_owner(&router, caller, binding.token(), method, path, body).await;
+        *prompt.lock().expect("prompt") = harness.probe.prompt.lock().expect("prompt probe").take();
         flush_durable(&mut harness, "first chat").await;
         answer
     };
@@ -7559,7 +7569,49 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
     }
     assert_eq!(table_count(&storage, "model_sessions").await, 1);
 
-    drop((person, colleague));
+    let cloud = &without_profile_chats()[0];
+    let mut previous: Option<String> = None;
+    let mut turns = Vec::new();
+    for text in ["one", "two", "three"] {
+        let mut body = route_launch(cloud, &own);
+        body["prompt"] = json!(text);
+        body["previous_run_id"] = json!(previous);
+        let (status, launched) = send(&person, "POST", "/operator-chat/launch", body).await;
+        assert_eq!(status, StatusCode::OK, "{launched}");
+        let sent = prompt.lock().expect("prompt").take().expect("the prompt of the model");
+        assert_eq!((sent.as_str(), json!(sent.history)), (text, json!(turns)));
+        let run_id = launched["run_id"].as_str().expect("run_id").to_owned();
+        if previous.is_some() {
+            assert_eq!(launched["history"], json!({"sent_turns": turns.len(), "older_left_out": false}));
+            let store = person.store();
+            let read = person.workspace_read().await.expect("authorize canonical workspace Read");
+            let consented = read
+                .run(store.replay_cloud_consent_authority(&run_id))
+                .await
+                .expect("replay the consent of the run");
+            let [plan] = consented.projection_plans.as_slice() else {
+                panic!("one projection plan expected");
+            };
+            let payload = &plan.diagnostic_payload["payload"];
+            use sha2::{Digest, Sha256};
+            assert_eq!(
+                (&payload["history_turns"], &payload["history_sha256"]),
+                (&json!(turns.len()), &json!(hex::encode(Sha256::digest(json!(turns).to_string()))))
+            );
+        }
+        turns.push(json!({"answer": "An answer.", "prompt": text}));
+        previous = Some(run_id);
+    }
+    let later = sign_in_again(&person).await;
+    for (caller, session) in [(&colleague, &other), (&later, &own)] {
+        let mut body = route_launch(cloud, session);
+        body["previous_run_id"] = json!(previous);
+        let refused = send(caller, "POST", "/operator-chat/launch", body).await;
+        assert_eq!(refused, (StatusCode::CONFLICT, json!({"error": "previous_chat_unavailable"})));
+        assert!(prompt.lock().expect("prompt").is_none(), "no model has started");
+    }
+
+    drop((person, colleague, later));
     drop(process_store);
     cleanup_scope(isolated, storage).await;
 }
