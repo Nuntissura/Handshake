@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-196",
   "created_at_utc": "2026-10-23T00:12:14.972572Z",
-  "updated_at_utc": "2026-12-24T15:12:38Z",
+  "updated_at_utc": "2026-12-24T15:12:51Z",
   "identity": {
     "mt_id": "MT-196",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Pinned Dexterity Engine Profiles Settings and chat host adoption",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "closure_unit": {
     "outcome": "Settings Engine Profiles CRUD and durable active choice feed the chat chooser; complete immutable profile survives legitimate audit, backend engine/device dispatch and run/lane/session recovery.",
@@ -120,7 +120,8 @@
       "src/backend/handshake_core/src/api/mod.rs",
       "src/backend/handshake_core/Cargo.toml",
       "src/backend/handshake_core/Cargo.lock",
-      "src/backend/handshake_core/src/model_runtime/**"
+      "src/backend/handshake_core/src/model_runtime/**",
+      "src/backend/handshake_core/src/user_manual/mod.rs (only the line USER_MANUAL_VERSION, the next number after MT-226)"
     ],
     "forbidden_write_paths": [
       "Canonical Dexterity/worker asset internals",
@@ -464,7 +465,8 @@
       "src/backend/handshake_core/src/api/mod.rs",
       "src/backend/handshake_core/Cargo.toml",
       "src/backend/handshake_core/Cargo.lock",
-      "src/backend/handshake_core/src/model_runtime/**"
+      "src/backend/handshake_core/src/model_runtime/**",
+      "src/backend/handshake_core/src/user_manual/mod.rs (only the line USER_MANUAL_VERSION, the next number after MT-226)"
     ],
     "forbidden_paths": [
       "Canonical Dexterity/worker asset internals",
@@ -754,7 +756,7 @@
   "host_lead_20261224_assignment": {
     "builder": "a1efb8a726a9fbda7",
     "reviewer": "afe34c560918f0b95",
-    "write_paths": "The builder has the paths of execution.allowed_write_paths. Added today: src/backend/handshake_core/src/model_runtime/**. Cargo.toml and Cargo.lock of the backend were already in the list; for them the builder takes the place of the Primary named in execution.ownership.",
+    "write_paths": "The builder has the paths of execution.allowed_write_paths. Added today: src/backend/handshake_core/src/model_runtime/** and the line USER_MANUAL_VERSION of src/backend/handshake_core/src/user_manual/mod.rs. Cargo.toml and Cargo.lock of the backend were already in the list; for them the builder takes the place of the Primary named in execution.ownership.",
     "status_change": {
       "from": "BLOCKED",
       "to": "PENDING, active, claimed by the builder",
