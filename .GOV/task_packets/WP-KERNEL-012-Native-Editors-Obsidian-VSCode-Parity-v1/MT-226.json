@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-226",
   "created_at_utc": "2026-12-24T14:26:03Z",
-  "updated_at_utc": "2026-12-24T15:04:16Z",
+  "updated_at_utc": "2026-12-24T15:05:16Z",
   "identity": {
     "mt_id": "MT-226",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Local and cloud chat: earlier turns, loaded model, Stop, answer while it is written",
     "version": 1,
-    "contract_revision": 4
+    "contract_revision": 5
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -566,6 +566,22 @@
       "waits_for": "A word of the Operator; the host lead tells them in plain words.",
       "effect": "Until then this item is no ground to fail MT-226. It covers nothing else.",
       "owner": "Host lead"
+    },
+    {
+      "id": "OI226-2",
+      "status": "OPEN",
+      "for": "AC226-1",
+      "item": "With very dense text a GenieX run can still end in BudgetExceeded: the bound for the earlier turns assumes two bytes per token.",
+      "from": "Review of 9b7630114acf4d4f2cb6030a56d65ca2e2a183c4 by afe34c560918f0b95, by reading only (GO), as reported by the host lead",
+      "standing": "An open item. No verdict and no change of the criteria."
+    },
+    {
+      "id": "OI226-3",
+      "status": "OPEN",
+      "for": "AC226-4",
+      "item": "AC226-4 is not met for GenieX: its answer shows only at the end. Command-line tools show the answer per finished message.",
+      "from": "Review of 9b7630114acf4d4f2cb6030a56d65ca2e2a183c4 by afe34c560918f0b95, by reading only (GO), as reported by the host lead",
+      "standing": "An open item. No verdict and no change of the criteria."
     }
   ],
   "handoff": {
