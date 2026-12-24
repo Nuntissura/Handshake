@@ -1310,11 +1310,11 @@ struct PredecessorRow {
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-fn thread_record(id: Uuid) -> RecordId {
+pub(crate) fn thread_record(id: Uuid) -> RecordId {
     RecordId::new(THREAD_TABLE, surrealdb::types::Uuid::from(id))
 }
 
-fn message_record(id: Uuid) -> RecordId {
+pub(crate) fn message_record(id: Uuid) -> RecordId {
     RecordId::new(MESSAGE_TABLE, surrealdb::types::Uuid::from(id))
 }
 
