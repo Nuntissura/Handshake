@@ -685,5 +685,13 @@
     ],
     "refactor_exposure": "high: The launcher and pickers move to the Vulkan shell; launch authority stays in the backend coordinator. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane, Cabinet for the workspace folder pick and Handpick for model pick. Egui-bound today: app.rs, top_menu_bar.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "host_lead_20261224_new_verdict_needed_ac_101_6": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "says": "AC-101-6 does not hold in the real app; the earlier verdict text stays as it is, and a new independent verdict is needed after the repair",
+    "seen": "trial of a4e2ec14: OPERATOR > Launch Model Session, Local, model name-one ended within a second with HSK-LOCAL-FALLBACK, and the window kept saying that the job is waiting to start (job 01a2a634-63de-7772-adcb-a90b0e250e3c; findings 16 and 17 in MT-172/trial-a4e2ec14/GUI-TEST-FINDINGS-20261224.md)",
+    "cause_by_reading": "a672583dc5aa3fd19: only the internal id of a loaded model is accepted; the window reads the job once; a start sends no question",
+    "repair": "after MT-172, by a672583dc5aa3fd19, review by ad1ca30f2ac10807d; not written yet"
   }
 }
