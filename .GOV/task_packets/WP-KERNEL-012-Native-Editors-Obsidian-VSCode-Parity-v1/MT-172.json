@@ -69214,5 +69214,15 @@
         "0830 (later point than before: the first naming of a validator fails while its login is made)"
       ]
     }
+  },
+  "host_lead_20261224_release_trace_build": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "purpose": "diagnosis only: the engine error behind the failed login of a validator (0830) is kept in memory and appears in no log",
+    "patch": "MT-172/r52/patches/trace-1-print-why-the-login-of-a-validator-fails.patch, sha256 7fee149879063d9b3b662a4cd45aef0acd8e772477db0b3fc9a2dd4341cf142a; prints only, no write, no token",
+    "released": "after step 1 of 149c8663 and before the library: patch on c8-core, build model_lane_promotion_surreal_tests only, copy it aside under its own name, take the patch out, check the clone clean at 149c8663",
+    "may_be_joined_by": "one printing patch of a672583dc5aa3fd19 for 0920 (same program) if it is ready when step 1 ends; its hash goes into the build record",
+    "run": "0830 once with --nocapture, and 0920 once if its print is in",
+    "counts": "neither green nor red; never part of a head or of the published source"
   }
 }
