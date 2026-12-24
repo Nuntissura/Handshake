@@ -3270,7 +3270,10 @@ mod tests {
     #[tokio::test]
     async fn stop_is_acknowledged_only_after_the_whole_tree_has_ended() {
         let fixture = DetachedFixture::new();
-        let nested = format!("{cmd} /D /C {cmd} /D /C {ENDLESS}", cmd = system_cmd());
+        // Inside an AppContainer cmd.exe refuses a program that it calls directly, with "Access
+        // is denied."; the same program starts through `start`, which /wait keeps in the tree.
+        let next = format!("start /b /wait {} /D /C", system_cmd());
+        let nested = format!("{next} {next} {ENDLESS}");
         for _ in 0..5 {
             let handle = fixture.spawn(&[&system_cmd(), "/D", "/C", &nested]).expect("start");
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -3282,9 +3285,9 @@ mod tests {
                 let mut report = fixture.observe(&[&cmd, "/D", "/C", &nested]);
                 for command in [
                     "echo first".to_string(),
-                    format!("{cmd} /D /C echo second"),
-                    format!("{cmd} /D /C {cmd} /D /C echo third"),
-                    format!("{} /?", cmd.replace("cmd.exe", "timeout.exe")),
+                    format!("{next} echo second"),
+                    format!("{next} {next} echo third"),
+                    format!("{cmd} /D /C echo called directly"),
                 ] {
                     let with_code = format!("{command} & echo errorlevel=!errorlevel!");
                     let seen = fixture.observe(&[&cmd, "/V:ON", "/D", "/C", &with_code]);
