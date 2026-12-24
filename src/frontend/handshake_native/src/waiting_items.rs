@@ -35,7 +35,7 @@ const JOBS_IN_ONE_ANSWER: usize = 200;
 const PAGES_IN_ONE_ROUND: usize = 10;
 
 /// Status and body of an answer; a body that is not JSON comes as a text. `Err` when there was no answer.
-type Answer = Result<(u16, Value), String>;
+pub(crate) type Answer = Result<(u16, Value), String>;
 type Done = Box<dyn FnOnce(Answer) + Send>;
 
 trait Backend: Send + Sync {
@@ -54,11 +54,15 @@ impl Backend for HttpBackend {
     }
 }
 
-async fn send(account: AccountContext, request: RequestSpec) -> Answer {
+pub(crate) async fn send(account: AccountContext, request: RequestSpec) -> Answer {
     let client = shared_http_client();
     let builder = match request.method {
         HttpMethod::Post => client.post(&request.url),
         _ => client.get(&request.url),
+    };
+    let builder = match &request.body {
+        Some(body) => builder.json(body),
+        None => builder,
     };
     let response = crate::local_account::AuthenticatedRequest::new(client, account, builder).send().await?;
     let status = response.status().as_u16();
@@ -76,22 +80,29 @@ fn read_as<T: serde::de::DeserializeOwned>(answer: Answer) -> Result<T, String> 
     serde_json::from_value(body).map_err(|error| format!("unexpected answer: {error}"))
 }
 
-#[derive(Clone, Deserialize)]
-struct Job {
-    job_id: String,
-    job_kind: String,
+/// A job as `GET /jobs` gives it; also read by the Dev Command Center.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Job {
+    pub(crate) job_id: String,
+    pub(crate) job_kind: String,
     #[serde(default)]
     protocol_id: String,
-    state: String,
-    status_reason: String,
+    pub(crate) state: String,
+    pub(crate) status_reason: String,
     error_message: Option<String>,
     job_inputs: Option<Value>,
-    created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub(crate) job_outputs: Option<Value>,
+    #[serde(default)]
+    pub(crate) workflow_run_id: Option<String>,
+    #[serde(default)]
+    pub(crate) trace_id: Option<String>,
+    pub(crate) created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
 
 impl Job {
-    fn title(&self) -> String {
+    pub(crate) fn title(&self) -> String {
         let name = match self.job_kind.as_str() {
             "asr_transcribe" => "Transcript",
             "canvas_cluster" => "Canvas grouping",
@@ -163,18 +174,18 @@ impl Job {
     /// Whether the person can go on with it from here: the resume route takes it, the row says what runs,
     /// and starting it again is no approval that the person could not see. A micro task run can stop at such
     /// questions.
-    fn can_start_again(&self) -> bool {
+    pub(crate) fn can_start_again(&self) -> bool {
         self.state == "stalled" && self.what_runs(str::to_owned).is_some()
     }
 
     /// Whether the cancel route can take it. A media download and an MCP tool call have their own stop.
-    fn can_stop(&self) -> bool {
+    pub(crate) fn can_stop(&self) -> bool {
         !matches!(self.state.as_str(), "completed" | "completed_with_issues" | "cancelled" | "failed" | "poisoned")
             && self.job_kind != "media_downloader"
             && self.protocol_id != "mcp_tool_call_v1"
     }
 
-    fn why_it_stands(&self) -> &'static str {
+    pub(crate) fn why_it_stands(&self) -> &'static str {
         if self.can_start_again() && self.job_kind == "model_run" && self.input_is_set("cloud_escalation_bundle") {
             return "It was interrupted. Start it again from the beginning? Its text is sent to the cloud provider \
                     again.";
@@ -216,7 +227,7 @@ impl Job {
         }
     }
 
-    fn details(&self) -> Vec<String> {
+    pub(crate) fn details(&self) -> Vec<String> {
         let mut lines = vec![
             format!("Job {}", self.job_id),
             format!("Kind {}, state {}, reason {}", self.job_kind, self.state, self.status_reason),
