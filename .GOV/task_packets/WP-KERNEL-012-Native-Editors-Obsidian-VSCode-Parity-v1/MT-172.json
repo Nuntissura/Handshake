@@ -69313,5 +69313,2622 @@
       "why": "repairs of faults found by MT-172's own tests, their test support, and tests; each patch had an independent GO"
     },
     "B7_and_AC2": "the independent validator runs the contract's compile command on b5da03e3 itself"
+  },
+  "host_lead_20261224_close_b1_rows": {
+    "by": "host lead; text prepared by af7b957f013b5deab",
+    "date": "2026-12-24",
+    "head": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+    "tree": "2552f37b66e704eaf121e30cc10259922c73370a",
+    "status": "MT-172 has not passed; this is no verdict",
+    "finding": "B1",
+    "replaces": "the earlier disposition of all 24 rows as EXPLICIT_NON_CONSUMPTION_PHASE08",
+    "decided_in": "#/r172_remediation_batch10_and_b1_b2_b4_20261214/b1; row 7, unresolved there, is now CONSUMED",
+    "dispositions": {
+      "CONSUMED_IN_COMBINED_WP012": 21,
+      "SUPERSEDED": "2 (rows 8 and 19)",
+      "EXPLICIT_NON_CONSUMPTION_PHASE08": "1 (row 15, fields of the WP-1 task contracts, no consumer in WP-012)"
+    },
+    "rows_without_a_test": "15, 16 and 19: disposition only",
+    "source_record": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/packet.json, MT-172 source_acceptance_records/23",
+    "rule": "The last valid result of each test, with the head it ran on. Nothing ran on b5da03e3 when this was written. Results on b5da03e3 stand in the table of validator-brief.md.",
+    "rows": [
+      {
+        "row_index": 0,
+        "requirement": "Local model lanes launch through LlmClient -> ModelRuntime and produce ModelLane state.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope",
+            "program": "model_lane_launch_surreal_tests",
+            "result": "NOT_RUN"
+          },
+          {
+            "test": "llm_boot::configured_default_boot_traverses_real_registry_and_local_dispatch",
+            "program": "user_manual_knowledge_surreal_tests",
+            "result": "NOT_RUN"
+          },
+          {
+            "test": "product_launched_runs_are_found_by_their_own_bundle_id_and_the_chat_prompt_by_its_artifact",
+            "program": "model_lane_launch_surreal_tests",
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 1,
+        "requirement": "Cloud model lanes launch through CloudLane/BYOK with ProjectionPlan and ConsentReceipt where required.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call",
+            "program": "cloud_model_lane_policy_surreal_tests",
+            "result": "green",
+            "head": "f273db86",
+            "log": "r52/el5/0906/test.log"
+          },
+          {
+            "test": "cloud_projection_and_consent_receipts_persist_and_replay",
+            "program": "cloud_model_lane_policy_surreal_tests",
+            "result": "green",
+            "head": "f273db86",
+            "log": "r52/el5/0907/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 2,
+        "requirement": "Subagents are modeled as ModelLane records with stable lane ids, session ids, status, and recovery metadata.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end",
+            "program": "operator_chat_surreal_tests",
+            "result": "green",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0073/test.log"
+          },
+          {
+            "test": "recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart",
+            "program": "model_lane_recovery_surreal_tests",
+            "result": "green",
+            "head": "149c8663",
+            "log": "r52/el5/0969/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 3,
+        "requirement": "All cloud/local/subagent exchange is represented as coordinator-mediated ModelLaneMessage plus payload artifacts.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "recovery_rejects_ordinary_message_without_payload_authority_even_with_empty_checkpoint_refs",
+            "program": "model_lane_recovery_surreal_tests",
+            "result": "NOT_RUN"
+          },
+          {
+            "test": "foreign_scope_run_and_lane_cannot_manufacture_message_append_authority",
+            "program": "model_lane_promotion_surreal_tests",
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 4,
+        "requirement": "A downstream model receives prior model output through ContextBundle or artifact refs, not hidden conversational memory.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "model_lane_context_bundle_persists_selection_state_and_replays",
+            "program": "model_lane_context_bundle_surreal_tests",
+            "result": "NOT_RUN"
+          },
+          {
+            "test": "model_lane_context_bundle_missing_artifact_ref_fails_closed",
+            "program": "model_lane_context_bundle_surreal_tests",
+            "result": "green",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0823/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 5,
+        "requirement": "Lane outputs remain advisory until promoted into code, WP/MT contracts, or validator verdicts.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation",
+            "program": "model_lane_promotion_surreal_tests",
+            "result": "red",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0973/test.log"
+          },
+          {
+            "test": "promotion_denies_tampered_advisory_input_on_projection_and_receipt_authority",
+            "program": "model_lane_promotion_surreal_tests",
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 6,
+        "requirement": "Diagnostics expose ModelLaneRun, lane status, messages, artifact refs, and recoverability failures.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "diagnostics_require_complete_hbr_posture_and_project_canonical_receipts",
+            "program": "model_lane_diagnostics_surreal_tests",
+            "result": "red",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0976b/test.log"
+          },
+          {
+            "test": "recovery_rejects_missing_open_payload_and_late_repair_at_the_original_checkpoint",
+            "program": "model_lane_recovery_surreal_tests",
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 7,
+        "requirement": "Validation covers local-only, cloud-only, mixed cloud/local, subagent, disagreement, consent-block, orphan, restart, and missing-payload cases.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "row7_local_only_run_persists_and_replays_without_cloud_authority",
+            "program": "mixed_model_lane_integration_surreal_tests",
+            "result": "green",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0792/test.log"
+          },
+          {
+            "test": "lane_launch::model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority",
+            "program": "cloud_model_lane_policy_surreal_tests",
+            "result": "red",
+            "head": "f273db86",
+            "log": "r52/el5/0949/test.log"
+          },
+          {
+            "test": "row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority",
+            "program": "mixed_model_lane_integration_surreal_tests",
+            "result": "green",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0793/test.log"
+          },
+          {
+            "test": "operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end",
+            "program": "operator_chat_surreal_tests",
+            "result": "green",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0073/test.log"
+          },
+          {
+            "test": "row7_parallel_debate_disagreement_is_adjudicated_and_recorded",
+            "program": "mixed_model_lane_integration_surreal_tests",
+            "result": "green",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0794/test.log"
+          },
+          {
+            "test": "cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call",
+            "program": "cloud_model_lane_policy_surreal_tests",
+            "result": "green",
+            "head": "f273db86",
+            "log": "r52/el5/0906/test.log"
+          },
+          {
+            "test": "swarm_orchestration::tests::proof_7_no_orphan_after_run",
+            "program": "handshake_core",
+            "result": "green",
+            "head": "e049e082",
+            "log": "r52/el4/0693/test.log"
+          },
+          {
+            "test": "recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart",
+            "program": "model_lane_recovery_surreal_tests",
+            "result": "green",
+            "head": "149c8663",
+            "log": "r52/el5/0969/test.log"
+          },
+          {
+            "test": "model_lane_context_bundle_missing_artifact_ref_fails_closed",
+            "program": "model_lane_context_bundle_surreal_tests",
+            "result": "green",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0823/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 8,
+        "requirement": "Durable model-lane state uses Rust backend code and PostgreSQL/EventLedger/ArtifactStore authority; SQLite is not allowed as runtime, cache, fixture, fallback, or test authority.",
+        "disposition": "SUPERSEDED",
+        "owner": "MT-172 for the carried clauses (manifest_tripwires.rs has no exact WP012 allowed-path owner: owner of that proof UNVERIFIED)",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "dependency_policy::manifest_tripwires::tests::tripwire_catches_direct_sqlite_declaration",
+            "program": null,
+            "result": "green",
+            "head": "e049e082",
+            "log": "r52/el4/0074/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 9,
+        "requirement": "Collaborative/operator-model state uses CRDT draft semantics where live shared edits are possible, then promotes through ValidationRunner/PromotionGate before becoming authority.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "mt018_duplicate_conflict_and_binding_to_another_real_update_are_atomic_denials",
+            "program": "mixed_model_lane_integration_surreal_tests",
+            "result": "NOT_RUN"
+          },
+          {
+            "test": "model_lane_context_bundle_rejects_fabricated_crdt_authority_before_persistence",
+            "program": "model_lane_context_bundle_surreal_tests",
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 10,
+        "requirement": "Every observable lane behavior records Flight Recorder/EventLedger evidence plus the HBR-INT-009 three-tier diagnostic outcome for Flight Recorder, internal_diagnostics, and Palmistry.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "diagnostics_require_complete_hbr_posture_and_project_canonical_receipts",
+            "program": "model_lane_diagnostics_surreal_tests",
+            "result": "red",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0976b/test.log"
+          },
+          {
+            "test": "recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states",
+            "program": "model_lane_recovery_surreal_tests",
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 11,
+        "requirement": "The project-named internal viewing tool renders lane topology, message flow, artifacts, validation, promotion, runtime errors, and recovery hints for visual/debug verification; naming is owned by the separate viewing-tool worktree/session.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-212",
+        "verdict_actor": "WP_VALIDATOR of MT-212",
+        "proof": [
+          {
+            "test": "swarm_lane_diagnostics_argus_lists_filters_and_drills_down",
+            "program": null,
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null,
+        "note": "The test clicked a menu that no longer exists; patch live-3 (e049e0823) changed it to the new menus. Not run since. Replaces the note of b1-final-draft-6."
+      },
+      {
+        "row_index": 12,
+        "requirement": "The in-product internal UserManual reflects every ModelLane/cloud/local/subagent orchestration behavior introduced by this WP, including usage, recovery, verification, Flight Recorder/EventLedger linkage, and HBR-INT-009 Flight Recorder/internal_diagnostics/Palmistry posture.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "mixed_model_lane_behaviors_have_manual_coverage",
+            "program": "user_manual_behavior_coverage_tests",
+            "result": "NOT_RUN"
+          },
+          {
+            "test": "behavior_coverage_matrix_generated_from_model_lane_registries",
+            "program": "user_manual_behavior_coverage_tests",
+            "result": "green",
+            "head": "e049e082",
+            "log": "r52/el4/0060/test.log"
+          },
+          {
+            "test": "mt224_parallel_swarm_manual_patch_covers_live_runtime_symbols",
+            "program": "user_manual_content_tests",
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 13,
+        "requirement": "All product implementation and proof for this WP is Rust-only: Rust backend plus Rust native egui/Argus surfaces. Legacy TypeScript/React/app/src surfaces are reference-only and must not become implementation or proof authority.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "command": "contract compile command",
+            "result": "M/r51/b7-40d100f1/b7.json",
+            "sha256": "94e8f9ebe13d6825ff0290b5489e3f4848140d60fcb237442c6eceecf9a11077"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 14,
+        "requirement": "The ModelLaneRun/ModelLane/ModelLaneMessage contract explicitly carries trace/span, runtime, capability, tool, payload, replay, recovery, promotion, CRDT, and Locus ownership fields: trace_id, run_span_id, lane_span_id, message_span_id, parent_span_id or linked_span_contexts, adapter_id, runtime_binding, capability_token_ids or effective_capability_snapshot_ref, projection_plan_ref, consent_receipt_ref, tool_gate_decision_refs, idempotency_key, payload_sha256, replay_order_key, event_ledger_stream_id, event_ledger_append_id or event_ledger_event_id, event_ledger_seq, event_stream_version, transaction_seq, replay_after_event_ledger_seq, promoted_artifact_ref, promoted_artifact_sha256, promoted_artifact_version, promotion_gate_ref, promotion_receipt_ref, validator_verdict_ref, operator_decision_ref, crdt_update_ref, crdt_base_snapshot_ref, crdt_state_vector, crdt_proposal_ref, crdt_stale_base_ref, recovery_state, heartbeat_at_utc, lease_expires_at_utc, reclaim_after_utc, restart_generation, cancellation_ref, backpressure_ref, loop_counter_ref, failstate_code, reason_ref, recovery_hint_ref, work_packet_id, micro_task_id, task_board_id, coordinator_session_id, owner_session, and locus_binding_ref.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "model_lane_schema_persists_and_replays_eventledger_rows",
+            "program": "model_lane_schema_surreal_tests",
+            "result": "green",
+            "head": "e049e082",
+            "log": "r52/el4/0064b/test.log"
+          },
+          {
+            "test": "model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflict",
+            "program": "model_lane_schema_surreal_tests",
+            "result": "green",
+            "head": "e049e082",
+            "log": "r52/el4/0048/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 15,
+        "requirement": "MT lifecycle/status signaling is restartable: every MT contract carries claimed_by, claimed_at_utc, ready_for_validation_by, ready_for_validation_at_utc, completed_by, blocker, missing_resource, proof_status, hbr_status, kb_ready_checklist_receipt_id, product_worktree_root_resolution, last_recovery_event_ref, and last_runtime_status_ref.",
+        "disposition": "EXPLICIT_NON_CONSUMPTION_PHASE08",
+        "owner": "Phase08 (no WP-012 consumer)",
+        "verdict_actor": "none; Phase08",
+        "proof": [
+          "no test: disposition only"
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 16,
+        "requirement": "Proof commands for implementation MTs must use exact Rust test targets or exact test names and must fail on zero matching tests. Provider calls may use deterministic fakes; durable authority must touch PostgreSQL/EventLedger/ArtifactStore/CRDT/UserManual/Argus Rust resources.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "INTEGRATION_VALIDATOR",
+        "verdict_actor": "INTEGRATION_VALIDATOR",
+        "proof": [
+          "no test: disposition only"
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 17,
+        "requirement": "Dexterity is the internal model switching and launch kernel name for this WP. It is a kernel/manual/display name only; stable schema IDs remain ModelLaneRun, ModelLane, ModelLaneMessage, and hsk.model_lane_*@1.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "dexterity_launch_records_real_swarm_spawn_session_runtime_path",
+            "program": "model_lane_schema_surreal_tests",
+            "result": "green",
+            "head": "e8e7f84b",
+            "log": "r52/el5/0047/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 18,
+        "requirement": "The provisional Rust-native diagnostics/navigation contract id is native_swarm_lane_diagnostics until the separate naming worktree supplies an approved alias.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "model_lane_navigation_routes_return_every_settled_observation",
+            "program": "model_lane_navigation_api_tests",
+            "result": "NOT_RUN"
+          },
+          {
+            "test": "model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery",
+            "program": "model_lane_navigation_api_tests",
+            "result": "red",
+            "head": "f273db86",
+            "log": "r52/el5/0864/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 19,
+        "requirement": "Each MT receives post-implementation adversarial review through runtime launch, PostgreSQL/EventLedger/CRDT recovery, Rust native Argus/UserManual, and Spec-Realism/status-signaling lenses before READY_FOR_VALIDATION.",
+        "disposition": "SUPERSEDED",
+        "owner": "INTEGRATION_VALIDATOR",
+        "verdict_actor": "INTEGRATION_VALIDATOR",
+        "proof": [
+          "no test: disposition only"
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 20,
+        "requirement": "The default LlmClient resolves local inference through the embedded Rust ModelRuntime. MT-003 AC13 is the more-specific implementation contract: CandleRuntime is the compiled-in CPU default, while LlamaCppRuntime remains opt-in. The auto-detecting OllamaAdapter default and src/backend/handshake_core/src/llm/ollama.rs are removed, and no third-party model-server daemon is an authoritative runtime (master-spec-v02.197 3.6.1).",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "llm_boot::mt003_ollama_adapter_source_file_and_public_export_are_removed",
+            "program": "user_manual_knowledge_surreal_tests",
+            "result": "NOT_RUN"
+          },
+          {
+            "test": "llm_boot::configured_default_boot_traverses_real_registry_and_local_dispatch",
+            "program": "user_manual_knowledge_surreal_tests",
+            "result": "NOT_RUN"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 21,
+        "requirement": "A missing or unconfigured local model fails closed to DisabledLlmClient; there is no daemon fallback. A negative test proves the default runtime path never selects a third-party daemon adapter as authority.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "llm_boot::default_boot_with_no_local_model_returns_disabled_never_ollama_daemon",
+            "program": "user_manual_knowledge_surreal_tests",
+            "result": "green",
+            "head": "e049e082",
+            "log": "r52/el4/0053/test.log"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 22,
+        "requirement": "Embedded engine cargo features default to a CPU-only baseline in the default handshake_core build; GPU backends are opt-in features; engine enablement is decoupled from the legacy app/src-tauri build.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "command": "backend with the production features",
+            "result": "r52/early-compile-6/result.json"
+          }
+        ],
+        "independent_verdict": null
+      },
+      {
+        "row_index": 23,
+        "requirement": "The generic ExternalEngineImport OpenAI-compatible endpoint remains available only as a non-authoritative compat lane (provider=external_compat, not Handshake-owned in ProcessOwnershipLedger); removing Ollama does not remove this generic compat lane.",
+        "disposition": "CONSUMED_IN_COMBINED_WP012",
+        "owner": "MT-172",
+        "verdict_actor": "WP_VALIDATOR of MT-172",
+        "proof": [
+          {
+            "test": "llm_boot::external_compat_openai_lane_is_retained_and_non_authoritative",
+            "program": "user_manual_knowledge_surreal_tests",
+            "result": "green",
+            "head": "e049e082",
+            "log": "r52/el4/0061/test.log"
+          }
+        ],
+        "independent_verdict": null
+      }
+    ]
+  },
+  "host_lead_20261224_close_b2_owners": {
+    "by": "host lead; text prepared by af7b957f013b5deab",
+    "date": "2026-12-24",
+    "head": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+    "tree": "2552f37b66e704eaf121e30cc10259922c73370a",
+    "status": "MT-172 has not passed; this is no verdict",
+    "finding": "B2",
+    "records": [
+      {
+        "record_index": 0,
+        "source": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-002.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 1,
+        "source": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-027.json",
+        "owner": "MT-171",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-171 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 2,
+        "source": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-028.json",
+        "owner": "MT-171",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-171 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 3,
+        "source": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-066.json",
+        "owner": "MT-174",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-174",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 4,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-003.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 5,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-004.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 6,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-007.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 7,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-010.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 8,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-011.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 9,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-012.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 10,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-014.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 11,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-017.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 12,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-019.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 13,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-022.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 14,
+        "source": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-107.json",
+        "owner": "MT-107",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-107",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 15,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json",
+        "owner": "MT-175",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-175 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 16,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-018.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 17,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-020.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 18,
+        "source": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-081.json",
+        "owner": "MT-081",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-081 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 19,
+        "source": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-089.json",
+        "owner": "MT-089",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-089 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 20,
+        "source": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-090.json",
+        "owner": "MT-090",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-090 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 21,
+        "source": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-093.json",
+        "owner": "MT-093",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-093 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 22,
+        "source": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-094.json",
+        "owner": "MT-094",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-094 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 23,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/packet.json",
+        "owner": "MT-172 (MT-level rows; MT-212 for row 11) + INTEGRATION_VALIDATOR (whole-WP packet record)",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 for rows bound to MT-172; WP_VALIDATOR of MT-212 for row 11",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      },
+      {
+        "record_index": 24,
+        "source": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-009.json",
+        "owner": "MT-172",
+        "verdict_actor": {
+          "mt_level": "WP_VALIDATOR of MT-172 (independent; MT-level acceptance on the combined candidate)",
+          "whole_wp": "INTEGRATION_VALIDATOR"
+        },
+        "verdict": null
+      }
+    ],
+    "checks": {
+      "table": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/ac2-consumed-source-checks-v3.tsv",
+        "sha256": "68570c37bc811d217a6b31e7a9a21ce6244bc3636a0b0e17b8dd5a79f544f908"
+      },
+      "read_at": "995b45d0, later changes only where noted",
+      "total": 157,
+      "by_status": {
+        "PLANNED": 55,
+        "OPEN": 47,
+        "PARTIAL": 8,
+        "GREEN_RUN": 8,
+        "COMPILE": 8,
+        "REPLACED_PROPOSED": 29,
+        "PLANNED_AND_GREEN": 2
+      }
+    },
+    "replacements": {
+      "count": 29,
+      "decision": "The host lead names these tests as the owners of the old checks, under the same delegation as B6. This does not say that they are equal to the old checks: what an entry lists as not covered stays uncovered and is a known limit. The Operator has not seen this list; it is shown to the validator, who judges whether AC2 is met, and stays open for the Operator to object.",
+      "openly": "The replacements were matched by name; the table says their assertions were not reviewed one by one. Where it names something the new test does not cover, it stands in the entry. Acceptance does not make those parts proven.",
+      "rule": "The last valid result of each test, with the head it ran on. Nothing ran on b5da03e3 when this was written. Results on b5da03e3 stand in the table of validator-brief.md.",
+      "items": [
+        {
+          "index": 39,
+          "source_mt": "MT-003",
+          "old_command": "cargo test BE --features test-utils --test model_lane_launch_tests model_lane_launch_all_lane_kinds_through_rust_registry -- --exact",
+          "replaced_by": "launch B5 model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope (B1 row 0 already cites it)",
+          "tests_found_by_name": [
+            {
+              "test": "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "real local model load and generation per kind; terminal ending of a human no-OS lane; cancel token not checked after a foreign attempt",
+          "protection_left_uncovered": "",
+          "note": "the replacement is the B5 test, NOT_RUN on every head so far; it is among the last runs"
+        },
+        {
+          "index": 41,
+          "source_mt": "MT-003",
+          "old_command": "cargo test BE --features test-utils --test model_lane_launch_tests model_lane_launch_cancellation_reclaim_contracts_all_lane_kinds -- --exact",
+          "replaced_by": "chat-denials operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery; lib-cleanup proof_3, proof_6",
+          "tests_found_by_name": [
+            {
+              "test": "operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery",
+              "result": "green",
+              "head": "e8e7f84b",
+              "log": "r52/el5/0944/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "exact ref prefixes; refusal of a missing cancellation_ref without partial run; failed no-OS launch gives lane Failed/Reclaimable/startup_failed",
+          "protection_left_uncovered": "missing cancellation reference; failed no-OS launch"
+        },
+        {
+          "index": 42,
+          "source_mt": "MT-003",
+          "old_command": "cargo test BE --features test-utils --test model_lane_launch_tests model_lane_launch_records_factory_failure_through_swarm_coordinator -- --exact",
+          "replaced_by": "lib-lane-restart a_lane_whose_first_launch_failed_restarts_without_an_ending",
+          "tests_found_by_name": [
+            {
+              "test": "swarm_orchestration::tests::lane_restart::a_lane_whose_first_launch_failed_restarts_without_an_ending",
+              "result": "green",
+              "head": "5979c3aa",
+              "log": "r52/el2/0793/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "first launch, factory error through coordinator: stored lane Failed/Reclaimable/factory_failed, startup_failure_ref, reason_ref, no process ref, no-os-process://factory-create-failed/, one compensation",
+          "protection_left_uncovered": "durable record of a failed first launch"
+        },
+        {
+          "index": 43,
+          "source_mt": "MT-003",
+          "old_command": "cargo test BE --features test-utils --test model_lane_launch_tests production_builder_wires_model_lane_store_for_failed_dexterity_launch -- --exact",
+          "replaced_by": "lib-terminate n1_production_constructor_refuses_launch_without_dexterity_contract (weaker by name)",
+          "tests_found_by_name": [
+            {
+              "test": "swarm_orchestration::tests::n1_production_constructor_refuses_launch_without_dexterity_contract",
+              "result": "green",
+              "head": "e049e082",
+              "log": "r52/el4/0057/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "Failed row written by the production builder after a missing artifact",
+          "protection_left_uncovered": "durable record of a failed first launch (production builder)"
+        },
+        {
+          "index": 44,
+          "source_mt": "MT-003",
+          "old_command": "cargo test BE --features test-utils --test model_lane_launch_tests model_lane_launch_rejects_ready_transition_before_persistence_commit -- --exact",
+          "replaced_by": "chat-lane-save operator_chat_surreal_failed_lane_save_stops_and_releases_session, ..cancel_during_lane_save_closes_the_lane",
+          "tests_found_by_name": [
+            {
+              "test": "operator_chat_surreal_failed_lane_save_stops_and_releases_session",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "runtime access during the save. By reading, session_runtime returns the runtime while Loading, so the OLD assertion would be red; generation, scoring and session_llm_client require Ready",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 45,
+          "source_mt": "MT-003",
+          "old_command": "cargo test BE --features test-utils --test model_lane_launch_tests model_lane_launch_cancel_session_records_terminal_model_lane_state -- --exact",
+          "replaced_by": "chat-denials operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery",
+          "tests_found_by_name": [
+            {
+              "test": "operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery",
+              "result": "green",
+              "head": "e8e7f84b",
+              "log": "r52/el5/0944/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "exactly one SESSION_CANCELLED event and reason_ref on this path",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 46,
+          "source_mt": "MT-003",
+          "old_command": "cargo test BE --features test-utils --test model_lane_launch_tests model_lane_launch_reaper_records_terminal_state_before_teardown -- --exact",
+          "replaced_by": "chat-reaped-session operator_chat_surreal_reaped_session_is_finished_by_its_own_login",
+          "tests_found_by_name": [
+            {
+              "test": "operator_chat_surreal_reaped_session_is_finished_by_its_own_login",
+              "result": "green",
+              "head": "149c8663",
+              "log": "r52/el5/0896b/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "old order 'terminal state before teardown' no longer holds: STOP is stored before the lane ending, and the lane stays Ready with a pending receipt until its login ends it",
+          "protection_left_uncovered": "changed behaviour: needs an owner decision, not a test match",
+          "note": "The order changed: STOP is stored before the ending of the lane. The table asked for a decision of the owner; the acceptance here is that decision."
+        },
+        {
+          "index": 67,
+          "source_mt": "MT-007",
+          "old_command": "cargo test BE --features test-utils --test model_lane_recovery_pg_tests model_lane_recovery_replays_from_postgres_eventledger_checkpoint -- --exact",
+          "replaced_by": "replay recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart",
+          "tests_found_by_name": [
+            {
+              "test": "recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart",
+              "result": "green",
+              "head": "149c8663",
+              "log": "r52/el5/0969/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "no test reads a stored cloud consent denial, replays it, or corrupts it; the corruption helper has no cloud record kind",
+          "protection_left_uncovered": "durability and tamper check of a cloud consent denial"
+        },
+        {
+          "index": 68,
+          "source_mt": "MT-007",
+          "old_command": "cargo test BE --features test-utils --test model_lane_recovery_pg_tests model_lane_recovery_rejects_corrupt_checkpoint_and_event_seq_gap -- --exact",
+          "replaced_by": "recovery-tamper recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read; recovery-order recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without_mutation",
+          "tests_found_by_name": [
+            {
+              "test": "recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read",
+              "result": "green",
+              "head": "149c8663",
+              "log": "r52/el5/0799b/test.log"
+            },
+            {
+              "test": "recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without_mutation",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "failure kind EventLedgerSequenceGap (test asserts is_err only)",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 69,
+          "source_mt": "MT-007",
+          "old_command": "cargo test BE --features test-utils --test model_lane_recovery_pg_tests model_lane_recovery_restores_mt_runtime_status_refs_after_restart -- --exact",
+          "replaced_by": "replay recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart",
+          "tests_found_by_name": [
+            {
+              "test": "recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart",
+              "result": "green",
+              "head": "149c8663",
+              "log": "r52/el5/0969/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 70,
+          "source_mt": "MT-007",
+          "old_command": "cargo test BE --features test-utils --test model_lane_recovery_pg_tests diagnostic_tier_record_rejects_flight_recorder_only_evidence -- --exact",
+          "replaced_by": "row10 recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states",
+          "tests_found_by_name": [
+            {
+              "test": "recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "InternalDiagnostics + Palmistry without FlightRecorder as its own case; the nothing-recorded case takes the same product branch",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 83,
+          "source_mt": "MT-011",
+          "old_command": "cargo test BE --features test-utils --test user_manual_behavior_coverage_tests mt011_exact_five_field_scope_restart_and_context_denial -- --exact",
+          "replaced_by": "manual-behavior-more diagnostic_tier_evidence_is_owner_scoped_and_is_not_a_cross_account_side_channel (partial by name)",
+          "tests_found_by_name": [
+            {
+              "test": "diagnostic_tier_evidence_is_owner_scoped_and_is_not_a_cross_account_side_channel",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "the same refusal after a restart",
+          "protection_left_uncovered": "isolation after restart"
+        },
+        {
+          "index": 84,
+          "source_mt": "MT-011",
+          "old_command": "cargo test BE --features test-utils --test user_manual_freshness_fixture_tests model_lane_user_manual_freshness_detects_stale_code_truth -- --exact",
+          "replaced_by": "manual-store-api mt204_freshness_current_then_stale_fixture",
+          "tests_found_by_name": [
+            {
+              "test": "mt204_freshness_current_then_stale_fixture",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 85,
+          "source_mt": "MT-011",
+          "old_command": "cargo test BE --features test-utils --test user_manual_storage_tests model_lane_user_manual_entries_persist_in_embedded_store -- --exact",
+          "replaced_by": "manual-behavior-more canonical_manual_seeds_and_resyncs_in_embedded_surreal_scope",
+          "tests_found_by_name": [
+            {
+              "test": "canonical_manual_seeds_and_resyncs_in_embedded_surreal_scope",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 89,
+          "source_mt": "MT-011",
+          "old_command": "cargo test BE --features test-utils --test user_manual_freshness_fixture_tests model_lane_user_manual_freshness_detects_stale_code_truth -- --exact",
+          "replaced_by": "manual-store-api mt204_freshness_current_then_stale_fixture",
+          "tests_found_by_name": [
+            {
+              "test": "mt204_freshness_current_then_stale_fixture",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 90,
+          "source_mt": "MT-011",
+          "old_command": "cargo test BE --features test-utils --test user_manual_storage_tests model_lane_user_manual_entries_persist_in_postgres -- --exact",
+          "replaced_by": "manual-behavior-more canonical_manual_seeds_and_resyncs_in_embedded_surreal_scope",
+          "tests_found_by_name": [
+            {
+              "test": "canonical_manual_seeds_and_resyncs_in_embedded_surreal_scope",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 101,
+          "source_mt": "MT-014",
+          "old_command": "cargo test BE --features test-utils,surreal-test-support --test model_registry_surreal_tests",
+          "replaced_by": "registry-durable + registry-durable-rest (10 of 10 model_registry_persistence tests)",
+          "tests_found_by_name": [],
+          "not_covered_by_the_table": "old contents unknown; cannot be compared",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 102,
+          "source_mt": "MT-014",
+          "old_command": "cargo test BE --features test-utils,surreal-test-support --test model_runtime_registry_surreal_api_tests",
+          "replaced_by": "registry-http-* (15 of 16 model_runtime_registry_api tests)",
+          "tests_found_by_name": [],
+          "not_covered_by_the_table": "old contents unknown; cannot be compared",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 108,
+          "source_mt": "MT-014",
+          "old_command": "cargo test BE --features test-utils --test model_registry_persistence_tests mt014_persistent_registry_survives_restart_and_reads_back_selection -- --exact --nocapture",
+          "replaced_by": "registry-durable-rest registry_restart_recovers_configured_set_defaults_and_stable_receipts",
+          "tests_found_by_name": [
+            {
+              "test": "model_registry_persistence::registry_restart_recovers_configured_set_defaults_and_stable_receipts",
+              "result": "green",
+              "head": "e8e7f84b",
+              "log": "r52/el5/0889/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 109,
+          "source_mt": "MT-014",
+          "old_command": "cargo test BE --features test-utils --test model_registry_persistence_tests mt014_concurrent_incompatible_adapter_selection_has_one_winner -- --exact --nocapture",
+          "replaced_by": "registry-durable-rest active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation",
+          "tests_found_by_name": [
+            {
+              "test": "model_registry_persistence::active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation",
+              "result": "green",
+              "head": "e8e7f84b",
+              "log": "r52/el5/0887/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "two concurrent incompatible adapters for the same artifact",
+          "protection_left_uncovered": "concurrent adapter conflict"
+        },
+        {
+          "index": 111,
+          "source_mt": "MT-014",
+          "old_command": "cargo test BE --features test-utils --test model_registry_persistence_tests mt014_explicit_rebind_requires_audit_and_compare_and_swap -- --exact --nocapture",
+          "replaced_by": "registry-durable verified_unload_rebind_increments_once_and_identical_retry_is_stable",
+          "tests_found_by_name": [
+            {
+              "test": "model_registry_persistence::verified_unload_rebind_increments_once_and_identical_retry_is_stable",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "stale revision on the separate REBIND path; empty actor or reason refused",
+          "protection_left_uncovered": "stale or unaudited adapter rebind"
+        },
+        {
+          "index": 112,
+          "source_mt": "MT-014",
+          "old_command": "cargo test BE --features test-utils --test model_registry_persistence_tests mt014_primary_and_embedding_registration_is_atomic_on_conflict -- --exact --nocapture",
+          "replaced_by": "registry-durable boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction",
+          "tests_found_by_name": [
+            {
+              "test": "model_registry_persistence::boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction",
+              "result": "green",
+              "head": "e8e7f84b",
+              "log": "r52/el5/0941/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "primary + embedding pair (both rows are Completion)",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 113,
+          "source_mt": "MT-014",
+          "old_command": "cargo test BE --features test-utils --test model_registry_persistence_tests mt014_registry_authority_shape_rejects_semantic_drift -- --exact --nocapture",
+          "replaced_by": "registry-durable receipt_and_projection_tampering_fail_closed",
+          "tests_found_by_name": [
+            {
+              "test": "model_registry_persistence::receipt_and_projection_tampering_fail_closed",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 123,
+          "source_mt": "MT-017",
+          "old_command": "cargo test BE --features test-utils --test mixed_model_lane_integration_pg_tests mt009_midstream_cancellation_preserves_prefix_and_rejects_late_messages -- --exact --nocapture",
+          "replaced_by": "chat-denials operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery",
+          "tests_found_by_name": [
+            {
+              "test": "operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery",
+              "result": "green",
+              "head": "e8e7f84b",
+              "log": "r52/el5/0944/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "partial prefix kept; late chunk, tool request and payload binding refused without rows; replay and checkpoint keep only the prefix",
+          "protection_left_uncovered": "late writes after cancellation"
+        },
+        {
+          "index": 124,
+          "source_mt": "MT-017",
+          "old_command": "cargo test BE --features test-utils --test mixed_model_lane_integration_pg_tests mt009_real_postgres_yjs_updates_compaction_receipts_and_lane_state_converge -- --exact --nocapture",
+          "replaced_by": "mixed-more mt018_distinct_diff_and_yjs_hashes_are_replay_stable",
+          "tests_found_by_name": [
+            {
+              "test": "mt018_distinct_diff_and_yjs_hashes_are_replay_stable",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "malformed bytes, forged vector and foreign client id refused before append: by reading the product does NOT refuse them (yjs_bridge.rs treats bytes as opaque); promotion denials StaleBase / StaleStateVector untested",
+          "protection_left_uncovered": "PRODUCT GAP BY READING: malformed, forged or misattributed CRDT input is stored",
+          "note": "The gap named here was read at 995b45d0. Commit 6069719dd (later, before this head) refuses a pushed Yjs update that is no Yjs content of its own client."
+        },
+        {
+          "index": 125,
+          "source_mt": "MT-017",
+          "old_command": "cargo test BE --features test-utils --test mixed_model_lane_integration_pg_tests recovery_reconciles_current_post_checkpoint_leases_without_moving_replay_bound -- --exact --nocapture",
+          "replaced_by": "recovery-more recovery_reconciles_all_current_leases_without_advancing_checkpoint_or_status_bound",
+          "tests_found_by_name": [
+            {
+              "test": "recovery_reconciles_all_current_leases_without_advancing_checkpoint_or_status_bound",
+              "result": "NOT_RUN"
+            }
+          ],
+          "not_covered_by_the_table": "",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 126,
+          "source_mt": "MT-017",
+          "old_command": "cargo test BE --features test-utils --test mixed_model_lane_integration_pg_tests ac9_all_six_policies_execute_real_production_waves_with_typed_lineage -- --exact --nocapture",
+          "replaced_by": "promotion-policies promotion_covers_every_routing_policy_and_denies_version_and_idempotency_conflicts",
+          "tests_found_by_name": [
+            {
+              "test": "promotion_covers_every_routing_policy_and_denies_version_and_idempotency_conflicts",
+              "result": "red",
+              "head": "e8e7f84b",
+              "log": "r52/el5/0974/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "successful waves of CloudReview, CloudPlanLocalExecute, ValidatorLane; LocalFirst cloud escalation; lineage across all six",
+          "protection_left_uncovered": "execution of three routing policies, including validator authority"
+        },
+        {
+          "index": 128,
+          "source_mt": "MT-017",
+          "old_command": "cargo test BE --features test-utils --test mixed_model_lane_integration_pg_tests ac9_parallel_debate_adjudication_is_content_sensitive_for_contradictory_fixtures -- --exact --nocapture",
+          "replaced_by": "row7-debate row7_parallel_debate_disagreement_is_adjudicated_and_recorded",
+          "tests_found_by_name": [
+            {
+              "test": "row7_parallel_debate_disagreement_is_adjudicated_and_recorded",
+              "result": "green",
+              "head": "e8e7f84b",
+              "log": "r52/el5/0794/test.log"
+            }
+          ],
+          "not_covered_by_the_table": "second contradictory pair with another winner (minor)",
+          "protection_left_uncovered": ""
+        },
+        {
+          "index": 129,
+          "source_mt": "MT-017",
+          "old_command": "cargo test BE --features test-utils --test model_lane_run_scoped_consent_migration_pg_tests",
+          "replaced_by": "consent, revoke, cloud-rest (cloud_model_lane_policy_surreal_tests)",
+          "tests_found_by_name": [],
+          "not_covered_by_the_table": "PostgreSQL migration has no counterpart; not applicable needs an owner decision",
+          "protection_left_uncovered": "",
+          "note": "The PostgreSQL migration has no counterpart. The table asked for a decision of the owner; the acceptance here is that decision."
+        }
+      ]
+    },
+    "checks_without_a_test": {
+      "count": 3,
+      "indexes": [
+        11,
+        73,
+        110
+      ],
+      "items": [
+        {
+          "indexes": "11",
+          "state": "NO_TEST",
+          "test": "",
+          "note": "No native test for steering the facial review queue. Nearest: atelier_facial_review_tests facial_review_montage_is_tile_map_with_argus_selectors (backend only). Consuming owner MT-171."
+        },
+        {
+          "indexes": "73",
+          "state": "NO_TEST",
+          "test": "",
+          "note": "No test for model lane navigation through live Argus."
+        },
+        {
+          "indexes": "110",
+          "state": "NO_TEST",
+          "test": "",
+          "note": "No test for: a changed display name keeps selection and revision. Already recorded in MT-172.json as open."
+        }
+      ],
+      "correction": "b2-final-draft-6 named five. Checks 1 and 2 have a test in this head since patch manual-8."
+    },
+    "other_open_checks": [
+      {
+        "indexes": "1, 2",
+        "state": "EXISTS",
+        "test": "user_manual_content_tests ckc_posekit_quickstart_is_native_first_and_reachable",
+        "note": "Added by patch manual-8 (e049e0823). NOT_RUN. It is not in the 14 tests of this program that were selected."
+      },
+      {
+        "indexes": "27",
+        "state": "PLANNED",
+        "test": "model_lane_navigation_api_tests embedded_ledger::* (9 tests)",
+        "note": "One of them is the known red restart_resume_replays test."
+      },
+      {
+        "indexes": "132",
+        "state": "PLANNED",
+        "test": "user_manual_knowledge_surreal_tests llm_boot::configured_local_boot_without_process_ledger_is_refused_before_artifact_access",
+        "note": "Asserts the exact reason."
+      },
+      {
+        "indexes": "32",
+        "state": "PARTIAL_PLANNED",
+        "test": "swarm_orchestration::tests::n1_production_constructor_refuses_launch_without_dexterity_contract",
+        "note": "Backend only; nothing at app level."
+      },
+      {
+        "indexes": "33",
+        "state": "PARTIAL_PLANNED",
+        "test": "chat_capture::operator_chat_launch_without_model_lane_store_fails_closed; chat_route::operator_chat_launch_route_fails_closed_without_model_lane_store",
+        "note": "Nothing for the spawn at app level."
+      },
+      {
+        "indexes": "13",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "llama_cpp_e2e_smoke_load_generate_lora_kv_spec_score_embed_unload",
+        "note": "Ignored; needs a real model."
+      },
+      {
+        "indexes": "22, 116",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "candle_e2e_smoke mt013_real_candle_default_load_emits_process_ledger_start_stop",
+        "note": "Ignored; needs real weights."
+      },
+      {
+        "indexes": "117",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "candle_e2e_smoke.rs:178, same name",
+        "note": "Ignored; needs real weights. Planned neighbour for the row rollback only: boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction."
+      },
+      {
+        "indexes": "38",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "app/src-tauri swarm_runtime.rs:4861 configured_cloud_lane_builds_a_live_cloud_session",
+        "note": "No model or network needed."
+      },
+      {
+        "indexes": "86",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus",
+        "note": "The old menu was replaced in the test by patch live-3 (e049e0823). NOT_RUN since."
+      },
+      {
+        "indexes": "95",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "test_argus_production_socket_live_surfaces operator_chat_live_argus_docked_and_detached_launch_transcript",
+        "note": "Ignored; needs a running core."
+      },
+      {
+        "indexes": "105",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "production_socket_model_runtime_rows_refresh_receipt_negative_states_and_detached_window",
+        "note": "PART: does not select a model. Ignored. The old menu was replaced in the test by patch live-3 (e049e0823). NOT_RUN since."
+      },
+      {
+        "indexes": "96, 103, 118",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "model_catalog_tests (5 tests)",
+        "note": "No store or model needed."
+      },
+      {
+        "indexes": "136, 150",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "test_cloud_access_client_zeroizing cloud_access_client_consumes_zeroizing_key_on_success_and_transport_failure",
+        "note": "Local socket only."
+      },
+      {
+        "indexes": "138",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "test_settings_dialog",
+        "note": "One of its tests is ignored and live."
+      },
+      {
+        "indexes": "139",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "test_top_menu_bar",
+        "note": ""
+      },
+      {
+        "indexes": "146",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "operator_chat_capture_surreal_tests, both tests",
+        "note": "One needs a loaded local model."
+      },
+      {
+        "indexes": "152, 153",
+        "state": "EXISTS_NOT_PLANNED",
+        "test": "the named live tests",
+        "note": "Ignored; need a running core."
+      }
+    ]
+  },
+  "host_lead_20261224_close_b3_manual": {
+    "by": "host lead; text prepared by af7b957f013b5deab",
+    "date": "2026-12-24",
+    "head": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+    "tree": "2552f37b66e704eaf121e30cc10259922c73370a",
+    "status": "MT-172 has not passed; this is no verdict",
+    "finding": "B3",
+    "version": "2.0.50, set by e049e0823 together with the changes of the manual text (manual-8, probe-3); no commit after it changed src/user_manual",
+    "replaces": "the justification for 2.0.49 in host_lead_20261224_closeout_decisions_40d100f1/B3_manual_version",
+    "reading_without_context": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/b3-manual-reading-b5da03e3.md",
+      "sha256": "1ecaae53197f4818346f801e00add9a35ed9da7be1537867c8145394a2bd8c87",
+      "reader": "aed4042b9fb332751",
+      "overall": "PARTLY",
+      "result": {
+        "Purpose": "ANSWERED",
+        "Start": "PARTLY: backend yes; no step for starting the native app",
+        "Sign-in and workspace": "ANSWERED for a person; how to get the channel token for HTTP not found",
+        "Local model message": "PARTLY: the first chat in a new workspace is not possible, as the manual itself says",
+        "Cloud model and consent": "PARTLY: withdrawal for a batch by route; for a single chat only an internal method is named",
+        "Earlier runs and messages": "ANSWERED",
+        "Validator and promotion": "PARTLY: five steps, launch fields not spelled out",
+        "Crash and restart": "ANSWERED",
+        "Default model": "ANSWERED (API body not given)",
+        "Common failures": "ANSWERED",
+        "Safety limits": "ANSWERED, spread over pages"
+      },
+      "judgement": "Whether this meets B3 is for the validator."
+    },
+    "tests": {
+      "rule": "The last valid result of each test, with the head it ran on. Nothing ran on b5da03e3 when this was written. Results on b5da03e3 stand in the table of validator-brief.md.",
+      "user_manual_content_tests": {
+        "in_the_file": 17,
+        "selected_for_the_last_runs": [
+          "mt172_a_signed_in_owner_finds_the_manual_by_graph_search",
+          "mt172_the_manual_names_the_loom_workspace_and_the_models_of_routing_stages",
+          "mt172_wired_diagnostics_surfaces_of_the_manual_really_exist",
+          "mt196_kernel002_manual_topics_are_seeded_as_pages",
+          "mt198_documented_failure_modes_match_runtime",
+          "mt198_embed_law_and_repair_vocabulary_match_types",
+          "mt202_bundle_cites_manual_page_with_version_and_anchor",
+          "mt204_freshness_docs_name_every_verdict_kind",
+          "mt206_state_recovery_guide_covers_contract_scenarios",
+          "mt207_spec_seed_anchors_exist_in_current_bundle",
+          "mt208_legacy_redirect_fixture",
+          "mt208_missing_page_fixture_detected_and_healed",
+          "mt208_orphan_page_fixture_detected",
+          "mt224_parallel_swarm_manual_patch_covers_live_runtime_symbols"
+        ],
+        "not_selected_and_NOT_RUN": [
+          "ckc_posekit_quickstart_is_native_first_and_reachable",
+          "mt172_the_manual_names_the_refusals_of_the_model_lane_diagnostics_routes",
+          "mt196_documented_startup_constants_match_product_source"
+        ]
+      },
+      "user_manual_api_tests": "7 green, 23 NOT_RUN",
+      "user_manual_behavior_coverage_tests": "11 green, 16 NOT_RUN",
+      "details": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/picotask-results-b5da03e3.tsv",
+        "sha256": "900b0b114602498849a72d10db51fab589ec22f41cc169f155c06544436b8fbb"
+      }
+    },
+    "HBR_INT_009": "No posture was recorded for this head. The native steps native-run-watcher-live and native-run-privacy are NOT_RUN."
+  },
+  "host_lead_20261224_close_b4_paths": {
+    "by": "host lead; text prepared by af7b957f013b5deab",
+    "date": "2026-12-24",
+    "head": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+    "tree": "2552f37b66e704eaf121e30cc10259922c73370a",
+    "status": "MT-172 has not passed; this is no verdict",
+    "finding": "B4",
+    "comparison": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/b4-source-paths-b5da03e3.tsv",
+      "sha256": "9603e8206f922bfc79e4a4eaa4745802abe1ba98b5bb308535a6936537f3df8e"
+    },
+    "counts": {
+      "source_rows": 301,
+      "identical": 86,
+      "changed": 200,
+      "missing": 15,
+      "changed_since_40d100f1": 32
+    },
+    "changed_since_40d100f1": [
+      {
+        "path": "src/backend/handshake_core/src/api/operator_chat.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (lanes-1)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/knowledge_wiki/compiler.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (search-1)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/loom_search/mod.rs",
+        "state": "changed",
+        "by": [
+          "e8fd3e766 (lanes-9)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/model_runtime/candle/mod.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (candle-1)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/sandbox/bootstrap.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (probe-3)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/sandbox/windows_native_jail/adapter.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (jail-2)",
+          "c5c85ef2a (jail-3)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/swarm_orchestration/coordinator.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (lanes-1)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (crdt-1)",
+          "e8e7f84b5 (lanes-4)",
+          "eb82e39d5 (lanes-24)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+        "state": "changed",
+        "by": [
+          "f2f979d5d (lanes-17)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (candle-1)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/swarm_orchestration/routing_execution.rs",
+        "state": "changed",
+        "by": [
+          "eb82e39d5 (lanes-24)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/test_harness/crdt_workspace.rs",
+        "state": "changed",
+        "by": [
+          "e8fd3e766 (lanes-9)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/user_manual/mod.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (manual-8)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/user_manual/registry.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (manual-8)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/src/user_manual/seed.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (manual-8, probe-3)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/candle_e2e_smoke.rs",
+        "state": "changed",
+        "by": [
+          "e8fd3e766 (lanes-9)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/cloud_model_lane_policy_surreal_tests.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (lanes-2)",
+          "e8e7f84b5 (lanes-4, batch-1)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/knowledge_ingestion_api_tests.rs",
+        "state": "changed",
+        "by": [
+          "149c86636 (lanes-22)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/llm_client_local_routing_tests.rs",
+        "state": "changed",
+        "by": [
+          "e8fd3e766 (lanes-9)",
+          "c49104a2c (lanes-28)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/loom_graph_search_filters_tests.rs",
+        "state": "changed",
+        "by": [
+          "0903671cf (lanes-16)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_context_bundle_surreal_tests.rs",
+        "state": "changed",
+        "by": [
+          "502be7754 (lanes-18)",
+          "4d9c99979 (lanes-25)",
+          "3943cfe9e (lanes-26)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_diagnostics_surreal_tests.rs",
+        "state": "changed",
+        "by": [
+          "d581f41b6 (lanes-8)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs",
+        "state": "changed",
+        "by": [
+          "13b7267f3 (lanes-6)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_launch_tests.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (crdt-1)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_recovery_scope_api_surreal_tests.rs",
+        "state": "changed",
+        "by": [
+          "ee10384ef (lanes-20)",
+          "bbeef07ee (lanes-27)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_recovery_surreal_tests.rs",
+        "state": "changed",
+        "by": [
+          "1d36b0b73 (lanes-14)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_schema_surreal_tests.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (lanes-1)",
+          "e8e7f84b5 (batch-2)",
+          "4d9c99979 (lanes-25)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_registry_persistence_tests.rs",
+        "state": "changed",
+        "by": [
+          "ee10384ef (lanes-20)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/operator_chat_surreal_tests.rs",
+        "state": "changed",
+        "by": [
+          "947ece986 (lanes-21)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/process_ledger_surreal_support/mod.rs",
+        "state": "changed",
+        "by": [
+          "e8fd3e766 (lanes-9)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/user_manual_api_tests.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (probe-3)"
+        ]
+      },
+      {
+        "path": "src/backend/handshake_core/tests/user_manual_content_tests.rs",
+        "state": "changed",
+        "by": [
+          "e049e0823 (manual-8)"
+        ]
+      }
+    ],
+    "missing": [
+      {
+        "path": "src/backend/handshake_core/src/llm/ollama.rs",
+        "removed_by": "6c57af621 WP-KERNEL-012 MT-172 batch-11 item 1: remove llm/ollama.rs per WP012-MT172-OLLAMA-REMOVAL-20261127"
+      },
+      {
+        "path": "src/backend/handshake_core/src/managed_postgres.rs",
+        "removed_by": "4f92cc25a feat(WP-KERNEL-012): physically remove PostgreSQL; add SurrealDB Database seam"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/knowledge_ingestion_support.rs",
+        "removed_by": "faac88ee7 test: keep shared fixtures out of integration target discovery"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/knowledge_pg_support.rs",
+        "removed_by": "4f92cc25a feat(WP-KERNEL-012): physically remove PostgreSQL; add SurrealDB Database seam"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/managed_postgres_tests.rs",
+        "removed_by": "4f92cc25a feat(WP-KERNEL-012): physically remove PostgreSQL; add SurrealDB Database seam"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_crdt_support.rs",
+        "removed_by": "abff11c7f Retire obsolete PostgreSQL execution tests and references"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_promotion_pg_tests.rs",
+        "removed_by": "abff11c7f Retire obsolete PostgreSQL execution tests and references"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_recovery_pg_tests.rs",
+        "removed_by": "abff11c7f Retire obsolete PostgreSQL execution tests and references"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_recovery_scope_api_pg_tests.rs",
+        "removed_by": "abff11c7f Retire obsolete PostgreSQL execution tests and references"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/model_lane_resource_scope_pg_tests.rs",
+        "removed_by": "abff11c7f Retire obsolete PostgreSQL execution tests and references"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/palmistry_real_e2e_tests.rs",
+        "removed_by": "abff11c7f Retire obsolete PostgreSQL execution tests and references"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/restart_resume_postgres_tests.rs",
+        "removed_by": "4f92cc25a feat(WP-KERNEL-012): physically remove PostgreSQL; add SurrealDB Database seam"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/swarm_lane_diagnostics_pg_tests.rs",
+        "removed_by": "abff11c7f Retire obsolete PostgreSQL execution tests and references"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/swarm_terminal_event_outbox_pg_tests.rs",
+        "removed_by": "abff11c7f Retire obsolete PostgreSQL execution tests and references"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/user_manual_support.rs",
+        "removed_by": "faac88ee7 test: keep shared fixtures out of integration target discovery"
+      }
+    ],
+    "protections": {
+      "readings": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v12-40d100f1.tsv",
+        "sha256": "17d8b663ceee42100ffd8414c60f4587655589416d33d264094c2eadd83fa396"
+      },
+      "proof_table": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/ac1-proof-table-v2.tsv",
+        "sha256": "d9ab5f0729a51001ee042e68ff2d54d1c42078ee596307479d12820b9cccaae2"
+      },
+      "limit": "The comparison shows blobs, not kept protections. The readings were made at 40d100f1 or earlier; for the changes since then the patches were reviewed one by one, the readings were not repeated.",
+      "open_points": [
+        {
+          "file": "src/api/workspaces.rs",
+          "item": "create_workspace",
+          "state": "PARTLY OPEN: the success log line has no workspace_id"
+        },
+        {
+          "file": "src/model_runtime/cloud/official_cli_bridge.rs",
+          "item": "const SECRET_SUBSTRINGS / inherited environment",
+          "state": "PARTLY OPEN: CLAUDE_CONFIG_DIR, CODEX_HOME and GEMINI_CLI_HOME pass again; proxies and NODE_EXTRA_CA_CERTS stay excluded on purpose"
+        },
+        {
+          "file": "src/sandbox/wsl2_podman/podman_cli.rs",
+          "item": "fn windows_path_to_wsl_mount_path",
+          "state": "OPEN, older than this work: the difference existed at the source too or belongs to the old database"
+        },
+        {
+          "file": "src/sandbox/wsl2_podman/podman_cli.rs",
+          "item": "windows_path_to_wsl_mount_path",
+          "state": "OPEN, older than this work: the difference existed at the source too or belongs to the old database"
+        },
+        {
+          "file": "src/swarm_orchestration/model_lane.rs",
+          "item": "validate_recovery_payload_refs_surreal",
+          "state": "OPEN: one message without its stored payload still stops the whole recovery; relaxed only for a payload stored in the same transaction"
+        },
+        {
+          "file": "src/user_manual/seed.rs",
+          "item": "page_backend_navigation_and_identity",
+          "state": "OPEN: no advice found in the manual for old rows without complete attribution"
+        },
+        {
+          "file": "tests/knowledge_ingestion_hardening_tests.rs",
+          "item": "mt085_mt094_db_guard_requires_ledger_event_ref",
+          "state": "OPEN, older than this work: the difference existed at the source too or belongs to the old database"
+        },
+        {
+          "file": "tests/knowledge_ingestion_policy_tests.rs",
+          "item": "policy_versions_increment_and_db_enforces_single_active",
+          "state": "PARTLY OPEN: the database has no rule for an absolute candidate_path (schema.surql:4378)"
+        },
+        {
+          "file": "tests/knowledge_ingestion_policy_tests.rs",
+          "item": "mt_081_root_allowlist::policy_versions_increment_and_db_enforces_single_active",
+          "state": "PARTLY OPEN: the database has no rule for an absolute candidate_path (schema.surql:4378)"
+        },
+        {
+          "file": "tests/mixed_model_lane_integration_pg_tests.rs",
+          "item": "mt004_every_routing_policy_stage_output_routes_through_shared_crdt_admission_boundary",
+          "state": "OPEN, proof only: no test sends every policy stage output through the shared CRDT admission"
+        },
+        {
+          "file": "tests/mixed_model_lane_integration_pg_tests.rs",
+          "item": "mixed_model_lane_negative_guards_fail_closed",
+          "state": "OPEN, proof only: no test found for a diagnostics row whose ledger columns differ"
+        },
+        {
+          "file": "tests/model_lane_context_bundle_pg_tests.rs",
+          "item": "model_lane_context_bundle_crdt_state_vector_and_loom_refs_are_replayable",
+          "state": "OPEN, older than this work: the difference existed at the source too or belongs to the old database"
+        }
+      ]
+    }
+  },
+  "host_lead_20261224_close_b5_contexts": {
+    "by": "host lead; text prepared by af7b957f013b5deab",
+    "date": "2026-12-24",
+    "head": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+    "tree": "2552f37b66e704eaf121e30cc10259922c73370a",
+    "status": "MT-172 has not passed; this is no verdict",
+    "finding": "B5",
+    "decision": "#/host_lead_20261222_b5_decision (real contexts restored)",
+    "rule": "The last valid result of each test, with the head it ran on. Nothing ran on b5da03e3 when this was written. Results on b5da03e3 stand in the table of validator-brief.md.",
+    "tests": [
+      {
+        "test": "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope",
+        "result": "NOT_RUN"
+      },
+      {
+        "test": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "result": "green",
+        "head": "f273db86",
+        "log": "r52/el5/0867/test.log"
+      }
+    ],
+    "note": "The navigation test ran before lanes-29 changed the lookup. The launch test has never run and is among the last runs."
+  },
+  "host_lead_20261224_close_b6_files": {
+    "by": "host lead; text prepared by af7b957f013b5deab",
+    "date": "2026-12-24",
+    "head": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+    "tree": "2552f37b66e704eaf121e30cc10259922c73370a",
+    "status": "MT-172 has not passed; this is no verdict",
+    "finding": "B6",
+    "decision": "#/host_lead_20261224_last_points_of_the_verdict/B6",
+    "up_to_40d100f1": {
+      "files": 188,
+      "approved_by": "the Operator, #/operator_approvals_20261224",
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/files-outside-allowed-paths-draft-22.txt",
+      "sha256": "b6077143a6ff66a86081090de8768ae906890e4276df5e11fd5d6fa11c46dcb4"
+    },
+    "since_40d100f1": {
+      "files": 53,
+      "accepted_by": "the host lead under the delegation of the Operator",
+      "the_operator_has_seen_this_list": false,
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/files-outside-allowed-paths-b5da03e3.tsv",
+      "sha256": "3fdf213df1e81e08c9f2da6b1140e9f9a88d91698ee44fc09d62bbbe3657192f",
+      "paths": [
+        "src/backend/handshake_core/src/knowledge_ingestion/store.rs",
+        "src/backend/handshake_core/src/logging.rs",
+        "src/backend/handshake_core/src/model_runtime/candle/test_model.rs",
+        "src/backend/handshake_core/src/storage/surreal/loom_store.rs",
+        "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+        "src/backend/handshake_core/src/storage/surreal/resource_authority/validator_sessions.rs",
+        "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+        "src/backend/handshake_core/src/test_harness/ac9_role_authority.rs",
+        "src/backend/handshake_core/tests/account_session_support/mod.rs",
+        "src/backend/handshake_core/tests/atelier_loom_projection_api_tests.rs",
+        "src/backend/handshake_core/tests/atelier_surreal_support/mod.rs",
+        "src/backend/handshake_core/tests/llm_client_local_routing_tests/binding_tests.rs",
+        "src/backend/handshake_core/tests/loom_media_tiers_tests.rs",
+        "src/backend/handshake_core/tests/operator_chat_capture_surreal_tests.rs",
+        "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs",
+        "src/frontend/handshake_native/src/app.rs",
+        "src/frontend/handshake_native/src/app/journal_editor.rs",
+        "src/frontend/handshake_native/src/app/new_note.rs",
+        "src/frontend/handshake_native/src/app/note_reference_navigation.rs",
+        "src/frontend/handshake_native/src/backend_client.rs",
+        "src/frontend/handshake_native/src/editor_pane_factories.rs",
+        "src/frontend/handshake_native/src/main.rs",
+        "src/frontend/handshake_native/src/manual_content_editors.rs",
+        "src/frontend/handshake_native/src/model_runtime_panel.rs",
+        "src/frontend/handshake_native/src/module_switcher.rs",
+        "src/frontend/handshake_native/src/project_tree.rs",
+        "src/frontend/handshake_native/src/rich_editor/daily_notes/journal_panel.rs",
+        "src/frontend/handshake_native/src/rich_editor/daily_notes/journal_store.rs",
+        "src/frontend/handshake_native/src/rich_editor/document_owner.rs",
+        "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+        "src/frontend/handshake_native/src/rich_editor/save/conflict_ui.rs",
+        "src/frontend/handshake_native/src/rich_editor/save/first_save.rs",
+        "src/frontend/handshake_native/src/rich_editor/save/mod.rs",
+        "src/frontend/handshake_native/src/search_rail.rs",
+        "src/frontend/handshake_native/src/tab_bar.rs",
+        "src/frontend/handshake_native/src/theme/egui_apply.rs",
+        "src/frontend/handshake_native/src/theme/palette.rs",
+        "src/frontend/handshake_native/src/top_menu_bar.rs",
+        "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs",
+        "src/frontend/handshake_native/tests/test_argus_production_socket_live.rs",
+        "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs",
+        "src/frontend/handshake_native/tests/test_calendar_interop.rs",
+        "src/frontend/handshake_native/tests/test_command_palette.rs",
+        "src/frontend/handshake_native/tests/test_context_menu_surfaces_part2.rs",
+        "src/frontend/handshake_native/tests/test_daily_notes.rs",
+        "src/frontend/handshake_native/tests/test_manual_content.rs",
+        "src/frontend/handshake_native/tests/test_model_runtime_panel_argus.rs",
+        "src/frontend/handshake_native/tests/test_module_switcher.rs",
+        "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+        "src/frontend/handshake_native/tests/test_pane_header.rs",
+        "src/frontend/handshake_native/tests/test_user_manual_pane_argus.rs",
+        "src/frontend/handshake_native/tests/test_wp1_console_stream_pane_argus.rs",
+        "src/frontend/handshake_native_composition_tests/tests/test_swarm_lane_diagnostics_argus.rs"
+      ]
+    }
+  },
+  "host_lead_20261224_close_named_limits": {
+    "by": "host lead; text prepared by af7b957f013b5deab",
+    "date": "2026-12-24",
+    "head": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+    "tree": "2552f37b66e704eaf121e30cc10259922c73370a",
+    "status": "MT-172 has not passed; this is no verdict",
+    "list": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/named-limits-b5da03e3.tsv",
+      "sha256": "c93772b73f73caf3c0280aeb195eface45f2df42ace7e03d1624bef0ab410e5c"
+    },
+    "replaces": "named-limits-next-head-5.tsv",
+    "limits": [
+      {
+        "part": 1,
+        "limit": "after a restart the other seven navigation surfaces are not asked again",
+        "source_record": "MT-172.json#/host_lead_20261223_proof_table_decisions/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "after a restart the operator chat test compares only messages",
+        "source_record": "MT-172.json#/host_lead_20261223_proof_table_decisions/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "mt085_mt094 passes no event instead of an event that does not exist; the record::exists rule of the schema stays unproven",
+        "source_record": "MT-172.json#/host_lead_20261223_proof_table_decisions/named_limits/2",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "the evidence rule on a CRDT proposal, schema.surql 4229",
+        "source_record": "MT-172.json#/host_lead_20261223_ac1_proof_table_received/missing/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "no change of the schema: a differing second denial gets its answer and a log line, but no row of its own; named limit",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_80_received/decision/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "A store made by 98efa4d0 has a schema that the present code does not know; by reading it is refused with HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE. No repair in MT-172: AC1 reconciles source paths, and only an unreleased development state could have made such a store. It is refused with a clear error. Named limit for the final validator and for the final list to the Operator.",
+        "source_record": "MT-172.json#/host_lead_20261223_stores_of_98efa4d0/decision",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "98efa4d0 refused a creation that is marked as made by an AI without job and workflow and recorded it; today the mark is ignored and the row is stored as HUMAN. The refusal and its diagnostic come back in api/workspaces.rs, patch 115b. That an AI creation with job and workflow is stored as HUMAN lies in the file of MT-173 and is a named limit.",
+        "source_record": "MT-172.json#/host_lead_20261223_decisions_115/silent_edit",
+        "owner": "the record names the file of MT-173"
+      },
+      {
+        "part": 1,
+        "limit": "host_lead_20261223_decisions_113_121_124 ordered a refusal for a restore folder without the pid file. Withdrawn for a folder with neither owner file: by the reading of two authors no checked build starts a machine before it writes an owner file, and a leftover folder could block the reclaim. It becomes a named limit.",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_124b_ordered/corrected",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "98efa4d0 could not end a gVisor sandbox by the reclaim after a restart either, kill refused the handle as stale; named limit, no loss",
+        "source_record": "MT-172.json#/host_lead_20261223_gvisor_reclaim_limit_confirmed/fact",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "repeat the right directly before the VM starts; the rest is a named limit",
+        "source_record": "MT-172.json#/host_lead_20261223_design_207/decisions/check again",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "option A: 207 as designed for the durable registry; the app path is a named limit and belongs to the open question about the old desktop app; the choice Warm VM is not switched off",
+        "source_record": "MT-172.json#/host_lead_20261223_decision_207_app_path/decision",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "v2: a teardown without an identity after a new login also looks for the row of the person and does not report success while that row is live or unproven; named limits: crate code with a foreign scope, a missing row keeps the session in cleanup pending",
+        "source_record": "MT-172.json#/host_lead_20261223_reviews_hundred_second_round/207",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "pending_authority_mutations stay when the end is unknown",
+        "source_record": "MT-172.json#/host_lead_20261223_scope_of_221/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "context coordination entries are never removed but hold no lock",
+        "source_record": "MT-172.json#/host_lead_20261223_scope_of_221/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "one recheck of an artifact publication",
+        "source_record": "MT-172.json#/host_lead_20261223_scope_of_221/named_limits/2",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "member invitation: a different input after a failed redemption is refused until a restart",
+        "source_record": "MT-172.json#/host_lead_20261223_scope_of_221/named_limits/3",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a failed Palmistry adoption repeats its failure for the same id",
+        "source_record": "MT-172.json#/host_lead_20261223_scope_of_221/named_limits/4",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a real client that leaves during a validator designation, followed by a role operation; named limit",
+        "source_record": "MT-172.json#/host_lead_20261223_reviews_hundred_sixteenth_round/221_not_tested",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "no exception: the check of namespace and database before a store is opened again, and printed sweep errors; named limit, the tests read their own stored data after a reopen and the sweep report stays available",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_225/not_done/src/test_harness/surreal_test_store_support.rs",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "no exception: OwnerSession derives Debug and holds tokens; no test was found that prints it; named limit",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_225/not_done/tests/account_session_support/mod.rs",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "an edge or wikilink to a block that the person may only read refuses the delete; meant as protection of the rows of others",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_224/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a placement on a board that the person may not write refuses the delete",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_224/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a caller in the crate could put an invented pointer into a later receipt; the rows stay right, no product path does it, no product code reads the field from a receipt; same at 98efa4d0. Named limit, no patch 227",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_226/later_revisions",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "rows 6 to 8 of r52/closeout-drafts/rules-that-are-never-true.tsv, rules that are never true: no product caller, named limits",
+        "source_record": "MT-172.json#/host_lead_20261223_rules_never_true/rows_6_to_8",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "row 3: with memory.propose alone the anchor of a workspace is skipped from the second proposal on; table absent at 98efa4d0",
+        "source_record": "MT-172.json#/host_lead_20261223_silent_writes/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "row 4: markdown import does not check the counters of a linked block that the person may only read",
+        "source_record": "MT-172.json#/host_lead_20261223_silent_writes/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "row 17: an edge with evidence of another person can be returned as saved",
+        "source_record": "MT-172.json#/host_lead_20261223_silent_writes/named_limits/2",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a login without memory.propose, for example an enrolled member, cannot delete a document that somebody indexed",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_224_v2/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "row 13: the receipt of a code navigation is written without a check; it would be missing for a principal of another kind, and the product creates none",
+        "source_record": "MT-172.json#/host_lead_20261223_silent_writes_v2/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "row 14: a model session id that belongs to a workspace the login may only read returns the old row as success; needs several persons",
+        "source_record": "MT-172.json#/host_lead_20261223_silent_writes_v2/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "rows 15 to 18: no product caller in a login",
+        "source_record": "MT-172.json#/host_lead_20261223_silent_writes_v2/named_limits/2",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "named limit: the event rule returns only false, so no test can name its refusal from the source",
+        "source_record": "MT-172.json#/host_lead_20261223_patches_222e_v2_and_222f/D182",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "the close can fail with exit code 1 while the answer of a commit is unknown: named limit",
+        "source_record": "MT-172.json#/host_lead_20261223_leftovers_9_and_10_of_214/9",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a model session of a chat with an engine profile can stay ACTIVE or CREATED when the process ends before the close, the access has ended or the close fails; no later code closes it; it blocks no new chat, limit or workspace delete; the row type does not exist at 98efa4d0: named limit",
+        "source_record": "MT-172.json#/host_lead_20261223_leftovers_9_and_10_of_214/10",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "reap_expired reports SessionFailed while the cleanup is still pending, and after a proper end by another owner; same behaviour at 98efa4d0, no loss: named limit, the old desktop app is affected; no patch",
+        "source_record": "MT-172.json#/host_lead_20261223_reaper_events_and_bound_messages/F1/decision",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "POST /operator-chat/validator-designation answers a caller without the right, a non-Owner and another login with 500 launch_failed_closed instead of 403; new route of MT-172; access is refused and nothing is stored, no AC1 protection is broken: named limit for the final validator, described in the manual with 81",
+        "source_record": "MT-172.json#/host_lead_20261223_validator_designation_answers/decision",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a first installation interrupted between begin and finish leaves an empty store that every later start refuses with a reason (since b75e5e83); it holds no user data",
+        "source_record": "MT-172.json#/host_lead_20261223_reading_of_the_upgrade_functions/named_limits/F1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "six upgrade functions for stores of revision 163 and older check the catalog only after the commit; same at 34fb6f34~1",
+        "source_record": "MT-172.json#/host_lead_20261223_reading_of_the_upgrade_functions/named_limits/F2",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "164 to 169 are recognised only as complete; a stop between commit and finalize leaves a refused store",
+        "source_record": "MT-172.json#/host_lead_20261223_reading_of_the_upgrade_functions/named_limits/F3",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "164 to 166 give a general error for duplicate knowledge entities, the cause is in the log",
+        "source_record": "MT-172.json#/host_lead_20261223_reading_of_the_upgrade_functions/named_limits/F4",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "the upgrade from revision 165 has no test and could not be simulated: UNPROVEN, named to the final validator, never counted as working",
+        "source_record": "MT-172.json#/host_lead_20261223_reading_of_the_upgrade_functions/named_limits/F5",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "launch_plan_hash is stored unchecked and the answer says so",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_238_and_239/patch_239/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a readable snapshot with other operations answers 500",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_238_and_239/patch_239/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "the operation id stays taken after a snapshot error",
+        "source_record": "MT-172.json#/host_lead_20261223_patch_238_and_239/patch_239/named_limits/2",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a hand-written stage receipt with entity_id of a wrong type could make the delete of that one card fail with an error; it never allows a delete",
+        "source_record": "MT-172.json#/host_lead_20261223_reviews_238_to_241_done/named_limit_241",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "strict: the runner lives and is current when it signs and at the completion; after a restart a waiting run can only be cancelled, named limit and said in the manual",
+        "source_record": "MT-172.json#/host_lead_20261223_validator_lane_decisions_D1_to_D10/D8",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "searches stored without hits by earlier builds stay refused in the same login",
+        "source_record": "MT-172.json#/host_lead_20261223_search_hit_no_throw/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a runtime that was still starting and whose unload fails is named by no answer; the same at 98efa4d0",
+        "source_record": "MT-172.json#/host_lead_20261223_review_a6b0_of_244/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "the native window shows neither the ids nor the code; only a caller of the route sees them",
+        "source_record": "MT-172.json#/host_lead_20261223_review_a6b0_of_244/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a login can create the marked ledger event alone; its content is true and readers start from the lane row",
+        "source_record": "MT-172.json#/host_lead_20261223_review_af19_of_cleanup_design_3/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "if the acting login ends during the pass, the close waits for the next sign-in",
+        "source_record": "MT-172.json#/host_lead_20261223_review_af19_of_cleanup_design_3/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a watcher registered but never adopted cannot have its report imported; the file stays and is shown as cannot be checked; named limit",
+        "source_record": "MT-172.json#/host_lead_20261223_design_101_v3/decisions/import_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "NAMED LIMIT for shared workspaces, like row 4 of silent-writes-v3, which wrongly named only the markdown import: replace_backlinks_attempt and BACKLINK_WRITE_STATEMENTS are the same text at 00caecea, 34fb6f34 and now, and the update rule of loom_blocks existed at 00caecea; the links themselves are stored, the counters are not; whole-WP condition, owner proposed MT-155, UNASSIGNED; the final validator reads it by name",
+        "source_record": "MT-172.json#/host_lead_20261223_sample_of_dropped_writes/decision_on_backlinks",
+        "owner": "UNASSIGNED (MT-155 proposed)"
+      },
+      {
+        "part": 1,
+        "limit": "NAMED LIMIT: one running chat launch cannot be stopped by itself; signing out or closing the app stops it; the manual says so; a stop route is proposed for MT-212, UNASSIGNED; the final validator reads it by name",
+        "source_record": "MT-172.json#/host_lead_20261223_review_af19_of_250/condition_2",
+        "owner": "UNASSIGNED (MT-212 proposed)"
+      },
+      {
+        "part": 1,
+        "limit": "ai_job_store.rs create: the workflow_runs row needs update with fs.write on the workspace, the ai_jobs row only create; a login with create alone stores a job whose workflow_run_id points to no row, and the answer is success; named limit, not blocking; proposed for MT-153, UNASSIGNED; the validator lane design must not give that login a way to POST /jobs",
+        "source_record": "MT-172.json#/host_lead_20261223_model_run_job_without_workflow_row/decision",
+        "owner": "UNASSIGNED (MT-153 proposed)"
+      },
+      {
+        "part": 1,
+        "limit": "NO: a waiting approval that cannot be answered after a restart is a named limit, owner MT-224",
+        "source_record": "MT-172.json#/host_lead_20261223_validator_design_3_decisions/N14",
+        "owner": "MT-224"
+      },
+      {
+        "part": 1,
+        "limit": "a validator runner of the kind Genie X: named limit",
+        "source_record": "MT-172.json#/host_lead_20261223_validator_design_3_decisions/genie_x_runner",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a damaged old run stops an upgrade: named limit, the start refuses and nothing is changed",
+        "source_record": "MT-172.json#/host_lead_20261223_cleanup_design_5_decisions/damaged_old_run_stops_an_upgrade",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "revision 165: the upgrade commits, then the start is refused and the store is marked unfinished; no committed version ever had filled fingerprints for 165, so no such store can come from one; no repair in MT-172",
+        "source_record": "MT-172.json#/host_lead_20261223_upgrade_lists_answer/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "636bcc5c11e4ccf9e2b914450644d4d68a4237376442feda64b8afdc846bdda9, slow search, in review; does not apply on top of the N patches yet (schema.rs line 15455), needs a rebase; storing all matches was so at 98efa4d0: named limit, owner MT-212",
+        "source_record": "MT-172.json#/host_lead_20261223_patches_after_the_split/243c",
+        "owner": "MT-212"
+      },
+      {
+        "part": 1,
+        "limit": "a login can set its own validator stage to failed without a report",
+        "source_record": "MT-172.json#/host_lead_20261223_rights_reviews_and_schema_assembly/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a repeated start after a lost answer starts a second validator runner, which ends with its time",
+        "source_record": "MT-172.json#/host_lead_20261223_rights_reviews_and_schema_assembly/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "part r (a new watcher for each sign-in) and with it the socket name in the host port library (X16): named limit, after a second sign-in in the same app run the app shows the watcher as not connected and reports stay on disk",
+        "source_record": "MT-172.json#/host_lead_20261223_watcher_split_and_files/not_in",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "owners with open work are not looked at first, so an older lane can wait longer; nothing is lost",
+        "source_record": "MT-172.json#/host_lead_20261223_a1_rights_accepted/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "the filling step also runs at each activation of a workspace, so a slow store can delay an activation by up to 120 seconds",
+        "source_record": "MT-172.json#/host_lead_20261223_b0_and_text_3_rights_reviews/b0/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a client that changes from local to cloud between two runs can bring a resumed job to the cloud step without the stop; consent is still asked before any call",
+        "source_record": "MT-172.json#/host_lead_20261223_reviews_260_181d_181e/named_limits_181d/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "with a cloud client the person decides twice for a micro task: resume and consent; goes into the manual",
+        "source_record": "MT-172.json#/host_lead_20261223_reviews_260_181d_181e/named_limits_181d/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "two machines with the same HANDSHAKE_HOST_SCOPE_ID on a moved store could give a false gone; older than f1",
+        "source_record": "MT-172.json#/host_lead_20261223_rights_reviews_f1_c1_a2b_b1_n8/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a timeout of the count in B1 turns the whole list into an error",
+        "source_record": "MT-172.json#/host_lead_20261223_rights_reviews_f1_c1_a2b_b1_n8/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "the route table of N8 in memory is safe only while one launch service serves one exact scope",
+        "source_record": "MT-172.json#/host_lead_20261223_rights_reviews_f1_c1_a2b_b1_n8/named_limits/2",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a lane of a validator runner has no process of its own; after a crash the clean-up cannot prove its end and it stays open",
+        "source_record": "MT-172.json#/host_lead_20261223_a2b_c1/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "after a restart of the program nobody ends the stored lane of a validator; it stays open and is shown so",
+        "source_record": "MT-172.json#/host_lead_20261223_n8_and_g_code_go/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "N8: an approval_ref that does not match can leave the Owner's own approval stored, because it gets its id only when it is stored",
+        "source_record": "MT-172.json#/host_lead_20261223_n8_and_g_code_go/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a signed review is lost with a restart of the program; the person cancels and starts the validation again",
+        "source_record": "MT-172.json#/host_lead_20261223_n12/named_limits/0",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "after a restart nobody ends the stored lane of a validator",
+        "source_record": "MT-172.json#/host_lead_20261223_n12/named_limits/1",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "if signing fails twice, the person asks for a new review",
+        "source_record": "MT-172.json#/host_lead_20261223_n12/named_limits/2",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "if the lease ends before the completion, the answer is 409 and the person cancels",
+        "source_record": "MT-172.json#/host_lead_20261223_n12/named_limits/3",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "no test cancels during the second review",
+        "source_record": "MT-172.json#/host_lead_20261223_n12/named_limits/4",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "the list for stores of revision 165 lacks eight functions: the named limit on 165 stands, no such store can come from a committed version",
+        "source_record": "MT-172.json#/host_lead_20261223_schema_findings_before_the_pins/not_repaired",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a page of more than 32 cut-off runs reads the whole run summary table; the default is 20",
+        "source_record": "MT-172.json#/host_lead_20261223_code_reviews_234j_234k2_b1b/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "if the clean-up ends by a panic the list says waiting until a later clean-up in the same program ends; no data is affected",
+        "source_record": "MT-172.json#/host_lead_20261223_clean_up_complete_by_reading/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "if the own watcher ends during a pass a report can be marked as imported without its notice",
+        "source_record": "MT-172.json#/host_lead_20261223_rights_101_e_rust_and_h2/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "if the backend answered 503 for one certain report every time, the newer ones would wait behind it",
+        "source_record": "MT-172.json#/host_lead_20261223_reviews_watcher_import/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "a work profile counts only for a watcher that starts after the choice, so after the first choice the app must be restarted once",
+        "source_record": "MT-172.json#/host_lead_20261223_101_c/named_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 1,
+        "limit": "work that waits for the approval of the person or for the validator can no longer be approved after a restart of the backend; its lease ends, /routing/recover does not bring the request back, the only act left is to end the run; named limit, no repair in MT-172",
+        "source_record": "MT-172.json#/host_lead_20261223_approval_after_a_restart/decision",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 2,
+        "limit": "without a usable /dev/kvm each start of a Cloud Hypervisor machine waits up to 60 seconds; a path probe that takes longer than 15 seconds ends the wait earlier",
+        "source_record": "MT-172.json#/host_lead_20261223_reviews_eighth_round/patch_90b_v2/limits/0 and /2 (recorded under \"limits\")",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 2,
+        "limit": "A model's Argus click on a CastKit write is stored under the signed-in person; only the Argus receipt names the agent. Before castkit-1 such a click failed with 400. Accepted by the host lead for MT-172; a separate repair needs the backend to know the acting agent.",
+        "source_record": "MT-172.json#/host_lead_20261224_next_head_patch_decisions_1/accepted_limit",
+        "owner": "not named in the record"
+      },
+      {
+        "part": 2,
+        "limit": "A new note that was never saved is lost when the app crashes or is ended by force, and when the person logs in again after the warning. Its text is on the server only after the first save.",
+        "source_record": "MT-172.json#/host_lead_20261224_close_new_note_losses",
+        "owner": "UNASSIGNED"
+      },
+      {
+        "part": 2,
+        "limit": "PoseKit PNG without a rig: an OpenPose PNG exported without a stored rig is stored, but its byte route answers 404, so the screen shows the keypoints instead. No screen and no route creates a rig.",
+        "source_record": "MT-172.json#/host_lead_20261224_real_model_checks_and_limits/limit_owners",
+        "owner": "MT-171"
+      },
+      {
+        "part": 2,
+        "limit": "Model Ops and leases: claim, renew, release and receipts of Model Ops, and every CastKit write that carries a lease, are refused with 400. Nothing is stored under a wrong name.",
+        "source_record": "MT-172.json#/host_lead_20261224_real_model_checks_and_limits/limit_owners; also host_lead_20261224_next_head_patch_decisions_1/open_faults/0",
+        "owner": "MT-171"
+      },
+      {
+        "part": 2,
+        "limit": "Commands in FILE, EDIT, GO and EDITORS without an observer of their own end as \"indeterminate\" in the Argus receipt when a model clicks them. The command itself is sent.",
+        "source_record": "MT-172.json#/host_lead_20261224_real_model_checks_and_limits/limit_owners",
+        "owner": "MT-212"
+      },
+      {
+        "part": 2,
+        "limit": "The terminal entry ends as \"indeterminate\" too when a model clicks it.",
+        "source_record": "MT-172.json#/host_lead_20261224_real_model_checks_and_limits/limit_owners",
+        "owner": "MT-212"
+      },
+      {
+        "part": 2,
+        "limit": "A CastKit write of an enrolled member who has no human operator session needs a lease, so it is refused as in the line on Model Ops and leases.",
+        "source_record": "MT-172.json#/host_lead_20261224_real_model_checks_and_limits/limit_owners",
+        "owner": "UNASSIGNED; MT-187 proposed for the member session, see the head of this file"
+      },
+      {
+        "part": 2,
+        "limit": "A launch without a stored recovery checkpoint is accepted for this head; the reviewer found no text in the Master Spec or acceptance criteria that asks for it at launch. If the app stops while a lane runs and none was stored, recovery of that run answers missing_checkpoint; run, lanes and messages stay stored. Not proven: no run shows that a launch stores its checkpoint; the cause (2 second limit or a capture error) is not measured. Since then lanes-5, lanes-12, lanes-14 and lanes-17 repaired faults of the recovery checkpoint; whether every launch now stores one was not shown by a run.",
+        "source_record": "MT-172.json#/host_lead_20261224_release_builds_and_tests_c5028af3/decision_launch_checkpoint",
+        "owner": "lasting repair after MT-172 by a672583dc5aa3fd19"
+      },
+      {
+        "part": 2,
+        "limit": "53 changed files are outside both path lists: files-outside-allowed-paths-b5da03e3.tsv. The Operator has not seen this list.",
+        "source_record": "MT-172.json#/host_lead_20261224_last_points_of_the_verdict/B6",
+        "owner": "the final validator decides; open for the Operator to object"
+      },
+      {
+        "part": 2,
+        "limit": "In the Windows container (AppContainer) cmd.exe answers \"Access is denied.\" for a program that it calls directly. This was the cause of the red test stop_is_acknowledged_only_after_the_whole_tree_has_ended: its process tree never came into being. Patch jail-3, in this head, changes only that test; the test has no result with it yet; the jail is not changed and no right is widened. In the production build the detached jail adapter (windows_native_jail) is switched off, but the start of cloud command-line tools and Genie X uses the same container code and IS in it. By reading, the app starts none of them through cmd.exe; a tool that itself calls programs through cmd.exe would get the refusal. Measured in a scratch copy of the launch on this PC, not with product code; why cmd.exe does so is not known.",
+        "source_record": "order of the host lead to af7b957f013b5deab, 2026-12-24; details and places: jailed-commands-through-cmd-after-mt172.md",
+        "owner": "WP-KERNEL-004 MT-046 (detached jail), WP-1 MT-003 (start of cloud tools); repair UNASSIGNED"
+      },
+      {
+        "part": 2,
+        "limit": "windows_native_jail_job_kill_terminates_child_tree proves little: it does not check that the child still runs before the stop. In the scratch copy a like tree (another parent, then cmd /C timeout) had ended after 200 ms, so a green run does not show that the stop ended the child. No run of it was seen.",
+        "source_record": "order of the host lead to af7b957f013b5deab, 2026-12-24; details and places: jailed-commands-through-cmd-after-mt172.md",
+        "owner": "UNASSIGNED; WP-KERNEL-004 MT-046 made the test"
+      },
+      {
+        "part": 2,
+        "limit": "CastKit: \"Refresh saved sheets\" and creating a character replace typed, unsaved story and moodboard text with the stored version, although the status says \"Refreshing saved sheets; drafts kept.\" Only the draft of the character sheet is taken over (atelier_panel.rs:9174-9178, preserve_sheet_draft; the refresh starts at 11139 and 9255). By reading, not shown by a run.",
+        "source_record": "order of the host lead to af7b957f013b5deab, 2026-12-24; found by ad1ca30f2ac10807d; read again at c5028af3; NO entry in MT-172.json found",
+        "owner": "UNASSIGNED; repair after MT-172, not in b5da03e3"
+      },
+      {
+        "part": 2,
+        "limit": "Exporting one note to HTML or Markdown does not carry its pictures along. Both callers (app.rs:16822, rich_editor_widget.rs:4299) hand the export of rich_editor/save/export.rs an empty list of picture files. By reading, not shown by a run.",
+        "source_record": "order of the host lead to af7b957f013b5deab, 2026-12-24; found by abb4f7d24d09c323c; read again at c5028af3; NO entry in MT-172.json found",
+        "owner": "UNASSIGNED; repair after MT-172, not in b5da03e3"
+      },
+      {
+        "part": 2,
+        "limit": "Windows such as Open Workspace Folder and Launch Model Session (app.rs:25221 and 25365) open behind the panes. By reading, the mouse wheel and the keyboard focus in panes may suffer from the same cause; no run shows that.",
+        "source_record": "MT-172.json#/host_lead_20261224_release_builds_and_tests_c5028af3/known_not_repaired_in_this_head/1; the part on wheel and focus: order of the host lead to af7b957f013b5deab, 2026-12-24; not read again by the author of this list",
+        "owner": "UNASSIGNED; repair after MT-172, not in b5da03e3"
+      },
+      {
+        "part": 3,
+        "limit": "No first chat in a new workspace: Launch in Operator Chat needs a running owner session with a running parent, so a chat can start only while other model work is running.",
+        "source_record": "MT-172.json#/host_lead_20261223_chat_owner_session_question; Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-first-chat-and-manual-gaps.md",
+        "owner": "MT-212 item GUI-WP012-172-CHAT unless the triage finds a better one; first user-visible repair after MT-172"
+      },
+      {
+        "part": 3,
+        "limit": "No way was found to withdraw the consent of a single cloud chat; the manual names a route for a batch and only an internal method for a single chat.",
+        "source_record": "closeout-drafts/b3-manual-reading-b5da03e3.md; Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-first-chat-and-manual-gaps.md",
+        "owner": "with the item above"
+      },
+      {
+        "part": 3,
+        "limit": "Manual gaps: no step for starting the native app; the channel token for HTTP was not found; the launch fields of the validator steps are not spelled out.",
+        "source_record": "closeout-drafts/b3-manual-reading-b5da03e3.md; Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-first-chat-and-manual-gaps.md",
+        "owner": "with the item above"
+      },
+      {
+        "part": 3,
+        "limit": "A change of the default model sends no FR-EVT-MODEL-001/002/003, which Master Spec 4.3.3.4.4 asks for; the change works and is in the ledger.",
+        "source_record": "Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-default-model-change-flight-recorder.md",
+        "owner": "repair right after MT-172"
+      },
+      {
+        "part": 3,
+        "limit": "Navigation lookups get slow as a run grows and can reach the 300 s limit. Measured before lanes-29; not measured since.",
+        "source_record": "Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-navigation-lookup-cost.md",
+        "owner": "see the file"
+      },
+      {
+        "part": 3,
+        "limit": "One altered handoff among several is hidden and nobody is told; no wrong content is shown. Test 0822 now expects \"error or empty result, and passing on must be refused\".",
+        "source_record": "Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-hidden-handoff-without-notice.md",
+        "owner": "after MT-172"
+      },
+      {
+        "part": 3,
+        "limit": "A save sent directly to the server (PUT save) deletes text of the same note that a tab has not saved yet.",
+        "source_record": "Handshake_Artifacts/WP-KERNEL-012/after-172/open-item-server-save-takes-over-draft.md",
+        "owner": "after MT-172"
+      },
+      {
+        "part": 3,
+        "limit": "This PC has an open memory fault: one wrong bit now and then in builds and data.",
+        "source_record": ".GOV/roles_shared/records/COMPUTER_KNOWN_FAULTS.json PC-FAULT-001; Codex CX-VERIFY-007",
+        "owner": "cannot be repaired now; rule in force"
+      }
+    ]
+  },
+  "host_lead_20261224_close_new_note_losses": {
+    "by": "host lead; text prepared by af7b957f013b5deab",
+    "date": "2026-12-24",
+    "head": "b5da03e3675ca2cd0ad9ee8f81d2efc6f37a6455",
+    "tree": "2552f37b66e704eaf121e30cc10259922c73370a",
+    "status": "MT-172 has not passed; this is no verdict",
+    "decision": "accepted by the host lead for MT-172",
+    "accepted_losses": [
+      "A new note that was never saved is lost when the app crashes.",
+      "It is lost when the app is ended by force.",
+      "It is lost when the person logs in again after the warning."
+    ],
+    "why_it_happens": "the text of a new note is on the server only after its first save",
+    "not_lost": "when the app ends in the normal way, unsent new notes are created on the server (read in editor-13, not shown by a run on this head)",
+    "patch": "editor-13-new-notes.patch, sha256 cca936430746e03e60abb94fffa22d2c9b6d5187ed1c183ef840ea7e4384dcd1, in e049e0823",
+    "owner": "UNASSIGNED"
   }
 }
