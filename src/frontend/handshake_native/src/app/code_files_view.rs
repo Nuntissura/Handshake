@@ -108,7 +108,7 @@ impl HandshakeApp {
                 let note = self.rich_state_of(self.note_view_in(pane_id));
                 if let Ok(mut state) = note.lock() {
                     state.export_picker_open = true;
-                }
+                };
             }
             None => return,
         }
