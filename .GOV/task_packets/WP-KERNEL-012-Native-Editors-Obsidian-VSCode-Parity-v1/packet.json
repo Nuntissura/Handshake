@@ -18433,5 +18433,23 @@
     "not_claimed": "No acceptance of WP-KERNEL-012. MT-172 has PASS_V2 on bcd095f4. 4f02a6b8 was built and tried by hand; its test round is not finished.",
     "not_yet_in_main": "app-line-2, MT-226, MT-227, MT-196: not compiled or not finished; each goes into main after its build and test.",
     "open": "Deletion of the branches of this WP waits for the Operator's yes to the exact list (HSK-START-013, CX-107)."
+  },
+  "operator_decision_20261224_wp012_branches_deleted": {
+    "date": "2026-12-24",
+    "by": "Operator",
+    "verbatim": "Delete the left over branches you mentioned",
+    "list_presented": [
+      "feat/WP-KERNEL-012, on this PC and on GitHub",
+      "tmp/mt148-freshcheck, on this PC"
+    ],
+    "before": "Both contained in origin/main 161e7eb7f0fbcc21fa7a62da7efc1545bc13e518, checked with git merge-base --is-ancestor.",
+    "tips": {
+      "feat/WP-KERNEL-012": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+      "tmp/mt148-freshcheck": "6d5d705feffd8ba2f401c895e2a7b8f2e62857b3"
+    },
+    "result": "Deleted on this PC and on GitHub.",
+    "product_line_from_now": "main is the canonical product branch of WP-KERNEL-012. Work is done in detached clones under Handshake_Artifacts/WP-KERNEL-012/MT-172/r52 and goes into main by the host lead, without force, after build, test and review. No new branch.",
+    "fault": "The host lead's command deleted the local ref while wtc-native-editors-v1 still used it, after a refused switch to main. Repaired at once: the worktree stands detached on 4f02a6b8, no file changed.",
+    "warning": "wtc-native-editors-v1/.GOV is a junction to the live .GOV of the kernel. Never check out main there: main tracks old copies of .GOV files and would write them over the live ones."
   }
 }
