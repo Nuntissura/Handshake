@@ -570,6 +570,8 @@ pub const ATELIER_CKC_SELECTED_MEDIA_ATTRIBUTION_AUTHOR_ID: &str =
 pub const ATELIER_CKC_SELECTED_MEDIA_STATUS_AUTHOR_ID: &str = "atelier-ckc-selected-media-status";
 pub const ATELIER_CKC_SELECTED_MEDIA_INSERT_AUTHOR_ID: &str = "atelier-ckc-selected-media-insert";
 pub const ATELIER_CKC_SELECTED_MEDIA_CANVAS_AUTHOR_ID: &str = "atelier-ckc-selected-media-canvas";
+/// Prefix of the insert button under a draggable album, folder or source-URL row: prefix + row id.
+pub const ATELIER_CKC_ROW_INSERT_AUTHOR_ID_PREFIX: &str = "atelier-ckc-insert--";
 pub const ATELIER_CKC_MEDIA_NOTES_EDITOR_AUTHOR_ID: &str = "atelier-ckc-media-notes-editor";
 pub const ATELIER_CKC_MEDIA_TAGS_EDITOR_AUTHOR_ID: &str = "atelier-ckc-media-tags-editor";
 pub const ATELIER_CKC_MEDIA_SAVE_AUTHOR_ID: &str = "atelier-ckc-media-save";
@@ -14398,6 +14400,32 @@ impl AtelierPanelRuntime {
         )
     }
 
+    /// A button that queues one Atelier action for the shell, the route the side-panel rows use.
+    fn ckc_action_button(
+        &self,
+        ui: &mut egui::Ui,
+        author_id: &str,
+        text: &str,
+        action: AtelierPanelAction,
+    ) {
+        let button = ui.button(text);
+        emit_node(
+            ui.ctx(),
+            button.id,
+            accesskit::Role::Button,
+            author_id,
+            text,
+            false,
+        );
+        if button.clicked() {
+            if let Ok(mut side_panel) = self.side_panel.lock() {
+                side_panel.push_action(action);
+                // The shell drains the queue at the start of the next frame.
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
     fn show_ckc_linked_media(
         &self,
         ui: &mut egui::Ui,
@@ -14916,35 +14944,18 @@ impl AtelierPanelRuntime {
                     member.display_label.clone(),
                 );
                 ui.horizontal_wrapped(|ui| {
-                    for (author_id, text, action) in [
-                        (
-                            ATELIER_CKC_SELECTED_MEDIA_INSERT_AUTHOR_ID,
-                            "Insert in editor",
-                            AtelierPanelAction::InsertIntoActiveEditor(reference.clone()),
-                        ),
-                        (
-                            ATELIER_CKC_SELECTED_MEDIA_CANVAS_AUTHOR_ID,
-                            "Place on Canvas",
-                            AtelierPanelAction::PlaceOnActiveCanvas(reference.clone()),
-                        ),
-                    ] {
-                        let button = ui.button(text);
-                        emit_node(
-                            ui.ctx(),
-                            button.id,
-                            accesskit::Role::Button,
-                            author_id,
-                            text,
-                            false,
-                        );
-                        if button.clicked() {
-                            if let Ok(mut side_panel) = self.side_panel.lock() {
-                                side_panel.push_action(action);
-                                // The shell drains the queue at the start of the next frame.
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                    }
+                    self.ckc_action_button(
+                        ui,
+                        ATELIER_CKC_SELECTED_MEDIA_INSERT_AUTHOR_ID,
+                        "Insert in editor",
+                        AtelierPanelAction::InsertIntoActiveEditor(reference.clone()),
+                    );
+                    self.ckc_action_button(
+                        ui,
+                        ATELIER_CKC_SELECTED_MEDIA_CANVAS_AUTHOR_ID,
+                        "Place on Canvas",
+                        AtelierPanelAction::PlaceOnActiveCanvas(reference.clone()),
+                    );
                 });
             }
         });
@@ -14998,6 +15009,12 @@ impl AtelierPanelRuntime {
                     if album_row.clicked() {
                         pending_album_selection = Some(album.collection_id.clone());
                     }
+                    self.ckc_action_button(
+                        ui,
+                        &format!("{ATELIER_CKC_ROW_INSERT_AUTHOR_ID_PREFIX}{album_author_id}"),
+                        "Insert in editor",
+                        AtelierPanelAction::InsertIntoActiveEditor(album_ref.clone()),
+                    );
                     if !album.description.is_empty() {
                         ui.label(
                             egui::RichText::new(&album.description).color(palette.text_subtle),
@@ -15191,6 +15208,14 @@ impl AtelierPanelRuntime {
                                 ),
                                 false,
                             );
+                            self.ckc_action_button(
+                                ui,
+                                &format!(
+                                    "{ATELIER_CKC_ROW_INSERT_AUTHOR_ID_PREFIX}{folder_author_id}"
+                                ),
+                                "Insert in editor",
+                                AtelierPanelAction::InsertIntoActiveEditor(folder_ref_value),
+                            );
                         }
                         if let Some(source_url_ref) = &member.source_url_ref {
                             let source_url_author_id = ckc_source_url_row_author_id(
@@ -15243,6 +15268,14 @@ impl AtelierPanelRuntime {
                                     source_url_structured_value
                                 ),
                                 false,
+                            );
+                            self.ckc_action_button(
+                                ui,
+                                &format!(
+                                    "{ATELIER_CKC_ROW_INSERT_AUTHOR_ID_PREFIX}{source_url_author_id}"
+                                ),
+                                "Insert in editor",
+                                AtelierPanelAction::InsertIntoActiveEditor(source_url_ref_value),
                             );
                         }
                     }

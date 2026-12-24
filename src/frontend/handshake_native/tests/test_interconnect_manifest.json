@@ -74,7 +74,7 @@
   },
   {
     "backend_apis_called": [],
-    "description": "Route note selection to Stage pane: a text-range selection is routed via the SAME shared InteractionBus route-to-stage command into one StagePane; the production stage-routed-content node and the test-registered contract-literal alias stage.selection.preview both read the exact real StagePane summary, proving the literal id without a second model or fabricated selection state.",
+    "description": "Route note selection to Stage pane: a text-range selection is routed via the SAME shared InteractionBus route-to-stage command into one StagePane; the production stage-routed-content node reads the real StagePane summary, so the selected text (its first 80 characters) is in that node's value, without a second model or fabricated selection state.",
     "edge": "ckc_media_to_note_embed",
     "proof_fn": "interconnect_ic05_route_selection_to_stage",
     "scenario_id": "IC-05",

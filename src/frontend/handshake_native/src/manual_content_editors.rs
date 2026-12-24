@@ -708,7 +708,8 @@ reference; an album member from its Atelier bytes) and an intake item then recor
 it with PUT /atelier/intake/items/{item_id}/loom-projection; a character or moodboard gets one note card \
 named after it. A second placement reuses the same block and card. The import route refuses large files \
 (a JSON body over 2 MB, so roughly 1.5 MB of media) and the canvas status says the file is too large. \
-Albums, folders, source URLs and character sheets can be dragged into notes but not placed on a canvas. \
+In CastKit, album, folder and source-URL rows drag into notes, and atelier-ckc-insert--{row id} does the \
+same by click; they cannot be placed on a canvas. Character sheets have no drag source. \
 The editor never creates an empty synthetic file block. Placement retries reconcile against a fresh board and the backend one-block-per-canvas \
 uniqueness constraint before reporting success or registering undo. Async placement completion is keyed by \
 workspace_id plus canvas_id: a late success/failure for board A cannot reload or paint board B, and returning \
