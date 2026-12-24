@@ -4732,9 +4732,10 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
                  loaded.\n\n\
                  A model that needs more memory than is free has a line that says so, and loading it is refused with \
                  `Not enough free memory for this model`. The engines in the backend run on the CPU only, so a large \
-                 model is slow. A llama.cpp chat is sent in the format that llama.cpp knows \
-                 for the chat template of the model file, and `Advanced` of the profile says when it sends plain text instead (no template, or one that llama.cpp \
-                 cannot apply). Candle sends plain text.\n\n\
+                 model is slow. A llama.cpp chat is written by the chat template of the model file, \
+                 without its thinking part where the template can leave it out. When the template cannot be run it is \
+                 written in llama.cpp's own format for it, else as plain text; `Advanced` of the profile says which. \
+                 Candle sends plain text.\n\n\
                  The settings of such a profile are those of the standard profile; `Advanced` \
                  (settings.engine-profiles.advanced) holds the editor. The folder and the files of the profiled models \
                  are stored in chat-model-folder.json in the data folder of Handshake, not in the database. A changed \

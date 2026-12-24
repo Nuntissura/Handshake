@@ -69,12 +69,25 @@ impl LlamaCppContext {
         })
     }
 
-    /// The chat template of the loaded file, when it carries one.
-    pub(super) fn chat_template(&self) -> Option<String> {
+    /// The chat template of the loaded file with its start and end tokens, when the file carries one.
+    pub(super) fn chat_template(&self) -> Option<crate::model_runtime::chat_template::ChatTemplate> {
         #[cfg(feature = "llama-cpp-runtime-engine")]
         {
+            use llama_cpp_2::{model::AddBos, token::LlamaToken};
             let LlamaCppBackend::Native(native) = &self.backend;
-            native.model.chat_template(None).ok()?.to_string().ok()
+            let model = &native.model;
+            // A file without such a token has a negative one.
+            let piece = |token: LlamaToken| (token.0 >= 0)
+                .then(|| model.token_to_piece_bytes(token, 128, true, None).ok()).flatten()
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default();
+            let start = model.token_bos();
+            Some(crate::model_runtime::chat_template::ChatTemplate {
+                source: model.chat_template(None).ok()?.to_string().ok()?,
+                bos_token: piece(start),
+                eos_token: piece(model.token_eos()),
+                tokenizer_adds_bos: model.str_to_token("a", AddBos::Always).ok()?.first() == Some(&start),
+            })
         }
         #[cfg(not(feature = "llama-cpp-runtime-engine"))]
         None

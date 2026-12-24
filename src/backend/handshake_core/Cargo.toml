@@ -295,6 +295,8 @@ candle-core = { version = "0.10.2", optional = true }
 candle-nn = { version = "0.10.2", optional = true }
 candle-transformers = { version = "0.10.2", optional = true }
 memmap2 = { version = "0.9", optional = true }
+# MT-196: runs the chat template of a model file, with a limit on its steps and its recursion.
+minijinja = { version = "3.1.0", default-features = false, features = ["adjacent_loop_items", "builtins", "fuel", "json", "loop_controls", "macros", "multi_template", "std_collections"] }
 tempfile = { version = "3", optional = true }
 libc = { version = "0.2", optional = true }
 tiktoken-rs = { version = "0.5", optional = true }
