@@ -69224,5 +69224,14 @@
     "may_be_joined_by": "one printing patch of a672583dc5aa3fd19 for 0920 (same program) if it is ready when step 1 ends; its hash goes into the build record",
     "run": "0830 once with --nocapture, and 0920 once if its print is in",
     "counts": "neither green nor red; never part of a head or of the published source"
+  },
+  "host_lead_20261224_release_trace_build_amendment_1": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "change": "trace-1 is replaced by MT-172/r52/patches/trace-2-lanes-23-and-print-each-failure.patch, sha256 33b152084b4260ed80c409de67fedc29bfc3cd91babbf5168955dce62ecedd18: the proposed repair lanes-23 (one stored function and its checksum) and a print of each failure",
+    "joined_by": "trace-2-print-why-the-output-of-a-stage-is-not-stored.patch, sha256 209fbe5622539c8240c0a27afa4a1a979f4ac1f302ce11d61be4382cd9230a3e, for 0920",
+    "why": "one build shows whether the repair works and where the test stops after it, and measures the new checksum",
+    "if_the_checksum_is_wrong": "the measured value goes to a30b50cee0b16c332; the same build is repeated once with it",
+    "unchanged": "diagnosis only, never a head, counts neither green nor red; lanes-23 needs its own GO of afe34c560918f0b95 for a head"
   }
 }
