@@ -703,6 +703,7 @@ fn full_node_availability() -> NodeMenuAvailability {
         has_node_id: true,
         can_route_to_stage: true,
         unresolved_link: true,
+        atelier_targets: 0,
     }
 }
 
@@ -1091,6 +1092,7 @@ fn mt070_node_menu_enabled_state_matches_action_resolution_for_every_availabilit
                         has_node_id,
                         can_route_to_stage,
                         unresolved_link,
+                        atelier_targets: 0,
                     };
                     for item in node_context_items(availability).iter().filter(|item| {
                         !matches!(

@@ -6232,6 +6232,9 @@ struct PlaceBlockRequest {
     z_index: Option<i32>,
     #[serde(default)]
     group_id: Option<String>,
+    /// MT-033: the Atelier items the card stands for.
+    #[serde(default)]
+    atelier_refs: Vec<String>,
 }
 
 async fn place_block_on_canvas(
@@ -6288,6 +6291,7 @@ async fn place_block_on_canvas(
                     // not the inline text-card editor path.
                     is_text_card: false,
                     stage_provenance_key: None,
+                    atelier_refs: payload.atelier_refs,
                 },
                 source_account.authority.record_user_scope,
             ),
@@ -6523,6 +6527,7 @@ async fn create_canvas_card(
                     // an inline-editable text card across sessions (MT-080 FIX A).
                     is_text_card: true,
                     stage_provenance_key: None,
+                    atelier_refs: Vec::new(),
                 },
                 source_authority.record_user_scope.clone(),
             ),
@@ -6634,6 +6639,8 @@ struct UpdatePlacementRequest {
     group_id: Option<String>,
     #[serde(default)]
     clear_group: bool,
+    #[serde(default)]
+    add_atelier_refs: Option<Vec<String>>,
 }
 
 /// MT-109 C3: the placement's canvas is resolved under the workspace read grant, then the move or
@@ -6676,6 +6683,7 @@ async fn update_canvas_placement(
         h: payload.h,
         z_index: payload.z_index,
         group_id,
+        add_atelier_refs: payload.add_atelier_refs,
     };
     account
         .run(&state, &workspace_id, async {

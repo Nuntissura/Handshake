@@ -359,6 +359,7 @@ async fn board_placements_viewport_and_visual_edges_round_trip() {
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await
@@ -379,6 +380,7 @@ async fn board_placements_viewport_and_visual_edges_round_trip() {
                 group_id: Some("g1".to_string()),
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await
@@ -398,6 +400,7 @@ async fn board_placements_viewport_and_visual_edges_round_trip() {
                 h: None,
                 z_index: Some(5),
                 group_id: Some(Some("g1".to_string())),
+                add_atelier_refs: None,
             },
         )
         .await
@@ -502,6 +505,7 @@ async fn remove_placement_keeps_source_block() {
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await
@@ -554,6 +558,7 @@ async fn deleting_canvas_keeps_placed_blocks() {
                     group_id: None,
                     is_text_card: false,
                     stage_provenance_key: None,
+                    atelier_refs: Vec::new(),
                 },
             )
             .await
@@ -618,6 +623,7 @@ async fn editing_source_block_reflects_through_placement() {
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await
@@ -680,6 +686,7 @@ async fn semantic_edge_in_graph_but_visual_only_edge_is_not() {
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await
@@ -700,6 +707,7 @@ async fn semantic_edge_in_graph_but_visual_only_edge_is_not() {
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await
@@ -1219,6 +1227,7 @@ async fn stage_canvas_compensation_first_makes_waiting_and_later_logical_writers
                     group_id: None,
                     is_text_card: false,
                     stage_provenance_key: None,
+                    atelier_refs: Vec::new(),
                 },
             )
             .await
@@ -1256,6 +1265,7 @@ async fn stage_canvas_compensation_first_makes_waiting_and_later_logical_writers
                 group_id: None,
                 is_text_card: false,
                 stage_provenance_key: None,
+                atelier_refs: Vec::new(),
             },
         )
         .await

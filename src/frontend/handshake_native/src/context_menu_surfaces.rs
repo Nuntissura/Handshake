@@ -1505,6 +1505,14 @@ pub mod node_menu_ids {
     pub const REVEAL_NODE: &str = "ctxmenu-node-reveal-node";
     /// Create a note from the node's link (the SAME MT-057 create-note action the editor body offers).
     pub const CREATE_NOTE_FROM_LINK: &str = "ctxmenu-node-create-note";
+    /// MT-033: open an Atelier item the card stands for. Only a card with several (intake items with
+    /// the same bytes) shows more than the first entry.
+    pub const OPEN_IN_ATELIER: [(&str, &str); 4] = [
+        ("ctxmenu-node-open-in-atelier", "Open in Atelier"),
+        ("ctxmenu-node-open-in-atelier-2", "Open in Atelier (2nd item)"),
+        ("ctxmenu-node-open-in-atelier-3", "Open in Atelier (3rd item)"),
+        ("ctxmenu-node-open-in-atelier-4", "Open in Atelier (4th item)"),
+    ];
 }
 
 /// The REAL navigation/editor action a confirmed canvas/loom-NODE editor-menu id maps to. Like
@@ -1522,6 +1530,8 @@ pub enum NodeMenuAction {
     RevealNode,
     /// Create a note from the node's link (the MT-057 create-note action).
     CreateNoteFromLink,
+    /// MT-033: open the card's Atelier item with this index among its openable items.
+    OpenInAtelier(usize),
 }
 
 /// What a canvas/loom node can navigate to, driving honest enable/disable: a node backed by a real
@@ -1543,6 +1553,8 @@ pub struct NodeMenuAvailability {
     pub can_route_to_stage: bool,
     /// The node carries an unresolved link a note can be created from (else Create-note is disabled).
     pub unresolved_link: bool,
+    /// How many Atelier items the node stands for; the Atelier entries appear only above zero.
+    pub atelier_targets: usize,
 }
 
 /// Build the canvas/loom-NODE editor context menu for the live `availability`. EVERY entry is RENDERED
@@ -1591,14 +1603,22 @@ pub fn node_context_items(availability: NodeMenuAvailability) -> Vec<ContextMenu
             unavailable_reason
         },
     );
-    ContextMenu::new("editor-node")
+    let mut menu = ContextMenu::new("editor-node")
         .item(route_to_stage)
         .separator()
         .item(open_note)
-        .item(reveal_node)
-        .separator()
-        .item(create_note)
-        .into_items()
+        .item(reveal_node);
+    for (id, label) in node_menu_ids::OPEN_IN_ATELIER
+        .iter()
+        .take(availability.atelier_targets)
+    {
+        menu = menu.item(enabled_or(
+            ContextMenuItem::action(id, label),
+            source_available,
+            unavailable_reason,
+        ));
+    }
+    menu.separator().item(create_note).into_items()
 }
 
 /// Map a confirmed canvas/loom-NODE editor-menu id to its REAL action, honoring `availability` (a
@@ -1619,7 +1639,11 @@ pub fn node_action_for_id(id: &str, availability: NodeMenuAvailability) -> Optio
         node_menu_ids::CREATE_NOTE_FROM_LINK if availability.unresolved_link => {
             Some(NodeMenuAction::CreateNoteFromLink)
         }
-        _ => None,
+        _ => node_menu_ids::OPEN_IN_ATELIER
+            .iter()
+            .take(availability.atelier_targets)
+            .position(|(atelier_id, _)| *atelier_id == id)
+            .map(NodeMenuAction::OpenInAtelier),
     }
 }
 
@@ -1646,7 +1670,7 @@ pub fn node_navigation_target(
 ) -> Option<crate::navigation_bus::NavigationTarget> {
     use crate::navigation_bus::NavigationTarget;
     match action {
-        NodeMenuAction::RouteToStage => None,
+        NodeMenuAction::RouteToStage | NodeMenuAction::OpenInAtelier(_) => None,
         NodeMenuAction::OpenNote => note_id.map(|id| NavigationTarget::OpenNote {
             note_id: id.to_owned(),
         }),

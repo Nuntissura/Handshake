@@ -3384,6 +3384,207 @@ fn ac2_ac3_ckc_embed_and_canvas_round_trip_live_backend() {
     live_backend.assert_cleanup();
 }
 
+/// MT-033 AC-003: a character and a moodboard placed on a canvas still name their Atelier item after the
+/// app is started again, a second placement finds the same card, and the card's "Open in Atelier" shows
+/// the item in CastKit.
+#[test]
+#[cfg(feature = "integration")]
+fn ac3_character_and_moodboard_cards_keep_and_open_their_atelier_item_live() {
+    use handshake_native::atelier_panel::{
+        ATELIER_CKC_MOODBOARD_DOC_REF_AUTHOR_ID, ATELIER_CKC_SELECTED_CHARACTER_AUTHOR_ID,
+    };
+    use handshake_native::backend_client::CanvasBoardClient;
+    use handshake_native::command_registry::CMD_VIEW_CANVAS;
+    use handshake_native::context_menu_surfaces::NodeMenuAction;
+    use handshake_native::graph::canvas_board::CanvasEvent;
+    use handshake_native::interop::{AtelierItemKind, AtelierRef};
+    use handshake_native::pane_registry::PaneId;
+
+    let mut live_backend = backend_proof_support::require_live_backend();
+    let base = live_backend.base.clone();
+    let account = live_backend.account_context.clone();
+    let runtime = tokio::runtime::Runtime::new().expect("integration runtime");
+    runtime.block_on(async {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .expect("bounded integration client");
+        let suffix = integration_suffix();
+        // No actor headers: the routes take the actor from the signed-in account.
+        let post = |url: String, body: serde_json::Value| {
+            let request = fixture_request(&account, client.post(url));
+            async move {
+                let response = request.json(&body).send().await.expect("product POST");
+                assert!(response.status().is_success(), "POST status {}", response.status());
+                response.json::<serde_json::Value>().await.expect("product JSON")
+            }
+        };
+        let text = |value: &serde_json::Value, field: &str| {
+            value[field].as_str().unwrap_or_else(|| panic!("{field} in {value}")).to_owned()
+        };
+
+        let workspace: serde_json::Value =
+            workspace_write_headers(fixture_request(&account, client.post(format!("{base}/workspaces"))))
+                .json(&serde_json::json!({"name": format!("MT-033-cards-{suffix}")}))
+                .send()
+                .await
+                .expect("create workspace")
+                .json()
+                .await
+                .expect("workspace JSON");
+        let workspace_id = text(&workspace, "id");
+        let mut workspace_cleanup = WorkspaceBackendCleanup {
+            base: base.clone(),
+            workspace_id: workspace_id.clone(),
+            account_context: account.clone(),
+            armed: true,
+        };
+        let canvas = post(
+            format!("{base}/workspaces/{workspace_id}/loom/canvas-boards"),
+            serde_json::json!({"title": format!("MT-033 cards {suffix}")}),
+        )
+        .await;
+        let canvas_id = text(&canvas, "block_id");
+        let name = format!("Aria {suffix}");
+        let character = post(
+            format!("{base}/atelier/characters"),
+            serde_json::json!({"public_id": format!("mt033-{suffix}"), "display_name": name}),
+        )
+        .await;
+        let character_id = text(&character, "internal_id");
+        let moodboard = post(
+            format!("{base}/atelier/characters/{character_id}/documents"),
+            serde_json::json!({
+                "doc_type": "moodboard",
+                "title": format!("Look {suffix}"),
+                "body_raw_text": "red, leather"
+            }),
+        )
+        .await;
+        let items = [
+            AtelierRef::new(
+                text(&character, "character_ref"),
+                AtelierItemKind::Character,
+                name.clone(),
+            ),
+            AtelierRef::new(
+                text(&moodboard, "document_ref"),
+                AtelierItemKind::Moodboard,
+                format!("Look {suffix}"),
+            ),
+        ];
+
+        let canvas_client = CanvasBoardClient::new(&base, runtime.handle().clone())
+            .with_authenticated_context(Some(account.clone()));
+        let place = |item: &AtelierRef, x: f64| {
+            let cell = std::sync::Arc::new(std::sync::Mutex::new(None));
+            canvas_client.resolve_atelier_and_place(
+                &workspace_id,
+                &canvas_id,
+                item,
+                x,
+                40.0,
+                220.0,
+                130.0,
+                std::sync::Arc::clone(&cell),
+            );
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                if let Some(result) = cell.lock().unwrap().take() {
+                    break result.expect("the item lands on the canvas");
+                }
+                assert!(std::time::Instant::now() < deadline, "placement did not finish");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        let cards = [place(&items[0], 40.0), place(&items[1], 320.0)];
+        for (item, card) in items.iter().zip(&cards) {
+            let again = place(item, 600.0);
+            assert_eq!(again.placement_id, card.placement_id, "a second drop finds the same card");
+            assert!(!again.created_by_request);
+        }
+
+        // A freshly started app reads the board again.
+        let pane = PaneId::from("pane-a");
+        let mut app = HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
+            status: "ok".to_owned(),
+            db_status: "ok".to_owned(),
+            migration_version: Some(1),
+        }));
+        app.bind_initial_account(account.clone()).expect("bind explicit fixture account");
+        app.set_backend_base_url_for_test(&base, runtime.handle().clone());
+        app.bind_active_project_for_integration_test(workspace_id.clone());
+        app.set_active_pane_for_test(Some(pane.clone()));
+        assert!(app.dispatch_palette_action_for_test(CMD_VIEW_CANVAS));
+        app.mounted_canvas_board()
+            .lock()
+            .unwrap()
+            .begin_projection_load(workspace_id.clone(), canvas_id.clone());
+        let board = app.mounted_canvas_board();
+        let events = app.mounted_canvas_events();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+        for _ in 0..200 {
+            harness.step();
+            let board = board.lock().unwrap();
+            if board.projection_is_confirmed() && board.placements.len() == 2 {
+                break;
+            }
+            drop(board);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        for (item, card) in items.iter().zip(&cards) {
+            let refs = board
+                .lock()
+                .unwrap()
+                .placements
+                .iter()
+                .find(|row| row.placement_id == card.placement_id)
+                .map(|row| row.atelier_refs.clone());
+            assert_eq!(refs, Some(vec![item.stored_ref()]), "the reloaded card names its item");
+        }
+
+        let shown = [
+            (ATELIER_CKC_SELECTED_CHARACTER_AUTHOR_ID, name.clone()),
+            (ATELIER_CKC_MOODBOARD_DOC_REF_AUTHOR_ID, items[1].item_id.clone()),
+        ];
+        for (card, (author_id, expected)) in cards.iter().zip(shown) {
+            events.lock().unwrap().push(CanvasEvent::NodeMenu {
+                placement_id: card.placement_id.clone(),
+                block_id: card.placed_block_id.clone(),
+                source_pane_id: Some(pane.clone()),
+                source_workspace_id: workspace_id.clone(),
+                source_canvas_block_id: canvas_id.clone(),
+                unresolved_link_title: None,
+                action: NodeMenuAction::OpenInAtelier(0),
+            });
+            let mut seen = String::new();
+            for _ in 0..200 {
+                harness.step();
+                seen = harness
+                    .root()
+                    .children_recursive()
+                    .filter(|node| node.accesskit_node().author_id() == Some(author_id))
+                    .map(|node| {
+                        let node = node.accesskit_node();
+                        format!("{:?} {:?}", node.label(), node.value())
+                    })
+                    .collect();
+                if seen.contains(&expected) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            assert!(seen.contains(&expected), "CastKit shows {expected}; {author_id} is {seen}");
+        }
+        tokio::task::block_in_place(|| drop(harness));
+
+        workspace_cleanup.cleanup(&client).await;
+    });
+    live_backend.assert_cleanup();
+}
+
 // ── helpers ────────────────────────────────────────────────────────────────────────────────────────
 
 /// The Stage pane's AccessKit GenericContainer value (the routed-content summary), or `None` when absent. Generic

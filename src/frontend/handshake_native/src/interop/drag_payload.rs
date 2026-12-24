@@ -206,6 +206,17 @@ impl AtelierRef {
         Self::new(collection_ref, AtelierItemKind::MediaAlbum, label)
     }
 
+    /// MT-033: the entry a canvas card stores for this item, `"{refKind}:{item_id}"`.
+    pub fn stored_ref(&self) -> String {
+        format!("{}:{}", self.ref_kind(), self.item_id)
+    }
+
+    /// The reference behind a card's stored entry, labelled with the card's title.
+    pub fn from_stored_ref(stored: &str, label: impl Into<String>) -> Option<Self> {
+        let (kind, item_id) = stored.split_once(':')?;
+        Some(Self::new(item_id, AtelierItemKind::from_ref_kind(kind)?, label))
+    }
+
     /// The `hsLink` `refKind` this reference's embed atom carries (the `item_kind` mapping).
     pub fn ref_kind(&self) -> &'static str {
         self.item_kind.ref_kind()
@@ -329,6 +340,29 @@ impl DragPayload {
             DragPayload::PlainText(_) => None,
         }
     }
+}
+
+/// The character a sheet version reference (`atelier://sheet/{character}/{version}`) belongs to.
+pub fn sheet_character_ref(sheet_ref: &str) -> Option<String> {
+    let (character, _version) = sheet_ref.strip_prefix("atelier://sheet/")?.split_once('/')?;
+    (!character.is_empty()).then(|| format!("atelier://character/{character}"))
+}
+
+/// MT-033: what "Open in Atelier" can open for a card's stored entries. A sheet version opens its
+/// character, so the link outlives a newer sheet; no target is listed twice.
+pub fn atelier_open_targets(stored: &[String]) -> Vec<String> {
+    let mut targets: Vec<String> = Vec::new();
+    for entry in stored {
+        let target = entry
+            .strip_prefix("character_sheet:")
+            .and_then(sheet_character_ref)
+            .map(|character| format!("character:{character}"))
+            .unwrap_or_else(|| entry.clone());
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+    targets
 }
 
 #[cfg(test)]

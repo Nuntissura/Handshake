@@ -157,6 +157,12 @@ pub struct AtelierSidePanel {
     /// Monotonic identity of the newest per-batch items load. Older completions are discarded.
     items_generation: u64,
     pending_actions: std::collections::VecDeque<AtelierPanelAction>,
+    /// MT-033: an intake item a canvas card asked to open, and the next batch to look in.
+    reveal: Option<(String, usize)>,
+    /// The found item, marked in the open batch, and whether it still has to be scrolled to.
+    revealed: Option<(String, bool)>,
+    /// Why the asked item is not shown.
+    reveal_error: Option<String>,
 }
 
 impl AtelierSidePanel {
@@ -188,6 +194,9 @@ impl AtelierSidePanel {
             load_generation: 0,
             items_generation: 0,
             pending_actions: std::collections::VecDeque::new(),
+            reveal: None,
+            revealed: None,
+            reveal_error: None,
         }
     }
 
@@ -256,6 +265,9 @@ impl AtelierSidePanel {
         self.panel_cell = Arc::new(Mutex::new(std::collections::VecDeque::new()));
         self.items_cell = Arc::new(Mutex::new(std::collections::VecDeque::new()));
         self.pending_actions.clear();
+        self.reveal = None;
+        self.revealed = None;
+        self.reveal_error = None;
     }
 
     /// Trigger a side-panel load (batches + corpus) if a client is present. Sets [`LoadState::Loading`]
@@ -298,6 +310,53 @@ impl AtelierSidePanel {
                 batch_id,
                 Arc::clone(&self.items_cell),
             );
+        }
+    }
+
+    /// MT-033: shows `item_id` in its intake batch, looking through the batches until it is found.
+    pub fn reveal_item(&mut self, item_id: &str) {
+        self.reveal = Some((item_id.to_owned(), 0));
+        self.revealed = None;
+        self.reveal_error = None;
+    }
+
+    /// One step of [`Self::reveal_item`], once the batches and the open batch's items are here.
+    fn advance_reveal(&mut self, ctx: &egui::Context) {
+        if self.state != LoadState::Loaded || self.items_loading.is_some() {
+            return;
+        }
+        let Some((item_id, next)) = self.reveal.take() else {
+            return;
+        };
+        let open = self.expanded.as_ref().map(|(batch_id, _)| batch_id.clone());
+        let is_open_here = self
+            .expanded
+            .as_ref()
+            .is_some_and(|(_, items)| items.iter().any(|item| item.item_id == item_id));
+        if is_open_here {
+            self.revealed = Some((item_id, true));
+            return;
+        }
+        let unopened = self
+            .batches
+            .iter()
+            .enumerate()
+            .skip(next)
+            .find(|(_, batch)| Some(&batch.batch_id) != open.as_ref())
+            .map(|(index, batch)| (index, batch.batch_id.clone()));
+        match unopened {
+            Some((index, batch_id)) => {
+                self.reveal = Some((item_id, index + 1));
+                self.expand_batch(&batch_id);
+                ctx.request_repaint();
+            }
+            None => {
+                self.reveal_error = Some(
+                    "The item of that canvas card is in no intake batch that could be loaded; \
+                     refresh the panel and open it again."
+                        .to_owned(),
+                );
+            }
         }
     }
 
@@ -443,6 +502,10 @@ impl AtelierSidePanel {
 
     /// The panel body (inside the List container scope): spinner / error / the two sections.
     fn show_body(&mut self, ui: &mut egui::Ui, palette: &HsPalette) {
+        self.advance_reveal(ui.ctx());
+        if let Some(message) = &self.reveal_error {
+            ui.colored_label(palette.error_text, message);
+        }
         match self.state {
             LoadState::Loading => {
                 ui.horizontal(|ui| {
@@ -590,15 +653,33 @@ impl AtelierSidePanel {
             return;
         }
         for item in &items {
-            ui.indent(("atelier-item", item.item_id.as_str()), |ui| {
-                let detail = format!(
+            let scroll = match &mut self.revealed {
+                Some((id, scroll)) if *id == item.item_id => Some(std::mem::take(scroll)),
+                _ => None,
+            };
+            let row = ui.indent(("atelier-item", item.item_id.as_str()), |ui| {
+                let mut detail = format!(
                     "{} · source metadata only (no preview loaded)",
                     item.source_path
                 );
+                if scroll.is_some() {
+                    detail.insert_str(0, "Opened from its canvas card · ");
+                }
                 if let Some(action) = draw_item_row(ui, &item_reference(item), &detail, palette) {
                     self.pending_actions.push_back(action);
                 }
             });
+            if let Some(scroll) = scroll {
+                ui.painter().rect_stroke(
+                    row.response.rect,
+                    4.0,
+                    egui::Stroke::new(2.0_f32, palette.accent),
+                    egui::StrokeKind::Outside,
+                );
+                if scroll {
+                    row.response.scroll_to_me(Some(egui::Align::Center));
+                }
+            }
         }
     }
 

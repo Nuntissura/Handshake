@@ -253,6 +253,7 @@ pub fn graph_node_menu_availability(
         has_node_id: !node.block_id.is_empty(),
         can_route_to_stage: false,
         unresolved_link: false,
+        atelier_targets: 0,
     }
 }
 

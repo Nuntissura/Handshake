@@ -708,10 +708,18 @@ intake item from the file its source_path names, or, for a source:// or artifact
 {intake_item_id} from the copy Atelier holds; a folder scan keeps only a checksum, so such an item is \
 refused; an album member from its Atelier bytes) and an intake item then records \
 it with PUT /atelier/intake/items/{item_id}/loom-projection; a character or moodboard gets one note card \
-named after it. A second placement reuses the same block and card. A file larger than 64 MiB is refused \
+named after it. The card stores which Atelier items it stands for, so it still says so after closing and \
+reopening: the canvas.placement.* node value lists them as atelier_refs=, and right-clicking the card \
+offers Open in Atelier (ctxmenu-node-open-in-atelier; -2 to -4 when files with identical bytes share one \
+card), which selects the character, moodboard or album member in CastKit or shows an intake item in its \
+batch. Route to Stage sends that Atelier item, or a note card's document. A second placement finds the same \
+card. A file larger than 64 MiB is refused \
 and the canvas status names that limit. \
 In CastKit, album, folder and source-URL rows drag into notes, and atelier-ckc-insert--{row id} does the \
-same by click; they cannot be placed on a canvas. Character sheets have no drag source. \
+same by click; they cannot be placed on a canvas. The sheet shown in CastKit > Sheet drags by its \
+atelier-ckc-sheet-version-ref row, or lands with atelier-ckc-sheet-place-on-canvas: it gives the \
+character's card, which also records that sheet version; Open in Atelier shows the character's current \
+sheet. \
 The editor never creates an empty synthetic file block. Placement retries reconcile against a fresh board and the backend one-block-per-canvas \
 uniqueness constraint before reporting success or registering undo. Async placement completion is keyed by \
 workspace_id plus canvas_id: a late success/failure for board A cannot reload or paint board B, and returning \

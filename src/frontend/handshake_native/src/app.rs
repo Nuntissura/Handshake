@@ -26611,6 +26611,31 @@ impl HandshakeApp {
         true
     }
 
+    /// MT-033: shows the Atelier item a canvas card stands for: an intake item in its batch, every
+    /// other one in CastKit.
+    fn open_atelier_item(&mut self, item: &crate::interop::AtelierRef) {
+        let intake = item.item_kind == crate::interop::AtelierItemKind::Media
+            && !item.item_id.starts_with("atelier://");
+        let module = if intake {
+            self.atelier_side_panel
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .reveal_item(&item.item_id);
+            // The side panel is beside the board; CKC and INGEST show it on their own page instead.
+            if !matches!(self.module_switcher.active(), ModuleId::Ckc | ModuleId::Ingest) {
+                self.set_atelier_panel_open(true);
+                return;
+            }
+            ModuleId::Ingest
+        } else {
+            self.editor_mounts.secondary.atelier_panel.open_atelier_item(item);
+            ModuleId::Ckc
+        };
+        self.set_module(module);
+        self.open_content_on_active_pane(module.start_tab(), None);
+        self.sync_atelier_module();
+    }
+
     fn sync_atelier_module(&self) {
         let module = self.module_switcher.active();
         let Some(target) = self.module_target_pane() else {
@@ -34887,6 +34912,37 @@ impl HandshakeApp {
                 (pane_id, None)
             }
         };
+        // MT-033: the card behind a canvas menu entry, and the Atelier items it stands for.
+        let card = canvas_context.and_then(|_| {
+            let board = self.editor_mounts.secondary.canvas_board.lock().ok()?;
+            let card = board
+                .placements
+                .iter()
+                .find(|card| card.placed_block_id == node_id)
+                .cloned();
+            card
+        });
+        let atelier_item = |index: usize| {
+            let card = card.as_ref()?;
+            let target = crate::interop::drag_payload::atelier_open_targets(&card.atelier_refs)
+                .into_iter()
+                .nth(index)?;
+            crate::interop::AtelierRef::from_stored_ref(&target, card.display_title())
+        };
+        if let crate::context_menu_surfaces::NodeMenuAction::OpenInAtelier(index) = action {
+            match atelier_item(index) {
+                Some(item) => {
+                    self.quick_switcher_nav_status = None;
+                    self.open_atelier_item(&item);
+                }
+                None => {
+                    self.quick_switcher_nav_status =
+                        Some("node menu: this card names no Atelier item".to_owned());
+                }
+            }
+            ctx.request_repaint();
+            return Ok(());
+        }
         if action == crate::context_menu_surfaces::NodeMenuAction::RouteToStage {
             let Some((workspace_id, canvas_id)) = canvas_context else {
                 self.quick_switcher_nav_status = Some(
@@ -34909,11 +34965,33 @@ impl HandshakeApp {
                 crate::interop::build_from_canvas_node_live(&node, std::slice::from_ref(&pane_id));
             match routed {
                 Ok(payload) => {
-                    let retained_route = crate::interop::PendingStageRoute::new(
-                        StageContent::Selection(
+                    // The Stage gets what the card stands for: its Atelier item, or its document. A
+                    // card with neither is named by its node.
+                    let content = match atelier_item(0) {
+                        Some(item) => StageContent::AtelierItem(item.with_loom_block(node_id)),
+                        None if page_of(PaneType::LoomBlock, Some(node_id))
+                            == PaneType::LoomWikiPage =>
+                        {
+                            StageContent::Document(
+                                crate::rich_editor::save::save_manager::RichDocLoad {
+                                    rich_document_id: node_id.to_owned(),
+                                    doc_version: 0,
+                                    title: card
+                                        .as_ref()
+                                        .map(|card| card.display_title().to_owned())
+                                        .unwrap_or_default(),
+                                    content_json: None,
+                                    updated_at: None,
+                                },
+                            )
+                        }
+                        None => StageContent::Selection(
                             format!("canvas node {node_id}"),
                             format!("node://{canvas_id}/{node_id}"),
                         ),
+                    };
+                    let retained_route = crate::interop::PendingStageRoute::new(
+                        content.clone(),
                         "canvas_node",
                         Some(payload.correlation_id.clone()),
                         pane_id.to_string(),
@@ -34922,10 +35000,15 @@ impl HandshakeApp {
                     let bus = crate::interop::InteractionBus::get_or_init(ctx);
                     match crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
                         bus.register_route_to_stage_command();
-                        crate::interop::route_to_stage(ctx, bus, &payload)
+                        bus.route_to_stage_correlated_with_kind(
+                            ctx,
+                            content,
+                            "canvas_node",
+                            Some(&payload.correlation_id),
+                        )
                     }) {
-                        Some(Ok(ack)) if ack.staged => self.quick_switcher_nav_status = None,
-                        Some(Ok(_)) | None => {
+                        Some(true) => self.quick_switcher_nav_status = None,
+                        Some(false) | None => {
                             if let Ok(mut stage) = self.stage_pane.lock() {
                                 stage.set_route_busy(retained_route);
                             }
@@ -34934,9 +35017,6 @@ impl HandshakeApp {
                                     .to_owned(),
                             );
                             self.open_stage_surface(ctx);
-                        }
-                        Some(Err(error)) => {
-                            self.quick_switcher_nav_status = Some(error.to_string())
                         }
                     }
                 }
