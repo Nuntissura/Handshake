@@ -47,7 +47,7 @@
     "title": "Retire the egui host after switch-over",
     "group": "GUI-VULKAN",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "parent": {
     "wp_contract_revision": 1,
@@ -776,7 +776,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-24T21:12:55Z",
   "legacy_app_retirement_navigation_20261129": {
     "recorded_on": "2026-11-29",
     "approval_ref": "MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/operator_decision",
@@ -1077,5 +1077,50 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "egui_census_and_test_map_20261224": {
+    "recorded_at_utc": "2026-12-24T21:12:55Z",
+    "made_by": "agent ae55a7cb5e70fb3d8; recorded by the papers agent af7b957f013b5deab",
+    "files": [
+      {
+        "ref": "WP-KERNEL-012-MT-220-egui-host-census-1074f2baf.json",
+        "sha256": "bd1e83b297243239d8fb50aa48269fd9de84d93ccb8663c2ed26a10d63ae5087",
+        "bytes": 50943
+      },
+      {
+        "ref": "WP-KERNEL-012-MT-220-test-migration-map-1074f2baf.json",
+        "sha256": "f5681e3ffaae94e8e823eb959c492ed382d3143520ec458736c5b05b9579f00a",
+        "bytes": 49581
+      }
+    ],
+    "hash_note": "Hash and size are those of the files as stored in git (LF line ends). A checkout that writes CRLF changes both on disk.",
+    "pins": {
+      "egui_host": {
+        "commit": "1074f2baf8dbe32f3de362e27616c7284451d212",
+        "tree": "da9a6db53015fc6372875b0d4f5a63d5464b4987"
+      },
+      "new_shell": {
+        "commit": "7d0b5c19e78264123f118ec34562d32a7b219a95",
+        "tree": "e5cbf7bc4214896d4edfc57fa93f362723037f68"
+      }
+    },
+    "counts": {
+      "modules": 89,
+      "module_status": {
+        "no_control_setting_or_key": 41,
+        "open_no_shell_owner": 35,
+        "shell_names_some_ids": 13
+      },
+      "test_files": 229,
+      "test_dispositions": {
+        "no_egui_text": 52,
+        "no_test_case_support_or_shim": 8,
+        "open_candidate_shares_ids": 13,
+        "open_no_replacement_found": 156
+      }
+    },
+    "earlier_artifacts": "The files named in s1_egui_source_census_20261129 (egui-host-census.json, sha256 8cd7751b...), s2_focus_audit_migration_map_20261129 and s2_internal_diagnostics_migration_map_20261129 are not in the artifact root; there was no MT-220 folder. They are NOT reconstructed. Those records stay as history.",
+    "limits": "Static reading only: nothing was built or run. No drop is approved, no removal is authorized and no verdict is given. Every open row stays retained.",
+    "checked_here": "Hashes, sizes and counts. The rows themselves were not read again against the code."
   }
 }
