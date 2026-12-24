@@ -37378,6 +37378,7 @@ impl HandshakeApp {
         }
         self.loaded_project_id = None;
         self.stored_layout = Default::default();
+        self.layout_restore.forget_unread_files();
     }
 
     fn abort_and_drain_runtime_task<T>(
@@ -37863,19 +37864,19 @@ impl HandshakeApp {
                 .map(|(id, rec)| (id.clone(), rec.clone()))
                 .collect()
         };
-        // The registry follows the tab bars once per frame. A capture between a tab change and that point
-        // must not store a pane record that contradicts its active tab.
-        for (pane_id, bar) in &self.tab_bar_states {
-            if let (Some(record), Some(tab)) = (panes.get_mut(pane_id), bar.active()) {
-                mirror_active_tab(record, tab);
-            }
-        }
-
-        let tab_bars: std::collections::BTreeMap<PaneId, TabBarState> = self
+        let mut tab_bars: std::collections::BTreeMap<PaneId, TabBarState> = self
             .tab_bar_states
             .iter()
             .map(|(id, bar)| (id.clone(), bar.clone()))
             .collect();
+        self.layout_restore.keep_unread_files(&mut tab_bars);
+        // The registry follows the tab bars once per frame. A capture between a tab change and that point
+        // must not store a pane record that contradicts its active tab.
+        for (pane_id, bar) in &tab_bars {
+            if let (Some(record), Some(tab)) = (panes.get_mut(pane_id), bar.active()) {
+                mirror_active_tab(record, tab);
+            }
+        }
 
         let pop_outs: std::collections::BTreeMap<PaneId, PopOutSnapshot> = self
             .popout_manager

@@ -1,7 +1,8 @@
 //! The stored window layout around a restart: what its tabs show comes back too, and the last change is
 //! stored when the app closes.
 //!
-//! A tab of the layout only names its content. Files are read again. A note that is gone or may not be read
+//! A tab of the layout only names its content. Files are read again. A file whose drive is not there has no
+//! tab now, but stays in the stored layout and is asked for again at the next start. A note that is gone or may not be read
 //! any more loses its tab, before a view of it asks for the text and reports an error.
 use super::*;
 use std::collections::BTreeSet;
@@ -12,7 +13,14 @@ const NOTE_CHECKS_AT_ONCE: usize = 4;
 
 enum Answer {
     Note { document_id: String, gone: bool },
-    File { content_id: String, read: Option<(PathBuf, String)> },
+    File { content_id: String, read: Result<(PathBuf, String), FileNotRead> },
+}
+
+#[derive(PartialEq)]
+enum FileNotRead {
+    Gone,
+    /// The file may still be there.
+    NotNow,
 }
 
 /// How long a load without an answer waits for the next try.
@@ -49,11 +57,30 @@ pub(super) struct LayoutRestore {
     /// Notes without an answer yet. Their views wait with loading.
     asked_notes: BTreeSet<String>,
     answers: Arc<Mutex<Vec<Answer>>>,
+    /// File tabs of the stored layout that could not be read now, with their pane.
+    unread_files: Vec<(PaneId, TabState)>,
 }
 
 impl LayoutRestore {
     pub(super) fn asks_for_note(&self, document_id: &str) -> bool {
         self.asked_notes.contains(document_id)
+    }
+
+    pub(super) fn forget_unread_files(&mut self) {
+        self.unread_files.clear();
+    }
+
+    /// Put the files that could not be read back into the layout that is stored, behind the open tabs.
+    pub(super) fn keep_unread_files(&self, tab_bars: &mut std::collections::BTreeMap<PaneId, TabBarState>) {
+        for (pane, tab) in &self.unread_files {
+            if let Some(bar) = tab_bars.get_mut(pane) {
+                let front = bar.active_index;
+                if !bar.tabs.iter().any(|open| open.content_id == tab.content_id) {
+                    bar.tabs.push(tab.clone());
+                    bar.active_index = front;
+                }
+            }
+        }
     }
 }
 
@@ -66,16 +93,25 @@ fn path_of_code_tab(content_id: &str) -> PathBuf {
     PathBuf::from(content_id.strip_prefix("//?/").unwrap_or(content_id))
 }
 
-fn read_code_tab(content_id: &str) -> Option<(PathBuf, String)> {
+fn read_code_tab(content_id: &str) -> Result<(PathBuf, String), FileNotRead> {
     let path = path_of_code_tab(content_id);
     if !path.is_absolute() {
-        return None;
+        return Err(FileNotRead::Gone);
     }
+    // Windows calls a file on a missing drive "not found" as well.
+    let drive_is_there = path.ancestors().last().is_some_and(|root| root.exists());
     let path = canonical_or_lexical_code_path(&path);
-    let text = std::fs::read_to_string(&path)
-        .map_err(|error| tracing::info!(path = %path.display(), %error, "a file of the stored layout was left out"))
-        .ok()?;
-    Some((path, text))
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok((path, text)),
+        Err(error) => {
+            tracing::info!(path = %path.display(), %error, "a file of the stored layout was left out");
+            Err(if drive_is_there && error.kind() == std::io::ErrorKind::NotFound {
+                FileNotRead::Gone
+            } else {
+                FileNotRead::NotNow
+            })
+        }
+    }
 }
 
 fn save_waiting_change(manager: &mut LayoutPersistenceManager, snapshot: &LayoutSnapshot, changed: bool) {
@@ -157,6 +193,11 @@ impl HandshakeApp {
         );
         // Without an open workspace the backend refuses every note.
         let may_read = !self.workspace_activation.required() || self.workspace_activation_is_admitted();
+        // A file that was opened after all is an ordinary tab again.
+        let documents = Arc::clone(&self.editor_mounts.code_documents);
+        self.layout_restore.unread_files.retain(|(_, tab)| {
+            !tab.content_id.as_deref().is_some_and(|id| documents.contains(id))
+        });
         for answer in answers {
             match answer {
                 Answer::Note { document_id, gone } => {
@@ -165,7 +206,7 @@ impl HandshakeApp {
                         self.leave_out_tabs(&PaneType::LoomWikiPage, &document_id);
                     }
                 }
-                Answer::File { content_id, read: Some((path, text)) } => {
+                Answer::File { content_id, read: Ok((path, text)) } => {
                     let documents = Arc::clone(&self.editor_mounts.code_documents);
                     let has_tab = self.tab_bar_states.values().flat_map(|bar| &bar.tabs).any(|tab| {
                         tab.pane_type == PaneType::CodeSymbol && tab.content_id.as_deref() == Some(content_id.as_str())
@@ -176,8 +217,16 @@ impl HandshakeApp {
                         self.sync_editor_prefs_to_panel();
                     }
                 }
-                Answer::File { content_id, read: None } => {
+                Answer::File { content_id, read: Err(reason) } => {
                     if !self.editor_mounts.code_documents.contains(&content_id) {
+                        if reason == FileNotRead::NotNow {
+                            for (pane, bar) in &self.tab_bar_states {
+                                self.layout_restore.unread_files.extend(bar.tabs.iter()
+                                    .filter(|tab| tab.pane_type == PaneType::CodeSymbol
+                                        && tab.content_id.as_deref() == Some(content_id.as_str()))
+                                    .map(|tab| (pane.clone(), TabState { pinned: false, ..tab.clone() })));
+                            }
+                        }
                         self.leave_out_tabs(&PaneType::CodeSymbol, &content_id);
                     }
                 }
