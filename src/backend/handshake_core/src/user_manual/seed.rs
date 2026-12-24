@@ -1290,6 +1290,10 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  job stays `running` in the list. When a workspace is opened later, a run that has given no sign \
                  of life for more than 30 seconds becomes `stalled`, and `POST /jobs/:id/resume` can start it \
                  again.\n\
+                 - `POST /jobs/:id/cancel` stops a running job or ends a waiting one, a micro task job that keeps \
+                 failing included. A running job answers `202` with `stop_requested`: the run is dropped where it \
+                 waits, a model call included, and the job then reads `cancelled`. A provider may still bill a call \
+                 that was already sent. A job that was not running answers `ended`. A cancelled job cannot be resumed.\n\
                  - The consent receipt's `user_id` is the authenticated session's principal; a \
                  `user_id` in the request body is ignored.\n\
                  - Locus ids are per account: two accounts may use the same work packet, microtask \
@@ -1299,8 +1303,8 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  example an operating-system file flush that stalls) fails with \"schema bootstrap \
                  stalled\" instead of hanging.",
                 json!({
-                    "routes": ["POST /jobs", "GET /jobs", "GET /jobs/:id", "POST /jobs/:id/resume", "POST /jobs/:id/cloud_escalation/consent"],
-                    "authority": {"create": ["Workspace", "Create", "fs.write"], "read": ["account session", "fs.read"], "resume_consent": ["Workspace", "Update", "fs.write"]},
+                    "routes": ["POST /jobs", "GET /jobs", "GET /jobs/:id", "POST /jobs/:id/resume", "POST /jobs/:id/cancel", "POST /jobs/:id/cloud_escalation/consent"],
+                    "authority": {"create": ["Workspace", "Create", "fs.write"], "read": ["account session", "fs.read"], "resume_consent": ["Workspace", "Update", "fs.write"], "cancel": ["Workspace", "Update", "fs.write"]},
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
                     "owner_scoped_ids": ["work_packets.wp_id", "micro_tasks.mt_id", "mt_iterations.iteration_id", "dependencies.dependency_id"],
                     "consent_receipt_user_id": "authenticated session principal_id (request body user_id ignored)",

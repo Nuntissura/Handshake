@@ -73,7 +73,7 @@ use handshake_core::workflows::{
         TrackedMicroTaskArtifactV1, TrackedWorkPacketArtifactV1, WorkflowQueueReasonCode,
         WorkflowStateFamily,
     },
-    mark_stalled_workflows, start_workflow_for_job, ModelSwapRequestV0_4, SessionRegistry,
+    mark_stalled_workflows, start_workflow_for_job, stop_job, JobStopOutcome, ModelSwapRequestV0_4, SessionRegistry,
     SessionSchedulerConfig,
 };
 use handshake_core::AppState;
@@ -4221,6 +4221,48 @@ async fn micro_task_write_failure_after_the_answer_keeps_it_for_a_resume(
 
     let done = state.storage.get_ai_job(&job_id).await?;
     assert!(matches!(done.state, JobState::Completed));
+    assert_eq!(llm.completion_calls(), 1);
+    Ok(())
+}
+
+/// A person can end paid work: a stop drops a running job where it waits for the model, and ends a job that
+/// waits. Neither asks the model again.
+#[tokio::test]
+async fn micro_task_stop_ends_a_running_and_a_waiting_job() -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let llm = Arc::new(QueuedLlmClient::new(Vec::new()));
+    let Some(state) = setup_state(llm.clone()).await? else {
+        return Ok(());
+    };
+    let dir = tempdir()?;
+    let asked = dir.path().join("asked");
+    let (job, _job_dir) = new_one_step_job(&state).await?;
+    let job_id = job.job_id.to_string();
+    llm.during_next_completion(DuringCompletion::Hang(asked.clone()));
+    let stop = async {
+        while !asked.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let running = state.storage.get_ai_job(&job_id).await?;
+        Ok::<_, Box<dyn std::error::Error>>(stop_job(&state, &running).await?)
+    };
+    let (ran, stopped) = tokio::time::timeout(Duration::from_secs(120), async {
+        tokio::join!(start_workflow_for_job(&state, job, None), stop)
+    })
+    .await?;
+    assert_eq!(stopped?, JobStopOutcome::StopRequested);
+    ran?;
+    let done = state.storage.get_ai_job(&job_id).await?;
+    assert!(matches!(done.state, JobState::Cancelled));
+    assert_eq!(done.status_reason, "stopped_by_user");
+    assert_eq!(stop_job(&state, &done).await?, JobStopOutcome::AlreadyEnded);
+
+    let (waiting, _job_dir) = new_one_step_job(&state).await?;
+    let waiting_id = waiting.job_id.to_string();
+    assert_eq!(stop_job(&state, &waiting).await?, JobStopOutcome::Ended);
+    assert!(matches!(state.storage.get_ai_job(&waiting_id).await?.state, JobState::Cancelled));
+    // The caller still holds the job as it was before the stop.
+    assert!(start_workflow_for_job(&state, waiting, None).await.is_err());
     assert_eq!(llm.completion_calls(), 1);
     Ok(())
 }

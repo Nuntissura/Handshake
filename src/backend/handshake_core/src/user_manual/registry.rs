@@ -1991,6 +1991,15 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "JSON workflow run, or 409 HSK-409-JOB-NOT-RESUMABLE; 400 HSK-400-JOB-RESUME-BODY; 409 HSK-409-WORKFLOW-ATTEMPT-NOT-UNCONFIRMED; 500 HSK-500-DB when the store fails during the check of the job or its rights. If your request ends before the answer, the job goes on. Look it up with GET /jobs/:id before you send it again; while the job runs, a second resume gets the 409."
     ),
     surface!(
+        "jobs.cancel",
+        SurfaceGroup::Jobs,
+        "POST",
+        "/jobs/:id/cancel",
+        "Stop a running job or end a job that waits, as the requesting account after re-checking its workspace write grant.",
+        "Account session with the workspace's fs.write grant; job id path param; no body.",
+        "202 with outcome stop_requested (read the job until it is cancelled), 200 with outcome ended or already_ended; 409 HSK-409-WORKFLOW-JOB-OWN-STOP for a media downloader job or MCP tool call, 409 HSK-409-WORKFLOW-JOB-NOT-STOPPABLE while a job publishes an artifact."
+    ),
+    surface!(
         "jobs.cloud_escalation.consent",
         SurfaceGroup::Jobs,
         "POST",
