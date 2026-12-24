@@ -96,9 +96,6 @@ const PALMISTRY_DECLARATIONS: &[(&str, Inverse)] = &[
         Inverse::Previous("DEFINE FIELD OVERWRITE created_at ON TABLE palmistry_durable_verifier TYPE datetime DEFAULT time::now();"),
     ),
     ("DEFINE INDEX OVERWRITE palmistry_watcher_adoption_process_unique ON TABLE palmistry_watcher_adoption ", Inverse::Added),
-    // Revision 173 adds this index and this field.
-    ("DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ", Inverse::Added),
-    ("DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_registration_signin_scope(", Inverse::Added),
     ("DEFINE ACCESS OVERWRITE palmistry_watcher_admission ", Inverse::Fragments(PALMISTRY_SIGNIN)),
     ("DEFINE ACCESS OVERWRITE palmistry_watcher_permit_installer ", Inverse::Fragments(PALMISTRY_SIGNIN)),
@@ -420,6 +417,9 @@ const DIAGNOSTICS_ACCESS_GUARD: &str = r#"    IF $capability = 'diagnostics.read
 "#;
 
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
+    // Revision 173 adds this index and this field.
+    ("DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ", Inverse::Added),
+    ("DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ", Inverse::Added),
     // MT-172: a delegated login does not read the rows of an account, which ask for no grant; in neither of the two cohorts.
     (
         "DEFINE FUNCTION OVERWRITE fn::mt154_account_row(",
