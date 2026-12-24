@@ -222,23 +222,58 @@ impl HandshakeApp {
         self.stored_layout.changed |= edited && self.stored_layout.in_use;
     }
 
-    /// A load has ended. Returns whether the window stays as it is, because somebody changed it meanwhile.
+    /// A load has ended. Returns whether somebody changed the window meanwhile.
     pub(super) fn settle_stored_layout(&mut self, answered: bool) -> bool {
         self.note_change_before_stored_layout();
-        let keeps_window = self.stored_layout.changed;
+        let changed = self.stored_layout.changed;
         if answered {
             self.stored_layout = StoredLayoutWait::default();
-            if keeps_window {
-                self.signal_layout_changed();
-            }
-            return keeps_window;
+            return changed;
         }
         self.stored_layout.next_try = Some(std::time::Instant::now() + LOAD_RETRY_DELAY);
         self.stored_layout.in_use = true;
         if let Some(ctx) = &self.frame_ctx {
             ctx.request_repaint_after(LOAD_RETRY_DELAY);
         }
-        keeps_window
+        changed
+    }
+
+    /// The tabs that would be lost with the window: those with content, and the start note with unsaved text.
+    /// The tab in front of its pane comes last.
+    pub(super) fn tabs_with_content(&self) -> Vec<(PaneId, TabState)> {
+        let mut tabs = Vec::new();
+        for (pane, bar) in &self.tab_bar_states {
+            let (front, behind): (Vec<_>, Vec<_>) =
+                bar.tabs.iter().enumerate().partition(|(index, _)| *index == bar.active_index);
+            tabs.extend(behind.into_iter().chain(front).map(|(_, tab)| tab).filter(|tab| {
+                tab.content_id.as_deref().is_some_and(|id| !id.is_empty()) || self.is_unsaved_start_note(tab)
+            }).map(|tab| (pane.clone(), tab.clone())));
+        }
+        tabs
+    }
+
+    /// Open the tabs again that were open before the stored layout replaced the window. Returns whether there
+    /// were any.
+    pub(super) fn open_tabs_again(&mut self, tabs: Vec<(PaneId, TabState)>, active_pane: Option<PaneId>) -> bool {
+        let any = !tabs.is_empty();
+        for (pane, tab) in tabs {
+            let pane = if self.tab_bar_states.contains_key(&pane) {
+                pane
+            } else if let Some(other) = self.active_pane.clone().filter(|pane| self.tab_bar_states.contains_key(pane)) {
+                other
+            } else if let Some(other) = self.tab_bar_states.keys().min().cloned() {
+                other
+            } else {
+                continue;
+            };
+            if let Some(bar) = self.tab_bar_states.get_mut(&pane) {
+                bar.insert_tab(tab);
+            }
+            if active_pane.as_ref() == Some(&pane) {
+                self.active_pane = Some(pane);
+            }
+        }
+        any
     }
 
     /// Store the waiting change of the open workspace. The backend takes it only until another one opens.

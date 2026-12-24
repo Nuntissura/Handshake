@@ -38227,8 +38227,8 @@ impl HandshakeApp {
         if project != self.active_project_id {
             return true;
         }
-        // Somebody changed the window before the stored layout came: the window stays and is saved.
-        if self.settle_stored_layout(answered) {
+        let mut changed = self.settle_stored_layout(answered);
+        if changed && !answered {
             return true;
         }
         // `Ok(Some(snapshot))` is a restored layout to apply (the manager already validated it;
@@ -38236,15 +38236,22 @@ impl HandshakeApp {
         // (backend down, no LKG) keeps the seeded default — the degraded-but-responsive state, nothing to
         // apply.
         if let Ok(Some(snapshot)) = result {
+            // The stored layout wins; what somebody opened before it came stays open with it.
+            let opened = self.tabs_with_content();
+            let active_pane = self.active_pane.clone();
             if let Err(error)=self.apply_layout_snapshot(snapshot,monitor_extent) {
                 self.layout_manager.lock().unwrap_or_else(|error|error.into_inner()).reject_restore(error);
             } else {
+                changed = self.open_tabs_again(opened, active_pane);
                 self.restore_tab_contents();
             }
         }
         // Re-baseline change detection to the just-settled layout so the restore is not re-saved.
         self.last_seen_layout
             .rebaseline(self.capture_layout_snapshot().to_layout_state());
+        if changed {
+            self.signal_layout_changed();
+        }
         true
     }
 
@@ -45216,12 +45223,20 @@ mod layout_autosave_detection_tests {
 
     #[test]
     fn nothing_is_saved_before_the_stored_layout_is_known() {
-        for changed_meanwhile in [false, true] {
+        let open = |bar: &mut TabBarState, block: &str| {
+            let mut tab = TabState::new(PaneType::LoomBlock);
+            tab.content_id = Some(block.to_owned());
+            bar.insert_tab(tab);
+        };
+        for opened_meanwhile in [false, true] {
             let mut app = HandshakeApp::with_health(HealthDisplayState::Error("test".into()));
             app.retire_layout_load_generation();
             let mut stored = app.capture_layout_snapshot();
             stored.drawers.project = !app.left_rail_open;
+            let pane = stored.tab_bars.keys().next().expect("a pane").clone();
+            open(stored.tab_bars.get_mut(&pane).unwrap(), "stored-block");
             let first = app.left_rail_open;
+            let bottom = app.bottom_drawer_open;
             let saves = Arc::new(Mutex::new(Vec::new()));
             app.set_layout_manager(LayoutPersistenceManager::new(
                 Box::new(LateTransport {
@@ -45238,17 +45253,22 @@ mod layout_autosave_detection_tests {
                 app.drive_layout_persistence(now);
             };
             end_the_load(&mut app, now);
-            if changed_meanwhile {
-                app.bottom_drawer_open = !app.bottom_drawer_open;
-                app.drive_layout_persistence(now);
+            // A click or a drawer does not replace the stored layout.
+            app.bottom_drawer_open = !bottom;
+            if opened_meanwhile {
+                open(app.tab_bar_states.get_mut(&pane).unwrap(), "opened-block");
             }
+            app.drive_layout_persistence(now);
             assert!(saves.lock().unwrap().is_empty(), "the stored layout is not known yet");
 
             now += std::time::Duration::from_secs(60);
             end_the_load(&mut app, now);
             app.settle_layout_workers_with_timeout(std::time::Duration::from_secs(10));
-            assert_eq!(app.left_rail_open, if changed_meanwhile { first } else { !first });
-            assert_eq!(saves.lock().unwrap().len(), usize::from(changed_meanwhile));
+            assert_eq!((app.left_rail_open, app.bottom_drawer_open), (!first, bottom));
+            let shows = |block: &str| app.tab_bar_states[&pane].tabs.iter()
+                .any(|tab| tab.content_id.as_deref() == Some(block));
+            assert_eq!((shows("stored-block"), shows("opened-block")), (true, opened_meanwhile));
+            assert_eq!(saves.lock().unwrap().len(), usize::from(opened_meanwhile));
         }
     }
 }

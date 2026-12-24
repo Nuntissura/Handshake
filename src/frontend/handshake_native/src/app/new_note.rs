@@ -561,6 +561,10 @@ impl HandshakeApp {
         true
     }
 
+    pub(super) fn is_unsaved_start_note(&self, tab: &TabState) -> bool {
+        shows_note(tab, "") && self.new_note_has_unsaved_text("")
+    }
+
     /// The start note's tab closes without a question, because the note keeps its text. An empty pane does
     /// not show it, so unsaved text is stored now as a document.
     fn store_closed_start_note(&mut self, tab: &TabState) {
