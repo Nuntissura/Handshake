@@ -49,7 +49,7 @@ use futures::{FutureExt, StreamExt};
 use super::chat_history::{ChatHistory, ChatHistoryUse, MOST_RUNS};
 use super::error::SwarmError;
 use super::ids::{ByokCloudProvider, ModelInstanceId, SpawnRequest};
-use super::live_chats::{LiveAnswer, LiveChats};
+use super::live_chats::{LiveAnswer, LiveChats, Written};
 use super::coordinator::{CloudBatchFailure, ReservedCloudBatch};
 use super::model_lane::{
     canonicalize_cloud_consent_targets, dexterity_spawn_model_session_id, CloudExportDelegation, DexterityLaunchAdapterKind,
@@ -2765,6 +2765,9 @@ pub struct OperatorChatLaunchService {
     #[cfg(feature = "runtime-full")]
     validator_routes: Arc<super::validator_route::ValidatorRoutes>,
 }
+
+/// With earlier turns in its prompt a model without a chat template can go on and write the next words of the user.
+const NEXT_USER: &str = "\nUser:";
 
 /// One process-backed chat launch, from its spawn to the settled end of its session. A routed stage is none: when
 /// its request goes away it stays in flight, and the recovery after its lease ends its session.
@@ -5533,7 +5536,9 @@ impl OperatorChatLaunchService {
         live: Option<LiveAnswer>,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
         if selection.lane_kind == OperatorChatLaneKind::Subagent {
-            return self.launch_subagent(selection).await;
+            let launched = self.launch_subagent(selection).await;
+            if let (Some(live), Ok(_)) = (&live, &launched) { live.end("completed"); }
+            return launched;
         }
         // The consent below is for exactly these turns. Only a loaded local model can count its tokens, so its turns are
         // fitted later.
@@ -5614,6 +5619,13 @@ impl OperatorChatLaunchService {
                 crate::storage::surreal::with_captured_model_lane_operation(&storage, captured, run)
                     .await
             };
+            if let Some(live) = &launch.live {
+                live.end(match &outcome {
+                    Ok(_) => "completed",
+                    Err(OperatorChatError::StoppedByPerson) => "cancelled",
+                    Err(_) => "failed",
+                });
+            }
             // The caller may close the store as soon as it has the result.
             drop((storage, launch, service));
             if let Err(unread) = result.send(outcome) {
@@ -5834,7 +5846,7 @@ impl OperatorChatLaunchService {
         let captured_result = async {
             launch.not_stopped()?;
             let captured = self
-                .drive_and_capture(selection, launch.history.as_ref(), &contract.run_id, instance_id)
+                .drive_and_capture(selection, launch.history.as_ref(), launch.live.as_ref(), &contract.run_id, instance_id)
                 .await?;
             launch.not_stopped()?;
             Ok::<_, OperatorChatError>(captured)
@@ -5977,7 +5989,7 @@ impl OperatorChatLaunchService {
         instance_id: ModelInstanceId, model_id: ModelId, request_id: Uuid,
         capture: &ModelLaneCaptureRecorder,
         snapshot: &crate::model_runtime::EngineProfileSnapshotV1,
-        mut history: Option<ChatHistory>,
+        mut history: Option<ChatHistory>, live: Option<&LiveAnswer>,
     ) -> Result<(usize, Option<ChatHistoryUse>), OperatorChatError> {
         let declaration = selection.engine_profile_session.as_ref()
             .ok_or_else(|| OperatorChatError::Invalid("profile session declaration absent".into()))?;
@@ -6027,6 +6039,10 @@ impl OperatorChatLaunchService {
                 actual_model_id.to_string()).with_max_tokens(snapshot.profile.preset.max_tokens)
                 .with_temperature(temperature);
             let (mut future, control) = client.clone().owned_completion(request, deadline).into_parts();
+            if let Some(live) = live {
+                let has_turns = history.as_ref().is_some_and(|history| history.usage().sent_turns > 0);
+                control.on_text(live.writer(has_turns.then_some(NEXT_USER)));
+            }
             let outcome = tokio::select! { biased;
                 _ = cancel.cancelled() => { control.cancel(); Err(crate::llm::LlmError::ProviderError("profile invocation cancelled".into())) },
                 _ = tokio::time::sleep_until(deadline) => { control.cancel(); Err(crate::llm::LlmError::ProviderError("profile invocation expired".into())) },
@@ -6058,7 +6074,7 @@ impl OperatorChatLaunchService {
         let mut text = response.text;
         // A model without a chat template can go on and write the next words of the user, too.
         if history.as_ref().is_some_and(|history| history.sent_turns > 0) {
-            if let Some(end) = text.find("\nUser:") { text.truncate(end); }
+            if let Some(end) = text.find(NEXT_USER) { text.truncate(end); }
         }
         capture.record_activity_with_adapter(run, lane, model_id, request_id, 1,
             &AgentActivity::Text { text },
@@ -6075,6 +6091,7 @@ impl OperatorChatLaunchService {
         &self,
         selection: &OperatorChatSelection,
         history: Option<&ChatHistory>,
+        live: Option<&LiveAnswer>,
         run_id: &str,
         instance_id: ModelInstanceId,
     ) -> Result<(usize, Option<ChatHistoryUse>), OperatorChatError> {
@@ -6121,7 +6138,7 @@ impl OperatorChatLaunchService {
         let capture_request_id = Uuid::new_v4();
         if let Some(snapshot) = selection.engine_profile.as_ref() {
             return self.drive_profile_completion(selection, &run, &lane, instance_id,
-                model_id, capture_request_id, &capture, snapshot, history.cloned()).await;
+                model_id, capture_request_id, &capture, snapshot, history.cloned(), live).await;
         }
         // `generate_session` replaces this placeholder token with the
         // coordinator-owned session token before the runtime receives it.
@@ -6187,12 +6204,16 @@ impl OperatorChatLaunchService {
                         continue;
                     }
                     if token.finish_reason.is_none() && !token.text.is_empty() {
+                        if let Some(live) = live.filter(|_| selection.lane_kind == OperatorChatLaneKind::Cloud) {
+                            live.write(&token.text);
+                        }
                         stdout_buffer.push_str(&token.text);
                         while let Some(newline_index) = stdout_buffer.find('\n') {
                             let line = stdout_buffer[..newline_index]
                                 .trim_end_matches('\r')
                                 .to_string();
                             stdout_buffer.drain(..=newline_index);
+                            show_tool_line(live, selection, &line);
                             let stored = capture
                                 .capture_answer_line(
                                     selection,
@@ -6224,6 +6245,7 @@ impl OperatorChatLaunchService {
         // is intentionally not promoted: only newline-complete activity blocks
         // observed before the terminal boundary are durable.
         if !stream_cancelled && !cancellation_requested() && !stdout_buffer.trim().is_empty() {
+            show_tool_line(live, selection, &stdout_buffer);
             captured_message_count += capture
                 .capture_answer_line(
                     selection,
@@ -6305,6 +6327,11 @@ impl OperatorChatLaunchService {
     /// login has no such launch, or it has ended.
     pub(crate) fn stop_answer(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> bool {
         self.live_chats.stop(launch_id, scope)
+    }
+
+    /// What the launch `launch_id` of the login `scope` has written so far.
+    pub(crate) fn written_answer(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> Option<Written> {
+        self.live_chats.read(launch_id, scope)
     }
 
     /// The chat sessions that `scope` started and that run now.
@@ -6519,6 +6546,14 @@ fn chat_turn(
         prompt: prompt["text"].as_str().unwrap_or_default().to_owned(), answer,
     });
     Some((turn, prompt["previous_run_id"].as_str().map(str::to_owned)))
+}
+
+/// Shows the text in a line of a command-line tool. The other lines tell what the tool does.
+fn show_tool_line(live: Option<&LiveAnswer>, selection: &OperatorChatSelection, line: &str) {
+    let Some(live) = live.filter(|_| selection.lane_kind != OperatorChatLaneKind::Cloud) else { return };
+    for activity in parse_agent_activity_line(cli_kind_for_selection(selection), line) {
+        if let AgentActivity::Text { text } = activity { live.write(&format!("{text}\n")); }
+    }
 }
 
 fn transcript_row_from_message(

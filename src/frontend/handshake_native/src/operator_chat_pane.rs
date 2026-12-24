@@ -20,7 +20,7 @@ use handshake_layout_snapshot::ChatChoice;
 
 use crate::backend_client::{OperatorChatClient, OperatorChatRoutingFailure, EngineProfileSnapshotV1, EngineProfileIdentityV1};
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
-use crate::runtime_chat::live::LiveAnswer;
+use crate::runtime_chat::live::{LiveAnswer, WrittenCell};
 
 pub const SURFACE_CONTRACT_ID: &str = "native_operator_chat_launch";
 pub const SURFACE_AUTHOR_ID: &str = "operator-chat.surface";
@@ -82,6 +82,8 @@ pub const EARLIER_AUTHOR_ID: &str = "operator-chat.earlier";
 /// Says whether the next message continues the chat.
 pub const CONTINUES_AUTHOR_ID: &str = "operator-chat.continues";
 pub const NEW_CHAT_AUTHOR_ID: &str = "operator-chat.action.new-chat";
+/// What the model has written so far.
+pub const WRITTEN_AUTHOR_ID: &str = "operator-chat.written";
 /// Ends the answer that a model is writing.
 pub const STOP_AUTHOR_ID: &str = "operator-chat.action.stop";
 pub const EARLIER_REFRESH_AUTHOR_ID: &str = "operator-chat.earlier.refresh";
@@ -1164,7 +1166,8 @@ pub trait OperatorChatBackend: Send + Sync {
         cell: SelectionCell,
     );
     /// Launch a CLI session for the operator selection into `cell`. The model also gets the earlier turns of the chat whose
-    /// last run is `previous_run_id`. Under the new id `launch_id` the answer can be stopped.
+    /// last run is `previous_run_id`. Under the new id `launch_id` the answer can be read
+    /// while it is written, and stopped.
     fn launch(
         &self,
         launch_id: uuid::Uuid,
@@ -1177,6 +1180,8 @@ pub trait OperatorChatBackend: Send + Sync {
     );
     /// Ask the backend to end the answer of the launch `launch_id`. The launch itself then reports the end.
     fn stop_launch(&self, _launch_id: uuid::Uuid) {}
+    /// Read what the model has written so far for the launch `launch_id` into `cell`.
+    fn read_written_answer(&self, _launch_id: uuid::Uuid, _cell: WrittenCell) {}
     /// Fetch the captured transcript rows for a launched run into `cell` (F8,
     /// `GET /operator-chat/transcript/:run_id`).
     fn fetch_transcript(&self, run_id: &str, cell: TranscriptCell);
@@ -1898,7 +1903,8 @@ impl OperatorChatLaunchPaneFactory {
                                     }
                                 }
                                 Err(error) if error.contains(CHAT_STOPPED) => {
-                                    state.launch_status = Some(STOPPED_ANSWER.to_owned());
+                                    state.launch_status =
+                                        Some(format!("{STOPPED_ANSWER}\n\n{}", pending.live.text()).trim_end().to_owned());
                                     state.error = None;
                                 }
                                 Err(error) => {
@@ -2931,6 +2937,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 });
                 if let (Some(client), Some(pending)) = (&self.client, &mut state.pending_launch_request) {
                     pending.live.follow(client.as_ref());
+                    ui.ctx().request_repaint_after(Duration::from_millis(250));
                     if pending.live.is_stopping() {
                         labelled_disabled_button(ui, STOP_AUTHOR_ID, "Stopping...");
                     } else if labelled_button(ui, STOP_AUTHOR_ID, "Stop") {
@@ -2970,6 +2977,9 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             }
             if state.pending_launch {
                 ui.label("Launching and recording the selection audit...");
+            }
+            if let Some(pending) = state.pending_launch_request.as_ref().filter(|pending| !pending.live.text().is_empty()) {
+                labelled_line(ui, WRITTEN_AUTHOR_ID, pending.live.text());
             }
             if state.pending_selection.is_some() {
                 ui.label("Accepting the selection...");

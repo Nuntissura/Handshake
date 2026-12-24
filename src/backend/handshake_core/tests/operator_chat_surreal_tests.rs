@@ -7616,10 +7616,10 @@ async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
     cleanup_scope(isolated, storage).await;
 }
 
-/// The person stops an answer between two of its parts. The launch ends as stopped and its lane as cancelled; what the
-/// model had written before stays, and nothing that comes later is taken.
+/// The person reads the first part of an answer while the model has not written the next one, and stops it there. The
+/// launch ends as stopped and its lane as cancelled; the first part stays, and nothing that comes later is taken.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn operator_chat_answer_is_stopped_between_two_chunks() {
+async fn operator_chat_answer_is_shown_while_it_is_written_and_stopped_between_two_chunks() {
     use axum::http::StatusCode;
 
     let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
@@ -7657,6 +7657,7 @@ async fn operator_chat_answer_is_stopped_between_two_chunks() {
     let own = models["own_session_id"].as_str().expect("the own chat session");
     let launch_id = Uuid::new_v4();
     let stop = format!("/operator-chat/launch/{launch_id}/stop");
+    let answer = format!("/operator-chat/launch/{launch_id}/answer");
     let not_running = (StatusCode::NOT_FOUND, json!({"error": "chat_not_running"}));
     assert_eq!(send("POST", &stop, json!({})).await, not_running);
     let mut body = route_launch(&without_profile_chats()[0], own);
@@ -7666,11 +7667,15 @@ async fn operator_chat_answer_is_stopped_between_two_chunks() {
             "the model waits before its next part",
             harness.probe.prefix_consumed.load(Ordering::SeqCst)
         );
+        let written = send("GET", &answer, Value::Null).await;
+        assert_eq!(written, (StatusCode::OK, json!({"text": "The first line.\n", "end": null})));
         let stopping = send("POST", &stop, json!({})).await;
         assert_eq!(stopping, (StatusCode::OK, json!({"status": "stopping"})));
     });
     assert_eq!(ended, (StatusCode::CONFLICT, json!({"error": "chat_stopped"})));
     assert_eq!(send("POST", &stop, json!({})).await, not_running);
+    let written = send("GET", &answer, Value::Null).await;
+    assert_eq!(written, (StatusCode::OK, json!({"text": "The first line.\n", "end": "cancelled"})));
 
     let run_id = harness.probe.run_id().expect("launched run");
     let (_, transcript) =

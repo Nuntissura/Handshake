@@ -483,7 +483,13 @@ impl RuntimeChatPanel {
                 });
                 "completed"
             }
-            End::Stopped => {
+            End::Stopped(written) => {
+                if !written.is_empty() {
+                    self.turns.push(ChatTurn {
+                        role: ChatRole::Assistant,
+                        body: written,
+                    });
+                }
                 self.last_cancelled_generation = Some(generation);
                 "cancelled"
             }
@@ -675,7 +681,12 @@ impl RuntimeChatPanel {
     }
 
     fn show_turns(&self, ui: &mut egui::Ui, palette: &HsPalette) {
-        for (index, turn) in self.turns.iter().enumerate() {
+        // The answer that is being written stands where the complete one will stand.
+        let written = self.route.as_ref().and_then(ChatRoute::written).map(|text| ChatTurn {
+            role: ChatRole::Assistant,
+            body: text.to_owned(),
+        });
+        for (index, turn) in self.turns.iter().chain(&written).enumerate() {
             let label = match turn.role {
                 ChatRole::User => "You",
                 ChatRole::Assistant => "Assistant",
@@ -953,5 +964,94 @@ impl PaneFactory for ChatPaneFactory {
 
     fn accesskit_role(&self) -> accesskit::Role {
         accesskit::Role::Region
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::operator_chat_pane::{
+        LaunchCell, ModelsCell, OperatorChatLaunchSelection, OperatorChatRoutingAction, RoutingCell, SelectionCell,
+        TranscriptCell,
+    };
+    use crate::runtime_chat::live::{WrittenAnswer, WrittenCell};
+    use egui_kittest::{kittest::NodeT, Harness};
+    use uuid::Uuid;
+
+    /// A model that has written its first words and waits.
+    #[derive(Default)]
+    struct WaitingModel {
+        launched: Mutex<Option<(Uuid, LaunchCell)>>,
+        stopped: Mutex<Vec<Uuid>>,
+    }
+
+    impl OperatorChatBackend for WaitingModel {
+        fn fetch_models(&self, _: ModelsCell) {}
+        fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, _: SelectionCell) {}
+        fn launch(
+            &self, launch_id: Uuid, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>,
+            cell: LaunchCell,
+        ) {
+            *self.launched.lock().unwrap() = Some((launch_id, cell));
+        }
+        fn stop_launch(&self, launch_id: Uuid) {
+            self.stopped.lock().unwrap().push(launch_id);
+        }
+        fn read_written_answer(&self, _: Uuid, cell: WrittenCell) {
+            *cell.lock().unwrap() = Some(Ok(WrittenAnswer { text: "The first words".to_owned(), end: None }));
+        }
+        fn fetch_transcript(&self, _: &str, _: TranscriptCell) {
+            panic!("a stopped answer has no complete text");
+        }
+        fn routing_action(&self, _: OperatorChatRoutingAction, _: String, _: RoutingCell) {}
+    }
+
+    #[test]
+    fn the_first_words_are_shown_before_the_end_and_stop_ends_the_answer() {
+        let model = Arc::new(WaitingModel::default());
+        let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+        let mut panel = RuntimeChatPanel::new(
+            RuntimeChatClient::new("http://127.0.0.1:0", runtime.handle().clone()).with_operator_chat(model.clone()),
+            HsPalette::dark(),
+        );
+        panel.route = Some(ChatRoute::ready_for_test(model.clone()));
+        panel.set_draft_for_test("Tell me something");
+        panel.send_current_message_for_test().expect("the message is sent");
+        let (launch_id, launch) = model.launched.lock().unwrap().clone().expect("one launch");
+
+        let mut harness = Harness::new_ui_state(|ui, panel: &mut RuntimeChatPanel| panel.show(ui), panel);
+        let label = |harness: &Harness<'_, RuntimeChatPanel>, author: &str| {
+            harness.root().children_recursive().find_map(|node| {
+                let node = node.accesskit_node();
+                (node.author_id() == Some(author)).then(|| node.label().unwrap_or_default())
+            })
+        };
+        let answer = runtime_chat_turn_body_author_id(1);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while label(&harness, &answer).is_none() {
+            assert!(std::time::Instant::now() < end, "the first words never came");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            harness.step();
+        }
+        assert_eq!(label(&harness, &answer).as_deref(), Some("The first words"));
+        assert!(harness.state().send_in_flight_for_test(), "the answer is not complete");
+
+        harness
+            .root()
+            .children_recursive()
+            .find(|node| node.accesskit_node().author_id() == Some(RUNTIME_CHAT_CANCEL_AUTHOR_ID))
+            .expect("the Stop button")
+            .click_accesskit();
+        harness.step();
+        harness.step();
+        assert_eq!(*model.stopped.lock().unwrap(), [launch_id]);
+        assert!(harness.state().send_in_flight_for_test(), "the backend has not ended it yet");
+        *launch.lock().unwrap() = Some(Err("operator-chat request failed with status 409 Conflict (chat_stopped)".into()));
+        harness.step();
+        let panel = harness.state();
+        assert!(!panel.send_in_flight_for_test());
+        assert_eq!(panel.terminal_send_outcome.as_deref(), Some("cancelled"));
+        let turns = panel.turns_for_test().iter().map(|turn| turn.body.as_str()).collect::<Vec<_>>();
+        assert_eq!(turns, ["Tell me something", "The first words"]);
     }
 }

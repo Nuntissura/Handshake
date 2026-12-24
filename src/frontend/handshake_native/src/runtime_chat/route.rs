@@ -29,7 +29,7 @@ const SEE_EARLIER: &str =
     "Look under \"Earlier chats and runs\" in Operator Chat before you send it again.";
 
 enum Step {
-    Launch(LaunchCell, LiveAnswer),
+    Launch(LaunchCell),
     /// The run is known; its text is asked for at `at`.
     Read {
         run_id: String,
@@ -43,6 +43,7 @@ struct Pending {
     generation: u64,
     message: String,
     step: Step,
+    live: LiveAnswer,
 }
 
 pub(super) struct Finished {
@@ -54,8 +55,8 @@ pub(super) struct Finished {
 /// The end of one message. The note says why there is no answer.
 pub(super) enum End {
     Answer(String),
-    /// The person stopped it.
-    Stopped,
+    /// The person stopped it after the model had written this.
+    Stopped(String),
     NoAnswer,
 }
 
@@ -205,7 +206,8 @@ impl ChatRoute {
         self.pending = Some(Pending {
             generation,
             message: message.to_owned(),
-            step: Step::Launch(cell, live),
+            step: Step::Launch(cell),
+            live,
         });
         true
     }
@@ -217,12 +219,17 @@ impl ChatRoute {
 
     /// Whether a model is working whose answer can still be stopped.
     pub(super) fn can_stop(&self) -> bool {
-        matches!(&self.pending, Some(Pending { step: Step::Launch(_, live), .. }) if !live.is_stopping())
+        matches!(&self.pending, Some(Pending { step: Step::Launch(_), live, .. }) if !live.is_stopping())
+    }
+
+    /// What the model has written so far of the answer that is not complete yet.
+    pub(super) fn written(&self) -> Option<&str> {
+        self.pending.as_ref().map(|pending| pending.live.text()).filter(|text| !text.is_empty())
     }
 
     /// Asks the backend to end the running answer. The message ends when the launch has.
     pub(super) fn stop(&mut self) {
-        if let Some(Pending { step: Step::Launch(_, live), .. }) = &mut self.pending {
+        if let Some(Pending { step: Step::Launch(_), live, .. }) = &mut self.pending {
             live.stop(self.backend.as_ref());
         }
     }
@@ -277,8 +284,8 @@ impl ChatRoute {
         }
         let pending = self.pending.as_mut()?;
         let result = match &mut pending.step {
-            Step::Launch(cell, live) => {
-                live.follow(self.backend.as_ref());
+            Step::Launch(cell) => {
+                pending.live.follow(self.backend.as_ref());
                 let answer = cell.lock().ok()?.take()?;
                 match answer {
                     Ok(launched) if !launched.run_id.trim().is_empty() => {
@@ -300,7 +307,7 @@ impl ChatRoute {
                     )),
                     Err(error) if error.contains(CHAT_STOPPED) => {
                         self.note = Some(STOPPED_ANSWER.to_owned());
-                        Ok(End::Stopped)
+                        Ok(End::Stopped(pending.live.text().to_owned()))
                     }
                     Err(error) => {
                         if error.contains(PREVIOUS_CHAT_UNAVAILABLE) {
@@ -425,10 +432,10 @@ impl ChatRoute {
     pub(super) fn status_text(&self) -> &'static str {
         if !self.open {
             "Open a workspace to chat here."
-        } else if matches!(&self.pending, Some(Pending { step: Step::Launch(_, live), .. }) if live.is_stopping()) {
+        } else if matches!(&self.pending, Some(Pending { step: Step::Launch(_), live, .. }) if live.is_stopping()) {
             "Stopping the answer..."
         } else if self.pending.is_some() {
-            "The model is working. The answer comes when its turn has ended."
+            "The model is working. Its answer appears while it writes."
         } else if self.making.is_some() {
             "Making the engine profile..."
         } else if self.models.is_some() {
@@ -592,6 +599,24 @@ impl ChatRoute {
                 node.set_author_id(NOTE_AUTHOR_ID.to_owned());
                 node.set_label(note.clone());
             });
+        }
+    }
+}
+
+#[cfg(test)]
+impl ChatRoute {
+    /// A route with a chosen model and folder.
+    pub(super) fn ready_for_test(backend: Arc<dyn OperatorChatBackend>) -> Self {
+        Self {
+            open: true,
+            asked_for_models: true,
+            choice: Some((OperatorChatLaunchSelection::cli("a model", "codex"), "a model".to_owned())),
+            inventory: OperatorChatModelInventory {
+                own_session_id: Some("own".to_owned()),
+                ..OperatorChatModelInventory::default()
+            },
+            folder: ".".to_owned(),
+            ..Self::new(backend)
         }
     }
 }

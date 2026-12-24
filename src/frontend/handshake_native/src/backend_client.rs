@@ -16888,6 +16888,14 @@ impl OperatorChatClient {
         }
     }
 
+    pub fn written_answer_request(&self, launch_id: uuid::Uuid) -> RequestSpec {
+        RequestSpec {
+            method: HttpMethod::Get,
+            url: format!("{}/operator-chat/launch/{launch_id}/answer", self.base_url),
+            body: None,
+        }
+    }
+
     pub fn stop_launch_request(&self, launch_id: uuid::Uuid) -> RequestSpec {
         RequestSpec {
             method: HttpMethod::Post,
@@ -17249,6 +17257,19 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
                 .map_err(|e| e.to_string());
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some(result);
+            }
+        });
+    }
+
+    fn read_written_answer(&self, launch_id: uuid::Uuid, cell: crate::runtime_chat::live::WrittenCell) {
+        let spec = self.written_answer_request(launch_id);
+        let client = self.client.clone();
+        let account = self.authenticated_context.clone();
+        self.runtime.spawn(async move {
+            let written = get_json(&client, account, &spec.url, &[]).await.map_err(|_| ())
+                .and_then(|written| serde_json::from_value(written).map_err(|_| ()));
+            if let Ok(mut slot) = cell.lock() {
+                *slot = Some(written);
             }
         });
     }

@@ -1041,8 +1041,9 @@ engine profile has a button \"needs a profile\" (runtime-chat.operator-chat.need
 profile with the standard settings and chooses the model. Such a model runs on the CPU. When no model can \
 answer, the pane says what is missing.\n\
 4. Check the folder in which the model works (runtime-chat-folder).\n\
-5. Write the message (runtime-chat-input) and click Send (runtime-chat-send). The answer comes as a whole when \
-the turn of the model has ended; the app waits up to 330 seconds.\n\
+5. Write the message (runtime-chat-input) and click Send (runtime-chat-send). The answer appears while the model \
+writes it, a command-line tool shows it in larger parts, and GenieX only as a whole. When the turn has ended, the \
+stored text takes its place; the app waits up to 330 seconds.\n\
 The model also gets the earlier messages of the chat, a cloud model too. When they no longer fit, the oldest stay \
 out and runtime-chat-note says so. \"New chat\" (runtime-chat-new-chat, in Operator Chat operator-chat.action.new-chat) \
 begins without them, and so does every new sign-in: older chats can then be read, but not continued. \"Stop\" beside Send (runtime-chat-cancel, in Operator Chat \

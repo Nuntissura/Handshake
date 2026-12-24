@@ -1482,8 +1482,17 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/operator-chat/launch",
         "Launch an operator chat lane through the sanctioned OperatorChatLaunchService. A local model starts only with an engine profile; one inside the backend (candle, llama_cpp), one cloud model, a command-line tool or a helper agent only for the Owner, signed in as a person. With validator_runner {run_id, lifetime_seconds} it starts the session that reviews that run instead of a chat.",
-        "JSON ordinary launch inputs with owner_session_id (own_session_id of the model list for a first chat; the launch opens it), working_dir, prompt and lane/model/provider context; local profile launch also carries top-level engine_profile with full canonical snapshot/fingerprint; launch_id (optional, a new UUID of the client) lets the same login stop the answer. Requires the signed-in session that the workspace is mounted for.",
+        "JSON ordinary launch inputs with owner_session_id (own_session_id of the model list for a first chat; the launch opens it), working_dir, prompt and lane/model/provider context; local profile launch also carries top-level engine_profile with full canonical snapshot/fingerprint; launch_id (optional, a new UUID of the client) lets the same login read the answer while it is written, and stop it. Requires the signed-in session that the workspace is mounted for.",
         "JSON launched run/lane payload echoing engine_profile for profile launches; without a profile selection_recorded says whether the audit of the selection was stored; genuine same-run admission/audit precede factory effects. The answer comes when the turn has ended; a launch whose caller goes away goes on within its time limits; one that needs longer, or whose login ends, is ended without a stored answer. With validator_runner: {runner, run_id, lane_id, working_dir, ends_at_utc, lifetime_seconds, needed_for_start_seconds}, or 409 validator_runner_refused with a code. 400 engine_profile_prompt_too_long with tokens_too_many; 422 for an unknown field; 503 launch_not_wired or fail-closed launch error envelope."
+    ),
+    surface!(
+        "operator_chat.launch.answer",
+        SurfaceGroup::OperatorChat,
+        "GET",
+        "/operator-chat/launch/:launch_id/answer",
+        "Read what the model has written so far of a chat that the same login launched with this launch_id. Only in memory; the stored answer is the transcript.",
+        "launch_id path param: the UUID that the launch carried. Requires the signed-in session that the workspace is mounted for, with fs.read on the workspace.",
+        "JSON {text, end}: the whole text so far, and end null until the last part, then completed, cancelled or failed. 404 chat_not_running when this login has no such launch, or it ended more than ten seconds ago. 503 routing_not_wired when the coordinator is unavailable."
     ),
     surface!(
         "operator_chat.launch.stop",

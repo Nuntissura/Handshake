@@ -85,7 +85,7 @@ struct OperatorChatLaunchBody {
     #[serde(default, deserialize_with = "given")] validator_runner: Option<ValidatorRunnerLaunch>,
     /// The chat run of the same login that the prompt continues. The backend reads the earlier messages itself.
     #[serde(default)] previous_run_id: Option<String>,
-    /// A new id that the client chose. With it the same login can stop the answer while it is written.
+    /// A new id that the client chose. With it the same login can read and stop the answer while it is written.
     #[serde(default)] launch_id: Option<Uuid>,
 }
 
@@ -331,6 +331,10 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
         .route(
             "/operator-chat/launch",
             guard("fs.write", ResourceAction::Create, post(scoped_launch_session)),
+        )
+        .route(
+            "/operator-chat/launch/:launch_id/answer",
+            guard("fs.read", ResourceAction::Read, get(scoped_read_answer)),
         )
         .route(
             "/operator-chat/launch/:launch_id/stop",
@@ -954,6 +958,21 @@ async fn scoped_launch_session(
     }
 }
 
+fn chat_not_running() -> ApiError {
+    (StatusCode::NOT_FOUND, Json(json!({"error": "chat_not_running"})))
+}
+
+/// What the model has written so far, for the login that started the launch.
+async fn scoped_read_answer(
+    State(state): State<OperatorChatState>,
+    scope: RequestAccountScope,
+    Path(launch_id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    let written = routing_service(&state)?.written_answer(launch_id, scope.exact()).ok_or_else(chat_not_running)?;
+    Ok(Json(json!(written)))
+}
+
 /// Stops an answer that the same login started. The request of the launch then ends with 409 `chat_stopped`.
 async fn scoped_stop_launch(
     State(state): State<OperatorChatState>,
@@ -962,7 +981,7 @@ async fn scoped_stop_launch(
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
     if !routing_service(&state)?.stop_answer(launch_id, scope.exact()) {
-        return Err((StatusCode::NOT_FOUND, Json(json!({"error": "chat_not_running"}))));
+        return Err(chat_not_running());
     }
     Ok(Json(json!({"status": "stopping"})))
 }
