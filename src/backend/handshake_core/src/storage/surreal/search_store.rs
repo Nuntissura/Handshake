@@ -27,8 +27,8 @@ const BLOCKS_TABLE: &str = "loom_blocks";
 const WORKSPACES_TABLE: &str = "workspaces";
 const EMBEDDING_DIM: usize = crate::loom_search::LOOM_SEARCH_EMBEDDING_DIM;
 const DEFAULT_LIMIT: usize = 25;
-const TRIGRAM_MATCH_THRESHOLD: f64 = 0.1;
-const VECTOR_MATCH_THRESHOLD: f64 = 0.45;
+pub(super) const TRIGRAM_MATCH_THRESHOLD: f64 = 0.1;
+pub(super) const VECTOR_MATCH_THRESHOLD: f64 = 0.45;
 
 fn map_err(error: SurrealStorageError) -> StorageError {
     let rendered = error.to_string();
@@ -309,7 +309,7 @@ fn trigrams(value: &str) -> HashSet<String> {
         .collect()
 }
 
-fn trigram_similarity(left: &str, right: &str) -> f64 {
+pub(super) fn trigram_similarity(left: &str, right: &str) -> f64 {
     let left = trigrams(left);
     let right = trigrams(right);
     if left.is_empty() || right.is_empty() {
@@ -389,7 +389,7 @@ struct ScoredRow {
 /// Count the complete query/tag-matched set, then report whether this row belongs in the active
 /// content-type result set. Keeping both operations in one helper makes their order explicit: an active
 /// facet filters hits, never the sibling facet vocabulary used to switch filters in the mounted UI.
-fn record_facet_then_matches_filter(
+pub(super) fn record_facet_then_matches_filter(
     facets: &mut BTreeMap<String, i64>,
     row_content_type: &str,
     active_content_type: Option<&str>,

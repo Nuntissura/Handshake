@@ -37336,9 +37336,14 @@ impl HandshakeApp {
             return true;
         }
         // The backend takes a text only while its workspace is open: store it before the next one opens.
-        let mut unsaved_text = self.send_unsaved_text();
-        unsaved_text.extend(self.send_waiting_layout(&runtime));
-        unsaved_text.extend(self.send_waiting_choices());
+        // A restarted backend has none open: the text waits here until the same workspace is open again.
+        let reopening = workspace_id == self.active_project_id && !self.workspace_activation_is_admitted();
+        let mut unsaved_text = Vec::new();
+        if !reopening {
+            unsaved_text = self.send_unsaved_text();
+            unsaved_text.extend(self.send_waiting_layout(&runtime));
+            unsaved_text.extend(self.send_waiting_choices());
+        }
         let generation = self.workspace_activation.start_request(workspace_id);
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
         self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
@@ -37533,6 +37538,22 @@ impl HandshakeApp {
                     (WorkspaceActivationOutcome::Applied { publication_witness, .. },
                         WorkspaceActivationReadiness::Current { descriptor })
                         if descriptor == publication_witness.actual_runtime => true,
+                    (WorkspaceActivationOutcome::Applied { .. }, _) if request.backend_readiness_lost => {
+                        // The backend was started again and has no workspace open. The old request is settled. The
+                        // workspace on the screen is opened first, because its unsaved text can be stored only
+                        // there; another one that was chosen meanwhile follows.
+                        let chosen = self.workspace_activation.take_desired();
+                        let first = if self.workspace_activation.has_committed_workspace() {
+                            self.active_project_id.clone()
+                        } else {
+                            request.workspace_id
+                        };
+                        self.request_workspace_activation(&first);
+                        if let Some(chosen) = chosen {
+                            self.workspace_activation.queue_workspace(&chosen);
+                        }
+                        continue;
+                    }
                     (WorkspaceActivationOutcome::Applied { .. }, _) => {
                         self.workspace_activation.set_error(Some(WORKSPACE_ACTIVATION_NOT_READY.to_owned()));
                         false
