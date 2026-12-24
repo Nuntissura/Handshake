@@ -8,7 +8,7 @@
 //! EventLedger receipt carrying actor, session, and correlation ids
 //! (spec 2.3.13.11 backend-navigation receipt law).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -26,6 +26,10 @@ use crate::storage::knowledge::{
     NewKnowledgeSourceRoot,
 };
 use crate::storage::surreal::event_ledger::{append, prepare_event, LedgerBulkInsert};
+use crate::storage::surreal::owner_index_write::{
+    index_writer, indexed_code_files, stored_files, write_index_event, write_index_portion,
+    IndexPortion, IndexedCodeFile, PortionSource,
+};
 use crate::storage::surreal::resource_authority::{OwnedIndexResource, ResourceKind};
 use crate::storage::surreal::SurrealDatabase;
 use crate::storage::Database;
@@ -52,6 +56,9 @@ use super::{new_ingestion_id, IngestionError, IngestionResult};
 
 /// How often one index batch may run.
 const INDEX_BATCH_ATTEMPTS: u32 = 5;
+
+/// How many files one transaction of a signed-in person writes.
+pub(crate) const INDEX_PORTION_FILES: usize = 20;
 
 /// Whether a failed index batch runs again. Two people who index at the same moment write the same workspace and
 /// account rows and can both create the node of a new module: the later batch is refused, and it succeeds once it
@@ -346,6 +353,165 @@ const PERSIST_CLEAN_INGESTION_BATCH: &str = persist_ingestion!("\
       last_index_receipt_event_id = $input.last_index_receipt_event_id, \
       updated_at = time::now() RETURN NONE; ");
 
+/// The same rows, written by the store owner after the rights were checked.
+const WRITE_INGESTED_PORTION: &str = "\
+    INSERT INTO knowledge_sources $new_sources RETURN NONE; \
+    FOR $source IN $stored_sources { UPDATE $source.id SET \
+      content_hash = $source.content_hash, size_bytes = $source.size_bytes, \
+      provenance = $source.provenance, permission_scope = $source.permission_scope, \
+      redaction_state = $source.redaction_state, parser_status = $source.parser_status, \
+      extraction_status = $source.extraction_status, stale = $source.stale, \
+      last_index_receipt_event_id = $source.last_index_receipt_event_id, \
+      updated_at = time::now() RETURN NONE; }; \
+    INSERT INTO knowledge_ingestion_receipts $receipts RETURN NONE; \
+    INSERT INTO knowledge_ingestion_spans $spans RETURN NONE;";
+
+#[derive(SurrealValue)]
+struct IngestedPortionBindings {
+    new_sources: Vec<CleanIngestionSourceRow>,
+    stored_sources: Vec<CleanIngestionSourceRow>,
+    receipts: Vec<CleanIngestionReceiptRow>,
+    spans: Vec<CleanIngestionSpanRow>,
+}
+
+/// A stored file of a folder and what the code index holds of it.
+pub(crate) struct StoredCodeNavFile {
+    source: KnowledgeSource,
+    code: Option<IndexedCodeFile>,
+}
+
+impl StoredCodeNavFile {
+    /// Whether indexing this content again would give what is stored: the same content, read by the same versions.
+    fn is_of(&self, root_kind: KnowledgeRootKind, relative_path: &str, content_hash: &str) -> bool {
+        let source = &self.source;
+        if source.stale || source.content_hash != content_hash {
+            return false;
+        }
+        let kind = detect_kind(root_kind, relative_path);
+        let read = match source.extraction_status {
+            KnowledgeExtractionStatus::Extracted => {
+                let (id, version) = extractor_identity(kind);
+                source.provenance["extractor_id"] == id
+                    && source.provenance["extractor_version"] == version
+            }
+            // A picture for example: nothing is read from it.
+            KnowledgeExtractionStatus::Skipped => kind.is_none(),
+            _ => false,
+        };
+        let parser = crate::knowledge_code_index::engine::code_index_parser_version(relative_path);
+        read && parser.is_none_or(|version| {
+            self.code
+                .as_ref()
+                .is_some_and(|code| code.is_of(content_hash, &version))
+        })
+    }
+}
+
+/// The files of a folder that an index run looks at, by their path in the folder.
+#[derive(Default)]
+pub(crate) struct CodeNavPaths {
+    pub(crate) files: Vec<(String, PathBuf)>,
+    pub(crate) skipped: usize,
+    /// The given paths where no file is any more.
+    pub(crate) gone: HashSet<String>,
+}
+
+/// The files of the folder, or only those of the `given` paths. The same rules hold for both.
+pub(crate) fn find_code_nav_files(
+    root: &KnowledgeSourceRoot,
+    fs_anchor: &Path,
+    given: Option<&[String]>,
+) -> IngestionResult<CodeNavPaths> {
+    companion::require_filesystem_root(root)?;
+    let root_dir = if root.repo_relative_path.is_empty() {
+        fs_anchor.to_path_buf()
+    } else {
+        fs_anchor.join(&root.repo_relative_path)
+    };
+    let filter = compile_file_allowlist(&root.allowlist_policy)?;
+    let mut found = CodeNavPaths::default();
+    if let Some(given) = given {
+        let mut seen = HashSet::new();
+        for path in given {
+            let path = normalize_source_relative_path(path)?;
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            let mut folders = path.split('/');
+            folders.next_back();
+            if folders.any(|name| ALWAYS_SKIPPED_DIRS.contains(&name)) || !filter.allows(&path) {
+                found.skipped += 1;
+                continue;
+            }
+            match file_without_links(&root_dir, &path) {
+                Ok(Some(file)) => found.files.push((path, file)),
+                Ok(None) => found.skipped += 1,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    found.gone.insert(path);
+                }
+                Err(error) => {
+                    return Err(IngestionError::Io {
+                        path,
+                        detail: error.to_string(),
+                    })
+                }
+            }
+        }
+        return Ok(found);
+    }
+    let mut walked = Vec::new();
+    let mut walk_errors = Vec::new();
+    walk_files(&root_dir, &root_dir, &mut walked, &mut walk_errors);
+    if let Some(error) = walk_errors.first() {
+        return Err(IngestionError::Io {
+            path: root_dir.display().to_string(),
+            detail: error.clone(),
+        });
+    }
+    for (relative, absolute, _) in walked {
+        let path = normalize_source_relative_path(&relative)?;
+        if filter.allows(&path) {
+            found.files.push((path, absolute));
+        } else {
+            found.skipped += 1;
+        }
+    }
+    Ok(found)
+}
+
+/// The file at `path` in `root_dir`; `None` when a part of the path is a link, or when it is no file.
+fn file_without_links(root_dir: &Path, path: &str) -> std::io::Result<Option<PathBuf>> {
+    let mut file = root_dir.to_path_buf();
+    let mut is_file = false;
+    for name in path.split('/') {
+        file.push(name);
+        let kind = std::fs::symlink_metadata(&file)?.file_type();
+        if kind.is_symlink() {
+            return Ok(None);
+        }
+        is_file = kind.is_file();
+    }
+    Ok(is_file.then_some(file))
+}
+
+/// What an index run read of the files of a folder.
+#[derive(Default)]
+pub(crate) struct CodeNavFiles {
+    /// The new and the changed ones.
+    pub(crate) prepared: Vec<PreparedCodeNavFile>,
+    /// The others, how many of them the code index reads, and their symbols.
+    pub(crate) unchanged: usize,
+    pub(crate) unchanged_code_files: usize,
+    pub(crate) unchanged_symbols: usize,
+    /// The files that could not be read, because another program holds them for example. What is stored of them stays.
+    pub(crate) unreadable: usize,
+}
+
 pub(crate) fn prepare_code_nav_file(
     root_kind: KnowledgeRootKind,
     relative_path: &str,
@@ -398,56 +564,81 @@ impl IngestionEngine {
         &self.db
     }
 
+    /// The files of the folder that are stored, as far as the login may read them, by their path.
+    pub(crate) async fn stored_code_nav_files(
+        &self,
+        root: &KnowledgeSourceRoot,
+    ) -> IngestionResult<HashMap<String, StoredCodeNavFile>> {
+        let sources = self
+            .db
+            .list_knowledge_sources_for_root(&root.root_id)
+            .await?;
+        let ids = sources
+            .iter()
+            .map(|source| source.source_id.clone())
+            .collect();
+        let mut code = indexed_code_files(self.db.storage(), ids).await?;
+        Ok(sources
+            .into_iter()
+            .filter_map(|source| {
+                let path = source.relative_path.clone()?;
+                let code = code.remove(&source.source_id);
+                Some((path, StoredCodeNavFile { source, code }))
+            })
+            .collect())
+    }
+
     pub(crate) async fn prepare_code_nav_files(
         &self,
         root: &KnowledgeSourceRoot,
-        fs_anchor: &Path,
+        paths: &[(String, PathBuf)],
         limits: &IngestionLimits,
-    ) -> IngestionResult<(Vec<PreparedCodeNavFile>, usize)> {
-        companion::require_filesystem_root(root)?;
-        let root_dir = if root.repo_relative_path.is_empty() {
-            fs_anchor.to_path_buf()
-        } else {
-            fs_anchor.join(&root.repo_relative_path)
-        };
-        let filter = compile_file_allowlist(&root.allowlist_policy)?;
-        let mut walked = Vec::new();
-        let mut walk_errors = Vec::new();
-        walk_files(&root_dir, &root_dir, &mut walked, &mut walk_errors);
-        if let Some(error) = walk_errors.first() {
-            return Err(IngestionError::Io {
-                path: root_dir.display().to_string(),
-                detail: error.clone(),
-            });
-        }
-        let mut prepared = Vec::new();
-        let mut skipped = 0usize;
-        for (relative, absolute, _) in walked {
-            let normalized = normalize_source_relative_path(&relative)?;
-            if !filter.allows(&normalized) {
-                skipped += 1;
+        stored: &HashMap<String, StoredCodeNavFile>,
+    ) -> IngestionResult<CodeNavFiles> {
+        let mut files = CodeNavFiles::default();
+        for (path, absolute) in paths {
+            // Reading and parsing keep this thread busy: other requests get their turn between two files.
+            tokio::task::yield_now().await;
+            let bytes = match std::fs::read(absolute) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!(
+                        target: "handshake_core::code_nav_index",
+                        path = %absolute.display(),
+                        %error,
+                        "code_nav_index_file_not_readable"
+                    );
+                    files.unreadable += 1;
+                    continue;
+                }
+            };
+            let content_hash = hex::encode(Sha256::digest(&bytes));
+            if let Some(known) = stored
+                .get(path)
+                .filter(|known| known.is_of(root.root_kind, path, &content_hash))
+            {
+                if let Some(code) = &known.code {
+                    files.unchanged_code_files += 1;
+                    files.unchanged_symbols += usize::try_from(code.symbols_indexed).unwrap_or(0);
+                }
+                files.unchanged += 1;
                 continue;
             }
-            let bytes = std::fs::read(&absolute).map_err(|err| IngestionError::Io {
-                path: absolute.display().to_string(),
-                detail: err.to_string(),
-            })?;
-            prepared.push(prepare_code_nav_file(
-                root.root_kind,
-                &normalized,
-                &bytes,
-                limits,
-            )?);
+            files
+                .prepared
+                .push(prepare_code_nav_file(root.root_kind, path, &bytes, limits)?);
         }
-        Ok((prepared, skipped))
+        Ok(files)
     }
 
+    /// Stores the prepared files. The stored files of the folder whose path `is_gone` accepts are marked stale.
     pub(crate) async fn persist_code_nav_batch(
         &self,
         ctx: &IngestionContext,
         root: &KnowledgeSourceRoot,
         run_token: &str,
         prepared: &[PreparedCodeNavFile],
+        is_gone: Option<&(dyn Fn(&str) -> bool + Send + Sync)>,
     ) -> IngestionResult<Vec<(String, String)>> {
         ctx.validate()?;
         companion::require_filesystem_root(root)?;
@@ -519,20 +710,20 @@ impl IngestionEngine {
             }
         };
 
-        let seen_paths: HashSet<&str> = prepared
-            .iter()
-            .map(|file| file.relative_path.as_str())
-            .collect();
         let mut stale_marked = 0usize;
-        for source in self
-            .db
-            .list_knowledge_sources_for_root(&root.root_id)
-            .await?
-        {
+        let stored = match is_gone {
+            Some(_) => {
+                self.db
+                    .list_knowledge_sources_for_root(&root.root_id)
+                    .await?
+            }
+            None => Vec::new(),
+        };
+        for source in stored {
             let Some(relative_path) = source.relative_path.as_deref() else {
                 continue;
             };
-            if source.stale || seen_paths.contains(relative_path) {
+            if source.stale || !is_gone.is_some_and(|is_gone| is_gone(relative_path)) {
                 continue;
             }
             self.mark_source_and_code_file_stale(&source.source_id)
@@ -548,14 +739,30 @@ impl IngestionEngine {
             .await?;
         }
 
-        self.append_receipt_event(
-            ctx,
-            KernelEventType::ValidationRecorded,
-            "knowledge_ingestion_run",
-            run_token,
-            json!({"kind":"ingestion_run_finished","workspace_id":root.workspace_id,"root_id":root.root_id,"run_token":run_token,"files_ingested":sources.len(),"source_ids":sources.iter().map(|(id, _)| id).collect::<Vec<_>>(),"stale_marked":stale_marked,"causation_id":start_event_id}),
-        )
-        .await?;
+        let source_ids = sources.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        let finished = self
+            .build_receipt_event(
+                ctx,
+                KernelEventType::ValidationRecorded,
+                "knowledge_ingestion_run",
+                run_token,
+                json!({"kind":"ingestion_run_finished","workspace_id":root.workspace_id,"root_id":root.root_id,"run_token":run_token,"files_ingested":sources.len(),"source_ids":source_ids,"stale_marked":stale_marked,"causation_id":start_event_id}),
+            )
+            .await?;
+        if let Some(writer) = index_writer() {
+            let mut attempt = 1;
+            loop {
+                let (_, event) = prepare_event(finished.clone())?;
+                match write_index_event(self.db.storage(), writer.clone(), source_ids.clone(), event).await {
+                    Err(error) if index_batch_may_run_again(attempt, &error) => {}
+                    result => break result?,
+                }
+                index_batch_pause(attempt).await;
+                attempt += 1;
+            }
+        } else {
+            self.db.append_kernel_event(finished).await?;
+        }
         Ok(sources)
     }
 
@@ -566,19 +773,28 @@ impl IngestionEngine {
         run_token: &str,
         prepared: &[&PreparedCodeNavFile],
     ) -> IngestionResult<Vec<(String, String)>> {
-        let mut attempt = 1;
-        loop {
-            match self
-                .persist_clean_code_nav_batch_once(ctx, root, run_token, prepared)
-                .await
-            {
-                Err(IngestionError::Storage(error))
-                    if index_batch_may_run_again(attempt, &error) => {}
-                result => return result,
-            }
-            index_batch_pause(attempt).await;
-            attempt += 1;
+        let size = if index_writer().is_some() {
+            INDEX_PORTION_FILES
+        } else {
+            prepared.len().max(1)
+        };
+        let mut sources = Vec::with_capacity(prepared.len());
+        for (number, portion) in prepared.chunks(size).enumerate() {
+            let mut attempt = 1;
+            sources.extend(loop {
+                match self
+                    .persist_clean_code_nav_batch_once(ctx, root, run_token, number, portion)
+                    .await
+                {
+                    Err(IngestionError::Storage(error))
+                        if index_batch_may_run_again(attempt, &error) => {}
+                    result => break result?,
+                }
+                index_batch_pause(attempt).await;
+                attempt += 1;
+            });
         }
+        Ok(sources)
     }
 
     async fn persist_clean_code_nav_batch_once(
@@ -586,20 +802,28 @@ impl IngestionEngine {
         ctx: &IngestionContext,
         root: &KnowledgeSourceRoot,
         run_token: &str,
+        portion_number: usize,
         prepared: &[&PreparedCodeNavFile],
     ) -> IngestionResult<Vec<(String, String)>> {
-        let existing_sources = self
-            .db
-            .list_knowledge_sources_for_root(&root.root_id)
-            .await?;
-        let existing_by_path = existing_sources
-            .into_iter()
-            .filter_map(|source| {
-                source
-                    .relative_path
-                    .map(|relative_path| (relative_path, source.source_id))
-            })
-            .collect::<std::collections::HashMap<_, _>>();
+        let writer = index_writer();
+        let existing_by_path = if writer.is_some() {
+            let paths = prepared
+                .iter()
+                .map(|file| file.relative_path.clone())
+                .collect();
+            stored_files(self.db.storage(), &root.workspace_id, &root.root_id, paths).await?
+        } else {
+            self.db
+                .list_knowledge_sources_for_root(&root.root_id)
+                .await?
+                .into_iter()
+                .filter_map(|source| {
+                    source
+                        .relative_path
+                        .map(|relative_path| (relative_path, source.source_id))
+                })
+                .collect()
+        };
 
         let scope = crate::storage::surreal::current_record_user_scope();
         let mut owned_resources = Vec::new();
@@ -612,10 +836,10 @@ impl IngestionEngine {
                 .get(&file.relative_path)
                 .cloned()
                 .unwrap_or_else(|| new_knowledge_id("KSRC"));
-            if existing_by_path.contains_key(&file.relative_path) {
+            if writer.is_none() && existing_by_path.contains_key(&file.relative_path) {
                 write_fences.extend(index_write_fences(self.db.storage(), &source_id).await?);
             }
-            if !existing_by_path.contains_key(&file.relative_path) {
+            if writer.is_none() && !existing_by_path.contains_key(&file.relative_path) {
                 if let Some(resource) = self.db.storage().prepare_owned_index_resource(
                     ResourceKind::KnowledgeSource, &source_id, &root.workspace_id,
                 ).await.map_err(|_| IngestionError::Validation("HSK-403-PROTECTED-RESOURCE".into()))? {
@@ -683,6 +907,8 @@ impl IngestionEngine {
                 "run_token": run_token,
                 "ingestion_kind": file.extraction.kind.map(|kind| kind.as_str()),
                 "normalized_text_sha256": hashes.normalized_text_sha256,
+                "extractor_id": extractor_id,
+                "extractor_version": extractor_version,
             });
             if file.extraction.kind == Some(IngestionSourceKind::GovernanceArtifact) {
                 provenance["governance_sub_kind"] = json!(detect_governance_sub_kind(
@@ -722,7 +948,7 @@ impl IngestionEngine {
         )
         .aggregate("knowledge_ingestion_batch", run_token)
         .idempotency_key(format!(
-            "knowledge-ingestion-batch:{}:{run_token}",
+            "knowledge-ingestion-batch:{}:{run_token}:{portion_number}",
             root.root_id
         ))
         .source_component("knowledge_ingestion")
@@ -741,11 +967,11 @@ impl IngestionEngine {
             .build()
             .map_err(|error| IngestionError::Kernel(error.to_string()))?;
         let ledger_started = Instant::now();
-        let (stored_event, events) = if scope.is_some() {
+        let (stored_event, mut event) = if scope.is_some() {
             let (stored, write) = prepare_event(batch_event).map_err(IngestionError::from)?;
-            (stored, vec![LedgerBulkInsert::from(write)])
+            (stored, Some(write))
         } else {
-            (append(self.db.storage(), batch_event).await.map_err(IngestionError::from)?, Vec::new())
+            (append(self.db.storage(), batch_event).await.map_err(IngestionError::from)?, None)
         };
         tracing::info!(
             target: "handshake_core::code_nav_index",
@@ -806,7 +1032,7 @@ impl IngestionEngine {
                 parser_status: "parsed".to_owned(),
                 extraction_status: "extracted".to_owned(),
                 stale: false,
-                last_index_receipt_event_id: if scope.is_some() { None } else { Some(event_receipt.clone()) },
+                last_index_receipt_event_id: if scope.is_some() && writer.is_none() { None } else { Some(event_receipt.clone()) },
             });
             receipt_rows.push(CleanIngestionReceiptRow {
                 id: receipt.clone(),
@@ -845,25 +1071,61 @@ impl IngestionEngine {
                 });
             }
         }
-        let bindings = CleanIngestionBatchBindings {
-            owned_resources, events, write_fences, receipt_event: stored_event.clone(),
-            sources: source_rows,
-            receipts: receipt_rows,
-            spans: span_rows,
-        };
         let projection_started = Instant::now();
-        let _ = self
-            .db
-            .storage()
-            .with_data_operation(move |database| {
-                Box::pin(async move {
-                    database
-                        .query_values::<surrealdb::types::Value, _>(PERSIST_CLEAN_INGESTION_BATCH, bindings)
-                        .await
+        if let Some(writer) = writer {
+            let portion = IndexPortion {
+                workspace_id: Some(root.workspace_id.clone()),
+                sources: source_rows
+                    .iter()
+                    .map(|row| PortionSource {
+                        id: row.id.clone(),
+                        file: Some((row.root_id.clone(), row.relative_path.clone())),
+                        stored: existing_by_path.contains_key(&row.relative_path),
+                    })
+                    .collect(),
+                event: event.take(),
+                ..IndexPortion::default()
+            };
+            let (stored_sources, new_sources) = source_rows
+                .into_iter()
+                .partition(|row| existing_by_path.contains_key(&row.relative_path));
+            let bindings = IngestedPortionBindings {
+                new_sources,
+                stored_sources,
+                receipts: receipt_rows,
+                spans: span_rows,
+            };
+            write_index_portion(
+                self.db.storage(),
+                writer,
+                portion,
+                WRITE_INGESTED_PORTION,
+                bindings,
+            )
+            .await?;
+        } else {
+            let bindings = CleanIngestionBatchBindings {
+                owned_resources,
+                events: event.into_iter().map(LedgerBulkInsert::from).collect(),
+                write_fences,
+                receipt_event: stored_event.clone(),
+                sources: source_rows,
+                receipts: receipt_rows,
+                spans: span_rows,
+            };
+            let _ = self
+                .db
+                .storage()
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<surrealdb::types::Value, _>(PERSIST_CLEAN_INGESTION_BATCH, bindings)
+                            .await
+                    })
                 })
-            })
-            .await
-            .map_err(crate::storage::StorageError::from)?;
+                .await
+                .map_err(crate::storage::StorageError::from)?;
+        }
         tracing::info!(
             target: "handshake_core::code_nav_index",
             stage = "persist_clean_ingestion_batch.projection",
@@ -884,6 +1146,21 @@ impl IngestionEngine {
         aggregate_id: &str,
         payload: serde_json::Value,
     ) -> IngestionResult<String> {
+        let event = self
+            .build_receipt_event(ctx, event_type, aggregate_type, aggregate_id, payload)
+            .await?;
+        let stored = self.db.append_kernel_event(event).await?;
+        Ok(stored.event_id)
+    }
+
+    async fn build_receipt_event(
+        &self,
+        ctx: &IngestionContext,
+        event_type: KernelEventType,
+        aggregate_type: &str,
+        aggregate_id: &str,
+        payload: serde_json::Value,
+    ) -> IngestionResult<NewKernelEvent> {
         let payload = scoped_index_payload(self.db.storage(), payload).await?;
         let mut builder = NewKernelEvent::builder(
             ctx.kernel_task_run_id.clone(),
@@ -897,11 +1174,9 @@ impl IngestionEngine {
         if let Some(correlation_id) = &ctx.correlation_id {
             builder = builder.correlation_id(correlation_id.clone());
         }
-        let event = builder
+        builder
             .build()
-            .map_err(|err| IngestionError::Kernel(err.to_string()))?;
-        let stored = self.db.append_kernel_event(event).await?;
-        Ok(stored.event_id)
+            .map_err(|err| IngestionError::Kernel(err.to_string()))
     }
 
     /// Close an ingestion pass with a durable terminal failure receipt. This

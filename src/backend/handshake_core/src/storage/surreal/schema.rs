@@ -5033,7 +5033,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "53fe90b58b83e5556c9c91c5cc138fa2b000f2803d93e218c129d7b5130914ea";
+    "f8700666885df8201f8ed01b32b1bfb0dc2c4d6cc48f63df13dd51c970253fd0";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5077,10 +5077,10 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // statically derived with the compiled_schema_catalog_entries algorithm (reproduces the previous pin on its source).
 // Revision 173 re-pin: catalog identities gained index:knowledge_sources:idx_knowledge_sources_rich_document and field:loom_canvas_placements:atelier_refs (previous
 // 723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267); derived in the same way.
-// Revision 173 re-pin: 18 more identities, listed in schema_revision172.rs (previous
+// Revision 173 re-pin: 173 more identities, listed in schema_revision172.rs (previous
 // 1e3b9253144e295735c55fb5d0de207c0d556253208b46c74646eec79cda6f4a); derived in the same way.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "d0afa7399b5990fa45f7be5a08afb2e9db662902f7653262d81dcd5a27c082c7";
+    "8bb0ae29a35b65263f313760897643299b2b2bb7ff483d3631d65c6e7746ea4b";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5555,13 +5555,14 @@ const DATABASE_STRUCTURE_CATEGORIES: [&str; 12] = [
 // alias assertion); no REFERENCE field.
 // MT-150 re-pin: loom_edges.event_ledger_event_id (+1 field, +1 REFERENCE field, +1 explicit
 // record::exists assertion) and idx_loom_edges_event (+1 named index); no new table.
-const TABLE_DEFINITION_COUNT: usize = 316;
+const TABLE_DEFINITION_COUNT: usize = 326;
 // MT-141 V2-R2 re-pin: +2 fields (knowledge_crdt_ai_edit_proposals.applied_update_id /
 // applied_update_sha256); pin_order and the quick-switcher kind unions changed in place.
 // MT-158 re-pin: +2 fields (mt_iterations.owner_account_id, dependencies.owner_account_id; D-154-3
 // extension).
-// Revision 173: +9 (who made a workspace claim), +2 (automatic saves of a note), +1 (whose layout it is).
-const SOURCE_FIELD_DEFINITION_COUNT: usize = 3753;
+// Revision 173: +9 (who made a workspace claim), +2 (automatic saves of a note), +1 (whose layout it is),
+// +110 (MT-225).
+const SOURCE_FIELD_DEFINITION_COUNT: usize = 3863;
 const FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT: usize = 253;
 const FLEXIBLE_FIELD_DEFINITION_COUNT: usize = 194;
 const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 2] = [
@@ -5571,19 +5572,19 @@ const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 2] = [
 const AUTHORED_FIELD_DEFINITION_COUNT: usize =
     SOURCE_FIELD_DEFINITION_COUNT + FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT;
 // SurrealDB 3.2 reuses an existing (table, field path) for a collection subtype.
-// The canonical 63 generated identities include one already authored wildcard:
-// authenticated_sessions.delegation_grant_edges.*. Only 62 add catalog fields.
+// The canonical 67 generated identities include one already authored wildcard:
+// authenticated_sessions.delegation_grant_edges.*. Only 66 add catalog fields.
 // Independent166 INFO remains unmeasured.
-const ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT: usize = 62;
+const ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT: usize = 66;
 const FIELD_DEFINITION_COUNT: usize =
     AUTHORED_FIELD_DEFINITION_COUNT + ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT;
 // MT-168: +1 index (protected_resources_parent_idx). Revision 173: +2 (idx_knowledge_sources_rich_document,
-// resource_grants_resource_idx).
-const INDEX_DEFINITION_COUNT: usize = 865;
+// resource_grants_resource_idx), +33 (MT-225).
+const INDEX_DEFINITION_COUNT: usize = 898;
 const EVENT_DEFINITION_COUNT: usize = 50;
 const VIEW_DEFINITION_COUNT: usize = 2;
 const SEQUENCE_DEFINITION_COUNT: usize = 2;
-const ACCESS_DEFINITION_COUNT: usize = 4;
+const ACCESS_DEFINITION_COUNT: usize = 6;
 // MT-158 re-pin: +1 function (fn::mt158_dependency_graph_scope).
 // MT-159: +2 functions (fn::mt159_locus_key_id, fn::mt159_locus_key_is_own).
 // MT-166: +1 function (fn::mt166_resource_select_grant).
@@ -5596,9 +5597,9 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // Revision 173: +6 (fn::mt154_workflow_event, fn::mt064_own_proposal_read, fn::mt167_module_node, fn::mt154_claim_origin,
 // fn::mt154_claim_receipt, fn::mt154_workspace_claim).
 const FUNCTION_DEFINITION_COUNT: usize = 187;
-const SOURCE_TABLE_COUNT: usize = 313;
+const SOURCE_TABLE_COUNT: usize = 323;
 const SOURCE_VIEW_COUNT: usize = 2;
-const SOURCE_NAMED_INDEX_COUNT: usize = 593;
+const SOURCE_NAMED_INDEX_COUNT: usize = 626;
 const SURREAL_PRIMARY_KEY_INDEX_COUNT: usize = 271;
 const SURREAL_BOOTSTRAP_STATE_TABLE_COUNT: usize = 1;
 const SURREAL_BOOTSTRAP_STATE_INDEX_COUNT: usize = 1;
@@ -5608,7 +5609,7 @@ const SURREAL_BOOTSTRAP_STATE_INDEX_COUNT: usize = 1;
 #[cfg(test)]
 const REFERENCE_FIELD_COUNT: usize = 424;
 const EXPLICIT_REFERENCE_EXISTENCE_ASSERTION_COUNT: usize = 419;
-const RECORD_ID_ALIAS_ASSERTION_COUNT: usize = 245;
+const RECORD_ID_ALIAS_ASSERTION_COUNT: usize = 255;
 
 static BOOTSTRAP_MUTEX: Mutex<()> = Mutex::const_new(());
 
@@ -6586,6 +6587,12 @@ const TABLE_NAMES: [&str; TABLE_DEFINITION_COUNT] = [
     "fems_memory_proposal_request_id_rekey",
     "fems_memory_proposals",
     "fems_workspace_write_anchors",
+    "flight_recorder_access_config",
+    "flight_recorder_diagnostics",
+    "flight_recorder_events",
+    "flight_recorder_fr_events",
+    "flight_recorder_terminal_output",
+    "flight_recorder_tool_payloads",
     "governance_check_runs",
     "handshake_schema_state",
     "kb003_promotion_decisions",
@@ -6702,13 +6709,17 @@ const TABLE_NAMES: [&str; TABLE_DEFINITION_COUNT] = [
     "protected_resources",
     "replay_candidates",
     "resource_grants",
+    "role_mailbox_body_artifacts",
     "role_mailbox_claim_lease",
     "role_mailbox_handoff_bundle",
     "role_mailbox_message",
+    "role_mailbox_messages",
     "role_mailbox_thread",
+    "role_mailbox_threads",
     "session_exchange_credentials",
     "skill_log_entry",
     "skill_log_file_ref",
+    "spec_session_log_entries",
     "stage_capture_artifacts",
     "storage_graph_anchors",
     "user_manual_anchors",
@@ -14856,7 +14867,7 @@ mod tests {
         let (authored_subtype_fields, generated_subtype_fields) =
             generated_collection_subtype_field_identities(SCHEMA);
         assert_eq!(authored_subtype_fields.len(), AUTHORED_FIELD_DEFINITION_COUNT);
-        assert_eq!(generated_subtype_fields.len(), 62);
+        assert_eq!(generated_subtype_fields.len(), 66);
         let authored_subtype_overlap = generated_subtype_fields
             .intersection(&authored_subtype_fields)
             .cloned()
@@ -15837,7 +15848,8 @@ mod tests {
         // kernel_micro_task_job, fn::mt154_workflow_event and fn::mt154_workspace_event).
         // Revision 173: +43 shared declarations that revision 172 had not changed: the 18 new ones of the schema parts of
         // MT-064, MT-154, MT-167, MT-168, the automatic saves and the layout per person, and the 25 of FIRST_CHANGED.
-        assert_eq!(changed.len(), if production { 529 } else { 254 });
+        // Revision 173: +155 shared declarations of MT-225.
+        assert_eq!(changed.len(), if production { 684 } else { 409 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {
@@ -19695,11 +19707,9 @@ mod schema_writer_field_guard_tests {
         // upgrade removes; an upgrade test first runs its own DEFINE FIELD migration_file.
         ("src/storage/surreal/schema.rs", "knowledge_schema_registry", "migration_file", 2),
     ];
-    /// Literal writes to tables outside the composed catalog: DuckDB SQL (not SurrealDB) and
+    /// Literal writes to tables outside the composed catalog:
     /// test-store probe or sentinel tables that no test module defines itself. (path, table, exact count)
     const NON_CATALOG_TABLE_WRITES: &[(&str, &str, usize)] = &[
-        ("src/flight_recorder/duckdb.rs", "events", 1), // DuckDB SQL
-        ("src/role_mailbox.rs", "role_mailbox_messages", 1), // DuckDB SQL
         ("src/storage/surreal/schema.rs", "preexisting", 2), // upgrade-test sentinel on a test store
         ("src/storage/surreal/test_inspector.rs", "mt024_scope_sentinel", 1), // inspector sentinel
         ("src/storage/tests.rs", "sync_probe", 1), // test-store durability probe

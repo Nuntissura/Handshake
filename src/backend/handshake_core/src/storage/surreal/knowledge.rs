@@ -3041,9 +3041,38 @@ impl KnowledgeStore for SurrealDatabase {
         &self,
         root_id: &str,
     ) -> StorageResult<Vec<KnowledgeSource>> {
+        const FILES: &str = "SELECT * FROM knowledge_sources WHERE root_id = type::record('knowledge_source_roots', $root_id) ORDER BY relative_path ASC;";
+        // MT-167: a folder can hold thousands of files, and the store asks the select permission for each of them.
+        if let Some(workspace_id) =
+            super::owner_index_write::index_writer().and_then(|scope| scope.workspace_id)
+        {
+            let readable = super::readable_rows::readable_rows(self.storage(), &workspace_id)
+                .await?
+                .unwrap_or_default();
+            let rows: Vec<SourceRecord> = super::readable_rows::owner_rows(
+                self.storage(),
+                FILES,
+                serde_json::json!({"root_id": root_id}),
+            )
+            .await?;
+            return rows
+                .into_iter()
+                .map(source_to_domain)
+                .filter(|source| {
+                    source.as_ref().map_or(true, |source| {
+                        source.workspace_id == workspace_id
+                            && matches!(
+                                source.source_kind,
+                                KnowledgeSourceKind::File | KnowledgeSourceKind::RichDocument
+                            )
+                            && readable.reads_source(&source.source_id)
+                    })
+                })
+                .collect();
+        }
         let rows: Vec<SourceRecord> = query_rows(
             self.storage(),
-            "SELECT * FROM knowledge_sources WHERE root_id = type::record('knowledge_source_roots', $root_id) ORDER BY relative_path ASC;",
+            FILES,
             vec![b("root_id", root_id.to_owned())],
         )
         .await?;

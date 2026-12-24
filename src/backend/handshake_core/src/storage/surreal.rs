@@ -77,6 +77,7 @@ mod mt136_proof_harness;
 mod mt136_registry_integrity_proof;
 #[cfg(any(test, feature = "surreal-test-support"))]
 mod mt136_rich_document_delete_proof;
+pub(crate) mod owner_index_write;
 mod preferences;
 #[cfg(any(test, feature = "test-utils"))]
 pub use preferences::mt196_local_execution_authority_contract as work_profile_contract_test_support;

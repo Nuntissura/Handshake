@@ -2302,7 +2302,7 @@ impl ParallelSwarmStateRecoveryStore {
     /// The answer when an active claim already holds the workspace. It reads with the signed-in person's own
     /// rights, so it names only an own earlier claim; for a foreign one the answer stays the constant denial.
     async fn workspace_claim_refusal(&self, workspace_id: &str) -> StateRecoveryError {
-        let own: StateRecoveryResult<Option<ClaimRow>> = self
+        let own: Result<Option<ClaimRow>, SurrealStorageError> = self
             .query_first(
                 "SELECT * FROM knowledge_agent_worktree_claims \
                  WHERE workspace_id = $workspace_id AND scope_kind = 'workspace' \

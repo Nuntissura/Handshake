@@ -986,6 +986,55 @@ async fn mounted_first_owner_workspace_create_persists_original_receipt_and_gran
     panic!("mounted first-owner proof failed phase={phase} logout={logout} drained={drained} closure={closure}");
 }
 
+/// A background run, the same folder again, one saved file and one removed file.
+#[tokio::test]
+async fn a_folder_is_indexed_in_the_background_and_kept_up_to_date() {
+    let MountedIndexAccountFixture { _binding, backend: _backend, state: _state, router, headers, session: _ } =
+        mounted_index_account_fixture(false).await;
+    let (status, workspace) = request(&router, "POST", "/workspaces", &headers, json!({"name": "Background index"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{workspace}");
+    let index = format!("/workspaces/{}/code-nav/index", workspace["id"].as_str().unwrap());
+    let files = tempfile::tempdir_in(crate::storage::tests::test_store_root().unwrap()).unwrap();
+    std::fs::write(files.path().join("a.rs"), "pub fn first() -> u32 { 1 }\n").unwrap();
+    std::fs::write(files.path().join("b.rs"), "pub fn second() -> u32 { 2 }\n").unwrap();
+
+    let mut symbols = None;
+    // The third run finds out whether the second one left the stored files as they were.
+    for unchanged in [0, 2, 2] {
+        let (status, started) = request(&router, "POST", &index, &headers,
+            json!({"root_path": files.path(), "background": true})).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            loop {
+                let (_, progress) = request(&router, "GET", &format!("{index}/status"), &headers, Value::Null).await;
+                if progress["state"] != "running" {
+                    return progress;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }).await.expect("the run ends");
+        assert_eq!(ended["state"], "completed", "{ended}");
+        assert_eq!(ended["run_id"], started["run_id"]);
+        assert_eq!((&ended["files_total"], &ended["files_done"]), (&json!(2), &json!(2)), "{ended}");
+        assert_eq!(ended["files_unchanged"], unchanged, "{ended}");
+        assert_eq!(ended["symbol_count"], *symbols.get_or_insert(ended["symbol_count"].clone()), "{ended}");
+        let (status, _) = request(&router, "POST", &format!("{index}/stop"), &headers,
+            json!({"run_id": started["run_id"]})).await;
+        assert_eq!(status, StatusCode::CONFLICT, "the run has ended");
+    }
+
+    std::fs::write(files.path().join("a.rs"), "pub fn first() -> u32 { 1 }\npub fn third() -> u32 { 3 }\n").unwrap();
+    std::fs::remove_file(files.path().join("b.rs")).unwrap();
+    let (status, saved) = request(&router, "POST", &index, &headers,
+        json!({"root_path": files.path(), "paths": ["a.rs", "b.rs"]})).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["files_indexed"], 1, "{saved}");
+    assert!(saved["symbol_count"].as_u64() >= Some(2), "{saved}");
+    let (status, again) = request(&router, "POST", &index, &headers, json!({"root_path": files.path()})).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!((&again["files_indexed"], &again["files_unchanged"]), (&json!(1), &json!(1)), "{again}");
+}
+
 #[tokio::test]
 async fn mounted_index_account_source_witness_revocation_and_workspace_delete() {
     let MountedIndexAccountFixture { _binding, backend: _backend, state, router, headers, session } =

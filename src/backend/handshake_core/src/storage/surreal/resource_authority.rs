@@ -5665,7 +5665,7 @@ impl ResourceAction {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResourceKind {
     Workspace,
@@ -6077,6 +6077,40 @@ pub(crate) struct OwnedIndexResource {
     pub locator_hash: String,
 }
 
+impl OwnedIndexResource {
+    /// `parent` is the resource above the new one and the grant that lets the person create there; `delete_parent_grant`
+    /// lets them delete there too. `login` is the login with its account, principal and space.
+    pub(super) fn new(
+        kind: ResourceKind,
+        external_id: String,
+        parent: (RecordId, RecordId),
+        delete_parent_grant: Option<RecordId>,
+        login: (RecordId, RecordId, RecordId, RecordId),
+        policy_version: i64,
+        delegation_chain: Vec<String>,
+    ) -> Self {
+        let (session, account, principal, space) = login;
+        Self {
+            resource: RecordId::new("protected_resources", Uuid::now_v7().to_string()),
+            grant: RecordId::new("resource_grants", Uuid::now_v7().to_string()),
+            parent: parent.0,
+            parent_grant: parent.1,
+            delete_parent_grant,
+            kind: kind.as_str().to_owned(),
+            locator_hash: hex::encode(Sha256::digest(
+                format!("{}:{external_id}", kind.as_str()).as_bytes(),
+            )),
+            external_id,
+            session,
+            account,
+            principal,
+            space,
+            policy_version,
+            delegation_chain,
+        }
+    }
+}
+
 impl SurrealStorage {
     pub(crate) async fn prepare_owned_index_resource(
         &self,
@@ -6129,25 +6163,54 @@ impl SurrealStorage {
                 "authentication denied",
             ));
         }
-        Ok(Some(OwnedIndexResource {
-            resource: RecordId::new("protected_resources", Uuid::now_v7().to_string()),
-            grant: RecordId::new("resource_grants", Uuid::now_v7().to_string()),
-            parent: RecordId::new("protected_resources", parent.resource_id),
-            parent_grant: RecordId::new("resource_grants", parent.grant_id),
-            delete_parent_grant: delete_parent
-                .map(|decision| RecordId::new("resource_grants", decision.grant_id)),
-            kind: kind.as_str().to_owned(),
-            external_id: external_id.to_owned(),
-            session: RecordId::new("authenticated_sessions", parent.session_id),
-            account: RecordId::new("local_accounts", parent.account_id),
-            principal: RecordId::new("principals", parent.principal_id),
-            space: RecordId::new("access_spaces", parent.access_space_id),
-            policy_version: parent.policy_version,
-            delegation_chain: parent.delegation_chain,
-            locator_hash: hex::encode(Sha256::digest(
-                format!("{}:{external_id}", kind.as_str()).as_bytes(),
-            )),
-        }))
+        Ok(Some(OwnedIndexResource::new(
+            kind,
+            external_id.to_owned(),
+            (
+                RecordId::new("protected_resources", parent.resource_id),
+                RecordId::new("resource_grants", parent.grant_id),
+            ),
+            delete_parent.map(|decision| RecordId::new("resource_grants", decision.grant_id)),
+            (
+                RecordId::new("authenticated_sessions", parent.session_id),
+                RecordId::new("local_accounts", parent.account_id),
+                RecordId::new("principals", parent.principal_id),
+                RecordId::new("access_spaces", parent.access_space_id),
+            ),
+            parent.policy_version,
+            parent.delegation_chain,
+        )))
+    }
+
+    /// Records that `login` was refused an index write in the workspace.
+    pub(super) async fn audit_refused_index_write(&self, login: RecordId, workspace_id: &str) {
+        #[derive(SurrealValue)]
+        struct Login {
+            login: RecordId,
+        }
+        let request = AuthorizationRequest {
+            session_token: String::new(),
+            channel_binding_hash: None,
+            capability_id: "memory.propose".to_owned(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: workspace_id.to_owned(),
+            action: ResourceAction::Create,
+        };
+        let session = super::readable_rows::owner_rows::<SessionAuthorityRow, _>(
+            self,
+            "SELECT account_id, principal_id, id AS session_id, access_space_id, delegation_chain, policy_version FROM $login;",
+            Login { login },
+        )
+        .await
+        .ok()
+        .and_then(|mut rows| rows.pop());
+        let decision_id = Uuid::now_v7().to_string();
+        if let Err(error) = self
+            .audit_authorization(&decision_id, &request, None, session.as_ref(), "deny")
+            .await
+        {
+            tracing::error!(%error, "a refused index write has no audit row");
+        }
     }
 }
 

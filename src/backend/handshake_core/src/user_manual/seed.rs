@@ -1420,7 +1420,7 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  process ledger and Palmistry) keep their own schema files in the same directory. \
                  Startup proves the exact bytes of the global schema against a pinned SHA-256, parses \
                  the same source into a sorted semantic catalog, and verifies exact identities and \
-                 counts for 316 tables, 4,006 authored fields, 865 indexes, 50 events, two views, and \
+                 counts for 326 tables, 4,116 authored fields, 898 indexes, 50 events, two views, and \
                  two sequences. The \
                  live catalog is then read from the pinned SurrealDB 3.2 engine and compared with an \
                  exact structured fingerprint. A fresh embedded RocksDB bootstrap, adversarial \
@@ -1476,9 +1476,9 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                     ],
                     "revision_166_predecessor_pin": "EXPECTED_SCHEMA_INFO_SHA256",
                     "catalog_counts": {
-                        "tables": 316,
-                        "authored_fields": 4006,
-                        "indexes": 865,
+                        "tables": 326,
+                        "authored_fields": 4116,
+                        "indexes": 898,
                         "events": 50,
                         "views": 2,
                         "sequences": 2
@@ -2444,7 +2444,7 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  |---|---|\n\
                  | documents | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `forbidden`, `not_found`, `conflict` (409), `receipt_build_failed`, `internal_error` |\n\
                  | ingestion | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `conflict`, `policy_denied`, `io_error`, `not_found`, `internal_error` |\n\
-                 | code-nav | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `policy_denied`, `io_error`, `not_found`, `serialize_failed`, `receipt_build_failed`, `quiet_receipt_failed`, `internal_error` |\n\
+                 | code-nav | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `path_already_indexed`, `index_running`, `not_running`, `policy_denied`, `io_error`, `not_found`, `serialize_failed`, `receipt_build_failed`, `quiet_receipt_failed`, `internal_error` |\n\
                  | retrieval / memory | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `not_found`, `receipt_build_failed`, `internal_error` |\n\
                  | Notes/Loom | `HSK-403-PROTECTED-RESOURCE`, `HSK-400-LOOM-VALIDATION`, `workspace_not_found`/`not_found`, `HSK-403-SILENT-EDIT`, \
                  `HSK-500-LOOM`; request-specific 400: `HSK-400-LOOM-AI-ACTOR`, `HSK-400-LOOM-AI-NO-BLOCKS`, \

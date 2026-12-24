@@ -31,7 +31,7 @@
 //! No SQLite, no external LSP. The engine reuses the shared embedded
 //! [`SurrealDatabase`] handle.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 #[cfg(feature = "test-utils")]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,8 +51,12 @@ use crate::storage::knowledge::{
     NewKnowledgeEntity, NewKnowledgeSource, NewKnowledgeSpan, UpsertKnowledgeCodeFile,
 };
 use crate::storage::surreal::event_ledger::{append, prepare_event, LedgerWrite, LedgerBulkInsert};
-use crate::storage::surreal::resource_authority::{OwnedIndexResource, ResourceKind};
-use crate::knowledge_ingestion::engine::{owned_index_authority_sql, scoped_index_payload, index_batch_may_run_again, index_batch_pause, index_write_fences};
+use crate::storage::surreal::owner_index_write::{
+    checked_sources, index_writer, run_sources, stored_index_rows, write_index_portion, IndexPortion,
+    PortionCodeFile, PortionEdge, PortionEntity, MODULE_KEY,
+};
+use crate::storage::surreal::resource_authority::{OwnedIndexResource, RecordUserScope, ResourceKind};
+use crate::knowledge_ingestion::engine::{owned_index_authority_sql, scoped_index_payload, index_batch_may_run_again, index_batch_pause, index_write_fences, INDEX_PORTION_FILES};
 use crate::storage::surreal::SurrealDatabase;
 use crate::storage::{Database, StorageError};
 use crate::swarm_orchestration::state_recovery::{
@@ -501,48 +505,49 @@ struct CleanCodeFileRow {
     last_index_receipt_event_id: Option<RecordId>,
 }
 
-#[derive(SurrealValue)]
-struct ExistingCleanCodeLookupBindings {
-    workspace: RecordId,
-    entity_keys: Vec<String>,
-    relationship_ids: Vec<String>,
-    source_ids: Vec<RecordId>,
-}
+/// The same rows, written by the store owner after the rights were checked.
+const WRITE_CODE_PORTION: &str = concat!("\
+    INSERT INTO knowledge_entities $new_entities RETURN NONE; \
+    FOR $entity IN $stored_entities { UPDATE $entity.id SET \
+      display_name = $entity.display_name, detection_provenance = $entity.detection_provenance, \
+      primary_source_id = $entity.primary_source_id, last_detected_in_run = $entity.last_detected_in_run, \
+      lifecycle_state = $entity.lifecycle_state, updated_at = time::now() RETURN NONE; }; \
+    INSERT INTO knowledge_code_files $new_code_files RETURN NONE; \
+    FOR $file IN $stored_code_files { UPDATE $file.id SET \
+      file_entity_id = $file.file_entity_id, language = $file.language, \
+      indexed_content_hash = $file.indexed_content_hash, parser_version = $file.parser_version, \
+      parse_status = $file.parse_status, stale = $file.stale, \
+      symbols_indexed = $file.symbols_indexed, edges_indexed = $file.edges_indexed, \
+      failure_detail = $file.failure_detail, last_indexed_in_run = $file.last_indexed_in_run, \
+      last_index_receipt_event_id = $file.last_index_receipt_event_id, \
+      updated_at = time::now() RETURN NONE; }; \
+    INSERT INTO knowledge_spans $spans RETURN NONE; \
+    ", replace_source_evidence_sql!(), " \
+    INSERT INTO knowledge_entity_spans $entity_spans RETURN NONE; \
+    INSERT INTO knowledge_edges $new_edges RETURN NONE; \
+    FOR $edge IN $stored_edges { UPDATE $edge.id SET \
+      confidence = $edge.confidence, extractor_version = $edge.extractor_version, \
+      last_seen_in_run = $edge.last_seen_in_run, lifecycle_state = $edge.lifecycle_state, \
+      updated_at = time::now() RETURN NONE; }; \
+    INSERT INTO knowledge_edge_spans $edge_spans RETURN NONE; \
+    UPDATE $sources SET parser_status = 'parsed', extraction_status = 'extracted', \
+      last_index_receipt_event_id = $receipt, updated_at = time::now() RETURN NONE;");
 
 #[derive(SurrealValue)]
-struct ExistingCleanCodeEntityRow {
-    record_id: String,
-    entity_kind: String,
-    entity_key: String,
+struct CodePortionBindings {
+    new_entities: Vec<CleanCodeEntityRow>,
+    stored_entities: Vec<CleanCodeEntityRow>,
+    new_code_files: Vec<CleanCodeFileRow>,
+    stored_code_files: Vec<CleanCodeFileRow>,
+    spans: Vec<CleanCodeSpanRow>,
+    evidence_scopes: Vec<SourceEvidenceScope>,
+    entity_spans: Vec<CleanCodeEntitySpanRow>,
+    new_edges: Vec<CleanCodeEdgeRow>,
+    stored_edges: Vec<CleanCodeEdgeRow>,
+    edge_spans: Vec<CleanCodeEdgeSpanRow>,
+    sources: Vec<RecordId>,
+    receipt: RecordId,
 }
-
-#[derive(SurrealValue)]
-struct ExistingCleanCodeEdgeRow {
-    record_id: String,
-    relationship_id: String,
-}
-
-#[derive(SurrealValue)]
-struct ExistingCleanCodeFileRow {
-    record_id: String,
-    source_id: String,
-}
-
-#[derive(SurrealValue)]
-struct ExistingCleanCodeRows {
-    entities: Vec<ExistingCleanCodeEntityRow>,
-    edges: Vec<ExistingCleanCodeEdgeRow>,
-    code_files: Vec<ExistingCleanCodeFileRow>,
-}
-
-const LOAD_EXISTING_CLEAN_CODE_ROWS: &str = "RETURN { \
-    entities: (SELECT record::id(id) AS record_id, entity_kind, entity_key \
-      FROM knowledge_entities WHERE workspace_id = $workspace AND entity_key IN $entity_keys), \
-    edges: (SELECT record::id(id) AS record_id, relationship_id \
-      FROM knowledge_edges WHERE workspace_id = $workspace AND relationship_id IN $relationship_ids), \
-    code_files: (SELECT record::id(id) AS record_id, record::id(source_id) AS source_id \
-      FROM knowledge_code_files WHERE workspace_id = $workspace AND source_id IN $source_ids) \
-    };";
 
 const PERSIST_CLEAN_CODE_BATCH: &str = concat!("BEGIN TRANSACTION; \
     IF array::len((INSERT INTO knowledge_entities $entities ON DUPLICATE KEY UPDATE \
@@ -822,19 +827,18 @@ impl CodeIndexEngine {
         Ok(stored.event_id)
     }
 
-    async fn append_terminal_receipt_event(
+    /// The event that ends a run; `source_ids` are the files of a run that a signed-in person started.
+    async fn terminal_receipt_event(
         &self,
         ctx: &CodeIndexContext,
         event_type: KernelEventType,
         index_run_id: &str,
         kind: &str,
-    ) -> CodeIndexResult<String> {
+        source_ids: Option<Value>,
+    ) -> CodeIndexResult<NewKernelEvent> {
         let mut payload = json!({"kind": kind, "index_run_id": index_run_id});
-        if crate::storage::surreal::current_record_user_scope().is_some() {
-            let run = self.db.get_knowledge_index_run(index_run_id).await?
-                .ok_or(StorageError::Validation("HSK-403-PROTECTED-RESOURCE"))?;
-            payload["source_ids"] = run.scope.get("source_ids").cloned()
-                .ok_or(StorageError::Validation("HSK-403-PROTECTED-RESOURCE"))?;
+        if let Some(source_ids) = source_ids {
+            payload["source_ids"] = source_ids;
         }
         let payload = scoped_index_payload(self.db.storage(), payload).await?;
         let mut builder = NewKernelEvent::builder(
@@ -850,11 +854,100 @@ impl CodeIndexEngine {
         if let Some(correlation_id) = &ctx.correlation_id {
             builder = builder.correlation_id(correlation_id.clone());
         }
-        let event = builder
+        builder
             .build()
-            .map_err(|err| CodeIndexError::Kernel(err.to_string()))?;
-        let stored = self.db.append_kernel_event(event).await?;
-        Ok(stored.event_id)
+            .map_err(|err| CodeIndexError::Kernel(err.to_string()))
+    }
+
+    /// Ends a run as the store owner: the rights on all its files are asked once, then the event and the run are
+    /// written together.
+    async fn finish_run_as_owner(
+        &self,
+        ctx: &CodeIndexContext,
+        writer: RecordUserScope,
+        index_run_id: &str,
+        event_type: KernelEventType,
+        kind: &str,
+        outcome: &KnowledgeIndexRunOutcome,
+    ) -> CodeIndexResult<()> {
+        #[derive(SurrealValue)]
+        struct Bindings {
+            run: RecordId,
+            source_ids: Vec<String>,
+            run_state: String,
+            sources_seen: i64,
+            sources_indexed: i64,
+            spans_extracted: i64,
+            entities_detected: i64,
+            edges_written: i64,
+            claims_written: i64,
+            error_capture: Option<Value>,
+            receipt: RecordId,
+        }
+        let denied = || StorageError::Validation("HSK-403-PROTECTED-RESOURCE");
+        let workspace_id = writer.workspace_id.clone().ok_or_else(denied)?;
+        let run = RecordId::new("knowledge_index_runs", index_run_id.to_owned());
+        let counts = outcome.counts();
+        let mut attempt = 1;
+        loop {
+            let source_ids = run_sources(self.db.storage(), &workspace_id, index_run_id).await?;
+            let any = [
+                counts.sources_seen,
+                counts.sources_indexed,
+                counts.spans_extracted,
+                counts.entities_detected,
+                counts.edges_written,
+            ]
+            .iter()
+            .any(|count| *count > 0);
+            if any && source_ids.is_empty() {
+                return Err(denied().into());
+            }
+            let event = self
+                .terminal_receipt_event(
+                    ctx,
+                    event_type.clone(),
+                    index_run_id,
+                    kind,
+                    Some(json!(source_ids)),
+                )
+                .await?;
+            let (_, event) = prepare_event(event)?;
+            let bindings = Bindings {
+                run: run.clone(),
+                source_ids: source_ids.clone(),
+                run_state: outcome.state().as_str().to_owned(),
+                sources_seen: i64::from(counts.sources_seen),
+                sources_indexed: i64::from(counts.sources_indexed),
+                spans_extracted: i64::from(counts.spans_extracted),
+                entities_detected: i64::from(counts.entities_detected),
+                edges_written: i64::from(counts.edges_written),
+                claims_written: i64::from(counts.claims_written),
+                error_capture: outcome.error_capture().cloned(),
+                receipt: event.record.clone(),
+            };
+            let portion = IndexPortion {
+                run: Some(run.clone()),
+                changes_run: true,
+                sources: checked_sources(source_ids),
+                event: Some(event),
+                ..IndexPortion::default()
+            };
+            let written = write_index_portion(
+                self.db.storage(),
+                writer.clone(),
+                portion,
+                "UPDATE $run SET scope.source_ids = $source_ids, run_state = $run_state, sources_seen = $sources_seen, sources_indexed = $sources_indexed, spans_extracted = $spans_extracted, entities_detected = $entities_detected, edges_written = $edges_written, claims_written = $claims_written, error_capture = $error_capture, finish_receipt_event_id = $receipt, restart_checkpoint = NONE, finished_at = time::now() RETURN NONE;",
+                bindings,
+            )
+            .await;
+            match written {
+                Err(error) if index_batch_may_run_again(attempt, &error) => {}
+                result => return Ok(result?),
+            }
+            index_batch_pause(attempt).await;
+            attempt += 1;
+        }
     }
 
     /// Start a code-index run (reuses the shared knowledge_index_runs
@@ -933,6 +1026,30 @@ impl CodeIndexEngine {
 
     pub(crate) async fn bind_run_sources(&self, index_run_id: &str, source_ids: Vec<String>) -> CodeIndexResult<()> {
         if crate::storage::surreal::current_record_user_scope().is_none() { return Ok(()); }
+        if let Some(writer) = index_writer() {
+            #[derive(SurrealValue)]
+            struct Bindings { run: RecordId, source_ids: Vec<String> }
+            let run = RecordId::new("knowledge_index_runs", index_run_id.to_owned());
+            let mut attempt = 1;
+            loop {
+                let portion = IndexPortion {
+                    run: Some(run.clone()),
+                    changes_run: true,
+                    sources: checked_sources(source_ids.iter().cloned()),
+                    ..IndexPortion::default()
+                };
+                let bindings = Bindings { run: run.clone(), source_ids: source_ids.clone() };
+                match write_index_portion(self.db.storage(), writer.clone(), portion,
+                    "UPDATE $run SET scope.source_ids = $source_ids RETURN NONE;", bindings).await {
+                    Err(error) if index_batch_may_run_again(attempt, &error) => {}
+                    result => return result.map_err(|error| {
+                        stage_error("bind_run_sources.update_scope", "", None, error)
+                    }),
+                }
+                index_batch_pause(attempt).await;
+                attempt += 1;
+            }
+        }
         #[derive(SurrealValue)]
         struct Bindings { run: RecordId, source_ids: Vec<String> }
         let bindings = Bindings { run: RecordId::new("knowledge_index_runs", index_run_id.to_owned()), source_ids };
@@ -1001,8 +1118,26 @@ impl CodeIndexEngine {
                 "code_index_run_cancelled",
             ),
         };
-        let finish_receipt_event_id = self
-            .append_terminal_receipt_event(ctx, event_type, index_run_id, kind)
+        if let Some(writer) = index_writer() {
+            return self
+                .finish_run_as_owner(ctx, writer, index_run_id, event_type, kind, &outcome)
+                .await
+                .map_err(|error| stage_error("finish_run.as_owner", "", None, error));
+        }
+        let append = async {
+            let source_ids = if crate::storage::surreal::current_record_user_scope().is_some() {
+                let run = self.db.get_knowledge_index_run(index_run_id).await?;
+                let source_ids = run.and_then(|run| run.scope.get("source_ids").cloned());
+                Some(source_ids.ok_or(StorageError::Validation("HSK-403-PROTECTED-RESOURCE"))?)
+            } else {
+                None
+            };
+            let event = self
+                .terminal_receipt_event(ctx, event_type, index_run_id, kind, source_ids)
+                .await?;
+            Ok::<_, CodeIndexError>(self.db.append_kernel_event(event).await?.event_id)
+        };
+        let finish_receipt_event_id = append
             .await
             .map_err(|error| stage_error("finish_run.append_terminal_receipt", "", None, error))?;
         self.db
@@ -1065,7 +1200,7 @@ impl CodeIndexEngine {
     /// Use one embedded-SurrealDB transaction for the narrow clean-code shape
     /// exercised by large repository indexing. A richer or damaged file is handed
     /// back in `per_file` for the established per-file writer, which keeps its
-    /// complete relationship, test-mapping, config, and failure semantics. Such a
+    /// complete relationship, config, and failure semantics. Such a
     /// file does not take its siblings out of the batch.
     pub(crate) async fn try_index_prepared_batch(
         &self,
@@ -1074,33 +1209,54 @@ impl CodeIndexEngine {
         prepared: &[PreparedCodeNavFile],
         persisted_sources: &[(String, String)],
         index_run_id: &str,
-
     ) -> CodeIndexResult<PreparedBatchOutcome> {
-        let mut attempt = 1;
-        loop {
-            match self
-                .try_index_prepared_batch_once(
-                    ctx,
-                    workspace_id,
-                    prepared,
-                    persisted_sources,
-                    index_run_id,
-                )
-                .await
-            {
-                Err(CodeIndexError::Storage(error))
-                    if index_batch_may_run_again(attempt, &error) => {}
-                result => return result,
-            }
-            index_batch_pause(attempt).await;
-            attempt += 1;
+        if prepared.len() != persisted_sources.len() {
+            return Err(CodeIndexError::from(StorageError::Database(
+                "prepared files and persisted sources do not match".to_owned(),
+            )));
         }
+        let size = if index_writer().is_some() {
+            INDEX_PORTION_FILES
+        } else {
+            prepared.len().max(1)
+        };
+        let mut outcome = PreparedBatchOutcome {
+            written: Vec::with_capacity(prepared.len()),
+            per_file: Vec::new(),
+        };
+        let portions = prepared.chunks(size).zip(persisted_sources.chunks(size));
+        for (number, (files, sources)) in portions.enumerate() {
+            let mut attempt = 1;
+            let portion = loop {
+                match self
+                    .try_index_prepared_batch_once(
+                        ctx,
+                        workspace_id,
+                        number,
+                        files,
+                        sources,
+                        index_run_id,
+                    )
+                    .await
+                {
+                    Err(CodeIndexError::Storage(error))
+                        if index_batch_may_run_again(attempt, &error) => {}
+                    result => break result?,
+                }
+                index_batch_pause(attempt).await;
+                attempt += 1;
+            };
+            outcome.written.extend(portion.written);
+            outcome.per_file.extend(portion.per_file);
+        }
+        Ok(outcome)
     }
 
     async fn try_index_prepared_batch_once(
         &self,
         ctx: &CodeIndexContext,
         workspace_id: &str,
+        portion_number: usize,
         prepared: &[PreparedCodeNavFile],
         persisted_sources: &[(String, String)],
         index_run_id: &str,
@@ -1153,22 +1309,17 @@ impl CodeIndexEngine {
             let relationships = extract_relationships(&tree, text, &symbols);
             let test_mappings = extract_test_mappings(&tree, text, &symbols);
             docs.extend(operators);
-            // MT-167: passages and calls/implements/imports relationships are written in
-            // this same transaction below. Test mappings keep the per-file writer
-            // (validates edges are not mirrored here).
+            // MT-167: passages, relationships and test mappings are written in this same transaction below.
             let file_key = format!("file:{relative_path}");
-            let extras = if test_mappings.is_empty() {
-                batch_file_extras(
-                    language,
-                    relative_path,
-                    &file_key,
-                    &symbols,
-                    &docs,
-                    &relationships,
-                )
-            } else {
-                None
-            };
+            let extras = batch_file_extras(
+                language,
+                relative_path,
+                &file_key,
+                &symbols,
+                &docs,
+                &relationships,
+                &test_mappings,
+            );
             let Some((extras, relationships_written)) = extras else {
                 per_file.push((source_id.clone(), relative_path.clone()));
                 continue;
@@ -1293,58 +1444,39 @@ impl CodeIndexEngine {
         if writes.is_empty() {
             return Ok(PreparedBatchOutcome { written: Vec::new(), per_file });
         }
-        let entity_keys = writes
-            .iter()
-            .flat_map(|file| {
-                std::iter::once(file.file_key.clone())
-                    .chain(file.symbols.iter().map(|symbol| symbol.symbol_key.clone()))
-            })
-            .chain(file_extras.iter().flat_map(|extras| {
-                extras
-                    .concepts
-                    .iter()
-                    .map(|concept| concept.entity_key.clone())
-            }))
-            .collect();
-        let extra_relationship_ids = file_extras
-            .iter()
-            .flat_map(|extras| extras.edges.iter().map(|edge| edge.relationship_id.clone()));
-        let relationship_ids = writes
-            .iter()
-            .flat_map(|file| {
-                file.symbols
-                    .iter()
-                    .map(|symbol| symbol.relationship_id.clone())
-            })
-            .chain(extra_relationship_ids)
-            .collect();
-        let source_ids = writes.iter().map(|file| file.source.clone()).collect();
-        let lookup_bindings = ExistingCleanCodeLookupBindings {
-            workspace: RecordId::new("workspaces", workspace_id.to_owned()),
-            entity_keys,
-            relationship_ids,
-            source_ids,
-        };
+        let mut identities: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut relationship_ids = BTreeSet::new();
+        for (file, extras) in writes.iter().zip(&file_extras) {
+            identities
+                .entry("file".to_owned())
+                .or_default()
+                .insert(file.file_key.clone());
+            for symbol in &file.symbols {
+                identities
+                    .entry("symbol".to_owned())
+                    .or_default()
+                    .insert(symbol.symbol_key.clone());
+                relationship_ids.insert(symbol.relationship_id.clone());
+            }
+            for concept in &extras.concepts {
+                identities
+                    .entry("concept".to_owned())
+                    .or_default()
+                    .insert(concept.entity_key.clone());
+            }
+            relationship_ids.extend(extras.edges.iter().map(|edge| edge.relationship_id.clone()));
+        }
         let lookup_started = Instant::now();
-        let existing: Option<ExistingCleanCodeRows> = self
-            .db
-            .storage()
-            .with_data_operation(move |database| {
-                Box::pin(async move {
-                    database
-                        .query_first(LOAD_EXISTING_CLEAN_CODE_ROWS, lookup_bindings)
-                        .await
-                })
-            })
-            .await
-            .map_err(StorageError::from)
-            .map_err(|error| {
-                stage_error("try_index_prepared_batch.lookup_existing", workspace_id, None, error)
-            })?;
-        let existing = existing.ok_or_else(|| {
-            CodeIndexError::from(StorageError::Database(
-                "clean code batch existing-row lookup returned no result".to_owned(),
-            ))
+        let existing = stored_index_rows(
+            self.db.storage(),
+            workspace_id,
+            identities,
+            relationship_ids,
+            writes.iter().map(|file| file.source.clone()).collect(),
+        )
+        .await
+        .map_err(|error| {
+            stage_error("try_index_prepared_batch.lookup_existing", workspace_id, None, error)
         })?;
         tracing::info!(
             target: "handshake_core::code_nav_index",
@@ -1371,9 +1503,10 @@ impl CodeIndexEngine {
             .map(|row| (row.source_id, row.record_id))
             .collect::<HashMap<_, _>>();
         let scope = crate::storage::surreal::current_record_user_scope();
+        let writer = index_writer();
         let mut write_fences = Vec::new();
         let mut owned_resources = Vec::new();
-        for file in &writes {
+        for file in writes.iter().filter(|_| writer.is_none()) {
             write_fences.extend(index_write_fences(self.db.storage(), &file.source_id).await.map_err(
                 |error| stage_error("try_index_prepared_batch.index_write_fences", workspace_id, None, error),
             )?);
@@ -1425,7 +1558,7 @@ impl CodeIndexEngine {
             ctx.actor.clone(),
         )
         .aggregate("knowledge_code_index_run", index_run_id)
-        .idempotency_key(format!("knowledge-code-index-batch:{index_run_id}"))
+        .idempotency_key(format!("knowledge-code-index-batch:{index_run_id}:{portion_number}"))
         .source_component("knowledge_code_index")
         .payload(scoped_index_payload(self.db.storage(), json!({
             "kind": "code_files_indexed_batch",
@@ -1443,15 +1576,15 @@ impl CodeIndexEngine {
         let event = builder.build().map_err(|error| {
             stage_error("try_index_prepared_batch.build_receipt", workspace_id, None, CodeIndexError::Kernel(error.to_string()))
         })?;
-        let (stored_event, events) = if scope.is_some() {
+        let (stored_event, mut event) = if scope.is_some() {
             let (stored, write) = prepare_event(event).map_err(|error| {
                 stage_error("try_index_prepared_batch.prepare_receipt", workspace_id, None, error)
             })?;
-            (stored, vec![LedgerBulkInsert::from(write)])
+            (stored, Some(write))
         } else {
             (append(self.db.storage(), event).await.map_err(|error| {
                 stage_error("try_index_prepared_batch.append_receipt", workspace_id, None, error)
-            })?, Vec::new())
+            })?, None)
         };
         tracing::info!(
             target: "handshake_core::code_nav_index",
@@ -1713,38 +1846,127 @@ impl CodeIndexEngine {
                 edges_indexed: file.edges_indexed,
                 failure_detail: file.failure_detail,
                 last_indexed_in_run: index_run.clone(),
-                last_index_receipt_event_id: if scope.is_some() { None } else { Some(receipt) },
+                last_index_receipt_event_id: if scope.is_some() && writer.is_none() { None } else { Some(receipt) },
             });
             sources.push(file.source);
         }
-        let bindings = CleanCodeBatchBindings {
-            owned_resources, events, write_fences,
-            entities,
-            spans,
-            entity_spans,
-            edges,
-            edge_spans,
-            code_files,
-            sources,
-            receipt: stored_event,
-            evidence_scopes,
-        };
         let projection_started = Instant::now();
-        let _ = self
-            .db
-            .storage()
-            .with_data_operation(move |database| {
-                Box::pin(async move {
-                    database
-                        .query_values::<surrealdb::types::Value, _>(PERSIST_CLEAN_CODE_BATCH, bindings)
-                        .await
+        let written = if let Some(writer) = writer {
+            let stored_entities: HashSet<RecordId> = existing_entities
+                .values()
+                .map(|id| RecordId::new("knowledge_entities", id.clone()))
+                .collect();
+            let stored_edges: HashSet<RecordId> = existing_edges
+                .values()
+                .map(|id| RecordId::new("knowledge_edges", id.clone()))
+                .collect();
+            let stored_code_files: HashSet<RecordId> = existing_code_files
+                .values()
+                .map(|id| RecordId::new("knowledge_code_files", id.clone()))
+                .collect();
+            let portion = IndexPortion {
+                workspace_id: Some(workspace_id.to_owned()),
+                run: Some(index_run),
+                sources: checked_sources(outcomes.iter().map(|file| file.source_id.clone())),
+                entities: entities
+                    .iter()
+                    .map(|row| PortionEntity {
+                        id: row.id.clone(),
+                        kind: row.entity_kind.clone(),
+                        key: row.entity_key.clone(),
+                        primary_source: row.primary_source_id.clone(),
+                        stored: stored_entities.contains(&row.id),
+                    })
+                    .collect(),
+                edges: edges
+                    .iter()
+                    .map(|row| PortionEdge {
+                        id: row.id.clone(),
+                        relationship_id: row.relationship_id.clone(),
+                        source: row.source_entity_id.clone(),
+                        target: row.target_entity_id.clone(),
+                        stored: stored_edges.contains(&row.id),
+                    })
+                    .collect(),
+                spans: spans
+                    .iter()
+                    .map(|row| (row.id.clone(), row.source_id.clone()))
+                    .collect(),
+                entity_links: entity_spans
+                    .iter()
+                    .map(|row| (row.entity_id.clone(), row.span_id.clone()))
+                    .collect(),
+                edge_links: edge_spans
+                    .iter()
+                    .map(|row| (row.edge_id.clone(), row.span_id.clone()))
+                    .collect(),
+                code_files: code_files
+                    .iter()
+                    .map(|row| PortionCodeFile {
+                        id: row.id.clone(),
+                        source: row.source_id.clone(),
+                        stored: stored_code_files.contains(&row.id),
+                    })
+                    .collect(),
+                event: event.take(),
+                ..IndexPortion::default()
+            };
+            let (stored_entities, new_entities) = entities
+                .into_iter()
+                .partition(|row| stored_entities.contains(&row.id));
+            let (stored_edges, new_edges) = edges
+                .into_iter()
+                .partition(|row| stored_edges.contains(&row.id));
+            let (stored_code_files, new_code_files) = code_files
+                .into_iter()
+                .partition(|row| stored_code_files.contains(&row.id));
+            let bindings = CodePortionBindings {
+                new_entities,
+                stored_entities,
+                new_code_files,
+                stored_code_files,
+                spans,
+                evidence_scopes,
+                entity_spans,
+                new_edges,
+                stored_edges,
+                edge_spans,
+                sources,
+                receipt: stored_event,
+            };
+            write_index_portion(self.db.storage(), writer, portion, WRITE_CODE_PORTION, bindings)
+                .await
+        } else {
+            let bindings = CleanCodeBatchBindings {
+                owned_resources,
+                events: event.into_iter().map(LedgerBulkInsert::from).collect(),
+                write_fences,
+                entities,
+                spans,
+                entity_spans,
+                edges,
+                edge_spans,
+                code_files,
+                sources,
+                receipt: stored_event,
+                evidence_scopes,
+            };
+            self.db
+                .storage()
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<surrealdb::types::Value, _>(PERSIST_CLEAN_CODE_BATCH, bindings)
+                            .await
+                    })
                 })
-            })
-            .await
-            .map_err(StorageError::from)
-            .map_err(|error| {
-                stage_error("try_index_prepared_batch.projection", workspace_id, None, error)
-            })?;
+                .await
+                .map(|_| ())
+                .map_err(StorageError::from)
+        };
+        written.map_err(|error| {
+            stage_error("try_index_prepared_batch.projection", workspace_id, None, error)
+        })?;
         tracing::info!(
             target: "handshake_core::code_nav_index",
             stage = "try_index_prepared_batch.projection",
@@ -2723,7 +2945,7 @@ impl CodeIndexEngine {
         format: super::config_schema::ConfigFormat,
         index_run_id: Option<&str>,
     ) -> CodeIndexResult<CodeFileIndexOutcome> {
-        let parser_version = format!("config_extractor_v1/{}", config_format_str(format));
+        let parser_version = config_parser_version(format);
         let facts = match extract_config_facts(format, relative_path, text) {
             Ok(facts) => facts,
             Err(reason) => {
@@ -3037,10 +3259,21 @@ fn resolve_symbol_by_name(
     candidates.first().map(|(_, r)| r.entity_id.clone())
 }
 
+/// The version of the parser that reads this file, `None` when the code index does not read it.
+pub(crate) fn code_index_parser_version(relative_path: &str) -> Option<String> {
+    super::parser::detect_code_language(relative_path)
+        .map(|language| CodeParserAdapter::new(language).parser_version())
+        .or_else(|| detect_config_format(relative_path).map(config_parser_version))
+}
+
+fn config_parser_version(format: super::config_schema::ConfigFormat) -> String {
+    format!("config_extractor_v1/{}", config_format_str(format))
+}
+
 /// An imported module: one entity per workspace without a source, so files that import the same module meet
 /// there. `fn::mt167_module_node` in the schema recognizes it by this key; the right on the workspace decides.
 fn module_entity_key(module: &str) -> String {
-    format!("module:{module}")
+    format!("{MODULE_KEY}{module}")
 }
 
 fn import_module_provenance() -> Value {
@@ -3057,8 +3290,8 @@ fn import_module_provenance() -> Value {
 /// `resolve_symbol_by_name` unchanged (exact path, then sorted last segment). `None`
 /// when a row would fail the per-file writer's validation,
 /// so that file keeps the per-file path and its exact semantics. Returns the extras
-/// and the number of relationship edges written (the per-file `write_relationships`
-/// count).
+/// and the number of relationship and test edges written (the per-file `write_relationships`
+/// and `write_test_mappings` counts).
 fn batch_file_extras(
     language: CodeLanguage,
     relative_path: &str,
@@ -3066,6 +3299,7 @@ fn batch_file_extras(
     symbols: &[ExtractedSymbol],
     docs: &[super::docs_todo::DocPassage],
     relationships: &[super::relationships::RelationshipCandidate],
+    test_mappings: &[TestMapping],
 ) -> Option<(BatchFileExtras, usize)> {
     fn valid_identity(entity_key: &str, display_name: &str) -> bool {
         !entity_key.trim().is_empty()
@@ -3222,6 +3456,60 @@ fn batch_file_extras(
             span_id,
         });
         relationships_written += 1;
+    }
+
+    for mapping in test_mappings {
+        let test_key = test_mapping_identity_key(mapping);
+        let Some(test) = symbols
+            .iter()
+            .find(|symbol| symbol.kind == SymbolKind::Test && symbol_identity_key(symbol) == test_key)
+            .map(|symbol| symbol.entity_key(language, relative_path))
+            .or_else(|| symbol_index.get(&mapping.test_symbol_path).map(|test| test.entity_id.clone()))
+        else {
+            continue;
+        };
+        let test_label = test_mapping_label(mapping);
+        for name in &mapping.referenced_names {
+            let Some(target) = resolve_symbol_by_name(&symbol_index, name) else {
+                continue;
+            };
+            if target == test {
+                continue;
+            }
+            let span_id = new_knowledge_id("KSP");
+            extras.spans.push(BatchSpanWrite {
+                span_id: span_id.clone(),
+                span_kind: KnowledgeSpanKind::Ast,
+                range_start: mapping.start_byte as i64,
+                range_end: mapping.end_byte as i64,
+                line_start: i64::from(mapping.start_line),
+                line_end: i64::from(mapping.end_line),
+                section_path: Some(format!("test:{test_label}")),
+                content_sha256: sha256_hex(
+                    format!(
+                        "validates|{test_label}|{}|{}|{name}",
+                        mapping.start_byte, mapping.end_byte
+                    )
+                    .as_bytes(),
+                ),
+                display_snippet: format!("test {test_label} -> {name}"),
+            });
+            extras.edges.push(BatchEdgeWrite {
+                relationship_id: derive_knowledge_relationship_id(
+                    KnowledgeEdgeType::Validates,
+                    KnowledgeEntityKind::Symbol,
+                    &test,
+                    KnowledgeEntityKind::Symbol,
+                    &target,
+                ),
+                edge_type: KnowledgeEdgeType::Validates,
+                source: (KnowledgeEntityKind::Symbol, test.clone()),
+                target: (KnowledgeEntityKind::Symbol, target),
+                confidence: 0.7,
+                span_id,
+            });
+            relationships_written += 1;
+        }
     }
     Some((extras, relationships_written))
 }

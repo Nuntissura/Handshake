@@ -183,6 +183,13 @@ impl Rights {
     }
 }
 
+impl ReadableRows {
+    /// The select permission of `knowledge_sources` for a file or a document of the workspace.
+    pub(super) fn reads_source(&self, id: &str) -> bool {
+        self.sources.contains(id)
+    }
+}
+
 /// What the present reader may read in `workspace_id`; `None` when nobody is signed in and the store owner reads.
 pub(super) async fn readable_rows(
     storage: &SurrealStorage,
@@ -654,7 +661,7 @@ pub(super) async fn readable_entities(
 }
 
 #[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
-mod tests {
+pub(super) mod tests {
     //! The rows that this file works out are the rows that the select permissions of the store give the same reader.
     use std::collections::BTreeSet;
 
@@ -686,7 +693,7 @@ mod tests {
         edge_id: String,
     }
 
-    async fn change(storage: &SurrealStorage, statement: &str, bindings: serde_json::Value) {
+    pub(in crate::storage::surreal) async fn change(storage: &SurrealStorage, statement: &str, bindings: serde_json::Value) {
         storage
             .test_admin_query_bound(statement.to_owned(), bindings)
             .await
@@ -694,7 +701,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("{statement}: {error}"));
     }
 
-    async fn resource_id(storage: &SurrealStorage, kind: ResourceKind, id: &str) -> String {
+    pub(in crate::storage::surreal) async fn resource_id(storage: &SurrealStorage, kind: ResourceKind, id: &str) -> String {
         owner_rows::<String, _>(
             storage,
             "SELECT VALUE record::id(id) FROM protected_resources WHERE resource_kind = $kind AND external_resource_id = $id;",
@@ -706,7 +713,7 @@ mod tests {
         .unwrap_or_else(|| panic!("{} {id} is a resource", kind.as_str()))
     }
 
-    async fn give(
+    pub(in crate::storage::surreal) async fn give(
         reader: &Login,
         kind: ResourceKind,
         id: &str,
