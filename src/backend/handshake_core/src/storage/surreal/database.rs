@@ -1744,24 +1744,15 @@ impl Database for SurrealDatabase {
         limit: u32,
         offset: u32,
     ) -> StorageResult<Vec<LoomBlockSearchResult>> {
-        let workspace_id = workspace_id.to_owned();
-        let query = query.to_owned();
-        self.storage
-            .with_storage_operation(move |database| {
-                Box::pin(async move {
-                    super::loom_store::search_loom_blocks(
-                        &database,
-                        &workspace_id,
-                        &query,
-                        filters,
-                        limit,
-                        offset,
-                    )
-                    .await
-                })
-            })
-            .await
-            .map_err(StorageError::from)?
+        super::loom_store::search_loom_blocks(
+            &self.storage,
+            workspace_id,
+            query,
+            filters,
+            limit,
+            offset,
+        )
+        .await
     }
 
     async fn search_loom_graph(
@@ -1772,27 +1763,15 @@ impl Database for SurrealDatabase {
         limit: u32,
         offset: u32,
     ) -> StorageResult<Vec<LoomGraphSearchResult>> {
-        let manual =
-            super::loom_store::manual_search_rows(&self.storage, query, &filters, limit).await?;
-        let workspace_id = workspace_id.to_owned();
-        let query = query.to_owned();
-        self.storage
-            .with_storage_operation(move |database| {
-                Box::pin(async move {
-                    super::loom_store::search_loom_graph(
-                        &database,
-                        &workspace_id,
-                        &query,
-                        filters,
-                        manual,
-                        limit,
-                        offset,
-                    )
-                    .await
-                })
-            })
-            .await
-            .map_err(StorageError::from)?
+        super::loom_store::search_loom_graph(
+            &self.storage,
+            workspace_id,
+            query,
+            filters,
+            limit,
+            offset,
+        )
+        .await
     }
 
     async fn reindex_loom_block_search(

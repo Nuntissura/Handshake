@@ -15,6 +15,7 @@ use serde_json::{json, Value as JsonValue};
 use surrealdb::types::{Datetime, RecordId, RecordIdKey, SurrealValue};
 use uuid::Uuid;
 
+use super::readable_rows::{self, ReadableRows};
 use super::{event_ledger, SurrealDataContext, SurrealStorage, SurrealStorageError};
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::storage::{
@@ -2855,8 +2856,28 @@ const LOOM_GRAPH_SOURCE_ORDER: [LoomSearchSourceKind; 9] = [
     LoomSearchSourceKind::WikiPage,
 ];
 
+/// A place in the list of a graph search. The rows of blocks, entities and documents are read only for the places that
+/// are asked for.
+struct GraphHit {
+    source_kind: LoomSearchSourceKind,
+    score: f64,
+    ref_id: String,
+    result: Option<Box<LoomGraphSearchResult>>,
+}
+
+impl From<LoomGraphSearchResult> for GraphHit {
+    fn from(result: LoomGraphSearchResult) -> Self {
+        Self {
+            source_kind: result.source_kind,
+            score: result.score,
+            ref_id: result.ref_id.clone(),
+            result: Some(Box::new(result)),
+        }
+    }
+}
+
 /// Texts with the searched word first, then the others; one result of every kind in turn within both.
-fn order_loom_graph_results(results: Vec<LoomGraphSearchResult>) -> Vec<LoomGraphSearchResult> {
+fn order_loom_graph_results(results: Vec<GraphHit>) -> Vec<GraphHit> {
     let (word, letters): (Vec<_>, Vec<_>) = results
         .into_iter()
         .partition(|result| result.score >= LOOM_WORD_MATCH_SCORE);
@@ -2865,10 +2886,8 @@ fn order_loom_graph_results(results: Vec<LoomGraphSearchResult>) -> Vec<LoomGrap
     ordered
 }
 
-fn order_loom_graph_results_for_breadth(
-    results: Vec<LoomGraphSearchResult>,
-) -> Vec<LoomGraphSearchResult> {
-    let mut buckets: Vec<VecDeque<LoomGraphSearchResult>> = LOOM_GRAPH_SOURCE_ORDER
+fn order_loom_graph_results_for_breadth(results: Vec<GraphHit>) -> Vec<GraphHit> {
+    let mut buckets: Vec<VecDeque<GraphHit>> = LOOM_GRAPH_SOURCE_ORDER
         .iter()
         .map(|_| VecDeque::new())
         .collect();
@@ -2903,15 +2922,8 @@ fn order_loom_graph_results_for_breadth(
 }
 
 #[derive(SurrealValue)]
-struct EntityKindBinding {
-    workspace: RecordId,
-    kind: String,
-}
-
-#[derive(SurrealValue)]
 struct KnowledgeEntitySearchRow {
     entity_id: String,
-    entity_kind: String,
     entity_key: String,
     display_name: String,
     detection_provenance: JsonValue,
@@ -2955,112 +2967,198 @@ struct WikiPageSearchRow {
     rebuild_status: String,
 }
 
-pub(crate) async fn search_loom_blocks(
+/// A block that a search finds by its text.
+struct BlockHit {
+    score: f64,
+    updated_at: DateTime<Utc>,
+    source_kind: LoomSearchSourceKind,
+    asset_id: Option<String>,
+    block_id: String,
+}
+
+fn loom_block_score(
+    matcher: &(dyn Fn(&str) -> bool + Send + Sync),
+    fuzzy_query: Option<&str>,
+    filters: &LoomSearchFilters,
+    block: &LoomBlock,
+) -> Option<f64> {
+    if filters
+        .content_type
+        .as_ref()
+        .is_some_and(|kind| kind != &block.content_type)
+        || !loom_search_source_allowed(filters, source_kind(block))
+        || !loom_search_path_matches(
+            filters,
+            &[
+                block.block_id.as_str(),
+                block.document_id.as_deref().unwrap_or_default(),
+                block.original_filename.as_deref().unwrap_or_default(),
+                block.title.as_deref().unwrap_or_default(),
+            ],
+        )
+    {
+        return None;
+    }
+    let searchable = loom_search_text(block);
+    let score = if fuzzy_query.is_some() {
+        loom_graph_match_score(
+            matcher,
+            fuzzy_query,
+            &[
+                block.title.as_deref().unwrap_or_default(),
+                block.original_filename.as_deref().unwrap_or_default(),
+            ],
+            &[block.block_id.as_str(), searchable.as_str()],
+        )?
+    } else if matcher(&searchable) || matcher(&block.block_id) {
+        1.0
+    } else {
+        return None;
+    };
+    Some(loom_retrieval_bias_score(block) + score)
+}
+
+/// The blocks that the reader may read and whose text matches. The store owner reads them, see [`readable_rows`]; the
+/// text of another block is never looked at.
+async fn block_hits(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    readable: Option<&ReadableRows>,
+    query: &str,
+    filters: &LoomSearchFilters,
+) -> StorageResult<Vec<BlockHit>> {
+    if ![
+        LoomSearchSourceKind::LoomBlock,
+        LoomSearchSourceKind::File,
+        LoomSearchSourceKind::TagHub,
+    ]
+    .into_iter()
+    .any(|kind| loom_search_source_allowed(filters, kind))
+    {
+        return Ok(Vec::new());
+    }
+    let matcher = text_matcher(query, filters)?;
+    let fuzzy_query = loom_fuzzy_query(query, filters);
+    let rows = readable_rows::owner_blocks(storage, workspace_id, readable, |row: &BlockRow| {
+        row.block_id.as_str()
+    })
+    .await
+    .map_err(map_err)?;
+    let mut hits = Vec::new();
+    for row in rows {
+        let block = block_to_domain(row)?;
+        if let Some(score) =
+            loom_block_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &block)
+        {
+            hits.push(BlockHit {
+                score,
+                updated_at: block.updated_at,
+                source_kind: source_kind(&block),
+                asset_id: block.asset_id,
+                block_id: block.block_id,
+            });
+        }
+    }
+    Ok(hits)
+}
+
+/// Keeps the hits that the filters for tags, mentions and file types allow. Links and assets are read as the reader.
+async fn retain_filtered_hits(
     db: &SurrealDataContext<'_>,
+    workspace_id: &str,
+    filters: &LoomSearchFilters,
+    hits: &mut Vec<BlockHit>,
+) -> StorageResult<()> {
+    if hits.is_empty() {
+        return Ok(());
+    }
+    let depth = filters.backlink_depth.unwrap_or(1);
+    for (targets, kind) in [
+        (&filters.tag_ids, LoomEdgeType::Tag),
+        (&filters.mention_ids, LoomEdgeType::Mention),
+    ] {
+        if let Some(linking) = blocks_linking_to(db, workspace_id, targets, kind, depth).await? {
+            hits.retain(|hit| linking.contains(&hit.block_id));
+        }
+    }
+    if let Some(mime) = &filters.mime {
+        let mimes = asset_mimes(db, workspace_id).await?;
+        hits.retain(|hit| hit.asset_id.as_ref().and_then(|id| mimes.get(id)) == Some(mime));
+    }
+    Ok(())
+}
+
+/// Blocks by their text. The store asks the select permission for every row that a statement looks at, so the texts are
+/// matched as the store owner over the rows that the reader may read; what is returned is read again as the reader.
+pub(crate) async fn search_loom_blocks(
+    storage: &SurrealStorage,
     workspace_id: &str,
     query: &str,
     filters: LoomSearchFilters,
     limit: u32,
     offset: u32,
 ) -> StorageResult<Vec<LoomBlockSearchResult>> {
-    if query.trim().is_empty() {
+    let query = query.trim().to_owned();
+    if query.is_empty() || limit == 0 {
         return Ok(Vec::new());
     }
-    let matcher = text_matcher(query.trim(), &filters)?;
-    let fuzzy_query = loom_fuzzy_query(query.trim(), &filters);
-    // The store asks the rights for every row it reads, so only what the filters need is read.
-    let mimes = if filters.mime.is_some() {
-        asset_mimes(db, workspace_id).await?
-    } else {
-        HashMap::new()
-    };
-    let depth = filters.backlink_depth.unwrap_or(1);
-    let tagged = blocks_linking_to(
-        db,
-        workspace_id,
-        &filters.tag_ids,
-        LoomEdgeType::Tag,
-        depth,
-    )
-    .await?;
-    let mentioning = blocks_linking_to(
-        db,
-        workspace_id,
-        &filters.mention_ids,
-        LoomEdgeType::Mention,
-        depth,
-    )
-    .await?;
-    let linked = match (tagged, mentioning) {
-        (Some(tagged), Some(mentioning)) => {
-            Some(tagged.intersection(&mentioning).cloned().collect())
-        }
-        (Some(linked), None) | (None, Some(linked)) => Some(linked.into_iter().collect()),
-        (None, None) => None,
-    };
-    let blocks = match linked {
-        Some(ids) => read_blocks(db, workspace_id, ids).await?,
-        None => workspace_blocks(db, workspace_id).await?,
-    };
-    let mut results = Vec::new();
-    for block in blocks {
-        if filters
-            .content_type
-            .as_ref()
-            .is_some_and(|kind| kind != &block.content_type)
-            || (!filters.source_kinds.is_empty()
-                && !filters.source_kinds.contains(&source_kind(&block)))
-            || filters.mime.as_ref().is_some_and(|mime| {
-                block
-                    .asset_id
-                    .as_ref()
-                    .and_then(|id| mimes.get(id))
-                    .is_none_or(|actual| actual != mime)
-            })
-            || !loom_search_path_matches(
-                &filters,
-                &[
-                    block.block_id.as_str(),
-                    block.document_id.as_deref().unwrap_or_default(),
-                    block.original_filename.as_deref().unwrap_or_default(),
-                    block.title.as_deref().unwrap_or_default(),
-                ],
-            )
-        {
-            continue;
-        }
-        let searchable = loom_search_text(&block);
-        let fuzzy_score = fuzzy_query.as_deref().and_then(|needle| {
-            loom_graph_match_score(
-                matcher.as_ref(),
-                Some(needle),
-                &[
-                    block.title.as_deref().unwrap_or_default(),
-                    block.original_filename.as_deref().unwrap_or_default(),
-                ],
-                &[block.block_id.as_str(), searchable.as_str()],
-            )
-        });
-        if fuzzy_query.is_some() && fuzzy_score.is_none() {
-            continue;
-        }
-        if fuzzy_query.is_none() && !matcher(&searchable) && !matcher(&block.block_id) {
-            continue;
-        }
-        let score = loom_retrieval_bias_score(&block) + fuzzy_score.unwrap_or(1.0);
-        results.push(LoomBlockSearchResult { block, score });
-    }
-    results.sort_by(|left, right| {
+    let readable = readable_rows::readable_rows(storage, workspace_id)
+        .await
+        .map_err(map_err)?;
+    let mut hits = block_hits(storage, workspace_id, readable.as_ref(), &query, &filters).await?;
+    hits.sort_by(|left, right| {
         right
             .score
             .total_cmp(&left.score)
-            .then_with(|| right.block.updated_at.cmp(&left.block.updated_at))
-            .then_with(|| left.block.block_id.cmp(&right.block.block_id))
+            .then_with(|| right.updated_at.cmp(&left.updated_at))
+            .then_with(|| left.block_id.cmp(&right.block_id))
     });
-    Ok(results
+    let workspace_id = workspace_id.to_owned();
+    storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move {
+                retain_filtered_hits(&db, &workspace_id, &filters, &mut hits).await?;
+                let matcher = text_matcher(&query, &filters)?;
+                let fuzzy_query = loom_fuzzy_query(&query, &filters);
+                let wanted = limit as usize;
+                let mut places = hits
+                    .into_iter()
+                    .skip(offset as usize)
+                    .map(|hit| hit.block_id);
+                let mut results = Vec::new();
+                while results.len() < wanted {
+                    let ids: Vec<String> = places.by_ref().take(wanted - results.len()).collect();
+                    if ids.is_empty() {
+                        break;
+                    }
+                    let mut blocks = blocks_by_id(&db, &workspace_id, &ids).await?;
+                    results.extend(ids.iter().filter_map(|id| {
+                        let block = blocks.remove(id)?;
+                        let score = loom_block_score(
+                            matcher.as_ref(),
+                            fuzzy_query.as_deref(),
+                            &filters,
+                            &block,
+                        )?;
+                        Some(LoomBlockSearchResult { block, score })
+                    }));
+                }
+                Ok(results)
+            })
+        })
+        .await
+        .map_err(StorageError::from)?
+}
+
+async fn blocks_by_id(
+    db: &SurrealDataContext<'_>,
+    workspace_id: &str,
+    ids: &[String],
+) -> StorageResult<HashMap<String, LoomBlock>> {
+    Ok(read_blocks(db, workspace_id, ids.to_vec())
+        .await?
         .into_iter()
-        .skip(offset as usize)
-        .take(limit as usize)
+        .map(|block| (block.block_id.clone(), block))
         .collect())
 }
 
@@ -3158,7 +3256,7 @@ fn loom_retrieval_bias_metadata(block: &LoomBlock, score: f64) -> JsonValue {
 
 /// The rows of the product manual that a graph search looks through.
 #[derive(Default)]
-pub(crate) struct ManualSearchRows {
+struct ManualSearchRows {
     pages: Vec<UserManualPageSearchRow>,
     sections: Vec<UserManualSectionSearchRow>,
 }
@@ -3166,7 +3264,7 @@ pub(crate) struct ManualSearchRows {
 /// Reads the manual for [`search_loom_graph`] as the store owner, also inside the operation of a signed-in user.
 /// Both tables are closed to every login, but the `/usermanual` routes show the same rows to everybody. Nothing is
 /// read for a search that cannot return a manual page.
-pub(crate) async fn manual_search_rows(
+async fn manual_search_rows(
     storage: &SurrealStorage,
     query: &str,
     filters: &LoomSearchFilters,
@@ -3179,333 +3277,508 @@ pub(crate) async fn manual_search_rows(
     {
         return Ok(ManualSearchRows::default());
     }
-    let read = storage.with_lease(|client| {
-        Box::pin(async move {
-            let owner = SurrealDataContext {
-                client,
-                transaction: None,
-            };
-            Ok(ManualSearchRows {
-                pages: owner
-                    .query_values(
-                        "SELECT page_id, slug, title, body FROM user_manual_pages WHERE status = 'current';",
-                        EmptySearchBinding {},
-                    )
-                    .await?,
-                sections: owner
-                    .query_values(
-                        "SELECT page_id, title, body_md FROM user_manual_sections;",
-                        EmptySearchBinding {},
-                    )
-                    .await?,
-            })
-        })
-    });
-    let wait = storage.effective_statement_timeout();
-    tokio::time::timeout(wait, read)
-        .await
-        .unwrap_or_else(|_| {
-            Err(SurrealStorageError::StatementTimeout {
-                waited_ms: wait.as_millis(),
-            })
-        })
-        .map_err(map_err)
+    let pages = readable_rows::owner_rows::<UserManualPageSearchRow, _>(
+        storage,
+        "SELECT page_id, slug, title, body FROM user_manual_pages WHERE status = 'current';",
+        EmptySearchBinding {},
+    );
+    let sections = readable_rows::owner_rows::<UserManualSectionSearchRow, _>(
+        storage,
+        "SELECT page_id, title, body_md FROM user_manual_sections;",
+        EmptySearchBinding {},
+    );
+    let (pages, sections) = tokio::try_join!(pages, sections).map_err(map_err)?;
+    Ok(ManualSearchRows { pages, sections })
 }
 
-pub(crate) async fn search_loom_graph(
-    db: &SurrealDataContext<'_>,
+const ENTITY_SOURCE_KINDS: [LoomSearchSourceKind; 3] = [
+    LoomSearchSourceKind::Symbol,
+    LoomSearchSourceKind::WorkPacket,
+    LoomSearchSourceKind::MicroTask,
+];
+
+const ENTITY_ROWS: &str = "SELECT entity_id, entity_key, display_name, detection_provenance FROM $records WHERE workspace_id = $workspace AND lifecycle_state = 'active';";
+const DOCUMENT_ROWS: &str = "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM $records WHERE workspace_id = $workspace AND deleted_at = NONE;";
+
+fn loom_entity_score(
+    matcher: &(dyn Fn(&str) -> bool + Send + Sync),
+    fuzzy_query: Option<&str>,
+    filters: &LoomSearchFilters,
+    row: &KnowledgeEntitySearchRow,
+) -> Option<f64> {
+    if !loom_search_path_matches(
+        filters,
+        &[&row.entity_id, &row.entity_key, &row.display_name],
+    ) {
+        return None;
+    }
+    let provenance = row.detection_provenance.to_string();
+    loom_graph_match_score(
+        matcher,
+        fuzzy_query,
+        &[row.entity_key.as_str(), row.display_name.as_str()],
+        &[row.entity_id.as_str(), provenance.as_str()],
+    )
+}
+
+fn loom_document_score(
+    matcher: &(dyn Fn(&str) -> bool + Send + Sync),
+    fuzzy_query: Option<&str>,
+    filters: &LoomSearchFilters,
+    row: &RichDocumentSearchRow,
+) -> StorageResult<Option<f64>> {
+    let document_id = opt_record_key(row.document_id.clone(), "documents")?.unwrap_or_default();
+    if !loom_search_path_matches(filters, &[&row.rich_document_id, &document_id, &row.title]) {
+        return Ok(None);
+    }
+    let content = row.content_json.to_string();
+    Ok(loom_graph_match_score(
+        matcher,
+        fuzzy_query,
+        &[row.title.as_str()],
+        &[
+            row.rich_document_id.as_str(),
+            document_id.as_str(),
+            content.as_str(),
+        ],
+    ))
+}
+
+/// The entities that the reader may read and whose text matches, see [`block_hits`].
+async fn entity_hits(
+    storage: &SurrealStorage,
     workspace_id: &str,
+    readable: Option<&ReadableRows>,
     query: &str,
-    filters: LoomSearchFilters,
-    manual: ManualSearchRows,
-    limit: u32,
-    offset: u32,
-) -> StorageResult<Vec<LoomGraphSearchResult>> {
-    let query = query.trim();
-    if query.is_empty() || limit == 0 {
+    filters: &LoomSearchFilters,
+) -> StorageResult<Vec<GraphHit>> {
+    let matcher = text_matcher(query, filters)?;
+    let fuzzy_query = loom_fuzzy_query(query, filters);
+    let mut hits = Vec::new();
+    // Every note has an entity of another kind, so each asked kind is read on its own over the index.
+    for kind in ENTITY_SOURCE_KINDS {
+        if !loom_search_source_allowed(filters, kind) {
+            continue;
+        }
+        let ids = readable_rows::readable_entities(storage, workspace_id, readable, kind.as_str())
+            .await
+            .map_err(map_err)?;
+        let rows: Vec<KnowledgeEntitySearchRow> = readable_rows::owner_records(
+            storage,
+            ENTITY_ROWS,
+            workspace_id,
+            "knowledge_entities",
+            &ids,
+        )
+        .await
+        .map_err(map_err)?;
+        for row in rows {
+            if let Some(score) =
+                loom_entity_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)
+            {
+                hits.push(GraphHit {
+                    source_kind: kind,
+                    score,
+                    ref_id: row.entity_id,
+                    result: None,
+                });
+            }
+        }
+    }
+    Ok(hits)
+}
+
+/// The documents that the reader may read and whose text matches, see [`block_hits`].
+async fn document_hits(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    readable: Option<&ReadableRows>,
+    query: &str,
+    filters: &LoomSearchFilters,
+) -> StorageResult<Vec<GraphHit>> {
+    if !loom_search_source_allowed(filters, LoomSearchSourceKind::Document) {
         return Ok(Vec::new());
     }
-    let matcher = text_matcher(query, &filters)?;
-    let fuzzy_query = loom_fuzzy_query(query, &filters);
-    let source_limit = limit.min(500);
-    let candidate_limit = offset.saturating_add(source_limit).max(source_limit);
-    let mut results = Vec::new();
-
-    let block_kinds: Vec<_> = [
-        LoomSearchSourceKind::LoomBlock,
-        LoomSearchSourceKind::File,
-        LoomSearchSourceKind::TagHub,
-    ]
-    .into_iter()
-    .filter(|kind| loom_search_source_allowed(&filters, *kind))
-    .collect();
-    if !block_kinds.is_empty() {
-        // One read of the blocks for all kinds; each kind has its own limit.
-        let mut block_filters = filters.clone();
-        block_filters.source_kinds = block_kinds;
-        let mut found = [0_u32; 3];
-        let mut rows =
-            search_loom_blocks(db, workspace_id, query, block_filters, u32::MAX, 0).await?;
-        // The order of `order_loom_graph_results`: with another order here the pages overlap and leave rows out.
-        rows.sort_by(|left, right| {
-            right
-                .score
-                .total_cmp(&left.score)
-                .then_with(|| left.block.block_id.cmp(&right.block.block_id))
-        });
-        for row in rows {
-            let block = row.block;
-            let actual_kind = source_kind(&block);
-            let found = &mut found[match actual_kind {
-                LoomSearchSourceKind::File => 1,
-                LoomSearchSourceKind::TagHub => 2,
-                _ => 0,
-            }];
-            if *found == candidate_limit {
-                continue;
-            }
-            *found += 1;
-            results.push(LoomGraphSearchResult {
-                result_kind: LoomSearchResultKind::LoomBlock,
-                source_kind: actual_kind,
-                ref_id: block.block_id.clone(),
-                title: block
-                    .title
-                    .clone()
-                    .or_else(|| block.original_filename.clone())
-                    .unwrap_or_else(|| block.block_id.clone()),
-                excerpt: block
-                    .derived
-                    .full_text_index
-                    .as_deref()
-                    .map(loom_search_excerpt)
-                    .unwrap_or_default(),
-                metadata: loom_retrieval_bias_metadata(&block, row.score),
-                block: Some(block),
-                score: row.score,
+    let matcher = text_matcher(query, filters)?;
+    let fuzzy_query = loom_fuzzy_query(query, filters);
+    let rows: Vec<RichDocumentSearchRow> = match readable {
+        Some(readable) => {
+            readable_rows::owner_records(
+                storage,
+                DOCUMENT_ROWS,
+                workspace_id,
+                "knowledge_rich_documents",
+                &readable.documents,
+            )
+            .await
+        }
+        None => {
+            readable_rows::owner_rows(
+                storage,
+                "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE;",
+                WorkspaceBinding {
+                    workspace: thing("workspaces", workspace_id),
+                },
+            )
+            .await
+        }
+    }
+    .map_err(map_err)?;
+    let mut hits = Vec::new();
+    for row in rows {
+        if let Some(score) =
+            loom_document_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)?
+        {
+            hits.push(GraphHit {
+                source_kind: LoomSearchSourceKind::Document,
+                score,
+                ref_id: row.rich_document_id,
+                result: None,
             });
         }
     }
+    Ok(hits)
+}
 
-    if !loom_search_has_block_scoped_filters(&filters) {
-        // Every note has an entity of another kind, so each asked kind is read on its own over the index.
-        let mut entities = Vec::new();
-        for kind in [
-            LoomSearchSourceKind::Symbol,
-            LoomSearchSourceKind::WorkPacket,
-            LoomSearchSourceKind::MicroTask,
-        ] {
-            if loom_search_source_allowed(&filters, kind) {
-                entities.extend(
-                    db.query_values::<KnowledgeEntitySearchRow, _>(
-                        "SELECT entity_id, entity_kind, entity_key, display_name, detection_provenance FROM knowledge_entities WHERE workspace_id = $workspace AND entity_kind = $kind AND lifecycle_state = 'active';",
-                        EntityKindBinding {
-                            workspace: thing("workspaces", workspace_id),
-                            kind: kind.as_str().to_owned(),
-                        },
-                    )
-                    .await
-                    .map_err(map_err)?,
-                );
-            }
-        }
-        for row in entities {
-            let source_kind = LoomSearchSourceKind::from_str(&row.entity_kind)?;
-            if !loom_search_path_matches(
-                &filters,
-                &[&row.entity_id, &row.entity_key, &row.display_name],
-            ) {
+fn manual_hits(
+    manual: ManualSearchRows,
+    query: &str,
+    filters: &LoomSearchFilters,
+) -> StorageResult<Vec<GraphHit>> {
+    let matcher = text_matcher(query, filters)?;
+    let fuzzy_query = loom_fuzzy_query(query, filters);
+    let mut results = Vec::new();
+    let mut sections_by_page: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    for section in manual.sections {
+        sections_by_page
+            .entry(record_key(section.page_id, "user_manual_pages")?)
+            .or_default()
+            .push((section.title, section.body_md));
+    }
+    for row in manual.pages {
+        let sections = sections_by_page.remove(&row.page_id).unwrap_or_default();
+        let body = row.body.to_string();
+        let page_score = loom_search_path_matches(filters, &[&row.slug, &row.title])
+            .then(|| {
+                loom_graph_match_score(
+                    matcher.as_ref(),
+                    fuzzy_query.as_deref(),
+                    &[row.slug.as_str(), row.title.as_str()],
+                    &[body.as_str()],
+                )
+            })
+            .flatten();
+        let mut best_section: Option<(f64, String)> = None;
+        for (section_title, section_body) in sections {
+            if !loom_search_path_matches(filters, &[&row.slug, &row.title, &section_title]) {
                 continue;
             }
-            let provenance = row.detection_provenance.to_string();
             let Some(score) = loom_graph_match_score(
                 matcher.as_ref(),
                 fuzzy_query.as_deref(),
-                &[row.entity_key.as_str(), row.display_name.as_str()],
-                &[row.entity_id.as_str(), provenance.as_str()],
+                &[row.slug.as_str(), row.title.as_str(), section_title.as_str()],
+                &[section_body.as_str()],
             ) else {
                 continue;
             };
-            results.push(LoomGraphSearchResult {
-                result_kind: LoomSearchResultKind::KnowledgeEntity,
-                source_kind,
-                ref_id: row.entity_id,
-                title: row.display_name,
-                excerpt: loom_search_excerpt(&row.entity_key),
-                block: None,
-                score,
-                metadata: json!({
-                    "authority_table": "knowledge_entities",
-                    "entity_key": row.entity_key,
-                    "detection_provenance": row.detection_provenance,
-                }),
-            });
-        }
-
-        if loom_search_source_allowed(&filters, LoomSearchSourceKind::Document) {
-            let documents = db
-                .query_values::<RichDocumentSearchRow, _>(
-                    "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE;",
-                    WorkspaceBinding {
-                        workspace: thing("workspaces", workspace_id),
-                    },
-                )
-                .await
-                .map_err(map_err)?;
-            for row in documents {
-                let document_id = opt_record_key(row.document_id, "documents")?;
-                let content = row.content_json.to_string();
-                if !loom_search_path_matches(
-                    &filters,
-                    &[
-                        &row.rich_document_id,
-                        document_id.as_deref().unwrap_or_default(),
-                        &row.title,
-                    ],
-                ) {
-                    continue;
-                }
-                let Some(score) = loom_graph_match_score(
-                    matcher.as_ref(),
-                    fuzzy_query.as_deref(),
-                    &[row.title.as_str()],
-                    &[
-                        row.rich_document_id.as_str(),
-                        document_id.as_deref().unwrap_or_default(),
-                        content.as_str(),
-                    ],
-                ) else {
-                    continue;
-                };
-                results.push(LoomGraphSearchResult {
-                    result_kind: LoomSearchResultKind::KnowledgeEntity,
-                    source_kind: LoomSearchSourceKind::Document,
-                    ref_id: row.rich_document_id.clone(),
-                    title: row.title,
-                    excerpt: loom_search_excerpt(&crate::knowledge_wiki::compiler::prosemirror_excerpt(&row.content_json, 240)),
-                    block: None,
-                    score,
-                    metadata: json!({
-                        "authority_table": "knowledge_rich_documents",
-                        "rich_document_id": row.rich_document_id,
-                        "document_id": document_id,
-                        "schema_version": row.schema_version,
-                        "doc_version": row.doc_version,
-                        "authority_label": row.authority_label,
-                    }),
-                });
+            if best_section.as_ref().is_none_or(|(best, _)| score > *best) {
+                best_section = Some((score, format!("{section_title}: {section_body}")));
             }
         }
+        // One result for a page, with the text of its best section.
+        let (score, text, authority_table) = match (page_score, best_section) {
+            (page, Some((section, text))) => (
+                page.map_or(section, |page| page.max(section)),
+                text,
+                "user_manual_sections",
+            ),
+            (Some(page), None) => (page, body, "user_manual_pages"),
+            (None, None) => continue,
+        };
+        results.push(GraphHit::from(LoomGraphSearchResult {
+            result_kind: LoomSearchResultKind::UserManualPage,
+            source_kind: LoomSearchSourceKind::UserManualPage,
+            ref_id: row.slug.clone(),
+            title: row.title,
+            excerpt: loom_search_excerpt(&text),
+            block: None,
+            score,
+            metadata: json!({
+                "authority_table": authority_table,
+                "page_slug": row.slug,
+            }),
+        }));
+    }
+    Ok(results)
+}
 
-        if loom_search_source_allowed(&filters, LoomSearchSourceKind::UserManualPage) {
-            let mut sections_by_page: HashMap<String, Vec<(String, String)>> = HashMap::new();
-            for section in manual.sections {
-                sections_by_page
-                    .entry(record_key(section.page_id, "user_manual_pages")?)
-                    .or_default()
-                    .push((section.title, section.body_md));
-            }
-            for row in manual.pages {
-                let sections = sections_by_page.remove(&row.page_id).unwrap_or_default();
-                let body = row.body.to_string();
-                let page_score = loom_search_path_matches(&filters, &[&row.slug, &row.title])
-                    .then(|| {
-                        loom_graph_match_score(
-                            matcher.as_ref(),
-                            fuzzy_query.as_deref(),
-                            &[row.slug.as_str(), row.title.as_str()],
-                            &[body.as_str()],
-                        )
-                    })
-                    .flatten();
-                let mut best_section: Option<(f64, String)> = None;
-                for (section_title, section_body) in sections {
-                    if !loom_search_path_matches(&filters, &[&row.slug, &row.title, &section_title])
-                    {
-                        continue;
-                    }
-                    let Some(score) = loom_graph_match_score(
-                        matcher.as_ref(),
-                        fuzzy_query.as_deref(),
-                        &[row.slug.as_str(), row.title.as_str(), section_title.as_str()],
-                        &[section_body.as_str()],
-                    ) else {
-                        continue;
-                    };
-                    if best_section.as_ref().is_none_or(|(best, _)| score > *best) {
-                        best_section = Some((score, format!("{section_title}: {section_body}")));
-                    }
-                }
-                // One result for a page, with the text of its best section.
-                let (score, text, authority_table) = match (page_score, best_section) {
-                    (page, Some((section, text))) => {
-                        (page.map_or(section, |page| page.max(section)), text, "user_manual_sections")
-                    }
-                    (Some(page), None) => (page, body, "user_manual_pages"),
-                    (None, None) => continue,
-                };
-                results.push(LoomGraphSearchResult {
-                    result_kind: LoomSearchResultKind::UserManualPage,
-                    source_kind: LoomSearchSourceKind::UserManualPage,
-                    ref_id: row.slug.clone(),
-                    title: row.title,
-                    excerpt: loom_search_excerpt(&text),
-                    block: None,
-                    score,
-                    metadata: json!({
-                        "authority_table": authority_table,
-                        "page_slug": row.slug,
-                    }),
-                });
-            }
+/// Wiki pages have one condition for the whole workspace, so they are read as the reader at once.
+async fn wiki_hits(
+    db: &SurrealDataContext<'_>,
+    workspace_id: &str,
+    query: &str,
+    filters: &LoomSearchFilters,
+) -> StorageResult<Vec<GraphHit>> {
+    let matcher = text_matcher(query, filters)?;
+    let fuzzy_query = loom_fuzzy_query(query, filters);
+    let mut results = Vec::new();
+    let pages = db
+        .query_values::<WikiPageSearchRow, _>(
+            "SELECT projection_id, title, rendered_content, page_type, rebuild_status FROM knowledge_wiki_projections WHERE workspace_id = $workspace AND projection_kind = 'wiki_page';",
+            WorkspaceBinding {
+                workspace: thing("workspaces", workspace_id),
+            },
+        )
+        .await
+        .map_err(map_err)?;
+    for row in pages {
+        if !loom_search_path_matches(filters, &[&row.projection_id, &row.title]) {
+            continue;
         }
+        let Some(score) = loom_graph_match_score(
+            matcher.as_ref(),
+            fuzzy_query.as_deref(),
+            &[row.title.as_str()],
+            &[row.projection_id.as_str(), row.rendered_content.as_str()],
+        ) else {
+            continue;
+        };
+        results.push(GraphHit::from(LoomGraphSearchResult {
+            result_kind: LoomSearchResultKind::WikiPage,
+            source_kind: LoomSearchSourceKind::WikiPage,
+            ref_id: row.projection_id.clone(),
+            title: row.title,
+            excerpt: loom_search_excerpt(&row.rendered_content),
+            block: None,
+            score,
+            metadata: json!({
+                "authority_table": "knowledge_wiki_projections",
+                "projection_id": row.projection_id,
+                "page_type": row.page_type,
+                "rebuild_status": row.rebuild_status,
+            }),
+        }));
+    }
+    Ok(results)
+}
 
-        if loom_search_source_allowed(&filters, LoomSearchSourceKind::WikiPage) {
-            let pages = db
-                .query_values::<WikiPageSearchRow, _>(
-                    "SELECT projection_id, title, rendered_content, page_type, rebuild_status FROM knowledge_wiki_projections WHERE workspace_id = $workspace AND projection_kind = 'wiki_page';",
-                    WorkspaceBinding {
-                        workspace: thing("workspaces", workspace_id),
-                    },
-                )
-                .await
-                .map_err(map_err)?;
-            for row in pages {
-                if !loom_search_path_matches(&filters, &[&row.projection_id, &row.title]) {
-                    continue;
+/// Everything in a workspace by its text, and the manual. Matches like [`search_loom_blocks`]: the order is made from
+/// the texts that the reader may read, and only the asked places of it are read as the reader.
+pub(crate) async fn search_loom_graph(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    query: &str,
+    filters: LoomSearchFilters,
+    limit: u32,
+    offset: u32,
+) -> StorageResult<Vec<LoomGraphSearchResult>> {
+    let query = query.trim().to_owned();
+    if query.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let manual = manual_search_rows(storage, &query, &filters, limit).await?;
+    let readable = readable_rows::readable_rows(storage, workspace_id)
+        .await
+        .map_err(map_err)?;
+    let mut blocks = block_hits(storage, workspace_id, readable.as_ref(), &query, &filters).await?;
+    let whole_workspace = !loom_search_has_block_scoped_filters(&filters);
+    let mut hits = Vec::new();
+    if whole_workspace {
+        hits.extend(entity_hits(storage, workspace_id, readable.as_ref(), &query, &filters).await?);
+        hits.extend(
+            document_hits(storage, workspace_id, readable.as_ref(), &query, &filters).await?,
+        );
+        hits.extend(manual_hits(manual, &query, &filters)?);
+    }
+    let workspace_id = workspace_id.to_owned();
+    storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move {
+                retain_filtered_hits(&db, &workspace_id, &filters, &mut blocks).await?;
+                hits.extend(blocks.into_iter().map(|hit| GraphHit {
+                    source_kind: hit.source_kind,
+                    score: hit.score,
+                    ref_id: hit.block_id,
+                    result: None,
+                }));
+                if whole_workspace
+                    && loom_search_source_allowed(&filters, LoomSearchSourceKind::WikiPage)
+                {
+                    hits.extend(wiki_hits(&db, &workspace_id, &query, &filters).await?);
                 }
-                let Some(score) = loom_graph_match_score(
-                    matcher.as_ref(),
-                    fuzzy_query.as_deref(),
-                    &[row.title.as_str()],
-                    &[row.projection_id.as_str(), row.rendered_content.as_str()],
-                ) else {
-                    continue;
-                };
-                results.push(LoomGraphSearchResult {
-                    result_kind: LoomSearchResultKind::WikiPage,
-                    source_kind: LoomSearchSourceKind::WikiPage,
-                    ref_id: row.projection_id.clone(),
-                    title: row.title,
-                    excerpt: loom_search_excerpt(&row.rendered_content),
-                    block: None,
-                    score,
-                    metadata: json!({
-                        "authority_table": "knowledge_wiki_projections",
-                        "projection_id": row.projection_id,
-                        "page_type": row.page_type,
-                        "rebuild_status": row.rebuild_status,
-                    }),
-                });
+                let wanted = limit.min(500) as usize;
+                let mut places = order_loom_graph_results(hits)
+                    .into_iter()
+                    .skip(offset as usize);
+                let mut results = Vec::new();
+                while results.len() < wanted {
+                    let page: Vec<GraphHit> =
+                        places.by_ref().take(wanted - results.len()).collect();
+                    if page.is_empty() {
+                        break;
+                    }
+                    results.extend(read_graph_hits(&db, &workspace_id, page).await?);
+                }
+                Ok(results)
+            })
+        })
+        .await
+        .map_err(StorageError::from)?
+}
+
+/// The results of `hits` in their order, read as the reader. A row that is gone by now is left out.
+async fn read_graph_hits(
+    db: &SurrealDataContext<'_>,
+    workspace_id: &str,
+    hits: Vec<GraphHit>,
+) -> StorageResult<Vec<LoomGraphSearchResult>> {
+    let (mut blocks, mut entities, mut documents) = (Vec::new(), Vec::new(), Vec::new());
+    for hit in hits.iter().filter(|hit| hit.result.is_none()) {
+        match hit.source_kind {
+            LoomSearchSourceKind::Document => &mut documents,
+            kind if ENTITY_SOURCE_KINDS.contains(&kind) => &mut entities,
+            _ => &mut blocks,
+        }
+        .push(hit.ref_id.clone());
+    }
+    let mut blocks = if blocks.is_empty() {
+        HashMap::new()
+    } else {
+        blocks_by_id(db, workspace_id, &blocks).await?
+    };
+    let mut entities: HashMap<String, KnowledgeEntitySearchRow> = reader_records(
+        db,
+        ENTITY_ROWS,
+        workspace_id,
+        "knowledge_entities",
+        entities,
+    )
+    .await?
+    .into_iter()
+    .map(|row: KnowledgeEntitySearchRow| (row.entity_id.clone(), row))
+    .collect();
+    let mut documents: HashMap<String, RichDocumentSearchRow> = reader_records(
+        db,
+        DOCUMENT_ROWS,
+        workspace_id,
+        "knowledge_rich_documents",
+        documents,
+    )
+    .await?
+    .into_iter()
+    .map(|row: RichDocumentSearchRow| (row.rich_document_id.clone(), row))
+    .collect();
+    let mut results = Vec::with_capacity(hits.len());
+    for hit in hits {
+        if let Some(result) = hit.result {
+            results.push(*result);
+        } else if hit.source_kind == LoomSearchSourceKind::Document {
+            if let Some(row) = documents.remove(&hit.ref_id) {
+                results.push(document_result(row, hit.score)?);
             }
+        } else if ENTITY_SOURCE_KINDS.contains(&hit.source_kind) {
+            results.extend(
+                entities
+                    .remove(&hit.ref_id)
+                    .map(|row| entity_result(row, hit.source_kind, hit.score)),
+            );
+        } else {
+            results.extend(
+                blocks
+                    .remove(&hit.ref_id)
+                    .map(|block| block_result(block, hit.score)),
+            );
         }
     }
+    Ok(results)
+}
 
-    Ok(order_loom_graph_results(results)
-        .into_iter()
-        .skip(offset as usize)
-        .take(source_limit as usize)
-        .collect())
+async fn reader_records<R: SurrealValue>(
+    db: &SurrealDataContext<'_>,
+    statement: &'static str,
+    workspace_id: &str,
+    table: &str,
+    ids: Vec<String>,
+) -> StorageResult<Vec<R>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    db.query_values(
+        statement,
+        WorkspaceRecordsBinding {
+            workspace: thing("workspaces", workspace_id),
+            records: ids.into_iter().map(|id| thing(table, id)).collect(),
+        },
+    )
+    .await
+    .map_err(map_err)
+}
+
+fn block_result(block: LoomBlock, score: f64) -> LoomGraphSearchResult {
+    LoomGraphSearchResult {
+        result_kind: LoomSearchResultKind::LoomBlock,
+        source_kind: source_kind(&block),
+        ref_id: block.block_id.clone(),
+        title: block
+            .title
+            .clone()
+            .or_else(|| block.original_filename.clone())
+            .unwrap_or_else(|| block.block_id.clone()),
+        excerpt: block
+            .derived
+            .full_text_index
+            .as_deref()
+            .map(loom_search_excerpt)
+            .unwrap_or_default(),
+        metadata: loom_retrieval_bias_metadata(&block, score),
+        block: Some(block),
+        score,
+    }
+}
+
+fn entity_result(
+    row: KnowledgeEntitySearchRow,
+    source_kind: LoomSearchSourceKind,
+    score: f64,
+) -> LoomGraphSearchResult {
+    LoomGraphSearchResult {
+        result_kind: LoomSearchResultKind::KnowledgeEntity,
+        source_kind,
+        ref_id: row.entity_id,
+        title: row.display_name,
+        excerpt: loom_search_excerpt(&row.entity_key),
+        block: None,
+        score,
+        metadata: json!({
+            "authority_table": "knowledge_entities",
+            "entity_key": row.entity_key,
+            "detection_provenance": row.detection_provenance,
+        }),
+    }
+}
+
+fn document_result(row: RichDocumentSearchRow, score: f64) -> StorageResult<LoomGraphSearchResult> {
+    let document_id = opt_record_key(row.document_id, "documents")?;
+    Ok(LoomGraphSearchResult {
+        result_kind: LoomSearchResultKind::KnowledgeEntity,
+        source_kind: LoomSearchSourceKind::Document,
+        ref_id: row.rich_document_id.clone(),
+        title: row.title,
+        excerpt: loom_search_excerpt(&crate::knowledge_wiki::compiler::prosemirror_excerpt(
+            &row.content_json,
+            240,
+        )),
+        block: None,
+        score,
+        metadata: json!({
+            "authority_table": "knowledge_rich_documents",
+            "rich_document_id": row.rich_document_id,
+            "document_id": document_id,
+            "schema_version": row.schema_version,
+            "doc_version": row.doc_version,
+            "authority_label": row.authority_label,
+        }),
+    })
 }
 
 fn loom_block_scan_text(block: &LoomBlock) -> String {
@@ -5841,23 +6114,16 @@ mod tests {
         );
 
         let workspace = workspace_id.to_owned();
-        let search = store
-            .with_storage_operation(move |db| {
-                Box::pin(async move {
-                    search_loom_blocks(
-                        &db,
-                        &workspace,
-                        "shared searchable",
-                        LoomSearchFilters::default(),
-                        10,
-                        0,
-                    )
-                    .await
-                })
-            })
-            .await
-            .expect("search lifecycle")
-            .expect("search blocks");
+        let search = search_loom_blocks(
+            &store,
+            &workspace,
+            "shared searchable",
+            LoomSearchFilters::default(),
+            10,
+            0,
+        )
+        .await
+        .expect("search blocks");
         assert_eq!(search.len(), 3);
         assert_eq!(search[0].block.block_id, "block-b");
         store.shutdown().await.expect("close embedded store");
@@ -5997,32 +6263,16 @@ mod tests {
             .expect("seed every graph-search source");
 
         let workspace = workspace_id.to_owned();
-        let manual = manual_search_rows(
+        let results = search_loom_graph(
             &store,
+            &workspace,
             "cross-source-needle",
-            &LoomSearchFilters::default(),
+            LoomSearchFilters::default(),
             20,
+            0,
         )
         .await
-        .expect("read the manual");
-        let results = store
-            .with_storage_operation(move |db| {
-                Box::pin(async move {
-                    search_loom_graph(
-                        &db,
-                        &workspace,
-                        "cross-source-needle",
-                        LoomSearchFilters::default(),
-                        manual,
-                        20,
-                        0,
-                    )
-                    .await
-                })
-            })
-            .await
-            .expect("cross-source search lifecycle")
-            .expect("search every source");
+        .expect("search every source");
         assert_eq!(results.len(), LOOM_GRAPH_SOURCE_ORDER.len());
         let actual: HashSet<&str> = results
             .iter()
@@ -6048,50 +6298,28 @@ mod tests {
                 usize::from(source_kind == LoomSearchSourceKind::UserManualPage),
                 "only a search for manual pages reads them"
             );
-            let filtered = store
-                .with_storage_operation(move |db| {
-                    Box::pin(async move {
-                        search_loom_graph(
-                            &db,
-                            &workspace,
-                            "cross-source-needle",
-                            filters,
-                            manual,
-                            20,
-                            0,
-                        )
-                        .await
-                    })
-                })
-                .await
-                .expect("filtered graph-search lifecycle")
-                .expect("filter graph-search source");
+            let filtered =
+                search_loom_graph(&store, &workspace, "cross-source-needle", filters, 20, 0)
+                    .await
+                    .expect("filter graph-search source");
             assert_eq!(filtered.len(), 1, "source kind {}", source_kind.as_str());
             assert_eq!(filtered[0].source_kind, source_kind);
         }
 
         let workspace = workspace_id.to_owned();
-        let fuzzy = store
-            .with_storage_operation(move |db| {
-                Box::pin(async move {
-                    search_loom_graph(
-                        &db,
-                        &workspace,
-                        "surealnav",
-                        LoomSearchFilters {
-                            source_kinds: vec![LoomSearchSourceKind::Symbol],
-                            ..LoomSearchFilters::default()
-                        },
-                        ManualSearchRows::default(),
-                        10,
-                        0,
-                    )
-                    .await
-                })
-            })
-            .await
-            .expect("fuzzy graph-search lifecycle")
-            .expect("fuzzy graph-search typo");
+        let fuzzy = search_loom_graph(
+            &store,
+            &workspace,
+            "surealnav",
+            LoomSearchFilters {
+                source_kinds: vec![LoomSearchSourceKind::Symbol],
+                ..LoomSearchFilters::default()
+            },
+            10,
+            0,
+        )
+        .await
+        .expect("fuzzy graph-search typo");
         assert_eq!(fuzzy.len(), 1);
         assert_eq!(fuzzy[0].ref_id, "cross-symbol");
         assert!(fuzzy[0].score > 0.0);

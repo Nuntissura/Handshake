@@ -81,6 +81,7 @@ mod preferences;
 #[cfg(any(test, feature = "test-utils"))]
 pub use preferences::mt196_local_execution_authority_contract as work_profile_contract_test_support;
 mod promotion_store;
+mod readable_rows;
 pub mod resource_authority;
 pub mod retry;
 mod schema;
