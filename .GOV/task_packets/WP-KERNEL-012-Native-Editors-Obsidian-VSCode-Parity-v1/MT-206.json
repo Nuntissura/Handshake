@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-206",
   "created_at_utc": "2026-10-25T00:00:00Z",
-  "updated_at_utc": "2026-12-24T19:47:18.788222+00:00",
+  "updated_at_utc": "2026-12-24T20:43:20.115697+00:00",
   "identity": {
     "mt_id": "MT-206",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Bind production resource policy to swarm admission",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "closure_unit": {
     "outcome": "Configured resource policy governs actual production swarm launches and releases resources only after proven lifecycle settlement.",
@@ -115,7 +115,8 @@
       "src/frontend/handshake_native/src/app.rs (#/host_lead_decision_20261224_write_paths)",
       "src/frontend/handshake_native/src/operator_chat_pane.rs (#/host_lead_decision_20261224_write_paths)",
       "src/frontend/handshake_native/src/settings_dialog.rs (#/host_lead_decision_20261224_write_paths)",
-      "src/frontend/handshake_native/src/workspace_settings.rs (#/host_lead_decision_20261224_write_paths)"
+      "src/frontend/handshake_native/src/workspace_settings.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/api/workspaces.rs (#/host_lead_decision_20261224_run_limits)"
     ],
     "forbidden_write_paths": [
       ".GOV/** during Product implementation",
@@ -287,7 +288,8 @@
       "src/frontend/handshake_native/src/app.rs (#/host_lead_decision_20261224_write_paths)",
       "src/frontend/handshake_native/src/operator_chat_pane.rs (#/host_lead_decision_20261224_write_paths)",
       "src/frontend/handshake_native/src/settings_dialog.rs (#/host_lead_decision_20261224_write_paths)",
-      "src/frontend/handshake_native/src/workspace_settings.rs (#/host_lead_decision_20261224_write_paths)"
+      "src/frontend/handshake_native/src/workspace_settings.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/api/workspaces.rs (#/host_lead_decision_20261224_run_limits)"
     ],
     "forbidden_paths": [
       ".GOV/** during Product implementation",
@@ -796,5 +798,20 @@
     ],
     "not_forbidden": "The forbidden list of this MT does not name these paths.",
     "unchanged": "Status, acceptance criteria and forbidden lists."
+  },
+  "host_lead_decision_20261224_run_limits": {
+    "recorded_at_utc": "2026-12-24T20:43:20.115697+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
+    "decision": "The run limits are changed only by the person. Models may read them.",
+    "not_covered_yet": "The setting \"Model sessions max concurrent\" is not part of this record yet: a8ebbb4efc38dd379 is still checking the text of MT-021 for it. This contract names a set registration for it in user_manual_obligation/target_entries/1 (operator_chat.swarm.max_concurrent.read/set).",
+    "paths_outside_the_list": [
+      "src/backend/handshake_core/src/api/workspaces.rs"
+    ],
+    "why": "The settings route must refuse a login that is not the person's when it changes one of the run limits.",
+    "writer": "a8ebbb4efc38dd379",
+    "reviewer": "afe34c560918f0b95",
+    "not_forbidden": "The forbidden list of this MT does not name this path. Other MTs list the same file: one writer at a time.",
+    "unchanged": "Status, acceptance criteria and forbidden lists. No criterion of this MT says who may change a limit."
   }
 }
