@@ -128,7 +128,7 @@ handshake_lsp_wire = { git = "https://github.com/Nuntissura/assets.git", rev = "
 handshake_runtime_instance = { path = "../../backend/handshake_runtime_instance" }
 handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
 handshake_wikilink_semantics = { git = "https://github.com/Nuntissura/assets.git", rev = "21279c68ba618fa4c387bf30344f96b6cefc96c7" }
-handshake_rich_formatting = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "7d7822096463297fded3f51c44adebdcddb6bbcf" }
+handshake_rich_formatting = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "480a838c4e366951798d9092209cf77b35d77b28" }
 handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28" }
 handshake_asset_resolver = { path = "../handshake_asset_resolver" }
 handshake_embed_views = { path = "../handshake_embed_views" }
@@ -169,7 +169,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "=1.0.151"
-handshake_dexterity = { git = "https://github.com/Nuntissura/assets.git", rev = "30089b4d506861e4b3bcdd1f72805b17ebfc2324" }
+handshake_dexterity = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "480a838c4e366951798d9092209cf77b35d77b28" }
 # WP-KERNEL-012 MT-011 rich-text document model: `thiserror` derives the error enums
 # (SchemaError / TransformError / DocJsonError) in src/rich_editor/document_model/*.
 # Pinned to "2" to match the thiserror 2.x ALREADY in the locked graph (the workspace

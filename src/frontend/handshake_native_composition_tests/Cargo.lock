@@ -3518,7 +3518,7 @@ dependencies = [
  "handshake_code_editor_view_model",
  "handshake_code_structure",
  "handshake_context_menu_egui",
- "handshake_dexterity 0.1.0 (git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324)",
+ "handshake_dexterity",
  "handshake_diff_merge",
  "handshake_embed_views",
  "handshake_find_replace",
@@ -3602,19 +3602,7 @@ dependencies = [
 [[package]]
 name = "handshake_canonical_json"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324#30089b4d506861e4b3bcdd1f72805b17ebfc2324"
-dependencies = [
- "hex",
- "serde",
- "serde_json",
- "serde_json_canonicalizer",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "handshake_canonical_json"
-version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26#f82a3d0cc21ba489a615a6e9f8428caa50e46b26"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=480a838c4e366951798d9092209cf77b35d77b28#480a838c4e366951798d9092209cf77b35d77b28"
 dependencies = [
  "hex",
  "serde",
@@ -3780,7 +3768,7 @@ dependencies = [
  "handshake_ckc_sheet_template",
  "handshake_companion",
  "handshake_contact_sheet",
- "handshake_dexterity 0.1.0 (git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26)",
+ "handshake_dexterity",
  "handshake_document",
  "handshake_document_surreal",
  "handshake_job_admission",
@@ -3854,20 +3842,10 @@ dependencies = [
 
 [[package]]
 name = "handshake_dexterity"
-version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324#30089b4d506861e4b3bcdd1f72805b17ebfc2324"
+version = "0.2.0"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=480a838c4e366951798d9092209cf77b35d77b28#480a838c4e366951798d9092209cf77b35d77b28"
 dependencies = [
- "handshake_canonical_json 0.1.0 (git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324)",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "handshake_dexterity"
-version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26#f82a3d0cc21ba489a615a6e9f8428caa50e46b26"
-dependencies = [
- "handshake_canonical_json 0.1.0 (git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26)",
+ "handshake_canonical_json",
  "serde",
  "serde_json",
 ]
@@ -4085,7 +4063,7 @@ dependencies = [
 [[package]]
 name = "handshake_rich_formatting"
 version = "0.1.1"
-source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=7d7822096463297fded3f51c44adebdcddb6bbcf#7d7822096463297fded3f51c44adebdcddb6bbcf"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=480a838c4e366951798d9092209cf77b35d77b28#480a838c4e366951798d9092209cf77b35d77b28"
 dependencies = [
  "handshake_rich_document_model",
  "serde_json",

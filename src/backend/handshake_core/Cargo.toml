@@ -176,7 +176,7 @@ required-features = ["test-utils"]
 test = false
 
 [dependencies]
-handshake_dexterity = { git = "https://github.com/Nuntissura/assets.git", rev = "f82a3d0cc21ba489a615a6e9f8428caa50e46b26" }
+handshake_dexterity = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "480a838c4e366951798d9092209cf77b35d77b28" }
 hsk-studio-worker = { git = "https://github.com/Nuntissura/assets.git", rev = "ec3ba13f19cf3d1ac9497c55178b2030c9502675", features = ["job-caps"] }
 hsk-studio-accord = { git = "https://github.com/Nuntissura/assets.git", rev = "ec3ba13f19cf3d1ac9497c55178b2030c9502675", default-features = false }
 model-manager-core = { git = "https://github.com/qualcomm/GenieX.git", rev = "7b234f6c2f75c64b64bcbfd24eb47e6dec4028dd" }
