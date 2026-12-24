@@ -19,6 +19,7 @@ pub(super) struct CodeFiles {
     last_look: Option<std::time::Instant>,
     pub(super) unsaved: super::code_recovery_view::UnsavedCode,
     pub(super) explorer: super::code_explorer_view::Explorer,
+    pub(super) index: super::code_index_view::CodeIndex,
 }
 
 impl CodeFiles {
@@ -73,6 +74,7 @@ impl HandshakeApp {
         self.look_at_open_files(ctx);
         self.drive_conflict_dialog(ctx);
         self.drive_code_explorer(ctx);
+        self.drive_code_index(ctx);
         self.keep_unsaved_code(Some(ctx), false);
     }
 

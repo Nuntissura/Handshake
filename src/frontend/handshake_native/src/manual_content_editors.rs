@@ -1706,6 +1706,12 @@ for the person at the computer; a model opens and reads the files of the folder 
 restart the tree of that folder is shown again for its workspace; the workspace folder for terminals and model \
 sessions is chosen again. A file or folder that cannot go to the Recycle Bin (a drive without one, or an item \
 too large for it) is not deleted and the status line says so.\n\n\
+Index this folder. code-explorer.index indexes the opened folder for symbols, references and code search; \
+code-explorer.index-status shows how far it is, code-explorer.index-stop stops it. With a server that reports \
+progress, a stopped run keeps the files indexed so far. With an older server only the waiting can be given up: \
+the server may have stopped partway or may still finish. A workspace keeps one code folder; indexing another \
+one asks first (code-index.dialog, code-index.confirm, code-index.cancel). Only the person starts, stops and \
+confirms. Without an index the symbol list, references and Find in Files say so.\n\n\
 Opening. A code file is opened as text only when it is UTF-8 (with or without a byte order mark), holds no \
 NUL byte and is at most 10 MB; otherwise the status line says in plain words why it is not opened.\n\n\
 Saving (Ctrl+S, FILE > Save) keeps the byte order mark and the line endings of the file (CRLF stays CRLF; a \

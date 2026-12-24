@@ -8495,6 +8495,9 @@ impl CodeEditorPanel {
                     ReferencesPayload::Lsp(locations) => {
                         if locations.is_empty() {
                             self.close_references();
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(egui::Id::new(crate::code_explorer::NOTHING_FOUND_FLAG), true)
+                            });
                         } else {
                             let items = locations
                                 .iter()
@@ -8528,6 +8531,9 @@ impl CodeEditorPanel {
                     ReferencesPayload::CodeNav { raw, items } => {
                         if items.is_empty() {
                             self.close_references();
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(egui::Id::new(crate::code_explorer::NOTHING_FOUND_FLAG), true)
+                            });
                         } else {
                             tracing::debug!(
                                 total = raw.total(),
@@ -9647,7 +9653,14 @@ impl CodeEditorPanel {
                     .show(ui, |ui| {
                         if results.is_empty() {
                             ui.label(
-                                egui::RichText::new("No matching symbols")
+                                egui::RichText::new(if ui.data(|data| {
+                                    data.get_temp::<bool>(egui::Id::new(crate::code_explorer::NO_INDEX_FLAG))
+                                }) == Some(true)
+                                {
+                                    crate::code_explorer::NO_INDEX_NOTE
+                                } else {
+                                    "No matching symbols"
+                                })
                                     .italics()
                                     .color(syntax.comment),
                             );

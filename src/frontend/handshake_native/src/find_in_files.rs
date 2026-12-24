@@ -3424,6 +3424,9 @@ fn show_with_author_scope(
 
     ui.heading("Find in Files");
     ui.label(egui::RichText::new("Workspace-wide search + replace").weak());
+    if ui.data(|data| data.get_temp::<bool>(egui::Id::new(crate::code_explorer::NO_INDEX_FLAG))) == Some(true) {
+        ui.label(egui::RichText::new(crate::code_explorer::NO_INDEX_NOTE).weak());
+    }
     ui.add_space(4.0);
 
     // Deferred action flags (dispatched after the immutable borrows end).

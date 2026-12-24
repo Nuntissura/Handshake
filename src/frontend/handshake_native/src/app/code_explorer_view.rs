@@ -3,6 +3,7 @@
 use super::code_documents::{self as documents, DiskText};
 use super::code_files;
 use super::code_files_view::{is_dirty, named_button};
+use super::code_index_view::IndexLine;
 use super::*;
 use crate::code_explorer::{Entry, Row, Tree};
 use std::path::PathBuf;
@@ -48,6 +49,8 @@ pub(super) enum Action {
     Rename,
     Delete,
     Refresh,
+    Index,
+    StopIndex,
 }
 
 #[derive(Default)]
@@ -90,7 +93,11 @@ impl Explorer {
     }
 
     /// The panel at the foot of the left rail.
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, workspace_id: &str) -> Vec<Action> {
+    pub(super) fn has_folder(&self, workspace_id: &str) -> bool {
+        self.trees.contains_key(workspace_id)
+    }
+
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, workspace_id: &str, index: &IndexLine) -> Vec<Action> {
         let mut actions = Vec::new();
         let open = self.trees.contains_key(workspace_id);
         let panel = egui::TopBottomPanel::bottom(if open { "code-explorer" } else { "code-explorer-closed" });
@@ -105,13 +112,13 @@ impl Explorer {
                 }
             });
             if open {
-                self.show_tree(ui, workspace_id, &mut actions);
+                self.show_tree(ui, workspace_id, index, &mut actions);
             }
         });
         actions
     }
 
-    fn show_tree(&mut self, ui: &mut egui::Ui, workspace_id: &str, actions: &mut Vec<Action>) {
+    fn show_tree(&mut self, ui: &mut egui::Ui, workspace_id: &str, index: &IndexLine, actions: &mut Vec<Action>) {
         let Some(tree) = self.trees.get_mut(workspace_id) else { return };
         let selected = tree.selected().map(std::path::Path::to_path_buf);
         ui.add(egui::Label::new(egui::RichText::new(file_name(tree.root())).strong()).truncate())
@@ -131,6 +138,21 @@ impl Explorer {
             }
         });
 
+        ui.horizontal_wrapped(|ui| {
+            if index.running {
+                if named_button(ui, true, "Stop indexing", "code-explorer.index-stop").clicked() {
+                    actions.push(Action::StopIndex);
+                }
+            } else if named_button(ui, true, "Index this folder", "code-explorer.index").clicked() {
+                actions.push(Action::Index);
+            }
+        });
+        if let Some(text) = &index.text {
+            let line = ui.label(egui::RichText::new(text).weak());
+            ui.ctx().accesskit_node_builder(line.id, |node| {
+                node.set_author_id("code-explorer.index-status".to_owned());
+            });
+        }
         // Only the visible lines are built, so the size of the folder does not slow a frame. No egui
         // ScrollArea: its viewport has no stable address (see `left_rail`).
         let row_height = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
@@ -217,6 +239,13 @@ impl HandshakeApp {
                 continue;
             }
             match action {
+                Action::StopIndex => self.stop_code_index(),
+                Action::Index => {
+                    let tree = self.code_files.explorer.trees.get(&workspace_id);
+                    if let Some(root) = tree.map(|tree| tree.root().to_path_buf()) {
+                        self.start_code_index(ctx, root);
+                    }
+                }
                 Action::PickFolder => self.pick_path(ctx, true, &workspace_id),
                 Action::PickFile => self.pick_path(ctx, false, &workspace_id),
                 action => {
@@ -246,7 +275,7 @@ impl HandshakeApp {
                         Action::NewFolder => Some(Ask::NewFolder(tree.target_dir())),
                         Action::Rename => tree.selected().map(|path| Ask::Rename(path.to_path_buf())),
                         Action::Delete => tree.selected().map(|path| Ask::Delete(path.to_path_buf(), path.is_dir())),
-                        Action::PickFolder | Action::PickFile => None,
+                        Action::PickFolder | Action::PickFile | Action::Index | Action::StopIndex => None,
                     };
                     if let Some(ask) = ask {
                         let name = match &ask {

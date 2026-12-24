@@ -7,6 +7,7 @@ mod code_documents;
 mod code_explorer_view;
 mod code_files;
 mod code_files_view;
+mod code_index_view;
 mod code_recovery_view;
 mod journal_editor;
 mod layout_restore;
@@ -40720,13 +40721,14 @@ impl HandshakeApp {
             let left_rail = &mut self.left_rail;
             let explorer = &mut self.code_files.explorer;
             let explorer_workspace = self.active_project_id.as_str();
+            let index_line = self.code_files.index.line(explorer_workspace);
             let rail = egui::SidePanel::left("left-rail")
                 .resizable(rail_open)
                 .min_width(if rail_open { 180.0 } else { 40.0 })
                 .default_width(if rail_open { rail_width } else { 40.0 })
                 .show(ctx, |ui| {
                     if explorer_shown {
-                        explorer_actions = explorer.show(ui, explorer_workspace);
+                        explorer_actions = explorer.show(ui, explorer_workspace, &index_line);
                     }
                     left_rail.show(ui, rail_open, &quick_link_entries, left_rail_colors)
                 });
