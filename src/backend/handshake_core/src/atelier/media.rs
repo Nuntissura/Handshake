@@ -1787,6 +1787,32 @@ impl AtelierStore {
         }))
     }
 
+    /// Of `artifact_refs`, those naming a media asset of the account this call runs as.
+    pub async fn owned_media_artifact_refs(
+        &self,
+        artifact_refs: Vec<String>,
+    ) -> AtelierResult<HashSet<String>> {
+        #[derive(SurrealValue)]
+        struct ArtifactRefsBinding {
+            artifact_refs: Vec<String>,
+        }
+        let bindings = ArtifactRefsBinding { artifact_refs };
+        let owned: Vec<String> = self
+            .store()
+            .with_data_operation(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        "SELECT VALUE artifact_ref FROM atelier_media_asset \
+                         WHERE artifact_ref IN $artifact_refs;",
+                        bindings,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        Ok(owned.into_iter().collect())
+    }
+
     pub async fn get_media_asset_by_hash(
         &self,
         content_hash: &str,

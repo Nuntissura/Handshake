@@ -1820,7 +1820,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/pages/:slug",
         "Read one UserManual page with ordered sections and anchors.",
         "slug path param.",
-        "JSON {page, sections, anchors} + bootstrap receipt id. While no workspace is mounted: the built-in page with receipt null and receipt_reason."
+        "JSON {page, sections, anchors} + bootstrap receipt id for a signed-in account; otherwise receipt null and receipt_reason. While no workspace is mounted: the built-in page."
     ),
     surface!(
         "usermanual.pages.links",
@@ -1883,7 +1883,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/quickstarts/:area",
         "No-context quickstart bundle for an area (index|editor|loom|retrieval|validation|state-recovery|posekit).",
         "area path param.",
-        "JSON bundled quickstart pages + startup commands + bootstrap receipt id. While no workspace is mounted: the built-in pages with receipt null and receipt_reason."
+        "JSON bundled quickstart pages + startup commands + bootstrap receipt id for a signed-in account; otherwise receipt null and receipt_reason. While no workspace is mounted: the built-in pages."
     ),
     surface!(
         "usermanual.freshness",
@@ -1892,7 +1892,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/freshness",
         "Freshness verdicts: seeded pages vs compiled-in corpus vs surface registry.",
         "None.",
-        "JSON verdict rows (current/stale_content/uncovered_surface/dangling_anchor/missing_page). 503 workspace_activation_required while no workspace is mounted."
+        "JSON verdict rows (current/stale_content/uncovered_surface/dangling_anchor/missing_page) + receipt id (null without an account session). 503 workspace_activation_required while no workspace is mounted."
     ),
     surface!(
         "usermanual.access_points.list",
@@ -1910,7 +1910,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/legacy/model-manual",
         "Legacy ModelManual bridge: returns the canonical mapped payload AND emits a compatibility receipt (spec 10.15.8).",
         "None (legacy callers).",
-        "JSON {deprecated: true, canonical, payload} + compatibility receipt id. Each canonical page carries slug, title and its stored manual_version and content_hash. 503 workspace_activation_required with the quickstart to read instead while no workspace is mounted."
+        "JSON {deprecated: true, canonical, payload} + compatibility receipt id (null without an account session). Each canonical page carries slug, title and its stored manual_version and content_hash. 503 workspace_activation_required with the quickstart to read instead while no workspace is mounted."
     ),
     surface!(
         "usermanual.legacy.aliases",
@@ -1945,7 +1945,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/usermanual/resync",
         "Re-seed the manual corpus from the compiled-in seed (idempotent; receipts per changed page). Write-gated.",
-        "Signed-in account session and x-hsk-actor-kind operator|system|local_model required; no session, cloud_model and unauthenticated are DENIED (403).",
+        "Account session with fs.write and x-hsk-actor-kind operator|system|local_model required; no session, no fs.write, cloud_model and unauthenticated are DENIED (403).",
         "JSON resync report (pages changed, version row) + receipt ids. 503 workspace_activation_required while no workspace is mounted."
     ),
     // -- atelier storage authority (api/atelier.rs; MT-138 readiness gate) ---
@@ -1987,6 +1987,114 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "PNG bytes of an OpenPose export that named a stored rig.",
         "artifact_ref query param.",
         "image/png bytes; 404 for an export without a rig."
+    ),
+    surface!(
+        "atelier.intake.item_classification",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/intake/items/:item_id/classification",
+        "Move one intake item to a lane; accepted links the media asset with its content_hash.",
+        "JSON: lane (accepted|rejected|deferred|skipped|failed); optional reason, metadata. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the batch.",
+        "JSON {item, asset_id, collection_id, collection_inserted, requested_by, ...}."
+    ),
+    surface!(
+        "atelier.facial.analyze",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/intake/batches/:batch_id/facial/analyze",
+        "Analyze every item of a batch and store the analysis and its receipt. Only the payload ref of a media asset of this account is opened.",
+        "JSON: profile. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the batch.",
+        "JSON summary (item_count, decoded_count, ...) with analysis and receipt artifact refs. An undecoded row reads external_ref_not_decoded."
+    ),
+    surface!(
+        "atelier.facial.review.session",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/intake/batches/:batch_id/facial/review/session",
+        "Create a sharded facial review session over a batch.",
+        "JSON: optional profile, shard_count, claim_ttl_seconds. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the batch.",
+        "JSON command response: status, result.session, result_artifact, receipt_artifact."
+    ),
+    surface!(
+        "atelier.facial.features",
+        SurfaceGroup::Atelier,
+        "GET",
+        "/atelier/facial/features",
+        "The facial feature registry and the facial command routes.",
+        "None.",
+        "JSON features and command_routes."
+    ),
+    surface!(
+        "atelier.facial.artifacts.read",
+        SurfaceGroup::Atelier,
+        "GET",
+        "/atelier/facial/artifacts/read",
+        "Read one facial JSON artifact of this account.",
+        "artifact_ref query param: artifact://.handshake/artifacts/L1/{artifact_id}/payload.",
+        "JSON {payload_schema_id, payload, content_hash, ...}; 404 for a missing artifact and for one of another account."
+    ),
+    surface!(
+        "atelier.facial.review.claims",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/facial/review/claims",
+        "Claim one review shard.",
+        "JSON: session_artifact_ref; optional shard, claim_ttl_seconds, steal_expired, existing_claim_artifact_refs, decision_artifact_refs. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the session.",
+        "JSON command response: the claim in result and result_artifact, or status blocked with a recovery_hint."
+    ),
+    surface!(
+        "atelier.facial.review.decisions",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/facial/review/decisions",
+        "Record one review decision under a claim.",
+        "JSON: session_artifact_ref, claim_artifact_ref, item_id, decision, reason; optional tags, notes. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the session.",
+        "JSON command response: the decision receipt."
+    ),
+    surface!(
+        "atelier.facial.review.status",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/facial/review/status",
+        "Status of a review session from its recorded claims and decisions.",
+        "JSON: session_artifact_ref; optional claim_artifact_refs, decision_artifact_refs, now_utc. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the session.",
+        "JSON command response: counts, shards and claims."
+    ),
+    surface!(
+        "atelier.facial.review.montage",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/facial/review/montage",
+        "Lay out one montage page of a review session.",
+        "JSON: session_artifact_ref; optional decision_artifact_refs, page, columns, rows, tile_width, tile_height. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the session.",
+        "JSON command response: the montage."
+    ),
+    surface!(
+        "atelier.facial.review.export",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/facial/review/export",
+        "Export the reviewed dataset manifest.",
+        "JSON: session_artifact_ref, dataset_name, output_root_ref; optional decision_artifact_refs, repeats, allow_partial. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the session.",
+        "JSON command response: the export manifest, or a typed status when blocked."
+    ),
+    surface!(
+        "atelier.intake.batch_classifications",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/intake/batches/:batch_id/classifications",
+        "Classify the items of a batch: a default lane with per-item overrides.",
+        "JSON: default_lane; optional default_reason, metadata, overrides[item_id, lane, reason]. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the batch.",
+        "JSON counts, a preview of applied rows and per-item failures."
+    ),
+    surface!(
+        "atelier.contact_sheets.export",
+        SurfaceGroup::Atelier,
+        "POST",
+        "/atelier/contact-sheets/export",
+        "Render a contact sheet and store it as artifacts.",
+        "JSON: source_kind, source_ref, rows, columns, dpi, items; optional include_labels, thumbnail_fit, output_path. x-hsk-actor-id of the signed-in principal; x-hsk-actor-kind operator, or x-hsk-model-lease-id + x-hsk-session-id of a lease on the sheet source.",
+        "JSON artifact refs of the sheet."
     ),
     // -- kernel EventLedger reads (api/kernel.rs; MT-072 preference receipts) --
     surface!(

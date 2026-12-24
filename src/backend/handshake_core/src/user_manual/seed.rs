@@ -797,9 +797,9 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  own typed receipts. The UserManual read surface accepts \
                  anonymous calls (it is the bootstrap surface — it must be readable \
                  before identity is known); Notes/Loom needs no identity headers but does need the \
-                 account session. While a workspace is mounted, Manual page reads synthesize and RETURN \
-                 a bootstrap receipt so even anonymous discovery is auditable. Before that they write \
-                 none and say so, see [[usermanual-surface]]. How a session starts: \
+                 account session. While a workspace is mounted, a Manual page read by a signed-in \
+                 account writes a receipt under that account and RETURNS its id. Without a session, \
+                 or before a workspace is mounted, none is written and the answer says so, see [[usermanual-surface]]. How a session starts: \
                  [[startup-and-run-commands]].",
                 json!({
                     "session_headers": ["x-hsk-session-token", "x-hsk-channel-binding-token"],
@@ -1492,6 +1492,28 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  ordinary `400`, `404`, and `409` domain outcomes.",
             ),
             section(
+                "inputs_outputs",
+                "Intake classification, contact sheets and facial review",
+                "Each route needs the signed-in account session: fs.read to read, fs.write to \
+                 change. It reaches only that account's batches, items and artifacts.\n\n\
+                 - `POST /atelier/intake/items/:item_id/classification`\n\
+                 - `POST /atelier/intake/batches/:batch_id/facial/analyze`\n\
+                 - `POST /atelier/intake/batches/:batch_id/facial/review/session`\n\
+                 - `GET /atelier/facial/features`\n\
+                 - `GET /atelier/facial/artifacts/read`\n\
+                 - `POST /atelier/facial/review/claims`\n\
+                 - `POST /atelier/facial/review/decisions`\n\
+                 - `POST /atelier/facial/review/status`\n\
+                 - `POST /atelier/facial/review/montage`\n\
+                 - `POST /atelier/facial/review/export`\n\
+                 - `POST /atelier/intake/batches/:batch_id/classifications`\n\
+                 - `POST /atelier/contact-sheets/export`\n\n\
+                 Order: classify the items or analyze the batch, create a review session, claim a \
+                 shard, record decisions, then status, montage and export. The tool entry of each \
+                 route names its fields. Health and audit posture (HBR-INT-009): every change writes \
+                 an EventLedger event or a receipt artifact, and nothing runs in the background.",
+            ),
+            section(
                 "recovery",
                 "Recovery",
                 "1. Preserve the configured `HANDSHAKE_DATA_DIR`; do not delete it as a repair.\n\
@@ -1508,6 +1530,18 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
         anchors: vec![
             route_anchor("GET", "/atelier/overview"),
             route_anchor("GET", "/atelier/command-corpus"),
+            route_anchor("POST", "/atelier/intake/items/:item_id/classification"),
+            route_anchor("POST", "/atelier/intake/batches/:batch_id/facial/analyze"),
+            route_anchor("POST", "/atelier/intake/batches/:batch_id/facial/review/session"),
+            route_anchor("GET", "/atelier/facial/features"),
+            route_anchor("GET", "/atelier/facial/artifacts/read"),
+            route_anchor("POST", "/atelier/facial/review/claims"),
+            route_anchor("POST", "/atelier/facial/review/decisions"),
+            route_anchor("POST", "/atelier/facial/review/status"),
+            route_anchor("POST", "/atelier/facial/review/montage"),
+            route_anchor("POST", "/atelier/facial/review/export"),
+            route_anchor("POST", "/atelier/intake/batches/:batch_id/classifications"),
+            route_anchor("POST", "/atelier/contact-sheets/export"),
             page_link("startup-and-run-commands"),
             page_link("embedded-store-recovery"),
             spec_anchor("2.3.13.0"),
@@ -2297,7 +2331,8 @@ fn page_usermanual_surface() -> NewUserManualPage {
                 "inputs_outputs",
                 "Inputs and outputs",
                 "Reads return JSON rows; `GET /usermanual/pages/:slug` returns \
-                 `{page, sections, anchors, bootstrap_receipt_event_id}`. The projection route \
+                 `{page, sections, anchors}`, plus `bootstrap_receipt_event_id` for a signed-in \
+                 account or `receipt` null with a `receipt_reason` without one. The projection route \
                  renders HTML with stable `data-hs-manual-*` selectors (visual-debug law) or \
                  markdown with `<topic>` tags. `GET /usermanual/freshness` compares DB rows vs \
                  the compiled-in corpus vs the surface registry and returns typed verdicts: \
@@ -9133,6 +9168,8 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
         SurfaceGroup::Atelier => vec![
             "400 (PoseKit export: value out of range, unusable source_ref, no marker layer, or an x-hsk-actor-id that is not the principal of the session)".into(),
             "404 (PoseKit: unknown rig, or a PNG that was exported without a rig)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no live account session, or it lacks fs.read for a read and fs.write for a change)".into(),
+            "400 and 404 not_found (intake and facial: unusable request; an item, batch or artifact that is missing or another account's)".into(),
             "500 internal_error (embedded SurrealDB unavailable or Atelier readiness gate refused)".into(),
         ],
         SurfaceGroup::KernelEvents => vec![
@@ -9235,6 +9272,7 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
         ],
         SurfaceGroup::Atelier => vec![
             "Inspect the Surreal schema lineage error first, then the Atelier readiness error; restart the backend after repairing the canonical schema path".into(),
+            "403 or 404: sign in as the account that owns the batch or artifact; a facial item stays undecoded until it names a media asset of that account".into(),
         ],
         SurfaceGroup::KernelEvents => vec![
             "Re-read the aggregate; EventLedger appends are durable and replay after restart".into(),

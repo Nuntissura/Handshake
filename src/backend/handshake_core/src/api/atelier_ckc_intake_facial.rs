@@ -16,7 +16,7 @@
 //! Storage authority is the embedded SurrealDB store through `AtelierStore`; the ArtifactStore
 //! (`storage::artifacts`) is the only blob tier. Facial review claims/decisions/sessions are
 //! artifact-backed exactly as in the reference: the session-scoped commands rediscover persisted
-//! claim and decision receipts from the L1 layer so a caller that supplies no refs still recovers
+//! claim and decision receipts by session so a caller that supplies no refs still recovers
 //! server-authoritative state. Shared helpers (store constructor, error envelope, actor header)
 //! come from `super::atelier`; the model-operation lease guard is a lane-local copy of the
 //! reference helper because `api/atelier.rs` does not export one on this tree.
@@ -66,9 +66,10 @@ use crate::atelier::intake::{
     ApplyIntakeClassificationRequest, IntakeBatchClassificationFailure,
     IntakeClassificationApplyResult, IntakeClassificationMetadata, IntakeItem, IntakeLane,
 };
+use crate::atelier::media::parse_native_artifact_payload_ref;
 use crate::atelier::model_lease::ModelLeaseRecord;
 use crate::atelier::refs::{collection_ref, media_asset_ref};
-use crate::atelier::AtelierError;
+use crate::atelier::{AtelierError, AtelierStore};
 use crate::kernel::role_mailbox_claim_lease::{ClaimLeaseState, RoleMailboxClaimMode};
 use crate::storage::artifacts::{
     artifact_root_rel, artifact_store_root, read_artifact_manifest,
@@ -893,37 +894,58 @@ struct FacialIngestAnalysisResponse {
     receipt_artifact: FacialIngestArtifactResponse,
 }
 
-/// Resolve an `artifact://.handshake/...` source ref to the on-disk payload so the analysis can
-/// probe image dimensions without copying bytes; any other ref stays external and undecoded.
+/// The on-disk payload behind an exactly spelled ArtifactStore payload ref. Any other spelling (a
+/// drive, a backslash, `..`), and a link that leads elsewhere, resolves to nothing.
 fn resolve_facial_ingest_local_path(source_ref: &str) -> Option<String> {
-    let relative = source_ref.trim().strip_prefix("artifact://.handshake/")?;
-    if relative.is_empty()
-        || relative
-            .split('/')
-            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    let (layer, artifact_id) = parse_native_artifact_payload_ref(source_ref).ok()?;
+    if source_ref
+        != format!(
+            "artifact://{}/payload",
+            artifact_root_rel(layer, artifact_id)
+        )
     {
         return None;
     }
-    let workspace_root = resolve_workspace_root().ok()?;
-    let mut path = workspace_root.join(".handshake");
-    for segment in relative.split('/') {
-        path.push(segment);
-    }
-    Some(path.to_string_lossy().into_owned())
+    let store_root = artifact_store_root(&resolve_workspace_root().ok()?);
+    let relative = Path::new(layer.as_str())
+        .join(artifact_id.to_string())
+        .join("payload");
+    let path = store_root.join(&relative);
+    let resolved = fs::canonicalize(&path).ok()?;
+    (resolved == fs::canonicalize(&store_root).ok()?.join(&relative) && resolved.is_file())
+        .then(|| path.to_string_lossy().into_owned())
 }
 
-fn facial_analysis_item(item: IntakeItem) -> FacialIngestAnalysisItem {
-    let source_path = item.source_path;
-    let local_path_hint = resolve_facial_ingest_local_path(&source_path);
-    FacialIngestAnalysisItem {
-        item_id: item.item_id.to_string(),
-        source_ref: source_path,
-        local_path_hint,
-        file_name: item.file_name,
-        byte_len: item.byte_len,
-        content_hash: item.content_hash,
-        lane: item.lane.as_str().to_owned(),
-    }
+/// Analysis opens a stored `source_path` only when it is the payload of a media asset of the calling
+/// account. Every other ref, local paths included, stays undecoded.
+async fn facial_analysis_items(
+    store: &AtelierStore,
+    items: Vec<IntakeItem>,
+) -> Result<Vec<FacialIngestAnalysisItem>, ApiError> {
+    let refs = items.iter().map(|item| item.source_path.clone()).collect();
+    let owned = store
+        .owned_media_artifact_refs(refs)
+        .await
+        .map_err(atelier_error)?;
+    Ok(items
+        .into_iter()
+        .map(|item| {
+            let source_path = item.source_path;
+            let local_path_hint = owned
+                .contains(&source_path)
+                .then(|| resolve_facial_ingest_local_path(&source_path))
+                .flatten();
+            FacialIngestAnalysisItem {
+                item_id: item.item_id.to_string(),
+                source_ref: source_path,
+                local_path_hint,
+                file_name: item.file_name,
+                byte_len: item.byte_len,
+                content_hash: item.content_hash,
+                lane: item.lane.as_str().to_owned(),
+            }
+        })
+        .collect())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1082,13 +1104,11 @@ async fn analyze_intake_batch_facial(
         )
         .await?;
         let store = atelier_store(&state);
-        let analysis_items = store
+        let items = store
             .list_intake_items(batch_id, None)
             .await
-            .map_err(atelier_error)?
-            .into_iter()
-            .map(facial_analysis_item)
-            .collect::<Vec<_>>();
+            .map_err(atelier_error)?;
+        let analysis_items = facial_analysis_items(&store, items).await?;
         let export = generate_facial_ingest_analysis(GenerateFacialIngestAnalysisRequest {
             batch_id: batch_id.to_string(),
             profile: payload.profile,
@@ -1238,6 +1258,8 @@ async fn authorize_facial_artifact_origin(
     let mut pending = vec![artifact_ref.to_owned()];
     let mut visited = HashSet::new();
     let mut batches = HashSet::new();
+    // Another account's artifact must answer exactly like a missing one.
+    let not_found = || atelier_error(AtelierError::NotFound("artifact payload".to_owned()));
     while let Some(reference) = pending.pop() {
         let (layer, artifact_id) = parse_artifact_ref(&reference)?;
         if !visited.insert(artifact_id) {
@@ -1245,10 +1267,9 @@ async fn authorize_facial_artifact_origin(
         }
         let manifest = read_artifact_manifest(&workspace_root, layer, artifact_id)
             .map_err(artifact_byte_read_error)?;
+        // Any account's media sits in the same store and names no batch, so it stays unconfirmed.
         if !facial_artifact_manifest_is_readable(&manifest) {
-            return Err(atelier_error(AtelierError::Validation(
-                "facial origin requires a Facial-owned artifact".to_owned(),
-            )));
+            return Err(not_found());
         }
         for entity in &manifest.source_entity_refs {
             if entity.entity_kind == "intake_batch" {
@@ -1277,17 +1298,21 @@ async fn authorize_facial_artifact_origin(
             }
         }
     }
+    let store = atelier_store(state);
+    let mut visible = 0;
+    for batch_id in &batches {
+        let batch = store.get_intake_batch_by_id(*batch_id).await;
+        visible += usize::from(batch.map_err(atelier_error)?.is_some());
+    }
+    if visible == 0 && !batches.is_empty() {
+        return Err(not_found());
+    }
     if batches.len() != 1 {
         return Err(atelier_error(AtelierError::Validation(
             "facial artifact must have one unambiguous intake batch origin".to_owned(),
         )));
     }
     let batch_id = *batches.iter().next().expect("one batch origin");
-    atelier_store(state)
-        .get_intake_batch_by_id(batch_id)
-        .await
-        .map_err(atelier_error)?
-        .ok_or_else(|| atelier_error(AtelierError::NotFound(format!("intake batch {batch_id}"))))?;
     for artifact_id in visited {
         validate_artifact_content_hash(&workspace_root, ArtifactLayer::L1, artifact_id)
             .map_err(artifact_byte_read_error)?;
@@ -1658,13 +1683,11 @@ async fn list_facial_analysis_items_for_batch(
         .await
         .map_err(atelier_error)?
         .ok_or_else(|| atelier_error(AtelierError::NotFound(format!("intake batch {batch_id}"))))?;
-    Ok(store
+    let items = store
         .list_intake_items(batch_id, None)
         .await
-        .map_err(atelier_error)?
-        .into_iter()
-        .map(facial_analysis_item)
-        .collect())
+        .map_err(atelier_error)?;
+    facial_analysis_items(&store, items).await
 }
 
 /// POST /atelier/intake/batches/:batch_id/facial/review/session — create a review session over
@@ -1922,7 +1945,7 @@ async fn claim_facial_review_shard(
             }
         };
         let claim_artifact_payload = claim.clone();
-        facial_review_command_response(
+        let response = facial_review_command_response(
             session_origin,
             "atelier.facial.review.claim",
             &actor,
@@ -1931,7 +1954,9 @@ async fn claim_facial_review_shard(
             &claim_artifact_payload,
             claim,
             &sources,
-        )
+        )?;
+        index_facial_review_receipt(&state, &session.session_id, &response.0).await?;
+        Ok(response)
     })
     .await
 }
@@ -2031,7 +2056,7 @@ async fn record_facial_review_decision(
             }
         };
         let decision_artifact_payload = decision.clone();
-        facial_review_command_response(
+        let response = facial_review_command_response(
             session_origin,
             "atelier.facial.review.decision",
             &actor,
@@ -2040,7 +2065,9 @@ async fn record_facial_review_decision(
             &decision_artifact_payload,
             decision,
             &sources,
-        )
+        )?;
+        index_facial_review_receipt(&state, &session.session_id, &response.0).await?;
+        Ok(response)
     })
     .await
 }
@@ -2807,44 +2834,38 @@ async fn discover_facial_review_decisions(
     discover_facial_review_artifacts(state, session, FACIAL_REVIEW_DECISION_SCHEMA_ID).await
 }
 
-/// Server-authoritative recovery: enumerate the L1 layer for Facial receipts of one schema that
-/// belong to `session_id`, so a caller that supplies no refs still sees every persisted claim or
-/// decision. Non-Facial and unreadable artifacts are skipped; hard read failures propagate.
+/// Makes a persisted claim or decision receipt findable by its session.
+async fn index_facial_review_receipt(
+    state: &AppState,
+    session_id: &str,
+    response: &FacialCommandOutcomeResponse,
+) -> Result<(), ApiError> {
+    if let Some(artifact) = &response.result_artifact {
+        atelier_store(state)
+            .record_facial_review_receipt(session_id, &artifact.artifact_ref)
+            .await
+            .map_err(atelier_error)?;
+    }
+    Ok(())
+}
+
+/// Server-authoritative recovery: the Facial receipts of one schema recorded for `session_id`, so a
+/// caller that supplies no refs still sees every persisted claim or decision. Non-Facial and
+/// unreadable artifacts are skipped; hard read failures propagate.
 async fn discover_facial_review_artifacts<T: serde::de::DeserializeOwned>(
     state: &AppState,
     session: &FacialReviewSessionArtifact,
     expected_schema_id: &str,
 ) -> Result<Vec<T>, ApiError> {
-    let workspace_root = resolve_workspace_root().map_err(internal_error)?;
-    let layer = ArtifactLayer::L1;
-    let layer_root = artifact_store_root(&workspace_root).join(layer.as_str());
-    if !layer_root.exists() {
-        return Ok(Vec::new());
-    }
-
-    let mut artifact_ids = Vec::new();
-    for entry in fs::read_dir(&layer_root).map_err(internal_error)? {
-        let entry = entry.map_err(internal_error)?;
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        let Ok(artifact_id) = Uuid::parse_str(name) else {
-            continue;
-        };
-        artifact_ids.push(artifact_id);
-    }
-    artifact_ids.sort();
+    let mut artifact_refs = atelier_store(state)
+        .list_facial_review_receipt_refs(&session.session_id)
+        .await
+        .map_err(atelier_error)?;
+    // Artifact ids are UUIDv7: this is the order in which the receipts were written.
+    artifact_refs.sort();
 
     let mut artifacts = Vec::new();
-    for artifact_id in artifact_ids {
-        let artifact_ref = format!(
-            "artifact://{}/payload",
-            artifact_root_rel(layer, artifact_id)
-        );
+    for artifact_ref in artifact_refs {
         match authorize_facial_artifact_origin(state, &artifact_ref).await {
             Ok(batch_id) if batch_id.to_string() == session.batch_id => {}
             Ok(_) | Err((StatusCode::BAD_REQUEST, _)) | Err((StatusCode::NOT_FOUND, _)) => continue,

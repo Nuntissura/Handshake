@@ -95,6 +95,9 @@ pub mod intake_event_family {
     pub const ORPHAN_MANIFEST_RECORDED: &str = "atelier.intake.orphan_manifest_recorded";
     /// A retained orphan manifest item was adopted back into intake.
     pub const ORPHAN_MANIFEST_ITEM_ADOPTED: &str = "atelier.intake.orphan_manifest_item_adopted";
+    /// A claim or decision receipt of a facial review session was persisted.
+    pub const FACIAL_REVIEW_RECEIPT_RECORDED: &str =
+        "atelier.intake.facial_review_receipt_recorded";
 
     /// Intake event families, exported for parity/coverage proofs.
     pub const ALL: &[&str] = &[
@@ -109,6 +112,7 @@ pub mod intake_event_family {
         RESET_RECORDED,
         ORPHAN_MANIFEST_RECORDED,
         ORPHAN_MANIFEST_ITEM_ADOPTED,
+        FACIAL_REVIEW_RECEIPT_RECORDED,
     ];
 }
 
@@ -3232,6 +3236,49 @@ impl AtelierStore {
         row.map(intake_row)
             .transpose()
             .map(|row| row.as_ref().map(batch_from_row))
+    }
+
+    /// Record that a claim or decision receipt of a facial review session was stored.
+    pub async fn record_facial_review_receipt(
+        &self,
+        session_id: &str,
+        artifact_ref: &str,
+    ) -> AtelierResult<()> {
+        self.record_event(
+            intake_event_family::FACIAL_REVIEW_RECEIPT_RECORDED,
+            "facial_review_session",
+            session_id,
+            serde_json::json!({ "artifact_ref": artifact_ref }),
+        )
+        .await
+    }
+
+    /// Payload refs of the claim and decision receipts recorded for one facial review session.
+    pub async fn list_facial_review_receipt_refs(
+        &self,
+        session_id: &str,
+    ) -> AtelierResult<Vec<String>> {
+        #[derive(SurrealValue)]
+        struct SessionBinding {
+            session_id: String,
+        }
+        let binding = SessionBinding {
+            session_id: session_id.to_owned(),
+        };
+        let refs: Vec<String> = self
+            .with_data(move |ctx| {
+                Box::pin(async move {
+                    ctx.query_values(
+                        "SELECT VALUE payload.artifact_ref FROM atelier_event \
+                         WHERE aggregate_type = 'facial_review_session' \
+                           AND aggregate_id = $session_id;",
+                        binding,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        Ok(refs)
     }
 
     /// Fetch a single batch by its id.

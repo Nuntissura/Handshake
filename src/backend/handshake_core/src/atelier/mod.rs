@@ -269,6 +269,7 @@ pub mod event_family {
         intake_event_family::RESET_RECORDED,
         intake_event_family::ORPHAN_MANIFEST_RECORDED,
         intake_event_family::ORPHAN_MANIFEST_ITEM_ADOPTED,
+        intake_event_family::FACIAL_REVIEW_RECEIPT_RECORDED,
         export_event_family::EXPORT_REQUESTED,
         export_event_family::EXPORT_RENDERED,
         export_event_family::EXPORT_MANIFEST_ITEM_ADDED,

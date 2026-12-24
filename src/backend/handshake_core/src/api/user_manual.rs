@@ -6,11 +6,12 @@
 //! UserManual is the no-context BOOTSTRAP surface — it must be readable
 //! before a caller knows the identity-header contract, because the manual is
 //! where that contract is documented. Reads therefore accept anonymous
-//! callers; page opens, the legacy bridge, freshness checks, and resyncs are
-//! still attributable: they append `KNOWLEDGE_USER_MANUAL_ENTRY_RECORDED`
-//! receipts (synthesizing bootstrap identity when headers are absent) and
-//! RETURN the receipt id, so even anonymous discovery is auditable (spec
-//! 2.3.13.11 receipt law; spec 10.15.8 compatibility receipts).
+//! callers. A receipt names an identity, and only a live account session gives
+//! one: for a signed-in caller, page and quickstart opens, the legacy bridge and
+//! freshness checks append `KNOWLEDGE_USER_MANUAL_ENTRY_RECORDED` receipts under
+//! the session's actor and RETURN the receipt id (spec 2.3.13.11 receipt law;
+//! spec 10.15.8 compatibility receipts). Without a session nothing is written and
+//! an identity header is not believed.
 //!
 //! Before a workspace is mounted no store is served, and a receipt would belong to no session.
 //! [`routes_without_workspace`] then answers the reads from the compiled-in corpus through the same
@@ -18,7 +19,7 @@
 //! receipt (freshness, resync, the legacy bridge) stays refused, like every other route.
 //!
 //! Write stance: the ONLY write route is `POST /usermanual/resync`. It needs a live account session
-//! (without one: the constant denial) and, after that, is gated on
+//! with fs.write (otherwise: the constant denial) and, after that, is gated on
 //! an explicitly asserted actor kind (`operator` | `system` | `local_model`).
 //! `cloud_model`, `validator`, and unauthenticated callers are DENIED (403,
 //! stable reason codes); unknown tokens are 400 (privilege is asserted and
@@ -39,6 +40,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::knowledge_document::permission::DocumentActorKind;
+use crate::storage::surreal::resource_authority::ResourceAction;
 use crate::storage::surreal::SurrealDatabase;
 use crate::storage::StorageError;
 use crate::user_manual::freshness::check_freshness;
@@ -54,12 +56,11 @@ use crate::user_manual::{ROUTE_NAMESPACE, USER_MANUAL_VERSION};
 use crate::AppState;
 
 const HSK_HEADER_ACTOR_KIND: &str = "x-hsk-actor-kind";
-const HSK_HEADER_ACTOR_ID: &str = "x-hsk-actor-id";
 const HSK_HEADER_KERNEL_TASK_RUN_ID: &str = "x-hsk-kernel-task-run-id";
 const HSK_HEADER_SESSION_RUN_ID: &str = "x-hsk-session-run-id";
 
 pub fn routes(state: AppState) -> Router {
-    let reads = read_routes(ManualReads(Some(db_for(&state))));
+    let reads = read_routes(ManualReads(Some(db_for(&state)), Some(state.clone())));
     Router::new()
         .route("/usermanual/freshness", get(freshness))
         .route("/usermanual/legacy/model-manual", get(legacy_model_manual))
@@ -72,7 +73,7 @@ pub fn routes(state: AppState) -> Router {
 /// under `/api`: the manual reads from the compiled-in corpus. Everything else, and every method
 /// other than a read, keeps the answer that a workspace must be activated first.
 pub fn routes_without_workspace() -> Router {
-    let manual = read_routes(ManualReads(None)).route(
+    let manual = read_routes(ManualReads(None, None)).route(
         "/usermanual/legacy/model-manual",
         get(legacy_model_manual_without_workspace),
     );
@@ -98,9 +99,10 @@ fn workspace_activation_required() -> ApiError {
     )
 }
 
-/// The database of the mounted workspace, or none while no workspace is mounted.
+/// The database of the mounted workspace and the state that knows its sessions; neither while no
+/// workspace is mounted.
 #[derive(Clone)]
-struct ManualReads(Option<SurrealDatabase>);
+struct ManualReads(Option<SurrealDatabase>, Option<AppState>);
 
 impl ManualReads {
     fn source(&self) -> ManualSource<'_> {
@@ -184,9 +186,8 @@ fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
-/// Caller identity for receipts: real headers when present, synthesized
-/// bootstrap identity otherwise (the manual must be readable with NO prior
-/// context — the bootstrap receipt teaches the caller its first ids).
+/// Identity of a receipt: the actor of the caller's account session. The run ids in the headers
+/// only correlate it, and are synthesized (bootstrap) when absent.
 struct ManualIdentity {
     actor_id: String,
     kernel_task_run_id: String,
@@ -194,31 +195,37 @@ struct ManualIdentity {
     bootstrap: bool,
 }
 
-fn manual_identity(headers: &HeaderMap) -> ManualIdentity {
-    let actor_id = header_str(headers, HSK_HEADER_ACTOR_ID).map(str::to_string);
+/// None without a live account session: what a caller says about itself names nobody.
+async fn session_identity(state: &AppState, headers: &HeaderMap) -> Option<ManualIdentity> {
+    let actor_id = crate::api::authority::authenticated_session(state, headers)
+        .await
+        .ok()?
+        .actor_id;
     let task = header_str(headers, HSK_HEADER_KERNEL_TASK_RUN_ID).map(str::to_string);
     let session = header_str(headers, HSK_HEADER_SESSION_RUN_ID).map(str::to_string);
-    let bootstrap = actor_id.is_none() || task.is_none() || session.is_none();
-    ManualIdentity {
-        actor_id: actor_id.unwrap_or_else(|| "anonymous".to_string()),
+    let bootstrap = task.is_none() || session.is_none();
+    Some(ManualIdentity {
+        actor_id,
         kernel_task_run_id: task.unwrap_or_else(|| "UM-BOOTSTRAP".to_string()),
         session_run_id: session.unwrap_or_else(|| format!("UMB-{}", Uuid::now_v7())),
         bootstrap,
-    }
+    })
 }
 
-/// The receipt of one open page and whether its identity was synthesized. None while no workspace
-/// is mounted.
+/// The receipt of one open page and whether its run ids were synthesized. None while no workspace
+/// is mounted, and for a caller without an account session.
 async fn append_read_receipt(
-    source: &ManualSource<'_>,
+    reads: &ManualReads,
     headers: &HeaderMap,
     action: &str,
     subject: &str,
 ) -> Result<Option<(String, bool)>, ApiError> {
-    let ManualSource::Stored(store) = source else {
+    let (ManualSource::Stored(store), Some(state)) = (reads.source(), &reads.1) else {
         return Ok(None);
     };
-    let identity = manual_identity(headers);
+    let Some(identity) = session_identity(state, headers).await else {
+        return Ok(None);
+    };
     let receipt = store
         .append_manual_receipt(
             action,
@@ -237,11 +244,13 @@ async fn append_read_receipt(
 
 /// The native pane reads a missing `bootstrap_receipt_event_id` as "no receipt" but cannot read a
 /// null there, so that field is left out.
-fn without_receipt(body: &mut Value) {
+fn without_receipt(reads: &ManualReads, body: &mut Value) {
     body["receipt"] = Value::Null;
-    body["receipt_reason"] = json!(
+    body["receipt_reason"] = json!(if reads.0.is_none() {
         "No workspace is mounted, so this read belongs to no session and no receipt was written."
-    );
+    } else {
+        "No account session is signed in, so no receipt was written."
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -296,7 +305,7 @@ async fn get_page(
     else {
         return Err(not_found(format!("no UserManual page with slug '{slug}'")));
     };
-    let receipt = append_read_receipt(&source, &headers, "page_opened", &slug).await?;
+    let receipt = append_read_receipt(&reads, &headers, "page_opened", &slug).await?;
     let mut body = json!({
         "page": page,
         "sections": sections,
@@ -309,9 +318,11 @@ async fn get_page(
         }
         None => {
             // The built-in page was never written, so it has no times.
-            body["page"]["created_at"] = Value::Null;
-            body["page"]["updated_at"] = Value::Null;
-            without_receipt(&mut body);
+            if reads.0.is_none() {
+                body["page"]["created_at"] = Value::Null;
+                body["page"]["updated_at"] = Value::Null;
+            }
+            without_receipt(&reads, &mut body);
         }
     }
     Ok(reads.answer(body))
@@ -503,7 +514,7 @@ async fn quickstart(
         }
     }
     let receipt =
-        append_read_receipt(&source, &headers, "quickstart_opened", &quickstart_slug).await?;
+        append_read_receipt(&reads, &headers, "quickstart_opened", &quickstart_slug).await?;
     let mut body = json!({
         "area": area,
         "manual_version": page.manual_version,
@@ -517,7 +528,7 @@ async fn quickstart(
     });
     match receipt {
         Some((receipt, _)) => body["bootstrap_receipt_event_id"] = json!(receipt),
-        None => without_receipt(&mut body),
+        None => without_receipt(&reads, &mut body),
     }
     Ok(reads.answer(body))
 }
@@ -532,22 +543,25 @@ async fn freshness(
 ) -> Result<Json<Value>, ApiError> {
     let db = db_for(&state);
     let report = check_freshness(&db).await.map_err(storage_error)?;
-    let identity = manual_identity(&headers);
-    let store = UserManualStore::new(&db);
-    let receipt = store
-        .append_manual_receipt(
-            "freshness_checked",
-            USER_MANUAL_VERSION,
-            json!({
-                "fresh": report.fresh,
-                "current_count": report.current_count,
-                "problem_count": report.problem_count,
-                "actor_id": identity.actor_id,
-                "session_run_id": identity.session_run_id,
-            }),
-        )
-        .await
-        .map_err(storage_error)?;
+    let receipt = match session_identity(&state, &headers).await {
+        Some(identity) => Some(
+            UserManualStore::new(&db)
+                .append_manual_receipt(
+                    "freshness_checked",
+                    USER_MANUAL_VERSION,
+                    json!({
+                        "fresh": report.fresh,
+                        "current_count": report.current_count,
+                        "problem_count": report.problem_count,
+                        "actor_id": identity.actor_id,
+                        "session_run_id": identity.session_run_id,
+                    }),
+                )
+                .await
+                .map_err(storage_error)?,
+        ),
+        None => None,
+    };
     Ok(Json(json!({
         "report": report,
         "receipt_event_id": receipt,
@@ -611,21 +625,25 @@ async fn legacy_model_manual(
 ) -> Result<Json<Value>, ApiError> {
     let db = db_for(&state);
     let store = UserManualStore::new(&db);
-    let identity = manual_identity(&headers);
     // Spec 10.15.8: a legacy path "emits a compatibility receipt when used".
-    let receipt = store
-        .append_manual_receipt(
-            "legacy_bridge_used",
-            "model_manual",
-            json!({
-                "legacy_surface": "model_manual",
-                "canonical_namespace": ROUTE_NAMESPACE,
-                "actor_id": identity.actor_id,
-                "session_run_id": identity.session_run_id,
-            }),
-        )
-        .await
-        .map_err(storage_error)?;
+    let receipt = match session_identity(&state, &headers).await {
+        Some(identity) => Some(
+            store
+                .append_manual_receipt(
+                    "legacy_bridge_used",
+                    "model_manual",
+                    json!({
+                        "legacy_surface": "model_manual",
+                        "canonical_namespace": ROUTE_NAMESPACE,
+                        "actor_id": identity.actor_id,
+                        "session_run_id": identity.session_run_id,
+                    }),
+                )
+                .await
+                .map_err(storage_error)?,
+        ),
+        None => None,
+    };
     let pages = store
         .list_pages(None, None, LIST_CAP)
         .await
@@ -679,7 +697,13 @@ async fn resync(
 ) -> Result<Json<Value>, ApiError> {
     // MT-154 (Master Spec v02.230 2.3.13.12.3 rule 6): this writes, and the actor kind below is only
     // what the caller says. Without a live account session the constant denial comes first.
-    crate::api::authority::authenticated_session(&state, &headers).await?;
+    crate::api::authority::authorize_account_session(
+        &state,
+        &headers,
+        "fs.write",
+        ResourceAction::Update,
+    )
+    .await?;
     // Fail-closed actor gate (mirrors the documents permission law): absent
     // kind = unauthenticated (deny), unknown token = 400, cloud_model and
     // validator = deny.

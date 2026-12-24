@@ -363,14 +363,6 @@ fn identity_image_path(ctx: &FacialNativeImageContext) -> Option<&str> {
     ctx.local_path_hint
         .as_deref()
         .filter(|value| !value.trim().is_empty())
-        .or_else(|| {
-            let source_ref = ctx.source_ref.as_str();
-            if source_ref.contains("://") || source_ref.trim().is_empty() {
-                None
-            } else {
-                Some(source_ref)
-            }
-        })
 }
 
 fn unavailable_model_analysis(

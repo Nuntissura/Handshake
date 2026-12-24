@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{rejection::QueryRejection, Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -192,7 +192,7 @@ fn map_state_recovery_error(err: StateRecoveryError) -> (StatusCode, Json<ErrorR
 pub async fn inspect_trace_projection(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    Query(query): Query<TraceProjectionQuery>,
+    query: Result<Query<TraceProjectionQuery>, QueryRejection>,
 ) -> Result<Json<TraceProjection>, axum::response::Response> {
     use axum::response::IntoResponse;
     let account = crate::api::authority::authorize_account_session(
@@ -203,6 +203,8 @@ pub async fn inspect_trace_projection(
     )
     .await
     .map_err(IntoResponse::into_response)?;
+    // Opened only now: a rejection names the missing field, which is a hint to an anonymous caller.
+    let Query(query) = query.map_err(IntoResponse::into_response)?;
     if query.kernel_task_run_id.trim().is_empty() || query.session_run_id.trim().is_empty() {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
@@ -295,9 +297,19 @@ const DASHBOARD_TABLES_WITHOUT_ACCOUNT_READ: [&str; 4] = [
 pub async fn parallel_swarm_dashboard_projection(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<ParallelSwarmDashboardProjectionQuery>,
+    query: Result<Query<ParallelSwarmDashboardProjectionQuery>, QueryRejection>,
 ) -> Result<Json<ParallelSwarmDashboardProjectionV1>, axum::response::Response> {
     use axum::response::IntoResponse;
+    // The grant check needs the selector. A rejected query is reported only to a signed-in caller.
+    let query = match query {
+        Ok(Query(query)) => query,
+        Err(rejection) => {
+            crate::api::authority::authenticated_session(&state, &headers)
+                .await
+                .map_err(IntoResponse::into_response)?;
+            return Err(rejection.into_response());
+        }
+    };
     let workspace = crate::api::authority::authorize_request(
         &state,
         &headers,

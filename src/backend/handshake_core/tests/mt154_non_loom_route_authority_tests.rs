@@ -2592,6 +2592,18 @@ async fn mt154_manual_resync_and_adapter_list_require_session() {
         let (status, body) = status_and_json(request.send().await.expect(what)).await;
         assert_constant_denial(status, &body, what);
     }
+    let viewer = m.viewer().await.expect("read-only principal");
+    let (status, body) = status_and_json(
+        viewer
+            .client()
+            .post(m.url("/usermanual/resync"))
+            .header("x-hsk-actor-kind", "operator")
+            .send()
+            .await
+            .expect("viewer manual resync"),
+    )
+    .await;
+    assert_constant_denial(status, &body, "read-only manual resync");
     let adapters = m.owner.client().get(m.url("/debug/adapters")).send().await;
     assert_eq!(
         adapters.expect("owner adapter list").status(),

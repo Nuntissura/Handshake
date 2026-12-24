@@ -292,7 +292,7 @@ fn facial_local_image_inspection_is_read_only() {
             items: vec![FacialIngestAnalysisItem {
                 item_id: "item-local".to_owned(),
                 source_ref: image_path.to_string_lossy().into_owned(),
-                local_path_hint: None,
+                local_path_hint: Some(image_path.to_string_lossy().into_owned()),
                 file_name: "probe.png".to_owned(),
                 byte_len: PNG_1X1.len() as i64,
                 content_hash: Some("png-content-hash".to_owned()),

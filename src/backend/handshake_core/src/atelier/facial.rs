@@ -291,7 +291,7 @@ pub fn generate_facial_ingest_analysis(
         .items
         .iter()
         .map(|item| {
-            let image = inspect_image_ref(&item.source_ref, item.local_path_hint.as_deref());
+            let image = inspect_image_ref(item.local_path_hint.as_deref());
             FacialNativeImageContext {
                 item_id: item.item_id.clone(),
                 source_ref: item.source_ref.clone(),
@@ -521,19 +521,18 @@ struct ImageProbe {
     megapixels: Option<f64>,
 }
 
-fn inspect_image_ref(source_ref: &str, local_path_hint: Option<&str>) -> ImageProbe {
-    if let Some(local_path_hint) = local_path_hint {
-        return inspect_image_path(local_path_hint, "resolved_ref");
-    }
-    if source_ref.contains("://") {
-        return ImageProbe {
+/// Only `local_path_hint` is opened: the caller decides which file it may be. `source_ref` is a
+/// stored name, never a path to read.
+fn inspect_image_ref(local_path_hint: Option<&str>) -> ImageProbe {
+    match local_path_hint {
+        Some(local_path_hint) => inspect_image_path(local_path_hint, "resolved_ref"),
+        None => ImageProbe {
             decode_status: "external_ref_not_decoded".to_owned(),
             width: None,
             height: None,
             megapixels: None,
-        };
+        },
     }
-    inspect_image_path(source_ref, "local_path")
 }
 
 fn inspect_image_path(path_ref: &str, status_prefix: &str) -> ImageProbe {
@@ -1088,7 +1087,7 @@ mod tests {
         })
         .expect("missing local files are per-row diagnostics, not fatal");
         assert_eq!(export.profile, "quality+review");
-        assert_eq!(export.rows[0].decode_status, "local_path_missing_file");
+        assert_eq!(export.rows[0].decode_status, "external_ref_not_decoded");
         assert_eq!(export.rows[0].quality_band, "reject");
         assert!(!export.rows[0].headshot_candidate);
         assert_eq!(export.rows[0].review_recommendation, "cull");

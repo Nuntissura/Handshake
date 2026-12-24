@@ -24,6 +24,7 @@ use handshake_core::atelier::facial_native::review::FacialReviewClaimReceipt;
 use handshake_core::atelier::intake::{
     IntakeBatchMode, IntakeLane, IntakeProfileMode, NewIntakeBatch, NewIntakeItem,
 };
+use handshake_core::atelier::media::NewMediaAsset;
 use handshake_core::atelier::model_lease::NewModelLeaseClaim;
 use handshake_core::atelier::AtelierStore;
 use handshake_core::capabilities::CapabilityRegistry;
@@ -2475,4 +2476,108 @@ async fn mt061_intake_concurrency_umbrella() {
         })
         .await;
     harness.shutdown().await;
+}
+
+/// Analysis opens the account's own media and nothing else a `source_path` can point at: not a file
+/// outside the artifact store, not a rooted backslash path that leaves the workspace folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn atelier_facial_analysis_opens_only_the_accounts_artifacts() {
+    const PNG_1X1: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9,
+        251, 3, 253, 167, 164, 37, 219, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    let root = shared_workspace_root();
+    let harness = AtelierSurrealHarness::create().await;
+    let owner = AccountFixture::install(&harness.storage).await;
+    let state = app_state(&harness);
+    let actors = facial_actor_sessions(&harness, &owner, &["operator"]).await;
+
+    let artifact_id = Uuid::now_v7();
+    let png = [PNG_1X1, artifact_id.as_bytes().as_slice()].concat();
+    let manifest = ArtifactManifest {
+        artifact_id,
+        layer: ArtifactLayer::L1,
+        kind: ArtifactPayloadKind::File,
+        mime: "image/png".to_owned(),
+        filename_hint: Some("owned.png".to_owned()),
+        created_at: Utc::now(),
+        created_by_job_id: None,
+        source_entity_refs: Vec::new(),
+        source_artifact_refs: Vec::new(),
+        content_hash: sha256_hex(&png),
+        size_bytes: png.len() as u64,
+        classification: ArtifactClassification::Low,
+        exportable: true,
+        retention_ttl_days: None,
+        pinned: Some(true),
+        hash_basis: Some("facial-path-rule-fixture".to_owned()),
+        hash_exclude_paths: Vec::new(),
+    };
+    write_file_artifact(root, &manifest, &png).expect("write owned image artifact");
+    let outside = format!("facial-outside-{artifact_id}.png");
+    std::fs::write(root.join(".handshake").join(&outside), &png).expect("write outside image");
+    let escape = root.join(&outside);
+    std::fs::write(&escape, &png).expect("write escape image");
+    // Without its drive the path is still rooted, and carries no `..` for intake to refuse.
+    let escape = escape.to_string_lossy().into_owned();
+    let rooted = escape
+        .split_once(':')
+        .map_or(escape.as_str(), |(_, rest)| rest);
+
+    AUTHENTICATED_FACIAL_ACTORS
+        .scope(actors, async {
+            atelier_api::with_account_session(&state, &owner.headers(), async {
+                let store = &harness.atelier;
+                let owned = format!(
+                    "artifact://{}/payload",
+                    artifact_root_rel(ArtifactLayer::L1, artifact_id)
+                );
+                store
+                    .materialize_media_asset(&NewMediaAsset {
+                        content_hash: format!("sha256:{}", manifest.content_hash),
+                        mime: manifest.mime.clone(),
+                        byte_len: png.len() as i64,
+                        source_provenance: None,
+                        artifact_ref: owned.clone(),
+                    })
+                    .await
+                    .expect("register owned media asset");
+                let batch_id = seed_intake_batch(store).await;
+                for source_path in [
+                    owned,
+                    format!("artifact://.handshake/{outside}"),
+                    format!("artifact://.handshake/{rooted}"),
+                ] {
+                    store
+                        .add_intake_item(
+                            batch_id,
+                            &NewIntakeItem {
+                                source_path,
+                                file_name: "probe.png".to_owned(),
+                                byte_len: png.len() as i64,
+                                content_hash: None,
+                            },
+                        )
+                        .await
+                        .expect("add probe item");
+                }
+                let (base, client, server) = serve(state.clone()).await;
+                let response = operator_actor(client.post(format!(
+                    "{base}/atelier/intake/batches/{batch_id}/facial/analyze"
+                )))
+                .json(&json!({ "profile": "quality" }))
+                .send()
+                .await
+                .expect("send analyze request");
+                assert_eq!(response.status().as_u16(), 200);
+                let body: Value = response.json().await.expect("analyze response");
+                assert_eq!(body["summary"]["item_count"], json!(3), "{body}");
+                assert_eq!(body["summary"]["decoded_count"], json!(1), "{body}");
+                server.abort();
+            })
+            .await
+            .expect("owner account scope");
+        })
+        .await;
 }

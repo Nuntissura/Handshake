@@ -56,7 +56,13 @@ pub fn routes(state: AppState) -> Router {
             "/documents/:document_id/atelier/apply",
             post(apply_atelier_patchsets),
         )
-        .route("/atelier/roles", get(list_atelier_roles))
+        .route(
+            "/atelier/roles",
+            get(list_atelier_roles).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                crate::api::authority::require_authenticated_session,
+            )),
+        )
         .route(
             "/workspaces/:workspace_id/workbench/layout",
             get(get_workbench_layout).put(save_workbench_layout),

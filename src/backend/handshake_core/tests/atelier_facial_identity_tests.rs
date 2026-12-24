@@ -48,25 +48,6 @@ fn local_item(
     }
 }
 
-fn source_ref_local_item(
-    item_id: &str,
-    file_name: &str,
-    content_hash: Option<&str>,
-    path: &std::path::Path,
-) -> FacialIngestAnalysisItem {
-    FacialIngestAnalysisItem {
-        item_id: item_id.to_owned(),
-        source_ref: path.to_string_lossy().into_owned(),
-        local_path_hint: None,
-        file_name: file_name.to_owned(),
-        byte_len: std::fs::metadata(path)
-            .map(|meta| meta.len() as i64)
-            .unwrap_or(0),
-        content_hash: content_hash.map(ToOwned::to_owned),
-        lane: "pending".to_owned(),
-    }
-}
-
 fn analyze(
     items: Vec<FacialIngestAnalysisItem>,
 ) -> handshake_core::atelier::facial::FacialIngestAnalysisExport {
@@ -401,16 +382,16 @@ fn facial_identity_real_model_env_gate_smoke() {
             }
         }
         image.save(&image_path).expect("write smoke image");
-        let source_ref_only_path = dir.path().join("identity-smoke-source-ref.png");
-        std::fs::copy(&image_path, &source_ref_only_path).expect("copy smoke image");
+        let second_path = dir.path().join("identity-smoke-copy.png");
+        std::fs::copy(&image_path, &second_path).expect("copy smoke image");
 
         let export = analyze(vec![
             local_item("item-a", "identity-smoke.png", Some("hash-a"), &image_path),
-            source_ref_local_item(
+            local_item(
                 "item-b",
-                "identity-smoke-source-ref.png",
+                "identity-smoke-copy.png",
                 Some("hash-b"),
-                &source_ref_only_path,
+                &second_path,
             ),
         ]);
         assert_eq!(export.rows.len(), 2);
