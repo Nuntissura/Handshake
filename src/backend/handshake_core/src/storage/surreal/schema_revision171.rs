@@ -96,6 +96,8 @@ const PALMISTRY_DECLARATIONS: &[(&str, Inverse)] = &[
         Inverse::Previous("DEFINE FIELD OVERWRITE created_at ON TABLE palmistry_durable_verifier TYPE datetime DEFAULT time::now();"),
     ),
     ("DEFINE INDEX OVERWRITE palmistry_watcher_adoption_process_unique ON TABLE palmistry_watcher_adoption ", Inverse::Added),
+    // Revision 173 adds this index.
+    ("DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_registration_signin_scope(", Inverse::Added),
     ("DEFINE ACCESS OVERWRITE palmistry_watcher_admission ", Inverse::Fragments(PALMISTRY_SIGNIN)),
     ("DEFINE ACCESS OVERWRITE palmistry_watcher_permit_installer ", Inverse::Fragments(PALMISTRY_SIGNIN)),
@@ -181,6 +183,8 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     // MT-172: the workspace delete and the document delete, neither in the pre-Argus nor in the pre-member cohort.
     "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_delete(",
     "DEFINE FUNCTION OVERWRITE fn::mt120_document_delete(",
+    // Revision 173: the index that the document delete names, in neither of the two cohorts.
+    "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ",
     // MT-172: the two receipt links of a repair entry, in neither of the two cohorts.
     "DEFINE FIELD OVERWRITE receipt_id ON TABLE knowledge_ingestion_repair_queue ",
     "DEFINE FIELD OVERWRITE resolved_receipt_id ON TABLE knowledge_ingestion_repair_queue ",
@@ -1245,7 +1249,7 @@ IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_rec
             OR !fn::mt120_document_access(record::id($edge.source_block_id.source_rich_document_id), $workspace, 'update', 'fs.write')
             OR !fn::mt120_document_access(record::id($edge.target_block_id.source_rich_document_id), $workspace, 'update', 'fs.write') { RETURN false; };
 "#), (r#"    -- MT-172: the delete only marks the index source as stale; that needs the right that its table asks for an update.
-    FOR $source IN (SELECT * FROM knowledge_sources WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
+    FOR $source IN (SELECT * FROM knowledge_sources WITH INDEX idx_knowledge_sources_rich_document WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
         IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'memory.propose') { RETURN false; };
 "#, r#"    FOR $source IN (SELECT * FROM knowledge_sources WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
         IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'fs.write') { RETURN false; };

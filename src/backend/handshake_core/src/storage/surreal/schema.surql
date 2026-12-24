@@ -3801,6 +3801,8 @@ DEFINE INDEX OVERWRITE idx_knowledge_sources_root ON TABLE knowledge_sources FIE
 DEFINE INDEX OVERWRITE idx_knowledge_sources_stale ON TABLE knowledge_sources FIELDS stale;
 DEFINE INDEX OVERWRITE idx_knowledge_sources_content_hash ON TABLE knowledge_sources FIELDS content_hash;
 
+DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources FIELDS provenance.rich_document_id;
+
 -- 0133_knowledge_index_runs
 DEFINE TABLE OVERWRITE knowledge_index_runs SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt120_index_run_access($this, false) FOR create WHERE created_in_session_id = $auth.id AND (root_id = NONE OR (root_id.workspace_id = workspace_id AND root_id.created_in_session_id != NONE AND root_id.created_in_session_id.account_id = $auth.account_id AND root_id.created_in_session_id.access_space_id = $auth.access_space_id)) AND fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'memory.propose') AND fn::mt120_index_run_access($this, true) AND actor_id = $auth.principal_id.actor_id AND actor_kind = $auth.principal_id.actor_kind AND start_receipt_event_id.authority_session_id = $auth.id FOR update WHERE fn::mt120_index_run_access($this, true) FOR delete NONE;
 DEFINE FIELD OVERWRITE index_run_id ON TABLE knowledge_index_runs TYPE string ASSERT $value = record::id($this.id);
@@ -10211,7 +10213,7 @@ DEFINE FUNCTION OVERWRITE fn::mt120_document_delete($document: string, $workspac
             OR !fn::mt120_document_access(record::id($backlink.source_document_id), $workspace, 'update', 'fs.write') { RETURN false; };
     };
     -- MT-172: the delete only marks the index source as stale; that needs the right that its table asks for an update.
-    FOR $source IN (SELECT * FROM knowledge_sources WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
+    FOR $source IN (SELECT * FROM knowledge_sources WITH INDEX idx_knowledge_sources_rich_document WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
         IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'memory.propose') { RETURN false; };
     };
     RETURN true;

@@ -95,20 +95,20 @@ pub const SCHEMA_REVISION: i64 = 173;
 // Naming a validator (MT-172 lanes-23), CALCULATED, NOT MEASURED by an engine: fn::wp012_validator_association_snapshot. Previous af133841.
 // A lookup checks only the run of the row (MT-172 lanes-29), CALCULATED, NOT MEASURED by an engine: fn::wp012_model_lane_navigation_selector. Previous dbb3554e.
 // The ledger entry of an approval is found (MT-172 lanes-36), CALCULATED, NOT MEASURED by an engine: fn::wp012_promotion_receipt. Previous 07b2499b.
-// Revision 173 (fn::wp012_member_parent_metadata names its index), CALCULATED from captured INFO rows, NOT MEASURED by an engine; revision 172 keeps its own pin in schema_revision172.rs.
+// Revision 173 (fn::wp012_member_parent_metadata and fn::mt120_document_delete name their index, idx_knowledge_sources_rich_document is new), CALCULATED from captured INFO rows, NOT MEASURED by an engine; revision 172 keeps its own pin in schema_revision172.rs.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "b5c0b60df7c9dd8da687f5969188dc8837dd4cda80d31bd72003ebc18ee26bc9",
+    "3cbf50e7d84d0959cdaafe1fe38ed39668ebbac8ef50f9a43ab20888fcf8fe48",
     4650,
-    943,
+    944,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 68932805ba806629c7204bb05e6cc93e47f72e0289fd0ed5d9ac9c4e1e3bdca5.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 473aee6870e67288c96066e48b811cbed0fc9dbf34f05e27cffa742c7ab49c20.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b97481e13e66a9257bff2ecada642911e4645b1352dda7c1382689c560764752.
-// Revision 173 (fn::wp012_member_parent_metadata names its index), CALCULATED from captured INFO rows, NOT MEASURED by an engine; revision 172 keeps its own pin in schema_revision172.rs.
+// Revision 173 (fn::wp012_member_parent_metadata and fn::mt120_document_delete name their index, idx_knowledge_sources_rich_document is new), CALCULATED from captured INFO rows, NOT MEASURED by an engine; revision 172 keeps its own pin in schema_revision172.rs.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("e4461c0ef3a2f6a4bc4b20370c2521475b136c462f556ffd8548094f4e63290e");
+    Some("3070918b9492b178b05f01b5fc4f1e45ee9f0560a28478b713ca8dda64f807a6");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -5031,9 +5031,9 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 round 52: reads of ended and restarted lanes, deletes by the workspace owner, reads that use their index, the
 // search of blocks, and the crash watcher that is connected later. Previous 79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee.
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
-// Revision 173: fn::wp012_member_parent_metadata names its index. Revision 172 keeps its own pin in schema_revision172.rs.
+// Revision 173: fn::wp012_member_parent_metadata and fn::mt120_document_delete name their index, idx_knowledge_sources_rich_document is new. Revision 172 keeps its own pin in schema_revision172.rs.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "ad4036130ef0d3f7477d9e07d50db03bfa1019b5c65f7db81d0219b3e36b22d6";
+    "6cbeced07b2335f01eac3cf8b4d8d4bea1d5cc0572f84b3e9ad358651900deb0";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5075,8 +5075,10 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // MT-172 round 52 re-pin: catalog identities gained 13 functions, fn::wp012_search_block_read and twelve
 // fn::wp012_palmistry_ functions (previous 1341a1fa9c14b19799b2988e5659ad9d38c6882261636fd66192ca03d5e9b482);
 // statically derived with the compiled_schema_catalog_entries algorithm (reproduces the previous pin on its source).
+// Revision 173 re-pin: catalog identities gained index:knowledge_sources:idx_knowledge_sources_rich_document (previous
+// 723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267); derived in the same way.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267";
+    "bd6849bee01b3f577fd227201c6044c141055292b06a79e95318dfd36ee2a870";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5572,8 +5574,8 @@ const AUTHORED_FIELD_DEFINITION_COUNT: usize =
 const ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT: usize = 61;
 const FIELD_DEFINITION_COUNT: usize =
     AUTHORED_FIELD_DEFINITION_COUNT + ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT;
-// MT-168: +1 index (protected_resources_parent_idx).
-const INDEX_DEFINITION_COUNT: usize = 863;
+// MT-168: +1 index (protected_resources_parent_idx). Revision 173: +1 (idx_knowledge_sources_rich_document).
+const INDEX_DEFINITION_COUNT: usize = 864;
 const EVENT_DEFINITION_COUNT: usize = 50;
 const VIEW_DEFINITION_COUNT: usize = 2;
 const SEQUENCE_DEFINITION_COUNT: usize = 2;
@@ -5590,7 +5592,7 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 const FUNCTION_DEFINITION_COUNT: usize = 181;
 const SOURCE_TABLE_COUNT: usize = 313;
 const SOURCE_VIEW_COUNT: usize = 2;
-const SOURCE_NAMED_INDEX_COUNT: usize = 591;
+const SOURCE_NAMED_INDEX_COUNT: usize = 592;
 const SURREAL_PRIMARY_KEY_INDEX_COUNT: usize = 271;
 const SURREAL_BOOTSTRAP_STATE_TABLE_COUNT: usize = 1;
 const SURREAL_BOOTSTRAP_STATE_INDEX_COUNT: usize = 1;
@@ -6123,8 +6125,10 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d46c22c439546510a1f8ba014c708d3b582f9453de98a8d9cc31dd56a35cec42.
     // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 9c860e710343ad2fef9e585bf13e01485b93cb9156ec1092e47328a746cbff8d.
     // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous e1f05cf1b40a753ec559ea028e5b70d6bd2bc9dc0f5b27c66c626b60abc1c1b0.
+    // Revision 173 (body of fn::mt120_document_delete), CALCULATED from captured INFO rows, NOT MEASURED by an engine; the
+    // previous 81e6a3778fb6d8db868883dab49c504e4e18ab1befa25954d2cb982c487c9e01 was reproduced from the same rows.
     const EXPECTED_CATALOG_SHA256: &str =
-        "81e6a3778fb6d8db868883dab49c504e4e18ab1befa25954d2cb982c487c9e01";
+        "645e91ebc002eb0841e0cbb82de362d04fe0f8b33ef6f05d8911fcfd17e2c2e5";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -10008,8 +10012,8 @@ async fn upgrade_workspace_claim_predecessor(
     let source = if production { production_source_sha256() } else { SCHEMA_LINEAGE_SHA256.to_owned() };
     let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
     let mut schema_delta = match previous_state.revision {
-        // Revision 173 changes this one function; the refresh of retained inputs below belongs to revision 172.
-        revision172::REVISION => schema_function_definition(revision172::CHANGED_FUNCTION).to_owned(),
+        // Revision 173 adds one index and changes two functions; the refresh of retained inputs below belongs to revision 172.
+        revision172::REVISION => revision172::upgrade_statements(),
         revision171::REVISION | revision170::REVISION | revision169::REVISION => String::new(),
         revision168::REVISION => revision168::append_upgrade_statements(String::new()),
         _ => revision168::append_upgrade_statements(
@@ -12904,7 +12908,7 @@ mod tests {
             // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968.
             // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
             fingerprints[0],
-            "81e6a3778fb6d8db868883dab49c504e4e18ab1befa25954d2cb982c487c9e01"
+            "645e91ebc002eb0841e0cbb82de362d04fe0f8b33ef6f05d8911fcfd17e2c2e5"
         );
     }
 
@@ -13143,9 +13147,9 @@ mod tests {
         assert_workspace_claim_predecessor_upgrade(revision172::REVISION).await;
     }
 
-    /// Revision 173 names the index of the SELECT with which a workspace row looks for its administration row.
-    /// For every kind of row the SELECT finds the same with and without that name, the rows stay as they were,
-    /// and an upgrade that was cut off before or after its transaction is finished at the next start.
+    /// Revision 173 names the index of the SELECT with which a workspace row looks for its administration row, and of
+    /// the one with which the delete of a note looks for its sources (that index is new and is built from the rows).
+    /// For every kind of row both find the same with and without that name, the rows stay as they were, and an upgrade that was cut off before or after its transaction is finished at the next start.
     #[tokio::test]
     async fn revision_172_upgrade_with_rows_keeps_the_answer_and_continues_after_a_cut_off(
     ) -> Result<(), SurrealStorageError> {
@@ -13172,8 +13176,33 @@ mod tests {
 
         async fn rows(storage: &SurrealStorage) -> Result<SurrealValueData, SurrealStorageError> {
             storage.with_admin_operation(|database| Box::pin(async move {
-                let mut response = database.query("SELECT * FROM protected_resources ORDER BY id;").await?;
+                let mut response = database.query(
+                    "RETURN [(SELECT * FROM protected_resources ORDER BY id), (SELECT * FROM knowledge_sources ORDER BY id)];"
+                ).await?;
                 Ok(response.take::<SurrealValueData>(0)?)
+            })).await
+        }
+
+        // (name, workspace, kind, provenance)
+        const SOURCES: [(&str, &str, &str, &str); 7] = [
+            ("note", "w", "rich_document", "{ rich_document_id: 'd' }"),
+            ("note_again", "w", "rich_document", "{ rich_document_id: 'd', other: 1 }"),
+            ("other_note", "w", "rich_document", "{ rich_document_id: 'e' }"),
+            ("other_workspace", "v", "rich_document", "{ rich_document_id: 'd' }"),
+            ("other_kind", "w", "file", "{ rich_document_id: 'd' }"),
+            ("no_note", "w", "rich_document", "{}"),
+            ("a_list", "w", "rich_document", "{ rich_document_id: ['d'] }"),
+        ];
+
+        async fn note_sources(storage: &SurrealStorage, function: &str) -> Result<Vec<RecordId>, SurrealStorageError> {
+            let start = function.find("SELECT * FROM knowledge_sources").expect("the sources SELECT");
+            let end = start + function[start..].find(") {").expect("the sources SELECT ends");
+            let query = function[start..end]
+                .replace("SELECT *", "SELECT VALUE id")
+                .replace("$ws", "workspaces:w")
+                .replace("$document", "'d'") + " ORDER BY id;";
+            storage.with_admin_operation(move |database| Box::pin(async move {
+                Ok(database.query(query).await?.take::<Vec<RecordId>>(0)?)
             })).await
         }
 
@@ -13218,7 +13247,15 @@ mod tests {
             child = if parent.is_some() { "child_" } else { "" },
             parent = parent.map_or("NONE".to_owned(), |parent| format!("protected_resources:{parent}")),
             lifetime = if kind == "account_administration" { "{ mode: 'no_expiry' }" } else { "NONE" },
-        )).collect::<Vec<_>>();
+        ));
+        let create_sources = SOURCES.iter().map(|(name, workspace, kind, provenance)| format!(
+            "OPTION IMPORT; CREATE knowledge_sources:{name} CONTENT {{ source_id: '{name}',
+             workspace_id: workspaces:{workspace}, source_kind: '{kind}', content_hash: crypto::sha256('{name}'),
+             provenance: {provenance}, permission_scope: 'workspace', redaction_state: 'none', parser_status: 'pending',
+             extraction_status: 'pending', stale: false, root_path_key: 'unset:{name}', created_at: time::now(),
+             updated_at: time::now() }};"
+        ));
+        let create = create.chain(create_sources).collect::<Vec<_>>();
         storage.with_admin_operation(move |database| Box::pin(async move {
             for statement in create {
                 database.query(statement).await?;
@@ -13227,7 +13264,10 @@ mod tests {
         })).await?;
         let before = rows(&storage).await?;
         let expected = [1, 0, 0, 0, 0, 0, 1, 0];
-        assert_eq!(found(&storage, select(&revision172::previous_function())).await?, expected);
+        assert_eq!(found(&storage, select(&revision172::previous_function(revision172::MEMBER_PARENT_FUNCTION))).await?, expected);
+        let expected_sources = ["note", "note_again"].map(|name| RecordId::new("knowledge_sources", name));
+        let previous_delete = revision172::previous_function(revision172::DOCUMENT_DELETE_FUNCTION);
+        assert_eq!(note_sources(&storage, &previous_delete).await?, expected_sources);
 
         // Cut off before the transaction of the upgrade, while the older revision was not finished either.
         cut_off(&storage).await?;
@@ -13237,9 +13277,12 @@ mod tests {
         let report = super::super::bootstrap_production_schemas(&storage).await?;
         assert_eq!(report.outcome, SchemaBootstrapOutcome::UpgradedSupportedPredecessor);
         assert_eq!(rows(&storage).await?, before);
-        let current = select(schema_function_definition(revision172::CHANGED_FUNCTION));
+        let current = select(schema_function_definition(revision172::MEMBER_PARENT_FUNCTION));
         assert!(current.contains(" WITH INDEX protected_resources_external_unique"));
         assert_eq!(found(&storage, current).await?, expected);
+        let current_delete = schema_function_definition(revision172::DOCUMENT_DELETE_FUNCTION);
+        assert!(current_delete.contains(" WITH INDEX idx_knowledge_sources_rich_document"));
+        assert_eq!(note_sources(&storage, current_delete).await?, expected_sources);
 
         // Cut off after that transaction, before the new revision was marked as complete.
         cut_off(&storage).await?;
@@ -13498,8 +13541,8 @@ mod tests {
 
         let (current_policy, previous_policy, mixed_catalog_error) = match predecessor_revision {
             revision172::REVISION => (
-                schema_function_definition(revision172::CHANGED_FUNCTION),
-                revision172::previous_function(),
+                schema_function_definition(revision172::MEMBER_PARENT_FUNCTION),
+                revision172::previous_function(revision172::MEMBER_PARENT_FUNCTION),
                 "HANDSHAKE_SURREAL_REVISION_172_PREDECESSOR_MISMATCH",
             ),
             revision171::REVISION => {
@@ -15767,7 +15810,8 @@ mod tests {
         // (fn::wp012_profile_admission_current_head: the workspace is compared as a record).
         // MT-172: +3 shared declarations (fn::mt154_account_row, fn::mt154_account_catalog_read, fn::mt154_account_receipt)
         // and +1 production declaration (fn::wp012_validator_association_snapshot), which revision 171 had with another text.
-        assert_eq!(changed.len(), if production { 477 } else { 202 });
+        // Revision 173: +1 shared declaration (the index idx_knowledge_sources_rich_document).
+        assert_eq!(changed.len(), if production { 478 } else { 203 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

@@ -9,10 +9,32 @@ const BASE_CATALOG: (&str, usize, usize, usize) =
 const PRODUCTION_CATALOG: (&str, usize, usize, usize) =
     ("45ade0987cf96eeaf9ac88e2e8a6d09ca90ec9bba5d6a0e8f63c4d217e8c437d", 346, 4650, 943);
 
-/// The only declaration that revision 173 changes.
-pub(super) const CHANGED_FUNCTION: &str = "wp012_member_parent_metadata";
-#[cfg(test)]
-const INDEX_CHOICE: &str = " WITH INDEX protected_resources_external_unique";
+/// The two functions that revision 173 changes, each with the index that it now names.
+const CHANGED_FUNCTIONS: [(&str, &str); 2] = [
+    (MEMBER_PARENT_FUNCTION, " WITH INDEX protected_resources_external_unique"),
+    (DOCUMENT_DELETE_FUNCTION, " WITH INDEX idx_knowledge_sources_rich_document"),
+];
+pub(super) const MEMBER_PARENT_FUNCTION: &str = "wp012_member_parent_metadata";
+pub(super) const DOCUMENT_DELETE_FUNCTION: &str = "mt120_document_delete";
+/// The index that revision 173 adds.
+const ADDED_INDEX: &str =
+    "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ";
+
+fn added_index() -> &'static str {
+    let spans = canonical_upgrade_spans(SCHEMA, &[ADDED_INDEX]);
+    let (&start, &end) = spans.first_key_value().expect("the index of revision 173");
+    &SCHEMA[start..end]
+}
+
+/// What revision 173 changes: the new index first, then the functions.
+pub(super) fn upgrade_statements() -> String {
+    let mut statements = format!("{}\n", added_index());
+    for (name, _) in CHANGED_FUNCTIONS {
+        statements.push_str(schema_function_definition(name));
+        statements.push('\n');
+    }
+    statements
+}
 
 pub(super) fn receipt_pins(production: bool) -> (&'static str, &'static str, &'static str) {
     if production {
@@ -47,13 +69,18 @@ pub(super) fn matches_observed_catalog(observed: &ObservedSchema, production: bo
 }
 
 #[cfg(test)]
-pub(super) fn previous_function() -> String {
-    let current = schema_function_definition(CHANGED_FUNCTION);
-    assert_eq!(current.matches(INDEX_CHOICE).count(), 1, "revision 173 names the index once");
-    current.replacen(INDEX_CHOICE, "", 1)
+pub(super) fn previous_function(name: &str) -> String {
+    let (_, index_choice) = CHANGED_FUNCTIONS.into_iter().find(|(changed, _)| *changed == name)
+        .expect("a function that revision 173 changes");
+    let current = schema_function_definition(name);
+    assert_eq!(current.matches(index_choice).count(), 1, "revision 173 names the index once");
+    current.replacen(index_choice, "", 1)
 }
 
 #[cfg(test)]
 pub(super) fn restore_shared_schema(source: String) -> String {
-    source.replacen(schema_function_definition(CHANGED_FUNCTION), &previous_function(), 1)
+    let source = source.replacen(&format!("{}\n\n", added_index()), "", 1);
+    CHANGED_FUNCTIONS.into_iter().fold(source, |source, (name, _)| {
+        source.replacen(schema_function_definition(name), &previous_function(name), 1)
+    })
 }
