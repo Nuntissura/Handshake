@@ -411,9 +411,10 @@ fn page_core_workflows() -> NewUserManualPage {
                  authority row (doc_version 1).\n\
                  2. `PUT /knowledge/documents/:document_id/save` {expected_version, content_json} — \
                  optimistic concurrency; a stale expected_version returns 409 `conflict` (reload \
-                 then merge, never blind-overwrite).\n\
-                 3. `GET /knowledge/documents/:document_id/history?limit=&offset=` — paginated append-only \
-                 revisions.\n\
+                 then merge, never blind-overwrite). Send `automatic: true` only for a save that nobody \
+                 asked for: such saves of one login within five minutes are one revision.\n\
+                 3. `GET /knowledge/documents/:document_id/history?limit=&offset=` — paginated \
+                 revisions; numbers can be missing.\n\
                  4. `GET /knowledge/documents/:document_id/projection?format=markdown|html|plain_text|wiki_loom|context_bundle` \
                  — projections of the authority row.\n\
                  5. Import external content: `POST /knowledge/documents/import` \
@@ -1158,10 +1159,15 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - `POST /kernel/dcc_actions/trigger` needs `fs.write`; a read-only session is \
                  refused before the action gate runs. The same-turn approval gate is unchanged.\n\
                  - `GET /kernel/parallel_swarm/dashboard_projection` needs the Read grant with \
-                 `fr.read` on `workspace_id`. Claims, mailbox handoffs, recovery checkpoints, recovery \
-                 receipts and indexing leases have no owner account yet, so no account can read them: \
-                 the warning `sections_not_readable_by_account` names those tables, and their zero \
-                 totals mean unknown, not idle.\n\
+                 `fr.read` on `workspace_id`. It counts only Workspace claims created with `fs.write` \
+                 (Create) and linked to this account, principal and access space by a \
+                 `SESSION_CLAIMED` receipt, also those of an earlier login. Legacy and other scopes stay hidden. The warning \
+                 `sections_not_readable_by_account` names mailbox handoffs, recovery \
+                 checkpoints, recovery receipts and indexing leases. This version does not write them yet. \
+                 `lane_records` lists the recovery checkpoints, recovery events and handoffs that the model \
+                 lanes of the present login recorded in this workspace, the newest first; no other person \
+                 sees them. `GET /swarm/model-lanes/navigation/earlier-runs` lists the runs of an earlier \
+                 login that were cut off.\n\
                  - `POST/GET /workspaces/:workspace_id/documents` is retired; use \
                  `/knowledge/documents`.\n\
                  - Workspace delete (owner, Delete + `fs.write`) also removes the workspace's \
@@ -3792,7 +3798,8 @@ fn page_state_recovery_guide() -> NewUserManualPage {
                 "Parallel swarm operation and recovery",
                 "Parallel local/cloud agents recover from the embedded SurrealDB/EventLedger swarm \
                  surface, not from chat history or UI state. Use the live runtime symbols as the \
-                 recovery map:\n\n\
+                 recovery map. No route or product action calls the functions for claims, handoffs, checkpoints, recovery \
+                 and indexing leases yet, so in this version those records stay empty:\n\n\
                  - `AgentLaneIdentity` names the lane, actor, provider attribution, and \
                  capability set.\n\
                  - `claim_work_surface` acquires or holds worktree/workspace/rich-document \
