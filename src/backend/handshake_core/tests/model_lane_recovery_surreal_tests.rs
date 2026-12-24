@@ -136,8 +136,8 @@ impl<I> Harness<I> {
     }
 
     /// The receipts of the run, then the stored rows and ledger receipts of both recovery kinds. The
-    /// signed-in `read` never returns recovery children, so it cannot show that none was written. Here
-    /// the store owner reads: no operation is open, so no row is hidden.
+    /// signed-in `read` returns only what its own login recorded, so it cannot show that no other row was
+    /// written. Here the store owner reads: no operation is open, so no row is hidden.
     async fn recovery_state(&self, run_id: &str) -> (Vec<ModelLaneScopedAuthorityReceipt>, [(u64, u64); 2]) {
         let receipts = self.store.test_scoped_authority_receipts(run_id, 256)
             .await.expect("receipts as the store owner");
@@ -372,10 +372,9 @@ async fn check_restart(mut harness: Harness<&mut IsolatedSurrealTestStore>) {
         )
         .await
         .expect("inspect bounded canonical receipts");
-    assert!(receipts.iter().all(|row| !matches!(
-        row.record_kind.as_str(),
-        "recovery_checkpoint" | "recovery_event"
-    )));
+    for kind in ["recovery_checkpoint", "recovery_event"] {
+        assert!(receipts.iter().any(|row| row.record_kind == kind), "the login reads its own {kind}");
+    }
     let receipts = harness.joined_receipts(&posture.run_id, 64).await;
     assert!(receipts
         .iter()

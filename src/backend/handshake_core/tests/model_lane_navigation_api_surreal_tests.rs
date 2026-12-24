@@ -152,7 +152,7 @@ async fn real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_no
         server.abort(); let _ = server.await;
     }
 
-    let (base, server) = start_server(api::model_lane_navigation::routes(state)).await;
+    let (base, server) = start_server(api::model_lane_navigation::routes(state.clone())).await;
     let response = reqwest::get(format!(
         "{base}/swarm/model-lanes/navigation/recovery/{}",
         posture.run_id
@@ -172,6 +172,48 @@ async fn real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_no
             .expect("denials are non-mutating"),
         before
     );
+
+    // The swarm dashboard shows this login its own checkpoint and handoff. Another person who may read the workspace,
+    // and the same person after one more login, see neither.
+    let (base, server) = start_server(api::kernel::routes(state)).await;
+    let lane_records = async |login: &account_session_support::OwnerSession| {
+        let response = login.client().get(format!("{base}/kernel/parallel_swarm/dashboard_projection"))
+            .query(&[("workspace_id", exact.workspace_id.as_str())]).send().await.expect("dashboard request");
+        let status = response.status();
+        let body: Value = response.json().await.expect("dashboard JSON");
+        assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+        body["lane_records"].as_array().expect("lane records").iter()
+            .map(|row| json!([row["record_kind"], row["record_id"], row["lane_id"], row["status"]]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lane_records(&account.owner).await, [
+        json!(["recovery_checkpoint", "checkpoint-navigation-api", posture.lane_id, "ready"]),
+        json!(["context_handoff", "navigation-handoff-navigation-api", message.from_lane_id, "selected"]),
+    ]);
+    let first = signed_in(&account, &scope, &storage);
+    let colleague = first.colleague("reader").await.expect("another person");
+    let resource_id = storage
+        .authorize_protected_resource(navigation_request(
+            &account, ResourceKind::Workspace, exact.workspace_id.as_str(), ResourceAction::Read, "fr.read",
+        ))
+        .await
+        .expect("the workspace")
+        .resource_id;
+    storage
+        .grant_resource(&account.account_id, &account.access_space_id, ResourceGrantSpec {
+            principal_id: colleague.identity.principal_id.clone(), resource_id, actions: vec![ResourceAction::Read],
+            capability_ids: vec!["fs.read".into(), "fr.read".into()], expires_at: None, delegation_chain: Vec::new(),
+        })
+        .await
+        .expect("the colleague may read the workspace");
+    for other in [colleague, first.another_login().await.expect("one more login")] {
+        let mut login = account.owner.clone();
+        login.session_token = other.identity.session_token.clone();
+        login.session_id = other.identity.session_id.clone();
+        assert_eq!(lane_records(&login).await, Vec::<Value>::new());
+    }
+    server.abort(); let _ = server.await;
+    drop(first);
     drop(store); drop(create); drop(read); drop(nav); drop(document_update); drop(catalog);
     drop(storage);
     isolated
@@ -639,7 +681,7 @@ fn assert_non_leaking(body: &str, posture: &SurrealAdmissibleCrdtPosture) {
 }
 
 use handshake_core::storage::surreal::{bootstrap_production_schemas};
-use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceKind, ResourceAction};
+use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceGrantSpec, ResourceKind};
 use handshake_core::swarm_orchestration::resource_scope::{ResourceAccessLifecycleRegistry};
 use handshake_core::test_harness::crdt_workspace::{AuthenticatedModelLaneTestOperation,
     build_surreal_admissible_crdt_posture_authenticated_with_context};

@@ -99,7 +99,7 @@ struct Harness {
 }
 
 impl Harness {
-    /// The checkpoints of a run in their order, read as the store owner: a signed-in read hides them.
+    /// The checkpoints of a run in their order, read as the store owner.
     async fn checkpoints(&self, run_id: &str) -> Vec<String> {
         let receipts = self.store.test_scoped_authority_receipts(run_id, 64).await.expect("receipts as the store owner");
         receipts
@@ -1989,6 +1989,8 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
             receipts
                 .iter()
                 .map(|receipt| receipt.record_kind.as_str())
+                // The checkpoint of the launch can come later; `first_checkpoints` below waits for it.
+                .filter(|kind| *kind != "recovery_checkpoint")
                 .collect::<Vec<_>>(),
             vec!["run", "lane"],
             "adapter {adapter_kind:?} must append exactly one run and one lane event atomically"

@@ -527,6 +527,9 @@ pub struct ParallelSwarmDashboardProjectionV1 {
     pub recovery_receipts: Vec<SwarmDashboardRecoveryReceiptRowV1>,
     pub indexing_leases: Vec<SwarmDashboardIndexingLeaseRowV1>,
     pub quiet_background_work: Vec<SwarmDashboardQuietWorkRowV1>,
+    /// What the model lanes of the present login recorded, the newest first.
+    #[serde(default)]
+    pub lane_records: Vec<SwarmDashboardLaneRecordRowV1>,
     pub warnings: Vec<SwarmDashboardWarningV1>,
 }
 
@@ -723,6 +726,24 @@ pub struct SwarmDashboardQuietWorkRowV1 {
     pub quiet_policy_ok: bool,
     pub created_at_utc: DateTime<Utc>,
     pub source_refs: Vec<SwarmDashboardSourceRefV1>,
+}
+
+/// One recovery checkpoint, recovery event or handoff of the model lane store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwarmDashboardLaneRecordRowV1 {
+    /// `recovery_checkpoint`, `recovery_event` or `context_handoff`.
+    pub record_kind: String,
+    pub record_id: String,
+    pub run_id: String,
+    /// The lane of a checkpoint or event, and the source lane of a handoff.
+    pub lane_id: Option<String>,
+    pub to_lane_id: Option<String>,
+    pub wp_id: Option<String>,
+    pub mt_id: Option<String>,
+    /// The state of the lane at a checkpoint, the outcome of a recovery event, or whether a handoff was selected.
+    pub status: Option<String>,
+    pub event_ledger_event_id: String,
+    pub created_at_utc: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2546,6 +2567,15 @@ impl ParallelSwarmStateRecoveryStore {
             detail: "mailbox handoff receipts without a claim-backed workspace source are excluded by contract and are never counted from workspace dashboards".to_string(),
         }];
 
+        let mut lane_records = self.dashboard_lane_records(&request, limit).await?;
+        if lane_records.len() as i64 > limit {
+            lane_records.truncate(limit as usize);
+            warnings.push(SwarmDashboardWarningV1 {
+                code: "dashboard_section_truncated".to_string(),
+                detail: format!("lane_records returned the newest {limit} of more records; increase limit or use narrower filters"),
+            });
+        }
+
         let mut source_event_ids = BTreeSet::new();
         collect_projection_event_ids(
             &claims,
@@ -2658,8 +2688,77 @@ impl ParallelSwarmStateRecoveryStore {
             recovery_receipts: recovery_rows,
             indexing_leases: lease_rows,
             quiet_background_work: quiet_rows,
+            lane_records,
             warnings,
         })
+    }
+
+    /// The checkpoints, recovery events and handoffs of the model lane store that the present login may read: those of its
+    /// own runs in this workspace, one more than `limit`. The program itself reads none, because without a login the
+    /// table permission is not asked.
+    async fn dashboard_lane_records(
+        &self,
+        request: &SwarmDashboardProjectionRequest,
+        limit: i64,
+    ) -> StateRecoveryResult<Vec<SwarmDashboardLaneRecordRowV1>> {
+        use crate::storage::surreal::{
+            current_record_user_scope, with_model_lane_operation, ContextCoordinationPurpose,
+        };
+        #[derive(SurrealValue)]
+        struct LaneRecordRow {
+            record_kind: String,
+            aggregate_id: String,
+            run_id: String,
+            record_json: String,
+            event_id: String,
+            created_at: DateTime<Utc>,
+        }
+        if current_record_user_scope().is_none() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<LaneRecordRow> = with_model_lane_operation(
+            ContextCoordinationPurpose::SourceRead,
+            self.query(
+                "SELECT record_kind, aggregate_id, run_id, record_json, event_id, created_at, event_seq \
+                 FROM model_lane_authority \
+                 WHERE record_kind IN ['recovery_checkpoint', 'recovery_event', 'context_handoff'] \
+                   AND authenticated_session_id = record::id($auth.id) \
+                   AND workspace_id = $workspace_id \
+                   AND ($wp_id = NONE OR encoding::json::decode(record_json).work_packet_id = $wp_id) \
+                   AND ($mt_id = NONE OR encoding::json::decode(record_json).micro_task_id = $mt_id) \
+                 ORDER BY event_seq DESC LIMIT $limit;",
+                DashboardFilterBindings {
+                    workspace_id: request.workspace_id.clone(),
+                    wp_id: request.wp_id.clone(),
+                    mt_id: request.mt_id.clone(),
+                    limit: limit + 1,
+                },
+            ),
+        )
+        .await?;
+        rows.into_iter()
+            .map(|row| -> StateRecoveryResult<_> {
+                let record: Value = serde_json::from_str(&row.record_json)?;
+                let text = |field: &str| record[field].as_str().map(ToOwned::to_owned);
+                let (lane, status) = match row.record_kind.as_str() {
+                    "recovery_checkpoint" => ("lane_id", "lane_status"),
+                    "recovery_event" => ("lane_id", "recovery_status"),
+                    _ => ("source_lane_id", "selection_state"),
+                };
+                Ok(SwarmDashboardLaneRecordRowV1 {
+                    lane_id: text(lane),
+                    to_lane_id: text("downstream_lane_id"),
+                    wp_id: text("work_packet_id"),
+                    mt_id: text("micro_task_id"),
+                    status: text(status),
+                    record_kind: row.record_kind,
+                    record_id: row.aggregate_id,
+                    run_id: row.run_id,
+                    event_ledger_event_id: row.event_id,
+                    created_at_utc: row.created_at,
+                })
+            })
+            .collect()
     }
 
     async fn dashboard_authority_totals(

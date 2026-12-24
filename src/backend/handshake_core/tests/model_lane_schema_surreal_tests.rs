@@ -742,8 +742,8 @@ async fn dexterity_launch_records_real_swarm_spawn_session_runtime_path() {
             .iter()
             .map(|receipt| receipt.record_kind.as_str())
             .collect::<Vec<_>>(),
-        vec!["run", "lane"],
-        "runtime run and lane events must bind to the run's EventLedger stream"
+        vec!["run", "lane", "recovery_checkpoint"],
+        "the run, lane and checkpoint events of the launch must bind to the run's EventLedger stream"
     );
     // Master Spec 5.7.1: ProcessOwnershipLedger `parent_session_id` is the governed session that
     // spawned the process, so the process-ownership mirror row (storage/surreal/process_ledger.rs,

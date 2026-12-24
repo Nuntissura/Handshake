@@ -282,8 +282,8 @@ pub async fn dcc_projection(
 
 /// Nothing writes these tables in this version. Tests call the functions of `ParallelSwarmStateRecoveryStore`. The old
 /// desktop app also has a path to the handoffs (`record_cloud_assistance_output`), but it refuses the model start
-/// first, and no product code makes the claim that path needs. The first real writer must store the account, person and
-/// workspace, get a read rule like the claims have, and leave this list.
+/// first, and no product code makes the claim that path needs. The model lane store is the one record of checkpoints,
+/// recovery and handoffs; the dashboard shows it as `lane_records`.
 const DASHBOARD_TABLES_WITHOUT_ACCOUNT_READ: [&str; 4] = [
     "knowledge_agent_role_mailbox_handoffs",
     "knowledge_agent_state_recovery_checkpoints",
@@ -365,7 +365,9 @@ async fn project_parallel_swarm_dashboard(
         detail: format!(
             "knowledge_agent_worktree_claims counts only your own Workspace claims with a linked \
              receipt. Legacy and other scopes are hidden. This version does not write these tables \
-             yet: {}",
+             yet: {}. Checkpoints, recovery events and handoffs of the model lanes of this sign-in are \
+             in lane_records. Runs of an earlier sign-in that were cut off are in \
+             /swarm/model-lanes/navigation/earlier-runs",
             DASHBOARD_TABLES_WITHOUT_ACCOUNT_READ.join(", ")
         ),
     });
