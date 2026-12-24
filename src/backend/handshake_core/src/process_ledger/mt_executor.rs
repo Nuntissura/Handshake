@@ -22,7 +22,7 @@ use crate::mt_executor::{
     CompletionSignal, EscalationTier, FairScheduler, MicroTaskExecutor, MicroTaskJob,
     MicroTaskClaim, MicroTaskJobState, MicroTaskQueue, MtCancellationReason, MtCoderHandle,
     MtExecutionContext, MtIterationOutcome, MtLoopControl, MtLoopState, MtOutcome, MtOutcomeError,
-    MtOutcomeKind, MtOutcomeRecorder, QueueError, SchedulerError,
+    MtOutcomeKind, MtOutcomeRecorder, QueueError, SchedulerError, Transition,
 };
 use crate::process_ledger::mt_loop_control::{MtLoopCheckpoint, MtLoopCheckpointRepo};
 use crate::role_mailbox::RoleId;
@@ -872,6 +872,61 @@ fn held_claim(
     }
 }
 
+/// A business event of the queue in the Flight Recorder: its type, id and name.
+type MtEvent = (FlightRecorderEventType, &'static str, &'static str);
+
+const MT_STARTED: MtEvent = (
+    FlightRecorderEventType::MicroTaskIterationStarted,
+    "FR-EVT-MT-002",
+    "micro_task_iteration_started",
+);
+const MT_COMPLETE: MtEvent = (
+    FlightRecorderEventType::MicroTaskComplete,
+    "FR-EVT-MT-004",
+    "micro_task_complete",
+);
+const MT_HARD_GATE: MtEvent = (
+    FlightRecorderEventType::MicroTaskHardGate,
+    "FR-EVT-MT-006",
+    "micro_task_hard_gate",
+);
+const MT_FAILED: MtEvent = (
+    FlightRecorderEventType::MicroTaskLoopFailed,
+    "FR-EVT-MT-010",
+    "micro_task_loop_failed",
+);
+const MT_CANCELLED: MtEvent = (
+    FlightRecorderEventType::MicroTaskLoopCancelled,
+    "FR-EVT-MT-011",
+    "micro_task_loop_cancelled",
+);
+const MT_BLOCKED: MtEvent = (
+    FlightRecorderEventType::MicroTaskBlocked,
+    "FR-EVT-MT-017",
+    "micro_task_blocked",
+);
+
+/// The payload that the recorder accepts for `kind`. The executor's session stands for the run.
+fn mt_event(
+    kind: MtEvent,
+    session_id: Uuid,
+    job_id: &str,
+    payload: serde_json::Value,
+) -> FlightRecorderEvent {
+    let (event_type, id, name) = kind;
+    let body = json!({
+        "event_type": id,
+        "event_name": name,
+        "timestamp": Utc::now().to_rfc3339(),
+        "trace_id": session_id.to_string(),
+        "job_id": job_id,
+        "workflow_run_id": session_id.to_string(),
+        "payload": payload,
+    });
+    FlightRecorderEvent::new(event_type, FlightRecorderActor::Agent, session_id, body)
+        .with_job_id(job_id.to_string())
+}
+
 /// A queue error that means "this claim may no longer write" is told apart from a fault.
 fn queue_error(err: QueueError) -> MtExecutorRunError {
     match err {
@@ -985,6 +1040,53 @@ impl<'a> SurrealMtExecutorIo<'a> {
 }
 
 #[async_trait]
+impl SurrealMtExecutorIo<'_> {
+    /// One event for an accepted change of state, or for a write that the store refused to this claim. A recorder
+    /// that does not take it changes nothing in the queue.
+    async fn record_transition(
+        &self,
+        claim: &MicroTaskClaim,
+        change: Result<Option<MtEvent>, &QueueError>,
+    ) {
+        let Some(recorder) = self.flight_recorder else {
+            return;
+        };
+        let (kind, reason) = match change {
+            Ok(Some(kind)) => {
+                let reason = kind.2.to_string();
+                (kind, reason)
+            }
+            Ok(None) => return,
+            Err(
+                err @ (QueueError::StaleClaim
+                | QueueError::IllegalTransition { .. }
+                | QueueError::HardGated
+                | QueueError::LeaseNotLive
+                | QueueError::AccessEnded),
+            ) => (MT_BLOCKED, format!("write refused: {err}")),
+            Err(_) => return,
+        };
+        let Ok(Some(job)) = self.queue.get_job(claim.job_id).await else {
+            return;
+        };
+        let event = mt_event(
+            kind,
+            claim.session_id,
+            &job.job_id.to_string(),
+            json!({
+                "wp_id": job.wp_id,
+                "mt_id": job.mt_id,
+                "iteration": job.iteration_n,
+                "claim_generation": claim.generation,
+                "reason": reason,
+            }),
+        );
+        if let Err(error) = recorder.record_event(event).await {
+            tracing::warn!(target: "handshake_core::mt_executor", %error, "a queue event was not recorded");
+        }
+    }
+}
+
 impl MtExecutorIo for SurrealMtExecutorIo<'_> {
     async fn claim_next(
         &self,
@@ -1250,11 +1352,20 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
         new_state: MicroTaskJobState,
         reason: Option<String>,
     ) -> Result<(), MtExecutorRunError> {
-        self.queue
-            .update_state(claim, new_state, reason)
-            .await
-            .map(|_| ())
-            .map_err(queue_error)
+        let accepted = match new_state {
+            MicroTaskJobState::Running => Some(MT_STARTED),
+            MicroTaskJobState::Completed => Some(MT_COMPLETE),
+            MicroTaskJobState::Failed => Some(MT_FAILED),
+            MicroTaskJobState::Cancelled => Some(MT_CANCELLED),
+            _ => None,
+        };
+        let result = self.queue.update_state(claim, new_state, reason).await;
+        match &result {
+            Ok(Transition::Applied) => self.record_transition(claim, Ok(accepted)).await,
+            Ok(Transition::AlreadyApplied) => {}
+            Err(err) => self.record_transition(claim, Err(err)).await,
+        }
+        result.map(|_| ()).map_err(queue_error)
     }
 
     async fn escalate_job(
@@ -1264,11 +1375,14 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
         reason: String,
         lora_id: Option<String>,
     ) -> Result<(), MtExecutorRunError> {
-        self.queue
+        let result = self
+            .queue
             .escalate_with_lora(claim, new_tier, reason, lora_id)
-            .await
-            .map(|_| ())
-            .map_err(queue_error)
+            .await;
+        if let Err(err) = &result {
+            self.record_transition(claim, Err(err)).await;
+        }
+        result.map(|_| ()).map_err(queue_error)
     }
 
     async fn hard_gate_job(
@@ -1277,11 +1391,15 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
         reason: String,
         decision_request_message_id: Uuid,
     ) -> Result<(), MtExecutorRunError> {
-        self.queue
+        let result = self
+            .queue
             .hard_gate_after_mailbox_post(claim, reason, decision_request_message_id)
-            .await
-            .map(|_| ())
-            .map_err(queue_error)
+            .await;
+        match &result {
+            Ok(_) => self.record_transition(claim, Ok(Some(MT_HARD_GATE))).await,
+            Err(err) => self.record_transition(claim, Err(err)).await,
+        }
+        result.map(|_| ()).map_err(queue_error)
     }
 
     async fn release_mailbox_lease(&self, lease_id: Uuid) -> Result<(), MtExecutorRunError> {
@@ -1328,25 +1446,19 @@ impl MtExecutorIo for SurrealMtExecutorIo<'_> {
         let Some(recorder) = self.flight_recorder else {
             return Ok(());
         };
-        let mt_id = job.map(|j| j.mt_id.clone()).unwrap_or_default();
-        let payload = json!({
-            "event_id": FrEventId::MtExecError.as_str(),
-            "mt_id": mt_id,
-            "error": error,
-            "wp_id": job.map(|j| j.wp_id.clone()),
-            "job_id": job.map(|j| j.job_id.as_uuid().to_string()),
-            "session_id": executor_identity.session_id.to_string(),
-        });
-        let mut event = FlightRecorderEvent::new(
-            FlightRecorderEventType::MicroTaskLoopFailed,
-            FlightRecorderActor::Agent,
-            Uuid::now_v7(),
-            payload,
-        )
-        .with_actor_id(executor_identity.role_id.to_string());
-        if let Some(job) = job {
-            event = event.with_job_id(job.job_id.to_string());
-        }
+        let job_id = job.map_or_else(|| "none".to_string(), |job| job.job_id.to_string());
+        let mut event = mt_event(
+            MT_FAILED,
+            executor_identity.session_id,
+            &job_id,
+            json!({
+                "event_id": FrEventId::MtExecError.as_str(),
+                "wp_id": job.map_or("none", |job| job.wp_id.as_str()),
+                "mt_id": job.map(|job| job.mt_id.clone()).unwrap_or_default(),
+                "error": error,
+            }),
+        );
+        event = event.with_actor_id(executor_identity.role_id.to_string());
         recorder
             .record_event(event)
             .await

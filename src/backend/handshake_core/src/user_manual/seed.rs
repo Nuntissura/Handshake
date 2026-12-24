@@ -2421,7 +2421,8 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  - A job belongs to the account, principal, AccessSpace and workspace that queued it. Another owner neither sees nor changes it.\n\
                  - An expired lease completes and fails nothing: the job keeps its state until someone takes it over or stops it. While a worker runs the model, it keeps extending its lease.\n\
                  - Every change also needs the login that owns the job to be live and still allowed to write in the workspace at the moment the change is stored. After a sign-out or a withdrawn grant the change is refused as \"access ended\".\n\
-                 - A job may go back to queued while it is claimed, running or awaiting verification. Each new claim counts on from the outcomes already stored, so the next attempt can record its own.",
+                 - A job may go back to queued while it is claimed, running or awaiting verification. Each new claim counts on from the outcomes already stored, so the next attempt can record its own.\n\
+                 - Where the executor has a Flight Recorder, it records a started, completed, failed, cancelled or hard-gated job, and a write that was refused to a claim as `micro_task_blocked` with a reason that starts with \"write refused:\". Such a refusal does not block the task.",
             ),
         ],
         anchors: vec![
