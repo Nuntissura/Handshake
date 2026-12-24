@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-207",
   "created_at_utc": "2026-10-25T00:00:00Z",
-  "updated_at_utc": "2026-12-24T19:47:18.788222+00:00",
+  "updated_at_utc": "2026-12-24T19:49:39.095068+00:00",
   "identity": {
     "mt_id": "MT-207",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Fence microtask state mutations with current claim authority",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "closure_unit": {
     "outcome": "Only the current authorized claimant/attempt can make a legal atomic microtask transition; stale and duplicate actors cannot corrupt successor or terminal state.",
@@ -118,7 +118,11 @@
       "src/backend/handshake_core/tests/micro_task_job_tests.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/tests/mt_cancellation_tests.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/tests/mt_loop_control_tests.rs (#/host_lead_decision_20261224_write_paths)",
-      "src/backend/handshake_core/tests/mt_outcome_tests.rs (#/host_lead_decision_20261224_write_paths)"
+      "src/backend/handshake_core/tests/mt_outcome_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs (the part of this MT in schema revision 173 only,#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql (the part of this MT in schema revision 173 only,#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs (the part of this MT in schema revision 173 only,#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision172.rs (the part of this MT in schema revision 173 only,#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_write_paths": [
       ".GOV/** during Product implementation",
@@ -314,7 +318,11 @@
       "src/backend/handshake_core/tests/micro_task_job_tests.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/tests/mt_cancellation_tests.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/tests/mt_loop_control_tests.rs (#/host_lead_decision_20261224_write_paths)",
-      "src/backend/handshake_core/tests/mt_outcome_tests.rs (#/host_lead_decision_20261224_write_paths)"
+      "src/backend/handshake_core/tests/mt_outcome_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs (the part of this MT in schema revision 173 only,#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql (the part of this MT in schema revision 173 only,#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs (the part of this MT in schema revision 173 only,#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision172.rs (the part of this MT in schema revision 173 only,#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_paths": [
       ".GOV/** during Product implementation",
@@ -838,11 +846,26 @@
       "src/backend/handshake_core/tests/micro_task_job_tests.rs",
       "src/backend/handshake_core/tests/mt_cancellation_tests.rs",
       "src/backend/handshake_core/tests/mt_loop_control_tests.rs",
-      "src/backend/handshake_core/tests/mt_outcome_tests.rs"
+      "src/backend/handshake_core/tests/mt_outcome_tests.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision172.rs"
     ],
-    "not_covered_by_the_decision": [
-      "59c4d7639 and a0b828c6f in r52/app-desktop-1 (schema revision 173: claim number and owner of a micro-task job) change src/storage/surreal/schema.rs, schema.surql, schema_revision171.rs and schema_revision172.rs. They are not in the commits named for this decision; #/execution/conditional_shared_binding asks for an allocation of its own."
-    ],
+    "schema_revision_173": {
+      "decided_at_utc": "2026-12-24T19:49:39.095068+00:00",
+      "decision": "The part of MT-207 in schema revision 173 is allocated. It is one shared revision.",
+      "written_by": "a90349c6e7a4bf315",
+      "reviewed_by": "afe34c560918f0b95",
+      "commits": "59c4d7639 (claim_generation) and a0b828c6f (owner fields) in r52/app-desktop-1, table kernel_micro_task_job; both are marked \"Not built, not run\".",
+      "allocation_asked_for_in": "#/execution/conditional_shared_binding",
+      "review_result": "Not recorded here.",
+      "previous": {
+        "not_covered_by_the_decision": [
+          "59c4d7639 and a0b828c6f in r52/app-desktop-1 (schema revision 173: claim number and owner of a micro-task job) change src/storage/surreal/schema.rs, schema.surql, schema_revision171.rs and schema_revision172.rs. They are not in the commits named for this decision; #/execution/conditional_shared_binding asks for an allocation of its own."
+        ]
+      }
+    },
     "unchanged": "Status, acceptance criteria and forbidden lists."
   }
 }

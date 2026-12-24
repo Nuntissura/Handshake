@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-205",
   "created_at_utc": "2026-10-25T16:19:53.022Z",
-  "updated_at_utc": "2026-12-24T19:47:18.788222+00:00",
+  "updated_at_utc": "2026-12-24T19:49:39.095068+00:00",
   "identity": {
     "mt_id": "MT-205",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Bind MCP server ownership and cancellation settlement to existing lifecycle owners",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "closure_unit": {
     "outcome": "MCP server children and requests retain exact ownership through startup, cancellation, reconnect, crash and caller destruction, using existing ProcessOwnershipLedger and SandboxAdapter contracts; stopped/settled is reported only after authoritative observation.",
@@ -148,12 +148,14 @@
       "src/backend/handshake_core/src/mcp/transport/queue.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/mcp/transport/server_process.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/sandbox/adapter.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
-      "src/backend/handshake_core/src/sandbox/execution_policy.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/execution_policy.rs (piped stdin and the mcp_server policy, on the condition in the record) (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/sandbox/handshake_native.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/user_manual/mod.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/user_manual/seed.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/workflows.rs (#/host_lead_decision_20261224_write_paths)",
-      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs (#/host_lead_decision_20261224_write_paths)"
+      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/windows_native_jail/adapter.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/windows_native_jail/restricted_appcontainer.rs (#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_write_paths": [
       ".GOV/**",
@@ -391,12 +393,14 @@
       "src/backend/handshake_core/src/mcp/transport/queue.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/mcp/transport/server_process.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/sandbox/adapter.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
-      "src/backend/handshake_core/src/sandbox/execution_policy.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/execution_policy.rs (piped stdin and the mcp_server policy, on the condition in the record) (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/sandbox/handshake_native.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/user_manual/mod.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/user_manual/seed.rs (#/host_lead_decision_20261224_write_paths)",
       "src/backend/handshake_core/src/workflows.rs (#/host_lead_decision_20261224_write_paths)",
-      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs (#/host_lead_decision_20261224_write_paths)"
+      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/windows_native_jail/adapter.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/windows_native_jail/restricted_appcontainer.rs (#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_paths": [
       ".GOV/**",
@@ -970,16 +974,47 @@
       "src/backend/handshake_core/src/user_manual/mod.rs",
       "src/backend/handshake_core/src/user_manual/seed.rs",
       "src/backend/handshake_core/src/workflows.rs",
-      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs"
+      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs",
+      "src/backend/handshake_core/src/sandbox/windows_native_jail/adapter.rs",
+      "src/backend/handshake_core/src/sandbox/windows_native_jail/restricted_appcontainer.rs"
     ],
     "shared_with": "MT-204",
     "note_on_the_list": "MT-204 and MT-205 share this work, so the list holds the files of both.",
     "forbidden_paths_with_an_exception": "The forbidden list names sandbox/**, user_manual/** and src/frontend/**. The paths of this record are exceptions to it; the list itself stays.",
     "native_file": "One native file that registers owned MCP server processes with Palmistry is allowed as well. No commit up to 4fbb9e417 changes a file below src/frontend, so its name is not known here; add it when it exists.",
-    "not_covered_by_the_decision": [
-      "src/sandbox/execution_policy.rs in 30fb9ec5b also adds an execution policy mcp_server (no network or outbound network); the decision says piped stdin only.",
-      "30fb9ec5b also changes src/sandbox/windows_native_jail/adapter.rs and restricted_appcontainer.rs; the decision does not name them."
-    ],
+    "mcp_server_policy": {
+      "decided_at_utc": "2026-12-24T19:49:39.095068+00:00",
+      "decision": "The mcp_server execution policy and the two windows_native_jail files of 30fb9ec5b are covered.",
+      "condition": "The mcp_server policy has no network by default; outbound network only when the person's own server entry says so explicitly; it changes no other policy.",
+      "checked_in_source": {
+        "read_at": "r52/app-mcp-1: 30fb9ec5b for the policy, 4fbb9e417 for its only caller; read only, not compiled and not run for this record",
+        "no_network_by_default": [
+          "src/mcp/config.rs:33-34 \"#[default]\" / \"None,\"",
+          "src/mcp/config.rs:80-81 \"#[serde(default)]\" / \"pub network: McpNetworkAccess,\""
+        ],
+        "outbound_only_from_the_entry": [
+          "src/mcp/transport/server_process.rs:477-483 \"match server.network { McpNetworkAccess::None => (AttachedNetworkMode::DenyAll, NetPolicy::DenyAll), McpNetworkAccess::Outbound => (AttachedNetworkMode::OutboundInternetClient, NetPolicy::HostInherited), }\"",
+          "src/sandbox/execution_policy.rs:193-195 \"(NetPolicy::DenyAll, AttachedNetworkMode::DenyAll) | (NetPolicy::HostInherited, AttachedNetworkMode::OutboundInternetClient) => {}\"; every other pair is refused"
+        ],
+        "no_other_policy_changed": [
+          "30fb9ec5b only adds to src/sandbox/execution_policy.rs: 66 lines added, none removed",
+          "src/sandbox/windows_native_jail/adapter.rs:1434-1435 \"MCP_SERVER_REQUESTED_EXECUTION_POLICY_REF => ... resolve_mcp_server(request)\" is one new case; the cases for local models and the official CLI are unchanged"
+        ],
+        "where_the_default_lives": "The policy itself has no default and accepts both pairs. The default is in the server entry (8bc29f213), so the condition holds through its only caller, server_process.rs.",
+        "also_changed_for_every_sandbox_start": "src/sandbox/windows_native_jail/restricted_appcontainer.rs: pipe ends are created not inheritable (\"bInheritHandle: 0\"). This is no policy; it applies to local models and the official CLI too."
+      },
+      "previous": {
+        "not_covered_by_the_decision": [
+          "src/sandbox/execution_policy.rs in 30fb9ec5b also adds an execution policy mcp_server (no network or outbound network); the decision says piped stdin only.",
+          "30fb9ec5b also changes src/sandbox/windows_native_jail/adapter.rs and restricted_appcontainer.rs; the decision does not name them."
+        ]
+      }
+    },
+    "primary_for_the_manual": {
+      "recorded_at_utc": "2026-12-24T19:49:39.095068+00:00",
+      "statement": "The host lead acts as Primary for the manual parts of MT-204 and MT-205, as host lead.",
+      "criteria": "AC204-11, AC205-11 and AC205-12 stay as they are; the validator judges."
+    },
     "unchanged": "Status, acceptance criteria and forbidden lists."
   }
 }
