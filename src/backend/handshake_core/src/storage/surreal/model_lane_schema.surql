@@ -3808,6 +3808,11 @@ DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
         fn::wp012_model_lane_role_consume($this, $wp012_role_evidence_consume)
     } ELSE IF $wp012_role_evidence_create != NONE AND record_kind IN ['role_evidence', 'validator_designation', 'role_evidence_consumption'] {
         fn::wp012_model_lane_role_create($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_role_evidence_create)
+    } ELSE IF record_kind = 'validator_designation' {
+        $wp012_original_purpose = 'source_read' AND $wp012_original_action = 'read' AND $wp012_original_capability = 'fs.read'
+            AND fn::wp012_model_lane_original_operation($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
+            AND fn::wp012_model_lane_role_record_identity($this, { owner_account_id: owner_account_id, actor_principal_id: actor_principal_id,
+                authenticated_session_id: authenticated_session_id, access_space_id: access_space_id, workspace_id: workspace_id })
     } ELSE IF record_kind = 'run' AND $wp012_original_purpose = 'run_create' {
         fn::wp012_model_lane_run_create_projection($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
     } ELSE IF record_kind = 'lane' AND $wp012_original_purpose = 'lane_create' {

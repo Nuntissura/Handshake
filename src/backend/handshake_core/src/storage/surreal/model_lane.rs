@@ -9468,8 +9468,8 @@ COMMIT TRANSACTION;
         ).await
     }
 
-    /// Whether this login already stored another designation, or its producer association, under an id of `input`.
-    /// The unique indexes refuse that only after the login of the runner is stored. An exact repeat does not count.
+    /// Whether this login already stored another designation under an id of `input`. The unique indexes refuse that only
+    /// after the login of the runner is stored. An exact repeat does not count. Needs a source read of the workspace.
     #[cfg(feature = "runtime-full")]
     pub(crate) async fn runner_designation_ids_are_used(
         &self,
@@ -9481,9 +9481,7 @@ COMMIT TRANSACTION;
         let wanted = serde_json::to_value(input).map_err(unreadable)?;
         let scope = role_storage_scope(&input.scope);
         let rows = ModelLaneQuery::Storage(&self.storage).query_values::<String, _>(
-            "RETURN array::concat(\
-               (SELECT VALUE record_json FROM model_lane_authority WHERE record_kind = 'validator_designation' AND (aggregate_id = $action_id OR idempotency_key = $idempotency_key) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id), \
-               (SELECT VALUE record_json FROM model_lane_authority WHERE record_kind = 'producer_association' AND (aggregate_id = $operation_id OR idempotency_key = $idempotency_key) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id));",
+            "SELECT VALUE record_json FROM model_lane_authority WHERE record_kind = 'validator_designation' AND (aggregate_id = $action_id OR idempotency_key = $idempotency_key OR encoding::json::decode(record_json).request.operation_id = $operation_id) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;",
             DesignationIdBindings {
                 operation_id: input.operation_id.to_string(), action_id: input.action.action_id.clone(),
                 idempotency_key: input.action.idempotency_key.clone(),
@@ -9494,12 +9492,9 @@ COMMIT TRANSACTION;
         ).await?;
         for row in rows {
             let record: Value = serde_json::from_str(&row).map_err(unreadable)?;
-            // The association keeps the whole request; the designation has another `runner` and no task.
-            let same = match record.pointer("/association/cleanup/full_canonical_cleanup_inventory/full_intent/designation") {
-                Some(stored) => *stored == wanted,
-                None => ["operation_id", "action", "scope", "run", "subject", "expected", "retention"]
-                    .into_iter().all(|field| record["request"][field] == wanted[field]),
-            };
+            // The designation has another `runner` and no task.
+            let same = ["operation_id", "action", "scope", "run", "subject", "expected", "retention"]
+                .into_iter().all(|field| record["request"][field] == wanted[field]);
             if !same { return Ok(true); }
         }
         Ok(false)
@@ -9539,11 +9534,6 @@ COMMIT TRANSACTION;
         let record_json = serde_json::to_string(&serde_json::json!({
             "request": request, "event_ledger_stream_id": request.run.run_id,
         })).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "designation cannot be encoded" })?;
-        let existing = self.find_by_term_in_transaction(transaction, ModelLaneRecordKind::ValidatorDesignation,
-            &format!("idempotency_key={}", request.action.idempotency_key), &scope).await?;
-        if existing.len() > 1 || existing.iter().any(|record| record.aggregate_id != request.action.action_id || record.record_json != record_json) {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "designation immutable retry conflicts" });
-        }
         let bindings = WriteBindings {
             event_ledger_stream_id: Some(request.run.run_id.clone()),
             record_id: stable_record_id(ModelLaneRecordKind::ValidatorDesignation.as_str(), &request.action.action_id, &scope),

@@ -89,8 +89,9 @@ pub const SCHEMA_REVISION: i64 = 172;
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 3b7c9fc3c97f70399c7fd0b4ada018cdee3039cc965bf60d313e88c2ca826637.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d85eba2ed2ceb96400173371533d2fcc8b20f76d818a25c0f25ace58e8af23af.
 // A repeated approval finds the stored one (MT-172 lanes-15), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b1ee454fa4ecabdc619aa5fe2cdbe390c1cda24bc687b73504e75b1d44e9bd0c.
+// Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 8e187a5a5fd87ebcb764122f75b324008c463cba47db921e1412a1c5fbbbe3d6.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "8e187a5a5fd87ebcb764122f75b324008c463cba47db921e1412a1c5fbbbe3d6",
+    "af1338410a16cd829f343628c3da491aa63d248626897d8414d522f2e16c2301",
     4650,
     943,
 ));
@@ -98,8 +99,9 @@ const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 68932805ba806629c7204bb05e6cc93e47f72e0289fd0ed5d9ac9c4e1e3bdca5.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 473aee6870e67288c96066e48b811cbed0fc9dbf34f05e27cffa742c7ab49c20.
+// Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b97481e13e66a9257bff2ecada642911e4645b1352dda7c1382689c560764752.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("b97481e13e66a9257bff2ecada642911e4645b1352dda7c1382689c560764752");
+    Some("15145f740bae38e2aaf9ed479f2f6b40446c22c2d7050b197c9b45b4be2b0242");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -5017,7 +5019,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // search of blocks, and the crash watcher that is connected later. Previous 79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee.
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "b063c9e90f72441436881d23f871d87f2f12154c3e0d94cdc4c9d689509be292";
+    "5c647c4ab548cea004d3004c1f270f23e7129e5d7a07dd7a2d17ca8e0d3ee176";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5187,13 +5189,15 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d5c6ca08a4c2a74e3d900e29eb6d08545d38571fdd662c7643043fc97b5d8565.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous eddb28725e92241c0e0dd35cd13cc2cdefae3fdcadfdf60a9a25b420ef2d35c6.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 0313dfc331ca5c167ff37b918f804be69253b7cce2a3d64e7008a6c1d3721ae1.
+// Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 42d943b4b3a0542fee61ad4bb5ffffbdfadada7afc8b12ec10e1fb5605133b66.
 const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
-    "42d943b4b3a0542fee61ad4bb5ffffbdfadada7afc8b12ec10e1fb5605133b66";
+    "e955f0d33aaf3f814b1cd06fab2d91cbcf03a71ea2252ffe81a05e26b1688c67";
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 38558bd763c3ff7d879c91ff1ce4f8f8815f84ae0adbf05354f265c49f05f6d0.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous ece924e9bca87ffd107318842510d85c0af4ac00b6197bafb68bb55edebb7ab5.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous bbc96713ff87a5af055a546a079a953c7adf9ce53b536389ba8578d3b1606a9c.
+// Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 8519899ceb0fdc18487f4c56b6f61163972aea0403dda3cba3b6574534073be8.
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "8519899ceb0fdc18487f4c56b6f61163972aea0403dda3cba3b6574534073be8";
+    "4a0a1ebef78c2d89cc0e4716afc41b113eebe81a85fa57ac0769b17c85a6b9aa";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -6104,8 +6108,9 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
     // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d46c22c439546510a1f8ba014c708d3b582f9453de98a8d9cc31dd56a35cec42.
     // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 9c860e710343ad2fef9e585bf13e01485b93cb9156ec1092e47328a746cbff8d.
+    // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous e1f05cf1b40a753ec559ea028e5b70d6bd2bc9dc0f5b27c66c626b60abc1c1b0.
     const EXPECTED_CATALOG_SHA256: &str =
-        "e1f05cf1b40a753ec559ea028e5b70d6bd2bc9dc0f5b27c66c626b60abc1c1b0";
+        "81e6a3778fb6d8db868883dab49c504e4e18ab1befa25954d2cb982c487c9e01";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -12873,7 +12878,7 @@ mod tests {
             // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968.
             // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
             fingerprints[0],
-            "e1f05cf1b40a753ec559ea028e5b70d6bd2bc9dc0f5b27c66c626b60abc1c1b0"
+            "81e6a3778fb6d8db868883dab49c504e4e18ab1befa25954d2cb982c487c9e01"
         );
     }
 

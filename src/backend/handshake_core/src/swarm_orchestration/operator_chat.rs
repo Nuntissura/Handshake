@@ -4946,7 +4946,9 @@ impl OperatorChatLaunchService {
         ).await?;
         let designations = crate::storage::surreal::SurrealModelLaneStore::initialize(bootstrap.surreal.clone())
             .await.map_err(ModelLaneError::from)?;
-        if designations.runner_designation_ids_are_used(request).await.map_err(ModelLaneError::from)? {
+        if Box::pin(parent.with_source_read(
+            &bootstrap.surreal, designations.runner_designation_ids_are_used(request),
+        )).await.map_err(ModelLaneError::from)? {
             return Err(OperatorChatError::ValidatorDesignationIdsUsed);
         }
         let input = crate::storage::surreal::resource_authority::ValidatorAssociationIssuanceInput::new(

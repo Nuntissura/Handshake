@@ -857,6 +857,15 @@ fn association_task_denied() -> ResourceAuthorityError {
 }
 
 impl ValidatorDelegationParent {
+    /// Runs `read` with the Read right of this login on its workspace.
+    pub(crate) async fn with_source_read<T>(
+        &self, storage: &SurrealStorage, read: impl std::future::Future<Output = T>,
+    ) -> T {
+        storage.with_record_user_scope(self.read.record_user_scope(), super::super::with_model_lane_operation(
+            super::super::ContextCoordinationPurpose::SourceRead, read,
+        )).await
+    }
+
     fn association_task_source(
         &self,
         tool: ValidatorAssociationTaskToolV1,
