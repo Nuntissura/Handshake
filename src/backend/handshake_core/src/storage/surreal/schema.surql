@@ -6391,13 +6391,19 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live($session: record<authen
                 OR array::len($node.delegation_grant_edges ?? []) != 0 { RETURN false; };
         } ELSE {
             LET $parent = $ancestors[$depth - 1];
+            -- Inside a select permission a closure and record::exists ask with the rights of the reader. The login, the
+            -- principal and the grants of the parent are hidden from a delegated login, so they are read before the closures.
+            LET $parent_login_caps = $parent.delegated_capabilities;
+            LET $parent_caps = $parent.principal_id.delegated_capabilities;
+            LET $node_login_caps = $node.delegated_capabilities;
+            LET $node_caps = $node.principal_id.delegated_capabilities;
             IF $node.authentication_strength != 'local_delegated_opaque' OR $node.parent_session_id != $parent
                 OR $node.delegation_chain != array::append($parent.delegation_chain, $node.principal_id.principal_key)
                 OR $node.expires_at > $parent.expires_at OR $node.issued_at < $parent.issued_at
-                OR !array::all(array::map($node.delegated_capabilities, |$cap| {
-                    ($parent.delegated_capabilities CONTAINS '*' OR $parent.delegated_capabilities CONTAINS $cap)
-                    AND ($parent.principal_id.delegated_capabilities CONTAINS '*' OR $parent.principal_id.delegated_capabilities CONTAINS $cap)
-                    AND ($node.principal_id.delegated_capabilities CONTAINS '*' OR $node.principal_id.delegated_capabilities CONTAINS $cap)
+                OR !array::all(array::map($node_login_caps, |$cap| {
+                    ($parent_login_caps CONTAINS '*' OR $parent_login_caps CONTAINS $cap)
+                    AND ($parent_caps CONTAINS '*' OR $parent_caps CONTAINS $cap)
+                    AND ($node_caps CONTAINS '*' OR $node_caps CONTAINS $cap)
                 })) { RETURN false; };
             LET $edges = $node.delegation_grant_edges ?? [];
             LET $child_ids = array::map($edges, |$edge| $edge.child_grant_id);
@@ -6413,9 +6419,9 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live($session: record<authen
             FOR $edge IN $edges {
                 LET $child_grant = $edge.child_grant_id;
                 LET $parent_grant = $edge.parent_grant_id;
-                IF !record::exists($child_grant) OR !record::exists($parent_grant) { RETURN false; };
                 LET $child = $child_grant.*;
                 LET $giver = $parent_grant.*;
+                IF !type::is_object($child) OR !type::is_object($giver) { RETURN false; };
                 LET $target = $child.resource_id.*;
                 IF $child.account_id != $node.account_id OR $child.principal_id != $node.principal_id
                     OR $child.access_space_id != $node.access_space_id OR $child.delegation_chain != $node.delegation_chain { RETURN false; };
@@ -6434,7 +6440,7 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live($session: record<authen
                 IF !array::all(array::map($child.actions, |$action| $giver.actions CONTAINS $action)) { RETURN false; };
                 IF !array::all(array::map($child.capability_ids, |$cap| {
                     ($giver.capability_ids CONTAINS '*' OR $giver.capability_ids CONTAINS $cap)
-                    AND ($node.delegated_capabilities CONTAINS '*' OR $node.delegated_capabilities CONTAINS $cap)
+                    AND ($node_login_caps CONTAINS '*' OR $node_login_caps CONTAINS $cap)
                 })) { RETURN false; };
             };
         };
@@ -10583,7 +10589,9 @@ DEFINE FUNCTION OVERWRITE fn::mt154_job_access($entity_refs: option<array>, $job
 -- the capability (read: fs.read, write: fs.write); root/system rows (owner NONE) are never visible to a
 -- record user. Master Spec 02-system-architecture.md:2740/:2751 (owner_account_id, private by default).
 DEFINE FUNCTION OVERWRITE fn::mt154_account_row($owner: option<record<local_accounts>>, $capability: string) {
+    -- A delegated login holds grants on one workspace. These rows ask for no grant, so it does not read them.
     RETURN fn::mt109_live_session() AND $owner != NONE AND $owner = $auth.account_id
+        AND ($capability != 'fs.read' OR $auth.authentication_strength != 'local_delegated_opaque')
         AND (($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability))
         AND (($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability));
 };
@@ -10591,7 +10599,7 @@ DEFINE FUNCTION OVERWRITE fn::mt154_account_row($owner: option<record<local_acco
 -- live session holding fs.read may read it, and an account's own rows stay private to that account.
 DEFINE FUNCTION OVERWRITE fn::mt154_account_catalog_read($owner: option<record<local_accounts>>) {
     RETURN fn::mt154_account_row($owner, 'fs.read')
-        OR ($owner = NONE AND fn::mt109_live_session()
+        OR ($owner = NONE AND fn::mt109_live_session() AND $auth.authentication_strength != 'local_delegated_opaque'
             AND (($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS 'fs.read'))
             AND (($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS 'fs.read')));
 };
@@ -10618,7 +10626,7 @@ DEFINE FUNCTION OVERWRITE fn::mt154_account_receipt($resource: option<record<pro
     RETURN ($write AND $session = $auth.id
             AND (($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability))
             AND (($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability)))
-        OR (!$write
+        OR (!$write AND $auth.authentication_strength != 'local_delegated_opaque'
             AND (($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS 'fs.read'))
             AND (($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS 'fs.read')));
 };

@@ -160,6 +160,10 @@ const WORKSPACE_SETTINGS_DECLARATIONS: &[(&str, Inverse)] = &[
 const MODEL_REGISTRY_SOURCE: &str = "model_registry";
 const CLOUD_MODEL_LANE_SOURCE: &str = "cloud_model_lane";
 const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
+    // MT-172: the read of the rows of an account, in neither of the two cohorts.
+    "DEFINE FUNCTION OVERWRITE fn::mt154_account_row(",
+    "DEFINE FUNCTION OVERWRITE fn::mt154_account_catalog_read(",
+    "DEFINE FUNCTION OVERWRITE fn::mt154_account_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::mt109_has_grant(",
     "DEFINE FUNCTION OVERWRITE fn::mt109_has_workspace_access(",
     "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_access(",
@@ -410,6 +414,40 @@ const DIAGNOSTICS_ACCESS_GUARD: &str = r#"    IF $capability = 'diagnostics.read
 "#;
 
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
+    // MT-172: a delegated login does not read the rows of an account, which ask for no grant; in neither of the two cohorts.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt154_account_row(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt154_account_row($owner: option<record<local_accounts>>, $capability: string) {
+    RETURN fn::mt109_live_session() AND $owner != NONE AND $owner = $auth.account_id
+        AND (($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability))
+        AND (($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability));
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt154_account_catalog_read(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt154_account_catalog_read($owner: option<record<local_accounts>>) {
+    RETURN fn::mt154_account_row($owner, 'fs.read')
+        OR ($owner = NONE AND fn::mt109_live_session()
+            AND (($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS 'fs.read'))
+            AND (($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS 'fs.read')));
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt154_account_receipt(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt154_account_receipt($resource: option<record<protected_resources>>, $session: option<record<authenticated_sessions>>, $capability: option<string>, $action: option<string>, $wsids: array<string>, $event: string, $source: string, $aggregate: string, $aggregate_id: string, $payload: object, $actor_kind: string, $actor_id: string, $write: bool) {
+    IF !fn::mt109_live_session() OR $resource = NONE OR $session = NONE OR $capability = NONE OR $action = NONE
+        OR array::len($wsids) != 0
+        OR $session.account_id != $auth.account_id OR record::id($resource) != record::id($session.account_id)
+        OR $actor_kind != $session.principal_id.actor_kind OR $actor_id != $session.principal_id.actor_id
+        OR !fn::mt154_account_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action) { RETURN false; };
+    RETURN ($write AND $session = $auth.id
+            AND (($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS $capability))
+            AND (($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS $capability)))
+        OR (!$write
+            AND (($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS 'fs.read'))
+            AND (($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS 'fs.read')));
+};"#),
+    ),
     // MT-172: the ordinary right first. The rule of the workspace delete reads the spans and the repair queue of the whole
     // store, and the removal of one card or one capture asked it first. OR gives the same answer in both orders.
     (
@@ -1662,9 +1700,9 @@ IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_rec
             OR $node.access_space_id != $session.access_space_id { RETURN false; };"#,
             ),
             (
-                r#"                IF !record::exists($child_grant) OR !record::exists($parent_grant) { RETURN false; };
-                LET $child = $child_grant.*;
+                r#"                LET $child = $child_grant.*;
                 LET $giver = $parent_grant.*;
+                IF !type::is_object($child) OR !type::is_object($giver) { RETURN false; };
                 LET $target = $child.resource_id.*;
                 IF $child.account_id != $node.account_id OR $child.principal_id != $node.principal_id
                     OR $child.access_space_id != $node.access_space_id OR $child.delegation_chain != $node.delegation_chain { RETURN false; };
@@ -1683,7 +1721,7 @@ IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_rec
                 IF !array::all(array::map($child.actions, |$action| $giver.actions CONTAINS $action)) { RETURN false; };
                 IF !array::all(array::map($child.capability_ids, |$cap| {
                     ($giver.capability_ids CONTAINS '*' OR $giver.capability_ids CONTAINS $cap)
-                    AND ($node.delegated_capabilities CONTAINS '*' OR $node.delegated_capabilities CONTAINS $cap)
+                    AND ($node_login_caps CONTAINS '*' OR $node_login_caps CONTAINS $cap)
                 })) { RETURN false; };"#,
                 r#"                IF !record::exists($child_grant) OR !record::exists($parent_grant)
                     OR $child_grant.account_id != $node.account_id OR $child_grant.principal_id != $node.principal_id
@@ -1721,6 +1759,30 @@ IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_rec
                 r#"            LET $grants = SELECT VALUE id FROM resource_grants
                 WHERE account_id = $node.account_id AND principal_id = $node.principal_id
                   AND access_space_id = $node.access_space_id AND delegation_chain = $node.delegation_chain
+"#,
+            ),
+            (
+                r#"            -- Inside a select permission a closure and record::exists ask with the rights of the reader. The login, the
+            -- principal and the grants of the parent are hidden from a delegated login, so they are read before the closures.
+            LET $parent_login_caps = $parent.delegated_capabilities;
+            LET $parent_caps = $parent.principal_id.delegated_capabilities;
+            LET $node_login_caps = $node.delegated_capabilities;
+            LET $node_caps = $node.principal_id.delegated_capabilities;
+            IF $node.authentication_strength != 'local_delegated_opaque' OR $node.parent_session_id != $parent
+                OR $node.delegation_chain != array::append($parent.delegation_chain, $node.principal_id.principal_key)
+                OR $node.expires_at > $parent.expires_at OR $node.issued_at < $parent.issued_at
+                OR !array::all(array::map($node_login_caps, |$cap| {
+                    ($parent_login_caps CONTAINS '*' OR $parent_login_caps CONTAINS $cap)
+                    AND ($parent_caps CONTAINS '*' OR $parent_caps CONTAINS $cap)
+                    AND ($node_caps CONTAINS '*' OR $node_caps CONTAINS $cap)
+"#,
+                r#"            IF $node.authentication_strength != 'local_delegated_opaque' OR $node.parent_session_id != $parent
+                OR $node.delegation_chain != array::append($parent.delegation_chain, $node.principal_id.principal_key)
+                OR $node.expires_at > $parent.expires_at OR $node.issued_at < $parent.issued_at
+                OR !array::all(array::map($node.delegated_capabilities, |$cap| {
+                    ($parent.delegated_capabilities CONTAINS '*' OR $parent.delegated_capabilities CONTAINS $cap)
+                    AND ($parent.principal_id.delegated_capabilities CONTAINS '*' OR $parent.principal_id.delegated_capabilities CONTAINS $cap)
+                    AND ($node.principal_id.delegated_capabilities CONTAINS '*' OR $node.principal_id.delegated_capabilities CONTAINS $cap)
 "#,
             ),
         ]),
