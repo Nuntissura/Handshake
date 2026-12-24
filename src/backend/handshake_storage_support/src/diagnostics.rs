@@ -18,11 +18,22 @@ struct Observation {
 }
 impl Observation {
     fn emit(&self, event: &'static str) {
-        tracing::info!(target: "handshake_core::knowledge_documents_api",
-            request_id = %self.request_id, phase = self.phase, observation_id = self.id,
-            parent_observation_id = self.parent, count = self.count, event,
-            elapsed_ms = self.started.elapsed().as_millis() as u64,
-            "MT032_DOCUMENT_PHASE");
+        macro_rules! phase {
+            ($level:ident) => {
+                tracing::$level!(target: "handshake_core::knowledge_documents_api",
+                    request_id = %self.request_id, phase = self.phase, observation_id = self.id,
+                    parent_observation_id = self.parent, count = self.count, event,
+                    elapsed_ms = self.started.elapsed().as_millis() as u64,
+                    "MT032_DOCUMENT_PHASE")
+            };
+        }
+        // One document request has some 150 phases: the ordinary ones are written only with
+        // HS_LOG_LEVEL=info,handshake_core::knowledge_documents_api=debug.
+        if matches!(event, "begin" | "end") {
+            phase!(debug);
+        } else {
+            phase!(info);
+        }
     }
 }
 impl Drop for Observation {
@@ -96,7 +107,7 @@ impl ReceiptTimingContext {
         lookup_elapsed_us: i64,
         operation_elapsed_us: i64,
     ) {
-        tracing::info!(target: "handshake_core::knowledge_documents_api",
+        tracing::debug!(target: "handshake_core::knowledge_documents_api",
             request_id = %self.request_id, receipt_observation_id = self.receipt_observation_id,
             branch = if replay { "replay" } else { "create" }, clock = "surreal_wall",
             timing_valid = lookup_elapsed_us >= 0 && operation_elapsed_us >= 0,
@@ -117,7 +128,7 @@ impl StatementTimingContext {
         statement_count: usize,
         duration: Option<std::time::Duration>,
     ) {
-        tracing::info!(target: "handshake_core::knowledge_documents_api",
+        tracing::debug!(target: "handshake_core::knowledge_documents_api",
             request_id = %self.request_id, query_observation_id = self.query_observation_id,
             statement_index = index as u64, statement_count = statement_count as u64,
             timing_available = duration.is_some(),
