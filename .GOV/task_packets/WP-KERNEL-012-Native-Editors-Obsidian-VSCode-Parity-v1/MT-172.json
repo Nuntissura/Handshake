@@ -68819,5 +68819,27 @@
     "production_build": "does not wait for the jail repair: the production build does not contain the windows native jail (its start log says the adapter is not in the build); if a later repair changes program source, the head for the validator is built again",
     "desktop_tests_build": "starts directly after the production build with -j 4; only steps that open a store are agreed with a668e1b86ce6575e9",
     "repeat_list": "48 tests first: 44 of the lanes-4 list, 2 new ones and the 2 of model_lane_schema; the greens of e049e082 count for all others, every red of e049e082 runs again"
+  },
+  "host_lead_20261224_jail_test_cause_and_limits": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "test": "stop_is_acknowledged_only_after_the_whole_tree_has_ended",
+    "state": "red on e049e082; not run on the core head e8e7f84b; stays red until the repaired test has run on product code",
+    "cause": "by scratch runs of af7b957f013b5deab outside the product code: in this kind of container only a program that cmd.exe calls directly is refused with Access is denied; the test built its process tree that way, so nothing ran any more when the stop came. The reason for the refusal is unknown. The jail is not changed or widened.",
+    "repair": {
+      "patch": "jail-3, test module of windows_native_jail/adapter.rs only",
+      "sha256": "28d909907b1ea46dcb10ea415717ff73e95cc9da01f68b793799ee65ca48cc40",
+      "tree_on_c5028af3": "42e580aaa23eec1456708046e578ede3545b6b4c",
+      "review": "GO by ad1ca30f2ac10807d, by reading only",
+      "when": "on the last head after the running round, one rebuild of the library tests, then this test alone"
+    },
+    "limits_for_the_validator": [
+      "windows_native_jail_job_kill_terminates_child_tree never checks that the child still runs before the stop, so a green run proves little; no run of it is known",
+      "a batch file or a tool that uses cmd.exe is refused when it calls a program inside the jail; the callers are not all checked and this has no owner yet; to be assigned after MT-172"
+    ],
+    "papers": {
+      "named-limits-next-head-3.tsv": "0da5d50f4c16f4d6b2fac19cd6b9637b73486475969d81030a0c3611f3f3c139",
+      "files-outside-allowed-paths-c5028af3.tsv": "8f43eba85dd5952d089575c02b8c5cd7734a7e8c2b23823cc3a40ab0babb2015"
+    }
   }
 }
