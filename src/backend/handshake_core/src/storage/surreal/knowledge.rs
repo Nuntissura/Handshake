@@ -1696,7 +1696,9 @@ impl SurrealDatabase {
 
     /// `KnowledgeStore::save_knowledge_rich_document_version` that also writes `receipt` in the
     /// transaction of the save. The second value is the id of the stored receipt, and `None` when
-    /// there was no receipt or the ledger permission refused it.
+    /// there was no receipt or the ledger permission refused it. `automatic` says that the app saved
+    /// by itself: such a version takes the place of the previous automatic one of the same login
+    /// ([`AUTOMATIC_SAVES_BECOME_ONE_VERSION_FOR`]).
     #[allow(clippy::too_many_arguments)]
     pub async fn save_knowledge_rich_document_version_with_receipt(
         &self,
@@ -1706,6 +1708,7 @@ impl SurrealDatabase {
         crdt_document_id: Option<&str>,
         crdt_snapshot_id: Option<&str>,
         promotion_receipt_event_id: Option<&str>,
+        automatic: bool,
         receipt: Option<&NewKernelEvent>,
     ) -> StorageResult<(KnowledgeRichDocument, Option<String>)> {
         let next_version = checked_next_rich_document_version(expected_version)?;
@@ -1726,6 +1729,7 @@ impl SurrealDatabase {
                 crdt_document_id,
                 crdt_snapshot_id,
                 promotion_receipt_event_id,
+                automatic,
                 None,
                 receipt,
             )
@@ -2419,6 +2423,10 @@ fn idempotency_claim_binds(
 /// `receipt` is written by the same transaction, under the same signed-in user and the same ledger
 /// permission as an append of its own: document and receipt are stored together or not at all.
 /// A receipt that this permission refuses writes nothing and does not stop the save.
+/// How long the automatic saves of one login replace each other in the history of a note. It counts from the
+/// first of them, so uninterrupted typing still leaves a version every five minutes.
+const AUTOMATIC_SAVES_BECOME_ONE_VERSION_FOR: &str = "5m";
+
 async fn save_rich_document_version_transaction(
     storage: &SurrealStorage,
     rich_document_id: &str,
@@ -2428,6 +2436,7 @@ async fn save_rich_document_version_transaction(
     crdt_document_id: Option<&str>,
     crdt_snapshot_id: Option<&str>,
     promotion_receipt_event_id: Option<&str>,
+    automatic: bool,
     claim: Option<IdempotentSaveClaim>,
     receipt: Option<&NewKernelEvent>,
 ) -> StorageResult<Option<(KnowledgeRichDocument, Option<String>)>> {
@@ -2462,7 +2471,7 @@ async fn save_rich_document_version_transaction(
     .await?;
 
     // Statements: BEGIN(0) guarded-update(1) loom(2) search(3) version(4)
-    // draft-delete(5) [claim] [receipt] final-select COMMIT.
+    // draft-delete(5) [claim] [receipt] final-select [replace] COMMIT.
     let claim_statement = if claim.is_some() {
         IDEMPOTENCY_CLAIM_STATEMENT
     } else {
@@ -2476,17 +2485,32 @@ async fn save_rich_document_version_transaction(
             super::event_ledger::CREATE_LEDGER_ROW.replace("$event.", "$save_receipt.")
         )
     });
+    // A version that a snapshot, a promotion or an idempotency key refers to is not an automatic one, so it stays.
+    let automatic = automatic
+        && crdt_snapshot_id.is_none()
+        && promotion_receipt_event_id.is_none()
+        && claim.is_none();
+    let (automatic_fields, replace_statement) = if automatic {
+        const VERSION: &str = "FROM knowledge_rich_document_versions WHERE rich_document_id = type::record('knowledge_rich_documents', $doc_id) AND doc_version";
+        const OWN: &str = "automatic_in_session_id != NONE AND automatic_in_session_id = $auth.id";
+        (
+            format!(", automatic_in_session_id: $auth.id, automatic_since: (SELECT VALUE automatic_since {VERSION} = $expected_version AND {OWN} AND automatic_since > time::now() - {AUTOMATIC_SAVES_BECOME_ONE_VERSION_FOR} LIMIT 1)[0] ?? time::now()"),
+            format!("DELETE {VERSION} = $expected_version AND {OWN} AND automatic_since = (SELECT VALUE automatic_since {VERSION} = $next_version LIMIT 1)[0];\n"),
+        )
+    } else {
+        (String::new(), String::new())
+    };
     let statement = format!(
         "BEGIN TRANSACTION;\n\
          IF array::len((UPDATE knowledge_rich_documents SET doc_version = $next_version, content_json = $content_json, content_sha256 = $doc_content_sha256, crdt_document_id = $crdt_document_id ?? crdt_document_id, crdt_snapshot_id = $crdt_snapshot_id, promotion_receipt_event_id = $promotion_receipt, updated_at = time::now() WHERE rich_document_id = $doc_id AND doc_version = $expected_version AND deleted_at = NONE AND ($crdt_document_id = NONE OR crdt_document_id = NONE OR crdt_document_id = $crdt_document_id) RETURN AFTER)) != 1 {{ THROW 'HSK-KRD-SAVE-STALE'; }};\n\
          {LOOM_PROJECTION_STATEMENT}\n\
          {SEARCH_PROJECTION_STATEMENT}\n\
-         CREATE knowledge_rich_document_versions CONTENT {{ rich_document_id: type::record('knowledge_rich_documents', $doc_id), doc_version: $next_version, schema_version: $schema_version, content_json: $content_json, content_sha256: $doc_content_sha256, crdt_snapshot_id: $crdt_snapshot_id, promotion_receipt_event_id: $promotion_receipt }} RETURN NONE;\n\
+         CREATE knowledge_rich_document_versions CONTENT {{ rich_document_id: type::record('knowledge_rich_documents', $doc_id), doc_version: $next_version, schema_version: $schema_version, content_json: $content_json, content_sha256: $doc_content_sha256, crdt_snapshot_id: $crdt_snapshot_id, promotion_receipt_event_id: $promotion_receipt{automatic_fields} }} RETURN NONE;\n\
          DELETE knowledge_rich_document_drafts WHERE rich_document_id = type::record('knowledge_rich_documents', $doc_id);\n\
          {claim_statement}\n\
          {receipt_statement}\n\
          SELECT * FROM knowledge_rich_documents WHERE rich_document_id = $doc_id;\n\
-         COMMIT TRANSACTION;"
+         {replace_statement}COMMIT TRANSACTION;"
     );
     let mut binds = vec![
         b("doc_id", rich_document_id.to_owned()),
@@ -4489,6 +4513,7 @@ impl KnowledgeStore for SurrealDatabase {
             crdt_document_id,
             crdt_snapshot_id,
             promotion_receipt_event_id,
+            false,
             None,
         )
         .await
@@ -5457,6 +5482,7 @@ impl KnowledgeStore for SurrealDatabase {
                     crdt_document_id,
                     crdt_snapshot_id,
                     promotion_receipt_event_id,
+                    false,
                     Some(claim),
                     None,
                 )

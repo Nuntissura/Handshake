@@ -4077,6 +4077,96 @@ async fn mt169_a_save_without_its_receipt_leaves_nothing_half_and_can_be_repeate
         .expect("cleanup embedded knowledge test store");
 }
 
+/// The app saves a note by itself after every pause in typing. The history keeps the versions that matter: the
+/// first one, each one the person asked for, one for each five minutes of automatic saves, and those of anybody else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_history_of_a_note_keeps_one_version_for_a_run_of_automatic_saves() {
+    let store = open_embedded_store()
+        .await
+        .expect("the history test requires an isolated embedded store");
+    let account = AccountFixture::install(&store.storage).await;
+    let workspace_id = owned_workspace(&store, &account).await;
+    let (base, http, server) = doc_server(&store, &account).await;
+    let (doc_id, first) = mt120_seed_document(&base, &http, &workspace_id, "Kept versions").await;
+    let save = |after: i64, automatic: bool| {
+        let mut body = mt120_save_body(first + after, &format!("text {}", after + 1));
+        if automatic {
+            body["automatic"] = json!(true);
+        }
+        let request = headers_with_kind(
+            http.put(format!("{base}/knowledge/documents/{doc_id}/save")),
+            "kept-versions",
+            "operator",
+        )
+        .json(&body);
+        async move { request.send().await.expect("save").status().as_u16() }
+    };
+    let kept = || async {
+        store
+            .db
+            .list_knowledge_rich_document_version_metas(&doc_id, 50, 0)
+            .await
+            .expect("read the history")
+            .into_iter()
+            .map(|version| version.doc_version - first)
+            .collect::<Vec<_>>()
+    };
+    let change = |statement: &'static str| {
+        store.storage.with_data_operation(move |ctx| {
+            Box::pin(async move { ctx.query_values::<Value, _>(statement, ()).await })
+        })
+    };
+
+    for (after, automatic) in [
+        (0, false),
+        (1, true),
+        (2, true),
+        (3, true),
+        (4, false),
+        (5, true),
+        (6, true),
+    ] {
+        assert_eq!(save(after, automatic).await, 200, "save after {after}");
+    }
+    assert_eq!(kept().await, [0, 1, 4, 5, 7]);
+    assert_eq!(
+        save(6, true).await,
+        409,
+        "a replaced version is still an old one"
+    );
+
+    change(
+        "RETURN true; UPDATE knowledge_rich_document_versions \
+         SET automatic_in_session_id = type::record('authenticated_sessions', 'somebody-else') \
+         WHERE automatic_since != NONE;",
+    )
+    .await
+    .expect("let the automatic versions be those of somebody else");
+    assert_eq!(save(7, true).await, 200);
+    assert_eq!(kept().await, [0, 1, 4, 5, 7, 8]);
+
+    change(
+        "RETURN true; UPDATE knowledge_rich_document_versions \
+         SET automatic_since = time::now() - 6m WHERE automatic_since != NONE;",
+    )
+    .await
+    .expect("let the automatic saves have begun six minutes ago");
+    assert_eq!(save(8, true).await, 200);
+    assert_eq!(kept().await, [0, 1, 4, 5, 7, 8, 9]);
+    let latest = store
+        .db
+        .get_knowledge_rich_document(&doc_id)
+        .await
+        .expect("read the document")
+        .expect("the document exists");
+    assert_eq!(latest.doc_version, first + 9);
+    server.shutdown().await;
+    store
+        .close_and_remove()
+        .await
+        .expect("cleanup embedded knowledge test store");
+}
+
 /// AC-169-3: creating a note stays fast when the same person has many notes in another workspace.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt169_document_create_cost_is_independent_of_other_workspaces() {

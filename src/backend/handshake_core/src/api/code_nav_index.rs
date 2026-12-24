@@ -54,6 +54,7 @@ use crate::knowledge_ingestion::IngestionError;
 use crate::storage::configured_surreal_operation_concurrency;
 use crate::storage::knowledge::KnowledgeRootKind;
 use crate::storage::knowledge::{KnowledgeIndexRunCounts, KnowledgeIndexRunOutcome};
+use crate::storage::surreal::retry::is_unique_index_violation;
 use crate::storage::surreal::SurrealDatabase;
 use crate::storage::StorageError;
 use crate::AppState;
@@ -166,6 +167,17 @@ fn index_identity(headers: &HeaderMap) -> Result<IndexIdentity, ApiError> {
 /// the durable decision id (never a silent skip).
 fn ingestion_error(err: IngestionError) -> ApiError {
     if err.to_string().contains("HSK-403-PROTECTED-RESOURCE") { return super::authority::constant_denial(); }
+    // A path names one file in the graph of a workspace: its node, symbols and citations are found by it.
+    if is_unique_index_violation(&err.to_string()).as_deref() == Some("uq_knowledge_sources_root_path") {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "path_already_indexed",
+                "detail": "Someone else indexed a file with the same path in this workspace. \
+                           Index the folder above yours, so that its name becomes part of the path.",
+            })),
+        );
+    }
     match err {
         IngestionError::PolicyDenied {
             verdict,

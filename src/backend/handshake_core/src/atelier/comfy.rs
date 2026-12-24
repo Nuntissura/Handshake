@@ -3373,8 +3373,9 @@ impl AtelierStore {
     ///
     /// Idempotent upsert keyed on `(workflow_kind, spec_version)`: re-registering
     /// the same kind+version refreshes the spec body/handler/pin in place rather
-    /// than duplicating. `spec_hash` is additionally unique so a graph hash never
-    /// registers under two conflicting identities. Any `source_ref` must be a
+    /// than duplicating. For each signed-in person `spec_hash` is unique as well,
+    /// so a graph hash never registers under two conflicting identities; without
+    /// a signed-in person only the kind and version are. Any `source_ref` must be a
     /// portable Handshake-native handle (legacy/`.GOV`/SQLite/localhost/
     /// machine-local refs are rejected via [`reject_legacy_runtime_ref`]). Emits
     /// `WORKFLOW_SPEC_REGISTERED`.

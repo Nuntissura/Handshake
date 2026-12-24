@@ -1618,8 +1618,9 @@ async fn load_blocks(
     Ok(Json(tree))
 }
 
-/// GET /knowledge/documents/:document_id/history — append-only revision
-/// history + receipts (MT-156).
+/// GET /knowledge/documents/:document_id/history — revision history +
+/// receipts (MT-156). Automatic saves of one login within five minutes are one
+/// revision, so numbers can be missing in the list.
 ///
 /// Adversarial-v2 hardening: the list is PAGINATED (`?limit=&offset=`, default
 /// 50, cap 200) and returns version METADATA only — no `content_json` bodies
@@ -2370,6 +2371,7 @@ impl handshake_document::operations::DocumentHost for OperationHost<'_> {
                 crdt_document_id,
                 body.crdt_snapshot_id.as_deref(),
                 body.promotion_receipt_event_id.as_deref(),
+                body.automatic,
                 receipt.as_ref(),
             )
             .await?;

@@ -3895,6 +3895,60 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// A path names one file in the graph of a workspace. A colleague who indexes a file with the path of somebody
+    /// else's file hears what to do, and doing that works: the folder above gives the file a path of its own.
+    #[tokio::test]
+    async fn mt167_a_colleague_with_a_file_of_the_same_path_indexes_the_folder_above(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::ResourceKind;
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (owner, headers) = workspace_test_principal(&state, &binding, "mt167-path").await?;
+        let ws = create_owned_test_workspace(&state, &headers).await?.id;
+        let colleague_headers = colleague_of(
+            &state,
+            &binding,
+            (&owner, &headers),
+            "mt167-path",
+            &[(
+                ResourceKind::Workspace,
+                &ws,
+                "fs.read",
+                &["fs.read", "memory.read", "memory.propose"],
+            )],
+        )
+        .await?;
+        let index = |headers: HeaderMap, folder: std::path::PathBuf| {
+            let router = crate::api::code_nav_index::routes(state.clone());
+            let uri = format!("/workspaces/{ws}/code-nav/index");
+            async move {
+                owned_route_json(
+                    router,
+                    "POST",
+                    &uri,
+                    &headers,
+                    Some(json!({"root_path": folder})),
+                )
+                .await
+            }
+        };
+        let (own, colleagues) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        let project = colleagues.path().join("project");
+        std::fs::create_dir(&project)?;
+        std::fs::write(own.path().join("main.rs"), "pub fn mine() -> u32 { 1 }\n")?;
+        std::fs::write(project.join("main.rs"), "pub fn theirs() -> u32 { 2 }\n")?;
+
+        let (status, indexed) = index(headers, own.path().to_owned()).await?;
+        assert_eq!(status, StatusCode::OK, "the owner: {indexed}");
+        let (status, refused) = index(colleague_headers.clone(), project).await?;
+        assert_eq!(status, StatusCode::CONFLICT, "the same path: {refused}");
+        assert_eq!(refused["error"], "path_already_indexed");
+        let (status, indexed) = index(colleague_headers, colleagues.path().to_owned()).await?;
+        assert_eq!(status, StatusCode::OK, "the folder above: {indexed}");
+        assert_eq!(indexed["files_indexed"], 1, "{indexed}");
+        Ok(())
+    }
+
     #[tokio::test]
     async fn mt167_a_shared_module_connects_only_the_files_the_reader_may_see(
     ) -> Result<(), Box<dyn std::error::Error>> {

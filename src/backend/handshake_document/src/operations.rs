@@ -108,6 +108,10 @@ pub struct SaveDocumentBody {
     pub crdt_snapshot_id: Option<String>,
     #[serde(default)]
     pub promotion_receipt_event_id: Option<String>,
+    /// The app saved by itself. The next such save of the same login within five minutes takes the
+    /// place of this version in the history. Left out for a save that the person asked for.
+    #[serde(default)]
+    pub automatic: bool,
 }
 
 /// `newly_created`: this request created the document, so no source for it can exist yet.

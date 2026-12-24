@@ -808,6 +808,15 @@ fn stable_transcript_uuid(kind: &str, key: &str) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
+/// The id of a transcript or a caption. For a signed-in person it also comes from the own record it belongs to
+/// (`parent`), because two accounts can have the same `artifact_ref`.
+fn own_artifact_uuid(kind: &str, parent: Uuid, artifact_ref: &str) -> Uuid {
+    match crate::storage::surreal::current_record_user_scope() {
+        Some(_) => stable_transcript_uuid(kind, &format!("{parent}|{artifact_ref}")),
+        None => stable_transcript_uuid(kind, artifact_ref),
+    }
+}
+
 #[derive(Clone, SurrealValue)]
 struct WriteProbeBindings {
     rid: RecordId,
@@ -919,7 +928,8 @@ const GET_PROBE_BY_HASH_STATEMENT: &str =
 const WRITE_TRANSCRIPT_STATEMENT: &str = concat!(
     "RETURN { \
        LET $existing = (SELECT VALUE id FROM atelier_transcript_artifact \
-                        WHERE artifact_ref = $domain.artifact_ref LIMIT 1); \
+                        WHERE artifact_ref = $domain.artifact_ref \
+                          AND owner_account_id = $auth.account_id LIMIT 1); \
        IF $existing = [] { \
          CREATE $domain.rid CONTENT { \
            transcript_id: $domain.transcript_id, media_source_id: $domain.media_source_id, \
@@ -934,7 +944,8 @@ const WRITE_TRANSCRIPT_STATEMENT: &str = concat!(
                     language, model, selection_path, segments, timing_anchors, format_version, \
                     artifact_ref, created_at_utc \
              FROM atelier_transcript_artifact \
-             WHERE artifact_ref = $domain.artifact_ref LIMIT 1); };"
+             WHERE artifact_ref = $domain.artifact_ref \
+               AND owner_account_id = $auth.account_id LIMIT 1); };"
 );
 
 const GET_TRANSCRIPT_STATEMENT: &str =
@@ -946,7 +957,8 @@ const GET_TRANSCRIPT_STATEMENT: &str =
 const WRITE_CAPTION_STATEMENT: &str = concat!(
     "RETURN { \
        LET $existing = (SELECT VALUE id FROM atelier_caption_artifact \
-                        WHERE artifact_ref = $domain.artifact_ref LIMIT 1); \
+                        WHERE artifact_ref = $domain.artifact_ref \
+                          AND owner_account_id = $auth.account_id LIMIT 1); \
        IF $existing = [] { \
          CREATE $domain.rid CONTENT { \
            caption_artifact_id: $domain.caption_artifact_id, transcript_id: $domain.transcript_ref, \
@@ -965,7 +977,8 @@ const WRITE_CAPTION_STATEMENT: &str = concat!(
                     max_lines_per_cue, min_cue_ms, max_cue_ms, cue_count, \
                     derived_from_timing_anchors, artifact_ref, muxed_media_artifact_id, created_at_utc \
              FROM atelier_caption_artifact \
-             WHERE artifact_ref = $domain.artifact_ref LIMIT 1); };"
+             WHERE artifact_ref = $domain.artifact_ref \
+               AND owner_account_id = $auth.account_id LIMIT 1); };"
 );
 
 const LIST_CAPTIONS_STATEMENT: &str =
@@ -1159,7 +1172,8 @@ impl AtelierStore {
                 ))
             })?;
 
-        let transcript_id = stable_transcript_uuid("transcript", &new.artifact_ref);
+        let transcript_id =
+            own_artifact_uuid("transcript", probe.probe_report_id, &new.artifact_ref);
         let row: TranscriptRow = self
             .write_with_event(
                 WRITE_TRANSCRIPT_STATEMENT,
@@ -1242,7 +1256,8 @@ impl AtelierStore {
         // source_media_hash + media_source_id; reject if it does not exist.
         let transcript = self.get_transcript(new.transcript_id).await?;
 
-        let caption_artifact_id = stable_transcript_uuid("caption", &new.artifact_ref);
+        let caption_artifact_id =
+            own_artifact_uuid("caption", transcript.transcript_id, &new.artifact_ref);
         let row: CaptionRow = self
             .write_with_event(
                 WRITE_CAPTION_STATEMENT,

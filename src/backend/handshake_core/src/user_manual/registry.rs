@@ -369,7 +369,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "PUT",
         "/knowledge/documents/:document_id/save",
         "Optimistic-concurrency save: expected doc_version must match or 409 conflict.",
-        "Identity headers; JSON {expected_doc_version, content_json}; embeds validated against the embed-target law.",
+        "Identity headers; JSON {expected_version, content_json, automatic?}; embeds validated against the embed-target law.",
         "JSON saved row (doc_version+1) + KNOWLEDGE_RICH_DOCUMENT_SAVED receipt id; 409 {error: conflict} on stale version."
     ),
     surface!(
