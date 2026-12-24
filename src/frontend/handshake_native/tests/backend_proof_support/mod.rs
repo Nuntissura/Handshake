@@ -1634,6 +1634,10 @@ impl LiveBackend {
         self.owned_backend_reaped_after_failure.set(false);
         self.owned_data_dir = Some(replacement_data_dir);
         self.assert_healthy();
+        // The new process has no workspace open, so it answers every product route with 503.
+        if let Some(workspace_id) = self.activated_workspace_id() {
+            self.activate_workspace(&workspace_id);
+        }
         assert_eq!(
             old_base, new_base,
             "owned restart must reclaim the exact app-bound listener"
