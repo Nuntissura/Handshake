@@ -2967,7 +2967,7 @@ struct WikiPageSearchRow {
     rebuild_status: String,
 }
 
-/// What a search gives back.
+/// What a search or a list gives back.
 pub(crate) struct SearchAnswer<T> {
     pub(crate) results: Vec<T>,
     /// How many entries that the reader may read were left out because their stored form is damaged.
@@ -3316,8 +3316,8 @@ fn loom_retrieval_bias_metadata(block: &LoomBlock, score: f64) -> JsonValue {
 /// The rows of the product manual that a graph search looks through.
 #[derive(Default)]
 struct ManualSearchRows {
-    pages: Vec<UserManualPageSearchRow>,
-    sections: Vec<UserManualSectionSearchRow>,
+    pages: Vec<StoredValue>,
+    sections: Vec<StoredValue>,
 }
 
 /// Reads the manual for [`search_loom_graph`] as the store owner, also inside the operation of a signed-in user.
@@ -3336,14 +3336,14 @@ async fn manual_search_rows(
     {
         return Ok(ManualSearchRows::default());
     }
-    let pages = readable_rows::owner_rows::<UserManualPageSearchRow, _>(
+    let pages = readable_rows::owner_rows::<StoredValue, _>(
         storage,
         "SELECT page_id, slug, title, body FROM user_manual_pages WHERE status = 'current';",
         EmptySearchBinding {},
     );
-    let sections = readable_rows::owner_rows::<UserManualSectionSearchRow, _>(
+    let sections = readable_rows::owner_rows::<StoredValue, _>(
         storage,
-        "SELECT page_id, title, body_md FROM user_manual_sections;",
+        "SELECT section_id, page_id, title, body_md FROM user_manual_sections;",
         EmptySearchBinding {},
     );
     let (pages, sections) = tokio::try_join!(pages, sections).map_err(map_err)?;
@@ -3513,18 +3513,27 @@ fn manual_hits(
     manual: ManualSearchRows,
     query: &str,
     filters: &LoomSearchFilters,
+    unreadable: &mut HashSet<String>,
 ) -> StorageResult<Vec<GraphHit>> {
     let matcher = text_matcher(query, filters)?;
     let fuzzy_query = loom_fuzzy_query(query, filters);
     let mut results = Vec::new();
     let mut sections_by_page: HashMap<String, Vec<(String, String)>> = HashMap::new();
-    for section in manual.sections {
-        sections_by_page
-            .entry(record_key(section.page_id, "user_manual_pages")?)
-            .or_default()
-            .push((section.title, section.body_md));
+    let sections = undamaged(
+        manual.sections,
+        "section_id",
+        unreadable,
+        |section: UserManualSectionSearchRow| {
+            let page = record_key(section.page_id, "user_manual_pages")?;
+            Ok((page, section.title, section.body_md))
+        },
+    );
+    for (page, title, body) in sections {
+        sections_by_page.entry(page).or_default().push((title, body));
     }
-    for row in manual.pages {
+    let pages: Vec<UserManualPageSearchRow> =
+        undamaged(manual.pages, "page_id", unreadable, Ok);
+    for row in pages {
         let sections = sections_by_page.remove(&row.page_id).unwrap_or_default();
         let body = row.body.to_string();
         let page_score = loom_search_path_matches(filters, &[&row.slug, &row.title])
@@ -3687,7 +3696,7 @@ pub(crate) async fn search_loom_graph(
             )
             .await?,
         );
-        hits.extend(manual_hits(manual, &query, &filters)?);
+        hits.extend(manual_hits(manual, &query, &filters, &mut unreadable)?);
     }
     let workspace_id = workspace_id.to_owned();
     storage
@@ -4284,19 +4293,19 @@ fn is_unused_content_hub(block: &LoomBlock, connected: &HashSet<String>) -> bool
 }
 
 /// The tag hubs that the reader may read. The store owner reads them, see [`search_loom_blocks`].
-async fn readable_tag_hubs(
+async fn readable_tag_hubs<R: SurrealValue, T>(
     storage: &SurrealStorage,
     workspace_id: &str,
-) -> StorageResult<Vec<LoomBlock>> {
+    unreadable: &mut HashSet<String>,
+    read: impl Fn(R) -> StorageResult<T>,
+) -> StorageResult<Vec<T>> {
     let readable = readable_rows::readable_rows(storage, workspace_id)
         .await
         .map_err(map_err)?;
-    readable_rows::owner_tag_hubs::<BlockRow>(storage, workspace_id, readable.as_ref())
+    let hubs = readable_rows::owner_tag_hubs(storage, workspace_id, readable.as_ref())
         .await
-        .map_err(map_err)?
-        .into_iter()
-        .map(block_to_domain)
-        .collect()
+        .map_err(map_err)?;
+    Ok(undamaged(hubs, "block_id", unreadable, read))
 }
 
 /// What the look for the hub of a tag needs. A hub that is damaged elsewhere must not stop a note from being saved.
@@ -4313,17 +4322,18 @@ pub(crate) async fn tag_hubs_named(
     workspace_id: &str,
     is_named: impl Fn(&str) -> bool,
 ) -> StorageResult<Vec<NamedTagHub>> {
-    let readable = readable_rows::readable_rows(storage, workspace_id)
-        .await
-        .map_err(map_err)?;
-    let named: Vec<String> =
-        readable_rows::owner_tag_hubs::<NamedTagHub>(storage, workspace_id, readable.as_ref())
-            .await
-            .map_err(map_err)?
-            .into_iter()
-            .filter(|hub| is_named(hub.title.as_deref().unwrap_or_default()))
-            .map(|hub| hub.block_id)
-            .collect();
+    let hubs = readable_tag_hubs(
+        storage,
+        workspace_id,
+        &mut HashSet::new(),
+        |hub: NamedTagHub| Ok(hub),
+    )
+    .await?;
+    let named: Vec<String> = hubs
+        .into_iter()
+        .filter(|hub| is_named(hub.title.as_deref().unwrap_or_default()))
+        .map(|hub| hub.block_id)
+        .collect();
     if named.is_empty() {
         return Ok(Vec::new());
     }
@@ -4350,8 +4360,10 @@ pub(crate) async fn list_tag_hubs(
     workspace_id: &str,
     limit: u32,
     offset: u32,
-) -> StorageResult<Vec<LoomBlock>> {
-    let mut hubs = readable_tag_hubs(storage, workspace_id).await?;
+) -> StorageResult<SearchAnswer<LoomBlock>> {
+    let mut unreadable = HashSet::new();
+    let mut hubs =
+        readable_tag_hubs(storage, workspace_id, &mut unreadable, block_to_domain).await?;
     hubs.sort_by(|left, right| {
         right
             .updated_at
@@ -4388,7 +4400,10 @@ pub(crate) async fn list_tag_hubs(
                     }
                 }
                 let mut blocks = blocks_by_id(&db, &workspace_id, &ids).await?;
-                Ok(ids.iter().filter_map(|id| blocks.remove(id)).collect())
+                Ok(SearchAnswer {
+                    results: ids.iter().filter_map(|id| blocks.remove(id)).collect(),
+                    unreadable: unreadable.len(),
+                })
             })
         })
         .await

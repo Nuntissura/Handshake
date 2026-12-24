@@ -786,6 +786,16 @@ impl SurrealDatabase {
         .await
     }
 
+    /// `list_tag_hubs` with the number of damaged hubs that it left out.
+    pub(crate) async fn list_tag_hubs_answer(
+        &self,
+        workspace_id: &str,
+        limit: u32,
+        offset: u32,
+    ) -> StorageResult<super::loom_store::SearchAnswer<LoomBlock>> {
+        super::loom_store::list_tag_hubs(&self.storage, workspace_id, limit, offset).await
+    }
+
     /// `search_loom_graph` with the number of damaged entries that it left out.
     pub(crate) async fn search_loom_graph_answer(
         &self,
@@ -2390,7 +2400,9 @@ impl Database for SurrealDatabase {
         limit: u32,
         offset: u32,
     ) -> StorageResult<Vec<LoomBlock>> {
-        super::loom_store::list_tag_hubs(&self.storage, workspace_id, limit, offset).await
+        self.list_tag_hubs_answer(workspace_id, limit, offset)
+            .await
+            .map(|answer| answer.results)
     }
 
     async fn get_tag_hub(

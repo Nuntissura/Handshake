@@ -2757,7 +2757,7 @@ async fn list_loom_tag_hubs(
     Path(workspace_id): Path<String>,
     headers: HeaderMap,
     Query(query): Query<LoomTagListQuery>,
-) -> ApiResult<Json<Vec<LoomBlock>>> {
+) -> ApiResult<LoomListResponse<LoomBlock>> {
     // MT-109 C3: authorized through the ResourceBroker and run as the account's record user.
     let account = loom_workspace_account(
         &state,
@@ -2772,12 +2772,14 @@ async fn list_loom_tag_hubs(
             ensure_workspace_exists(&state, &workspace_id).await?;
             let limit = query.limit.unwrap_or(100).min(500);
             let offset = query.offset.unwrap_or(0);
-            let tags = state
-                .storage
-                .list_tag_hubs(&workspace_id, limit, offset)
+            let answer = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone())
+                .list_tag_hubs_answer(&workspace_id, limit, offset)
                 .await
                 .map_err(map_storage_error)?;
-            Ok(Json(tags))
+            Ok((
+                [(UNREADABLE_ENTRIES_HEADER, answer.unreadable.to_string())],
+                Json(answer.results),
+            ))
         })
         .await
 }
@@ -5751,10 +5753,10 @@ struct QuickSwitcherRecentsQueryParams {
     limit: Option<u32>,
 }
 
-/// How many entries a search left out because their stored form is damaged.
+/// How many entries a search or a list left out because their stored form is damaged.
 const UNREADABLE_ENTRIES_HEADER: &str = "x-hsk-unreadable-entries";
 
-type LoomSearchResponse<T> = ([(&'static str, String); 1], Json<Vec<T>>);
+type LoomListResponse<T> = ([(&'static str, String); 1], Json<Vec<T>>);
 
 /// MT-109 C3: the account-scoped route for [`search_loom_blocks`] (ResourceBroker authorization, then the
 /// unchanged handler body as the account's record user).
@@ -5763,7 +5765,7 @@ async fn search_loom_blocks_authenticated(
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
     headers: HeaderMap,
-) -> ApiResult<LoomSearchResponse<crate::storage::LoomBlockSearchResult>> {
+) -> ApiResult<LoomListResponse<crate::storage::LoomBlockSearchResult>> {
     let account = loom_workspace_account(
         &state,
         &headers,
@@ -5785,7 +5787,7 @@ async fn search_loom_blocks(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
-) -> ApiResult<LoomSearchResponse<crate::storage::LoomBlockSearchResult>> {
+) -> ApiResult<LoomListResponse<crate::storage::LoomBlockSearchResult>> {
     ensure_workspace_exists(&state, &workspace_id).await?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
@@ -5918,7 +5920,7 @@ async fn search_loom_graph_authenticated(
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
     headers: HeaderMap,
-) -> ApiResult<LoomSearchResponse<LoomGraphSearchResult>> {
+) -> ApiResult<LoomListResponse<LoomGraphSearchResult>> {
     let account = loom_workspace_account(
         &state,
         &headers,
@@ -5940,7 +5942,7 @@ async fn search_loom_graph(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
-) -> ApiResult<LoomSearchResponse<LoomGraphSearchResult>> {
+) -> ApiResult<LoomListResponse<LoomGraphSearchResult>> {
     ensure_workspace_exists(&state, &workspace_id).await?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
