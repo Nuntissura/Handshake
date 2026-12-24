@@ -4619,15 +4619,18 @@ impl OperatorChatLaunchService {
         let prompt = validator_review_prompt(&prepared, artifact);
         let replay = bootstrap.surreal.read_owner_model_lane_replay(bootstrap, auth.clone(),
             &store, &designation.run.run_id).await?;
+        // A message is only accepted when one lane of the login has its session, and a login can ask for a review in
+        // several runs.
+        let review_session = format!("operator-review-{}-{}", designation.scope.authenticated_session_id, designation.run.run_id);
         let operator_lane = if let Some(lane) = replay.lanes.iter().find(|lane| lane.kind == ModelLaneKind::HumanOperator
-            && lane.session_id == designation.scope.authenticated_session_id.to_string()) {
+            && lane.session_id == review_session) {
             lane.clone()
         } else {
             let mut lane = operator_lane_for_owner(&replay.run, &designation.run.owner_session)
                 .map_err(|error| denied(error.to_string()))?;
             lane.lane_id = format!("operator-review-lane-{}", Uuid::now_v7());
             lane.lane_span_id = format!("span-{}", lane.lane_id);
-            lane.session_id = designation.scope.authenticated_session_id.to_string();
+            lane.session_id = review_session;
             lane.model_session_id = lane.session_id.clone();
             if let Some(locus) = &mut lane.locus_binding {
                 locus.session_id = lane.session_id.clone(); locus.model_session_id = lane.model_session_id.clone();
