@@ -143,11 +143,18 @@ impl Tree {
         self.selected = path;
     }
 
+    /// Whether the listing that shows `path` calls it a folder. No look at the disk, which may be slow. A
+    /// link is no folder here.
+    pub fn shows_folder(&self, path: &Path) -> bool {
+        let listing = path.parent().and_then(|parent| self.listings.get(parent));
+        matches!(listing, Some(Listing::Ready(entries, _)) if entries.iter().any(|entry| entry.is_dir && entry.path == path))
+    }
+
     /// The directory a new file or folder goes into: the selected folder, or the one the selection is in.
     /// A link is never followed: a selected link counts as what lies beside it.
     pub fn target_dir(&self) -> PathBuf {
         match &self.selected {
-            Some(path) if path.symlink_metadata().is_ok_and(|meta| meta.is_dir()) => path.clone(),
+            Some(path) if self.shows_folder(path) => path.clone(),
             Some(path) => path.parent().unwrap_or(&self.root).to_path_buf(),
             None => self.root.clone(),
         }

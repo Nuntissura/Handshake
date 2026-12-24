@@ -13,6 +13,31 @@ const INDENT: f32 = 12.0;
 
 /// An open code document inside what is renamed or deleted: content id and resolved path.
 type Affected = Vec<(String, PathBuf)>;
+/// An open code document: content id, its file and whether text is unsaved.
+type OpenFile = (String, PathBuf, bool);
+
+/// The open documents at or below `path`; refused when one of them has unsaved code. It looks at the disk,
+/// so it runs in the worker.
+fn affected_below(path: &std::path::Path, open: Vec<OpenFile>) -> Result<Affected, String> {
+    let below = code_document_key(path);
+    let prefix = format!("{below}/");
+    let mut affected = Affected::new();
+    for (content_id, file, unsaved) in open {
+        let key = code_document_key(&file);
+        if key != below && !key.starts_with(&prefix) {
+            continue;
+        }
+        if unsaved {
+            return Err(format!(
+                "{} has unsaved code open. Save or close it first; nothing was changed.",
+                file_name(path)
+            ));
+        }
+        let resolved = file.canonicalize().unwrap_or(file);
+        affected.push((content_id, PathBuf::from(documents::plain(&resolved))));
+    }
+    Ok(affected)
+}
 
 enum Done {
     Picked { folder: bool, workspace_id: String, path: Option<PathBuf>, asked: Option<u64> },
@@ -323,7 +348,9 @@ impl HandshakeApp {
                         Action::NewFile => Some(Ask::NewFile(tree.target_dir())),
                         Action::NewFolder => Some(Ask::NewFolder(tree.target_dir())),
                         Action::Rename => tree.selected().map(|path| Ask::Rename(path.to_path_buf())),
-                        Action::Delete => tree.selected().map(|path| Ask::Delete(path.to_path_buf(), path.is_dir())),
+                        Action::Delete => {
+                            tree.selected().map(|path| Ask::Delete(path.to_path_buf(), tree.shows_folder(path)))
+                        }
                         Action::PickFolder | Action::PickFile | Action::Index | Action::StopIndex => None,
                     };
                     if let Some(ask) = ask {
@@ -483,24 +510,15 @@ impl HandshakeApp {
         }
     }
 
-    /// Open documents at or below `path`: content id, resolved path and whether text is unsaved.
-    fn open_code_below(&self, path: &std::path::Path) -> Vec<(String, PathBuf, bool)> {
-        let below = code_document_key(path);
-        let prefix = format!("{below}/");
+    /// Every open code document with a file: content id, the file and whether text is unsaved.
+    fn open_code_files(&self) -> Vec<OpenFile> {
         self.editor_mounts
             .code_documents
             .document_panels()
             .into_iter()
             .filter_map(|(content_id, panel)| {
                 let file = panel.file_path();
-                if file.trim().is_empty() {
-                    return None;
-                }
-                let file = PathBuf::from(file);
-                let key = code_document_key(&file);
-                let resolved = file.canonicalize().unwrap_or(file);
-                (key == below || key.starts_with(&prefix))
-                    .then(|| (content_id, PathBuf::from(documents::plain(&resolved)), is_dirty(&panel)))
+                (!file.trim().is_empty()).then(|| (content_id, PathBuf::from(file), is_dirty(&panel)))
             })
             .collect()
     }
@@ -533,16 +551,13 @@ impl HandshakeApp {
                 Ok(path) => Done::Made { workspace_id, path, is_dir: true, asked },
                 Err(why) => Done::Failed(why),
             }),
-            Ask::Rename(path) | Ask::Delete(path, _) if self.open_code_below(&path).iter().any(|open| open.2) => {
-                self.quick_switcher_nav_status = Some(format!(
-                    "{} has unsaved code open. Save or close it first; nothing was changed.",
-                    file_name(&path)
-                ));
-            }
             Ask::Rename(path) => {
-                let affected: Affected =
-                    self.open_code_below(&path).into_iter().map(|(id, file, _)| (id, file)).collect();
+                let open = self.open_code_files();
                 self.file_work(ctx, move || {
+                    let affected = match affected_below(&path, open) {
+                        Ok(affected) => affected,
+                        Err(why) => return Done::Failed(why),
+                    };
                     let from = PathBuf::from(documents::plain(&path.canonicalize().unwrap_or_else(|_| path.clone())));
                     match code_files::keep_inside(root.as_deref(), path.parent())
                         .and_then(|()| code_files::rename(&path, &name))
@@ -556,13 +571,18 @@ impl HandshakeApp {
                 });
             }
             Ask::Delete(path, _) => {
-                let affected: Affected =
-                    self.open_code_below(&path).into_iter().map(|(id, file, _)| (id, file)).collect();
-                self.file_work(ctx, move || match code_files::keep_inside(root.as_deref(), path.parent())
-                    .and_then(|()| code_files::delete_to_recycle_bin(&path))
-                {
-                    Ok(()) => Done::Deleted { workspace_id, path, affected },
-                    Err(why) => Done::Failed(why),
+                let open = self.open_code_files();
+                self.file_work(ctx, move || {
+                    let affected = match affected_below(&path, open) {
+                        Ok(affected) => affected,
+                        Err(why) => return Done::Failed(why),
+                    };
+                    match code_files::keep_inside(root.as_deref(), path.parent())
+                        .and_then(|()| code_files::delete_to_recycle_bin(&path))
+                    {
+                        Ok(()) => Done::Deleted { workspace_id, path, affected },
+                        Err(why) => Done::Failed(why),
+                    }
                 });
             }
         }

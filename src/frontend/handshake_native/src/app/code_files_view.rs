@@ -36,6 +36,8 @@ impl CodeFiles {
 struct SavedAs {
     content_id: String,
     key: String,
+    /// The chosen file is the document's own.
+    own_file: bool,
     /// Panel and buffer version of the text that was written.
     state: (u64, u64),
     /// `None`: the person closed the window.
@@ -133,10 +135,6 @@ impl HandshakeApp {
         }
         let own = panel.file_path();
         let own = (!own.trim().is_empty()).then(|| std::path::PathBuf::from(own));
-        let key = match &own {
-            Some(path) if content_id.is_empty() => code_document_key(path),
-            _ => content_id.clone(),
-        };
         // Another tab's unsaved text is not put aside by writing over its file.
         let unsaved_elsewhere: Vec<String> = self
             .editor_mounts
@@ -144,13 +142,9 @@ impl HandshakeApp {
             .document_panels()
             .into_iter()
             .filter(|(id, other)| *id != content_id && is_dirty(other) && !other.file_path().trim().is_empty())
-            .map(|(_, other)| code_document_key(std::path::Path::new(&other.file_path())))
+            .map(|(_, other)| other.file_path())
             .collect();
-        let form = self
-            .code_files
-            .baselines
-            .get(&key)
-            .unwrap_or(Baseline { hash: None, bom: false, mixed_new_lines: false });
+        let baselines = self.code_files.baselines.clone();
         let eol = panel.eol();
         let text = panel.buffer().to_string();
         let start = own
@@ -162,25 +156,31 @@ impl HandshakeApp {
             .as_deref()
             .and_then(std::path::Path::file_name)
             .map_or_else(|| "untitled.txt".to_owned(), |name| name.to_string_lossy().into_owned());
-        let answer = SavedAs {
-            content_id,
-            key,
-            state: (panel.host_incarnation(), panel.buffer_version_for_test()),
-            written: None,
-            asked,
-        };
+        let state = (panel.host_incarnation(), panel.buffer_version_for_test());
         let cell = Arc::new(Mutex::new(None));
         let done = Arc::clone(&cell);
         let wake = ctx.clone();
         let started = std::thread::Builder::new().name("code-save-as".to_owned()).spawn(move || {
+            // Resolving a file looks at its drive, which may be slow: only here, never while drawing.
+            let key = match &own {
+                Some(path) if content_id.is_empty() => code_document_key(path),
+                _ => content_id.clone(),
+            };
+            let mut own_file = false;
             let mut dialog = rfd::FileDialog::new().set_file_name(name);
             if let Some(start) = start {
                 dialog = dialog.set_directory(start);
             }
             let written = dialog.save_file().map(|target| {
-                let result = if unsaved_elsewhere.contains(&code_document_key(&target)) {
+                let chosen = code_document_key(&target);
+                own_file = chosen == key;
+                let elsewhere = |file: &String| code_document_key(std::path::Path::new(file)) == chosen;
+                let result = if unsaved_elsewhere.iter().any(elsewhere) {
                     Err("it is open with unsaved text. Save or close that tab first.".to_owned())
                 } else {
+                    let form = baselines
+                        .get(&key)
+                        .unwrap_or(Baseline { hash: None, bom: false, mixed_new_lines: false });
                     // What the person agreed to replace: a change after this is not written over.
                     documents::disk_hash(&target).and_then(|seen| {
                         documents::save_as(seen, &text, form, eol, |bytes, still| {
@@ -190,7 +190,8 @@ impl HandshakeApp {
                 };
                 (target, result)
             });
-            *done.lock().unwrap_or_else(|error| error.into_inner()) = Some(SavedAs { written, ..answer });
+            let answer = SavedAs { content_id, key, own_file, state, written, asked };
+            *done.lock().unwrap_or_else(|error| error.into_inner()) = Some(answer);
             wake.request_repaint();
         });
         match started {
@@ -229,7 +230,7 @@ impl HandshakeApp {
             .clone()
             .filter(|panel| (panel.host_incarnation(), panel.buffer_version_for_test()) == done.state);
         self.quick_switcher_nav_status = Some(format!("Saved as {shown}."));
-        if code_document_key(&target) == done.key {
+        if done.own_file {
             // Written over its own file. A tab closed and opened again meanwhile is another document: it is
             // left to the look at outside changes.
             if let Some(panel) = panel.filter(|panel| panel.host_incarnation() == done.state.0) {
