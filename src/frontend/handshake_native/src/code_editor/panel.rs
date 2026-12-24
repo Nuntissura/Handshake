@@ -2561,6 +2561,16 @@ impl CodeEditorPanel {
         self.set_buffer_snapshot(TextBuffer::new(text))
     }
 
+    /// Take the content of the file as the text of this tab, as one step that Undo takes back.
+    pub fn replace_text_from_disk(&self, text: &str) {
+        *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = super::file_meta::Eol::detect(text);
+        self.apply_text_edit_undoable("code: take the file's version", |panel| {
+            panel.set_text(text);
+            1
+        });
+        self.mark_buffer_version_saved(self.buffer_version_for_test());
+    }
+
     /// Delete at every cursor (selection, else the char before the caret — Backspace), then
     /// re-highlight. Returns the number of deletions applied.
     pub fn delete_text(&self) -> usize {

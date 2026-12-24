@@ -3,6 +3,8 @@
 //! a central work-surface placeholder. Render logic lives in `ui()` (no eframe::Frame) so it is
 //! driveable headlessly by egui_kittest.
 
+mod code_documents;
+mod code_files_view;
 mod journal_editor;
 mod layout_restore;
 mod new_note;
@@ -5538,7 +5540,12 @@ fn replace_code_save_temp(
     std::fs::File::open(path.parent().unwrap_or_else(|| std::path::Path::new(".")))?.sync_all()
 }
 
-fn atomic_save_code_document(path: &std::path::Path, text: &str) -> Result<(), String> {
+/// `still`: the content the file must still have when it is replaced (`Some(None)`: there is no file).
+fn atomic_save_code_document(
+    path: &std::path::Path,
+    bytes: &[u8],
+    still: Option<Option<code_documents::Hash>>,
+) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -5612,7 +5619,7 @@ fn atomic_save_code_document(path: &std::path::Path, text: &str) -> Result<(), S
                 .create_new(true)
                 .open(&temp_path)?
         };
-        temp.write_all(text.as_bytes()).map_err(|error| {
+        temp.write_all(bytes).map_err(|error| {
             std::io::Error::new(
                 error.kind(),
                 format!("writing temp content failed: {error}"),
@@ -5647,11 +5654,17 @@ fn atomic_save_code_document(path: &std::path::Path, text: &str) -> Result<(), S
             })?;
         }
         drop(temp);
+        // Another program may have written since the file was checked: look once more, then replace.
+        if let Some(still) = still {
+            if code_documents::disk_hash(path).map_err(std::io::Error::other)? != still {
+                return Err(std::io::Error::other(code_documents::CHANGED_ON_DISK));
+            }
+        }
         replace_code_save_temp(
             &temp_path,
             path,
             &backup_path,
-            text.as_bytes(),
+            bytes,
             original_bytes.as_deref(),
         )
         .map_err(|error| {
@@ -6209,6 +6222,7 @@ pub struct HandshakeApp {
     pending_dirty_code_tab_close: Option<String>,
     /// Notes without a document on the server: their first saves and their closing.
     new_notes: new_note::NewNotes,
+    code_files: code_files_view::CodeFiles,
     /// What the tabs of a restored layout show, while it is fetched.
     layout_restore: layout_restore::LayoutRestore,
     stored_layout: layout_restore::StoredLayoutWait,
@@ -8654,6 +8668,7 @@ impl HandshakeApp {
             code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
+            code_files: Default::default(),
             layout_restore: Default::default(),
             stored_layout: Default::default(),
             layout_save_failed: false,
@@ -13747,6 +13762,7 @@ impl HandshakeApp {
             code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
+            code_files: Default::default(),
             layout_restore: Default::default(),
             stored_layout: Default::default(),
             layout_save_failed: false,
@@ -25180,6 +25196,9 @@ impl HandshakeApp {
             self.rich_code_block_bindings.remove(&content_id);
             self.pending_rich_code_block_saves.remove(&content_id);
             self.code_document_saved_versions.remove(&document_key);
+            // A save that was still waiting goes with the tab: the person gave the text up.
+            self.code_document_saves_queued.remove(&document_key);
+            self.code_files.forget(&document_key);
             self.code_document_source_ids
                 .retain(|(_, content_id), _| content_id != &document_key);
         }
@@ -28286,13 +28305,17 @@ impl HandshakeApp {
         );
         let cell = Arc::clone(&self.code_document_load_cell);
         let path_for_read = target_path.clone();
+        let loading = Arc::clone(&self.code_files.loading);
         let repaint = ctx.clone();
         let runtime = self
             .runtime_handle
             .clone()
             .unwrap_or_else(|| self.runtime().handle().clone());
         runtime.spawn_blocking(move || {
-            let result = std::fs::read_to_string(&path_for_read).map_err(|error| error.to_string());
+            let result = code_documents::read_text_file(&path_for_read).map(|disk| {
+                loading.lock().unwrap_or_else(|error| error.into_inner()).insert(generation, disk.form);
+                disk.text
+            });
             let delivery = (
                 generation,
                 target_id,
@@ -28315,6 +28338,7 @@ impl HandshakeApp {
             .map(|mut queue| std::mem::take(&mut *queue))
             .unwrap_or_default();
         for (generation, target_id, path, line, result) in delivered {
+            let form = self.code_files.loading.lock().unwrap_or_else(|error| error.into_inner()).remove(&generation);
             let pending = self.code_document_load_pending.remove(&generation);
             let is_current = pending.as_ref().is_some_and(|pending| {
                 pending.generation == generation && pending.target_id == target_id
@@ -28337,11 +28361,16 @@ impl HandshakeApp {
             }
             match result {
                 Ok(text) => {
+                    let fresh = !self.editor_mounts.code_documents.contains(&target_id);
                     let panel = self.editor_mounts.code_documents.insert_loaded_document(
                         target_id.clone(),
                         &path,
                         &text,
                     );
+                    if let Some(form) = form.filter(|_| fresh) {
+                        self.code_files.forget(&target_id);
+                        self.code_files.baselines.set(&target_id, form);
+                    }
                     self.code_document_saved_versions
                         .insert(target_id.clone(), panel.buffer_version_for_test());
                     if let Some((workspace_id, canonical_source_id)) =
@@ -28605,6 +28634,10 @@ impl HandshakeApp {
         ctx: &egui::Context,
     ) {
         self.code_document_saves_in_flight.insert(key.clone());
+        let baselines = self.code_files.baselines.clone();
+        let baseline = baselines.get(&key);
+        let documents = &self.editor_mounts.code_documents;
+        let eol = documents.panel_for_content_id(documents.contains(&key).then_some(key.as_str())).eol();
         let cell = Arc::clone(&self.code_document_save_cell);
         let repaint = ctx.clone();
         let runtime = self
@@ -28612,7 +28645,9 @@ impl HandshakeApp {
             .clone()
             .unwrap_or_else(|| self.runtime().handle().clone());
         runtime.spawn_blocking(move || {
-            let result = atomic_save_code_document(&path, &text);
+            let result = baselines.save(&key, &path, baseline, &text, eol, |bytes, still| {
+                atomic_save_code_document(&path, bytes, still)
+            });
             let delivery = (key, path, version, incarnation, result);
             match cell.lock() {
                 Ok(mut queue) => queue.push_back(delivery),
@@ -28685,6 +28720,11 @@ impl HandshakeApp {
                     self.quick_switcher_nav_status =
                         Some(format!("Code save failed for {}: {error}", path.display()));
                     tracing::warn!(path = %path.display(), %error, "atomic code document save failed");
+                    if error.starts_with(code_documents::CHANGED_ON_DISK) {
+                        // A queued save would fail the same way: the person decides first.
+                        self.code_document_saves_queued.remove(&key);
+                        self.code_files.watch.ask(&key, &path);
+                    }
                 }
             }
             if let Some((queued_path, queued_version, queued_incarnation, queued_text)) =
@@ -40686,6 +40726,7 @@ impl HandshakeApp {
         self.drive_rename(ctx);
         self.drive_dirty_code_tab_close_dialog(ctx);
         self.drive_new_note_close_dialog(ctx);
+        self.drive_code_files(ctx);
         // MT-125 canonical workspace-root recovery: FILE > Open Workspace and launch-time no-root
         // blockers open this in-app, AccessKit-addressable binding dialog.
         self.drive_workspace_root_dialog(ctx);

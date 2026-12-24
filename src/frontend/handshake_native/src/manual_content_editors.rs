@@ -377,6 +377,7 @@ pub fn editors_manual_section() -> ManualSection {
     // no-context model can operate each surface directly from its own manual topic.
     for (heading, body) in [
         ("Code Editor", code_editor_body()),
+        ("Code Files and Folders", code_files_body()),
         ("Rich Text Editor", rich_text_editor_body()),
         ("Wiki Projection", wiki_projection_body()),
         ("Knowledge Graph", knowledge_graph_body()),
@@ -1689,6 +1690,19 @@ fn wiki_projection_body() -> String {
             "The overlay route does not claim a Flight Recorder/EventLedger business event; internal_diagnostics and Palmistry remain general runtime recovery surfaces rather than MT-025 acceptance evidence.",
             "The overlay insert and KNOWLEDGE_LOOM_WIKI_MUTATED EventLedger business event are committed atomically in SurrealDB; the event is projected into Flight Recorder for replay and audit. If EventLedger append fails, the overlay insert rolls back. internal_diagnostics and Palmistry remain general runtime recovery surfaces for transport, freeze, and crash investigation.",
         )
+}
+
+fn code_files_body() -> String {
+    "Opening. A code file is opened as text only when it is UTF-8 (with or without a byte order mark), holds no \
+NUL byte and is at most 10 MB; otherwise the status line says in plain words why it is not opened.\n\n\
+Saving (Ctrl+S, FILE > Save) keeps the byte order mark and the line endings of the file (CRLF stays CRLF; a \
+file with mixed line endings is written as typed). The content of the file is compared with what was opened or \
+saved last; when another program changed it, nothing is written and the window code-conflict.dialog asks.\n\n\
+Changed outside Handshake. Open files are looked at once a second. A tab without unsaved text takes the new \
+content by itself (Undo takes it back). With unsaved text code-conflict.dialog offers code-conflict.keep-mine \
+(write my text over the file), code-conflict.take-file (replace my text; Undo brings it back), \
+code-conflict.compare (file on the left, my text on the right) and code-conflict.later.\n\n"
+        .to_owned()
 }
 
 fn folder_tree_body() -> String {
