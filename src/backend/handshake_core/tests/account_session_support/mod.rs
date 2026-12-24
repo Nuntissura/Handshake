@@ -163,6 +163,29 @@ impl OwnerSession {
         }
     }
 
+    /// Names the principal as the app does: there `actor_id` is the id of the principal, and the receipt of an
+    /// imported Loom file accepts no other name. Only for tests that import a file; others use the generated name
+    /// as the key of the account.
+    pub async fn named_as_in_the_app(mut self, storage: &SurrealStorage) -> Self {
+        let binding = json!({ "key": self.actor_id });
+        let renamed = storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<surrealdb::types::Value, _>(
+                            "UPDATE principals SET actor_id = record::id(id) WHERE principal_key = $key RETURN VALUE id;",
+                            binding,
+                        )
+                        .await
+                })
+            })
+            .await
+            .expect("name the harness Owner as the app does");
+        assert_eq!(renamed.len(), 1, "one principal gets the name");
+        self.actor_id = self.principal_id.clone();
+        self
+    }
+
     /// The two credential headers every protected route requires.
     pub fn headers(&self) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -274,6 +297,13 @@ impl AccountFixture {
             binding,
             _lock: lock,
         }
+    }
+
+    /// [`AccountFixture::install`] with an Owner [`OwnerSession::named_as_in_the_app`].
+    pub async fn install_named_as_in_the_app(storage: &SurrealStorage) -> Self {
+        let mut fixture = Self::install(storage).await;
+        fixture.owner = fixture.owner.clone().named_as_in_the_app(storage).await;
+        fixture
     }
 
     pub fn binding_token(&self) -> &str {

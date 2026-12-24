@@ -778,7 +778,7 @@ async fn mt172_owner_deletes_a_workspace_with_a_shared_thumbnail() {
     let env = open_embedded_ingestion_fixture()
         .await
         .expect("embedded store");
-    let account = AccountFixture::install(&env.store.storage).await;
+    let account = AccountFixture::install_named_as_in_the_app(&env.store.storage).await;
     let state = app_state_for(&env.store).await;
     let deleted = account.create_workspace(&state).await;
     let kept = account.create_workspace(&state).await;

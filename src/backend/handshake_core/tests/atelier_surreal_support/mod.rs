@@ -11,7 +11,8 @@ use handshake_core::storage::artifacts::{
     ArtifactLayer, ArtifactManifest, ArtifactPayloadKind,
 };
 use handshake_core::storage::surreal::{
-    bootstrap_schema, RowFilter, ScalarValue, SurrealDatabase, SurrealStorage, SurrealStorageConfig,
+    bootstrap_production_schemas, bootstrap_schema, RowFilter, ScalarValue, SurrealDatabase,
+    SurrealStorage, SurrealStorageConfig,
 };
 use handshake_core::storage::Database;
 use sha2::{Digest, Sha256};
@@ -169,25 +170,34 @@ impl std::ops::Deref for ConnectedAtelier {
 impl AtelierSurrealHarness {
     pub async fn create() -> Self {
         let directory = tempfile::tempdir().expect("create isolated Atelier SurrealDB root");
-        Self::open_directory(OwnedTempRoot::adopt(directory.keep())).await
+        Self::open_directory(OwnedTempRoot::adopt(directory.keep()), false).await
+    }
+
+    /// A store with every schema of the app, for routes of other modules such as the Loom import.
+    pub async fn create_with_production_schemas() -> Self {
+        let directory = tempfile::tempdir().expect("create isolated Atelier SurrealDB root");
+        Self::open_directory(OwnedTempRoot::adopt(directory.keep()), true).await
     }
 
     /// Re-open an existing on-disk store for a real close/reopen durability
     /// proof. Ownership of the directory remains with the returned harness.
     pub async fn open_existing(data_dir: PathBuf) -> Self {
-        Self::open_directory(OwnedTempRoot::adopt(data_dir)).await
+        Self::open_directory(OwnedTempRoot::adopt(data_dir), false).await
     }
 
-    async fn open_directory(directory: OwnedTempRoot) -> Self {
+    async fn open_directory(directory: OwnedTempRoot, production_schemas: bool) -> Self {
         let storage = SurrealStorage::open(
             SurrealStorageConfig::for_data_dir(directory.path())
                 .expect("configure isolated Atelier SurrealDB"),
         )
         .await
         .expect("open isolated Atelier SurrealDB");
-        bootstrap_schema(&storage)
-            .await
-            .expect("bootstrap isolated Atelier SurrealDB schema");
+        if production_schemas {
+            bootstrap_production_schemas(&storage).await
+        } else {
+            bootstrap_schema(&storage).await
+        }
+        .expect("bootstrap isolated Atelier SurrealDB schema");
         let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(storage.clone()));
         let atelier = AtelierStore::with_event_ledger(storage.clone(), database.clone());
         atelier

@@ -234,7 +234,7 @@ async fn source_backed_block(
 async fn real_atelier_endpoint_returns_durable_canonical_loom_identity() {
     let _binding_guard = NATIVE_BINDING_ENV_LOCK.lock().await;
     let binding = NativeSessionBinding::install();
-    let harness = AtelierSurrealHarness::create().await;
+    let harness = AtelierSurrealHarness::create_with_production_schemas().await;
     let state = app_state(&harness).await;
     let store = harness.atelier.clone();
     // The Loom import writes the asset blob under the workspace root; keep it in a temp dir.
@@ -243,7 +243,10 @@ async fn real_atelier_endpoint_returns_durable_canonical_loom_identity() {
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", workspace_root.path());
     // The lock is already held: the Owner is bound to THIS test's native binding, and the
     // workspace is created through the real `POST /workspaces` route as that Owner.
-    let owner = OwnerSession::provision(&harness.storage, &binding.token).await;
+    let owner = OwnerSession::provision(&harness.storage, &binding.token)
+        .await
+        .named_as_in_the_app(&harness.storage)
+        .await;
     let workspace_id = owner.create_workspace(&state).await;
 
     let (base, server) = serve(state).await;

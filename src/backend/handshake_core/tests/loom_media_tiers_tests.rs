@@ -493,7 +493,7 @@ async fn mt259_collection_enumerates_ordered_members_from_backend() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt259_range_endpoint_and_tier_serving_over_http() {
     let store = required_embedded_store!("range_endpoint");
-    let account = AccountFixture::install(&store.storage).await;
+    let account = AccountFixture::install_named_as_in_the_app(&store.storage).await;
     let ws = account.create_workspace(&loom_state(&store).await.0).await;
     let tmp = tempfile::tempdir().expect("tempdir");
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", tmp.path());
@@ -922,7 +922,7 @@ async fn mt259_preview_generate_job_builds_pyramid_and_receipt_carries_tiers() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt259_http_retry_endpoint_requeues_failed_tier() {
     let store = required_embedded_store!("http_retry");
-    let account = AccountFixture::install(&store.storage).await;
+    let account = AccountFixture::install_named_as_in_the_app(&store.storage).await;
     let ws = account.create_workspace(&loom_state(&store).await.0).await;
     let tmp = tempfile::tempdir().expect("tempdir");
     std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", tmp.path());
