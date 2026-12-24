@@ -68236,5 +68236,40 @@
       "handshake_rich_formatting 0.1.1: Portal check moves to the next head; nothing else is staged in the asset repository before its release",
       "window choice keeps open tabs, start pages with content and first start maximised are ordered for the next head (shell-2)"
     ]
+  },
+  "host_lead_20261224_release_jail_diagnosis_and_patch_state": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "release": {
+      "to": "a668e1b86ce6575e9",
+      "what": "run windows_native_jail_job_kill_terminates_child_tree (windows_native_jail_adapter_tests, feature win-native-integration) once, alone, at the end of the running round",
+      "conditions": [
+        "program already built from 40d100f1; no build",
+        "no handshake_core.exe running"
+      ],
+      "why": "diagnosis of the double red stop_is_acknowledged_only_after_the_whole_tree_has_ended"
+    },
+    "withdrawn": "The host lead's order to stop tab labels from following the chosen module is withdrawn; WP-KERNEL-011 MT-013 stays as it is",
+    "accepted_by_review_reading_only": [
+      "castkit-1 6f7cdab3",
+      "menu-6 74083b4c",
+      "live-3 c04c847a",
+      "search-1 0016dd60",
+      "list-1 21762aea",
+      "trial-1 4d220cb3"
+    ],
+    "waiting_for_review": [
+      "editor-13 458c5806",
+      "probe-3 7d037aed",
+      "manual-8 9f28a610",
+      "crdt-1 777e324f",
+      "count-1 fef2fc1f",
+      "jail-1 1a895ab3 (diagnosis only)"
+    ],
+    "being_written": [
+      "shell-1 without the tab label change, shell-2",
+      "editor-14 and the later editor patches",
+      "second cloud lane joining its run (a672583dc5aa3fd19)"
+    ]
   }
 }
