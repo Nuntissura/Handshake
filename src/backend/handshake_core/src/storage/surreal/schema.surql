@@ -1399,6 +1399,8 @@ DEFINE INDEX OVERWRITE idx_kernel_micro_task_job_wp_mt ON TABLE kernel_micro_tas
 DEFINE INDEX OVERWRITE idx_kernel_micro_task_job_mailbox_thread ON TABLE kernel_micro_task_job FIELDS mailbox_thread_id;
 DEFINE INDEX OVERWRITE idx_kernel_micro_task_job_wp_claimed_at ON TABLE kernel_micro_task_job FIELDS wp_id, claimed_at_utc;
 
+DEFINE FIELD OVERWRITE claim_generation ON TABLE kernel_micro_task_job TYPE int DEFAULT 0 ASSERT $value >= 0;
+
 DEFINE TABLE OVERWRITE kernel_mt_loop_checkpoint SCHEMAFULL PERMISSIONS NONE;
 DEFINE FIELD OVERWRITE checkpoint_id ON TABLE kernel_mt_loop_checkpoint TYPE uuid;
 DEFINE FIELD OVERWRITE job_id ON TABLE kernel_mt_loop_checkpoint TYPE record<kernel_micro_task_job> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;

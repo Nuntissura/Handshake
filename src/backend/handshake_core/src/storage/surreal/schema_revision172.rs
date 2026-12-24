@@ -51,11 +51,15 @@ pub(super) const WORKSPACE_EVENT_CHANGE: (&str, &str) = (
     "        OR fn::mt154_workflow_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)\n",
     "",
 );
-/// The index, the field and the function that revision 173 adds.
-const ADDED: [&str; 3] = [
+/// MT-207: `DEFAULT` holds for a new row only, so the jobs that exist get their first claim number here.
+pub(super) const CLAIM_GENERATION_BACKFILL: &str =
+    "UPDATE kernel_micro_task_job SET claim_generation = 0 WHERE claim_generation = NONE;\n";
+/// The index, the two fields and the function that revision 173 adds.
+const ADDED: [&str; 4] = [
     "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ",
     "DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ",
     "DEFINE FUNCTION OVERWRITE fn::mt154_workflow_event(",
+    "DEFINE FIELD OVERWRITE claim_generation ON TABLE kernel_micro_task_job ",
 ];
 
 fn added(header: &'static str) -> &'static str {
@@ -64,11 +68,12 @@ fn added(header: &'static str) -> &'static str {
     &SCHEMA[start..end]
 }
 
-/// What revision 173 changes: what is new first, then the functions that change.
+/// What revision 173 changes: what is new first, then the functions that change, then the rows.
 pub(super) fn upgrade_statements() -> String {
     ADDED.into_iter().map(added)
         .chain(CHANGED_FUNCTIONS.into_iter().map(|(name, _)| schema_function_definition(name)))
         .map(|statement| format!("{statement}\n"))
+        .chain([CLAIM_GENERATION_BACKFILL.to_owned()])
         .collect()
 }
 
