@@ -115,6 +115,8 @@ pub const DRAWER_DEFAULT_HEIGHT: f32 = 220.0;
 pub const DRAWER_MIN_HEIGHT: f32 = 100.0;
 /// The maximum resizable drawer height (AC-023-8).
 pub const DRAWER_MAX_HEIGHT: f32 = 480.0;
+/// The drawer's panel; under this name the height the person gave it is kept.
+pub const DRAWER_PANEL_ID: &str = "hsk.drawer";
 /// The fixed card width (the contract's 180px).
 pub const DRAWER_CARD_WIDTH: f32 = 180.0;
 
@@ -774,6 +776,13 @@ impl DrawerStashShelf {
         }
     }
 
+    /// Take the height the person gave the drawer, when none is being dragged now.
+    pub fn use_kept_height(&mut self, ctx: &egui::Context) {
+        if self.drag_resize_start.is_none() {
+            self.height = crate::person_view::panel_width(ctx, DRAWER_PANEL_ID, self.height);
+        }
+    }
+
     /// Clamp the height to the resizable range AND to the available window height so the drawer + rail +
     /// status bar can never exceed the window and collapse the CentralPanel (RISK-023-B / CONTROL-023-B).
     /// `reserved_below` is the px already claimed by the rail + status bar below the drawer.
@@ -881,6 +890,7 @@ impl DrawerStashShelf {
         }
         if resize_resp.drag_stopped() {
             self.drag_resize_start = None;
+            crate::person_view::keep_panel_width(ui.ctx(), DRAWER_PANEL_ID, self.height, DRAWER_DEFAULT_HEIGHT);
         }
         if ui.is_rect_visible(resize_rect) {
             let fill = if resize_resp.hovered() || resize_resp.dragged() {

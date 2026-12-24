@@ -405,6 +405,8 @@ pub struct LoomGraphView {
     /// Set by every layout reset and cleared after the converged node bounds have been fitted into the
     /// actual mounted canvas. Viewport state remains outside the authoritative layout digest.
     fit_to_view_pending: bool,
+    /// The person zoomed or panned and it is not yet noted.
+    view_chosen: bool,
     /// True only while/after a user-attributed `graph.relayout` action owns the current layout
     /// generation. Backend/workspace refreshes clear it so their generation changes cannot acknowledge
     /// a pending Argus click.
@@ -481,6 +483,7 @@ impl Default for LoomGraphView {
             pinned: Default::default(),
             layout_generation: 0,
             fit_to_view_pending: true,
+            view_chosen: false,
             relayout_action_generation: None,
             controls: GraphControls::default(),
             visibility: HashMap::new(),
@@ -1302,17 +1305,24 @@ impl LoomGraphView {
             let zin = ui.button("+");
             emit_toolbar_node(ui, zin.id, ZOOM_IN_AUTHOR_ID, "Zoom in");
             if zin.clicked() {
+                self.view_chosen = true;
                 self.fit_to_view_pending = false;
                 self.zoom = (self.zoom * 1.15).clamp(MIN_ZOOM, MAX_ZOOM);
             }
             let zout = ui.button("-");
             emit_toolbar_node(ui, zout.id, ZOOM_OUT_AUTHOR_ID, "Zoom out");
             if zout.clicked() {
+                self.view_chosen = true;
                 self.fit_to_view_pending = false;
                 self.zoom = (self.zoom / 1.15).clamp(MIN_ZOOM, MAX_ZOOM);
             }
             let relayout = ui.button("Re-layout");
             if relayout.clicked() {
+                // A new layout is fitted anew.
+                for name in ["zoom", "pan-x", "pan-y"] {
+                    let at = if self.mode.is_local() { "graph.local" } else { "graph.global" };
+                    crate::person_view::forget_number(ui.ctx(), &format!("{at}.{name}"));
+                }
                 self.reset_layout();
                 self.relayout_action_generation = Some(self.layout_generation);
                 event = Some(GraphEvent::Relayout);
@@ -1446,8 +1456,24 @@ impl LoomGraphView {
         let was_stable = self.layout_stable();
         let max_step = self.step_layout();
         let is_stable = self.layout_stable();
+        // A new or restarted graph is fitted into the canvas, unless the person has chosen how to look at it.
+        let view_at = if is_local_mode { "graph.local" } else { "graph.global" };
         if is_stable && self.fit_to_view_pending {
-            self.fit_converged_layout_to_canvas(rect);
+            // The kept view of a local graph is that of one note; another note's graph is fitted.
+            let kept = kept_graph_view(ui.ctx(), view_at).filter(|_| match &self.mode {
+                GraphMode::Local { block_id, .. } => {
+                    crate::person_view::kept_text(ui.ctx(), LOCAL_VIEW_OF).as_deref() == Some(block_id.as_str())
+                }
+                GraphMode::Global => true,
+            });
+            match kept {
+                Some((zoom, pan)) => {
+                    self.zoom = zoom;
+                    self.pan = pan;
+                    self.fit_to_view_pending = false;
+                }
+                None => self.fit_converged_layout_to_canvas(rect),
+            }
         }
         if !is_stable {
             ui.ctx().request_repaint();
@@ -1463,6 +1489,7 @@ impl LoomGraphView {
         if let Some(pointer) = canvas_resp.hover_pos() {
             let scroll_y = ui.input(|i| i.raw_scroll_delta.y);
             if scroll_y != 0.0 {
+                self.view_chosen = true;
                 self.fit_to_view_pending = false;
                 self.apply_zoom(scroll_y.signum(), pointer, center);
             }
@@ -1475,8 +1502,15 @@ impl LoomGraphView {
                 .and_then(|p| self.node_at_screen(p, center))
                 .is_some();
             if !over_node {
+                self.view_chosen = true;
                 self.fit_to_view_pending = false;
                 self.pan += canvas_resp.drag_delta();
+            }
+        }
+        if std::mem::take(&mut self.view_chosen) {
+            keep_graph_view(ui.ctx(), view_at, self.zoom, self.pan);
+            if let GraphMode::Local { block_id, .. } = &self.mode {
+                crate::person_view::keep_text(ui.ctx(), LOCAL_VIEW_OF, block_id);
             }
         }
         // Click: open the node under the pointer (AC5).
@@ -1925,11 +1959,11 @@ impl LoomGraphView {
         let mut events = Vec::new();
         for (author_id, payload) in dispatched {
             match author_id.as_str() {
-                "graph.pan-left" => self.pan.x -= 40.0,
-                "graph.pan-right" => self.pan.x += 40.0,
-                "graph.zoom-in" => self.zoom = (self.zoom * 1.15).clamp(MIN_ZOOM, MAX_ZOOM),
-                "graph.zoom-out" => self.zoom = (self.zoom / 1.15).clamp(MIN_ZOOM, MAX_ZOOM),
-                "graph.zoom-reset" => self.zoom = 1.0,
+                "graph.pan-left" => (self.pan.x, self.view_chosen) = (self.pan.x - 40.0, true),
+                "graph.pan-right" => (self.pan.x, self.view_chosen) = (self.pan.x + 40.0, true),
+                "graph.zoom-in" => (self.zoom, self.view_chosen) = ((self.zoom * 1.15).clamp(MIN_ZOOM, MAX_ZOOM), true),
+                "graph.zoom-out" => (self.zoom, self.view_chosen) = ((self.zoom / 1.15).clamp(MIN_ZOOM, MAX_ZOOM), true),
+                "graph.zoom-reset" => (self.zoom, self.view_chosen) = (1.0, true),
                 "graph.deselect-all" => self.selected = None,
                 "graph.open-node" => {
                     if let Some(p) = knowledge_action_registry::parse_payload::<BlockIdPayload>(
@@ -2035,6 +2069,23 @@ impl LoomGraphView {
 /// literal). Obsidian dims non-matches rather than removing them.
 fn dim_color(color: Color32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), DIM_ALPHA)
+}
+
+/// The note whose local graph the kept local view belongs to.
+const LOCAL_VIEW_OF: &str = "graph.local.of";
+
+/// How the person last looked at a graph: zoom and position, kept in thousandths.
+fn kept_graph_view(ctx: &egui::Context, at: &str) -> Option<(f32, Vec2)> {
+    let read = |name: &str| {
+        crate::person_view::kept_number(ctx, &format!("{at}.{name}")).map(|value| value as f32 / 1000.0)
+    };
+    Some((read("zoom")?.clamp(MIN_ZOOM, MAX_ZOOM), Vec2::new(read("pan-x")?, read("pan-y")?)))
+}
+
+fn keep_graph_view(ctx: &egui::Context, at: &str, zoom: f32, pan: Vec2) {
+    for (name, value) in [("zoom", zoom), ("pan-x", pan.x), ("pan-y", pan.y)] {
+        crate::person_view::keep_number(ctx, &format!("{at}.{name}"), (value * 1000.0).round() as i64);
+    }
 }
 
 /// Draw a dotted grid background across `rect` (so the canvas is visibly non-blank for PROOF4).

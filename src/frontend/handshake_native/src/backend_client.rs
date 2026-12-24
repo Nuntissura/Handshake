@@ -5092,7 +5092,7 @@ impl CanvasBoardClient {
         requested_pan_y: f32,
         requested_zoom: f32,
         cell: CanvasViewportMutationCell,
-    ) {
+    ) -> tokio::task::JoinHandle<()> {
         let client = self.client.clone();
         let authenticated_context = self.authenticated_context.clone();
         let expected_workspace_id = expected_workspace_id.to_owned();
@@ -5114,7 +5114,7 @@ impl CanvasBoardClient {
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some(result.map_err(|error| error.to_string()));
             }
-        });
+        })
     }
 
     /// Delete one placement off-thread and retain the exact SurrealDB/EventLedger receipt returned by

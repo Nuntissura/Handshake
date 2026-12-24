@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use egui::accesskit;
 use serde::{Deserialize, Serialize};
+use handshake_layout_snapshot::ChatChoice;
 
 use crate::backend_client::{OperatorChatClient, OperatorChatRoutingFailure, EngineProfileSnapshotV1, EngineProfileIdentityV1};
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
@@ -27,6 +28,8 @@ pub const MODEL_PICKER_AUTHOR_ID: &str = "operator-chat.picker.model";
 /// the authenticated socket; no native folder picker or foreground activation
 /// is required.
 pub const WORKTREE_SELECTION_AUTHOR_ID: &str = "operator-chat.picker.folder";
+/// Under this name the model and the folder of this chat are kept.
+const KEPT_CHAT: &str = "operator-chat";
 /// Compatibility alias for existing in-process proofs and external clients.
 pub const FOLDER_PICKER_AUTHOR_ID: &str = WORKTREE_SELECTION_AUTHOR_ID;
 const CHOOSE_FOLDER_AUTHOR_ID: &str = "operator-chat.picker.choose-folder";
@@ -315,6 +318,28 @@ pub(crate) fn usable_models(inventory: &OperatorChatModelInventory) -> Vec<Usabl
         selection: OperatorChatLaunchSelection::cli(row.model_id.clone(), row.provider.clone()),
     });
     local.chain(cloud).chain(cli).collect()
+}
+
+/// The model that was chosen before: the very same one, or else the same model under a newer profile.
+pub(crate) fn same_model(
+    inventory: &OperatorChatModelInventory,
+    chosen: &OperatorChatLaunchSelection,
+) -> Option<UsableModel> {
+    let mut models = usable_models(inventory);
+    let same_name = |model: &OperatorChatLaunchSelection| {
+        model.lane_kind == chosen.lane_kind
+            && model.model_id == chosen.model_id
+            && model.cloud_provider == chosen.cloud_provider
+            && model.cli_provider == chosen.cli_provider
+    };
+    let at = models.iter().position(|model| &model.selection == chosen)
+        .or_else(|| models.iter().position(|model| same_name(&model.selection)))?;
+    Some(models.swap_remove(at))
+}
+
+/// What is said when the model chosen before cannot be chosen again.
+pub(crate) fn model_gone(label: &str) -> String {
+    format!("The model chosen last time, {label}, is not available any more. Choose a model.")
 }
 
 /// The button at a loaded model that has no engine profile yet.
@@ -1307,6 +1332,11 @@ struct OperatorChatUiState {
     routing_errors: std::collections::BTreeMap<OperatorChatRoutingAction, String>,
     routing_observed: std::collections::BTreeMap<(String, String), RoutingExecutionProjection>,
     pending_routing: Vec<PendingRouting>,
+    /// What the stored layout holds for this chat, as far as it was taken over.
+    kept: ChatChoice,
+    /// The model chosen before, until the models are known.
+    wanted_model: Option<(OperatorChatLaunchSelection, String)>,
+    saved_model: Option<OperatorChatLaunchSelection>,
 }
 
 impl OperatorChatUiState {
@@ -2565,6 +2595,35 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             return;
         };
 
+        // The model and the folder of the last time; what is no longer there is not chosen, and that is said.
+        {
+            let state = &mut *state;
+            let stored = crate::person_view::chat(ui.ctx(), KEPT_CHAT);
+            if stored != state.kept && !state.pending_launch {
+                if !stored.folder.is_empty() {
+                    state.folder = stored.folder.clone();
+                }
+                state.wanted_model = crate::person_view::chat_model(&stored);
+                state.saved_model = state.wanted_model.as_ref().map(|(selection, _)| selection.clone());
+                state.kept = stored;
+            }
+            let known = !state.pending_models && !state.pending_launch && !state.profile_inventory_stale
+                && !state.inventory.inventory_source.is_empty();
+            if let Some((chosen, label)) = known.then(|| state.wanted_model.take()).flatten() {
+                if state.local_candidate.is_none() && state.selected.is_none() && state.pending_selection.is_none() {
+                    select_model = if state.selection_is_canonical_and_available(&chosen) {
+                        Some((chosen, label))
+                    } else {
+                        let found = same_model(&state.inventory, &chosen).map(|model| (model.selection, model.label));
+                        if found.is_none() {
+                            state.error = Some(model_gone(&label));
+                        }
+                        found
+                    };
+                }
+            }
+        }
+
         let previous_owner = state.selected_owner_session_id.clone();
         let previous_folder = state.folder.clone();
         let previous_prompt = state.prompt.clone();
@@ -2966,6 +3025,20 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     working_dir: state.folder.clone(), prompt: state.prompt.clone(), cell,
                 });
                 state.error = None;
+            }
+        }
+        {
+            let state = &mut *state;
+            if previous_folder != state.folder {
+                state.kept = crate::person_view::keep_chat_folder(ui.ctx(), KEPT_CHAT, &state.folder);
+            }
+            let chosen = state.local_candidate.as_ref().map(|(selection, label)| (selection, label))
+                .or_else(|| state.selected.as_ref().map(|selection| (selection, &state.selected_model)));
+            if let Some((selection, label)) =
+                chosen.filter(|(selection, _)| state.saved_model.as_ref() != Some(*selection))
+            {
+                state.kept = crate::person_view::keep_chat_model(ui.ctx(), KEPT_CHAT, selection, label);
+                state.saved_model = Some(selection.clone());
             }
         }
         if let Some(offer) = make_profile {

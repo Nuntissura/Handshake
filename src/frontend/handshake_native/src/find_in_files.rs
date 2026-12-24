@@ -3396,6 +3396,22 @@ fn show_with_author_scope(
     callbacks: &mut FindInFilesCallbacks<'_>,
     secondary_pane_id: Option<&str>,
 ) {
+    // The options are as the person left them in this pane, also after a restart.
+    let kept_at = format!("find-in-files.{}", secondary_pane_id.unwrap_or(""));
+    let mut options_changed = false;
+    for (name, option) in [
+        ("case", &mut state.case_sensitive),
+        ("word", &mut state.whole_word),
+        ("regex", &mut state.is_regex),
+    ] {
+        if let Some(on) = crate::person_view::kept_switch(ui.ctx(), &format!("{kept_at}.{name}")) {
+            options_changed |= *option != on;
+            *option = on;
+        }
+    }
+    if options_changed {
+        state.invalidate_search_inputs();
+    }
     state.poll_with_search_refresh(search_client, workspace_id);
     if state.loading {
         ui.ctx().request_repaint();
@@ -3536,6 +3552,7 @@ fn show_with_author_scope(
         );
         if case_btn.clicked() {
             state.case_sensitive = !state.case_sensitive;
+            crate::person_view::keep_switch(ui.ctx(), &format!("{kept_at}.case"), state.case_sensitive);
             state.invalidate_search_inputs();
             state.record_same_target_activation(TOGGLE_CASE_AUTHOR_ID);
         }
@@ -3565,6 +3582,7 @@ fn show_with_author_scope(
         );
         if word_btn.clicked() {
             state.whole_word = !state.whole_word;
+            crate::person_view::keep_switch(ui.ctx(), &format!("{kept_at}.word"), state.whole_word);
             state.invalidate_search_inputs();
             state.record_same_target_activation(TOGGLE_WORD_AUTHOR_ID);
         }
@@ -3594,6 +3612,7 @@ fn show_with_author_scope(
         );
         if regex_btn.clicked() {
             state.is_regex = !state.is_regex;
+            crate::person_view::keep_switch(ui.ctx(), &format!("{kept_at}.regex"), state.is_regex);
             state.invalidate_search_inputs();
             state.record_same_target_activation(TOGGLE_REGEX_AUTHOR_ID);
         }
@@ -4264,6 +4283,10 @@ fn show_with_author_scope(
     if let Some(bm) = restore_bookmark {
         let restore_author_id = bookmark_restore_author_id(&bm.id);
         state.restore_bookmark(&bm);
+        // The saved search's options are now the chosen ones; the kept ones would undo them.
+        for (name, on) in [("case", state.case_sensitive), ("word", state.whole_word), ("regex", state.is_regex)] {
+            crate::person_view::keep_switch(ui.ctx(), &format!("{kept_at}.{name}"), on);
+        }
         state.record_same_target_activation(&restore_author_id);
     }
     if let Some(id) = remove_bookmark_id {

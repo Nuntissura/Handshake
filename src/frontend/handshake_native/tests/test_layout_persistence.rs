@@ -152,6 +152,21 @@ fn full_layout_round_trips_through_the_app() {
         "pane-b should be popped out before save"
     );
 
+    // What was set in the window belongs to the person's layout, too.
+    handshake_native::person_view::keep_reading_view(&h1.ctx, "KRD-read", true);
+    handshake_native::person_view::keep_panel_width(&h1.ctx, "atelier-side-panel-host", 340.0, 260.0);
+    handshake_native::person_view::keep_section(&h1.ctx, "editor", false);
+    let window = handshake_native::popout_window::PopOutGeometry {
+        pos: egui::pos2(-900.0, 40.0),
+        size: egui::vec2(640.0, 480.0),
+    };
+    handshake_native::person_view::keep_window_place(&h1.ctx, "pane-a", window);
+    handshake_native::person_view::keep_chat_folder(&h1.ctx, "operator-chat", "D:/work/kept");
+    handshake_native::person_view::keep_switch(&h1.ctx, "find-in-files..case", true);
+    handshake_native::person_view::keep_number(&h1.ctx, "graph.global.pan-x", -40_000);
+    handshake_native::person_view::keep_text(&h1.ctx, "graph.global.search", "notes");
+    let view = handshake_native::person_view::current(&h1.ctx);
+
     let mut expected = h1.state().capture_layout_snapshot();
     assert!(expected.active_pane.is_none());
     assert_eq!(expected.active_module, ModuleId::Main);
@@ -178,6 +193,16 @@ fn full_layout_round_trips_through_the_app() {
         .state_mut()
         .load_layout(DEFAULT_PROJECT_ID, big_desktop());
     assert!(applied, "a stored snapshot should have been applied");
+
+    let brought_back = handshake_native::person_view::current(&h2.ctx);
+    assert_eq!(brought_back.reading_views, view.reading_views, "the reading view is restored");
+    assert_eq!(brought_back.panel_widths.get("atelier-side-panel-host"), Some(&340), "the panel width is restored");
+    assert_eq!(brought_back.sections_open, view.sections_open, "the closed section is restored");
+    assert_eq!(brought_back.window_places, view.window_places, "the window place is remembered");
+    assert_eq!(brought_back.chats, view.chats, "the chat folder is remembered");
+    assert_eq!(brought_back.switches, view.switches, "the search options are remembered");
+    assert_eq!(brought_back.numbers, view.numbers, "the graph position is remembered");
+    assert_eq!(brought_back.texts, view.texts, "the graph filter is remembered");
 
     // Legacy restore binds the active module to the first tab-bar pane when no pane is active.
     expected.pane_modules.insert(pid("pane-a"), ModuleId::Main);
@@ -638,3 +663,51 @@ fn live_backend_layout_round_trips_through_surrealdb() {
 
 #[path = "backend_proof_support/mod.rs"]
 mod backend_proof_support;
+
+#[test]
+fn going_through_days_stays_in_one_journal_tab_that_keeps_its_day() {
+    use egui_kittest::kittest::NodeT;
+    use handshake_native::rich_editor::daily_notes::date_nav::DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS as DATES;
+
+    let shown_day = |app: &Harness<'_, HandshakeApp>| {
+        app.state().mounted_daily_journal().lock().unwrap().nav.current
+    };
+    let journal_tabs = |app: &Harness<'_, HandshakeApp>| -> Vec<(Option<String>, String)> {
+        app.state().tab_bar_states()[&pid("pane-a")]
+            .tabs
+            .iter()
+            .filter(|tab| tab.pane_type == PaneType::LoomDailyJournal)
+            .map(|tab| (tab.content_id.clone(), tab.label()))
+            .collect()
+    };
+
+    let transport = MemoryTransport::new();
+    let mut h1 = shell(transport.clone());
+    h1.run_steps(2);
+    h1.state_mut()
+        .tab_bar_states_mut()
+        .get_mut(&pid("pane-a"))
+        .expect("the default layout has pane-a")
+        .insert_tab(TabState::new(PaneType::LoomDailyJournal));
+    h1.run_steps(3);
+    let day_before = shown_day(&h1).pred_opt().expect("there is a day before");
+    h1.root()
+        .children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some(DATES.prev_day))
+        .expect("the journal shows the button for the previous day")
+        .click_accesskit();
+    h1.run_steps(3);
+    let expected = vec![(Some(format!("journal:{day_before}")), format!("Journal {day_before}"))];
+    assert_eq!(shown_day(&h1), day_before);
+    assert_eq!(journal_tabs(&h1), expected, "the same tab shows the other day");
+
+    let kept = h1.state().capture_layout_snapshot();
+    let mut h2 = shell(MemoryTransport::new());
+    h2.run_steps(2);
+    h2.state_mut()
+        .apply_layout_snapshot(kept, big_desktop())
+        .expect("the kept layout applies");
+    h2.run_steps(3);
+    assert_eq!(shown_day(&h2), day_before, "the kept tab shows the day it had");
+    assert_eq!(journal_tabs(&h2), expected);
+}

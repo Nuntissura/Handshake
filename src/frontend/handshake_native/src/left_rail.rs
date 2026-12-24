@@ -240,11 +240,18 @@ impl LeftRail {
                         "Notes",
                     ),
                 ] {
+                    // The section is as the person left it, also after a restart.
+                    if let Some(open) = crate::person_view::kept_section(ui.ctx(), author_id) {
+                        if open != self.state.is_open(section) {
+                            self.state.toggle(section);
+                        }
+                    }
                     let active = self.state.is_open(section);
                     if Self::icon_button(ui, glyph, author_id, tip, active, colors)
                         && event.is_none()
                     {
                         self.state.toggle(section);
+                        crate::person_view::keep_section(ui.ctx(), author_id, self.state.is_open(section));
                     }
                 }
             });

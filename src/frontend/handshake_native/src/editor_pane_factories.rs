@@ -2013,8 +2013,12 @@ impl RichEditorPaneMount {
             };
             store.ensure_seeded(&doc_key, default_reading);
         }
+        let before = store.get(&doc_key);
         let mode = crate::rich_editor::reading_mode::view_mode_toggle(ui, &doc_key, &mut store);
         crate::rich_editor::reading_mode::write_reading_mode_store(ui.ctx(), &store);
+        if mode != before {
+            crate::person_view::keep_reading_view(ui.ctx(), &doc_key, mode.is_read_only());
+        }
         let response = if mode.is_read_only() {
             // Reading view: render the SAME shared state through the widget's read-only branch (MT-055's
             // `with_read_only` path — no second renderer). The editable inner-factory render is skipped

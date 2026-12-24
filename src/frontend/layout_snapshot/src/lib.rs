@@ -181,6 +181,46 @@ impl Default for DrawersState {
     }
 }
 
+/// What a person set in the window apart from its layout. The window's own memory is emptied at every
+/// sign-in, so this is what brings it back, to that person only.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ViewState {
+    /// Whether a note was last chosen to be read (`true`) or written, by document id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub reading_views: BTreeMap<String, bool>,
+    /// Widths of side panels that were resized, by panel id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub panel_widths: BTreeMap<String, u16>,
+    /// Sections that were opened or closed by hand.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub sections_open: BTreeMap<String, bool>,
+    /// Where the window of a popped-out pane was last, by pane id: left, top, width, height.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub window_places: BTreeMap<String, [i32; 4]>,
+    /// Options of panels that are on or off.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub switches: BTreeMap<String, bool>,
+    /// Zoom, position, depth and colour as panels were left.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub numbers: BTreeMap<String, i64>,
+    /// Filter texts.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub texts: BTreeMap<String, String>,
+    /// What was chosen in a chat, by chat.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub chats: BTreeMap<String, ChatChoice>,
+}
+
+/// The model and the folder a person chose in a chat.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ChatChoice {
+    /// The chosen model as the chat wrote it down; only the chat reads it.
+    pub model: String,
+    pub folder: String,
+}
+
 /// One pop-out's persisted state: where the detached window sat and whether it was open. Geometry
 /// reuses the MT-008 geometry (already serde) so the restore path can hand it straight to
 /// `clamped_to` + `PopOutManager::pop_out` with no lossy re-typing.
@@ -244,6 +284,12 @@ pub struct LayoutSnapshot<P, T, M: LayoutModule, W, G> {
     /// The folder this person chose for the workspace. It is stored with their layout and nobody else's.
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub workspace_folder:Option<String>,
+    #[serde(default, skip_serializing_if = "view_is_empty")]
+    pub view: ViewState,
+}
+
+fn view_is_empty(view: &ViewState) -> bool {
+    *view == ViewState::default()
 }
 
 impl<P, T, M: LayoutModule, W, G> LayoutSnapshot<P, T, M, W, G> {
@@ -273,6 +319,7 @@ impl<P, T, M: LayoutModule, W, G> LayoutSnapshot<P, T, M, W, G> {
             drawers: DrawersState::default(),
             kumihimo:None,
             workspace_folder:None,
+            view: ViewState::default(),
         }
     }
 

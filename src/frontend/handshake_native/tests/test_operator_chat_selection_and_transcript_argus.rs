@@ -22,6 +22,7 @@ use handshake_native::operator_chat_pane::{
     WAITING_APPROVE_AUTHOR_ID, WAITING_AUTHOR_ID, WAITING_CRITERIA_AUTHOR_ID, WAITING_REFUSE_AUTHOR_ID,
     WAITING_REFUSE_CONFIRM_AUTHOR_ID, WAITING_REVIEW_AUTHOR_ID, WAITING_SEND_AGAIN_AUTHOR_ID, WAITING_TEXT_AUTHOR_ID, WAITING_TOLD_AUTHOR_ID,
     WAITING_NOTE_AUTHOR_ID, WAITING_SHOW_NEXT_AUTHOR_ID, WAITING_STOPPED_AUTHOR_ID, WAITING_WHOLE_AUTHOR_ID,
+    MODEL_PICKER_AUTHOR_ID,
 };
 use handshake_native::pane_registry::PaneType;
 
@@ -1256,4 +1257,72 @@ fn earlier_chats_are_listed_and_one_is_read() {
     assert!(live_labels(&harness).iter().any(|label| label.ends_with(", Component model: cut off")));
     press(&mut harness, &earlier_read_author_id("earlier-run"));
     assert_eq!(*backend.read.lock().unwrap(), ["earlier-run"]);
+}
+
+#[test]
+fn the_chosen_model_and_folder_are_there_at_the_next_start() {
+    let profile = component_profile("local-model-1");
+    let with_models = |local: Vec<OperatorChatModelRow>| Arc::new(RecordingBackend {
+        inventory: Mutex::new(OperatorChatModelInventory {
+            inventory_source: "operator_chat_backend".to_owned(),
+            local,
+            ..Default::default()
+        }),
+        run_id: "run-1".to_owned(),
+        transcript: Vec::new(),
+        selections: Mutex::new(Vec::new()),
+        launches: Mutex::new(Vec::new()),
+    });
+    let row = OperatorChatModelRow {
+        model_id: "local-model-1".to_owned(),
+        engine_profile: Some(profile.clone()),
+        display_name: "Local model".to_owned(),
+        runtime_binding: "genie_x".to_owned(),
+        ready: true,
+        ..Default::default()
+    };
+    // What the stored layout brings back is put in place before the chat is opened.
+    let open = |local: Vec<OperatorChatModelRow>, stored: Option<&handshake_layout_snapshot::ViewState>| {
+        let mut harness = Harness::builder()
+            .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app_with(with_models(local)));
+        harness.run();
+        if let Some(stored) = stored {
+            handshake_native::person_view::restore(&harness.ctx, stored);
+        }
+        node_by_author(&harness, "menu-run").click();
+        harness.run();
+        node_by_author(&harness, "menu.models.operator-chat").click();
+        harness.run();
+        harness.run();
+        node_by_author(&harness, REFRESH_MODELS_AUTHOR_ID).click_accesskit();
+        harness.run();
+        harness.run();
+        harness
+    };
+    let value = |harness: &Harness<'_, HandshakeApp>, author_id: &str| {
+        node_by_author(harness, author_id).accesskit_node().value().unwrap_or_default()
+    };
+
+    let mut first = open(vec![row.clone()], None);
+    node_by_author(&first, &profile_selection_author_id(&profile)).click_accesskit();
+    first.run();
+    node_by_author(&first, FOLDER_PICKER_AUTHOR_ID).focus();
+    first.run();
+    node_by_author(&first, FOLDER_PICKER_AUTHOR_ID).type_text("D:/work/kept");
+    first.run();
+    let stored = handshake_native::person_view::current(&first.ctx);
+
+    let second = open(vec![row], Some(&stored));
+    assert_eq!(value(&second, FOLDER_PICKER_AUTHOR_ID), "D:/work/kept");
+    assert!(
+        value(&second, MODEL_PICKER_AUTHOR_ID).contains("component-fixture"),
+        "the chosen model is chosen again"
+    );
+
+    let third = open(Vec::new(), Some(&stored));
+    assert_eq!(value(&third, MODEL_PICKER_AUTHOR_ID), "", "a model that is gone is not chosen");
+    assert!(
+        live_labels(&third).iter().any(|label| label.contains("is not available any more")),
+        "and the chat says so"
+    );
 }

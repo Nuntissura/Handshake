@@ -2056,6 +2056,58 @@ fn structured_validation_rejection_surfaces_on_status_row() {
     );
 }
 
+/// Change, close at once, start again: the change is there, without opening Settings.
+#[test]
+fn settings_changed_just_before_closing_are_there_at_the_next_start() {
+    use handshake_native::workspace_settings::WorkspaceTheme;
+    let start = |settings: Arc<StubSettingsTransport>, preferences: Arc<StubPreferenceTransport>| {
+        let (mut app, _) = pref_wired_app(preferences.clone());
+        app.set_settings_transport(settings);
+        let mut harness =
+            Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+        // The preferences are asked for once the stored settings have been read.
+        assert!(run_until(&mut harness, 200, |_| preferences.list_calls() >= 1));
+        for _ in 0..5 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            harness.run_steps(2);
+        }
+        harness
+    };
+
+    let settings = StubSettingsTransport::with_loaded(None);
+    let preferences = StubPreferenceTransport::new();
+    let mut first = start(settings.clone(), preferences.clone());
+    first
+        .state_mut()
+        .apply_settings_outcome_for_test(SettingsOutcome::ThemeChanged(WorkspaceTheme::Light));
+    let mut prefs = first.state().workspace_settings().editor_prefs;
+    prefs.tab_size = 8;
+    first
+        .state_mut()
+        .apply_settings_outcome_for_test(SettingsOutcome::EditorPrefsChanged(prefs));
+    // No frame and no waiting time in between.
+    eframe::App::on_exit(first.state_mut());
+
+    let stored = settings.saved().expect("closing stored the settings");
+    let rows: Vec<PreferenceProjectionRow> = preferences
+        .sets()
+        .into_iter()
+        .map(|(preference_id, value)| PreferenceProjectionRow {
+            preference_id,
+            default_value: value.clone(),
+            value,
+            source: "operator".to_owned(),
+            revision: 1,
+        })
+        .collect();
+    let next = start(
+        StubSettingsTransport::with_loaded(Some(stored)),
+        StubPreferenceTransport::with_projection(rows),
+    );
+    assert_eq!(next.state().workspace_settings().theme, WorkspaceTheme::Light);
+    assert_eq!(next.state().workspace_settings().editor_prefs.tab_size, 8);
+}
+
 #[test]
 fn opening_settings_hydrates_editor_prefs_from_the_projection() {
     let rows = vec![
