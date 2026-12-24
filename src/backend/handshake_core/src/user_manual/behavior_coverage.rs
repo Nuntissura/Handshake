@@ -1050,6 +1050,8 @@ enum ManualNamedSymbol {
     ModelLaneStoreValidateDiagnosticTierPosture,
     /// `ModelRuntimeError::AdapterMismatch`
     ModelRuntimeErrorAdapterMismatch,
+    /// `ProbedSandboxes::into_process_registry`
+    ProbedSandboxesIntoProcessRegistry,
     /// `ProcessReclaimRuntime::production_with_lease`
     ProcessReclaimRuntimeProductionWithLease,
     /// `ProviderKind::ExternalCompat`
@@ -1266,6 +1268,7 @@ impl ManualNamedSymbol {
         Self::ModelLaneStoreReplayRun,
         Self::ModelLaneStoreValidateDiagnosticTierPosture,
         Self::ModelRuntimeErrorAdapterMismatch,
+        Self::ProbedSandboxesIntoProcessRegistry,
         Self::ProcessReclaimRuntimeProductionWithLease,
         Self::ProviderKindExternalCompat,
         Self::ProviderKindLocal,
@@ -1447,6 +1450,7 @@ impl ManualNamedSymbol {
                 "ModelLaneStore::validate_diagnostic_tier_posture"
             }
             Self::ModelRuntimeErrorAdapterMismatch => "ModelRuntimeError::AdapterMismatch",
+            Self::ProbedSandboxesIntoProcessRegistry => "ProbedSandboxes::into_process_registry",
             Self::ProcessReclaimRuntimeProductionWithLease => {
                 "ProcessReclaimRuntime::production_with_lease"
             }
@@ -1610,6 +1614,7 @@ impl ManualNamedSymbol {
             Self::ModelLaneStoreReplayRun => ManualNamedSymbolProof::CompileAnchored,
             Self::ModelLaneStoreValidateDiagnosticTierPosture => ManualNamedSymbolProof::CompileAnchored,
             Self::ModelRuntimeErrorAdapterMismatch => ManualNamedSymbolProof::CompileAnchored,
+            Self::ProbedSandboxesIntoProcessRegistry => ManualNamedSymbolProof::CompileAnchored,
             Self::ProcessReclaimRuntimeProductionWithLease => ManualNamedSymbolProof::CompileAnchored,
             Self::ProviderKindExternalCompat => ManualNamedSymbolProof::CompileAnchored,
             Self::ProviderKindLocal => ManualNamedSymbolProof::CompileAnchored,
@@ -1980,6 +1985,11 @@ impl ManualNamedSymbol {
                         crate::model_runtime::ModelRuntimeError::AdapterMismatch { .. }
                     )
                 };
+            }
+            Self::ProbedSandboxesIntoProcessRegistry => {
+                // The type exists only where a workspace is opened.
+                #[cfg(any(test, feature = "app-runtime"))]
+                let _ = crate::sandbox::bootstrap::ProbedSandboxes::into_process_registry;
             }
             Self::ProcessReclaimRuntimeProductionWithLease => {
                 let _ = crate::process_ledger::ProcessReclaimRuntime::production_with_lease;
