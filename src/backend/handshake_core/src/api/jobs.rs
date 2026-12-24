@@ -455,6 +455,14 @@ async fn prepare_job_input(
     job_kind: JobKind,
     capability_profile_id: String,
 ) -> Result<NewAiJob, JobRouteError> {
+    // A model run takes the session that its inputs name. The lasting chat session of a person is no model run.
+    if ["session_id", "parent_session_id"].iter().any(|field| {
+        payload.job_inputs.as_ref()
+            .and_then(|inputs| inputs.get(field)?.as_str())
+            .is_some_and(super::own_chat_session::is_chat_session_id)
+    }) {
+        return Err(job_denied());
+    }
     let mut entity_refs = vec![EntityRef {
         entity_id: workspace_id.clone(),
         entity_kind: "workspace".to_string(),

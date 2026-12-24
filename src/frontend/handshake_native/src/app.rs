@@ -7600,9 +7600,10 @@ fn build_factories_with_loom_search_v2(
     let fif_state = fif_factory.states_handle();
     map.insert(PaneType::FindInFiles, Box::new(fif_factory));
 
-    // MT-098: install the concrete Runtime Chat pane beside the editor work surface. The production
-    // client performs a real non-blocking POST /chat probe and maps handshake_core's current 404 fallback
-    // to typed EndpointMissing; it never targets Flight Recorder ingestion as a fake assistant backend.
+    // MT-098: install the concrete Runtime Chat pane beside the editor work surface. `bind_backend_clients`
+    // connects it to the routes of Operator Chat for a signed-in person. Until then the production client
+    // performs a real non-blocking POST /chat probe and maps handshake_core's 404 fallback to typed
+    // EndpointMissing; it never targets Flight Recorder ingestion as a fake assistant backend.
     let runtime_chat_panel = Arc::new(Mutex::new(
         crate::runtime_chat::RuntimeChatPanel::production(palette.clone(), runtime),
     ));
@@ -20843,11 +20844,20 @@ impl HandshakeApp {
         self.waiting_items = crate::waiting_items::WaitingItems::new(
             base_url, handle.clone(), self.local_account.context.clone(),
         );
+        let operator_chat_client = Arc::new(
+            crate::backend_client::OperatorChatClient::new(base_url, handle.clone())
+                .with_authenticated_context(self.local_account.context.clone()),
+        );
+        if let Ok(mut chat) = self.runtime_chat_panel.lock() {
+            let client = crate::runtime_chat::RuntimeChatClient::new(base_url, handle.clone());
+            if self.local_account.context.is_some() {
+                chat.rebind_client(client.with_operator_chat(operator_chat_client.clone()));
+            } else if chat.is_connected() {
+                chat.rebind_client(client);
+            }
+        }
         let operator_chat = crate::operator_chat_pane::OperatorChatLaunchPaneFactory::with_client(
-            Arc::new(
-                crate::backend_client::OperatorChatClient::new(base_url, handle.clone())
-                    .with_authenticated_context(self.local_account.context.clone()),
-            ),
+            operator_chat_client,
         ).with_waiting_list(Arc::new(self.waiting_items.clone()));
         self.operator_chat_inventory_refresh = self.local_account.context.as_ref()
             .and_then(|account| operator_chat.inventory_refresh_handle(account.clone()));
@@ -39498,10 +39508,25 @@ impl HandshakeApp {
                 shared.active_pane_id = self.active_pane.clone();
                 shared.result_open_completion = find_result_open_completion;
             }
-            // MT-098: keep Runtime Chat visually aligned with the live app theme. This is a pure palette
-            // overwrite; send attempts remain a real off-thread `/chat` probe with typed failure states.
-            if let Ok(mut panel) = self.runtime_chat_panel.lock() {
+            // MT-098: keep Runtime Chat visually aligned with the live app theme and with the open workspace.
+            let open_workspace = self.workspace_activation_is_admitted().then_some(self.active_project_id.as_str());
+            let chat_wants_folder = self.runtime_chat_panel.lock().is_ok_and(|mut panel| {
                 panel.set_palette(palette.clone());
+                panel.set_workspace(open_workspace)
+            });
+            // Both chats begin in the folder of the workspace, when it has one.
+            let operator_chat = self.operator_chat_inventory_refresh.as_ref().filter(|chat| {
+                open_workspace.is_some_and(|workspace| chat.wants_folder(workspace))
+            });
+            if chat_wants_folder || operator_chat.is_some() {
+                if let Ok(folder) = self.active_workspace_root_text() {
+                    if let (Some(chat), Some(workspace)) = (operator_chat, open_workspace) {
+                        chat.offer_folder(workspace, folder.clone());
+                    }
+                    if let Ok(mut panel) = self.runtime_chat_panel.lock() {
+                        panel.offer_folder(folder);
+                    }
+                }
             }
             // WP-KERNEL-012 MT-079 (AC-079-2): push the live workspace id + runtime handle into the
             // editor mounts' session-context cell BEFORE the pane host renders, so a mounted code/rich

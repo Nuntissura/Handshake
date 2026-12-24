@@ -45,6 +45,10 @@ pub const ROUTING_STATUS_AUTHOR_ID: &str = "operator-chat.routing.status";
 /// The fold over the routing request (JSON), its four actions and their status.
 pub const DETAILS_AUTHOR_ID: &str = "operator-chat.details";
 pub const LAUNCH_MISSING_AUTHOR_ID: &str = "operator-chat.action.launch-missing";
+/// The line that says that the typed folder does not exist.
+pub const FOLDER_MISSING_AUTHOR_ID: &str = "operator-chat.picker.folder-missing";
+/// The line that says how to get a model, when none can answer.
+pub const NO_MODEL_AUTHOR_ID: &str = "operator-chat.no-model";
 /// The card of the work that waits for an approval or for the validator.
 pub const WAITING_AUTHOR_ID: &str = "operator-chat.waiting";
 pub const WAITING_TEXT_AUTHOR_ID: &str = "operator-chat.waiting.text";
@@ -233,6 +237,9 @@ pub struct OperatorChatModelInventory {
     pub active_engine_profile: Option<EngineProfileIdentityV1>,
     #[serde(default)]
     pub inventory_source: String,
+    /// The chat session of this person in this workspace. The backend opens it at the first launch.
+    #[serde(default)]
+    pub own_session_id: Option<String>,
     #[serde(default)]
     pub sessions: Vec<OperatorChatSessionRow>,
     #[serde(default)]
@@ -269,6 +276,106 @@ pub struct OperatorChatLaunched {
     pub run_id: String,
     #[serde(default)]
     pub lane_id: String,
+}
+
+/// A model that can answer a chat now.
+pub(crate) struct UsableModel {
+    pub selection: OperatorChatLaunchSelection,
+    pub label: String,
+    pub author_id: String,
+}
+
+/// The models of the inventory that can answer now. A subagent is not among them, because it only stores the prompt.
+pub(crate) fn usable_models(inventory: &OperatorChatModelInventory) -> Vec<UsableModel> {
+    let local = inventory.local.iter().filter(|row| row.ready).filter_map(|row| {
+        let profile = row.engine_profile.clone()?;
+        Some(UsableModel {
+            label: format!("Local: {} (profile {})", row.display_name, profile.profile.id),
+            author_id: profile_selection_author_id(&profile),
+            selection: OperatorChatLaunchSelection::local(profile),
+        })
+    });
+    let cloud = inventory.cloud_byok.iter().filter(|row| byok_row_state(row).0).map(|row| UsableModel {
+        label: format!("Cloud: {} ({})", row.label, row.model_id),
+        author_id: model_selection_author_id("cloud", Some(&row.provider), &row.model_id),
+        selection: OperatorChatLaunchSelection::cloud(row.model_id.clone(), row.provider.clone()),
+    });
+    let cli = inventory.cloud_cli_bridge.iter().filter(|row| cli_row_state(row).0).map(|row| UsableModel {
+        label: format!("Command line: {} ({})", row.label, row.model_id),
+        author_id: model_selection_author_id("cli", Some(&row.provider), &row.model_id),
+        selection: OperatorChatLaunchSelection::cli(row.model_id.clone(), row.provider.clone()),
+    });
+    local.chain(cloud).chain(cli).collect()
+}
+
+pub(crate) const NO_MODEL_HINT: &str = "No model can answer yet. A local model needs an engine profile (Settings > \
+Engine Profiles) and must be loaded. A cloud model needs a key, and Claude Code or Codex needs a sign-in \
+(Settings > Cloud Models). Then read the models again.";
+
+/// Why the backend refused a launch, in plain words, for the code words that are known here.
+pub(crate) fn launch_refusal_reason(error: &str) -> Option<&'static str> {
+    if error.contains("request transport failed") {
+        return Some("No answer came. The launch may still go on: look under \"Earlier chats and runs\" in Operator Chat before you ask again.");
+    }
+    let code = error.strip_suffix(')')?.rsplit_once('(')?.1;
+    Some(match code {
+        "HSK-403-PROTECTED-RESOURCE" => "This sign-in may not start it. A cloud model and a command-line tool start only for the Owner of the workspace, signed in as a person.",
+        "workspace_activation_required" => "The workspace is not open yet. Wait a moment and try again.",
+        "launch_failed_closed" => "The model could not be started, or it ended with an error. Another chat may still run in the same folder: wait for its end or name another folder.",
+        "invalid_owner_session" => "The chosen session has ended. Choose \"Your chat in this workspace\".",
+        "chat_session_not_opened" => "Your chat session could not be opened. Try again.",
+        "model_selection_unavailable" => "This model is not available any more. Read the models again and choose one.",
+        "bad_request" => "The backend did not accept the folder, the model or the text.",
+        "launch_not_wired" => "This backend cannot start chats.",
+        "role_authority_authentication_unavailable" => "The backend could not check your sign-in. Try again.",
+        code if code.starts_with("engine_profile_") => "The engine profile has changed or cannot be used. Read the models again and choose one.",
+        _ => return None,
+    })
+}
+
+/// Whether a typed folder is known to be missing. The disk is asked only when the text has changed, and never for
+/// a network path, which could hold up the window.
+#[derive(Default)]
+pub(crate) struct FolderCheck(Option<(String, bool)>);
+
+impl FolderCheck {
+    pub(crate) fn is_missing(&mut self, folder: &str) -> bool {
+        let folder = folder.trim();
+        if folder.is_empty() || folder.starts_with("\\\\") || folder.starts_with("//") {
+            return false;
+        }
+        if self.0.as_ref().is_none_or(|(checked, _)| checked != folder) {
+            self.0 = Some((folder.to_owned(), !std::path::Path::new(folder).is_dir()));
+        }
+        self.0.as_ref().is_some_and(|(_, missing)| *missing)
+    }
+}
+
+/// The folder of the workspace, offered once to a chat whose folder field is still empty.
+#[derive(Default)]
+pub(crate) struct FolderOffer {
+    given: bool,
+    asked: Option<Instant>,
+}
+
+impl FolderOffer {
+    /// Whether the shell should look for the folder now; at most once in two seconds.
+    pub(crate) fn wanted(&mut self, folder: &str) -> bool {
+        if self.given || !folder.is_empty()
+            || self.asked.is_some_and(|asked| asked.elapsed() < Duration::from_secs(2))
+        {
+            return false;
+        }
+        self.asked = Some(Instant::now());
+        true
+    }
+
+    pub(crate) fn give(&mut self, field: &mut String, folder: String) {
+        if !self.given && field.is_empty() {
+            *field = folder;
+            self.given = true;
+        }
+    }
 }
 
 /// One rendered transcript row.
@@ -932,8 +1039,8 @@ fn local_time(at: chrono::DateTime<chrono::Utc>) -> String {
 pub trait OperatorChatBackend: Send + Sync {
     /// Enumerate the picker inventory into `cell` (`GET /operator-chat/models`).
     fn fetch_models(&self, cell: ModelsCell);
-    /// Record an operator model selection as an auditable decision (F6,
-    /// `POST /operator-chat/selection` -> FR-EVT-MODEL-SELECTION-RECORDED).
+    /// Accept an operator model selection (F6). The pane takes the choice only after an `Ok`. In production the
+    /// launch stores its audit, because the audit belongs to a run.
     fn record_selection(
         &self,
         selection: OperatorChatLaunchSelection,
@@ -1112,6 +1219,8 @@ struct OperatorChatUiState {
     selected: Option<OperatorChatLaunchSelection>,
     selected_owner_session_id: Option<String>,
     folder: String,
+    folder_check: FolderCheck,
+    folder_offer: FolderOffer,
     prompt: String,
     launch_status: Option<String>,
     transcript: Transcripts,
@@ -1119,6 +1228,9 @@ struct OperatorChatUiState {
     earlier: EarlierWork,
     error: Option<String>,
     pending_models: bool,
+    /// When the pane reads the models by itself, and how often it may still try after a failure.
+    load_models_at: Option<Instant>,
+    loads_left: u8,
     profile_inventory_stale: bool,
     pending_selection: Option<PendingSelection>,
     pending_launch: bool,
@@ -1140,6 +1252,20 @@ impl OperatorChatUiState {
                 && request.run_id.as_ref().is_none_or(|run| run == run_id))
                 || visible.values().any(|result| &result.execution_id == execution_id && &result.run_id == run_id)
         });
+    }
+
+    /// Whether a session can be chosen, and what its row says. The own session has no parent.
+    fn session_state(&self, row: &OperatorChatSessionRow) -> (bool, &'static str) {
+        if self.inventory.own_session_id.as_deref() == Some(row.session_id.as_str()) && row.status == "available" {
+            (true, "available")
+        } else {
+            session_row_state(row)
+        }
+    }
+
+    fn waits_for_an_answer(&self) -> bool {
+        self.pending_models || self.pending_selection.is_some() || self.pending_launch
+            || self.transcript.pending.is_some()
     }
 
     fn owner_session_is_canonical_and_available(&self) -> bool {
@@ -1233,6 +1359,10 @@ impl OperatorChatUiState {
             self.selected_model.clear();
             invalidated.push("candidate profile is no longer available");
         }
+        // The own session is the usual choice; another one can still be chosen.
+        if self.selected_owner_session_id.is_none() {
+            self.selected_owner_session_id = self.inventory.own_session_id.clone();
+        }
         if !invalidated.is_empty() {
             self.error = Some(format!(
                 "Inventory refresh cleared selection: {}. Select an available row before launch.",
@@ -1295,6 +1425,9 @@ fn subagent_row_state(row: &OperatorChatSubagentRow) -> (bool, &'static str) {
 }
 
 const LAUNCH_RECOVERY_CAPACITY: usize = 8;
+/// After the sign-in the workspace needs some seconds to open, and until then the backend refuses the model list.
+const LOADS_BY_ITSELF: u8 = 10;
+const LOAD_AGAIN_AFTER: Duration = Duration::from_secs(2);
 
 struct LaunchRecoveryEntry {
     ui_key: u64,
@@ -1323,6 +1456,23 @@ impl EngineProfileInventoryRefresh {
         self.client.fetch_models(cell);
     }
 
+    /// Whether the folder field of this workspace waits for the folder of the workspace.
+    pub(crate) fn wants_folder(&self, workspace_id: &str) -> bool {
+        self.account.is_active() && self.state.lock().is_ok_and(|mut state| {
+            let state = &mut *state;
+            state.workspace_id == workspace_id && !state.pending_launch && state.folder_offer.wanted(&state.folder)
+        })
+    }
+
+    pub(crate) fn offer_folder(&self, workspace_id: &str, folder: String) {
+        if let Ok(mut state) = self.state.lock() {
+            let state = &mut *state;
+            if state.workspace_id == workspace_id && !state.pending_launch {
+                state.folder_offer.give(&mut state.folder, folder);
+            }
+        }
+    }
+
     /// The pane shows the card of this work first, as soon as it is on the screen. It takes no focus and answers nothing.
     pub(crate) fn open_waiting_approval(&self, execution_id: &str, stage_id: &str) {
         if !self.account.is_active() { return; }
@@ -1338,6 +1488,8 @@ pub struct OperatorChatLaunchPaneFactory {
     state: Arc<Mutex<OperatorChatUiState>>,
     client: Option<Arc<dyn OperatorChatBackend>>,
     waiting_list: Option<Arc<dyn WaitingList>>,
+    /// The pane reads the models of a new workspace without a click.
+    loads_by_itself: bool,
     // Account lifetime is the factory lifetime. Workspace changes retain only bounded receipts.
     launch_recovery: Mutex<Vec<LaunchRecoveryEntry>>,
     launch_recovery_ui_sequence: Mutex<u64>,
@@ -1351,6 +1503,7 @@ impl OperatorChatLaunchPaneFactory {
             state: Arc::new(Mutex::new(OperatorChatUiState::default())),
             client: None,
             waiting_list: None,
+            loads_by_itself: false,
             launch_recovery: Mutex::new(Vec::new()),
             launch_recovery_ui_sequence: Mutex::new(0),
         }
@@ -1358,7 +1511,7 @@ impl OperatorChatLaunchPaneFactory {
 
     /// Production factory wired to the backend operator-chat routes.
     pub fn with_client(client: Arc<OperatorChatClient>) -> Self {
-        Self::with_backend(client)
+        Self { loads_by_itself: true, ..Self::with_backend(client) }
     }
 
     /// Factory wired to any [`OperatorChatBackend`] (production HTTP client, or a
@@ -1368,6 +1521,7 @@ impl OperatorChatLaunchPaneFactory {
             state: Arc::new(Mutex::new(OperatorChatUiState::default())),
             client: Some(client),
             waiting_list: None,
+            loads_by_itself: false,
             launch_recovery: Mutex::new(Vec::new()),
             launch_recovery_ui_sequence: Mutex::new(0),
         }
@@ -1447,7 +1601,14 @@ impl OperatorChatLaunchPaneFactory {
                         } else {
                             state.pending_models = false;
                             match result {
-                                Ok(inventory) => state.reconcile_with_refreshed_inventory(inventory),
+                                Ok(inventory) => {
+                                    state.loads_left = 0;
+                                    state.reconcile_with_refreshed_inventory(inventory);
+                                }
+                                Err(_) if state.loads_left > 0 => {
+                                    state.loads_left -= 1;
+                                    state.load_models_at = Some(Instant::now() + LOAD_AGAIN_AFTER);
+                                }
                                 Err(_) if state.profile_inventory_stale => {
                                     state.error = Some("Engine profiles changed, but the model inventory could not be refreshed. Refresh models before another local launch.".to_owned());
                                 }
@@ -1544,16 +1705,18 @@ impl OperatorChatLaunchPaneFactory {
                                         );
                                     }
                                 }
-                                Err(_) => {
+                                Err(error) => {
                                     if pending.selection.lane_kind == "local" {
                                         state.local_candidate = None;
                                         state.selected = None;
                                         state.selected_model.clear();
                                     }
-                                    state.error = Some(
-                                        "Launch was not accepted; no audited local selection was applied."
-                                            .to_owned(),
-                                    );
+                                    let refused =
+                                        "Launch was not accepted; no audited local selection was applied.";
+                                    state.error = Some(match launch_refusal_reason(&error) {
+                                        Some(reason) => format!("{refused} {reason}"),
+                                        None => refused.to_owned(),
+                                    });
                                 }
                             }
                         }
@@ -1618,8 +1781,7 @@ impl OperatorChatLaunchPaneFactory {
         }
     }
 
-    /// Record the operator's model selection as an auditable decision (F6). Wires
-    /// the previously-dead `POST /operator-chat/selection` path.
+    /// Hand the operator's model selection to the backend, which accepts or refuses it (F6).
     fn record_selection(
         &self,
         selection: OperatorChatLaunchSelection,
@@ -1676,6 +1838,24 @@ impl OperatorChatLaunchPaneFactory {
         true
     }
 
+    /// Reads the models of a new workspace once, and again after a failure while tries are left.
+    fn load_models_by_itself(&self, ctx: &egui::Context) {
+        let Some(client) = &self.client else { return; };
+        let cell = {
+            let Ok(mut state) = self.state.lock() else { return; };
+            let Some(at) = state.load_models_at.filter(|_| !state.pending_models) else { return; };
+            let wait = at.saturating_duration_since(Instant::now());
+            if !wait.is_zero() {
+                ctx.request_repaint_after(wait);
+                return;
+            }
+            state.load_models_at = None;
+            state.pending_models = true;
+            state.models_cell.clone()
+        };
+        client.fetch_models(cell);
+    }
+
     fn refresh_models(&self) {
         match &self.client {
             Some(client) => {
@@ -1683,6 +1863,8 @@ impl OperatorChatLaunchPaneFactory {
                     let Ok(mut state) = self.state.lock() else { return; };
                     if state.pending_models { return; }
                     state.pending_models = true;
+                    state.load_models_at = None;
+                    state.loads_left = 0;
                     state.error = None;
                     state.models_cell.clone()
                 };
@@ -2235,15 +2417,23 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             {
                 // A card that was wanted before the pane was ever on the screen stays wanted.
                 let wanted = state.waiting.wanted.take().filter(|_| state.workspace_id.is_empty());
+                let loads = self.loads_by_itself && self.recovery_scope_is_active()
+                    && !ctx.record.project_id.is_empty();
                 *state = OperatorChatUiState {
                     workspace_id: ctx.record.project_id.clone(),
                     waiting: WaitingCards { read_again: wanted.is_some(), wanted, ..Default::default() },
+                    load_models_at: loads.then(Instant::now),
+                    loads_left: if loads { LOADS_BY_ITSELF } else { 0 },
                     ..Default::default()
                 };
             }
         }
         self.drain_cells();
+        self.load_models_by_itself(ui.ctx());
         self.ask_waiting_work(ui.ctx());
+        if self.state.lock().is_ok_and(|state| state.waits_for_an_answer()) {
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
+        }
 
         let surface_id = ctx.egui_id.with("operator-chat-surface");
         ui.ctx().accesskit_node_builder(surface_id, |node| {
@@ -2288,7 +2478,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             ui.label("Governed owner session");
             for row in &state.inventory.sessions {
                 let author = session_selection_author_id(&row.session_id);
-                let (available, status) = session_row_state(row);
+                let (available, status) = state.session_state(row);
                 let label = format!("SESSION  {}  [{}]", row.label, status);
                 if available && !state.pending_launch && labelled_button(ui, &author, &label) {
                     // Applied effect: the owner session is selected below (unconditional). Ack so an
@@ -2428,6 +2618,12 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 }
             }
 
+            if !state.inventory.inventory_source.is_empty() && !state.pending_models
+                && usable_models(&state.inventory).is_empty()
+            {
+                labelled_line(ui, NO_MODEL_AUTHOR_ID, NO_MODEL_HINT);
+            }
+
             // Keep the complete ordinary request immutable while awaiting its result.
             ui.add_enabled_ui(!state.pending_launch, |ui| {
             // Focus-safe folder/worktree injection; this is an ordinary text
@@ -2444,6 +2640,11 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     360.0,
                 );
             });
+
+            let state = &mut *state;
+            if state.folder_check.is_missing(&state.folder) {
+                labelled_line(ui, FOLDER_MISSING_AUTHOR_ID, "This folder does not exist on this computer.");
+            }
 
             // Prompt input.
             ui.label("Prompt");
@@ -2468,7 +2669,9 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     }
                 });
                 if !missing.is_empty() && !recording {
-                    let load = if state.inventory.inventory_source.is_empty() {
+                    let load = if state.pending_models || state.load_models_at.is_some() {
+                        " The sessions and models are being read."
+                    } else if state.inventory.inventory_source.is_empty() {
                         " Press \"Refresh models\" to see the sessions and models."
                     } else {
                         ""
@@ -2483,7 +2686,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 ui.label("Launching and recording the selection audit...");
             }
             if state.pending_selection.is_some() {
-                ui.label("Recording model-selection audit before accepting the selection...");
+                ui.label("Accepting the selection...");
             }
             if self.recovery_scope_is_active() {
                 if let Ok(mut entries) = self.launch_recovery.lock() {
@@ -2657,6 +2860,9 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             if self.fetch_transcript(request) {
                 crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &earlier_author);
             }
+        }
+        if audit_selection.is_some() || do_refresh || do_launch || refresh_transcript.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
         }
         if let Some((selection, working_dir, cell)) = audit_selection {
             self.record_selection(selection, working_dir, cell);

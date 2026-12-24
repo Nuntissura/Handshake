@@ -92,7 +92,7 @@ pub const WIKI_PROJECTION_SETTINGS_POSTURE_NOTE: &str = "Wiki Projection has no 
 /// Read-only settings posture for Runtime Chat. The MT-098 contract defines no configurable backend
 /// preference while the native HTTP route is absent, so Settings exposes the real transport posture.
 pub const RUNTIME_CHAT_SETTINGS_POSTURE_AUTHOR_ID: &str = "settings-editor-runtime-chat-posture";
-pub const RUNTIME_CHAT_SETTINGS_POSTURE_NOTE: &str = "Runtime Chat has no dedicated preference. It uses the app transport; POST /chat is currently absent and returns EndpointMissing without fabricating an assistant reply.";
+pub const RUNTIME_CHAT_SETTINGS_POSTURE_NOTE: &str = "Runtime Chat has no dedicated preference. The model and the folder are chosen in the pane itself, and it uses the sign-in and the routes of Operator Chat. Without a sign-in it returns EndpointMissing and never invents an answer.";
 /// Read-only settings posture for the Tier-1 native-editor Flight Recorder. Workspace and actor
 /// filters are shell/session authority and must not become a preference that can hide audit evidence.
 pub const FLIGHT_RECORDER_SETTINGS_POSTURE_AUTHOR_ID: &str =

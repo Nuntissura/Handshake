@@ -1247,6 +1247,10 @@ pub struct OperatorChatModelInventory {
     pub inventory_source: &'static str,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_engine_profile: Option<crate::model_runtime::EngineProfileIdentityV1>,
+    /// The lasting chat session of the caller in this workspace, usable as `owner_session_id` of a launch. It needs no
+    /// parent, and the first launch opens it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_session_id: Option<String>,
     pub sessions: Vec<OperatorChatSessionRow>,
     /// The chat sessions that this login started and that run now, in the order of their start.
     pub running_sessions: Vec<OperatorChatRunningSessionRow>,

@@ -470,8 +470,8 @@ that share ONE selection, ONE clipboard, ONE command bus, and ONE undo scope —
 substrate built on command_registry.rs + event_bus.rs. The default work surface opens the CODE editor, the \
 RICH-TEXT Notes editor, and Runtime Chat side by side; secondary panes include the Loom GRAPH view, the \
 CANVAS board, and the knowledge surfaces (folder tree / backlinks / outgoing links / collections). Runtime \
-Chat is input-ready but backend-blocked in this build: sending returns ChatSendError::EndpointMissing and \
-does not append a fabricated assistant reply. Every pane is addressable by a stable AccessKit author_id and \
+Chat answers through the routes of Operator Chat for a signed-in person with an open workspace; without a \
+sign-in, sending returns ChatSendError::EndpointMissing and appends no assistant reply. Every pane is addressable by a stable AccessKit author_id and \
 steerable by the MCP swarm tools. A swarm agent discovers controls with list_widgets, drives \
 a button with click_widget{target:<author_id>} or a parameterized control with \
 click_widget{target:<author_id>,payload:{...}}, types into a field with set_value{target,value}, and sees \
@@ -507,19 +507,27 @@ paste (Ctrl+V, menu.edit.paste, or command-palette.option.hs-editor-menu-edit-pa
 clipboard + command/event bus carries the in-session payload. \
 Jump from a knowledge backlink to its target: click a wikilink chip or an outgoing.resolved.* row. Open \
 the command palette (Ctrl+Shift+P, command-palette.dialog) and run a command by typing into \
-command-palette.search. To chat, use Operator Chat. Runtime Chat is not connected in this version: read \
-runtime-chat-status for the current EndpointMissing blocker, open runtime-chat.details, type into \
-runtime-chat-input, then click runtime-chat-send; no assistant turn is generated \
-until a real native HTTP chat route exists."
+command-palette.search. To chat with a model, use Runtime Chat on the start screen or \
+Operator Chat (menu.models.operator-chat); the topic 'Notes Worksurface and Chat' says how to begin."
         .to_owned()
 }
 
 fn startup_and_run_body() -> String {
     "The editor panes mount inside the WP-011 shell as named tiles in the docking layout managed by \
-split_layout.rs + pane_registry.rs + layout_persistence.rs (the layout persists per workspace). Run the \
-native frontend from the crate directory src/frontend/handshake_native with:\n\
+split_layout.rs + pane_registry.rs + layout_persistence.rs (the layout persists per workspace). To start \
+Handshake, start two programs, the backend first. An installed Handshake has both side by side: \
+handshake_core.exe, then handshake-native.exe. From the source, run both from the root of the repository, each \
+in its own PowerShell window:\n\
 \n\
+    $env:HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'\n\
+    cargo run --manifest-path src/backend/handshake_core/Cargo.toml --bin handshake_core --features app-runtime\n\
+\n\
+    $env:HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'\n\
     cargo run --manifest-path src/frontend/handshake_native/Cargo.toml -p handshake-native\n\
+\n\
+Give both the same value of HANDSHAKE_HOST_SCOPE_ID, always the same on this computer; without it the backend \
+ends when a workspace is opened. The app does not start the backend by itself. It connects to 127.0.0.1:37501, \
+and when the backend answers, log in at the top of the window and open a workspace.\n\
 \n\
 The cargo package is 'handshake-native' and the binary target is also 'handshake-native' (verified \
 against src/frontend/handshake_native/Cargo.toml [[bin]] name). For a swarm/headless session the MCP \
@@ -559,8 +567,9 @@ PUT /knowledge/documents/:id/save writes {expected_version, content_json}, GET/P
 document instead of trusting a cached mounted editor. The code editor saves the buffer through the same \
 backend client. Nothing the editors emit bypasses handshake_core."
         .to_owned()
-        + " Runtime Chat input is local UI state only in this build; a send probes the planned native chat route \
-and returns EndpointMissing because no assistant chat HTTP endpoint is present."
+        + " A message in Runtime Chat starts one chat run in the chosen folder (POST /operator-chat/launch), and the \
+answer is the stored text of that run. Without a sign-in a send only probes POST /chat, which does not exist, \
+and returns EndpointMissing."
 }
 
 fn navigation_paths_body() -> String {
@@ -622,8 +631,9 @@ tree, not a tombstone). An AccessKit node is not found by an agent because its b
 rendered this frame (a transient control like find-next while the find panel is closed is marked \
 present=false and suppressed). The backend persistence API returns a typed error (e.g. a \
 knowledge-document save conflict, or a temporarily unavailable FEMS/Stage/Calendar/Locus route). \
-Runtime Chat send also returns EndpointMissing in this build; this is the \
-expected typed blocker, not a spinner or silent failure."
+Runtime Chat without a sign-in returns EndpointMissing; sign in and open a \
+workspace. With a sign-in a refused message is explained in one sentence (runtime-chat-note), and the text of \
+the message comes back into the empty input."
         .to_owned()
 }
 
@@ -655,8 +665,9 @@ chip and daily-note binding, marks only the activity strip with its typed failur
 receipts until a fresh successful load. Date/workspace changes cancel retry backoff and queued old-generation \
 receipts; retries reuse one immutable event envelope and same-id queued retries coalesce, while a fresh \
 successful load records a fresh receipt. A Locus record-not-found stays an unresolved chip, while a \
-route failure is a distinct typed unavailable state; restore the route and reload the document. Runtime Chat \
-assistant generation remains EndpointMissing in this build and must not be reported as a completed reply."
+route failure is a distinct typed unavailable state; restore the route and reload the document. When \
+Runtime Chat or Operator Chat gives no answer, read the reason in the pane, and look under 'Earlier chats and \
+runs' in Operator Chat before you ask again, because the model may still have finished."
         .to_owned();
     body.push_str(&format!(
         "\n\nIn Atelier, select the Posekit tab ({tab}). The source viewport uses source-image bytes; the right \
@@ -1002,11 +1013,30 @@ runtime-chat-panel for the chat pane container, runtime-chat-status for the curr
 runtime-chat-input for the draft, runtime-chat-send for the send button, and runtime-chat-cancel for the \
 Cancel control shown while a request is active. Cancelling aborts the exact active request generation, \
 changes runtime-chat-status to Cancelled, ignores any late completion from that generation, and leaves the \
-input ready for a new send. Runtime Chat is honest in this build: no native HTTP assistant-chat endpoint \
-exists, so a send probes the planned route and returns EndpointMissing instead of fabricating an assistant \
-reply. The pane says that this chat is not connected and offers Open Operator Chat \
-(runtime-chat-open-operator-chat); the message field, Send, Cancel and the technical state are under \
-\"Details\" (runtime-chat.details), which is closed at first. Keep the main screen quiet and work-focused; advanced diagnostics stay behind Settings -> Diagnostics. \
+input ready for a new send. Without a sign-in the pane says \"Sign in and open a workspace to chat here.\", the \
+input is under \"Details\" (runtime-chat.details), and a send returns EndpointMissing instead of an invented \
+reply.\n\n\
+A first chat in a new workspace:\n\
+1. Log in at the top of the window and open a workspace. FILE > Open Workspace gives the workspace a folder; \
+then both chats begin with that folder.\n\
+2. Make sure that a model can answer. A local model needs an engine profile (Settings > Engine Profiles) and \
+must be loaded. A cloud model needs a key, and Claude Code or Codex needs a sign-in (Settings > Cloud Models). \
+Cloud models and the command-line tools start only for the Owner of the workspace, signed in as a person.\n\
+3. In Runtime Chat click into the message field or on \"Choose a model\" (runtime-chat-choose-model). The pane \
+lists only the models that can answer now (runtime-chat.operator-chat.*); click one. When none can, it says \
+what is missing.\n\
+4. Check the folder in which the model works (runtime-chat-folder).\n\
+5. Write the message (runtime-chat-input) and click Send (runtime-chat-send). The answer comes as a whole when \
+the turn of the model has ended; the app waits up to 330 seconds.\n\
+Each message is a new question: the model does not see the earlier ones. Cancel stops only the waiting here; \
+the model may still finish, and the text is then in Operator Chat under \"Earlier chats and runs\". When no \
+answer comes, runtime-chat-note says why.\n\n\
+Operator Chat (runtime-chat-open-operator-chat, or RUN > Open Operator Chat) does the same with more choices. \
+It reads the sessions and models by itself, and \"Your chat in this workspace\" is already chosen; that session \
+belongs to you and this workspace alone. Choose a model row, check the folder, write the prompt and choose \
+\"Launch session\". The line beside the button says what is still missing (operator-chat.action.launch-missing). \
+The transcript below shows the answer. A SUBAGENT row only stores the prompt and does not answer.\n\n\
+Keep the main screen quiet and work-focused; advanced diagnostics stay behind Settings -> Diagnostics. \
 To restore the default pane arrangement and tabs, choose VIEW > Reset Layout or the Layout: Reset command. \
 Save your work before you select Reset layout in the confirmation dialog. Before confirmation, Cancel, Escape, or a click outside \
 the dialog keeps the layout. A workspace or account change cancels the request. Detached panes close through \
@@ -3046,28 +3076,28 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: ManualSurface::Chat,
             action_label: "Read Runtime Chat endpoint status",
             mcp_tool: "list_widgets",
-            description: "list_widgets surfaces runtime-chat-status with EndpointMissing and the probed route.",
+            description: "list_widgets surfaces runtime-chat-status: signed in, what the chat needs or does now; without a sign-in, EndpointMissing and the probed route.",
         },
         AgentToolRow {
             author_id: crate::runtime_chat::RUNTIME_CHAT_INPUT_AUTHOR_ID,
             surface: ManualSurface::Chat,
             action_label: "Type a Runtime Chat message",
             mcp_tool: "set_value",
-            description: "Open runtime-chat.details first; set_value{target:'runtime-chat-input', value:'<message>'} fills the chat draft.",
+            description: "set_value{target:'runtime-chat-input', value:'<message>'} fills the chat draft. Without a sign-in open runtime-chat.details first.",
         },
         AgentToolRow {
             author_id: crate::runtime_chat::RUNTIME_CHAT_SEND_AUTHOR_ID,
             surface: ManualSurface::Chat,
             action_label: "Send Runtime Chat message",
             mcp_tool: "click_widget",
-            description: "Under runtime-chat.details. click_widget{target:'runtime-chat-send'} is enabled after text is entered and returns EndpointMissing until the backend route exists.",
+            description: "click_widget{target:'runtime-chat-send'} starts one chat run. It is enabled when a model, a folder and a message are given. Without a sign-in it stands under runtime-chat.details and returns EndpointMissing.",
         },
         AgentToolRow {
             author_id: crate::runtime_chat::RUNTIME_CHAT_CANCEL_AUTHOR_ID,
             surface: ManualSurface::Chat,
             action_label: "Cancel active Runtime Chat request",
             mcp_tool: "click_widget",
-            description: "click_widget{target:'runtime-chat-cancel'} aborts the exact active request generation; read runtime-chat-status for Cancelled, then enter a new draft to recover.",
+            description: "click_widget{target:'runtime-chat-cancel'} stops waiting for the exact active request generation; a model that already works may still finish. Then enter a new draft.",
         },
         AgentToolRow {
             author_id: crate::app::WORKSPACE_ROOT_DIALOG_AUTHOR_ID,

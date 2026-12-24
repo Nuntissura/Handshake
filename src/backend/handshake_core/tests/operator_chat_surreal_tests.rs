@@ -7476,6 +7476,88 @@ async fn operator_chat_launch_route_starts_cloud_command_line_and_helper_chats_f
     cleanup_scope(isolated, storage).await;
 }
 
+/// In a workspace without any session a person starts a chat under the chat session that the model list names, also
+/// after a restart. Another person of the same workspace has another chat session, and is refused under this one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_first_chat_needs_no_session_and_belongs_to_its_person() {
+    use axum::http::StatusCode;
+
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, _process_scope, process_store, person) =
+        open_authenticated_scope_bound("first-chat", Some(&channel_binding_hash)).await;
+    let colleague = person.colleague("editor").await.expect("another person");
+    person
+        .grant_to(
+            &colleague,
+            ResourceKind::Workspace,
+            &person.identity.workspace_id,
+            &[ResourceAction::Read, ResourceAction::Create, ResourceAction::Update],
+        )
+        .await
+        .expect("the other person may work in the workspace");
+    // Every request meets a new session registry, as after a restart.
+    let send = async |caller: &AuthenticatedModelLaneFixture, method: &str, path: &str, body: Value| {
+        let mut harness = build_service_durable(
+            caller.store(),
+            process_scope(&caller.identity.scope),
+            RuntimeMode::Complete,
+            ModelCatalog::empty(),
+            process_store.clone(),
+        );
+        let router = mounted_chat(
+            &storage,
+            caller,
+            ModelCatalog::empty(),
+            Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+            harness.service.clone(),
+        );
+        let answer = send_as_owner(&router, caller, binding.token(), method, path, body).await;
+        flush_durable(&mut harness, "first chat").await;
+        answer
+    };
+
+    let (status, models) = send(&person, "GET", "/operator-chat/models", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{models}");
+    assert_eq!(models["sessions"], json!([]));
+    let own = models["own_session_id"].as_str().expect("the own chat session").to_owned();
+    let (_, others) = send(&colleague, "GET", "/operator-chat/models", Value::Null).await;
+    let other = others["own_session_id"].as_str().expect("the other chat session").to_owned();
+    assert_ne!(own, other);
+    assert_eq!(table_count(&storage, "model_sessions").await, 0, "the list opens nothing");
+
+    let chat = &without_profile_chats()[1];
+    for _ in ["the first chat", "after a restart"] {
+        let (status, launched) =
+            send(&person, "POST", "/operator-chat/launch", route_launch(chat, &own)).await;
+        assert_eq!(status, StatusCode::OK, "{launched}");
+        assert_eq!(launched["captured_message_count"], json!(1), "{launched}");
+        assert_eq!(launched["selection_recorded"], json!(true), "{launched}");
+        assert_eq!(table_count(&storage, "model_sessions").await, 1);
+    }
+    for (caller, foreign) in [(&colleague, &own), (&person, &other)] {
+        let refused = send(caller, "POST", "/operator-chat/launch", route_launch(chat, foreign)).await;
+        assert_eq!(
+            refused,
+            (
+                StatusCode::BAD_REQUEST,
+                json!({"error": "invalid_owner_session", "code": "owner_session_not_registered"})
+            )
+        );
+    }
+    assert_eq!(table_count(&storage, "model_sessions").await, 1);
+
+    drop((person, colleague));
+    drop(process_store);
+    cleanup_scope(isolated, storage).await;
+}
+
 fn registry_session(
     session_id: &str,
     parent_session_id: Option<&str>,

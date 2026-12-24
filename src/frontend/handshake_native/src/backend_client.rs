@@ -16319,9 +16319,9 @@ pub const HSK_HEADER_SESSION_ID: &str = "x-hsk-session-id";
 type RoutingTaskReceipt = tokio::sync::oneshot::Sender<tokio::task::JoinHandle<()>>;
 
 /// WP-1 MT-012: client for the native Operator Chat / Launch pane. Enumerates
-/// the picker inventory (`GET /operator-chat/models`), records a selection
-/// decision (`POST /operator-chat/selection`), and launches a session
-/// (`POST /operator-chat/launch`, which resolves through spawn_session). Results
+/// the picker inventory (`GET /operator-chat/models`) and launches a session
+/// (`POST /operator-chat/launch`, which resolves through spawn_session and stores
+/// the audit of the selected model with the run). Results
 /// are delivered off the UI thread into one-slot cells the pane drains per frame.
 #[derive(Clone)]
 pub struct OperatorChatClient {
@@ -16460,28 +16460,6 @@ impl OperatorChatClient {
                 "prompt": prompt,
                 "owner_session_id": owner_session_id,
                 "engine_profile": &selection.engine_profile
-            })),
-        }
-    }
-
-    pub fn selection_request(
-        &self,
-        selection: &crate::operator_chat_pane::OperatorChatLaunchSelection,
-        working_dir: Option<&str>,
-    ) -> RequestSpec {
-        RequestSpec {
-            method: HttpMethod::Post,
-            url: format!("{}/operator-chat/selection", self.base_url),
-            body: Some(serde_json::json!({
-                "selected_model_id": &selection.model_id,
-                "engine_profile": &selection.engine_profile,
-                "lane_kind": &selection.lane_kind,
-                "model_id": &selection.model_id,
-                "cloud_provider": &selection.cloud_provider,
-                "cli_provider": &selection.cli_provider,
-                "working_dir": working_dir,
-                "actor": "operator",
-                "reason": "operator_chat_launch_selection",
             })),
         }
     }
@@ -16634,6 +16612,20 @@ fn sanitize_operator_chat_inventory(
             row.status = "unavailable".to_owned();
         }
     }
+    // The person's own chat session has no parent. The backend opens it at the first launch.
+    if let Some(own) = inventory.own_session_id.clone() {
+        if own.trim().is_empty() || !session_ids.insert(own.clone()) {
+            return Err(AppError::Parse(
+                "operator-chat inventory contains an invalid own chat session".to_owned(),
+            ));
+        }
+        inventory.sessions.insert(0, crate::operator_chat_pane::OperatorChatSessionRow {
+            session_id: own,
+            parent_session_id: None,
+            label: "Your chat in this workspace".to_owned(),
+            status: "available".to_owned(),
+        });
+    }
 
     let mut profiles = std::collections::BTreeSet::new();
     let mut unavailable_models = std::collections::BTreeSet::new();
@@ -16740,28 +16732,17 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         });
     }
 
-    /// Record an operator model selection as an auditable decision (F6). Wires the
-    /// previously-dead `POST /operator-chat/selection` builder. Selection is
-    /// accepted by the pane only after this response confirms the audit record.
+    /// Accepts the choice at once. The audit of a selection (F6) belongs to a run, and a run exists only after
+    /// the launch, so `POST /operator-chat/launch` stores it.
     fn record_selection(
         &self,
-        selection: crate::operator_chat_pane::OperatorChatLaunchSelection,
-        working_dir: Option<String>,
+        _selection: crate::operator_chat_pane::OperatorChatLaunchSelection,
+        _working_dir: Option<String>,
         cell: crate::operator_chat_pane::SelectionCell,
     ) {
-        let spec = self.selection_request(&selection, working_dir.as_deref());
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        let body = spec.body.unwrap_or_default();
-        self.runtime.spawn(async move {
-            let result = post_operator_chat_json(&client, account.clone(), &spec.url, &body, OPERATOR_CHAT_REQUEST_TIMEOUT)
-                .await
-                .map(|_| ())
-                .map_err(|error| error.to_string());
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some(result);
-            }
-        });
+        if let Ok(mut slot) = cell.lock() {
+            *slot = Some(Ok(()));
+        }
     }
 
     /// Launch a CLI session for the operator selection; deliver the launched ids
@@ -17030,6 +17011,7 @@ async fn post_waiting_answer(
 
 /// POST an operator-chat request without exposing response bodies in native
 /// status, errors, diagnostics, or UI. Provider-side details remain backend-only.
+/// Of a refusal the error names the status and the code word of the backend, `(code)` at its end.
 async fn post_operator_chat_json(
     client: &reqwest::Client,
     account: AccountContext,
@@ -17045,8 +17027,14 @@ async fn post_operator_chat_json(
     ).await.map_err(|_| AppError::Http("operator-chat request transport failed".to_owned()))?;
     let status = resp.status();
     if !status.is_success() {
+        let answer = resp.json::<serde_json::Value>().await.unwrap_or_default();
+        let code = answer["error"].as_str().or(answer["code"].as_str()).filter(|code| {
+            (1..=64).contains(&code.len())
+                && code.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        });
         return Err(AppError::Http(format!(
-            "operator-chat request failed with status {status}"
+            "operator-chat request failed with status {status}{}",
+            code.map(|code| format!(" ({code})")).unwrap_or_default()
         )));
     }
     let value = resp.json().await

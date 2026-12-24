@@ -241,6 +241,7 @@ pub mod model_access;
 pub mod model_lane_navigation;
 pub mod model_runtime_registry;
 pub mod operator_chat;
+mod own_chat_session;
 pub mod palmistry;
 pub mod paths;
 pub mod preferences;

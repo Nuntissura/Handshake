@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::api::account_scope::RequestAccountScope;
+use crate::api::own_chat_session::{is_chat_session_id, may_name_session, own_chat_session_id};
 use crate::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError};
 use crate::model_runtime::catalog::ModelCatalog;
 use crate::model_runtime::cloud::{
@@ -42,7 +43,7 @@ use crate::swarm_orchestration::operator_chat::{
     OperatorChatCloudRow, OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchRequest,
     OperatorChatLaunchService, OperatorChatModelInventory, OperatorChatModelRow,
     OperatorChatRoutingCancelRequest,
-    OperatorChatRoutingLifecycleRequest, OperatorChatSessionRow,
+    OperatorChatRoutingLifecycleRequest, OperatorChatSelection, OperatorChatSessionRow,
     OperatorChatSingleRunCloudLaunchRequest, OperatorChatSingleRunCloudRevokeRequest,
     OperatorChatSubagentRow, RoutingApprovalCandidate, ValidatorRouteDecision,
     ValidatorStageReviewRequest,
@@ -413,6 +414,9 @@ async fn scoped_enumerate_models(
         store.surreal_storage().clone(),
     ).list_engine_profiles(scope.exact()).await;
     let mut inventory = enumerate_inventory(&state).await;
+    // The chat session of the caller has a field of its own; the chat sessions of others are nobody's choice.
+    inventory.sessions.retain(|row| !is_chat_session_id(&row.session_id));
+    inventory.own_session_id = Some(own_chat_session_id(scope.exact()));
     keep_sessions_of_the_workspace(
         &mut inventory.sessions, store.surreal_storage(), caller.record_user_scope, scope.exact(),
     ).await?;
@@ -537,6 +541,24 @@ impl TryFrom<Value> for RoutingLifecycleBody {
     }
 }
 
+/// A model that the caller starts must not run under the chat session of somebody else.
+fn refuse_foreign_chat_sessions<'a>(
+    scope: &ExactResourceScopeAttribution,
+    selections: impl IntoIterator<Item = &'a OperatorChatSelection>,
+) -> Result<(), ApiError> {
+    let own = selections.into_iter().all(|selection| {
+        may_name_session(scope, &selection.owner_session) && may_name_session(scope, &selection.parent_session_id)
+    });
+    own.then_some(()).ok_or_else(|| invalid_owner("owner_session_not_registered"))
+}
+
+fn invalid_owner(code: &'static str) -> ApiError {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"error": "invalid_owner_session", "code": code})),
+    )
+}
+
 async fn scoped_execute_routing_lifecycle(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
@@ -545,6 +567,7 @@ async fn scoped_execute_routing_lifecycle(
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
     let RoutingLifecycleBody { request, decision } = body;
+    refuse_foreign_chat_sessions(scope.exact(), request.stages.iter().filter_map(|stage| stage.selection.as_ref()))?;
     let Some(decision) = decision else {
         return Box::pin(execute_routing_lifecycle(state, headers, Json(request))).await;
     };
@@ -723,6 +746,7 @@ async fn scoped_recover_routing_lifecycle(
     request: Json<OperatorChatRoutingLifecycleRequest>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
+    refuse_foreign_chat_sessions(scope.exact(), request.stages.iter().filter_map(|stage| stage.selection.as_ref()))?;
     Box::pin(recover_routing_lifecycle(state, headers, request)).await
 }
 
@@ -754,6 +778,15 @@ async fn scoped_record_selection(
     require_operator_chat_exact_scope(&state, scope.exact())?;
     let store = operator_chat_store(&state)?;
     validate_selection_engine_profile(&request, &store, scope.exact()).await?;
+    store_selection_audit(&store, scope.exact(), request).await.map(Json)
+}
+
+/// Stores which model the caller chose for a run that exists.
+async fn store_selection_audit(
+    store: &ModelLaneStore,
+    scope: &ExactResourceScopeAttribution,
+    request: SelectionDecisionRequest,
+) -> Result<Value, ApiError> {
     let selection_context = selection_context(&request);
     let replay = store.replay_run(&request.run_id).await.map_err(|_| {
         (
@@ -786,7 +819,7 @@ async fn scoped_record_selection(
             audit_id: audit_id.clone(),
             run_id: run.run_id.clone(),
             selected_model_id: request.selected_model_id.clone(),
-            actor_ref: format!("principal://{}", scope.exact().actor_principal_id),
+            actor_ref: format!("principal://{}", scope.actor_principal_id),
             reason: request.reason,
             selection_context,
             event_ledger_stream_id: run.event_ledger_stream_id.clone(),
@@ -804,11 +837,11 @@ async fn scoped_record_selection(
                 Json(json!({"error": "selection_audit_failed"})),
             )
         })?;
-    Ok(Json(json!({
+    Ok(json!({
         "status": "recorded",
         "selected_model_id": request.selected_model_id,
         "event_ledger_event_id": audit.event_ledger_event_id,
-    })))
+    }))
 }
 
 async fn scoped_launch_session(
@@ -835,7 +868,9 @@ async fn scoped_launch_session(
         );
         let Json(mut input) = request;
         if let Some(runner) = input.validator_runner.take() {
-            return launch_validator_runner(&state, input, runner, scope.exact(), &bootstrap, authentication).await;
+            return launch_validator_runner(
+                &state, input, runner, scope.exact(), &bootstrap, authentication, caller.record_user_scope,
+            ).await;
         }
         launch_session_for_scope(
             state, Json(input), Some(scope.exact()),
@@ -942,6 +977,7 @@ async fn scoped_launch_single_run_cloud_consent(
     request: Json<OperatorChatSingleRunCloudLaunchRequest>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
+    refuse_foreign_chat_sessions(scope.exact(), &request.selections)?;
     let service = routing_service(&state)?;
     let launched = with_routing_request_authority(
         &state,
@@ -1562,6 +1598,7 @@ async fn enumerate_inventory(state: &OperatorChatState) -> OperatorChatModelInve
     OperatorChatModelInventory {
         active_engine_profile: None,
         inventory_source: "operator_chat_backend",
+        own_session_id: None,
         sessions: session_rows,
         // Only the scoped route knows whose sessions to show.
         running_sessions: Vec::new(),
@@ -1856,6 +1893,25 @@ async fn model_session_is_readable(
     }
 }
 
+/// The session under which `caller` starts a model. Its own chat session is opened when it is not open yet, and the
+/// chat session of somebody else is refused as if it did not exist.
+#[cfg(feature = "runtime-full")]
+async fn scoped_chat_lineage(
+    state: &OperatorChatState,
+    surreal: &crate::storage::surreal::SurrealStorage,
+    caller: crate::storage::surreal::resource_authority::RecordUserScope,
+    scope: &ExactResourceScopeAttribution,
+    owner_session_id: &str,
+) -> Result<ResolvedOperatorChatLineage, ApiError> {
+    if !is_chat_session_id(owner_session_id) {
+        return resolve_operator_chat_lineage(&state.session_registry, owner_session_id).await.map_err(invalid_owner);
+    }
+    if !may_name_session(scope, owner_session_id) {
+        return Err(invalid_owner("owner_session_not_registered"));
+    }
+    crate::api::own_chat_session::open_own_chat_session(surreal, &state.session_registry, caller, scope).await
+}
+
 /// The branch of the launch route for a validator runner. A chat with a local model needs an engine profile; a runner
 /// must not have one, because it joins a run without a profile.
 #[cfg(feature = "runtime-full")]
@@ -1866,6 +1922,7 @@ async fn launch_validator_runner(
     scope: &ExactResourceScopeAttribution,
     bootstrap: &crate::AccountBootstrapState,
     authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+    caller: crate::storage::surreal::resource_authority::RecordUserScope,
 ) -> Result<Json<Value>, ApiError> {
     let refused = |code| launch_api_error(
         OperatorChatError::ValidatorRunnerRefused { code, needed: None, available: None },
@@ -1891,12 +1948,7 @@ async fn launch_validator_runner(
     {
         return Err(refused("model_needs_an_engine_profile"));
     }
-    let lineage = resolve_operator_chat_lineage(&state.session_registry, &request.owner_session_id)
-        .await
-        .map_err(|code| (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error": "invalid_owner_session", "code": code})),
-        ))?;
+    let lineage = scoped_chat_lineage(state, &bootstrap.surreal, caller, scope, &request.owner_session_id).await?;
     let selection = request.into_governed_selection(lineage.owner_session_id, lineage.parent_session_id);
     // Type-erased, because the nested futures are too deep for the compiler to prove `Send`.
     let launch: std::pin::Pin<Box<
@@ -1985,15 +2037,21 @@ async fn launch_session_for_scope(
                 })),
             )
         })?;
-    let invalid_owner = |code: &'static str| {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error": "invalid_owner_session", "code": code})),
-        )
+    #[cfg(feature = "runtime-full")]
+    let own_lineage = match (request_scope, &authentication) {
+        (Some(scope), Some((bootstrap, _, caller))) => Some(scoped_chat_lineage(
+            &state, &bootstrap.surreal, caller.clone(), scope, &request.owner_session_id,
+        ).await?),
+        _ => None,
     };
-    let lineage = resolve_operator_chat_lineage(&state.session_registry, &request.owner_session_id)
-        .await
-        .map_err(invalid_owner)?;
+    #[cfg(not(feature = "runtime-full"))]
+    let own_lineage = None;
+    let lineage = match own_lineage {
+        Some(lineage) => lineage,
+        None => resolve_operator_chat_lineage(&state.session_registry, &request.owner_session_id)
+            .await
+            .map_err(invalid_owner)?,
+    };
     #[cfg(feature = "runtime-full")]
     if let Some((bootstrap, _, caller)) = &authentication {
         if !model_session_is_readable(&bootstrap.surreal, caller.clone(), &lineage.parent_session_id)
@@ -2027,9 +2085,31 @@ async fn launch_session_for_scope(
         None => service.launch(&selection).await,
     };
     let launched = launched.map_err(launch_api_error)?;
-    Ok(Json(
-        serde_json::to_value(launched).unwrap_or_else(|_| json!({})),
-    ))
+    let mut answer = serde_json::to_value(&launched).unwrap_or_else(|_| json!({}));
+    // The launch with an engine profile stores the choice of the model itself. For the other models it can only be
+    // stored now, because the run did not exist before. A failure does not undo the answer that the person waits for.
+    if let (Some(scope), None) = (request_scope, selection.engine_profile.as_ref()) {
+        let store = operator_chat_store(&state)?;
+        let stored = store_selection_audit(&store, scope, SelectionDecisionRequest {
+            run_id: launched.run_id,
+            selected_model_id: selection.model_id.clone(),
+            engine_profile: None,
+            lane_kind: serde_json::to_value(selection.lane_kind).ok()
+                .and_then(|kind| kind.as_str().map(str::to_owned)),
+            model_id: Some(selection.model_id),
+            cloud_provider: selection.cloud_provider,
+            cli_provider: selection.cli_provider,
+            working_dir: Some(selection.working_dir),
+            worktree_id: selection.worktree_id,
+            actor: default_actor(),
+            reason: default_reason(),
+        }).await;
+        if let Err((_, Json(error))) = &stored {
+            tracing::warn!(target: "handshake_core::operator_chat", %error, "the chosen model of a chat was not stored");
+        }
+        answer["selection_recorded"] = json!(stored.is_ok());
+    }
+    Ok(Json(answer))
 }
 
 async fn launch_single_run_cloud_consent(
@@ -2299,6 +2379,7 @@ mod client_safety_tests {
         OperatorChatModelInventory {
             active_engine_profile: None,
             inventory_source: "operator_chat_backend",
+            own_session_id: None,
             sessions: Vec::new(),
             running_sessions: Vec::new(),
             local: vec![OperatorChatModelRow {

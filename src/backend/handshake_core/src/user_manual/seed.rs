@@ -497,7 +497,7 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                 "From the repo root:\n\n\
                  ```\n\
                  $env:HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'\n\
-                 cargo run -p handshake_core --bin handshake_core --features app-runtime\n\
+                 cargo run --manifest-path src/backend/handshake_core/Cargo.toml --bin handshake_core --features app-runtime\n\
                  ```\n\n\
                  The first line is PowerShell; in a POSIX shell write `export \
                  HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'`. `HANDSHAKE_HOST_SCOPE_ID` is \
@@ -515,13 +515,27 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  data directory. It starts no database server or daemon. Quiet by design: no \
                  foreground window is popped.",
                 json!({
-                    "run_command": "cargo run -p handshake_core --bin handshake_core --features app-runtime",
+                    "run_command": "cargo run --manifest-path src/backend/handshake_core/Cargo.toml --bin handshake_core --features app-runtime",
                     "required_environment": ["HANDSHAKE_HOST_SCOPE_ID"],
                     "listen_addr": "127.0.0.1:37501",
                     "api_mounts": ["/", "/api"],
                     "database_engine": "embedded_surrealdb_rocksdb",
                     "data_dir_override": "HANDSHAKE_DATA_DIR"
                 }),
+            ),
+            section(
+                "startup",
+                "Start the app",
+                "The app does not start the backend. Start the backend first and leave it running. An installed \
+                 Handshake has both programs side by side: `handshake_core.exe`, then `handshake-native.exe`. From \
+                 the source, open a second window in the repo root:\n\n\
+                 ```\n\
+                 $env:HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'\n\
+                 cargo run --manifest-path src/frontend/handshake_native/Cargo.toml -p handshake-native\n\
+                 ```\n\n\
+                 `HANDSHAKE_HOST_SCOPE_ID` has the same value as for the backend. The app connects to \
+                 `127.0.0.1:37501`. When the backend answers, sign in at the top of the window, as the section \
+                 `Set up the owner, sign in, mount a workspace` says. How to begin a chat: [[operator-chat-launch]].",
             ),
             section(
                 "run_commands",
@@ -717,7 +731,7 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
             route_anchor("POST", "/authority/member-enrollments/:operation_id/revoke"),
             NewManualAnchor {
                 anchor_kind: "cli_command",
-                anchor_value: "cargo run -p handshake_core --bin handshake_core --features app-runtime"
+                anchor_value: "cargo run --manifest-path src/backend/handshake_core/Cargo.toml --bin handshake_core --features app-runtime"
                     .into(),
                 http_method: "",
             },
@@ -5363,7 +5377,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
             section(
                 "workflows",
                 "Local Engine Profile choice and ordinary audited launch",
-                "First create/inspect the intended workspace profile in Settings > Engine Profiles. Refresh models (operator-chat.action.refresh-models) reads backend inventory. A local row uses operator-chat.profile.<fingerprint> and displays profile ID/revision, engine, device and preset. Same-model distinct profiles remain separate. A local row requires both the backend ready flag and a validated full snapshot. Active is only a candidate label; it does not override readiness or accept automatically. Clicking a local row is pending choice, not an audited launch.\n\nSelect a genuine owner session, folder/worktree (operator-chat.picker.folder), and prompt (operator-chat.input.prompt), then Launch (operator-chat.action.launch). The ordinary POST /operator-chat/launch request carries top-level engine_profile with the entire canonical snapshot/fingerprint and these complete original inputs. Coordinator-owned genuine run/lane/Locus preparation and selection audit precede the factory; consume the same original request/run binding once. Audit or validation failure must not create a runtime. Retain full ID/revision, artifact digest, engine, preset/options, device and fingerprint in audit/run/lane/session lineage. Recovery uses that pinned snapshot, never a later active lookup. GenieX QAIRT and GenieX llama_cpp use the profile executor, with no model-ID-only Candle or official-CLI substitute.\n\nOnly a matching successful response echoing the captured engine_profile promotes the local candidate. Request ownership and current account/workspace context reject late acknowledgements. Inspect operator-chat.launch.status, operator-chat.error and durable transcript; a click is not launch success. The \
+                "First create/inspect the intended workspace profile in Settings > Engine Profiles. The pane reads the backend inventory by itself when a workspace opens; Refresh models (operator-chat.action.refresh-models) reads it again. A local row uses operator-chat.profile.<fingerprint> and displays profile ID/revision, engine, device and preset. Same-model distinct profiles remain separate. A local row requires both the backend ready flag and a validated full snapshot. Active is only a candidate label; it does not override readiness or accept automatically. Clicking a local row is pending choice, not an audited launch.\n\n\"Your chat in this workspace\" is already chosen as the owner session; another listed one can be chosen. Check the folder/worktree (operator-chat.picker.folder), and prompt (operator-chat.input.prompt), then Launch (operator-chat.action.launch). The ordinary POST /operator-chat/launch request carries top-level engine_profile with the entire canonical snapshot/fingerprint and these complete original inputs. Coordinator-owned genuine run/lane/Locus preparation and selection audit precede the factory; consume the same original request/run binding once. Audit or validation failure must not create a runtime. Retain full ID/revision, artifact digest, engine, preset/options, device and fingerprint in audit/run/lane/session lineage. Recovery uses that pinned snapshot, never a later active lookup. GenieX QAIRT and GenieX llama_cpp use the profile executor, with no model-ID-only Candle or official-CLI substitute.\n\nOnly a matching successful response echoing the captured engine_profile promotes the local candidate. Request ownership and current account/workspace context reject late acknowledgements. Inspect operator-chat.launch.status, operator-chat.error and durable transcript; a click is not launch success. The \
                  answer to a launch comes when its turn has ended, and the native app waits up to 330 seconds \
                  for it. When the connection of the request closes earlier, the launch goes on without its \
                  caller; `Pick a model + folder, launch, and watch the transcript` says for how long and how to \
@@ -5380,8 +5394,10 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  agent. A chat with one of the last three starts only for the Owner of the workspace, signed in \
                  as a person. A Member, an agent, a delegated session or a service is refused, and nothing is \
                  started or stored. A local model without an engine profile is refused, and so is a field that \
-                 the route does not know (422). The Launch button needs a running owner session with a running \
-                 parent session, so nobody can start a first chat in a new workspace with it yet. The persisted Settings > Swarm default remains an open requirement. \
+                 the route does not know (422). Every person has one own chat session in every workspace, so a \
+                 first chat needs no other session. `own_session_id` of `GET /operator-chat/models` names it, and \
+                 the first launch with that id as `owner_session_id` opens it. It belongs to one account, sign-in \
+                 identity and workspace: every other caller that names it gets 400 `invalid_owner_session`. The persisted Settings > Swarm default remains an open requirement. \
                  The selected lane is structured as \
                  `lane_kind` + `model_id`, with \
                  `cloud_provider` or `cli_provider` attached when the selected row needs a provider. \
@@ -5587,8 +5603,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  [[cloud-model-access]]), and a SUBAGENT row for SubagentManager-owned lanes. \
                  An unconfigured cloud or CLI provider degrades to \
                  `unavailable`, never a mock. \
-                 2. For non-profile rows, selecting a model records an auditable selection decision \
-                 (`POST /operator-chat/selection` with the run's `run_id` on the scoped product router \
+                 2. For non-profile rows, the launch stores an auditable selection decision with its run; \
+                 `selection_recorded` in its answer is false when that failed, although the chat has run. \
+                 For a run that exists the decision can also be recorded over the API (`POST /operator-chat/selection` with the run's `run_id` on the scoped product router \
                  -> a durable, Locus-bound selection audit with its EventLedger receipt, returning \
                  `{status: recorded, selected_model_id, event_ledger_event_id}`; a run without its \
                  Locus returns `409 selection_locus_incomplete`; the unscoped legacy router denies \
@@ -5596,8 +5613,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `lane_kind`, `model_id`, `cloud_provider`, `cli_provider`, and the selected \
                  working directory when available, \
                  distinct from launch (spec 4.3.9.4.4). \
-                 3. The operator selects an `owner_session_id` from the backend inventory. The \
-                 backend `SessionRegistry` requires that exact owner session to be active, derives \
+                 3. The own chat session (`own_session_id`) is chosen from the start, and the backend opens it \
+                 at the launch. The operator can select another `owner_session_id` from `sessions` instead. For \
+                 such a one the backend `SessionRegistry` requires that exact owner session to be active, derives \
                  `parent_session_id` from its registered lineage, requires the parent to be active, \
                  and verifies `owner.spawn_depth == parent.spawn_depth + 1`; the client cannot \
                  supply or override the parent. Unregistered, inactive, missing, or inconsistent \
@@ -5616,7 +5634,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  The operator's own prompt is persisted as a HUMAN_OPERATOR ModelLane message \
                  (launch_authority=Operator, runtime_binding=HUMAN). The lanes of the operator and of an \
                  operator subagent have no process of their own: they stay `Ready`, and nothing ends them. \
-                 After an accepted launch, choose Refresh transcript (`operator-chat.action.refresh-transcript`) to fetch the latest captured turns for that run.\n\n\
+                 After an accepted launch the pane shows the captured turns; Refresh transcript (`operator-chat.action.refresh-transcript`) fetches them again.\n\n\
+                 Runtime Chat on the start screen is the short way to the same launch: choose a model \
+                 (`runtime-chat-choose-model`), check the folder (`runtime-chat-folder`), write the message \
+                 (`runtime-chat-input`) and choose Send (`runtime-chat-send`). It uses the own chat session and shows \
+                 the stored text of the run as the answer. It offers no SUBAGENT, because that lane does not answer.\n\n\
                  The launch route answers only when the turn has ended. The pane waits up to 330 seconds for \
                  that answer and shows the chat when it arrives. Until then the prompt, the folder and the owner session \
                  cannot be changed, and no second launch is offered. When the workspace is changed or a refresh of \
@@ -5847,6 +5869,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `operator-chat.routing.cancel`, `operator-chat.routing.status`, the last six in the closed fold \
                  \"Details\" (`operator-chat.details`), which must be opened first, \
                  `operator-chat.action.launch-missing` for the line that says what a launch still needs, \
+                 `operator-chat.no-model` when no model can answer yet, \
+                 `operator-chat.picker.folder-missing` when the folder does not exist, \
                  with `operator-chat.transcript.row.<n>` only as an index fallback). Launch status \
                  is rendered outside the transcript so it cannot masquerade as a fetched message.",
             ),
@@ -5863,7 +5887,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `503 routing_not_wired`. Invalid launch inputs and routing authority/context \
                  mismatches return `400 bad_request`; governed owner-lineage failures return `400 \
                  invalid_owner_session` with a stable code (`parent_session_not_registered`: the parent session \
-                 is not active, or the caller may not read it); coordinator failures return \
+                 is not active, or the caller may not read it); an own chat session that could not be opened \
+                 returns `500 chat_session_not_opened`, and another try is safe; coordinator failures return \
                  `500 launch_failed_closed`; ModelLane and recorder failures return \
                  `500 model_lane_error` and `500 recorder_error`. A selection audit can fail \
                  independently with `500 selection_audit_failed` when the run replay or the \

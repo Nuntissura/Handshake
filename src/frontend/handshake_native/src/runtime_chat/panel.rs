@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use egui::accesskit;
 
+use super::route::{ChatRoute, Finished};
+use crate::operator_chat_pane::OperatorChatBackend;
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 use crate::theme::HsPalette;
 
@@ -23,16 +25,15 @@ pub fn runtime_chat_turn_role_author_id(index: usize) -> String {
 }
 /// Stable author_id of the button that leads to the connected chat.
 pub const RUNTIME_CHAT_OPEN_OPERATOR_CHAT_AUTHOR_ID: &str = "runtime-chat-open-operator-chat";
-const RUNTIME_CHAT_NOT_CONNECTED: &str =
-    "This chat is not connected in this version. Use Operator Chat.";
+const RUNTIME_CHAT_NOT_CONNECTED: &str = "Sign in and open a workspace to chat here.";
 
 /// Stable author_id for one transcript body label.
 pub fn runtime_chat_turn_body_author_id(index: usize) -> String {
     format!("runtime-chat-turn-{index}-body")
 }
 
-/// MT-098 names `POST /chat` as the planned native backend bridge. handshake_core currently has no
-/// matching router entry, so a real request to this path receives the router's 404 fallback.
+/// Without a sign-in the pane probes `POST /chat`. handshake_core has no matching router entry, so a real
+/// request to this path receives the router's 404 fallback.
 const PRODUCTION_CHAT_ENDPOINT: &str = "/chat";
 /// Width of Send and of Cancel.
 const ACTION_WIDTH: f32 = 64.0;
@@ -160,14 +161,26 @@ impl fmt::Display for ChatSendError {
 /// Production client for Runtime Chat.
 ///
 /// It intentionally does not target Flight Recorder runtime-chat event ingestion: observability is not
-/// an assistant chat send/receive route. `send` performs a real, bounded POST off the UI thread. The
+/// an assistant chat send/receive route. With [`Self::with_operator_chat`] a message goes through the routes
+/// of Operator Chat. Without it `send` performs a real, bounded POST off the UI thread. The
 /// current handshake_core router has no `/chat` entry, so its real 404 becomes `EndpointMissing`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RuntimeChatClient {
     client: reqwest::Client,
     base_url: String,
     runtime: tokio::runtime::Handle,
     probed_path: String,
+    operator_chat: Option<Arc<dyn OperatorChatBackend>>,
+}
+
+impl fmt::Debug for RuntimeChatClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RuntimeChatClient")
+            .field("base_url", &self.base_url)
+            .field("probed_path", &self.probed_path)
+            .field("signed_in", &self.operator_chat.is_some())
+            .finish()
+    }
 }
 
 impl RuntimeChatClient {
@@ -177,7 +190,14 @@ impl RuntimeChatClient {
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             runtime,
             probed_path: PRODUCTION_CHAT_ENDPOINT.to_owned(),
+            operator_chat: None,
         }
+    }
+
+    /// Send through the routes of Operator Chat, with the sign-in that `backend` holds.
+    pub fn with_operator_chat(mut self, backend: Arc<dyn OperatorChatBackend>) -> Self {
+        self.operator_chat = Some(backend);
+        self
     }
 
     pub fn production(runtime: tokio::runtime::Handle) -> Self {
@@ -273,6 +293,8 @@ impl RuntimeChatClient {
 #[derive(Debug)]
 pub struct RuntimeChatPanel {
     client: RuntimeChatClient,
+    /// The connected chat of a signed-in person.
+    route: Option<ChatRoute>,
     palette: HsPalette,
     draft: String,
     turns: Vec<ChatTurn>,
@@ -288,16 +310,26 @@ pub struct RuntimeChatPanel {
     open_operator_chat: bool,
 }
 
+/// The turns of a new chat.
+fn first_turns(connected: bool) -> Vec<ChatTurn> {
+    if connected {
+        return Vec::new();
+    }
+    vec![ChatTurn {
+        role: ChatRole::System,
+        body: "Nobody is signed in, so no model can answer here.".to_owned(),
+    }]
+}
+
 impl RuntimeChatPanel {
     pub fn new(client: RuntimeChatClient, palette: HsPalette) -> Self {
+        let route = client.operator_chat.clone().map(ChatRoute::new);
         Self {
+            turns: first_turns(route.is_some()),
             client,
+            route,
             palette,
             draft: String::new(),
-            turns: vec![ChatTurn {
-                role: ChatRole::System,
-                body: "Chat backend route is not available in this build.".to_owned(),
-            }],
             last_error: None,
             last_cancelled_generation: None,
             deliveries: Arc::new(Mutex::new(VecDeque::new())),
@@ -322,10 +354,41 @@ impl RuntimeChatPanel {
         self.palette = palette;
     }
 
-    /// Replace the transport while preserving the mounted panel/factory identity. Used by the live app
-    /// test seam and by future explicit backend-base reconfiguration.
+    pub(crate) fn is_connected(&self) -> bool {
+        self.route.is_some()
+    }
+
+    /// The workspace that is open now. Another one begins an empty chat. The answer is whether the folder field
+    /// waits for the folder of the workspace.
+    pub(crate) fn set_workspace(&mut self, workspace_id: Option<&str>) -> bool {
+        let Some(route) = &mut self.route else {
+            return false;
+        };
+        if route.set_workspace(workspace_id) {
+            self.turns = first_turns(true);
+            self.last_cancelled_generation = None;
+        }
+        route.wants_folder()
+    }
+
+    pub(crate) fn offer_folder(&mut self, folder: String) {
+        if let Some(route) = &mut self.route {
+            route.offer_folder(folder);
+        }
+    }
+
+    /// Replace the transport while preserving the mounted panel/factory identity. Used at every change of the
+    /// sign-in and by the live app test seam.
     pub fn rebind_client(&mut self, client: RuntimeChatClient) {
         self.cancel_active_send();
+        // What one person wrote and read here is not for the next one.
+        if self.route.is_some() {
+            self.draft.clear();
+        }
+        if self.route.is_some() || client.operator_chat.is_some() {
+            self.turns = first_turns(client.operator_chat.is_some());
+        }
+        self.route = client.operator_chat.clone().map(ChatRoute::new);
         self.client = client;
         self.last_error = None;
         self.last_cancelled_generation = None;
@@ -353,12 +416,20 @@ impl RuntimeChatPanel {
         self.drain_deliveries();
     }
 
+    /// The request that runs now: the probe, or the message that a model answers.
+    fn active_generation(&self) -> Option<u64> {
+        self.active_send
+            .as_ref()
+            .map(|active| active.generation)
+            .or_else(|| self.route.as_ref().and_then(ChatRoute::active_generation))
+    }
+
     pub fn send_in_flight_for_test(&self) -> bool {
-        self.active_send.is_some()
+        self.active_generation().is_some()
     }
 
     pub fn active_send_generation_for_test(&self) -> Option<u64> {
-        self.active_send.as_ref().map(|active| active.generation)
+        self.active_generation()
     }
 
     /// Most recently allocated request generation, retained after terminal delivery/cancellation so
@@ -375,10 +446,14 @@ impl RuntimeChatPanel {
     }
 
     fn cancel_active_send(&mut self) -> Option<u64> {
-        let cancelled_generation = self.active_send.take().map(|active| {
-            active.task.abort();
-            active.generation
-        });
+        let cancelled_generation = self
+            .active_send
+            .take()
+            .map(|active| {
+                active.task.abort();
+                active.generation
+            })
+            .or_else(|| self.route.as_mut().and_then(ChatRoute::stop_waiting));
         self.deliveries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -386,7 +461,36 @@ impl RuntimeChatPanel {
         cancelled_generation
     }
 
+    fn drain_route(&mut self) {
+        let Some(Finished {
+            generation,
+            message,
+            result,
+        }) = self.route.as_mut().and_then(ChatRoute::drain)
+        else {
+            return;
+        };
+        self.terminal_send_generation = Some(generation);
+        let outcome = match result {
+            Ok(answer) => {
+                self.turns.push(ChatTurn {
+                    role: ChatRole::Assistant,
+                    body: answer,
+                });
+                "completed"
+            }
+            Err(()) => {
+                if self.draft.is_empty() {
+                    self.draft = message;
+                }
+                "no_answer"
+            }
+        };
+        self.terminal_send_outcome = Some(outcome.to_owned());
+    }
+
     fn drain_deliveries(&mut self) {
+        self.drain_route();
         loop {
             let delivered = self
                 .deliveries
@@ -432,10 +536,8 @@ impl RuntimeChatPanel {
         &mut self,
         repaint: Option<egui::Context>,
     ) -> Result<(), ChatSendError> {
-        if let Some(active) = &self.active_send {
-            return Err(ChatSendError::AlreadyInFlight {
-                generation: active.generation,
-            });
+        if let Some(generation) = self.active_generation() {
+            return Err(ChatSendError::AlreadyInFlight { generation });
         }
         let message = self.draft.trim();
         if message.is_empty() {
@@ -448,6 +550,16 @@ impl RuntimeChatPanel {
         self.last_cancelled_generation = None;
         self.terminal_send_generation = None;
         self.terminal_send_outcome = None;
+        if let Some(route) = &mut self.route {
+            if route.send(message, generation) {
+                self.turns.push(ChatTurn {
+                    role: ChatRole::User,
+                    body: message.to_owned(),
+                });
+                self.draft.clear();
+            }
+            return Ok(());
+        }
         match self
             .client
             .send(message, generation, Arc::clone(&self.deliveries), repaint)
@@ -517,7 +629,7 @@ impl RuntimeChatPanel {
             "schema": "handshake.runtime-chat-action-state/v1",
             "pane_author_id": RUNTIME_CHAT_PANEL_AUTHOR_ID,
             "focus_owner_author_id": self.focus_owner_author_id,
-            "active_request_generation": self.active_send.as_ref().map(|active| active.generation),
+            "active_request_generation": self.active_generation(),
             "last_started_generation": self.next_send_generation,
             "terminal_request_generation": self.terminal_send_generation,
             "terminal_outcome": self.terminal_send_outcome,
@@ -525,6 +637,88 @@ impl RuntimeChatPanel {
             "assistant_turn_count": assistant_turn_count,
         })
         .to_string()
+    }
+
+    /// The input and its buttons; the buttons stand beside the input, or below it when the pane is too narrow.
+    fn show_input_row(&mut self, ui: &mut egui::Ui, palette: &HsPalette, ready: bool) {
+        let draft_ready = ready && !self.draft.trim().is_empty();
+        let buttons = if self.active_generation().is_some() {
+            2.0
+        } else {
+            1.0
+        };
+        let action_area = buttons * (ACTION_WIDTH + ui.spacing().item_spacing.x);
+        let room = ui.available_width() - INPUT_FRAME_WIDTH;
+        let below = room - action_area < MIN_INPUT_WIDTH;
+        let input_width = if below {
+            room.max(0.0)
+        } else {
+            room - action_area
+        };
+        ui.horizontal(|ui| {
+            self.show_draft_input(ui, palette, input_width);
+            if !below {
+                self.show_send_buttons(ui, palette, draft_ready);
+            }
+        });
+        if below {
+            ui.horizontal_wrapped(|ui| self.show_send_buttons(ui, palette, draft_ready));
+        }
+    }
+
+    fn show_turns(&self, ui: &mut egui::Ui, palette: &HsPalette) {
+        for (index, turn) in self.turns.iter().enumerate() {
+            let label = match turn.role {
+                ChatRole::User => "You",
+                ChatRole::Assistant => "Assistant",
+                ChatRole::System => "System",
+            };
+            ui.horizontal_wrapped(|ui| {
+                let role = ui.label(
+                    egui::RichText::new(format!("{label}:"))
+                        .strong()
+                        .color(palette.text),
+                );
+                ui.ctx().accesskit_node_builder(role.id, |node| {
+                    node.set_author_id(runtime_chat_turn_role_author_id(index));
+                    node.set_label(format!("{label}:"));
+                });
+                let body = ui.label(egui::RichText::new(&turn.body).color(palette.text));
+                ui.ctx().accesskit_node_builder(body.id, |node| {
+                    node.set_author_id(runtime_chat_turn_body_author_id(index));
+                    node.set_label(turn.body.clone());
+                });
+            });
+        }
+    }
+
+    /// The chat of a signed-in person: the model, the folder, the turns and the input.
+    fn show_connected(&mut self, ui: &mut egui::Ui, palette: &HsPalette) {
+        let Some(route) = &mut self.route else { return };
+        route.show_choices(ui, palette);
+        let ready = route.can_send();
+        ui.add_space(8.0);
+        // The turns take the room above the input row.
+        let height = (ui.available_height() - 80.0).max(60.0);
+        egui::ScrollArea::vertical()
+            .id_salt("runtime-chat-turns")
+            .max_height(height)
+            .auto_shrink([false, true])
+            .stick_to_bottom(true)
+            .show(ui, |ui| self.show_turns(ui, palette));
+        ui.add_space(8.0);
+        self.show_input_row(ui, palette, ready);
+        // The first look at the input reads the models; before that nothing is asked.
+        let begins = self.focus_owner_author_id.as_deref() == Some(RUNTIME_CHAT_INPUT_AUTHOR_ID);
+        if let Some(route) = &mut self.route {
+            if begins {
+                route.read_models_once();
+            }
+            if route.waits_for_an_answer() {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        }
     }
 
     fn show_draft_input(&mut self, ui: &mut egui::Ui, palette: &HsPalette, input_width: f32) {
@@ -583,10 +777,11 @@ impl RuntimeChatPanel {
     }
 
     fn show_send_buttons(&mut self, ui: &mut egui::Ui, palette: &HsPalette, draft_ready: bool) {
+        let idle = self.active_generation().is_none();
         let send = ui.add_enabled(
-            draft_ready && self.active_send.is_none(),
+            draft_ready && idle,
             egui::Button::new(egui::RichText::new("Send").color(palette.text))
-                .fill(if draft_ready && self.active_send.is_none() {
+                .fill(if draft_ready && idle {
                     palette.accent_soft
                 } else {
                     palette.surface
@@ -598,11 +793,11 @@ impl RuntimeChatPanel {
             node.set_author_id(RUNTIME_CHAT_SEND_AUTHOR_ID.to_owned());
             node.set_label("Send Runtime Chat message".to_owned());
         });
-        if send.clicked() && draft_ready && self.active_send.is_none() {
+        if send.clicked() && draft_ready && idle {
             self.focus_owner_author_id = Some(RUNTIME_CHAT_SEND_AUTHOR_ID.to_owned());
             let _ = self.send_current_message(Some(ui.ctx().clone()));
         }
-        if self.active_send.is_some() {
+        if self.active_generation().is_some() {
             let cancel = ui.add(
                 egui::Button::new(egui::RichText::new("Cancel").color(palette.text))
                     .fill(palette.surface)
@@ -629,7 +824,12 @@ impl RuntimeChatPanel {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.drain_deliveries();
         let palette = self.palette.clone();
-        let endpoint_status = self.endpoint_status_text();
+        let connected = self.route.as_ref().map(ChatRoute::status_text);
+        let endpoint_status = match connected {
+            Some(_) => String::new(),
+            None => self.endpoint_status_text(),
+        };
+        let status_text = connected.unwrap_or(RUNTIME_CHAT_NOT_CONNECTED);
         let endpoint_state = self.endpoint_state_label();
         let region = egui::Frame::new()
             .fill(palette.surface)
@@ -639,8 +839,7 @@ impl RuntimeChatPanel {
                 ui.set_min_height(ui.available_height());
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("Runtime Chat").color(palette.text));
-                    let status = ui
-                        .label(egui::RichText::new(RUNTIME_CHAT_NOT_CONNECTED).color(palette.text));
+                    let status = ui.label(egui::RichText::new(status_text).color(palette.text));
                     let open = ui.button("Open Operator Chat");
                     crate::accessibility::emit_interactive_node(
                         ui.ctx(),
@@ -651,76 +850,45 @@ impl RuntimeChatPanel {
                         self.open_operator_chat = true;
                     }
                     ui.add_space(8.0_f32);
-                    crate::waiting_items::details_fold(ui, "runtime-chat.details", |ui| {
-                        ui.label(
-                            egui::RichText::new(endpoint_state)
-                                .color(palette.error_text)
-                                .background_color(palette.error_bg),
-                        );
-                        ui.label(egui::RichText::new(&endpoint_status).color(palette.text_subtle));
-                        ui.add_space(8.0_f32);
-                        // Send and Cancel stand beside the input, or below it when the pane is too narrow.
-                        let draft_ready = !self.draft.trim().is_empty();
-                        let buttons = if self.active_send.is_some() { 2.0 } else { 1.0 };
-                        let action_area = buttons * (ACTION_WIDTH + ui.spacing().item_spacing.x);
-                        let room = ui.available_width() - INPUT_FRAME_WIDTH;
-                        let below = room - action_area < MIN_INPUT_WIDTH;
-                        let input_width = if below {
-                            room.max(0.0)
-                        } else {
-                            room - action_area
-                        };
-                        ui.horizontal(|ui| {
-                            self.show_draft_input(ui, &palette, input_width);
-                            if !below {
-                                self.show_send_buttons(ui, &palette, draft_ready);
+                    if connected.is_some() {
+                        self.show_connected(ui, &palette);
+                    } else {
+                        crate::waiting_items::details_fold(ui, "runtime-chat.details", |ui| {
+                            ui.label(
+                                egui::RichText::new(endpoint_state)
+                                    .color(palette.error_text)
+                                    .background_color(palette.error_bg),
+                            );
+                            ui.label(
+                                egui::RichText::new(&endpoint_status).color(palette.text_subtle),
+                            );
+                            ui.add_space(8.0_f32);
+                            self.show_input_row(ui, &palette, true);
+                            ui.add_space(8.0);
+                            self.show_turns(ui, &palette);
+                            if let Some(err) = &self.last_error {
+                                ui.add_space(6.0);
+                                let err_text = match err.probed_path() {
+                                    Some(path) => {
+                                        format!(
+                                            "{err}; probed {path}. No assistant turn was appended."
+                                        )
+                                    }
+                                    None => err.to_string(),
+                                };
+                                ui.label(egui::RichText::new(err_text).color(palette.error_text));
                             }
                         });
-                        if below {
-                            ui.horizontal_wrapped(|ui| self.show_send_buttons(ui, &palette, draft_ready));
-                        }
-                        ui.add_space(8.0);
-
-                        for (index, turn) in self.turns.iter().enumerate() {
-                            let label = match turn.role {
-                                ChatRole::User => "You",
-                                ChatRole::Assistant => "Assistant",
-                                ChatRole::System => "System",
-                            };
-                            ui.horizontal_wrapped(|ui| {
-                                let role = ui.label(
-                                    egui::RichText::new(format!("{label}:"))
-                                        .strong()
-                                        .color(palette.text),
-                                );
-                                ui.ctx().accesskit_node_builder(role.id, |node| {
-                                    node.set_author_id(runtime_chat_turn_role_author_id(index));
-                                    node.set_label(format!("{label}:"));
-                                });
-                                let body =
-                                    ui.label(egui::RichText::new(&turn.body).color(palette.text));
-                                ui.ctx().accesskit_node_builder(body.id, |node| {
-                                    node.set_author_id(runtime_chat_turn_body_author_id(index));
-                                    node.set_label(turn.body.clone());
-                                });
-                            });
-                        }
-                        if let Some(err) = &self.last_error {
-                            ui.add_space(6.0);
-                            let err_text = match err.probed_path() {
-                                Some(path) => {
-                                    format!("{err}; probed {path}. No assistant turn was appended.")
-                                }
-                                None => err.to_string(),
-                            };
-                            ui.label(egui::RichText::new(err_text).color(palette.error_text));
-                        }
-                    });
+                    }
                     let action_state = self.action_state_value();
                     ui.ctx().accesskit_node_builder(status.id, |node| {
                         node.set_role(accesskit::Role::Status);
                         node.set_author_id(RUNTIME_CHAT_STATUS_AUTHOR_ID.to_owned());
-                        node.set_label(format!("{RUNTIME_CHAT_NOT_CONNECTED} {endpoint_status}"));
+                        node.set_label(
+                            format!("{status_text} {endpoint_status}")
+                                .trim_end()
+                                .to_owned(),
+                        );
                         node.set_value(action_state);
                     });
                 });
