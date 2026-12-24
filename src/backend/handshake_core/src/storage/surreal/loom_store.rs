@@ -2587,7 +2587,16 @@ fn text_matcher(
         };
         let regex = Regex::new(&pattern)
             .map_err(|_| StorageError::Validation("invalid loom search regex"))?;
-        return Ok(Box::new(move |haystack| regex.is_match(haystack)));
+        let whole_word = filters.whole_word;
+        return Ok(Box::new(move |haystack| {
+            if whole_word {
+                regex
+                    .find_iter(haystack)
+                    .any(|found| stands_alone(haystack, found.start(), found.end()))
+            } else {
+                regex.is_match(haystack)
+            }
+        }));
     }
     let case_sensitive = filters.case_sensitive;
     let needles: Vec<String> = query
@@ -2619,18 +2628,16 @@ fn text_matcher(
 }
 
 fn contains_whole_word(haystack: &str, needle: &str) -> bool {
-    haystack.match_indices(needle).any(|(start, matched)| {
-        let end = start + matched.len();
-        let before_is_word = haystack[..start]
-            .chars()
-            .next_back()
-            .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
-        let after_is_word = haystack[end..]
-            .chars()
-            .next()
-            .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
-        !before_is_word && !after_is_word
-    })
+    haystack
+        .match_indices(needle)
+        .any(|(start, matched)| stands_alone(haystack, start, start + matched.len()))
+}
+
+/// No letter, digit or underscore directly before or after `haystack[start..end]`.
+fn stands_alone(haystack: &str, start: usize, end: usize) -> bool {
+    let is_word = |ch: char| ch.is_alphanumeric() || ch == '_';
+    !haystack[..start].chars().next_back().is_some_and(is_word)
+        && !haystack[end..].chars().next().is_some_and(is_word)
 }
 
 fn loom_search_source_allowed(
@@ -5736,6 +5743,14 @@ fn loom_search_excerpt_at(text: &str, query: &str, filters: &LoomSearchFilters) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_word_pattern_does_not_find_part_of_a_word() {
+        let filters = LoomSearchFilters { is_regex: true, whole_word: true, ..Default::default() };
+        let matcher = text_matcher("ca.", &filters).expect("matcher");
+        assert!(matcher("the cat sleeps"));
+        assert!(!matcher("category"));
+    }
 
     #[test]
     fn a_note_is_searched_by_its_words_and_shows_where() {
