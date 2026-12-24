@@ -109,7 +109,7 @@ impl PublicFixture {
         static TRACING: std::sync::Once = std::sync::Once::new();
         TRACING.call_once(|| {
             tracing_subscriber::fmt()
-                .with_env_filter("handshake_core::resource_authority=error,handshake_core::local_account_vault=error")
+                .with_env_filter("handshake_core::resource_authority=error")
                 .with_writer(std::io::stderr)
                 .try_init()
                 .expect("install public session failure diagnostics");

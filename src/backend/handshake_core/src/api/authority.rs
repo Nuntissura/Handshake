@@ -1755,12 +1755,12 @@ pub mod local_account_http_test_support {
         ));
         let vault = OsKeychainSecretsVault::new(format!("handshake-local-accounts-{installation}"));
         let session_id = session["session_id"].as_str().unwrap();
-        assert!(vault.get(session_id).is_ok_and(|stored| stored.as_str() == token));
-        let other_vault =
-            OsKeychainSecretsVault::new(format!("handshake-local-accounts-{installation}-other"));
         assert!(
-            matches!(other_vault.get(session_id), Err(crate::model_runtime::cloud::secrets_vault::SecretsVaultError::NoSecretForLane(missing)) if missing == session_id)
+            matches!(vault.get(session_id), Err(crate::model_runtime::cloud::secrets_vault::SecretsVaultError::NoSecretForLane(missing)) if missing == session_id),
+            "a login writes no vault entry"
         );
+        // The entry an older build wrote at login: the logout removes it.
+        vault.put(session_id, token).unwrap();
         assert_eq!(
             request(
                 &router,
@@ -2245,7 +2245,7 @@ mod local_account_http_tests {
             .0,
             StatusCode::OK
         );
-        for (index, phase) in ["post_session", "post_vault"].into_iter().enumerate() {
+        for index in 0..2 {
             let (_, credential) = request(
                 &router,
                 "POST",
@@ -2258,7 +2258,7 @@ mod local_account_http_tests {
             let principal_id = credential["principal_id"].as_str().unwrap().to_owned();
             let exchange = json!({"account_id":credential["account_id"],"principal_id":credential["principal_id"],
                 "access_space_id":credential["access_space_id"],"authentication_token":credential["token"]});
-            let (observed, release) = lifecycle_pause(&state, phase, false);
+            let (observed, release) = lifecycle_pause(&state, "post_session", false);
             let app = router.clone();
             let channel = binding.channel.clone();
             let handler = tokio::spawn(async move {
@@ -2286,13 +2286,38 @@ mod local_account_http_tests {
                     )).await.unwrap();
                     let ids: Vec<String> = response.take(0).unwrap();
                     let mut audit = state.surreal.test_admin_query("RETURN array::len(SELECT VALUE id FROM kernel_event_ledger WHERE event_type = 'LOCAL_ACCOUNT_LOGIN');".into()).await.unwrap();
-                    if audit.take::<Option<i64>>(0).unwrap() == Some((index + 1) as i64) && ids.len() == 1 {
-                        if vault.get(&ids[0]).is_ok() { break ids[0].clone(); }
+                    if audit.take::<Option<i64>>(0).unwrap() == Some((2 * index + 1) as i64) && ids.len() == 1 {
+                        break ids[0].clone();
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                 }
             }).await.unwrap();
-            let token = vault.get(&id).unwrap();
+            // The cancelled request took its bearer with it. End that session and log in once more.
+            state.surreal.revoke_session(&id).await.unwrap();
+            let (_, credential) = request(
+                &router,
+                "POST",
+                "/authority/login",
+                Some(&binding.channel),
+                None,
+                password.clone(),
+            )
+            .await;
+            let (status, session) = request(
+                &router,
+                "POST",
+                "/authority/session",
+                Some(&binding.channel),
+                None,
+                json!({"account_id":credential["account_id"],"principal_id":credential["principal_id"],
+                    "access_space_id":credential["access_space_id"],"authentication_token":credential["token"]}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            let id = session["session_id"].as_str().unwrap().to_owned();
+            let token = session["session_token"].as_str().unwrap().to_owned();
+            // The entry an older build wrote at login: the logout removes it.
+            vault.put(&id, &token).unwrap();
             assert_eq!(
                 request(
                     &router,
@@ -3114,7 +3139,6 @@ async fn current_session(
     Ok(Json(current))
 }
 
-/// Persist bearer material only in the existing OS-bound vault. The database stores hashes.
 async fn record_login_event(
     state: &AccountBootstrapState,
     session: &IssuedSession,
@@ -3168,7 +3192,7 @@ async fn delete_session_secret_with_retry(
     session_id: &str,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     for attempt in 0..3 {
-        match store_session_secret(state, session_id, None).await {
+        match delete_session_secret(state, session_id).await {
             Ok(()) => return Ok(()),
             Err(error) if attempt == 2 => return Err(error),
             Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
@@ -3176,19 +3200,18 @@ async fn delete_session_secret_with_retry(
     }
     Err(constant_denial())
 }
-async fn store_session_secret(
+/// A login stores its bearer nowhere: the database holds the hash and the caller keeps the token. Builds
+/// before this one kept it in the OS vault, and a logout still removes that entry.
+async fn delete_session_secret(
     state: &AccountBootstrapState,
     session_id: &str,
-    token: Option<String>,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     #[cfg(feature = "os-keychain")]
     {
-        use crate::model_runtime::cloud::secrets_vault::{
-            OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
-        };
+        use crate::model_runtime::cloud::secrets_vault::{OsKeychainSecretsVault, SecretsVault};
         use sha2::{Digest, Sha256};
         // Namespace includes this installation's storage root; independent installations and
-        // proof databases cannot overwrite each other's OS credentials.
+        // proof databases cannot delete each other's OS credentials.
         let config = state.surreal.config();
         let identity = serde_json::to_vec(&(
             config.path().to_string_lossy(),
@@ -3198,64 +3221,28 @@ async fn store_session_secret(
         .map_err(|_| {
             tracing::error!(target: "handshake_core::resource_authority",
                 phase = "vault_namespace", cause = "serialization",
-                "local_authority_session_bootstrap_failed");
+                "local_authority_session_cleanup_failed");
             constant_denial()
         })?;
         let installation = hex::encode(Sha256::digest(identity));
         let namespace = format!("handshake-local-accounts-{installation}");
         #[cfg(test)]
-        if token.is_none() {
-            account_lifecycle_probe(state, "vault_delete").await?;
-        }
+        account_lifecycle_probe(state, "vault_delete").await?;
         let key = session_id.to_owned();
-        let is_write = token.is_some();
-        // Test builds record every written lane so the store teardown deletes it
-        // (storage::tests::shutdown_and_remove_test_store).
-        #[cfg(test)]
-        if token.is_some() {
-            crate::storage::tests::record_test_vault_lane(
-                config.path().to_path_buf(),
-                namespace.clone(),
-                key.clone(),
-            );
-        }
-        run_session_vault_operation(move || {
-            let vault = OsKeychainSecretsVault::new(namespace);
-            match token {
-                Some(token) => vault.put(&key, &token),
-                None => vault.delete(&key),
-            }
-        })
-        .await?
-        .map_err(|error| {
-            if is_write {
-                let windows_error_code = match &error {
-                    SecretsVaultError::KeychainBackend(message) => message
-                        .strip_prefix("Platform secure storage failure: Windows error code ")
-                        .and_then(|code| code.parse::<u32>().ok()),
-                    _ => None,
-                };
-                tracing::error!(
-                    target: "handshake_core::local_account_vault",
-                    phase = "session_exchange_vault_write",
-                    keychain_backend = matches!(&error, SecretsVaultError::KeychainBackend(_)),
-                    ?windows_error_code,
-                    "local_account_session_vault_write_failed"
-                );
-            }
-            #[cfg(test)]
-            eprintln!("LOCAL_ACCOUNT_TEST_FAILURE phase=os_vault_operation error={error}");
-            let _ = error;
-            constant_denial()
-        })
+        run_session_vault_operation(move || OsKeychainSecretsVault::new(namespace).delete(&key))
+            .await?
+            .map_err(|error| {
+                #[cfg(test)]
+                eprintln!("LOCAL_ACCOUNT_TEST_FAILURE phase=os_vault_operation error={error}");
+                let _ = error;
+                constant_denial()
+            })
     }
     #[cfg(not(feature = "os-keychain"))]
     {
-        let _ = (state, session_id, token);
-        tracing::error!(target: "handshake_core::resource_authority",
-            phase = "session_vault", cause = "os_keychain_feature_disabled",
-            "local_authority_session_bootstrap_failed");
-        Err(constant_denial())
+        // Without the feature no build ever kept a bearer.
+        let _ = (state, session_id);
+        Ok(())
     }
 }
 
@@ -3705,17 +3692,8 @@ async fn exchange_local_session(
             })?;
         #[cfg(test)]
         account_lifecycle_probe(&state, "post_session").await?;
-        if let Err(error) =
-            store_session_secret(&state, &session.session_id, Some(session.token.clone())).await
-        {
-            let _ = state.surreal.revoke_session(&session.session_id).await;
-            return Err(error);
-        }
-        #[cfg(test)]
-        account_lifecycle_probe(&state, "post_vault").await?;
         if let Err(error) = record_login_event(&state, &session, &channel.binding_hash).await {
             let _ = state.surreal.revoke_session(&session.session_id).await;
-            let _ = delete_session_secret_with_retry(&state, &session.session_id).await;
             return Err(error);
         }
         Ok(Json(LocalSessionResponse {

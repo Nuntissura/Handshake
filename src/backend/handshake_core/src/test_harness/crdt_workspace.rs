@@ -1323,7 +1323,7 @@ pub mod diagnostics_owner {
         };
         use sha2::{Digest, Sha256};
 
-        // Match authority::store_session_secret only for this owned installation and server-issued key.
+        // Match authority::delete_session_secret only for this owned installation and server-issued key.
         let Ok(marker) = std::fs::read_to_string(isolated.owner_marker_path_for_proof()) else {
             return false;
         };

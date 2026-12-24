@@ -311,14 +311,11 @@ async fn observe_issued_session(fixture: &DiagnosticsFixture, retired: bool) -> 
         hex::encode(Sha256::digest(identity))
     );
     let id = id.to_owned();
-    let expected = Sha256::digest(token.as_bytes());
+    // A login writes no entry, so there is none before the logout and none after it.
     tokio::task::spawn_blocking(
         move || match OsKeychainSecretsVault::new(namespace).get(&id) {
-            Ok(value) if !retired && Sha256::digest(value.as_bytes()) == expected => Ok(()),
-            Err(SecretsVaultError::NoSecretForLane(key)) if retired && key == id => Ok(()),
-            _ => Err(
-                "original session vault slot does not match the observed lifecycle phase".into(),
-            ),
+            Err(SecretsVaultError::NoSecretForLane(key)) if key == id => Ok(()),
+            _ => Err("the original session has an entry in the OS vault".into()),
         },
     )
     .await

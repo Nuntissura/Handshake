@@ -17,10 +17,10 @@ fn owned_backend_teardown_leaves_no_vault_entry() {
         "backend startup writes the enrollment recipient key: {written:?}"
     );
     assert!(
-        written
+        !written
             .iter()
             .any(|target| target.contains("handshake-local-accounts-")),
-        "the fixture login writes a session key: {written:?}"
+        "the fixture login writes no session key: {written:?}"
     );
 
     backend.assert_cleanup();
