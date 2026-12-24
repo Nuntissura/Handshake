@@ -5784,6 +5784,198 @@ mod tests {
         body
     }
 
+    /// MT-225 AC225-6: every reader without a live `fr.read` grant gets one denial shape and no row.
+    /// The sessions come from the store itself, so no credential is exchanged.
+    #[tokio::test]
+    async fn recorder_routes_give_readers_without_a_live_fr_read_grant_one_denial_shape(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let _env_lock = FR_AUTH_ENV_LOCK.lock().expect("fr auth env lock");
+            let (binding, _binding_guard) = install_native_binding()?;
+            let capabilities = mt109_recorder_capabilities();
+            let owner = mt109_recorder_principal(
+                &state,
+                "fr-deny-account",
+                "fr-deny-owner",
+                "fr-deny-space",
+                &capabilities,
+            )
+            .await?;
+            let resource =
+                mt109_register_recorder_resource(&state, &owner, TEST_WORKSPACE_ID).await?;
+            mt109_grant_recorder_resource(&state, &owner, &resource, Mt109RecorderGrantMode::Full)
+                .await?;
+            let workspace_resource = state
+                .surreal
+                .register_workspace_resource(&owner.identity, TEST_WORKSPACE_ID)
+                .await?;
+            state
+                .surreal
+                .grant_resource(
+                    &owner.identity.account_id,
+                    &owner.identity.access_space_id,
+                    crate::storage::surreal::resource_authority::ResourceGrantSpec {
+                        principal_id: owner.identity.principal_id.clone(),
+                        resource_id: workspace_resource.resource_id,
+                        actions: vec![
+                            crate::storage::surreal::resource_authority::ResourceAction::Read,
+                        ],
+                        capability_ids: vec![FR_READ_CAPABILITY.to_owned()],
+                        expires_at: None,
+                        delegation_chain: Vec::new(),
+                    },
+                )
+                .await?;
+
+            let second_account = mt109_recorder_principal(
+                &state,
+                "fr-deny-second-account",
+                "fr-deny-second",
+                "fr-deny-second-space",
+                &capabilities,
+            )
+            .await?;
+            let viewer_capabilities = vec!["memory.read".to_owned()];
+            let viewer = mt109_recorder_principal(
+                &state,
+                "fr-deny-account",
+                "fr-deny-viewer",
+                "fr-deny-space",
+                &viewer_capabilities,
+            )
+            .await?;
+            mt109_grant_recorder_resource(
+                &state,
+                &viewer,
+                &resource,
+                Mt109RecorderGrantMode::WrongCapability,
+            )
+            .await?;
+            let revoked = mt109_recorder_principal(
+                &state,
+                "fr-deny-account",
+                "fr-deny-revoked",
+                "fr-deny-space",
+                &capabilities,
+            )
+            .await?;
+            mt109_grant_recorder_resource(&state, &revoked, &resource, Mt109RecorderGrantMode::Full)
+                .await?;
+            state
+                .surreal
+                .revoke_session(&revoked.session.session_id)
+                .await?;
+            let binding_hash = hex::encode(Sha256::digest(binding.as_bytes()));
+            let expired = state
+                .surreal
+                .provision_principal(
+                    "fr-deny-account",
+                    "fr-deny-expired",
+                    "human_account",
+                    TEST_ACTOR_ID,
+                    "Operator",
+                    &capabilities,
+                    "fr-deny-space",
+                    Some(&binding_hash),
+                    std::time::Duration::from_millis(1),
+                )
+                .await?;
+            mt109_grant_recorder_resource(&state, &expired, &resource, Mt109RecorderGrantMode::Full)
+                .await?;
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+
+            let (base, http, server) = serve_test_router(routes(state.clone())).await;
+            let owner_session = Uuid::now_v7();
+            let response = http
+                .post(runtime_chat_endpoint(&base, TEST_WORKSPACE_ID))
+                .header("x-hsk-session-token", &owner.session.token)
+                .header("x-hsk-channel-binding-token", &binding)
+                .json(&runtime_chat_body(owner_session, Uuid::now_v7(), None))
+                .send()
+                .await?;
+            assert_eq!(response.status(), StatusCode::OK, "owner ingest");
+            let receipt: Value = response.json().await?;
+            let response = http
+                .get(format!("{base}/flight_recorder?wsid={TEST_WORKSPACE_ID}"))
+                .header("x-hsk-session-token", &owner.session.token)
+                .header("x-hsk-channel-binding-token", &binding)
+                .send()
+                .await?;
+            assert_eq!(response.status(), StatusCode::OK, "owner read");
+            let events: Vec<Value> = response.json().await?;
+            assert!(
+                events
+                    .iter()
+                    .any(|event| event["trace_id"] == owner_session.to_string()),
+                "the denials below must have a row to withhold: {receipt}"
+            );
+
+            let forbidden = (
+                StatusCode::FORBIDDEN,
+                json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+            );
+            let unauthenticated = (
+                StatusCode::UNAUTHORIZED,
+                json!({"error": "HSK-401-FR-SESSION"}),
+            );
+            let denied_session = Uuid::now_v7();
+            for (label, token, workspace, expected) in [
+                (
+                    "second account on the workspace",
+                    &second_account.session.token,
+                    TEST_WORKSPACE_ID,
+                    &forbidden,
+                ),
+                (
+                    "second account, no such workspace",
+                    &second_account.session.token,
+                    "WS-NOT-THERE",
+                    &forbidden,
+                ),
+                (
+                    "viewer without fr.read",
+                    &viewer.session.token,
+                    TEST_WORKSPACE_ID,
+                    &forbidden,
+                ),
+                (
+                    "revoked session",
+                    &revoked.session.token,
+                    TEST_WORKSPACE_ID,
+                    &unauthenticated,
+                ),
+                (
+                    "expired session",
+                    &expired.session.token,
+                    TEST_WORKSPACE_ID,
+                    &unauthenticated,
+                ),
+            ] {
+                let requests = [
+                    http.get(format!("{base}/flight_recorder?wsid={workspace}")),
+                    http.get(format!(
+                        "{base}/events?wsid={workspace}&trace_id={owner_session}"
+                    )),
+                    http.post(runtime_chat_endpoint(&base, workspace))
+                        .json(&runtime_chat_body(denied_session, Uuid::now_v7(), None)),
+                ];
+                for request in requests {
+                    let response = request
+                        .header("x-hsk-session-token", token)
+                        .header("x-hsk-channel-binding-token", &binding)
+                        .send()
+                        .await?;
+                    assert_eq!(response.status(), expected.0, "{label}");
+                    assert_eq!(response.json::<Value>().await?, expected.1, "{label}");
+                }
+            }
+            assert_eq!(runtime_chat_counts(&state, denied_session).await?, (0, 0));
+            server.abort();
+            Ok(())
+        })
+        .await
+    }
+
     /// Missing or forged session binding => 401 on EVERY route in the group, with zero durable
     /// residue and one exact redacted deny audit per attempt.
     #[tokio::test]
