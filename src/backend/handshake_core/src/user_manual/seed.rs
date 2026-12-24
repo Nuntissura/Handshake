@@ -4440,7 +4440,11 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  the same time and on microtasks are under Advanced there. An empty field sets no \
                  limit, and a save keeps the settings that the app does not edit. Token, cost and \
                  session counts are kept by the running app only: after a restart they start again \
-                 at 0, while the limits stay. A launch that a limit refuses answers 409 with a code \
+                 at 0, while the limits stay. The stored limits are read again before every \
+                 generation, and a generation starts only when its longest allowed answer still \
+                 fits under the token limit, so answers running side by side cannot pass it \
+                 together. No provider reports what a call costs: while a cost limit is set, a paid \
+                 cloud model is neither started nor asked again. A launch that a limit refuses answers 409 with a code \
                  that names the limit, such as token_limit_reached or memory_limit_reached, and \
                  Operator Chat says it in words.",
             ),

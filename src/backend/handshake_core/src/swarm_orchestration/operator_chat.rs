@@ -4668,6 +4668,7 @@ impl OperatorChatLaunchService {
             cancel: CancellationToken::new(), max_tokens: OPERATOR_CHAT_MAX_TOKENS, stop_sequences: vec![],
             speculative_mode: None, structured_decoding: None,
         };
+        self.coordinator.effective_budget().await.map_err(|error| denied(error.to_string()))?;
         let (mut stream, mut observation) = self.coordinator.run_registered_validator_review(
             &registered, request, designation.run.run_id.clone(),
             designation.run.coordinator_session_id.clone(), VALIDATOR_REVIEW_MAX_OUTPUT_BYTES,
@@ -5924,6 +5925,8 @@ impl OperatorChatLaunchService {
             job_id: None, checkpoint_artifact_id: None, last_checkpoint_at: None, checkpoint_count: 0,
             agent: Some(selection.owner_session.clone()), purpose: Some("ordinary_engine_profile_one_shot".into()),
         }).await.map_err(|error| OperatorChatError::Invalid(error.to_string()))?;
+        self.coordinator.effective_budget().await?;
+        let _tokens = self.coordinator.reserve_tokens(u64::from(snapshot.profile.preset.max_tokens))?;
         let (client, actual_model_id, cancel, deadline) = self.coordinator.begin_profile_invocation(instance_id)?;
         if actual_model_id != model_id { return Err(OperatorChatError::Invalid("profile live model identity changed".into())); }
         crate::storage::Database::update_model_session_state(&database, &lane.model_session_id,
@@ -5959,6 +5962,8 @@ impl OperatorChatLaunchService {
             remote_acknowledgement: crate::llm::RemoteAcknowledgement::NotApplicable, deadline_exceeded: false, ..
         }) { return Err(OperatorChatError::Invalid(format!("profile invocation native settlement unconfirmed: {drain:?}"))); }
         let response = outcome.map_err(|error| OperatorChatError::Invalid(error.to_string()))?;
+        self.coordinator.record_usage(u64::from(response.usage.completion_tokens), 0);
+        drop(_tokens);
         if cancel.is_cancelled() || tokio::time::Instant::now() >= deadline {
             return Err(OperatorChatError::Invalid("profile output arrived after its original lifetime".into()));
         }
@@ -6040,6 +6045,8 @@ impl OperatorChatLaunchService {
             speculative_mode: None,
             structured_decoding: None,
         };
+        // The limits may have changed since this session was launched.
+        self.coordinator.effective_budget().await?;
         let mut stream = self
             .coordinator
             .generate_session_managed(instance_id, request)?;

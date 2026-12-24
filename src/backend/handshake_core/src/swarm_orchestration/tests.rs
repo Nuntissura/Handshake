@@ -3591,6 +3591,32 @@ async fn mt206_cost_limit_refuses_paid_cloud_and_memory_limit_charges_model_file
     assert!(coordinator.remaining().cost_usage_unknown);
 }
 
+#[tokio::test]
+async fn mt206_generations_side_by_side_cannot_pass_the_token_limit_together() {
+    let (ledger, _drain) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    ));
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(RunBudget::defaulted(1).with_token_ceiling(1_000)),
+        factory,
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    );
+    let refused = |tokens| {
+        matches!(coordinator.reserve_tokens(tokens),
+            Err(SwarmError::BudgetExhausted { dimension }) if dimension == "tokens")
+    };
+    let running = coordinator.reserve_tokens(600).expect("600 of 1000 fit");
+    assert!(refused(600), "the running generation has taken its share");
+    drop(running);
+    coordinator.record_usage(500, 0);
+    assert!(refused(501));
+    assert!(coordinator.reserve_tokens(500).is_ok());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mt206_set_cold_start_limit_refuses_instead_of_waiting() {
     let (ledger, _drain) = ledger_pair();

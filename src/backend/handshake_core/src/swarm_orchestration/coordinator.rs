@@ -914,6 +914,8 @@ pub struct SessionHandle {
     pub ledger_start_override: Option<ProcessStart>,
     pub ledger_lifecycle: Option<Arc<ActiveProcessLifecycle>>,
     pub process_engine_kind: ProcessEngineKind,
+    /// A cloud model that the person's own key pays for.
+    paid_cloud: bool,
     pub parent_session_id: String,
     pub runtime: Arc<dyn crate::model_runtime::ModelRuntime>,
     /// Application generation authority. The runtime field above is retained
@@ -1192,8 +1194,23 @@ struct Accounting {
     /// so it cannot grow unbounded (C5).
     last_failure_signature: HashMap<ModelInstanceId, FailureFingerprint>,
     tokens_used: u64,
+    /// The most that the generations now running may still write.
+    tokens_reserved: u64,
     cost_micros_used: u64,
     committed_memory_bytes_used: u64,
+}
+
+/// Tokens set aside while a generation runs, so that generations side by side cannot pass the limit together.
+pub(crate) struct TokenReservation {
+    inner: Arc<Inner>,
+    tokens: u64,
+}
+
+impl Drop for TokenReservation {
+    fn drop(&mut self) {
+        let mut accounting = self.inner.accounting.lock().expect("accounting poisoned");
+        accounting.tokens_reserved = accounting.tokens_reserved.saturating_sub(self.tokens);
+    }
 }
 
 /// Cancellation-safe committed-memory reservation. Async spawn admission crosses
@@ -1444,6 +1461,8 @@ struct ManagedGenerationInvocation {
     generated_tokens: u64,
     disposition: Option<ManagedGenerationDisposition>,
     usage_committed: bool,
+    /// Given back when the tokens that were written are booked.
+    reservation: Option<TokenReservation>,
     /// Set by the first attempt to send the end, because the id also gives the event its time.
     terminal_event_id: Option<Uuid>,
     terminal_emitted: bool,
@@ -3417,6 +3436,22 @@ impl SwarmCoordinator {
     }
 
     /// Record token/cost usage against the run budget.
+    pub(crate) fn reserve_tokens(&self, tokens: u64) -> SwarmResult<TokenReservation> {
+        let limit = self.inner.budget().max_total_tokens;
+        let mut accounting = self.inner.accounting.lock().expect("accounting poisoned");
+        let taken = accounting.tokens_used.saturating_add(accounting.tokens_reserved);
+        if limit.is_some_and(|limit| taken.saturating_add(tokens) > limit) {
+            return Err(SwarmError::BudgetExhausted {
+                dimension: "tokens".to_string(),
+            });
+        }
+        accounting.tokens_reserved = accounting.tokens_reserved.saturating_add(tokens);
+        Ok(TokenReservation {
+            inner: Arc::clone(&self.inner),
+            tokens,
+        })
+    }
+
     pub fn record_usage(&self, tokens: u64, cost_micros: u64) {
         let mut acc = self.inner.accounting.lock().expect("accounting poisoned");
         acc.tokens_used = acc.tokens_used.saturating_add(tokens);
@@ -3787,6 +3822,7 @@ impl SwarmCoordinator {
                 spawn_generation: self.inner.checkout_lease_generation.fetch_add(1, Ordering::SeqCst) + 1,
                 routing_attempt: request.routing_attempt.clone(),
                 process_engine_kind: live.ledger_engine_kind_override.unwrap_or_else(|| process_engine_kind_for_request(request)),
+                paid_cloud: request.provider == Some(ProviderKind::ByokCloud),
                 llm_client: live.llm_client,
                 ready_hook: live.ready_hook,
                 _checkout_lease: None,
@@ -6211,27 +6247,15 @@ impl SwarmCoordinator {
         invocation_context: Option<LlmInvocationContext>,
         requires_current_validator: bool,
     ) -> SwarmResult<TokenStream> {
-        let remaining = self.remaining();
-        if remaining.tokens_remaining == Some(0) {
-            return Err(SwarmError::LedgerFailed(
-                "generation rejected: run token budget is exhausted".to_string(),
-            ));
+        if self.remaining().cost_micros_remaining == Some(0) {
+            return Err(SwarmError::BudgetExhausted {
+                dimension: "cost".to_string(),
+            });
         }
-        if remaining.cost_micros_remaining == Some(0) {
-            return Err(SwarmError::LedgerFailed(
-                "generation rejected: run cost budget is exhausted".to_string(),
-            ));
-        }
-        if remaining
-            .tokens_remaining
-            .is_some_and(|available| u64::from(request.max_tokens) > available)
-        {
-            return Err(SwarmError::LedgerFailed(format!(
-                "generation max_tokens {} exceeds remaining run token budget {}",
-                request.max_tokens,
-                remaining.tokens_remaining.unwrap_or_default()
-            )));
-        }
+        let mut reservation = Some(self.reserve_tokens(u64::from(request.max_tokens))?);
+        // No provider reports a price, so a paid cloud session cannot be held to a cost limit. It may have
+        // started before the limit was set.
+        let cost_limited = self.inner.budget().max_total_cost_micros.is_some();
         let (llm_client, model_id, cancel) = {
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
             let handle = registry
@@ -6254,6 +6278,11 @@ impl SwarmCoordinator {
                     "session {instance_id} must be Ready before generation; got {:?}",
                     handle.state
                 )));
+            }
+            if cost_limited && handle.paid_cloud {
+                return Err(SwarmError::BudgetExhausted {
+                    dimension: "cost_unmeasured".to_string(),
+                });
             }
             let from = handle.state;
             if let Some(context) = invocation_context.as_ref() {
@@ -6278,6 +6307,7 @@ impl SwarmCoordinator {
                             generated_tokens: 0,
                             disposition: None,
                             usage_committed: false,
+                            reservation: reservation.take(),
                             terminal_event_id: None,
                             terminal_emitted: false,
                         });
@@ -6389,6 +6419,7 @@ impl SwarmCoordinator {
         if !invocation.usage_committed {
             self.record_usage(invocation.generated_tokens, 0);
             invocation.usage_committed = true;
+            invocation.reservation = None;
         }
         if invocation.terminal_emitted {
             return (state, Ok(Some(disposition)));
@@ -6821,15 +6852,8 @@ impl SwarmCoordinator {
         sequence: Vec<u32>,
     ) -> SwarmResult<crate::model_runtime::Score> {
         let token_cost = u64::try_from(sequence.len()).unwrap_or(u64::MAX);
-        if self
-            .remaining()
-            .tokens_remaining
-            .is_some_and(|remaining| token_cost > remaining)
-        {
-            return Err(SwarmError::LedgerFailed(
-                "score rejected: sequence exceeds remaining run token budget".to_string(),
-            ));
-        }
+        Box::pin(self.effective_budget()).await?;
+        let _reservation = self.reserve_tokens(token_cost)?;
         let (client, model_id, spawn_generation) = {
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
             let handle = registry
@@ -6857,6 +6881,7 @@ impl SwarmCoordinator {
         };
         let result = client.score(model_id, sequence).await;
         self.record_usage(token_cost, 0);
+        drop(_reservation);
         match result {
             Ok(score) => {
                 if self.inner.registry.lock().expect("registry poisoned").get(&instance_id)
@@ -7952,13 +7977,17 @@ impl SwarmCoordinator {
                 .get(&instance_id)
                 .filter(|handle| handle.spawn_generation == spawn_generation)
                 .map(|handle| Arc::clone(&handle.runtime));
-            let mut stream = match self.generate_session_managed_generation(
-                instance_id,
-                spawn_generation,
-                generate_request,
-                routing_parent_session_id,
-                persisted_instance_id.clone(),
-            ) {
+            // The limits may have changed since this session was launched.
+            let limits = Box::pin(self.effective_budget()).await;
+            let mut stream = match limits.and_then(|_| {
+                self.generate_session_managed_generation(
+                    instance_id,
+                    spawn_generation,
+                    generate_request,
+                    routing_parent_session_id,
+                    persisted_instance_id.clone(),
+                )
+            }) {
                 Ok(stream) => stream,
                 Err(error) => {
                     // Nothing else ends this session.
@@ -9428,6 +9457,7 @@ impl SwarmCoordinator {
                 ledger_start_override: live.ledger_start_override,
                 ledger_lifecycle: live.ledger_lifecycle,
                 process_engine_kind,
+                paid_cloud: request.provider == Some(ProviderKind::ByokCloud),
                 parent_session_id: request.parent_session_id.clone(),
                 runtime: live.runtime,
                 llm_client: live.llm_client,

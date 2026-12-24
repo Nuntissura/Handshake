@@ -664,23 +664,23 @@ pub const SWARM_LIMITS: [SwarmLimit; 6] = [
     },
     SwarmLimit {
         key: "swarm_max_total_tokens",
-        label: "Tokens in total",
+        label: "Tokens the models write, in total",
         unit: 1,
-        help: "Counted only while the app runs: the count starts again at 0 after a restart. An answer that is already being written can pass the limit.",
+        help: "Counted per run of the app: the count starts again at 0 after a restart. An answer starts only when its longest allowed length still fits.",
         advanced: false,
     },
     SwarmLimit {
         key: "swarm_max_total_cost_micros",
         label: "Cost in total, in your provider's currency",
         unit: 1_000_000,
-        help: "No provider reports what a call costs, so while this is set no paid cloud model that uses your key is started. Command-line tools are not counted.",
+        help: "No provider reports what a call costs, so while this is set no paid cloud model that uses your key is started or asked. Command-line tools are not counted.",
         advanced: false,
     },
     SwarmLimit {
         key: "swarm_max_lifetime_spawns",
         label: "Model sessions started in total",
         unit: 1,
-        help: "Counted only while the app runs: the count starts again at 0 after a restart. It can only lower the built-in ceiling.",
+        help: "Counted per run of the app: the count starts again at 0 after a restart. It can only lower the built-in ceiling.",
         advanced: false,
     },
     SwarmLimit {
