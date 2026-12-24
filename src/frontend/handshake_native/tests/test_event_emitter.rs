@@ -1953,24 +1953,12 @@ fn event_emitter_native_editor_round_trip() {
         .timeout(std::time::Duration::from_secs(8))
         .build()
         .expect("build bounded MT-036 HTTP client");
+    // The shared fixture also opens the first workspace: before that the backend refuses its routes.
+    let workspace = managed_backend.create_workspace(&format!("MT036 {marker}"))["id"]
+        .as_str()
+        .expect("created workspace id")
+        .to_owned();
     let (workspace, document_id, _doc_version, canvas_id, source_block_id) = runtime.block_on(async {
-        let response = managed_backend.authenticated(http
-            .post(format!("{base}/workspaces")))
-            .header("x-hsk-actor-id", &actor)
-            .header("x-hsk-actor-kind", "human")
-            .json(&serde_json::json!({"name": format!("MT036 {marker}")}))
-            .send()
-            .await
-            .expect("create isolated workspace request");
-        let status = response.status();
-        let workspace_body: serde_json::Value =
-            response.json().await.expect("create workspace JSON");
-        assert!(status.is_success(), "create workspace -> {status}: {workspace_body}");
-        let workspace = workspace_body["id"]
-            .as_str()
-            .expect("created workspace id")
-            .to_owned();
-
         let identified = |request: reqwest::RequestBuilder| {
             managed_backend.authenticated(request)
                 .header("x-hsk-actor-id", &actor)

@@ -2505,8 +2505,7 @@ fn run_swarm_edit_live_conflict_merge_search_and_receipts() {
     // binding too, so the automatic `document_saved` events polled for below can be ingested at all.
     // Nothing here weakens the boundary: an absent, forged, or stale binding still fails closed.
     let _binding_root = Mt043NativeBindingRoot::install(&nonce);
-    let native_binding = interconnect_support::RealNativeMcpBinding::publish();
-    let session_token = native_binding.token().to_owned();
+    let _native_binding = interconnect_support::RealNativeMcpBinding::publish();
     let live = interconnect_support::require_reachable_backend();
     interconnect_support::backend_proof_support::publish_cleanup_account(&live, &nonce);
     let cleanup_account = interconnect_support::backend_proof_support::CleanupAccount {
@@ -3426,22 +3425,20 @@ fn run_swarm_edit_live_conflict_merge_search_and_receipts() {
             let fr_deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 app_harness.run_steps(1);
-                // MT-115 / MT-109: the read is capability-gated, so present the genuine native-MCP
-                // credential — an unauthenticated read is `401` and reads back as "no rows arrived".
+                // The read needs the account session and its channel credential.
                 //
-                // The `actor_id=` filter is deliberately GONE. MT-109 made the recorder actor
-                // SERVER-derived (`handshake-native:{pid}:{birth}`), so filtering on the document
+                // The `actor_id=` filter is deliberately GONE. The recorder actor is SERVER-derived
+                // (the principal of the signed-in account), so filtering on the document
                 // save's own `x-hsk-actor-id` matches zero rows even when the event landed
                 // perfectly. Per-agent attribution now lives in the immutable native payload
                 // (`save_receipt_event_id` + run ids), which is what this loop already selects on and
                 // what the assertions below compare; the server-derived recorder identity is
                 // asserted separately.
                 let rows: serde_json::Value = runtime.block_on(async {
-                    http.get(format!(
+                    live.authenticated(http.get(format!(
                         "{}/api/flight_recorder?wsid={workspace_id}",
                         live.base
-                    ))
-                    .header("x-hsk-session-token", session_token.as_str())
+                    )))
                     .send()
                     .await
                     .expect("FR GET")
@@ -3479,9 +3476,8 @@ fn run_swarm_edit_live_conflict_merge_search_and_receipts() {
             poll_flight_recorder(&merge_attribution.actor_id, &merge_receipt),
         )
     };
-    // MT-115 / MT-109 attribution: the recorder actor is derived from the AUTHENTICATED native-MCP
-    // session, never from the client. Assert the durable attribution IS the server-derived native
-    // identity and is NOT the client-supplied save actor — the exact property MT-109 exists to hold.
+    // MT-109 / MT-111 attribution: the recorder actor is the principal of the signed-in account,
+    // never the client-supplied save actor.
     for (row, save_actor_id) in [
         (&automatic_fr, &app_attribution.actor_id),
         (&automatic_merge_fr, &merge_attribution.actor_id),
@@ -3489,10 +3485,7 @@ fn run_swarm_edit_live_conflict_merge_search_and_receipts() {
         let recorder_actor = row["payload"]["actor_id"]
             .as_str()
             .expect("native-editor Flight Recorder row carries a server-derived actor id");
-        assert!(
-            recorder_actor.starts_with("handshake-native:"),
-            "MT-109 requires the recorder actor to be the authenticated native session, got {recorder_actor}"
-        );
+        assert_eq!(recorder_actor, live.account_context.principal_id);
         assert_ne!(
             recorder_actor, save_actor_id,
             "the client-supplied document-save actor must never become the recorder attribution"

@@ -1421,7 +1421,7 @@ fn wait_for_health(
 }
 
 impl LiveBackend {
-    fn logout_account_bounded(&self) -> Result<(), String> {
+    pub fn logout_account_bounded(&self) -> Result<(), String> {
         if self.account_logout_complete.get() {
             return Ok(());
         }
@@ -1444,9 +1444,13 @@ impl LiveBackend {
                 self.account_logout_complete.set(true);
                 Ok(())
             }
-            _ => {
+            other => {
                 self.preserve_runtime_roots.set(true);
-                Err("owned fixture session/vault cleanup remains unverified; retain diagnostics for recovery".to_owned())
+                let reason = match other {
+                    Ok(Err(error)) => error,
+                    _ => "the sign-out panicked".to_owned(),
+                };
+                Err(format!("owned fixture session/vault cleanup remains unverified; retain diagnostics for recovery: {reason}"))
             }
         }
     }
