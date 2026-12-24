@@ -11272,6 +11272,45 @@ mod tests {
         assert_eq!(rejected["review_state"], "rejected");
     }
 
+    /// A screenshot is larger than axum's default request limit: the account's import route takes it and
+    /// the stored bytes come back unchanged.
+    #[cfg(feature = "os-keychain")]
+    #[tokio::test]
+    async fn a_screenshot_sized_picture_is_stored_and_read_back_through_the_account_routes() {
+        let binding = LoomCreateBinding::new();
+        let (state, _store) = setup_state().await.unwrap();
+        let (router, headers, ws) = owned_loom_session(&state, &binding).await;
+        let mut seed = 1u32;
+        let picture = image::RgbImage::from_fn(900, 900, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgb([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        assert!(png.len() > 2 * 1024 * 1024);
+
+        let (status, imported) = loom_create_request(
+            &router,
+            "POST",
+            &format!("/workspaces/{ws}/loom/import"),
+            &headers,
+            serde_json::json!({"bytes_b64": STANDARD.encode(&png), "original_filename": "screenshot.png", "mime": "image/png"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "picture import: {imported}");
+        let asset_id = imported["asset_id"].as_str().unwrap();
+        let (status, stored) = c3_raw_request(
+            &router,
+            "GET",
+            &format!("/workspaces/{ws}/assets/{asset_id}/content"),
+            &headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(stored == png, "the stored picture differs: {} of {} bytes", stored.len(), png.len());
+    }
+
     #[cfg(feature = "os-keychain")]
     #[tokio::test]
     async fn mt109_c3_record_user_assets_collections_and_views() {
