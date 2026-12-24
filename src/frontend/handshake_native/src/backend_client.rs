@@ -7431,7 +7431,8 @@ pub type TagListCell = Arc<Mutex<VecDeque<TagListDelivery>>>;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TagNameResolution {
-    Missing,
+    /// With braces, because serde lets unknown fields of a unit variant through.
+    Missing {},
     Resolved { block_id: String },
     Ambiguous { block_ids: Vec<String> },
 }
@@ -7451,7 +7452,7 @@ fn parse_tag_name_resolution(value: serde_json::Value) -> Result<TagNameResoluti
     let result: TagNameResolution = serde_json::from_value(value)
         .map_err(|error| AppError::Parse(error.to_string()))?;
     let valid = match &result {
-        TagNameResolution::Missing => true,
+        TagNameResolution::Missing {} => true,
         TagNameResolution::Resolved { block_id } => !block_id.is_empty(),
         TagNameResolution::Ambiguous { block_ids } => block_ids.len() >= 2
             && block_ids.iter().all(|id| !id.is_empty())
@@ -14106,7 +14107,7 @@ mod tests {
             }
             .with_model_operation_context(
                 lease
-                    .then(|| ModelOperationContext::new("model-session", "lease"))
+                    .then(|| ModelOperationContext::new_with_thread("model-session", "lease", "thread"))
                     .as_ref(),
             );
             let request = rt.spawn(async move {
@@ -15401,7 +15402,7 @@ mod tests {
     #[test]
     fn tag_name_resolution_parser_preserves_outcomes_and_rejects_malformed_identity() {
         assert_eq!(parse_tag_name_resolution(serde_json::json!({"status":"missing"})).unwrap(),
-            TagNameResolution::Missing);
+            TagNameResolution::Missing {});
         assert_eq!(parse_tag_name_resolution(serde_json::json!({"status":"resolved","block_id":"exact-id"})).unwrap(),
             TagNameResolution::Resolved { block_id: "exact-id".into() });
         assert_eq!(parse_tag_name_resolution(serde_json::json!({"status":"ambiguous","block_ids":["a","b"]})).unwrap(),
@@ -17612,14 +17613,6 @@ pub struct ModelOperationContext {
 }
 
 impl ModelOperationContext {
-    pub fn new(session_id: impl Into<String>, lease_claim_id: impl Into<String>) -> Self {
-        Self {
-            session_id: session_id.into(),
-            lease_claim_id: lease_claim_id.into(),
-            thread_id: String::new(),
-        }
-    }
-
     pub fn new_with_thread(
         session_id: impl Into<String>,
         lease_claim_id: impl Into<String>,

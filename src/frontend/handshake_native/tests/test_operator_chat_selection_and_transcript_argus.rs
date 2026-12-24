@@ -164,11 +164,15 @@ fn live_author_ids(harness: &Harness<'_, HandshakeApp>) -> Vec<String> {
         .collect()
 }
 
+/// A plain text has its words as value, not as label.
 fn live_labels(harness: &Harness<'_, HandshakeApp>) -> Vec<String> {
     harness
         .root()
         .children_recursive()
-        .filter_map(|n| n.accesskit_node().label())
+        .filter_map(|n| {
+            let node = n.accesskit_node();
+            node.label().or_else(|| node.value().filter(|_| node.role() == egui::accesskit::Role::Label))
+        })
         .collect()
 }
 
@@ -798,7 +802,8 @@ fn rejected_or_cancelled_replacement_selection_cannot_launch_the_previous_model(
         PaneType::OperatorChatLaunch,
         Box::new(OperatorChatLaunchPaneFactory::with_backend(backend.clone())),
     );
-    let mut harness = Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    // Shorter than the 250 ms after which a waiting pane asks for a frame, so that `run` comes to an end.
+    let mut harness = Harness::builder().with_step_dt(0.2).build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.run();
     node_by_author(&harness, "menu-run").click();
     harness.run();
@@ -895,7 +900,8 @@ fn deferred_local_launch_recovery_does_not_accept_stale_or_mismatched_reply_or_c
         }));
         app.set_pane_factory(PaneType::OperatorChatLaunch,
             Box::new(OperatorChatLaunchPaneFactory::with_backend(backend.clone())));
-        let mut harness = Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+        // Shorter than the 250 ms after which a waiting pane asks for a frame, so that `run` comes to an end.
+        let mut harness = Harness::builder().with_step_dt(0.2).build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
         harness.run();
         node_by_author(&harness, "menu-run").click(); harness.run();
         node_by_author(&harness, "menu.models.operator-chat").click(); harness.run();

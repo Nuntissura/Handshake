@@ -224,11 +224,15 @@ async fn load_target_gguf(
     supports_speculative_draft: bool,
 ) -> handshake_core::model_runtime::ModelId {
     use handshake_core::model_runtime::{
-        llama_cpp::gguf_loader::sha256_file, KvCachePolicy, LoadSpec, ModelCapabilities,
-        ModelRuntime, ProviderKind, RuntimeKind, SamplingParams,
+        KvCachePolicy, LoadSpec, ModelCapabilities, ModelRuntime, ProviderKind, RuntimeKind,
+        SamplingParams,
     };
+    use sha2::{Digest, Sha256};
 
-    let sha = sha256_file(path).expect("compute sha256 of staged GGUF fixture");
+    let mut file = std::fs::File::open(path).expect("open staged GGUF fixture");
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher).expect("compute sha256 of staged GGUF fixture");
+    let sha = hex::encode(hasher.finalize());
     let spec = LoadSpec {
         artifact_path: path.to_path_buf(),
         sha256_expected: sha,

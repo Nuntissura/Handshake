@@ -30442,7 +30442,7 @@ impl HandshakeApp {
                         }));
                     }
                 }
-                Ok(TagNameResolution::Missing) => {
+                Ok(TagNameResolution::Missing {}) => {
                     self.quick_switcher_nav_status = Some(format!(
                         "Tag '{}' was not found; the reference is unchanged", delivery.canonical_name));
                 }
@@ -41093,6 +41093,9 @@ impl HandshakeApp {
         let kumihimo_owner=self.kumihimo_host.clone();
         let epochs = &mut self.popout_argus_epochs;
         let capturing_snapshot = self.capturing_snapshot;
+        // A detached pane drawn inside the main window belongs to the snapshot of the main window; one with
+        // a window of its own has its own snapshot.
+        let drawn_inside = self.frame_ctx.as_ref().is_some_and(|ctx| ctx.embed_viewports());
         let mut descriptors: HashMap<PaneId, crate::mcp::ArgusWindowDescriptor> = HashMap::new();
         let _merged_back = self
             .popout_manager
@@ -41114,7 +41117,9 @@ impl HandshakeApp {
                 );
             }, |event| {
                 use crate::popout_window::PopOutLifecycle;
-                if capturing_snapshot { return false; }
+                if capturing_snapshot {
+                    return drawn_inside && matches!(event, PopOutLifecycle::Prepare { open: true, .. });
+                }
                 match event {
                     PopOutLifecycle::Prepare { pane_id, viewport_id, title, open } => {
                         let window_id = crate::popout_window::argus_window_id(pane_id);

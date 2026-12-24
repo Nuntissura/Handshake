@@ -2254,6 +2254,13 @@ fn reqwest_clients_carry_connect_and_request_timeouts() {
         ("WorkspaceSearchClient", "shared_http_client"),
         ("RichDocClient", "shared_http_client"),
         ("AtelierClient", "shared_http_client"),
+        ("SwarmLaneDiagnosticsClient", "shared_http_client"),
+        ("ArgusActionReceiptClient", "shared_http_client"),
+        ("UserManualClient", "shared_http_client"),
+        ("ModelRuntimeRegistryClient", "shared_http_client"),
+        ("ConsoleStreamClient", "shared_http_client"),
+        ("CloudAccessClient", "shared_http_client"),
+        ("OperatorChatClient", "shared_http_client"),
     ];
     let discovered = reqwest_owning_client_names(&client_src);
     let expected_names: std::collections::BTreeSet<_> = expected_clients
