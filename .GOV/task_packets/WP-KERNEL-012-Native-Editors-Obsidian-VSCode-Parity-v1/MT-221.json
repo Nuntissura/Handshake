@@ -47,7 +47,7 @@
     "title": "Legacy app census and Vulkan switch-over evidence",
     "group": "GUI-VULKAN",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "parent": {
     "wp_contract_revision": 1,
@@ -674,7 +674,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-24T21:09:27Z",
   "legacy_app_census_and_retirement_sequence_20261129": {
     "recorded_on": "2026-11-29",
     "recorded_by": "Orchestrator with the census author, independent dependency specialist and independent adversarial reviewer",
@@ -750,5 +750,30 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "legacy_app_census_20261224": {
+    "recorded_at_utc": "2026-12-24T21:09:27Z",
+    "made_by": "agent ae55a7cb5e70fb3d8, on the order of the host lead; recorded by the papers agent af7b957f013b5deab",
+    "ref": "WP-KERNEL-012-MT-221-legacy-app-census-1074f2baf.json",
+    "sha256": "e4d10dffe2bdd6eee0acc2af86eb62c313d9973e5af1abcfbb04141c4c276cee",
+    "bytes": 61075,
+    "hash_note": "Hash and size are those of the file as stored in git (LF line ends). A checkout that writes CRLF changes both on disk.",
+    "pins": {
+      "product_commit": "1074f2baf8dbe32f3de362e27616c7284451d212",
+      "app_tree": "4a721a58049c79a994fc2e4c38360ed6d6d5737a"
+    },
+    "rows": 40,
+    "status_counts": {
+      "native": 13,
+      "partial": 10,
+      "wp017": 1,
+      "gap": 11,
+      "not_reachable": 3,
+      "dev_only": 1,
+      "no_behavior": 1
+    },
+    "earlier_census": "The census in #/legacy_app_census_and_retirement_sequence_20261129/census (sha256 d934d178..., product commit 7ce0891a) is not at its recorded path and was never in git. It is NOT reconstructed; its 2890 behaviour rows are not carried over.",
+    "limits": "S1, static: no row has observed proof, nothing was built or run, and no drop is approved. It closes none of AC221-1 to AC221-4.",
+    "checked_here": "Hash, size, row counts, and the product commit and app tree in git. The rows themselves were not read again against the code."
   }
 }
