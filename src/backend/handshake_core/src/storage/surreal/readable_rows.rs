@@ -3,16 +3,17 @@
 //! The store asks the select permission of a table for every row that a statement looks at, some milliseconds each, so a
 //! look through a whole workspace in the name of the reader takes longer than the app waits. Here the store owner reads
 //! the login, its grants and the resources once and applies the same conditions to all rows together. A search then looks
-//! at the texts of these rows only, and reads what it returns once more in the name of the reader.
+//! at the texts of these rows only, and reads what it returns once more in the name of the reader. A graph has too many
+//! rows for that second read: it returns the rows that this file worked out.
 //!
 //! The conditions are those of schema.surql: `fn::mt109_has_grant`, `fn::mt109_has_workspace_access`,
 //! `fn::mt109_source_read`, `fn::mt120_document_access`, `fn::mt120_loom_block_access`, `fn::mt120_index_source_read`,
-//! `fn::mt120_entity_read` and the select permissions of `loom_blocks`, `knowledge_rich_documents` and
-//! `knowledge_entities`. A change there needs the same change here; the test at the end compares both.
+//! `fn::mt120_entity_read`, `fn::mt120_loom_endpoint_access` and the select permissions of `loom_blocks`, `loom_edges`,
+//! `loom_block_knowledge_bridge`, `knowledge_rich_documents` and `knowledge_entities`. A change there needs the same change here; the test at the end compares both.
 
 use std::collections::{HashMap, HashSet};
 
-use surrealdb::types::{RecordId, RecordIdKey, SurrealValue};
+use surrealdb::types::{RecordId, RecordIdKey, SurrealValue, Value as StoredValue};
 
 use super::{SurrealDataContext, SurrealStorage, SurrealStorageError};
 
@@ -146,6 +147,9 @@ pub(super) struct ReadableRows {
     pub(super) saved_views: bool,
     pub(super) documents: Vec<String>,
     sources: HashSet<String>,
+    /// Blocks (`fn::mt120_loom_block_access`) and documents (`fn::mt120_document_access`) readable as files.
+    file_blocks: HashSet<String>,
+    file_documents: HashSet<String>,
 }
 
 struct Rights {
@@ -270,6 +274,7 @@ pub(super) async fn readable_rows(
         }
         if of_files && rights.grant(resource, "read", "fs.read") {
             readable.notes.push(id.clone());
+            readable.file_documents.insert(id.clone());
             documents.insert(id);
         }
         if of_files && rights.grant(resource, "update", "fs.write") {
@@ -281,9 +286,11 @@ pub(super) async fn readable_rows(
         let id = &resource.external_resource_id;
         match resource.resource_kind.as_str() {
             "loom_block" if in_workspace(resource) => {
-                if (of_sources && rights.source_grant(resource))
-                    || (of_files && rights.grant(resource, "read", "fs.read"))
-                {
+                let as_file = of_files && rights.grant(resource, "read", "fs.read");
+                if as_file {
+                    readable.file_blocks.insert(id.clone());
+                }
+                if as_file || (of_sources && rights.source_grant(resource)) {
                     readable.blocks.push(id.clone());
                 }
             }
@@ -397,6 +404,142 @@ where
         },
     )
     .await
+}
+
+/// What the select permission of `loom_edges` asks about a connection.
+#[derive(SurrealValue)]
+struct EdgeEnds {
+    edge_id: String,
+    edge_type: String,
+    source_block_id: RecordId,
+    target_block_id: RecordId,
+    source_block_document: Option<RecordId>,
+    target_block_document: Option<RecordId>,
+    source_document_id: Option<String>,
+    last_actor_kind: String,
+    last_actor_id: Option<String>,
+    edit_event_id: String,
+}
+
+impl ReadableRows {
+    /// Only what belongs to the blocks `ids`, for a read of these blocks. All saved views stay.
+    pub(super) fn among(&self, ids: &HashSet<&str>) -> Self {
+        let only = |all: &[String]| {
+            all.iter()
+                .filter(|id| ids.contains(id.as_str()))
+                .cloned()
+                .collect()
+        };
+        Self {
+            blocks: only(&self.blocks),
+            notes: only(&self.notes),
+            edited_notes: only(&self.edited_notes),
+            saved_views: self.saved_views,
+            ..Self::default()
+        }
+    }
+
+    /// `fn::mt120_loom_endpoint_access` with `read` and `fs.read`, for a block of the workspace.
+    fn endpoint(&self, block: &RecordId, document: Option<&RecordId>) -> bool {
+        text_key(block).is_some_and(|block| match document {
+            None => self.file_blocks.contains(block),
+            Some(document) => {
+                text_key(document) == Some(block) && self.file_documents.contains(block)
+            }
+        })
+    }
+
+    /// The select permission of `loom_edges`, for two blocks of the workspace.
+    fn edge(&self, edge: &EdgeEnds) -> bool {
+        const OF_DOCUMENT_LINKS: &str = "knowledge_rich_document_backlink_projection";
+        let target_document = edge.target_block_document.as_ref();
+        if edge.last_actor_id.as_deref() != Some(OF_DOCUMENT_LINKS) {
+            return self.endpoint(&edge.source_block_id, edge.source_block_document.as_ref())
+                && self.endpoint(&edge.target_block_id, target_document);
+        }
+        let Some(source_document) = edge.source_document_id.as_deref() else {
+            return false;
+        };
+        edge.source_block_document.as_ref().and_then(text_key) == Some(source_document)
+            && edge.edge_type == "mention"
+            && edge.last_actor_kind == "SYSTEM"
+            && edge.edge_id.starts_with("KDLNK-")
+            && edge.edit_event_id == "00000000-0000-0000-0000-000000000000"
+            && self.file_documents.contains(source_document)
+            && match target_document.map(text_key) {
+                Some(document) => document.is_some_and(|id| self.file_documents.contains(id)),
+                None => self.endpoint(&edge.target_block_id, None),
+            }
+    }
+}
+
+/// The connections between blocks of the workspace that the reader may read.
+pub(super) async fn owner_edges<R: SurrealValue>(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    readable: Option<&ReadableRows>,
+) -> Result<Vec<R>, SurrealStorageError> {
+    let workspace = WorkspaceBinding {
+        workspace: RecordId::new("workspaces", workspace_id.to_owned()),
+    };
+    let statement = if readable.is_some() {
+        "SELECT *, source_block_id.source_rich_document_id AS source_block_document, target_block_id.source_rich_document_id AS target_block_document FROM loom_edges WHERE workspace_id = $workspace AND source_block_id.workspace_id = workspace_id AND target_block_id.workspace_id = workspace_id;"
+    } else {
+        "SELECT * FROM loom_edges WHERE workspace_id = $workspace;"
+    };
+    let mut edges = Vec::new();
+    for row in owner_rows::<StoredValue, _>(storage, statement, workspace).await? {
+        if let Some(readable) = readable {
+            let ends = EdgeEnds::from_value(row.clone())?;
+            if !readable.edge(&ends) {
+                continue;
+            }
+        }
+        edges.push(R::from_value(row)?);
+    }
+    Ok(edges)
+}
+
+#[derive(SurrealValue)]
+struct BlockEntityRow {
+    block_id: RecordId,
+    entity_id: RecordId,
+    document: Option<RecordId>,
+    content_type: Option<String>,
+    in_workspace: bool,
+}
+
+/// The entity of each of the blocks `ids`, by the select permission of `loom_block_knowledge_bridge`.
+pub(super) async fn owner_block_entities(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    readable: Option<&ReadableRows>,
+    ids: &[String],
+) -> Result<HashMap<String, String>, SurrealStorageError> {
+    let rows: Vec<BlockEntityRow> = owner_records(
+        storage,
+        "SELECT block_id, entity_id, block_id.source_rich_document_id AS document, block_id.content_type AS content_type, (block_id.workspace_id = workspace_id) AS in_workspace FROM $records WHERE workspace_id = $workspace;",
+        workspace_id,
+        "loom_block_knowledge_bridge",
+        ids,
+    )
+    .await?;
+    let may_read = |row: &BlockEntityRow, block: &str| {
+        readable.is_none_or(|readable| {
+            readable.file_blocks.contains(block)
+                || (row.in_workspace
+                    && ((readable.saved_views && row.content_type.as_deref() == Some("view_def"))
+                        || (row.document.as_ref().and_then(text_key) == Some(block)
+                            && readable.file_documents.contains(block))))
+        })
+    };
+    Ok(rows
+        .iter()
+        .filter_map(|row| {
+            let (block, entity) = (text_key(&row.block_id)?, text_key(&row.entity_id)?);
+            may_read(row, block).then(|| (block.to_owned(), entity.to_owned()))
+        })
+        .collect())
 }
 
 #[derive(SurrealValue)]
@@ -527,11 +670,19 @@ mod tests {
         blocks: BTreeSet<String>,
         documents: BTreeSet<String>,
         entities: BTreeSet<String>,
+        edges: BTreeSet<String>,
+        /// The blocks whose entity may be read.
+        with_entity: BTreeSet<String>,
     }
 
     #[derive(SurrealValue)]
     struct BlockId {
         block_id: String,
+    }
+
+    #[derive(SurrealValue)]
+    struct EdgeId {
+        edge_id: String,
     }
 
     async fn change(storage: &SurrealStorage, statement: &str, bindings: serde_json::Value) {
@@ -628,10 +779,21 @@ mod tests {
                 .await?;
                 let entities =
                     readable_entities(storage, workspace, Some(&readable), "symbol").await?;
+                let edges = owner_edges::<EdgeId>(storage, workspace, Some(&readable)).await?;
+                let every_block = owner_blocks::<BlockId>(storage, workspace, None, |row| {
+                    row.block_id.as_str()
+                })
+                .await?;
+                let every_block: Vec<String> =
+                    every_block.into_iter().map(|row| row.block_id).collect();
+                let with_entity =
+                    owner_block_entities(storage, workspace, Some(&readable), &every_block).await?;
                 Ok::<_, SurrealStorageError>(Rows {
                     blocks,
                     documents: documents.into_iter().collect(),
                     entities: entities.into_iter().collect(),
+                    edges: edges.into_iter().map(|row| row.edge_id).collect(),
+                    with_entity: with_entity.into_keys().collect(),
                 })
             })
             .await
@@ -647,7 +809,9 @@ mod tests {
                         Ok(Rows {
                             blocks: ids(database.query_values("SELECT VALUE block_id FROM loom_blocks WHERE workspace_id = type::record('workspaces', $id);", named.clone()).await?),
                             documents: ids(database.query_values("SELECT VALUE rich_document_id FROM knowledge_rich_documents WHERE workspace_id = type::record('workspaces', $id) AND deleted_at = NONE;", named.clone()).await?),
-                            entities: ids(database.query_values("SELECT VALUE entity_id FROM knowledge_entities WHERE workspace_id = type::record('workspaces', $id) AND entity_kind = 'symbol' AND lifecycle_state = 'active';", named).await?),
+                            entities: ids(database.query_values("SELECT VALUE entity_id FROM knowledge_entities WHERE workspace_id = type::record('workspaces', $id) AND entity_kind = 'symbol' AND lifecycle_state = 'active';", named.clone()).await?),
+                            edges: ids(database.query_values("SELECT VALUE edge_id FROM loom_edges WHERE workspace_id = type::record('workspaces', $id);", named.clone()).await?),
+                            with_entity: ids(database.query_values("SELECT VALUE record::id(block_id) FROM loom_block_knowledge_bridge WHERE workspace_id = type::record('workspaces', $id);", named).await?),
                         })
                     })
                 }),
@@ -864,6 +1028,28 @@ mod tests {
             .await;
         }
 
+        // Connections: made by a person, and made from the links of a document (`KDLNK-`), one of these with a wrong mark.
+        const BY_PERSON: Option<&str> = None;
+        const BY_LINKS: Option<&str> = Some("knowledge_rich_document_backlink_projection");
+        for (edge, source, target, by) in [
+            ("edge-file-document", &by_file, read, BY_PERSON),
+            ("edge-file-memory", &by_file, &by_memory, BY_PERSON),
+            ("edge-document-changed", read, changed, BY_PERSON),
+            ("edge-view-file", &view, &by_file, BY_PERSON),
+            ("KDLNK-document-document", read, older, BY_LINKS),
+            ("KDLNK-document-file", read, &by_file, BY_LINKS),
+            ("KDLNK-document-memory", read, memory, BY_LINKS),
+            ("KDLNK-changed-document", changed, read, BY_LINKS),
+            ("unmarked-document-file", read, &by_file, BY_LINKS),
+        ] {
+            change(
+                &storage,
+                "CREATE type::record('loom_edges', $id) SET edge_id = $id, workspace_id = type::record('workspaces', $workspace), source_block_id = type::record('loom_blocks', $source), target_block_id = type::record('loom_blocks', $target), edge_type = 'mention', created_by = 'user', last_actor_id = $by ?? NONE, source_document_id = IF $by = NULL { NONE } ELSE { $source };",
+                json!({"id": edge, "workspace": workspace, "source": source, "target": target, "by": by}),
+            )
+            .await;
+        }
+
         assert_eq!(
             rows(&reader, "no right on the workspace").await,
             Rows::default()
@@ -876,6 +1062,17 @@ mod tests {
         );
         assert_eq!(of_files.documents, set(&[read, older]));
         assert!(of_files.entities.is_empty());
+        assert_eq!(
+            of_files.edges,
+            [
+                "edge-file-document",
+                "KDLNK-document-document",
+                "KDLNK-document-file"
+            ]
+            .map(str::to_owned)
+            .into_iter()
+            .collect()
+        );
         give(&reader, Workspace, &workspace, Read, &["memory.read"]).await;
         let all = rows(&reader, "files and memory").await;
         assert_eq!(

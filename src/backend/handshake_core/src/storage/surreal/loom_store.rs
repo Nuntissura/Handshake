@@ -4060,15 +4060,48 @@ async fn blocks_as_reader(
         .map_err(StorageError::from)?
 }
 
-#[derive(SurrealValue)]
-struct LoomBridgeRow {
-    block_id: RecordId,
-    entity_id: RecordId,
+/// The parts of a graph that are read only once, see [`readable_rows`].
+struct GraphRows {
+    readable: Option<ReadableRows>,
+    edges: Vec<LoomEdge>,
 }
 
-async fn assemble_loom_graph(
-    db: &SurrealDataContext<'_>,
+impl GraphRows {
+    async fn read(storage: &SurrealStorage, workspace_id: &str) -> StorageResult<Self> {
+        let readable = readable_rows::readable_rows(storage, workspace_id)
+            .await
+            .map_err(map_err)?;
+        let edges = readable_rows::owner_edges(storage, workspace_id, readable.as_ref())
+            .await
+            .map_err(map_err)?
+            .into_iter()
+            .map(edge_to_domain)
+            .collect::<StorageResult<_>>()?;
+        Ok(Self { readable, edges })
+    }
+}
+
+async fn graph_blocks(
+    storage: &SurrealStorage,
     workspace_id: &str,
+    readable: Option<&ReadableRows>,
+) -> StorageResult<Vec<LoomBlock>> {
+    readable_rows::owner_blocks(storage, workspace_id, readable, |row: &BlockRow| {
+        row.block_id.as_str()
+    })
+    .await
+    .map_err(map_err)?
+    .into_iter()
+    .map(block_to_domain)
+    .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn assemble_loom_graph(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    rows: GraphRows,
+    blocks: Vec<LoomBlock>,
     node_ids: &[String],
     depth_by_id: &HashMap<String, u32>,
     edge_types: &[LoomEdgeType],
@@ -4085,15 +4118,14 @@ async fn assemble_loom_graph(
     }
     let node_set: HashSet<&str> = node_ids.iter().map(String::as_str).collect();
     let allowed: HashSet<&str> = edge_types.iter().map(LoomEdgeType::as_str).collect();
-    let mut blocks: HashMap<String, LoomBlock> = workspace_blocks(db, workspace_id)
-        .await?
+    let mut blocks: HashMap<String, LoomBlock> = blocks
         .into_iter()
         .filter(|block| node_set.contains(block.block_id.as_str()))
         .map(|block| (block.block_id.clone(), block))
         .collect();
     let mut edges = Vec::new();
     let mut degree: HashMap<String, u32> = HashMap::new();
-    let mut domain_edges = workspace_edges(db, workspace_id).await?;
+    let mut domain_edges = rows.edges;
     domain_edges.sort_by(|left, right| {
         left.created_at
             .cmp(&right.created_at)
@@ -4110,24 +4142,14 @@ async fn assemble_loom_graph(
             edges.push(LoomGraphEdge { edge, stale });
         }
     }
-    let bridges = db
-        .query_values::<LoomBridgeRow, _>(
-            "SELECT block_id, entity_id FROM loom_block_knowledge_bridge WHERE workspace_id = $workspace;",
-            WorkspaceBinding {
-                workspace: thing("workspaces", workspace_id),
-            },
-        )
-        .await
-        .map_err(map_err)?;
-    let entity_by_block = bridges
-        .into_iter()
-        .map(|row| {
-            Ok((
-                record_key(row.block_id, BLOCKS_TABLE)?,
-                record_key(row.entity_id, "knowledge_entities")?,
-            ))
-        })
-        .collect::<StorageResult<HashMap<_, _>>>()?;
+    let entity_by_block = readable_rows::owner_block_entities(
+        storage,
+        workspace_id,
+        rows.readable.as_ref(),
+        node_ids,
+    )
+    .await
+    .map_err(map_err)?;
     let mut ordered_ids: Vec<_> = blocks.keys().cloned().collect();
     ordered_ids.sort_by(|left, right| {
         depth_by_id
@@ -4159,18 +4181,26 @@ async fn assemble_loom_graph(
     })
 }
 
+/// The blocks around a block. The store owner reads the rows that the reader may read, see [`readable_rows`].
 pub(crate) async fn local_graph(
-    db: &SurrealDataContext<'_>,
+    storage: &SurrealStorage,
     workspace_id: &str,
     start_block_id: &str,
     max_depth: u32,
     edge_types: &[LoomEdgeType],
     node_limit: u32,
 ) -> StorageResult<LoomGraph> {
-    get_loom_block(db, workspace_id, start_block_id).await?;
+    let (workspace, start) = (workspace_id.to_owned(), start_block_id.to_owned());
+    storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move { get_loom_block(&db, &workspace, &start).await })
+        })
+        .await
+        .map_err(StorageError::from)??;
+    let rows = GraphRows::read(storage, workspace_id).await?;
     let allowed: HashSet<&str> = edge_types.iter().map(LoomEdgeType::as_str).collect();
     let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
-    for edge in workspace_edges(db, workspace_id).await? {
+    for edge in &rows.edges {
         if !allowed.is_empty() && !allowed.contains(edge.edge_type.as_str()) {
             continue;
         }
@@ -4179,9 +4209,9 @@ pub(crate) async fn local_graph(
             .or_default()
             .push(edge.target_block_id.clone());
         adjacency
-            .entry(edge.target_block_id)
+            .entry(edge.target_block_id.clone())
             .or_default()
-            .push(edge.source_block_id);
+            .push(edge.source_block_id.clone());
     }
     for neighbors in adjacency.values_mut() {
         neighbors.sort();
@@ -4210,9 +4240,16 @@ pub(crate) async fn local_graph(
     });
     let truncated = node_ids.len() > cap;
     node_ids.truncate(cap);
+    let near = rows
+        .readable
+        .as_ref()
+        .map(|readable| readable.among(&node_ids.iter().map(String::as_str).collect()));
+    let blocks = graph_blocks(storage, workspace_id, near.as_ref()).await?;
     assemble_loom_graph(
-        db,
+        storage,
         workspace_id,
+        rows,
+        blocks,
         &node_ids,
         &depth_by_id,
         edge_types,
@@ -4222,8 +4259,9 @@ pub(crate) async fn local_graph(
     .await
 }
 
+/// The whole graph of a workspace, read like [`local_graph`].
 pub(crate) async fn global_graph(
-    db: &SurrealDataContext<'_>,
+    storage: &SurrealStorage,
     workspace_id: &str,
     edge_types: &[LoomEdgeType],
     node_limit: u32,
@@ -4232,12 +4270,13 @@ pub(crate) async fn global_graph(
     let allowed: HashSet<&str> = edge_types.iter().map(LoomEdgeType::as_str).collect();
     let mut degree = HashMap::<String, u32>::new();
     let mut connected = HashSet::new();
-    for edge in workspace_edges(db, workspace_id).await? {
+    let rows = GraphRows::read(storage, workspace_id).await?;
+    for edge in &rows.edges {
         connected.insert(edge.source_block_id.clone());
         connected.insert(edge.target_block_id.clone());
         if allowed.is_empty() || allowed.contains(edge.edge_type.as_str()) {
-            *degree.entry(edge.source_block_id).or_default() += 1;
-            *degree.entry(edge.target_block_id).or_default() += 1;
+            *degree.entry(edge.source_block_id.clone()).or_default() += 1;
+            *degree.entry(edge.target_block_id.clone()).or_default() += 1;
         }
     }
     let mut suppressed_hub_ids: Vec<_> = degree
@@ -4247,7 +4286,7 @@ pub(crate) async fn global_graph(
         .collect();
     suppressed_hub_ids.sort();
     let suppressed: HashSet<&str> = suppressed_hub_ids.iter().map(String::as_str).collect();
-    let mut blocks = workspace_blocks(db, workspace_id).await?;
+    let mut blocks = graph_blocks(storage, workspace_id, rows.readable.as_ref()).await?;
     blocks.retain(|block| !is_unused_content_hub(block, &connected));
     blocks.sort_by(|left, right| {
         right
@@ -4257,8 +4296,8 @@ pub(crate) async fn global_graph(
     });
     let cap = node_limit.clamp(1, crate::storage::LOOM_GLOBAL_GRAPH_MAX_NODE_LIMIT) as usize;
     let mut node_ids: Vec<_> = blocks
-        .into_iter()
-        .map(|block| block.block_id)
+        .iter()
+        .map(|block| block.block_id.clone())
         .filter(|id| !suppressed.contains(id.as_str()))
         .collect();
     let truncated = node_ids.len() > cap;
@@ -4268,8 +4307,10 @@ pub(crate) async fn global_graph(
         .map(|id| (id.clone(), 0_u32))
         .collect::<HashMap<_, _>>();
     assemble_loom_graph(
-        db,
+        storage,
         workspace_id,
+        rows,
+        blocks,
         &node_ids,
         &depth_by_id,
         edge_types,

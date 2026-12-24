@@ -2347,25 +2347,15 @@ impl Database for SurrealDatabase {
         edge_types: &[LoomEdgeType],
         node_limit: u32,
     ) -> StorageResult<LoomGraph> {
-        let workspace_id = workspace_id.to_owned();
-        let start_block_id = start_block_id.to_owned();
-        let edge_types = edge_types.to_vec();
-        self.storage
-            .with_storage_operation(move |database| {
-                Box::pin(async move {
-                    super::loom_store::local_graph(
-                        &database,
-                        &workspace_id,
-                        &start_block_id,
-                        max_depth,
-                        &edge_types,
-                        node_limit,
-                    )
-                    .await
-                })
-            })
-            .await
-            .map_err(StorageError::from)?
+        super::loom_store::local_graph(
+            &self.storage,
+            workspace_id,
+            start_block_id,
+            max_depth,
+            edge_types,
+            node_limit,
+        )
+        .await
     }
 
     async fn global_graph(
@@ -2375,23 +2365,14 @@ impl Database for SurrealDatabase {
         node_limit: u32,
         hub_degree_threshold: u32,
     ) -> StorageResult<LoomGraph> {
-        let workspace_id = workspace_id.to_owned();
-        let edge_types = edge_types.to_vec();
-        self.storage
-            .with_storage_operation(move |database| {
-                Box::pin(async move {
-                    super::loom_store::global_graph(
-                        &database,
-                        &workspace_id,
-                        &edge_types,
-                        node_limit,
-                        hub_degree_threshold,
-                    )
-                    .await
-                })
-            })
-            .await
-            .map_err(StorageError::from)?
+        super::loom_store::global_graph(
+            &self.storage,
+            workspace_id,
+            edge_types,
+            node_limit,
+            hub_degree_threshold,
+        )
+        .await
     }
 
     async fn list_tag_hubs(
