@@ -98,7 +98,13 @@
         "handoffs, recovery checkpoints and leases are really recorded and shown"
       ],
       "until_then": "the page shows latest and earlier runs from the existing routes and says that live control is not there yet",
-      "before": "the old web app is retired"
+      "before": "the old web app is retired",
+      "decision_20261224": {
+        "one_record": "checkpoints, recovery and handoffs are read from the lane store (model_lane.rs); the older functions in state_recovery.rs have no caller in the product and are not wired, they are removed later",
+        "verdict_note": "WP-KERNEL-009 MT-211, MT-213, MT-214 and MT-220 are PASS on store tests although the product never calls what they built; their verdicts are to be looked at again when P11 is done",
+        "also_to_look_at_again": "WP-KERNEL-011 MT-009 (PASS_V1): the native layout was refused by the backend, repaired by schema-11",
+        "basis": "reading by the schema author, not run"
+      }
     }
   ],
   "note_autosave": "with a4e028173df4e211f (after-172-10), because that agent holds the note save code"
