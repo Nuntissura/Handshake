@@ -284,6 +284,26 @@ fn neither(reason: &str, architecture: Option<String>) -> Verdict {
     Verdict { candle: Some(reason.to_owned()), llama_cpp: Some(reason.to_owned()), architecture, context: None }
 }
 
+/// What the llama.cpp of this build loads: `LLM_ARCH_NAMES` of llama-cpp-sys-2 0.1.146. Without the check the
+/// list would promise a model that fails at its first answer. Renew it with that crate.
+const LLAMA_CPP_ARCHITECTURES: &[&str] = &[
+    "llama", "llama4", "deci", "falcon", "grok", "gpt2", "gptj", "gptneox", "mpt", "baichuan", "starcoder",
+    "refact", "bert", "modern-bert", "nomic-bert", "nomic-bert-moe", "neo-bert", "jina-bert-v2",
+    "jina-bert-v3", "eurobert", "bloom", "stablelm", "qwen", "qwen2", "qwen2moe", "qwen2vl", "qwen3",
+    "qwen3moe", "qwen3next", "qwen3vl", "qwen3vlmoe", "qwen35", "qwen35moe", "phi2", "phi3", "phimoe",
+    "plamo", "plamo2", "plamo3", "codeshell", "orion", "internlm2", "minicpm", "minicpm3", "gemma", "gemma2",
+    "gemma3", "gemma3n", "gemma4", "gemma-embedding", "starcoder2", "mamba", "mamba2", "jamba", "falcon-h1",
+    "xverse", "command-r", "cohere2", "dbrx", "olmo", "olmo2", "olmoe", "openelm", "arctic", "deepseek",
+    "deepseek2", "deepseek2-ocr", "chatglm", "glm4", "glm4moe", "glm-dsa", "bitnet", "t5", "t5encoder",
+    "jais", "jais2", "nemotron", "nemotron_h", "nemotron_h_moe", "exaone", "exaone4", "exaone-moe", "rwkv6",
+    "rwkv6qwen2", "rwkv7", "arwkv7", "granite", "granitemoe", "granitehybrid", "chameleon",
+    "wavtokenizer-dec", "plm", "bailingmoe", "bailingmoe2", "dots1", "arcee", "afmoe", "ernie4_5",
+    "ernie4_5-moe", "hunyuan-moe", "hunyuan-dense", "smollm3", "gpt-oss", "lfm2", "lfm2moe", "dream",
+    "smallthinker", "llada", "llada-moe", "seed_oss", "grovemoe", "apertus", "minimax-m2", "cogvlm", "rnd1",
+    "pangu-embedded", "mistral3", "mistral4", "paddleocr", "mimo2", "step35", "llama-embed", "maincoder",
+    "kimi-linear",
+];
+
 fn judge_gguf(file: &Found) -> Verdict {
     let head = match gguf_head(&file.path) {
         Ok(head) => head,
@@ -316,7 +336,9 @@ fn judge_gguf(file: &Found) -> Verdict {
         )),
         other => Some(format!("Candle does not open the {other} architecture.")),
     };
-    Verdict { candle, llama_cpp: None, architecture, context: Some(context) }
+    let llama_cpp = (!LLAMA_CPP_ARCHITECTURES.contains(&name))
+        .then(|| format!("The llama.cpp of this app does not know the {name} architecture yet."));
+    Verdict { candle, llama_cpp, architecture, context: Some(context) }
 }
 
 #[cfg(feature = "candle-runtime-engine")]
@@ -341,7 +363,7 @@ fn candle_position_problem(path: &Path) -> Option<String> {
             "This file needs llama.cpp: Candle does not apply its position scaling and would answer differently."
                 .into(),
         ),
-        None => Some("The file is not a GGUF model that can be read.".into()),
+        None => Some("Candle cannot read the tensors of this file.".into()),
     }
 }
 
