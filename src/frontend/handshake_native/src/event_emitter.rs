@@ -1115,12 +1115,10 @@ impl EventLedgerTransport for RuntimeChatLedgerTransport {
     /// MT-111 / MT-109 envelope contract: `actor_id`, `actor_kind` and `workspace_id` are OMITTED.
     ///
     /// They are no longer client authority. The workspace comes from the `:workspace_id` path segment
-    /// ([`RuntimeChatLedgerTransport::url_for`]) and the actor from the authenticated native-MCP
-    /// binding, and the server fills both into the canonical envelope before the first durable write.
-    /// Omitting rather than echoing them is deliberate: the server-derived actor id is
-    /// `handshake-native:{pid}:{process_birth_fingerprint}`, which this client cannot restate without
-    /// duplicating server identity derivation, and any drift would be rejected `403
-    /// HSK-403-FR-ACTOR-SPOOF`. `event.actor_id` and `event.workspace_id` remain the LOCAL routing and
+    /// ([`RuntimeChatLedgerTransport::url_for`]) and the actor from the signed-in account, and the
+    /// server fills both into the canonical envelope before the first durable write.
+    /// Omitting rather than echoing them is deliberate: any drift from the principal of the account
+    /// session would be rejected `403 HSK-403-FR-ACTOR-SPOOF`. `event.actor_id` and `event.workspace_id` remain the LOCAL routing and
     /// diagnostic identity (workspace-mismatch rejection, error ring, pane rendering).
     fn build_post_body(&self, event: &NativeEditorEvent) -> JsonValue {
         json!({

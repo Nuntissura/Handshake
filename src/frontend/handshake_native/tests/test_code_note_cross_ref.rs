@@ -2848,8 +2848,8 @@ mod live_backend {
             "the fixture must exercise an opaque KnowledgeSource id, not a mock path"
         );
 
-        // Negative identity path: a bare navigation GET is rejected; the product CodeNavClient above
-        // succeeds because its canonical transport attached all required identity headers.
+        // Negative identity path: a navigation GET without a sign-in gets the constant denial of the
+        // account check, which comes before the identity headers are read; the CodeNavClient above signs in.
         let missing_nav_identity = runtime.block_on(async {
             http.get(format!("{}/knowledge/code/symbols/{symbol_id}", live.base))
                 .send()
@@ -2857,7 +2857,7 @@ mod live_backend {
                 .expect("missing-identity nav response")
                 .status()
         });
-        assert_eq!(missing_nav_identity.as_u16(), 400);
+        assert_eq!(missing_nav_identity.as_u16(), 403);
 
         let document_client = KnowledgeDocumentsClient::with_base_url(live.base.clone())
             .with_authenticated_context(live.account_context.clone());

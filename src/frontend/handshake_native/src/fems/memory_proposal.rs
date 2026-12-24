@@ -581,30 +581,11 @@ fn actionable_proposal_rows(
 
 const REVIEW_ACTOR_ID: &str = "native-editor-fems-reviewer";
 
-fn is_canonical_authenticated_native_actor(actor_id: &str) -> bool {
-    let mut parts = actor_id.split(':');
-    let Some(namespace) = parts.next() else {
-        return false;
-    };
-    let Some(pid) = parts.next() else {
-        return false;
-    };
-    let Some(birth_fingerprint) = parts.next() else {
-        return false;
-    };
-    parts.next().is_none()
-        && namespace == "handshake-native"
-        && pid.parse::<u32>().is_ok_and(|value| value > 0)
-        && birth_fingerprint.len() == 64
-        && birth_fingerprint
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 fn validate_review_ack(
     ack: &ProposalReviewAck,
     proposal_id: &str,
     decision: ProposalReviewDecision,
+    principal_id: &str,
 ) -> Result<(), MemoryProposalError> {
     let expected_correlation = format!("fems-memory-proposal-review:{proposal_id}");
     let mismatch = if ack.proposal_id != proposal_id {
@@ -631,9 +612,9 @@ fn validate_review_ack(
             "reviewer_kind expected user, received {}",
             ack.reviewer_kind
         ))
-    } else if !is_canonical_authenticated_native_actor(&ack.actor_id) {
+    } else if principal_id.is_empty() || ack.actor_id != principal_id {
         Some(format!(
-            "actor_id expected handshake-native:<pid>:<sha256-process-birth-fingerprint>, received {}",
+            "actor_id expected the signed-in principal {principal_id}, received {}",
             ack.actor_id
         ))
     } else if ack.correlation_id != expected_correlation {
@@ -1060,7 +1041,11 @@ pub async fn review_proposal(
         .map_err(|error| {
             MemoryProposalError::SubmitFailed(format!("review ack decode: {error}"))
         })?;
-    validate_review_ack(&ack, proposal_id, decision)?;
+    let principal_id = client
+        .authenticated_context
+        .as_ref()
+        .map_or("", |context| context.principal_id.as_str());
+    validate_review_ack(&ack, proposal_id, decision, principal_id)?;
     if decision == ProposalReviewDecision::Approved {
         ack.commit = Some(commit_proposal(workspace_id, proposal_id, client).await?);
     }
@@ -2039,7 +2024,7 @@ mod tests {
             status: "approved".to_owned(),
             decision: ProposalReviewDecision::Approved,
             reviewer_kind: "user".to_owned(),
-            actor_id: format!("handshake-native:4242:{}", "a".repeat(64)),
+            actor_id: "principal-1".to_owned(),
             correlation_id: "fems-memory-proposal-review:proposal-1".to_owned(),
             event_ledger_event_id: "KE-550e8400-e29b-41d4-a716-446655440000".to_owned(),
             flight_recorder_event_id: "550e8400-e29b-41d4-a716-446655440001".to_owned(),
@@ -2052,7 +2037,7 @@ mod tests {
     fn review_ack_must_match_requested_identity_and_durable_receipts() {
         let ack = valid_review_ack();
         assert_eq!(
-            validate_review_ack(&ack, "proposal-1", ProposalReviewDecision::Approved),
+            validate_review_ack(&ack, "proposal-1", ProposalReviewDecision::Approved, "principal-1"),
             Ok(())
         );
 
@@ -2072,7 +2057,7 @@ mod tests {
             let mut mismatched = valid_review_ack();
             mutate(&mut mismatched);
             assert!(matches!(
-                validate_review_ack(&mismatched, "proposal-1", ProposalReviewDecision::Approved),
+                validate_review_ack(&mismatched, "proposal-1", ProposalReviewDecision::Approved, "principal-1"),
                 Err(MemoryProposalError::ReviewAckMismatch(_))
             ));
         }
@@ -2083,13 +2068,13 @@ mod tests {
         let mut committed = valid_review_ack();
         committed.status = "committed".to_owned();
         assert_eq!(
-            validate_review_ack(&committed, "proposal-1", ProposalReviewDecision::Approved),
+            validate_review_ack(&committed, "proposal-1", ProposalReviewDecision::Approved, "principal-1"),
             Ok(())
         );
 
         committed.decision = ProposalReviewDecision::Rejected;
         assert!(matches!(
-            validate_review_ack(&committed, "proposal-1", ProposalReviewDecision::Rejected),
+            validate_review_ack(&committed, "proposal-1", ProposalReviewDecision::Rejected, "principal-1"),
             Err(MemoryProposalError::ReviewAckMismatch(_))
         ));
     }

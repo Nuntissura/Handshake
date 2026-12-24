@@ -472,12 +472,21 @@ impl std::ops::Deref for LiveProofSession {
 impl Drop for LiveProofSession {
     fn drop(&mut self) {
         if let Some(argus) = self.argus.get_mut().take() {
+            self.live.sign_out();
             argus.finish();
         }
     }
 }
 
 impl LiveBackend {
+    /// The backend accepts a sign-out only while the channel binding is published, and finishing the
+    /// Argus driver removes it. A failure is reported again by the drop of the managed backend.
+    fn sign_out(&self) {
+        if let Err(error) = self._managed_backend.logout_account_bounded() {
+            eprintln!("WARN: {error}");
+        }
+    }
+
     fn workspace_ident(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         self._managed_backend
             .authenticated(request)
@@ -1186,6 +1195,7 @@ fn assert_exact_proposal_readback(
     readback: &serde_json::Value,
     proposal_id: &str,
     proposal: &handshake_native::fems::memory_proposal::MemoryWriteProposal,
+    live: &LiveBackend,
 ) {
     assert_eq!(readback["proposal_id"], proposal_id);
     assert!(
@@ -1240,15 +1250,9 @@ fn assert_exact_proposal_readback(
         stored["source"]["workspace_id"],
         proposal.source.workspace_id
     );
-    let authenticated_actor = stored["actor_id"]
-        .as_str()
-        .expect("proposal readback carries authenticated actor_id");
-    assert!(
-        authenticated_actor.starts_with("handshake-native:"),
-        "proposal actor must be derived from the live native MCP binding: {authenticated_actor}"
-    );
+    assert_signed_in_actor(live, &stored["actor_id"]);
     assert_ne!(
-        authenticated_actor, proposal.actor_id,
+        stored["actor_id"], proposal.actor_id,
         "caller-authored proposal actor metadata must not override the authenticated principal"
     );
     assert_eq!(stored["review_gated"], true);
@@ -1731,12 +1735,10 @@ fn assert_same_rfc3339_instant(left: &str, right: &str) {
     );
 }
 
-fn assert_authenticated_native_actor(value: &serde_json::Value) {
-    assert!(
-        value
-            .as_str()
-            .is_some_and(|actor| actor.starts_with("handshake-native:")),
-        "actor identity must be derived from the live MCP binding: {value}"
+fn assert_signed_in_actor(live: &LiveBackend, value: &serde_json::Value) {
+    assert_eq!(
+        value, &live._managed_backend.account_context.principal_id,
+        "the actor must be the principal of the signed-in account"
     );
 }
 
@@ -2864,7 +2866,7 @@ fn proof_fems_02_propose_creates_proposal_and_event() {
         "/workspaces/{workspace_id}/memory/proposals/{}",
         proposal_id
     ));
-    assert_exact_proposal_readback(&proposals_body, &proposal_id, &proposal);
+    assert_exact_proposal_readback(&proposals_body, &proposal_id, &proposal, &live);
 
     let fr_row = live.poll_exact_fr_event(&workspace_id, &proposal_id);
     assert_exact_proposal_and_canonical_fr_ledger(&live, &proposal_id, &workspace_id, &fr_row);
@@ -3063,7 +3065,7 @@ fn proof_fems_review_approval_and_rejection_persist_end_to_end() {
     ));
     assert_eq!(approved["status"], "committed");
     assert_eq!(approved["proposal"]["review"]["decision"], "approved");
-    assert_authenticated_native_actor(&approved["proposal"]["review"]["actor_id"]);
+    assert_signed_in_actor(&live, &approved["proposal"]["review"]["actor_id"]);
     let approved_ledger =
         ledger_row_by_key(&live, &format!("fems-memory-proposal-review:{approved_id}"));
     assert_eq!(approved_ledger["event_type"], "PROMOTION_ACCEPTED");
@@ -3135,7 +3137,7 @@ fn proof_fems_review_approval_and_rejection_persist_end_to_end() {
     let commit_fr = live.poll_exact_commit_fr_event(&workspace_id, &approved_retry_commit);
     let pack_fr = live.poll_exact_pack_fr_event(&workspace_id, &approved_retry_commit);
     assert_eq!(commit_fr["actor"], "human");
-    assert_authenticated_native_actor(&commit_fr["actor_id"]);
+    assert_signed_in_actor(&live, &commit_fr["actor_id"]);
     assert_same_rfc3339_instant(
         commit_fr["timestamp"]
             .as_str()
@@ -3163,7 +3165,7 @@ fn proof_fems_review_approval_and_rejection_persist_end_to_end() {
         &approved_retry.flight_recorder_event_id,
     );
     assert_eq!(approved_fr["actor"], "human");
-    assert_authenticated_native_actor(&approved_fr["actor_id"]);
+    assert_signed_in_actor(&live, &approved_fr["actor_id"]);
     assert_same_rfc3339_instant(
         approved_fr["timestamp"]
             .as_str()
@@ -3207,7 +3209,7 @@ fn proof_fems_review_approval_and_rejection_persist_end_to_end() {
     ));
     assert_eq!(rejected["status"], "rejected");
     assert_eq!(rejected["proposal"]["review"]["decision"], "rejected");
-    assert_authenticated_native_actor(&rejected["proposal"]["review"]["actor_id"]);
+    assert_signed_in_actor(&live, &rejected["proposal"]["review"]["actor_id"]);
     let rejected_ledger =
         ledger_row_by_key(&live, &format!("fems-memory-proposal-review:{rejected_id}"));
     assert_eq!(rejected_ledger["event_type"], "PROMOTION_REJECTED");
@@ -3241,7 +3243,7 @@ fn proof_fems_review_approval_and_rejection_persist_end_to_end() {
         &rejected_retry.flight_recorder_event_id,
     );
     assert_eq!(rejected_fr["actor"], "human");
-    assert_authenticated_native_actor(&rejected_fr["actor_id"]);
+    assert_signed_in_actor(&live, &rejected_fr["actor_id"]);
     assert_same_rfc3339_instant(
         rejected_fr["timestamp"]
             .as_str()
@@ -4044,7 +4046,7 @@ fn proof_fems_03_swarm_drives_fems_via_accesskit() {
     let readback = live.get_json(&format!(
         "/workspaces/{workspace_id}/memory/proposals/{proposal_id}"
     ));
-    assert_exact_proposal_readback(&readback, &proposal_id, &expected);
+    assert_exact_proposal_readback(&readback, &proposal_id, &expected, &live);
     let fr_row = live.poll_exact_fr_event(&workspace_id, &proposal_id);
     assert_exact_proposal_and_canonical_fr_ledger(&live, &proposal_id, &workspace_id, &fr_row);
     let ledger_event_id = fr_row["event_id"]
@@ -4222,6 +4224,7 @@ fn proof_fems_03_swarm_drives_fems_via_accesskit() {
     // requires every receipt to be rebound to an authoritative terminal snapshot with a passing
     // action-specific predicate. A failing run therefore panics here and can never emit
     // "FEMS-03 PROVEN".
+    live.sign_out();
     argus.finish_require_no_indeterminate();
     println!(
         "FEMS-03 PROVEN (live, after the canonical receipt-terminalization gate): {} canonical \
@@ -4288,7 +4291,7 @@ fn proof_fems_04_procedural_proposal_stays_review_gated() {
         "/workspaces/{workspace_id}/memory/proposals/{proposal_id}"
     ));
     assert_eq!(readback["status"], "pending_review");
-    assert_exact_proposal_readback(&readback, &proposal_id, &proposal);
+    assert_exact_proposal_readback(&readback, &proposal_id, &proposal, &live);
     let fr_row = live.poll_exact_fr_event(&workspace_id, &proposal_id);
     assert_exact_proposal_and_canonical_fr_ledger(&live, &proposal_id, &workspace_id, &fr_row);
 
