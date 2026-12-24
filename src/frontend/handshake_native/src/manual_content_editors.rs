@@ -696,16 +696,24 @@ Dropping on editor.rich.text inserts the existing hsLink atom (refKind=media, re
 survives PUT /knowledge/documents/:id/save and a fresh GET, including when the note starts as an empty \
 paragraph with no text leaf. AccessKit 0.21.1 has no StartDrag action: Click on the atelier-item-* ListItem \
 inserts that exact item into the active rich editor, while atelier-item-insert-* and atelier-item-canvas-* \
-remain explicit insert/place controls and pointer users retain typed drag-and-drop. Canvas \
-placement requires an already-published Loom file block carrying a real document_id or asset_id. A raw \
-intake row with no durable relation shows a typed unsupported blocker; the editor never creates an empty \
-synthetic file block. Placement retries reconcile against a fresh board and the backend one-block-per-canvas \
+remain explicit insert/place controls and pointer users retain typed drag-and-drop. Characters are \
+listed from GET /atelier/characters as the same atelier-item-* rows (refKind=character, refValue=character \
+ref). atelier-character-moodboards-* opens one character's moodboard documents from \
+GET /atelier/characters/{id}/documents?doc_type=moodboard, also atelier-item-* rows (refKind=moodboard, \
+refValue=document ref). In CastKit, select an album member, then atelier-ckc-selected-media-insert or \
+atelier-ckc-selected-media-canvas does what dragging that member does. Dropping on a canvas, or Place on \
+Canvas, makes the Loom block the item lacks: media is imported with POST /workspaces/{id}/loom/import (an \
+intake item only when its source_path is a file on this computer, not a source:// or artifact:// \
+reference; an album member from its Atelier bytes) and an intake item then records \
+it with PUT /atelier/intake/items/{item_id}/loom-projection; a character or moodboard gets one note card \
+named after it. A second placement reuses the same block and card. The import route refuses large files \
+(a JSON body over 2 MB, so roughly 1.5 MB of media) and the canvas status says the file is too large. \
+Albums, folders, source URLs and character sheets can be dragged into notes but not placed on a canvas. \
+The editor never creates an empty synthetic file block. Placement retries reconcile against a fresh board and the backend one-block-per-canvas \
 uniqueness constraint before reporting success or registering undo. Async placement completion is keyed by \
 workspace_id plus canvas_id: a late success/failure for board A cannot reload or paint board B, and returning \
 to A restores A's retained error until a successful A retry clears it. The panel displays source_path as \
-metadata only; it does not load or claim a thumbnail/media preview. The current Atelier backend exposes no character-list or moodboard-list route, so \
-atelier-character-list-blocker and atelier-moodboard-list-blocker are visible typed blockers rather than \
-fabricated rows. A failed items request shows Items unavailable plus atelier-items-retry-*; it is never \
+metadata only; it does not load or claim a thumbnail/media preview. A failed items request shows Items unavailable plus atelier-items-retry-*; it is never \
 reported as '(no items)'. Item, batch, and corpus AccessKit ids use injective UTF-8 hex suffixes, so copy the \
 live id from list_widgets instead of deriving a lossy slug. \
 \n\n\
@@ -1829,11 +1837,14 @@ placement id; the host registers a cross-pane MT-035 compensating undo, so Ctrl+
   Restart recovery is session-scoped: a fresh app process starts with an empty undo history and cannot replay \
   an interrupted in-memory compensation without a new operator/model action. A failed compensation remains \
   visible in the Canvas status, restores the action to its original undo/redo ring, and can be retried without \
-  losing history. Atelier items reach Canvas through a durable canonical relation: publish or confirm \
-the relation with PUT /atelier/intake/items/{item_id}/loom-projection, then the batch-items response carries \
-loom_block_id. The canvas emits ResolveAtelierAndPlace, accepts only that backend-provided identity, posts only \
-placed_block_id to the canonical placements route, and freshly reloads the board. A missing or conflicting \
-relation stays a visible typed blocker and never fabricates a Loom block. Inline text-card edit remains a typed blocker when the required persistence route \
+  losing history. Atelier items reach Canvas as real Loom blocks. An intake item's durable relation is \
+PUT /atelier/intake/items/{item_id}/loom-projection, after which the batch-items response carries \
+loom_block_id. The canvas emits ResolveAtelierAndPlace; for an item with loom_block_id it accepts only that \
+backend-provided identity, and for one without it first imports the media and publishes that relation (or \
+creates the character/moodboard note card), then posts only placed_block_id to the canonical placements \
+route and freshly reloads the board. It never fabricates a Loom block: every placed block is one the \
+backend created. A failure shows one Canvas status sentence naming the item and the reason; placing again \
+reuses whatever the earlier try made. Inline text-card edit remains a typed blocker when the required persistence route \
 is absent. If getCanvasBoard fails, the Canvas status shows the typed error and exposes canvas.retry; \
 click_widget on canvas.retry re-runs the authoritative getCanvasBoard request through the host. Retry uses \
 a bounded loading state: another failure stops loading and restores the error/Retry surface, while success \

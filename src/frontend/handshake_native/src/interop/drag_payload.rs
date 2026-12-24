@@ -29,9 +29,9 @@
 //! `{placed_block_id, x, y, w, h}` — there is NO `atelier_item_id` field. So a canvas drop reuses the
 //! existing [`crate::graph::canvas_board::CanvasDragPayload`] (`{block_id, title?}`) when the Atelier
 //! item already carries a `loom_block_id`. If it does not, [`DragPayload::canvas_drag_payload`] returns
-//! `None` and the canvas host resolves a deterministic real Loom file block through the supported block
-//! GET/POST before sending that block's id as `placed_block_id`. Neither path sends an unsupported
-//! `atelier_item_id` field (RISK-3 / MC-3).
+//! `None` and the canvas host first makes a real Loom block through existing routes (media import, or a
+//! note card for a character or moodboard) before sending that block's id as `placed_block_id`. Neither
+//! path sends an unsupported `atelier_item_id` field (RISK-3 / MC-3).
 
 use serde::{Deserialize, Serialize};
 use std::{any::Any, sync::Arc};
@@ -138,6 +138,9 @@ pub struct AtelierRef {
     /// has not fabricated resolution and the canvas host must resolve the item through the canonical
     /// Loom block API before placement (RISK-3 / MC-3).
     pub loom_block_id: Option<String>,
+    /// The intake item's source file. The canvas host imports it when the item has no Loom block yet.
+    #[serde(default)]
+    pub source_path: Option<String>,
 }
 
 impl AtelierRef {
@@ -152,7 +155,14 @@ impl AtelierRef {
             item_kind,
             label: label.into(),
             loom_block_id: None,
+            source_path: None,
         }
+    }
+
+    /// Carry the intake item's source file for [`Self::source_path`].
+    pub fn with_source_path(mut self, source_path: impl Into<String>) -> Self {
+        self.source_path = Some(source_path.into());
+        self
     }
 
     /// Same as [`Self::new`] but with a known `loom_block_id` (a CKC item already mirrored as a Loom
@@ -168,6 +178,7 @@ impl AtelierRef {
             item_kind,
             label: label.into(),
             loom_block_id: Some(loom_block_id.into()),
+            source_path: None,
         }
     }
 

@@ -3,12 +3,13 @@
 //! ## What this is
 //!
 //! [`AtelierSidePanel`] is the native egui side panel that lists CKC/Atelier intake batches (expandable
-//! into draggable media/character/moodboard item rows) and the command corpus, fetched LIVE from the
-//! EXISTING WP-KERNEL-005 atelier backend via [`crate::backend_client::AtelierClient`] (NO mocks — the
-//! list rows come from real `GET /atelier/intake/batches` + `.../items` + `/atelier/command-corpus`).
-//! It is the native peer of the React `app/src/components/AtelierPanel.tsx`.
+//! into draggable media rows), characters (each with its moodboard documents) and the command corpus,
+//! fetched LIVE from the EXISTING WP-KERNEL-005 atelier backend via
+//! [`crate::backend_client::AtelierClient`] (NO mocks — the rows come from real
+//! `GET /atelier/intake/batches` + `.../items`, `/atelier/characters` + `.../documents` and
+//! `/atelier/command-corpus`). It is the native peer of the React `app/src/components/AtelierPanel.tsx`.
 //!
-//! Each item row is an egui `dnd_drag_source` whose payload is a
+//! Each media, character and moodboard row is an egui `dnd_drag_source` whose payload is a
 //! [`crate::interop::DragPayload::AtelierRef`]: dragging a row and releasing it over the rich-text editor
 //! inserts a CKC `hsLink` embed atom, or over the canvas places a `loom://` block reference. The panel
 //! itself performs NO embed/placement — it only EMITS the drag payload; the drop targets (rich editor,
@@ -16,7 +17,7 @@
 //!
 //! ## Backend reuse only (verified, typed-blocker on a gap)
 //!
-//! The three reads were VERIFIED READ-ONLY against `src/backend/handshake_core/src/api/atelier.rs`
+//! The reads were VERIFIED READ-ONLY against `src/backend/handshake_core/src/api/atelier*.rs`
 //! (WP-KERNEL-005). The atelier backend EXISTS, so this is real wiring, not a typed blocker. If the
 //! backend is DOWN/unreachable the panel shows a typed error (never a blank panel, never faked items —
 //! RISK-5 / MC-5: a spinner only while a fetch is genuinely in flight, then either rows or an error).
@@ -24,7 +25,8 @@
 //! ## AccessKit (HBR-SWARM)
 //!
 //! - the panel container: author_id [`PANEL_AUTHOR_ID`] (`atelier-side-panel`), Role::List.
-//! - each item row: author_id `atelier-item-{item_id}` (Role::ListItem), with a description carrying
+//! - each media, character and moodboard row: author_id `atelier-item-{hex_ref}` (Role::ListItem), with
+//!   `atelier-item-insert-{hex_ref}` / `atelier-item-canvas-{hex_ref}` buttons, and a description carrying
 //!   `draggable` + the resolved ref so an out-of-process agent can read the draggable reference by stable
 //!   id. AccessKit 0.21.1 has no `StartDrag` action, so the row advertises `Click` as an executable
 //!   model fallback that inserts the same item through the active editor route.
@@ -35,7 +37,8 @@ use std::sync::{Arc, Mutex};
 use egui::accesskit;
 
 use crate::backend_client::{
-    AtelierClient, AtelierCorpusRow, AtelierItemRow, AtelierItemsCell, AtelierLaneCounts,
+    AtelierCharacterRow, AtelierCkcCharacterDocumentRow, AtelierClient, AtelierCorpusRow,
+    AtelierItemRow, AtelierItemsCell, AtelierLaneCounts, AtelierMoodboardsCell,
     AtelierSidePanelCell,
 };
 use crate::interop::{AtelierItemKind, AtelierRef, DragPayload};
@@ -52,13 +55,8 @@ pub const ITEM_CANVAS_AUTHOR_ID_PREFIX: &str = "atelier-item-canvas-";
 pub const BATCH_AUTHOR_ID_PREFIX: &str = "atelier-batch-";
 pub const CORPUS_AUTHOR_ID_PREFIX: &str = "atelier-corpus-";
 pub const ITEMS_RETRY_AUTHOR_ID_PREFIX: &str = "atelier-items-retry-";
-pub const CHARACTER_BLOCKER_AUTHOR_ID: &str = "atelier-character-list-blocker";
-pub const MOODBOARD_BLOCKER_AUTHOR_ID: &str = "atelier-moodboard-list-blocker";
-
-pub const CHARACTER_LIST_BLOCKER: &str =
-    "Characters unavailable: the Atelier backend exposes no character-list route.";
-pub const MOODBOARD_LIST_BLOCKER: &str =
-    "Moodboards unavailable: the Atelier backend exposes no moodboard-list route.";
+/// Author_id prefix for the button that opens or closes one character's moodboards.
+pub const CHARACTER_MOODBOARDS_AUTHOR_ID_PREFIX: &str = "atelier-character-moodboards-";
 
 /// The stable AccessKit author_id for one draggable item row. Hex-encoding the raw UTF-8 bytes keeps the
 /// suffix in `[0-9a-f]` while remaining injective (`a/b` and `a:b` can never collapse to one node id).
@@ -72,6 +70,13 @@ pub fn item_insert_author_id(item_id: &str) -> String {
 
 pub fn item_canvas_author_id(item_id: &str) -> String {
     format!("{ITEM_CANVAS_AUTHOR_ID_PREFIX}{}", stable_hex(item_id))
+}
+
+pub fn character_moodboards_author_id(character_internal_id: &str) -> String {
+    format!(
+        "{CHARACTER_MOODBOARDS_AUTHOR_ID_PREFIX}{}",
+        stable_hex(character_internal_id)
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +124,13 @@ pub struct AtelierSidePanel {
     client: Option<AtelierClient>,
     /// The batch rows (top-level "Media / Characters / Moodboards" section source).
     batches: Vec<crate::backend_client::AtelierBatchRow>,
+    characters: Vec<AtelierCharacterRow>,
+    /// The character whose moodboards are open, and the load result once it arrives.
+    moodboards: Option<(
+        String,
+        Option<Result<Vec<AtelierCkcCharacterDocumentRow>, String>>,
+    )>,
+    moodboards_cell: AtelierMoodboardsCell,
     /// The command-corpus rows (the "Command Corpus" section).
     corpus: Vec<AtelierCorpusRow>,
     /// The currently-expanded batch id + its loaded item rows (one batch expanded at a time, keeping the
@@ -158,6 +170,9 @@ impl AtelierSidePanel {
         Self {
             client,
             batches: Vec::new(),
+            characters: Vec::new(),
+            moodboards: None,
+            moodboards_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             corpus: Vec::new(),
             expanded: None,
             expanded_counts: None,
@@ -207,6 +222,12 @@ impl AtelierSidePanel {
         self.items_error = None;
     }
 
+    /// TEST SEAM: seed the character rows of a panel built [`Self::with_rows`].
+    pub fn with_characters(mut self, characters: Vec<AtelierCharacterRow>) -> Self {
+        self.characters = characters;
+        self
+    }
+
     /// Rebind a headless or stale shell panel to a live backend client. In-flight generations and
     /// projections are invalidated so the next mounted frame loads exclusively from the new endpoint.
     pub fn bind_client(&mut self, client: AtelierClient) {
@@ -216,6 +237,9 @@ impl AtelierSidePanel {
     pub fn rebind_client(&mut self, client: Option<AtelierClient>) {
         self.client = client;
         self.batches.clear();
+        self.characters.clear();
+        self.moodboards = None;
+        self.moodboards_cell = Arc::new(Mutex::new(std::collections::VecDeque::new()));
         self.corpus.clear();
         self.expanded = None;
         self.expanded_counts = None;
@@ -236,6 +260,7 @@ impl AtelierSidePanel {
         if let Some(client) = self.client.clone() {
             self.invalidate_items();
             self.expanded = None;
+            self.moodboards = None;
             self.load_generation = self.load_generation.wrapping_add(1);
             self.state = LoadState::Loading;
             self.error = None;
@@ -280,6 +305,8 @@ impl AtelierSidePanel {
                     match result {
                         Ok(data) => {
                             self.batches = data.batches;
+                            self.characters = data.characters;
+                            self.characters.retain(|row| !row.character_ref.is_empty());
                             self.corpus = data.corpus;
                             self.state = LoadState::Loaded;
                             self.error = None;
@@ -293,6 +320,15 @@ impl AtelierSidePanel {
                             self.items_loading = None;
                             self.items_error = None;
                         }
+                    }
+                }
+            }
+        }
+        if let Ok(mut slot) = self.moodboards_cell.lock() {
+            while let Some((character_id, result)) = slot.pop_front() {
+                if let Some((open_id, loaded)) = &mut self.moodboards {
+                    if *open_id == character_id {
+                        *loaded = Some(result);
                     }
                 }
             }
@@ -346,6 +382,12 @@ impl AtelierSidePanel {
     /// these actions are the deterministic model/operator path when AccessKit cannot express StartDrag.
     pub fn take_action(&mut self) -> Option<AtelierPanelAction> {
         self.pending_actions.pop_front()
+    }
+
+    /// Queue an action from another Atelier surface (the CastKit selected-media buttons) so the shell
+    /// handles it on the same route as a row button.
+    pub fn push_action(&mut self, action: AtelierPanelAction) {
+        self.pending_actions.push_back(action);
     }
 
     /// Render the panel into `ui`. The panel:
@@ -427,20 +469,6 @@ impl AtelierSidePanel {
                 egui::RichText::new("Media available through intake batches.")
                     .color(palette.text_subtle),
             );
-            let character = ui.colored_label(palette.error_text, CHARACTER_LIST_BLOCKER);
-            emit_status_node(
-                ui,
-                character.id,
-                CHARACTER_BLOCKER_AUTHOR_ID,
-                CHARACTER_LIST_BLOCKER,
-            );
-            let moodboard = ui.colored_label(palette.error_text, MOODBOARD_LIST_BLOCKER);
-            emit_status_node(
-                ui,
-                moodboard.id,
-                MOODBOARD_BLOCKER_AUTHOR_ID,
-                MOODBOARD_LIST_BLOCKER,
-            );
             if self.batches.is_empty() {
                 ui.label(egui::RichText::new("No intake batches yet.").color(palette.text_subtle));
             }
@@ -468,6 +496,8 @@ impl AtelierSidePanel {
                 }
             }
 
+            ui.separator();
+            self.show_characters(ui, palette);
             ui.separator();
 
             // ── Section 2: Command Corpus ─────────────────────────────────────────────────────────────
@@ -554,7 +584,117 @@ impl AtelierSidePanel {
         }
         for item in &items {
             ui.indent(("atelier-item", item.item_id.as_str()), |ui| {
-                if let Some(action) = draw_item_row(ui, item, palette) {
+                let detail = format!(
+                    "{} · source metadata only (no preview loaded)",
+                    item.source_path
+                );
+                if let Some(action) = draw_item_row(ui, &item_reference(item), &detail, palette) {
+                    self.pending_actions.push_back(action);
+                }
+            });
+        }
+    }
+
+    /// The character rows, each draggable, with its moodboard documents loaded when opened.
+    fn show_characters(&mut self, ui: &mut egui::Ui, palette: &HsPalette) {
+        ui.label(
+            egui::RichText::new("Characters")
+                .strong()
+                .color(palette.text),
+        );
+        if self.characters.is_empty() {
+            ui.label(egui::RichText::new("No characters yet.").color(palette.text_subtle));
+        }
+        for character in &self.characters.clone() {
+            ui.indent(
+                ("atelier-character", character.internal_id.as_str()),
+                |ui| {
+                    let reference = AtelierRef::new(
+                        character.character_ref.clone(),
+                        AtelierItemKind::Character,
+                        character.display_name.clone(),
+                    );
+                    if let Some(action) =
+                        draw_item_row(ui, &reference, &character.public_id, palette)
+                    {
+                        self.pending_actions.push_back(action);
+                    }
+                    let open = self
+                        .moodboards
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == character.internal_id);
+                    let label = if open {
+                        "Hide moodboards"
+                    } else {
+                        "Show moodboards"
+                    };
+                    let toggle = ui.button(label);
+                    emit_button_node(
+                        ui,
+                        toggle.id,
+                        &character_moodboards_author_id(&character.internal_id),
+                        label,
+                    );
+                    if toggle.clicked() || accesskit_click_requested(ui, toggle.id) {
+                        self.toggle_moodboards(&character.internal_id);
+                    } else if open {
+                        self.show_moodboards(ui, palette);
+                    }
+                },
+            );
+        }
+    }
+
+    fn toggle_moodboards(&mut self, character_internal_id: &str) {
+        let close = self
+            .moodboards
+            .as_ref()
+            .is_some_and(|(id, _)| id == character_internal_id);
+        self.moodboards = None;
+        if close {
+            return;
+        }
+        let loading = match &self.client {
+            Some(client) => {
+                client.fetch_moodboards(character_internal_id, Arc::clone(&self.moodboards_cell));
+                None
+            }
+            None => Some(Err("backend client unavailable".to_owned())),
+        };
+        self.moodboards = Some((character_internal_id.to_owned(), loading));
+    }
+
+    fn show_moodboards(&mut self, ui: &mut egui::Ui, palette: &HsPalette) {
+        let documents = match self
+            .moodboards
+            .as_ref()
+            .and_then(|(_, loaded)| loaded.clone())
+        {
+            None => {
+                ui.spinner();
+                ui.ctx().request_repaint();
+                return;
+            }
+            Some(Err(message)) => {
+                ui.colored_label(
+                    palette.error_text,
+                    format!("Moodboards unavailable: {message}"),
+                );
+                return;
+            }
+            Some(Ok(documents)) => documents,
+        };
+        if documents.is_empty() {
+            ui.label(egui::RichText::new("(no moodboards)").color(palette.text_subtle));
+        }
+        for document in &documents {
+            ui.indent(("atelier-moodboard", document.document_id.as_str()), |ui| {
+                let reference = AtelierRef::new(
+                    document.document_ref.clone(),
+                    AtelierItemKind::Moodboard,
+                    document.title.clone(),
+                );
+                if let Some(action) = draw_item_row(ui, &reference, "moodboard document", palette) {
                     self.pending_actions.push_back(action);
                 }
             });
@@ -580,13 +720,10 @@ impl AtelierSidePanel {
     }
 }
 
-/// The drag payload an item row carries. Each intake item is dragged as a `DragPayload::AtelierRef` with
-/// `item_kind = Media` (intake items are media assets; characters/moodboards arrive via their own rows in
-/// a richer panel — the intake-items list IS the media source per the verified backend). The label is the
-/// file name; `loom_block_id` is `None` because the panel must not fabricate backend resolution. The
-/// canvas host resolves the intake item through the canonical Loom block API before placement; the
-/// rich-text target inserts the unresolved Atelier identity as an `hsLink` chip.
-fn item_drag_payload(item: &AtelierItemRow) -> DragPayload {
+/// The reference an intake item row carries: `item_kind = Media` (intake items are media assets), the
+/// file name as label, the source file for a later import, and `loom_block_id` only when the Atelier API
+/// returned one, because the panel must not fabricate backend resolution.
+fn item_reference(item: &AtelierItemRow) -> AtelierRef {
     let reference = match &item.loom_block_id {
         Some(block_id) => AtelierRef::with_loom_block(
             item.item_id.clone(),
@@ -600,40 +737,34 @@ fn item_drag_payload(item: &AtelierItemRow) -> DragPayload {
             item.file_name.clone(),
         ),
     };
-    DragPayload::AtelierRef(reference)
+    reference.with_source_path(item.source_path.clone())
 }
 
-/// Draw one draggable item row + its ListItem AccessKit node.
+/// Draw one draggable media, character or moodboard row, its buttons and its ListItem AccessKit node.
 fn draw_item_row(
     ui: &mut egui::Ui,
-    item: &AtelierItemRow,
+    atelier_ref: &AtelierRef,
+    detail: &str,
     palette: &HsPalette,
 ) -> Option<AtelierPanelAction> {
-    let payload = item_drag_payload(item);
+    let payload = DragPayload::AtelierRef(atelier_ref.clone());
     let body_payload = payload.clone();
-    let atelier_ref = match &payload {
-        DragPayload::AtelierRef(reference) => reference.clone(),
-        _ => unreachable!("item_drag_payload always returns AtelierRef"),
-    };
     let mut action = None;
-    let drag_id = egui::Id::new(item_author_id(&item.item_id));
+    let drag_id = egui::Id::new(item_author_id(&atelier_ref.item_id));
     // The row is the drag SOURCE: dragging it produces the AtelierRef the rich-text / canvas drop zones
     // consume (egui::DragAndDrop, egui 0.33 — the same `dnd_drag_source` the tab bar / canvas use).
     let inner = ui
         .dnd_drag_source(drag_id, payload, |ui| {
             let body = ui.vertical(|ui| {
-                let badge = AtelierItemKind::Media.badge();
+                let badge = atelier_ref.item_kind.badge();
                 ui.label(
-                    egui::RichText::new(format!("[{badge}] {}", item.file_name))
+                    egui::RichText::new(format!("[{badge}] {}", atelier_ref.label))
                         .color(palette.text),
                 );
                 ui.label(
-                    egui::RichText::new(format!(
-                        "{} · source metadata only (no preview loaded)",
-                        item.source_path
-                    ))
-                    .small()
-                    .color(palette.text_subtle),
+                    egui::RichText::new(detail)
+                        .small()
+                        .color(palette.text_subtle),
                 );
             });
             // The nested labels own their AccessKit bounds. Give that exact body a click+drag
@@ -652,7 +783,7 @@ fn draw_item_row(
     // Emit the ListItem AccessKit node (the dynamic per-row address). AccessKit 0.21.1 has no
     // StartDrag action, so Click is the executable model fallback and inserts the same item while
     // pointer users retain typed drag-and-drop.
-    emit_list_item_node(ui, inner.id, &item.item_id, &item.file_name);
+    emit_list_item_node(ui, inner.id, atelier_ref);
     let accesskit_clicked = accesskit_click_requested(ui, inner.id);
     if inner.clicked() || accesskit_clicked {
         action = Some(AtelierPanelAction::InsertIntoActiveEditor(
@@ -664,7 +795,7 @@ fn draw_item_row(
         emit_button_node(
             ui,
             insert.id,
-            &item_insert_author_id(&item.item_id),
+            &item_insert_author_id(&atelier_ref.item_id),
             "Insert Atelier item into active rich editor",
         );
         if insert.clicked() || accesskit_click_requested(ui, insert.id) {
@@ -676,7 +807,7 @@ fn draw_item_row(
         emit_button_node(
             ui,
             canvas.id,
-            &item_canvas_author_id(&item.item_id),
+            &item_canvas_author_id(&atelier_ref.item_id),
             "Place Atelier item on active Canvas",
         );
         if canvas.clicked() || accesskit_click_requested(ui, canvas.id) {
@@ -708,10 +839,14 @@ fn emit_list_container_node(ui: &egui::Ui, id: egui::Id, author_id: &str, label:
 
 /// Emit one item row's Role::ListItem AccessKit node with a `draggable` description carrying the
 /// Atelier ref so an out-of-process agent reads the draggable reference by stable id.
-fn emit_list_item_node(ui: &egui::Ui, id: egui::Id, item_id: &str, file_name: &str) {
-    let author = item_author_id(item_id);
-    let label = file_name.to_owned();
-    let description = format!("draggable; atelier-ref media:{item_id}");
+fn emit_list_item_node(ui: &egui::Ui, id: egui::Id, atelier_ref: &AtelierRef) {
+    let author = item_author_id(&atelier_ref.item_id);
+    let label = atelier_ref.label.clone();
+    let description = format!(
+        "draggable; atelier-ref {}:{}",
+        atelier_ref.ref_kind(),
+        atelier_ref.item_id
+    );
     ui.ctx().accesskit_node_builder(id, move |node| {
         node.set_role(accesskit::Role::ListItem);
         node.set_author_id(author.clone());
@@ -736,16 +871,6 @@ fn emit_list_item_plain_node(
         node.set_author_id(author.clone());
         node.set_label(label.clone());
         node.set_description(description.clone());
-    });
-}
-
-fn emit_status_node(ui: &egui::Ui, id: egui::Id, author_id: &str, value: &str) {
-    let author = author_id.to_owned();
-    let value = value.to_owned();
-    ui.ctx().accesskit_node_builder(id, move |node| {
-        node.set_role(accesskit::Role::Status);
-        node.set_author_id(author.clone());
-        node.set_value(value.clone());
     });
 }
 
@@ -805,18 +930,14 @@ mod tests {
     /// `refValue`) and whose label is the file name.
     #[test]
     fn item_row_drags_as_atelier_ref() {
-        let payload = item_drag_payload(&item("item-9", "sunset.png"));
-        match payload {
-            DragPayload::AtelierRef(r) => {
-                assert_eq!(r.item_id, "item-9");
-                assert_eq!(r.item_kind, AtelierItemKind::Media);
-                assert_eq!(r.label, "sunset.png");
-                assert_eq!(r.ref_kind(), "media");
-                // An intake item remains unresolved in the panel; the canvas host performs resolution.
-                assert!(r.loom_block_id.is_none());
-            }
-            other => panic!("expected AtelierRef, got {other:?}"),
-        }
+        let r = item_reference(&item("item-9", "sunset.png"));
+        assert_eq!(r.item_id, "item-9");
+        assert_eq!(r.item_kind, AtelierItemKind::Media);
+        assert_eq!(r.label, "sunset.png");
+        assert_eq!(r.ref_kind(), "media");
+        // An intake item remains unresolved in the panel; the canvas host performs resolution.
+        assert!(r.loom_block_id.is_none());
+        assert_eq!(r.source_path.as_deref(), Some("/intake/sunset.png"));
     }
 
     /// A panel built `with_rows` is in the Loaded state (no client, no spinner) and exposes the rows.
@@ -858,6 +979,7 @@ mod tests {
                         status: "open".to_owned(),
                     }],
                     corpus: vec![],
+                    characters: vec![],
                 }),
             ));
             queue.push_back((1, Err("stale failure".to_owned())));

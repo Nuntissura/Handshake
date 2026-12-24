@@ -1808,7 +1808,14 @@ fn atelier_panel_screenshot() {
     let (candidate_identity_before, candidate_before) = current_worktree_candidate_identity();
     let test_executable = running_test_executable_provenance();
     let (mut app, runtime) = live_rich_shell("DOC-ARGUS-33");
-    *app.atelier_side_panel_mut() = seeded_panel();
+    *app.atelier_side_panel_mut() = seeded_panel().with_characters(vec![
+        handshake_native::backend_client::AtelierCharacterRow {
+            internal_id: "char-1".to_owned(),
+            public_id: "ARIA-1".to_owned(),
+            display_name: "Aria".to_owned(),
+            character_ref: "atelier://character/char-1".to_owned(),
+        },
+    ]);
     let rich_state = app.mounted_rich_state();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1280.0, 800.0))
@@ -1871,8 +1878,11 @@ fn atelier_panel_screenshot() {
         |tree| {
             json_has_author_id(tree, PANEL_AUTHOR_ID)
                 && json_has_author_id(tree, &item_author)
-                && json_has_author_id(tree, "atelier-character-list-blocker")
-                && json_has_author_id(tree, "atelier-moodboard-list-blocker")
+                && json_has_author_id(tree, &item_author_id("atelier://character/char-1"))
+                && json_has_author_id(
+                    tree,
+                    &handshake_native::atelier_side_panel::character_moodboards_author_id("char-1"),
+                )
         },
     );
     let open_panel = argus.latest_terminal_observation();

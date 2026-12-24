@@ -36633,20 +36633,23 @@ impl HandshakeApp {
         let palette = self.current_theme.palette();
 
         // ── Right edge: the Atelier/CKC drag-source side panel (mirrors the left activity rail) ─────────
-        if self.atelier_panel_open
-            && !matches!(self.module_switcher.active(), ModuleId::Ckc | ModuleId::Ingest)
+        // CastKit and Ingest embed this panel themselves; its queued actions are drained either way.
+        let show_side_panel = self.atelier_panel_open
+            && !matches!(self.module_switcher.active(), ModuleId::Ckc | ModuleId::Ingest);
         {
             let mut actions = Vec::new();
             let panel_palette = palette.clone();
             {
                 let mut panel = self.atelier_side_panel.lock().unwrap_or_else(|p| p.into_inner());
-                egui::SidePanel::right("atelier-side-panel-host")
-                    .resizable(true)
-                    .min_width(200.0)
-                    .default_width(260.0)
-                    .show(ctx, |ui| {
-                        panel.show(ui, &panel_palette);
-                    });
+                if show_side_panel {
+                    egui::SidePanel::right("atelier-side-panel-host")
+                        .resizable(true)
+                        .min_width(200.0)
+                        .default_width(260.0)
+                        .show(ctx, |ui| {
+                            panel.show(ui, &panel_palette);
+                        });
+                }
                 while let Some(action) = panel.take_action() {
                     actions.push(action);
                 }

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use egui::accesskit;
 use sha2::{Digest, Sha256};
 
-use crate::atelier_side_panel::AtelierSidePanel;
+use crate::atelier_side_panel::{AtelierPanelAction, AtelierSidePanel};
 use crate::backend_client::{
     AtelierCharacterRow, AtelierCkcAppendCell, AtelierCkcCell, AtelierCkcCharacterDocumentCell,
     AtelierCkcCharacterDocumentRow, AtelierCkcCharacterSheetRow, AtelierCkcCreateCell,
@@ -568,6 +568,8 @@ pub const ATELIER_CKC_SELECTED_ALBUM_ATTRIBUTION_AUTHOR_ID: &str =
 pub const ATELIER_CKC_SELECTED_MEDIA_ATTRIBUTION_AUTHOR_ID: &str =
     "atelier-ckc-selected-media-attribution";
 pub const ATELIER_CKC_SELECTED_MEDIA_STATUS_AUTHOR_ID: &str = "atelier-ckc-selected-media-status";
+pub const ATELIER_CKC_SELECTED_MEDIA_INSERT_AUTHOR_ID: &str = "atelier-ckc-selected-media-insert";
+pub const ATELIER_CKC_SELECTED_MEDIA_CANVAS_AUTHOR_ID: &str = "atelier-ckc-selected-media-canvas";
 pub const ATELIER_CKC_MEDIA_NOTES_EDITOR_AUTHOR_ID: &str = "atelier-ckc-media-notes-editor";
 pub const ATELIER_CKC_MEDIA_TAGS_EDITOR_AUTHOR_ID: &str = "atelier-ckc-media-tags-editor";
 pub const ATELIER_CKC_MEDIA_SAVE_AUTHOR_ID: &str = "atelier-ckc-media-save";
@@ -14902,6 +14904,48 @@ impl AtelierPanelRuntime {
                     label,
                     value,
                 );
+            }
+            // The click and model path for what dragging a member row does.
+            if let Some((album_idx, member_idx)) =
+                character.selected_or_first_media_location(resolved_selection.as_deref())
+            {
+                let member = &character.media_albums[album_idx].members[member_idx];
+                let reference = AtelierRef::new(
+                    member.media_ref.clone(),
+                    AtelierItemKind::Media,
+                    member.display_label.clone(),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    for (author_id, text, action) in [
+                        (
+                            ATELIER_CKC_SELECTED_MEDIA_INSERT_AUTHOR_ID,
+                            "Insert in editor",
+                            AtelierPanelAction::InsertIntoActiveEditor(reference.clone()),
+                        ),
+                        (
+                            ATELIER_CKC_SELECTED_MEDIA_CANVAS_AUTHOR_ID,
+                            "Place on Canvas",
+                            AtelierPanelAction::PlaceOnActiveCanvas(reference.clone()),
+                        ),
+                    ] {
+                        let button = ui.button(text);
+                        emit_node(
+                            ui.ctx(),
+                            button.id,
+                            accesskit::Role::Button,
+                            author_id,
+                            text,
+                            false,
+                        );
+                        if button.clicked() {
+                            if let Ok(mut side_panel) = self.side_panel.lock() {
+                                side_panel.push_action(action);
+                                // The shell drains the queue at the start of the next frame.
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                    }
+                });
             }
         });
         let mut pending_selection = None;

@@ -5216,11 +5216,10 @@ impl CanvasBoardClient {
         Ok(created)
     }
 
-    /// Resolve an Atelier intake item through the canonical Loom relation returned by the Atelier API,
-    /// then place that real block reference on a canvas. Missing relation identity fails closed; this
-    /// client never guesses a block id or creates a synthetic projection. Placement retries reconcile
-    /// against the durable canvas uniqueness constraint, so no unsupported Atelier field is sent to the
-    /// Loom placement route.
+    /// Place an Atelier item on a canvas as a real Loom block reference. An item that already carries its
+    /// `loom_block_id` is verified and placed; otherwise [`create_atelier_block`] makes the block first.
+    /// Placement retries reconcile against the durable canvas uniqueness constraint, so no unsupported
+    /// Atelier field is sent to the Loom placement route. A failure delivers one sentence for the person.
     #[allow(clippy::too_many_arguments)]
     pub fn resolve_atelier_and_place(
         &self,
@@ -5254,7 +5253,12 @@ impl CanvasBoardClient {
             )
             .await;
             if let Ok(mut slot) = cell.lock() {
-                *slot = Some(result.map_err(|error| error.to_string()));
+                *slot = Some(result.map_err(|reason| {
+                    format!(
+                        "\"{}\" was not put on the canvas: {reason}.",
+                        atelier_ref.label
+                    )
+                }));
             }
         });
     }
@@ -5370,39 +5374,34 @@ async fn resolve_atelier_projection_and_place(
     y: f64,
     w: f64,
     h: f64,
-) -> Result<CreatedCanvasPlacement, AppError> {
-    let authenticated_context =
-        authenticated_context.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
-    // The Atelier API owns this durable relation. Never derive an identity from workspace/item strings:
-    // doing so can make a frontend-only id look canonical and place the wrong or nonexistent block.
-    let block_id = canonical_atelier_projection_block_id(atelier_ref)?.to_owned();
-    let block_url = format!("{base_url}/workspaces/{workspace_id}/loom/blocks/{block_id}");
-    let get_response = send_canvas_request(
-        client,
-        Some(authenticated_context.clone()),
-        client.get(&block_url).timeout(Duration::from_secs(5)),
-    )
-    .await?;
-    let get_status = get_response.status();
-
-    if get_status == reqwest::StatusCode::NOT_FOUND {
-        return Err(AppError::Parse(format!(
-            "Atelier item {} has no canonical Loom projection with a source document/asset; Canvas placement is unsupported until Atelier publishes that durable relation",
-            atelier_ref.item_id
-        )));
-    } else if !get_status.is_success() {
-        return Err(AppError::Http(format!(
-            "Atelier Loom projection GET non-success status {get_status}"
-        )));
-    } else {
-        verify_atelier_projection_response(
+) -> Result<CreatedCanvasPlacement, String> {
+    const NOT_PLACED: &str = "the canvas did not accept it; try again";
+    let authenticated_context = authenticated_context.ok_or("you are not signed in")?;
+    // One at a time: a double click must find the first click's block and placement, not race it.
+    let _one_at_a_time = ATELIER_PLACEMENT_LOCK.lock().await;
+    let block_id = match atelier_ref.loom_block_id {
+        Some(_) => verify_published_atelier_block(
+            client,
             &authenticated_context,
-            get_response,
-            &block_id,
-            atelier_ref.item_kind,
+            base_url,
+            workspace_id,
+            atelier_ref,
         )
-        .await?;
-    }
+        .await
+        .map_err(atelier_step_failed(
+            "its Atelier block could not be checked; try again",
+        ))?,
+        None => {
+            create_atelier_block(
+                client,
+                &authenticated_context,
+                base_url,
+                workspace_id,
+                atelier_ref,
+            )
+            .await?
+        }
+    };
 
     let board_url =
         format!("{base_url}/workspaces/{workspace_id}/loom/canvas-boards/{canvas_block_id}");
@@ -5412,7 +5411,8 @@ async fn resolve_atelier_projection_and_place(
         &board_url,
         &block_id,
     )
-    .await?
+    .await
+    .map_err(atelier_step_failed(NOT_PLACED))?
     {
         return Ok(existing);
     }
@@ -5448,20 +5448,340 @@ async fn resolve_atelier_projection_and_place(
     // receipt body is malformed. This makes a retry converge on the one canonical placement.
     if let Some(mut reconciled) =
         find_reconciled_canvas_placement(client, Some(authenticated_context), &board_url, &block_id)
-            .await?
+            .await
+            .map_err(atelier_step_failed(NOT_PLACED))?
     {
         reconciled.created_by_request = unambiguous_create;
         return Ok(reconciled);
     }
-    match response {
-        Ok(response) => Err(AppError::Http(format!(
+    let error = match response {
+        Ok(response) => AppError::Http(format!(
             "Atelier canvas placement did not appear in fresh board after POST status {}",
             response.status()
-        ))),
-        Err(error) => Err(AppError::Http(format!(
+        )),
+        Err(error) => AppError::Http(format!(
             "Atelier canvas placement receipt was lost and fresh-board reconciliation found no placement: {error}"
-        ))),
+        )),
+    };
+    Err(atelier_step_failed(NOT_PLACED)(error))
+}
+
+static ATELIER_PLACEMENT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Larger files are not read into memory. The import route enforces its own, smaller limit.
+const ATELIER_IMPORT_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Log the technical cause and keep the clause the person reads.
+fn atelier_step_failed(reason: &'static str) -> impl FnOnce(AppError) -> String {
+    move |error| {
+        tracing::warn!(%error, reason, "Atelier canvas placement failed");
+        reason.to_owned()
     }
+}
+
+/// The existing path for an item whose Loom relation the Atelier API already returned.
+async fn verify_published_atelier_block(
+    client: &reqwest::Client,
+    authenticated_context: &Arc<crate::local_account::AuthenticatedContext>,
+    base_url: &str,
+    workspace_id: &str,
+    atelier_ref: &crate::interop::AtelierRef,
+) -> Result<String, AppError> {
+    let block_id = canonical_atelier_projection_block_id(atelier_ref)?.to_owned();
+    let block_url = format!("{base_url}/workspaces/{workspace_id}/loom/blocks/{block_id}");
+    let response = send_canvas_request(
+        client,
+        Some(authenticated_context.clone()),
+        client.get(&block_url).timeout(Duration::from_secs(5)),
+    )
+    .await?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(AppError::Http(format!(
+            "Atelier Loom projection GET non-success status {status}"
+        )));
+    }
+    verify_atelier_projection_response(
+        authenticated_context,
+        response,
+        &block_id,
+        atelier_ref.item_kind,
+    )
+    .await?;
+    Ok(block_id)
+}
+
+/// Give an Atelier item without a Loom block a real one and return its id. Running this again after any
+/// failure finds what the earlier try made. Media is imported (the route returns the existing block for
+/// identical bytes); a character or moodboard gets one note card, because a signed-in account cannot
+/// create the `ckc_character` / `ckc_moodboard` block types.
+async fn create_atelier_block(
+    client: &reqwest::Client,
+    authenticated_context: &Arc<crate::local_account::AuthenticatedContext>,
+    base_url: &str,
+    workspace_id: &str,
+    atelier_ref: &crate::interop::AtelierRef,
+) -> Result<String, String> {
+    use crate::interop::AtelierItemKind;
+    match atelier_ref.item_kind {
+        AtelierItemKind::Media => {
+            import_atelier_media(
+                client,
+                authenticated_context,
+                base_url,
+                workspace_id,
+                atelier_ref,
+            )
+            .await
+        }
+        AtelierItemKind::Character | AtelierItemKind::Moodboard => ensure_atelier_card(
+            client,
+            authenticated_context,
+            base_url,
+            workspace_id,
+            atelier_ref,
+        )
+        .await
+        .map_err(atelier_step_failed(
+            "its canvas card could not be created; try again",
+        )),
+        AtelierItemKind::MediaAlbum
+        | AtelierItemKind::Folder
+        | AtelierItemKind::SourceUrl
+        | AtelierItemKind::CharacterSheet => {
+            Err("only media, characters and moodboards can be placed on a canvas".to_owned())
+        }
+    }
+}
+
+/// The image or video type of `bytes`, read from their signature. Other files are never uploaded.
+fn atelier_media_mime(bytes: &[u8]) -> Option<&'static str> {
+    if let Ok(format) = image::guess_format(bytes) {
+        return Some(format.to_mime_type());
+    }
+    if bytes.get(4..8) == Some(b"ftyp".as_slice()) {
+        return Some("video/mp4");
+    }
+    bytes
+        .starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+        .then_some("video/webm")
+}
+
+/// The bytes of one media item: an album member (`atelier://media/{asset_id}`) is read from Atelier, an
+/// intake item from its source path. No route serves an intake item's bytes.
+async fn atelier_media_bytes(
+    client: &reqwest::Client,
+    authenticated_context: &Arc<crate::local_account::AuthenticatedContext>,
+    base_url: &str,
+    atelier_ref: &crate::interop::AtelierRef,
+    album_asset: Option<uuid::Uuid>,
+) -> Result<Vec<u8>, String> {
+    if let Some(asset_id) = album_asset {
+        let url = format!("{base_url}/atelier/media-assets/{asset_id}/bytes");
+        return get_bytes(client, Some(authenticated_context.clone()), &url, &[])
+            .await
+            .map_err(atelier_step_failed(
+                "its file could not be read from Atelier; try again",
+            ));
+    }
+    let source = atelier_ref
+        .source_path
+        .as_deref()
+        .ok_or("it has no file to import")?;
+    // A folder scan or recovered output records a `source://` or `artifact://` reference, not a path.
+    if source.contains("://") {
+        return Err("Atelier holds only a reference to its file, not the file itself".to_owned());
+    }
+    let path = std::path::PathBuf::from(source);
+    let read = tokio::task::spawn_blocking(move || -> std::io::Result<Option<Vec<u8>>> {
+        if std::fs::metadata(&path)?.len() > ATELIER_IMPORT_MAX_FILE_BYTES {
+            return Ok(None);
+        }
+        std::fs::read(&path).map(Some)
+    })
+    .await;
+    match read {
+        Ok(Ok(Some(bytes))) => Ok(bytes),
+        Ok(Ok(None)) => Err("its file is too large to import".to_owned()),
+        Ok(Err(_)) | Err(_) => Err("its file could not be read on this computer".to_owned()),
+    }
+}
+
+/// Import a media item as a Loom asset block and, for an intake item, publish that identity with
+/// `PUT /atelier/intake/items/{item_id}/loom-projection`.
+async fn import_atelier_media(
+    client: &reqwest::Client,
+    authenticated_context: &Arc<crate::local_account::AuthenticatedContext>,
+    base_url: &str,
+    workspace_id: &str,
+    atelier_ref: &crate::interop::AtelierRef,
+) -> Result<String, String> {
+    use base64::Engine as _;
+    const NOT_IMPORTED: &str = "the import did not finish; try again";
+    const NOT_LINKED: &str = "Atelier could not record its new block; try again";
+    let album_asset = atelier_ref
+        .item_id
+        .strip_prefix("atelier://media/")
+        .and_then(|id| uuid::Uuid::parse_str(id).ok());
+    let bytes = atelier_media_bytes(
+        client,
+        authenticated_context,
+        base_url,
+        atelier_ref,
+        album_asset,
+    )
+    .await?;
+    let mime = atelier_media_mime(&bytes).ok_or("its file is not an image or a video")?;
+    let response = send_canvas_request(
+        client,
+        Some(authenticated_context.clone()),
+        client
+            .post(format!("{base_url}/workspaces/{workspace_id}/loom/import"))
+            .timeout(Duration::from_secs(30))
+            .json(&serde_json::json!({
+                "bytes_b64": base64::engine::general_purpose::STANDARD.encode(&bytes),
+                "original_filename": atelier_ref.label,
+                "mime": mime,
+            })),
+    )
+    .await
+    .map_err(atelier_step_failed(NOT_IMPORTED))?;
+    let status = response.status();
+    if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
+        return Err("its file is too large to import".to_owned());
+    }
+    if !status.is_success() {
+        return Err(atelier_step_failed(NOT_IMPORTED)(AppError::Http(format!(
+            "Loom import non-success status {status}"
+        ))));
+    }
+    let imported = canvas_response_json(authenticated_context, response)
+        .await
+        .map_err(atelier_step_failed(NOT_IMPORTED))?;
+    let block_id = imported
+        .get("block_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+        .ok_or(NOT_IMPORTED)?
+        .to_owned();
+    // An album member is not an intake item, so there is no relation to publish for it.
+    if album_asset.is_some() {
+        return Ok(block_id);
+    }
+    let response = send_canvas_request(
+        client,
+        Some(authenticated_context.clone()),
+        client
+            .put(format!(
+                "{base_url}/atelier/intake/items/{}/loom-projection",
+                atelier_ref.item_id
+            ))
+            .timeout(Duration::from_secs(5))
+            .json(&serde_json::json!({ "loom_block_id": block_id })),
+    )
+    .await
+    .map_err(atelier_step_failed(NOT_LINKED))?;
+    let status = response.status();
+    let reused_block = imported
+        .get("dedup_hit")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true);
+    // 409 on a block that already existed: another intake item with the same bytes owns the relation,
+    // and that block shows exactly this file. 409 on a new block: this item points somewhere else.
+    if status.is_success() || (status == reqwest::StatusCode::CONFLICT && reused_block) {
+        return Ok(block_id);
+    }
+    if status == reqwest::StatusCode::CONFLICT {
+        return Err(
+            "Atelier already links it to another block; refresh the Atelier panel and place it again"
+                .to_owned(),
+        );
+    }
+    Err(atelier_step_failed(NOT_LINKED)(AppError::Http(format!(
+        "loom-projection PUT non-success status {status}"
+    ))))
+}
+
+/// Find or create the one note card that stands for a character or moodboard. The block id is derived
+/// from the account, workspace and item. The lookup reads the note list and never asks for the id
+/// itself: the backend answers a missing block, and a second create of the same id, with 403, which
+/// ends the client's account session.
+async fn ensure_atelier_card(
+    client: &reqwest::Client,
+    authenticated_context: &Arc<crate::local_account::AuthenticatedContext>,
+    base_url: &str,
+    workspace_id: &str,
+    atelier_ref: &crate::interop::AtelierRef,
+) -> Result<String, AppError> {
+    use sha2::{Digest as _, Sha256};
+    const PAGE: usize = 500;
+    let digest = Sha256::digest(format!(
+        "{}\n{workspace_id}\n{}\n{}",
+        authenticated_context.account_id,
+        atelier_ref.ref_kind(),
+        atelier_ref.item_id
+    ));
+    let mut id_bytes = [0_u8; 16];
+    id_bytes.copy_from_slice(&digest[..16]);
+    let block_id = uuid::Builder::from_random_bytes(id_bytes)
+        .into_uuid()
+        .to_string();
+
+    let list_url = format!("{base_url}/workspaces/{workspace_id}/loom/views/all");
+    let mut offset = 0;
+    loop {
+        let query = [
+            ("content_type".to_owned(), "note".to_owned()),
+            ("limit".to_owned(), PAGE.to_string()),
+            ("offset".to_owned(), offset.to_string()),
+        ];
+        let value = get_json_authenticated(
+            client,
+            Some(authenticated_context.clone()),
+            &list_url,
+            &query,
+        )
+        .await?;
+        let blocks = value
+            .get("blocks")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| AppError::Parse("note list response missing blocks".to_owned()))?;
+        if blocks.iter().any(|block| {
+            block.get("block_id").and_then(serde_json::Value::as_str) == Some(block_id.as_str())
+        }) {
+            return Ok(block_id);
+        }
+        if blocks.len() < PAGE {
+            break;
+        }
+        offset += PAGE;
+    }
+
+    let response = send_canvas_request(
+        client,
+        Some(authenticated_context.clone()),
+        client
+            .post(format!("{base_url}/workspaces/{workspace_id}/loom/blocks"))
+            .timeout(Duration::from_secs(5))
+            .json(&serde_json::json!({
+                "block_id": block_id,
+                "content_type": "note",
+                "title": format!(
+                    "{}: {} ({})",
+                    atelier_ref.item_kind.badge(),
+                    atelier_ref.label,
+                    atelier_ref.item_id
+                ),
+            })),
+    )
+    .await?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(AppError::Http(format!(
+            "Atelier card create non-success status {status}"
+        )));
+    }
+    Ok(block_id)
 }
 
 async fn verify_atelier_projection_response(
@@ -12798,6 +13118,7 @@ pub struct AtelierCorpusRow {
 pub struct AtelierSidePanelData {
     pub batches: Vec<AtelierBatchRow>,
     pub corpus: Vec<AtelierCorpusRow>,
+    pub characters: Vec<AtelierCharacterRow>,
 }
 
 /// FIFO deliveries for off-thread side-panel loads. A queue is required because a slower stale request
@@ -12810,6 +13131,13 @@ pub type AtelierSidePanelCell =
 /// completions are all observed and stale ones discarded without overwriting a newer result.
 pub type AtelierItemsCell =
     Arc<Mutex<std::collections::VecDeque<(u64, String, Result<AtelierBatchItemsProjection, String>)>>>;
+
+/// FIFO deliveries for one character's moodboard documents, keyed by the character's internal id.
+pub type AtelierMoodboardsCell = Arc<
+    Mutex<
+        std::collections::VecDeque<(String, Result<Vec<AtelierCkcCharacterDocumentRow>, String>)>,
+    >,
+>;
 
 /// REST client for the VERIFIED atelier read surface the MT-033 AtelierSidePanel consumes.
 #[derive(Clone)]
@@ -12875,20 +13203,50 @@ impl AtelierClient {
         }
     }
 
-    /// Load the batches + command corpus off the UI thread, delivering the parsed projection into `cell`.
-    /// A failure of EITHER read fails the whole load (the panel surfaces the error text, never a blank
-    /// half-loaded panel). The two reads run concurrently on the runtime.
+    /// Load the batches, command corpus and characters off the UI thread, delivering the parsed
+    /// projection into `cell`. A failure of ANY read fails the whole load (the panel surfaces the error
+    /// text, never a blank half-loaded panel). The reads run concurrently on the runtime.
     pub fn fetch_side_panel(&self, generation: u64, cell: AtelierSidePanelCell) {
         let batches_url = self.batches_request().url;
         let corpus_url = self.corpus_request().url;
+        let characters_url = format!("{}/atelier/characters", self.base_url);
         let client = self.client.clone();
         let account = self.authenticated_context.clone();
         let operation_handle = crate::diagnostics::register_backend_operation();
         self.runtime.spawn(async move {
-            let result = load_atelier_side_panel(&client, account, &batches_url, &corpus_url).await;
+            let result = load_atelier_side_panel(
+                &client,
+                account,
+                &batches_url,
+                &corpus_url,
+                &characters_url,
+            )
+            .await;
             operation_handle.tick();
             if let Ok(mut slot) = cell.lock() {
                 slot.push_back((generation, result.map_err(|e| e.to_string())));
+            }
+        });
+    }
+
+    /// Load one character's moodboard documents off the UI thread.
+    pub fn fetch_moodboards(&self, character_internal_id: &str, cell: AtelierMoodboardsCell) {
+        let url = format!(
+            "{}/atelier/characters/{character_internal_id}/documents",
+            self.base_url
+        );
+        let client = self.client.clone();
+        let account = self.authenticated_context.clone();
+        let id = character_internal_id.to_owned();
+        let operation_handle = crate::diagnostics::register_backend_operation();
+        self.runtime.spawn(async move {
+            let query = [("doc_type".to_owned(), "moodboard".to_owned())];
+            let result = fetch_atelier_character_documents(&client, account, &url, &query)
+                .await
+                .map_err(|e| e.to_string());
+            operation_handle.tick();
+            if let Ok(mut slot) = cell.lock() {
+                slot.push_back((id, result));
             }
         });
     }
@@ -12914,18 +13272,24 @@ impl AtelierClient {
     }
 }
 
-/// GET the two side-panel reads and assemble the projection. Either read failing fails the whole load.
+/// GET the side-panel reads and assemble the projection. Any read failing fails the whole load.
 async fn load_atelier_side_panel(
     client: &reqwest::Client,
     account: AccountContext,
     batches_url: &str,
     corpus_url: &str,
+    characters_url: &str,
 ) -> Result<AtelierSidePanelData, AppError> {
-    let (batches, corpus) = tokio::try_join!(
+    let (batches, corpus, characters) = tokio::try_join!(
         fetch_atelier_batches(client, account.clone(), batches_url),
-        fetch_atelier_corpus(client, account, corpus_url)
+        fetch_atelier_corpus(client, account.clone(), corpus_url),
+        fetch_atelier_characters(client, account, characters_url)
     )?;
-    Ok(AtelierSidePanelData { batches, corpus })
+    Ok(AtelierSidePanelData {
+        batches,
+        corpus,
+        characters,
+    })
 }
 
 #[derive(serde::Deserialize)]
@@ -23717,5 +24081,168 @@ impl ModelRuntimeRegistryClient {
                     .to_owned());
             if let Ok(mut slot) = cell.lock() { *slot = Some(result); }
         });
+    }
+}
+
+#[cfg(test)]
+mod atelier_canvas_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    /// A backend that remembers what was created: every request line, the note blocks and the placements.
+    #[derive(Default)]
+    struct Stored {
+        requests: Vec<String>,
+        notes: Vec<serde_json::Value>,
+        placements: Vec<serde_json::Value>,
+    }
+
+    fn serve() -> (String, Arc<Mutex<Stored>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let stored = Arc::new(Mutex::new(Stored::default()));
+        let state = Arc::clone(&stored);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.expect("accept"));
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("request line");
+                let request = line.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).expect("header");
+                    if header == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = header.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse().expect("content length");
+                        }
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).expect("body");
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+                let mut state = state.lock().unwrap();
+                let imports = state
+                    .requests
+                    .iter()
+                    .filter(|seen| seen.ends_with("/loom/import"))
+                    .count();
+                let reply = if request.ends_with("/loom/import") {
+                    serde_json::json!({ "block_id": "block-1", "dedup_hit": imports > 0 })
+                } else if request.contains("/loom/views/all?") {
+                    serde_json::json!({ "view_type": "all", "blocks": state.notes })
+                } else if request.starts_with("POST ") && request.ends_with("/loom/blocks") {
+                    state.notes.push(body.clone());
+                    body
+                } else if request.ends_with("/placements") {
+                    let placement = serde_json::json!({
+                        "placement_id": format!("placement-{}", state.placements.len() + 1),
+                        "placed_block_id": body["placed_block_id"],
+                        "x": body["x"], "y": body["y"], "w": body["w"], "h": body["h"],
+                    });
+                    state.placements.push(placement.clone());
+                    placement
+                } else if request.ends_with("/canvas-boards/canvas") {
+                    serde_json::json!({ "placements": state.placements })
+                } else {
+                    serde_json::json!({})
+                };
+                state.requests.push(request);
+                let reply = reply.to_string();
+                let _ = write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        (base, stored)
+    }
+
+    /// Drop the same item twice through the production spawn path.
+    fn drop_twice(base: &str, item: &crate::interop::AtelierRef) -> [CreatedCanvasPlacement; 2] {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("build multi-thread runtime");
+        let client = CanvasBoardClient::new(base, runtime.handle().clone())
+            .with_authenticated_context(Some(crate::local_account::mock_account_context(base)));
+        [(), ()].map(|()| {
+            let cell: CanvasBoardCreateCell = Arc::new(Mutex::new(None));
+            client.resolve_atelier_and_place(
+                "ws",
+                "canvas",
+                item,
+                40.0,
+                40.0,
+                200.0,
+                120.0,
+                Arc::clone(&cell),
+            );
+            for _ in 0..500 {
+                if let Some(result) = cell.lock().unwrap().take() {
+                    return result.expect("the item reaches the canvas");
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("no canvas delivery within five seconds");
+        })
+    }
+
+    #[test]
+    fn atelier_item_without_a_block_lands_on_the_canvas_and_stays_one_block_at_the_second_drop() {
+        let (base, stored) = serve();
+        let file = tempfile::NamedTempFile::new().expect("source file");
+        std::fs::write(file.path(), b"\x89PNG\r\n\x1a\n").expect("write image signature");
+        let item = crate::interop::AtelierRef::new(
+            "item-1",
+            crate::interop::AtelierItemKind::Media,
+            "sunset.png",
+        )
+        .with_source_path(file.path().to_string_lossy());
+
+        let [first, second] = drop_twice(&base, &item);
+
+        assert_eq!(first.placed_block_id, "block-1");
+        assert!(first.created_by_request);
+        assert_eq!(second.placement_id, first.placement_id);
+        assert!(!second.created_by_request);
+        let stored = stored.lock().unwrap();
+        assert_eq!(stored.placements.len(), 1);
+        assert!(stored
+            .requests
+            .iter()
+            .any(|request| request == "PUT /atelier/intake/items/item-1/loom-projection"));
+    }
+
+    /// A missing block, or a second create of one id, answers 403 and ends the session, so the card
+    /// lookup must go through the note list.
+    #[test]
+    fn atelier_character_placed_twice_is_one_card() {
+        let (base, stored) = serve();
+        let item = crate::interop::AtelierRef::new(
+            "atelier://character/char-1",
+            crate::interop::AtelierItemKind::Character,
+            "Aria",
+        );
+
+        let [first, second] = drop_twice(&base, &item);
+
+        assert_eq!(second.placement_id, first.placement_id);
+        let stored = stored.lock().unwrap();
+        assert_eq!(stored.notes.len(), 1);
+        assert_eq!(stored.placements.len(), 1);
+        assert_eq!(
+            stored.notes[0]["title"],
+            "Character: Aria (atelier://character/char-1)"
+        );
+        assert!(!stored
+            .requests
+            .iter()
+            .any(|request| request.starts_with("GET /workspaces/ws/loom/blocks/")));
     }
 }
