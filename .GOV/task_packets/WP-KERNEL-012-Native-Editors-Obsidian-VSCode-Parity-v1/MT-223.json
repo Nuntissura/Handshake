@@ -307,12 +307,13 @@
     "microtask_projection": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-223.md"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V1",
     "depends_on": [],
     "blocks": [],
     "active": false,
-    "validator_verdict": "PENDING",
-    "next_actor": "Independent validator under WP-012's declared topology after reviewed source-only submission. On PASS hand pinned source and compatibility evidence to MT-215 adoption only."
+    "validator_verdict": "PASS_V1 (validation_v1_20261224)",
+    "completed_by": "WP_VALIDATOR aca28458b069ea267",
+    "next_actor": "MT-215: adopt the pinned source. Host adoption and HBR-VIS-004 are judged there."
   },
   "scope": {
     "summary": "Grant the existing handshake-diag-ring module its narrow source owner for code 14 and optional evidence with default compatibility. Host adoption is a separate pinned slice on MT-215.",
@@ -634,5 +635,68 @@
     "scope": "GP350 filter-platform x86_64-pc-windows-msvc only, six locked offline consumer graphs. Seven unconditional edges including both parent resolutions for the lockless internal manifest. No other platform claim.",
     "ssd_after": 208637861873,
     "pending": "DR223-ORIGIN applicable focused UserManual 2.0.42 proof and final independent verdict."
+  },
+  "validation_v1_20261224": {
+    "verdict": "PASS_V1",
+    "at": "2026-12-24",
+    "validated_by": "WP_VALIDATOR independent subagent aca28458b069ea267",
+    "recorded_by": "papers agent af7b957f013b5deab, on order of the host lead",
+    "candidate": {
+      "source_commit": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
+      "source_tree": "577b787341343768785c732e93a74982babf0b59",
+      "diag_ring_subtree": "5ffd75bc2bd551e206254c761d2f0c7eedc5083b",
+      "judged_at_commit": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+      "judged_at_tree": "d97c4ad6203e1fe4977f51a44e262db5b075fd24",
+      "same_subtree_at_both": true
+    },
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/kernel-verdicts.json",
+      "entry": "verdicts/MT-223",
+      "sha256": "8061f88e0569cf6315a578d02f8aa7372933f4a4bd806db9480a232153e3a041",
+      "note": "The file also holds other MTs, so this hash can change later. The entry is copied below."
+    },
+    "criteria": [
+      {
+        "id": "AC223-1",
+        "result": "met",
+        "evidence": "diag_ring schema.rs: PresentStalled=14 appended after Other=65535; present_stalled (Degraded/Warn) and present_recovered (Recovered/Info) constructors with documented fields; ring.rs and version unchanged. r02-wpv/capture r1 and r1nd (additive_v2_roundtrip_preserves_v1_and_refuses_mixed_layouts, default and no-default features) 1 passed each."
+      },
+      {
+        "id": "AC223-2",
+        "result": "met",
+        "evidence": "ordinary() returns None for an inconsistent code 14, generic() maps it to Other, survivor check accepts Recovered<=Degraded ordering; r2s (diag_event_serde_round_trips_for_survivor_store) 1 passed."
+      },
+      {
+        "id": "AC223-3",
+        "result": "met",
+        "evidence": "Cargo features default=[evidence], evidence=[dep:serde,dep:serde_json]; tree.log: no serde without default features; logs/origin-metadata.json cargo metadata --locked --offline exit 0 for 6 consumer manifests; r2e (three_tier_evidence_emit_to_external_root_and_parse_back) 1 passed."
+      },
+      {
+        "id": "AC223-4",
+        "result": "met",
+        "evidence": "Manifests: git blobs of the six consumer manifests and of handshake_internal_diagnostics/Cargo.toml are identical at 184e41cf and 5f1fb4fb; the source commit changes only 6 diag_ring files and the 2 user_manual files (the HBR-MAN-004 exception). Resolve: MT-223/r02-wpv/logs/origin-metadata.json, cargo metadata --locked --offline exit 0 for all six, diag-ring features default+evidence; its manifest and lock digests equal the committed files (CRLF checkout form where applicable). Candidate: capture/result.json records revision 5f1fb4fb, tree 577b7873, subtree 5ffd75bc, origin refs/heads/feat/WP-KERNEL-012 at 5f1fb4fb, Cargo.lock and rust-toolchain.toml digests; subtree and tree re-read by git match. Diagnostics edge: handshake_internal_diagnostics lists handshake-diag-ring in the committed native and shell Cargo.lock at 5f1fb4fb (read directly), manifest unchanged. Independent proof: r02-wpv was run by ring_validation, not the author; sha256 of result.json, origin-metadata.json and tree.log match the values recorded in the contract. Limit: the raw metadata graphs were not retained and the capture covers x86_64-pc-windows-msvc only."
+      },
+      {
+        "id": "DR223-ORIGIN UserManual (proof target, not a criterion)",
+        "result": "met",
+        "evidence": "UserManual paragraph present in seed.rs page_model_lane_diagnostics at faf3d965; 17 user_manual_content_tests green at b5da03e3 (MT-172/r52/el5/0991-1007), paragraph unchanged since."
+      }
+    ],
+    "meaning": "PASS of MT-223 on its own contract: a source candidate ready for pinned adoption. No host has adopted it, and this is no combined acceptance of WP-KERNEL-012.",
+    "evidence_reread": [
+      "Four captures r1, r1nd, r2s and r2e: 1 passed, 0 failed each. No serde in the tree without default features.",
+      "Between base 184e41cf and 5f1fb4fb the only manifest that changes is that of diag_ring itself. No consumer manifest and no lock file changes, and handshake_internal_diagnostics/Cargo.toml is unchanged.",
+      "Six metadata runs, locked and offline, exit 0, features default and evidence. The recorded digests of the manifests, lock files and rust-toolchain.toml equal the committed files.",
+      "handshake_internal_diagnostics lists handshake-diag-ring in the committed lock files of the native app and the shell.",
+      "The sha256 of result.json, origin-metadata.json and tree.log equal the values in host_lead_20261221_ring_results.",
+      "The manual paragraph is the same at b5da03e3 and faf3d965."
+    ],
+    "told_openly": [
+      "The raw metadata graphs were not kept; only their hashes and the extracted facts were.",
+      "The metadata runs cover x86_64-pc-windows-msvc only.",
+      "HBR-VIS-004 was deferred to MT-215 by the host lead and is not judged here.",
+      "Host adoption belongs to MT-215.",
+      "Nothing was run again for this verdict; it uses the existing evidence."
+    ]
   }
 }
