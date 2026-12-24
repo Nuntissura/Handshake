@@ -1207,7 +1207,7 @@
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Explicit ModelLane recovery execution authorization",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "parent_binding": {
     "parent_mt": "MT-174",
@@ -1411,7 +1411,7 @@
         "check_id": "WP012-MT-187-COMPOSED-AUTH",
         "executor_role": null,
         "ref": "packet.json#/auth_mapping_r2_adoption_20261011/atomic_adopted_units/9",
-        "command_or_method": null,
+        "command_or_method": "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,surreal-test-support,test-utils --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact",
         "claim_refs": [
           "WP012-MT-187-AC1",
           "WP012-MT-187-AC2",
@@ -1420,7 +1420,26 @@
           "WP012-MT-187-AC5"
         ],
         "expected": "Original full composed authenticated HTTP R2-010 boundary with canonical rows/recovery metadata/ordered attributed EventLedger+receipts, original authority/session/grant revocation and expiry, reopen/cancellation/ACK ambiguity and GET nonmutation.",
-        "execution_status": "BLOCKED_EXACT_ORIGINAL_BOUNDARY_COMMAND_AND_GENUINE_CONTEXT_UNBOUND"
+        "execution_status": "BLOCKED_EXACT_ORIGINAL_BOUNDARY_COMMAND_AND_GENUINE_CONTEXT_UNBOUND",
+        "selector_record_20261224": {
+          "recorded_at_utc": "2026-12-24T19:35:17.159506+00:00",
+          "previous": {
+            "command_or_method": null,
+            "runtime_proof_gap": "Current scope-api suite constructs direct stores/manually active lifecycle; not full authentic HTTP acceptance. Original R2-010 supplied requirement/method but no executable full-boundary command identified here; bind approved exact producer/consumer proof before lease/PASS. Do not invent new recoveryPOST or substitute fixture acceptance."
+          },
+          "reason": "The test exists; the earlier entry said that no full-boundary command was identified.",
+          "waits_for": "Signs in; waits for the Operator's approval of the password-storage tests.",
+          "source": "app-small-mts-1 at commit 6624219ee038baa419ae66e61a2f6d6cee44811d: src/backend/handshake_core/tests/model_lane_recovery_scope_api_surreal_tests.rs, line 310",
+          "input": "Environment variable HANDSHAKE_RECOVERY_HTTP_INPUT names a JSON file (at most 65536 bytes) with account_name, password, channel_token, workspace_name, launch_request, checkpoint_id and timeout_seconds (1 to 600). It also needs the normal storage configuration and a model that can really be launched.",
+          "read_in_source": "It starts the real backend on its own loopback address, signs in over HTTP, creates and activates a workspace, launches over HTTP, records a checkpoint and recovers the run in process under model_lane.recovery.execute, reads recovery with GET and compares replay and receipts before and after, logs out and expects the old session to be refused.",
+          "not_reached_by_this_test": [
+            "grant revocation and expiry",
+            "reopen",
+            "cancellation of the recovery",
+            "unknown ACK"
+          ],
+          "basis": "Read only; not compiled and not run for this record. The expected result, the evidence, the execution status and the acceptance criteria are unchanged."
+        }
       }
     ],
     "configuration_binding_ref": "MT-174.json#/operator_decision_20261010_phase02_builder_output_grant for builder only; original independent recovery/native configuration and exact target lease require reconciliation; MT183 focused LibTest target-sharing exception does NOT transfer",
@@ -1431,7 +1450,7 @@
       "Independent original composed R2-010 canonical authority/revocation/cancellation+ACK proof",
       "Generated schema hash/lineage and affected original INFO/catalog/predecessor proof or justified unchanged-input reuse"
     ],
-    "runtime_proof_gap": "Current scope-api suite constructs direct stores/manually active lifecycle; not full authentic HTTP acceptance. Original R2-010 supplied requirement/method but no executable full-boundary command identified here; bind approved exact producer/consumer proof before lease/PASS. Do not invent new recoveryPOST or substitute fixture acceptance.",
+    "runtime_proof_gap": "The full-boundary command is now named in checks/3 (see its selector_record_20261224). Signs in; waits for the Operator's approval of the password-storage tests. The direct-store cases of the same suite remain component evidence and are not full authentic HTTP acceptance. The named test does not reach grant revocation, expiry, reopen, cancellation or an unknown ACK, which checks/3 expects as well. Bind approved exact producer/consumer proof before lease/PASS. Do not invent new recoveryPOST or substitute fixture acceptance.",
     "feature_reconciliation": {
       "historical": "test-utils",
       "proposed_effective": "app-runtime,surreal-test-support,test-utils",
@@ -1480,7 +1499,7 @@
     ]
   },
   "created_at_utc": "2026-10-13T00:23:19.329053+00:00",
-  "updated_at_utc": "2026-10-13T00:23:19.329053+00:00",
+  "updated_at_utc": "2026-12-24T19:35:17.159506+00:00",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
   "artifact_policy": {
     "authority_surface": "MACHINE_CONTRACT",

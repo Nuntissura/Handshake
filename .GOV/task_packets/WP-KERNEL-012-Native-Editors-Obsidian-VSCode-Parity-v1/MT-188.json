@@ -543,13 +543,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-188",
   "created_at_utc": "2026-10-13T00:23:19.329053+00:00",
-  "updated_at_utc": "2026-10-13T00:23:19.329053+00:00",
+  "updated_at_utc": "2026-12-24T19:35:17.159506+00:00",
   "identity": {
     "mt_id": "MT-188",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Consume swarm drain failure in production shutdown",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "closure_unit": {
     "outcome": "Production shutdown consumes the existing swarm drain failure result without reporting a clean lifecycle.",
@@ -672,7 +672,7 @@
           "WP012-MT-188-AC3"
         ],
         "executor_role": "INTEGRATION_VALIDATOR",
-        "command_or_method": "UNRESOLVED_EXISTING_PRODUCTION_MAIN_NEGATIVE_EXIT_SELECTOR",
+        "command_or_method": "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,surreal-test-support,test-utils --test crash_recovery_e2e runtime_chaos::full_main_shutdown_acceptance::mt188_real_full_main_positive_and_recorder_only_negative_shutdown -- --exact",
         "expected": "Actual production main with otherwise-successful connection/runtime/reclaim/ledger drains and swarm_events_flushed=false exits 1 without clean lifecycle success; all successful drains preserve the existing successful exit. Failure diagnostics contain the actual drain result.",
         "timeout_seconds": null,
         "on_timeout": "No result inferred from timeout or liveness; preserve original process authority and evidence.",
@@ -685,9 +685,21 @@
           "Independent positive and negative boundary observation",
           "Retained per-check history and applicable allowance"
         ],
-        "selector_status": "UNRESOLVED",
+        "selector_status": "NAMED_NOT_RUN",
         "execution_authorized": false,
-        "blocker": "No inspected existing selector exercises the actual production-main negative exit. Resolve an existing approved method or separately authorize a bounded proof entrypoint before readiness; this contract grants neither."
+        "blocker": "Signs in; waits for the Operator's approval of the password-storage tests. It also needs its input: one version 1 frame on stdin (4-byte length, at most 65536 bytes) with a positive and a negative case, each with its own existing output and data folder, configuration file and expected program hash. This contract grants no run.",
+        "selector_record_20261224": {
+          "recorded_at_utc": "2026-12-24T19:35:17.159506+00:00",
+          "previous": {
+            "command_or_method": "UNRESOLVED_EXISTING_PRODUCTION_MAIN_NEGATIVE_EXIT_SELECTOR",
+            "selector_status": "UNRESOLVED",
+            "blocker": "No inspected existing selector exercises the actual production-main negative exit. Resolve an existing approved method or separately authorize a bounded proof entrypoint before readiness; this contract grants neither."
+          },
+          "reason": "The test exists; the earlier entry said that no selector was found.",
+          "source": "app-small-mts-1 at commit 6624219ee038baa419ae66e61a2f6d6cee44811d: src/backend/handshake_core/tests/crash_recovery_e2e/runtime_chaos.rs, line 2081; target crash_recovery_e2e and its required features in src/backend/handshake_core/Cargo.toml",
+          "read_in_source": "It starts the real main program twice. The positive case expects exit code 0 without the shutdown failure message. The negative case makes one recorder insert fail and expects exit code 1, swarm_events_flushed=false and all other drains successful in the message.",
+          "basis": "Read only; not compiled and not run for this record. The expected result, the evidence and the acceptance criteria are unchanged."
+        }
       }
     ],
     "independent_review_required": true,
