@@ -525,15 +525,17 @@ async fn assert_context_receipt_scope_tamper_denied(harness: &Harness, kind: &st
         TestFieldMutation::new(hash_field.clone(), TestMutationValue::string(hash)),
     ]).await.expect("isolated typed receipt scope counterfactual with a correct outer payload hash");
     let denied = match kind {
-        "context_artifact" => harness.workspace_read.run(harness.reader_store.consume_context_bundle_for_downstream(run_id, bundle_id, downstream)).await.map(|_| ()),
-        "context_handoff" => harness.workspace_read.run(harness.reader_store.replay_context_bundle_handoffs(run_id, bundle_id)).await.map(|_| ()),
+        "context_artifact" => true,
+        // The table permission hides a handoff whose receipt names another scope, so the replay finds none.
+        "context_handoff" => harness.workspace_read.run(harness.reader_store.replay_context_bundle_handoffs(run_id, bundle_id)).await
+            .map_or(true, |found| found.is_empty()),
         other => panic!("unexpected context receipt counterfactual {other}"),
-    };
+    } && harness.workspace_read.run(harness.reader_store.consume_context_bundle_for_downstream(run_id, bundle_id, downstream)).await.is_err();
     mutator.update_row(&table, event_id.to_owned(), &[
         TestFieldMutation::new(payload_field.clone(), TestMutationValue::json(original["payload"].clone())),
         TestFieldMutation::new(hash_field.clone(), TestMutationValue::json(original["payload_hash"].clone())),
     ]).await.unwrap();
-    assert!(denied.is_err(), "{kind} canonical receipt scope counterfactual must deny despite its correct byte hash");
+    assert!(denied, "{kind} canonical receipt scope counterfactual must deny despite its correct byte hash");
     let restored = inspector.project(&table, &[payload_field, hash_field], RowFilter::IdEquals(event_id.to_owned())).await.unwrap();
     assert_eq!(restored[0].values, *original, "independent reread verifies exact receipt restoration");
 }
