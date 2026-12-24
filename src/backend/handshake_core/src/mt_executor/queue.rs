@@ -63,6 +63,9 @@ pub enum QueueError {
     InvalidEscalation,
     #[error("job not found")]
     NotFound,
+    /// Other writes kept winning, so nothing of this job was stored. Enqueue it again.
+    #[error("the job was not stored because of writes at the same time; try again")]
+    NotStored,
     /// The login of the queue ended, or it may no longer write in the workspace.
     #[error("the login or its access to the workspace has ended")]
     AccessEnded,
@@ -582,7 +585,7 @@ impl MicroTaskQueue {
         };
         // CREATE, not UPSERT: a duplicate job id must fail exactly as the
         // original INSERT did rather than silently replacing a live job.
-        let _: Vec<JobRow> = self
+        let rows: Vec<JobRow> = self
             .claim_query(
                 ENQUEUE_QUERY,
                 CreateJobBindings {
@@ -592,7 +595,7 @@ impl MicroTaskQueue {
                 },
             )
             .await?;
-        Ok(())
+        stored(rows)
     }
 
     /// Atomically claim the next queued job, oldest first.
@@ -969,4 +972,23 @@ fn json_array<T: serde::Serialize>(values: &[T]) -> Result<Vec<Value>, QueueErro
         .iter()
         .map(|value| serde_json::to_value(value).map_err(QueueError::from))
         .collect()
+}
+
+/// An enqueue must not answer "done" for the empty result that [`MicroTaskQueue::claim_query`] gives a conflict.
+fn stored<R>(rows: Vec<R>) -> Result<(), QueueError> {
+    if rows.is_empty() {
+        return Err(QueueError::NotStored);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mt207_a_conflict_that_outlasts_the_replays_is_not_a_stored_job() {
+        assert!(matches!(stored::<()>(Vec::new()), Err(QueueError::NotStored)));
+        assert!(stored(vec![()]).is_ok());
+    }
 }

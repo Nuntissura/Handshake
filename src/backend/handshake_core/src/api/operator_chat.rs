@@ -305,6 +305,7 @@ pub fn routes(state: OperatorChatState) -> Router {
             "/operator-chat/swarm/max-concurrent",
             get(get_swarm_max_concurrent).put(set_swarm_max_concurrent),
         )
+        .route("/operator-chat/swarm/budget", get(get_swarm_budget))
         .with_state(state)
 }
 
@@ -411,6 +412,10 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
                 guard("fs.write", ResourceAction::Update, put(scoped_set_swarm_max_concurrent)),
             ),
         )
+        .route(
+            "/operator-chat/swarm/budget",
+            guard("fs.read", ResourceAction::Read, get(scoped_get_swarm_budget)),
+        )
         .with_state(state)
 }
 
@@ -490,6 +495,14 @@ async fn scoped_get_swarm_max_concurrent(
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
     get_swarm_max_concurrent(state).await
+}
+
+async fn scoped_get_swarm_budget(
+    state: State<OperatorChatState>,
+    scope: RequestAccountScope,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    get_swarm_budget(state).await
 }
 
 async fn scoped_set_swarm_max_concurrent(
@@ -1383,6 +1396,27 @@ async fn get_swarm_max_concurrent(
         // reader cannot tell "the cap is 3" from "the cap is 3 on its way to 1".
         "requested": requested,
         "fully_applied": in_force == requested,
+        "live_sessions": coordinator.live_session_count(),
+    })))
+}
+
+/// `GET /operator-chat/swarm/budget` - the limits in force, with the person's stored ones read now, and what is
+/// left of them in this run of the app. Reading it grants and changes nothing.
+async fn get_swarm_budget(
+    State(state): State<OperatorChatState>,
+) -> Result<Json<Value>, ApiError> {
+    let service = routing_service(&state)?;
+    let coordinator = service.coordinator();
+    let budget = coordinator.effective_budget().await.map_err(|error| {
+        tracing::warn!(target: "handshake_core::operator_chat", %error, "could not read the set limits");
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "swarm_limits_unreadable"})),
+        )
+    })?;
+    Ok(Json(json!({
+        "budget": budget,
+        "remaining": coordinator.remaining(),
         "live_sessions": coordinator.live_session_count(),
     })))
 }

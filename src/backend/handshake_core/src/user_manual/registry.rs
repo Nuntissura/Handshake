@@ -1657,6 +1657,15 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "JSON {max_concurrent: <usize>}; values below 1 are clamped to 1. Requires the signed-in session that the workspace is mounted for.",
         "JSON {requested, max_concurrent, fully_applied, live_sessions}; lowering is cooperative, so max_concurrent may stay above requested and fully_applied is then false."
     ),
+    surface!(
+        "operator_chat.swarm.budget.read",
+        SurfaceGroup::OperatorChat,
+        "GET",
+        "/operator-chat/swarm/budget",
+        "Read the resource limits in force and what is left of them in this run of the app.",
+        "Requires the signed-in session that the workspace is mounted for.",
+        "JSON {budget: {max_concurrent, max_concurrent_cold_starts, max_lifetime_spawns, max_total_tokens, max_total_cost_micros, max_committed_memory_bytes, max_concurrent_work_units, refuse_saturated_cold_start}, remaining: {concurrency_permits_available, lifetime_spawns_remaining, tokens_remaining, cost_micros_remaining, cost_usage_unknown, committed_memory_bytes_remaining, exhausted}, live_sessions}; a null limit is not set. 503 swarm_limits_unreadable when the stored limits cannot be read."
+    ),
     // -- Run-scoped cloud consent control (api/operator_chat.rs) -----------
     surface!(
         "model_lane.cloud_single_run.grant_launch",

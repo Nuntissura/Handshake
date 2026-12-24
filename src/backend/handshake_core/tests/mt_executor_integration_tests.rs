@@ -2,6 +2,9 @@
 
 use async_trait::async_trait;
 use chrono::Utc;
+use handshake_core::flight_recorder::{
+    EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError,
+};
 use handshake_core::mt_executor::{
     EscalationStep, EscalationTier, FairScheduler, MicroTaskClaim, MicroTaskExecutor,
     MicroTaskJob, MicroTaskJobId, MicroTaskJobState, MtCancellationReason, MtCanceller, MtCoderError, MtCoderHandle,
@@ -364,6 +367,30 @@ impl MtCoderHandle for CancelsDuringExecutionCoder {
             },
             evidence_pointers: vec!["artifact://mt-189/should-not-complete".to_string()],
         })
+    }
+}
+
+/// Takes only what the real recorder takes: it checks each payload.
+#[derive(Default)]
+struct CheckingRecorder(Mutex<Vec<FlightRecorderEvent>>);
+
+#[async_trait]
+impl FlightRecorder for CheckingRecorder {
+    async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
+        event.validate()?;
+        self.0.lock().unwrap().push(event);
+        Ok(())
+    }
+
+    async fn enforce_retention(&self) -> Result<u64, RecorderError> {
+        Ok(0)
+    }
+
+    async fn list_events(
+        &self,
+        _filter: EventFilter,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        Ok(self.0.lock().unwrap().clone())
     }
 }
 
@@ -764,13 +791,15 @@ async fn mt_207_work_that_outlasts_the_lease_still_completes() {
     let job_id = job.job_id;
     queue.enqueue(&job).await.expect("enqueue job");
 
+    let recorder = CheckingRecorder::default();
     let surreal_io = SurrealMtExecutorIo::new(
         &queue,
         &scheduler,
         &mailbox_repo,
         &checkpoint_repo,
         &backpressure,
-    );
+    )
+    .with_flight_recorder(&recorder);
     let outcome = executor_with_budget(Arc::new(MtCanceller::new()), 3)
         .run(
             executor_identity.clone(),
@@ -795,6 +824,28 @@ async fn mt_207_work_that_outlasts_the_lease_still_completes() {
         queue.get_state(job_id).await.expect("state"),
         Some(MicroTaskJobState::Completed)
     );
+
+    // The finished claim asks once more, which the store refuses.
+    let finished = queue.get_job(job_id).await.expect("job").expect("stored job");
+    let refused = surreal_io
+        .update_state(
+            &finished.claim().expect("claimed"),
+            MicroTaskJobState::Failed,
+            None,
+        )
+        .await;
+    assert!(
+        matches!(refused, Err(MtExecutorRunError::Refused(_))),
+        "{refused:?}"
+    );
+    let recorded: Vec<_> = recorder
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|event| event.payload["event_type"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(recorded, ["FR-EVT-MT-002", "FR-EVT-MT-004", "FR-EVT-MT-017"]);
 }
 
 #[tokio::test]
