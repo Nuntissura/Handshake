@@ -575,6 +575,7 @@ impl ProjectTabBar {
         let mut menu_switch = false;
         let menu =
             ContextMenu::new("project").items(project_tab_context_items(is_active, project_count));
+        crate::context_menu::offer_to_model(&response);
         if let Some(confirmed_id) = menu.show_on(&response) {
             if let Some(ProjectTabMenuAction::Activate) = project_tab_action_for_id(confirmed_id) {
                 menu_switch = true;

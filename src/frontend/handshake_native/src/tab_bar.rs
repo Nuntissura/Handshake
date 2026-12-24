@@ -1125,6 +1125,7 @@ impl TabBar {
         // and the chosen action is recorded into `response` for the app/split-layout to apply this frame.
         let tab_count = state.tabs.len();
         let menu = ContextMenu::new("tab").items(tab_context_items(index, tab_count, tab.pinned));
+        crate::context_menu::offer_to_model(&tab_resp);
         if let Some(confirmed_id) = menu.show_on(&tab_resp) {
             if let Some(action) = tab_action_for_id(confirmed_id) {
                 match action {

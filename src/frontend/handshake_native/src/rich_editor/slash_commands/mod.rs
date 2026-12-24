@@ -365,11 +365,12 @@ pub fn render_code_symbol_search_dialog(
         .open(&mut open)
         .show(ctx, |ui| {
             // The search input.
-            let input = ui.add(
+            let mut input = ui.add(
                 egui::TextEdit::singleline(&mut state.query)
                     .hint_text("Search code symbols (function, struct, …)")
                     .desired_width(280.0),
             );
+            crate::mcp::accesskit_text_field(ui, &mut input, &mut state.query);
             ctx.accesskit_node_builder(input.id, |node| {
                 node.set_role(CODE_SYMBOL_SEARCH_INPUT_ROLE);
                 node.set_author_id(crate::rich_editor::scoped_author_id(

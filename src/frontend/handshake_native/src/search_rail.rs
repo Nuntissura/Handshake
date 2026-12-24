@@ -1502,6 +1502,7 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                             node.set_expanded(host.notes.expanded());
                         });
                         if expand.clicked() && !composing { host.notes.toggle(); }
+                        crate::context_menu::offer_to_model(&expand);
                         expand.on_hover_text("Expand or compact the attached note. Right-click to attach the current Notes editor.")
                             .context_menu(|ui| {
                                 let attach = ui.add_enabled(!composing && !host.notes.composing(), egui::Button::new("Attach current note"));
@@ -1731,6 +1732,7 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                                     });
                                     if response.clicked() { picked = Some(hit.clone()); }
                                     if selected && selection_moved { response.scroll_to_me(None); }
+                                    crate::context_menu::offer_to_model(&response);
                                     response.context_menu(|ui| {
                                         if ui.add_enabled(supported && !frame.composing, egui::Button::new("Open")).clicked() {
                                             picked = Some(hit.clone());

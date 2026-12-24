@@ -1342,7 +1342,8 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
                         .id(search_egui_id)
                         .hint_text("Open by title, block, symbol, WP, MT, manual, or wiki page")
                         .desired_width(f32::INFINITY);
-                    let edit_response = ui.add(edit);
+                    let mut edit_response = ui.add(edit);
+                    crate::mcp::accesskit_text_field(ui, &mut edit_response, &mut state.query);
                     let submit = ui
                         .push_id(SWITCHER_SEARCH_ACTION_AUTHOR_ID, |ui| {
                             ui.add_enabled(view.has_workspace, egui::Button::new("Search"))

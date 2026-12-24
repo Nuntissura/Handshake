@@ -549,11 +549,12 @@ impl ChatRoute {
                 ui.label(egui::RichText::new("Folder").color(palette.text));
                 // The field leaves room for the button beside it.
                 let width = if empty { (ui.available_width() - CHOOSE_FOLDER_WIDTH).max(80.0) } else { f32::INFINITY };
-                let folder = ui.add(
+                let mut folder = ui.add(
                     egui::TextEdit::singleline(&mut self.folder)
                         .id_salt(FOLDER_AUTHOR_ID)
                         .desired_width(width),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut folder, &mut self.folder);
                 if folder.changed() {
                     self.kept = crate::person_view::keep_chat_folder(ui.ctx(), KEPT_CHAT, &self.folder);
                 }

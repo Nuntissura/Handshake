@@ -1571,10 +1571,11 @@ fn render_sections(
                 if show_calendar_timezone_row {
                     ui.horizontal(|ui| {
                         ui.label("Calendar timezone");
-                        let input = ui.add(
+                        let mut input = ui.add(
                             egui::TextEdit::singleline(&mut state.calendar_tzid_draft)
                                 .desired_width(180.0),
                         );
+                        crate::mcp::accesskit_text_field(ui, &mut input, &mut state.calendar_tzid_draft);
                         set_author_id_and_label(
                             ui,
                             input.id,
@@ -1677,11 +1678,12 @@ fn render_sections(
                                 .draft_for(action.id)
                                 .map(str::to_owned)
                                 .unwrap_or_else(|| action.default_chord.to_owned());
-                            let input = ui.add(
+                            let mut input = ui.add(
                                 egui::TextEdit::singleline(&mut draft)
                                     .desired_width(140.0)
                                     .hint_text(action.default_chord),
                             );
+                            crate::mcp::accesskit_text_field(ui, &mut input, &mut draft);
                             set_author_id_and_label(
                                 ui,
                                 input.id,
@@ -2580,6 +2582,9 @@ fn render_cli_login_panel(
                         .hint_text("Answer the prompt above"),
                 );
                 set_author_id(ui, field.id, &cloud_cli_login_input_author_id(&provider));
+                ui.ctx().accesskit_node_builder(field.id, |node| {
+                    node.add_action(accesskit::Action::SetValue)
+                });
 
                 let submitted_with_enter =
                     field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -3896,11 +3901,9 @@ fn engine_profile_text(
 ) {
     ui.label(label);
     let id = ui.make_persistent_id(author_id);
-    if let Some(replacement) = crate::mcp::accesskit_string_set_value(ui, id) {
-        *value = replacement;
-    }
-    let response = ui.add(egui::TextEdit::singleline(value).id(id));
+    let mut response = ui.add(egui::TextEdit::singleline(&mut *value).id(id));
     set_author_id(ui, response.id, author_id);
+    crate::mcp::accesskit_text_field(ui, &mut response, value);
 }
 
 fn engine_profile_u32(

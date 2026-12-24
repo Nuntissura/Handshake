@@ -646,6 +646,44 @@ fn live_frame_snapshot_contains_chrome_panes_and_toggle_in_stable_order() {
     );
 }
 
+/// A model fills in what a person types: every text field on screen, in the shell and in the dialogs
+/// opened over it, offers `SetValue`. Password fields are the exception and carry their own role.
+#[test]
+fn every_text_field_of_the_open_dialogs_offers_set_value() {
+    let dialogs: [(&str, fn(&mut HandshakeApp)); 3] = [
+        ("settings", HandshakeApp::open_settings),
+        ("quick switcher", HandshakeApp::open_quick_switcher),
+        ("command palette", HandshakeApp::open_command_palette),
+    ];
+    let mut without = Vec::new();
+    for (dialog, open) in dialogs {
+        let mut harness =
+            Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
+        harness.run();
+        open(harness.state_mut());
+        harness.run();
+        harness.run();
+        let root = harness.root();
+        let mut fields = 0;
+        for node in root.children_recursive() {
+            let ak = node.accesskit_node();
+            if !matches!(
+                format!("{:?}", ak.role()).as_str(),
+                "TextInput" | "MultilineTextInput" | "SearchInput"
+            ) || ak.is_disabled()
+            {
+                continue;
+            }
+            fields += 1;
+            if !ak.data().supports_action(egui::accesskit::Action::SetValue) {
+                without.push(format!("{dialog}: {:?}", ak.author_id()));
+            }
+        }
+        assert!(fields > 0, "the {dialog} shows a text field");
+    }
+    assert!(without.is_empty(), "text fields without SetValue: {without:#?}");
+}
+
 // ── FIX-B (MT-018 AC13): the settings dialog emits the CORRECT AccessKit ROLES on its controls ───────
 //
 // MT-025 proved chrome/pane/tab/lock roles live, but nothing proved the MT-018 settings dialog's own

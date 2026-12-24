@@ -322,11 +322,12 @@ impl GraphControls {
 
         // ── Search filter ────────────────────────────────────────────────────────────────────────────
         ui.label("Filter");
-        let search = ui.add(
+        let mut search = ui.add(
             egui::TextEdit::singleline(&mut self.search)
                 .hint_text("search nodes…")
                 .desired_width(f32::INFINITY),
         );
+        crate::mcp::accesskit_text_field(ui, &mut search, &mut self.search);
         emit_control_node(
             ui,
             search.id,

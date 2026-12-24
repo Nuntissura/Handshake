@@ -1184,6 +1184,7 @@ fn row_context_menu(
     let items = explorer_context_items(target.kind);
     let items = if available { items } else { items.into_iter().map(|item| item.disabled("Wait for the current tree operation to be reconciled")).collect() };
     let menu = ContextMenu::new("explorer").items(items);
+    crate::context_menu::offer_to_model(row_resp);
     if let Some(confirmed_id) = menu.show_on(row_resp) {
         if let Some(action) = explorer_action_for_id(confirmed_id, target.kind) {
             event = Some(match action {

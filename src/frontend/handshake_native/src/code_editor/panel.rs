@@ -8924,6 +8924,11 @@ impl CodeEditorPanel {
             self.context_menu_open_for_snapshot
                 .store(true, Ordering::Relaxed);
         }
+        if crate::context_menu::requested_by_model(ui.ctx(), resp.id) {
+            self.context_menu_open_for_snapshot
+                .store(true, Ordering::Relaxed);
+            crate::context_menu::request_open(ui.ctx(), resp.id, rect.center());
+        }
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.context_menu_open_for_snapshot
                 .store(false, Ordering::Relaxed);
@@ -9479,12 +9484,13 @@ impl CodeEditorPanel {
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 48.0))
             .show(ui.ctx(), |ui| {
                 ui.horizontal(|ui| {
-                    let resp = ui.add(
+                    let mut resp = ui.add(
                         egui::TextEdit::singleline(&mut state.input)
                             .id_salt(("code-editor-goto-line-input", self.text_id()))
                             .desired_width(120.0)
                             .hint_text(format!("Line 1-{total_lines}")),
                     );
+                    crate::mcp::accesskit_text_field_at(ui, self.goto_line_node_id(), &mut resp, &mut state.input);
                     // Auto-focus the input on open so typing goes straight to it.
                     if resp.changed() {
                         input_changed = true;
@@ -9529,12 +9535,7 @@ impl CodeEditorPanel {
         // Emit the go-to-line TextInput node (AC-005 / HBR-SWARM). Fixed id band (default panel) keeps
         // the NodeId stable; instances hash the suffixed author_id (RISK-004).
         let author = self.goto_line_author_id();
-        let node_id = if self.instance.is_empty() {
-            // SAFETY: a single hand-assigned fixed id in the disjoint nav band (372); never reused.
-            unsafe { egui::Id::from_high_entropy_bits(PANEL_GOTO_LINE_NODE_ID) }
-        } else {
-            egui::Id::new(self.goto_line_author_id())
-        };
+        let node_id = self.goto_line_node_id();
         ui.ctx().accesskit_node_builder(node_id, move |node| {
             node.set_role(accesskit::Role::TextInput);
             node.set_author_id(author.clone());
@@ -9622,12 +9623,13 @@ impl CodeEditorPanel {
             .show(ui.ctx(), |ui| {
                 ui.set_min_width(360.0);
                 // Search input.
-                let resp = ui.add(
+                let mut resp = ui.add(
                     egui::TextEdit::singleline(&mut query)
                         .id_salt(("code-editor-symbol-palette-input", self.text_id()))
                         .desired_width(340.0)
                         .hint_text("Go to symbol… (fuzzy)"),
                 );
+                crate::mcp::accesskit_text_field_at(ui, search_node_id, &mut resp, &mut query);
                 if resp.changed() {
                     query_changed = true;
                 }
@@ -10027,12 +10029,14 @@ impl CodeEditorPanel {
             // REPLACE row (Ctrl+H only).
             if state.show_replace {
                 ui.horizontal(|ui| {
-                    let replace_resp = ui.add(
+                    let mut replace_resp = ui.add(
                         egui::TextEdit::singleline(&mut state.replace_text)
                             .id_salt(("code-editor-replace-input", self.text_id()))
                             .desired_width(150.0)
                             .hint_text("Replace"),
                     );
+                    let node = self.find_node_id(PANEL_REPLACE_BAR_NODE_ID, CODE_EDITOR_REPLACE_BAR_AUTHOR_ID);
+                    crate::mcp::accesskit_text_field_at(ui, node, &mut replace_resp, &mut state.replace_text);
                     text_input_focused |= replace_resp.has_focus();
                     if ui.button("Replace").clicked() {
                         self.set_replace_text(state.replace_text.clone());
@@ -10154,6 +10158,16 @@ impl CodeEditorPanel {
                     node.set_label("Code editor replace".to_owned());
                 },
             );
+        }
+    }
+
+    /// The `egui::Id` of the go-to-line input's node.
+    fn goto_line_node_id(&self) -> egui::Id {
+        if self.instance.is_empty() {
+            // SAFETY: a single hand-assigned fixed id in the disjoint nav band (372); never reused.
+            unsafe { egui::Id::from_high_entropy_bits(PANEL_GOTO_LINE_NODE_ID) }
+        } else {
+            egui::Id::new(self.goto_line_author_id())
         }
     }
 

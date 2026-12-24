@@ -395,11 +395,12 @@ impl PaneFactory for UserManualPaneFactory {
         let mut next_slug = None;
         let mut search_requested = false;
         ui.horizontal(|ui| {
-            let response = ui.add(
+            let mut response = ui.add(
                 egui::TextEdit::singleline(&mut state.search_query)
                     .hint_text("Search UserManual")
                     .desired_width(300.0),
             );
+            crate::mcp::accesskit_text_field(ui, &mut response, &mut state.search_query);
             tag_textbox(
                 ui,
                 &response,

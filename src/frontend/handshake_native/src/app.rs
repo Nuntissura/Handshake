@@ -27187,12 +27187,13 @@ impl HandshakeApp {
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
                 ui.label("New title:");
-                let edit = ui.add_enabled(
+                let mut edit = ui.add_enabled(
                     !in_flight,
                     egui::TextEdit::singleline(&mut pending.text)
                         .id(egui::Id::new("explorer-rename-field"))
                         .desired_width(240.0),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut edit, &mut pending.text);
                 ui.ctx().accesskit_node_builder(edit.id, |node| {
                     node.set_role(egui::accesskit::Role::TextInput);
                     node.set_author_id(
@@ -39599,6 +39600,7 @@ impl HandshakeApp {
         let mut action = None;
         let menu = crate::context_menu::ContextMenu::new("statusbar")
             .items(status_bar_context_items(&state));
+        crate::context_menu::offer_to_model(&seg_resp);
         if let Some(confirmed_id) = menu.show_on(&seg_resp) {
             action = status_bar_action_for_id(confirmed_id, &state);
         }

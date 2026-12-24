@@ -56,11 +56,12 @@ pub fn title_field(
         .title_edit
         .take()
         .unwrap_or_else(|| state.doc_metadata.title.clone());
-    let resp = ui.add(
+    let mut resp = ui.add(
         egui::TextEdit::singleline(&mut buf)
             .desired_width(220.0)
             .hint_text("Document title"),
     );
+    let set = crate::mcp::accesskit_text_field(ui, &mut resp, &mut buf);
     state.title_edit = Some(buf);
     emit_node_author(
         ui.ctx(),
@@ -73,7 +74,7 @@ pub fn title_field(
     // focus on Enter) and a plain click-away. The contract is "autosaves on blur or Enter", and both
     // arrive as `lost_focus()`, so a single check covers both paths. (A test programmatically drives the
     // commit via `PropertiesState::commit_title_edit` to avoid depending on egui's focus internals.)
-    if resp.lost_focus() && state.commit_title_edit() && state.pending_save {
+    if (resp.lost_focus() || set) && state.commit_title_edit() && state.pending_save {
         // Dispatch the rename for the committed (optimistically-applied) title.
         runtime.dispatch_rename(
             &state.doc_metadata.rich_document_id,
@@ -110,11 +111,12 @@ pub fn project_ref_field(
 ) -> bool {
     state.begin_project_ref_edit();
     let mut buf = state.project_ref_edit.take().unwrap_or_default();
-    let resp = ui.add(
+    let mut resp = ui.add(
         egui::TextEdit::singleline(&mut buf)
             .desired_width(180.0)
             .hint_text("Project ref"),
     );
+    let set = crate::mcp::accesskit_text_field(ui, &mut resp, &mut buf);
     state.project_ref_edit = Some(buf);
     emit_node_author(
         ui.ctx(),
@@ -122,7 +124,7 @@ pub fn project_ref_field(
         accesskit::Role::TextInput,
         PROJECT_REF_FIELD_AUTHOR_ID,
     );
-    if resp.lost_focus() {
+    if resp.lost_focus() || set {
         if let Some(project_ref) = state.commit_project_ref_edit() {
             runtime.dispatch_move(
                 &state.doc_metadata.rich_document_id,
@@ -146,11 +148,12 @@ pub fn folder_ref_field(
 ) -> bool {
     state.begin_folder_ref_edit();
     let mut buf = state.folder_ref_edit.take().unwrap_or_default();
-    let resp = ui.add(
+    let mut resp = ui.add(
         egui::TextEdit::singleline(&mut buf)
             .desired_width(180.0)
             .hint_text("Folder ref"),
     );
+    let set = crate::mcp::accesskit_text_field(ui, &mut resp, &mut buf);
     state.folder_ref_edit = Some(buf);
     emit_node_author(
         ui.ctx(),
@@ -158,7 +161,7 @@ pub fn folder_ref_field(
         accesskit::Role::TextInput,
         FOLDER_REF_FIELD_AUTHOR_ID,
     );
-    if resp.lost_focus() {
+    if resp.lost_focus() || set {
         if let Some(folder_ref) = state.commit_folder_ref_edit() {
             runtime.dispatch_move(&state.doc_metadata.rich_document_id, None, Some(folder_ref));
             return true;

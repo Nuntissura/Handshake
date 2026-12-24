@@ -2184,20 +2184,21 @@ fn labelled_text_edit(
     multiline: bool,
     width: f32,
 ) {
-    let response = if multiline {
+    let mut response = if multiline {
         ui.add(
-            egui::TextEdit::multiline(buffer)
+            egui::TextEdit::multiline(&mut *buffer)
                 .id_source(egui_id.with(author_id))
                 .desired_width(width)
                 .desired_rows(3),
         )
     } else {
         ui.add(
-            egui::TextEdit::singleline(buffer)
+            egui::TextEdit::singleline(&mut *buffer)
                 .id_source(egui_id.with(author_id))
                 .desired_width(width),
         )
     };
+    crate::mcp::accesskit_text_field(ui, &mut response, buffer);
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_author_id(author_id.to_owned());
         node.set_label(label.to_owned());
