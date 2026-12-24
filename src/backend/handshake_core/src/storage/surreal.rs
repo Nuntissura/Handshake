@@ -201,8 +201,8 @@ pub async fn bootstrap_production_schemas(
 ///
 /// It happens in a folder beside the store. The store gets its own name only after a clean close, a sync of every
 /// file and a check of the whole schema with the normal setting, so a set-up that was cut off never carries that
-/// name and starts again from nothing. A store folder that holds anything is left alone. `seed` writes the rows that
-/// the product can write again itself. Returns whether a store was set up.
+/// name; the next start removes it and begins again. A store folder that holds anything is left alone. `seed` writes
+/// the rows that the product can write again itself. Returns whether a store was set up.
 pub async fn set_up_new_store<F, Fut>(
     config: &SurrealStorageConfig, seed: F,
 ) -> Result<bool, SurrealStorageError>
@@ -230,10 +230,44 @@ where
     if folder.try_exists().map_err(io_error(&folder))? {
         // Fails while another process still sets up here.
         wait_for_engine_release(&folder, Duration::from_secs(5)).await?;
-        std::fs::remove_dir_all(&folder).map_err(io_error(&folder))?;
+        retry_while_held(|| std::fs::remove_dir_all(&folder)).await.map_err(io_error(&folder))?;
     }
+    if let Some(parent) = folder.parent() {
+        const NEEDED: u64 = 200 * 1024 * 1024;
+        std::fs::create_dir_all(parent).map_err(io_error(parent))?;
+        let free = fs2::available_space(parent).map_err(io_error(parent))?;
+        if free < NEEDED {
+            return Err(io_error(parent)(io::Error::new(io::ErrorKind::StorageFull, format!(
+                "a new store needs {} MB of free space, and {} MB are free", NEEDED >> 20, free >> 20,
+            ))));
+        }
+    }
+    if let Err(error) = build_new_store(config, &folder, seed).await {
+        // Gives the space back. What cannot be removed now, the next start removes.
+        let _ = retry_while_held(|| std::fs::remove_dir_all(&folder)).await;
+        return Err(error);
+    }
+
+    // Succeeds for an empty folder only. From here to the rename the finished set-up is the only folder.
+    match retry_while_held(|| std::fs::remove_dir(&store)).await {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(io_error(&store)(error)),
+        _ => {}
+    }
+    retry_while_held(|| std::fs::rename(&folder, &store)).await.map_err(io_error(&store))?;
+    tracing::info!(target: "handshake_core", store = %store.display(), "the new store is ready");
+    Ok(true)
+}
+
+/// Fills `folder` with a store, closes and syncs it, and checks its schema with the normal setting.
+async fn build_new_store<F, Fut>(
+    config: &SurrealStorageConfig, folder: &Path, seed: F,
+) -> Result<(), SurrealStorageError>
+where
+    F: FnOnce(SurrealStorage) -> Fut,
+    Fut: Future<Output = ()>,
+{
     let mut checked = config.clone().with_shutdown_wait_timeout(Duration::from_secs(300))?;
-    checked.path = folder.clone();
+    checked.path = folder.to_path_buf();
     let mut unsynced = checked.clone();
     unsynced.test_datastore_sync_never = true;
     tracing::info!(target: "handshake_core", folder = %folder.display(), "setting up a new store");
@@ -247,12 +281,13 @@ where
     installed?;
     closed?;
     // The engine only logs a flush that failed while it closes; here it is an error.
-    for entry in std::fs::read_dir(&folder).map_err(io_error(&folder))? {
-        let path = entry.map_err(io_error(&folder))?.path();
+    let io_error = |source| SurrealStorageError::Io { path: folder.to_path_buf(), source };
+    for entry in std::fs::read_dir(folder).map_err(io_error)?.collect::<Vec<_>>() {
+        let path = entry.map_err(io_error)?.path();
         if path.is_file() {
-            std::fs::OpenOptions::new().write(true).open(&path)
-                .and_then(|file| file.sync_all())
-                .map_err(io_error(&path))?;
+            retry_while_held(|| std::fs::OpenOptions::new().write(true).open(&path)?.sync_all())
+                .await
+                .map_err(io_error)?;
         }
     }
     let storage = SurrealStorage::open(checked).await?;
@@ -261,30 +296,33 @@ where
     if verified?.outcome != SchemaBootstrapOutcome::ReusedExactCurrent {
         return Err(SurrealStorageError::TransactionWorker("the new store did not keep its schema".to_owned()));
     }
-
-    // Succeeds for an empty folder only.
-    match std::fs::remove_dir(&store) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(io_error(&store)(error)),
-        _ => {}
-    }
-    // A virus scanner can hold a new file open for a moment.
-    let mut attempt = 0;
-    while let Err(error) = std::fs::rename(&folder, &store) {
-        attempt += 1;
-        if attempt == 50 {
-            return Err(io_error(&store)(error));
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    tracing::info!(target: "handshake_core", store = %store.display(), "the new store is ready");
-    Ok(true)
+    Ok(())
 }
 
-/// Whether no store is at `path`: nothing, or an empty folder.
+/// Tries again for five seconds while another program, such as a virus scanner, holds a file for a moment.
+async fn retry_while_held<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    // Windows: access denied, sharing violation, lock violation, folder not empty yet.
+    const HELD: [i32; 4] = [5, 32, 33, 145];
+    for _ in 0..50 {
+        match action() {
+            Err(error) if error.raw_os_error().is_some_and(|code| HELD.contains(&code)) => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            done => return done,
+        }
+    }
+    action()
+}
+
+/// Whether no store is at `path`: nothing, or an empty folder. A link whose target is missing, as when its disk is not
+/// connected, is a store that cannot be reached and not a new one.
 pub fn is_new_store(path: &Path) -> io::Result<bool> {
     match std::fs::read_dir(path) {
         Ok(mut entries) => Ok(entries.next().transpose()?.is_none()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => match std::fs::symlink_metadata(path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+            other => other.map(|_| false),
+        },
         Err(error) => Err(error),
     }
 }
