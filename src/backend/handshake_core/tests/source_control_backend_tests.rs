@@ -1,7 +1,7 @@
 use std::{fs, path::Path, process::Command};
 
 use handshake_core::source_control::{
-    DiffScope, SourceControlError, SourceControlRepository, StatusCode,
+    DiffScope, SourceControlError, SourceControlRepository, StatusCode, StoredVersion, VersionState,
 };
 use tempfile::tempdir;
 
@@ -295,4 +295,48 @@ fn git(path: &Path, args: &[&str]) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn source_control_keeps_the_staged_part_and_reads_the_stored_versions() {
+    let repo_dir = tempdir().expect("temp git repo");
+    init_repo(repo_dir.path());
+    write(repo_dir.path(), "a.txt", "one\n");
+    let repo = SourceControlRepository::open(repo_dir.path()).expect("open source control repo");
+    // Before the first commit a staged file can be taken back.
+    repo.stage(&["a.txt"]).expect("stage");
+    repo.unstage(&["a.txt"])
+        .expect("unstage before the first commit");
+    let status = repo.status().expect("status");
+    assert_eq!(status.entries[0].index, Some(StatusCode::Untracked));
+
+    repo.stage(&["a.txt"]).expect("stage");
+    repo.commit("one").expect("commit");
+    write(repo_dir.path(), "a.txt", "one\ntwo\n");
+    repo.stage(&["a.txt"]).expect("stage");
+    write(repo_dir.path(), "a.txt", "one\ntwo\nthree\n");
+
+    let text = |version| {
+        let stored = repo.file_version("a.txt", version).expect("stored version");
+        assert_eq!(stored.state, VersionState::Text);
+        stored.text.replace('\r', "")
+    };
+    assert_eq!(text(StoredVersion::Head), "one\n");
+    assert_eq!(text(StoredVersion::Index), "one\ntwo\n");
+    let absent = repo
+        .file_version("none.txt", StoredVersion::Head)
+        .expect("no version");
+    assert_eq!(absent.state, VersionState::Absent);
+
+    for unstaged_only in [false, true] {
+        write(repo_dir.path(), "a.txt", "one\ntwo\nthree\n");
+        if unstaged_only {
+            repo.discard_unstaged(&["a.txt"], true).expect("discard");
+        } else {
+            repo.discard(&["a.txt"], true).expect("discard");
+        }
+        let left = fs::read_to_string(repo_dir.path().join("a.txt")).expect("text");
+        assert_eq!(left.replace('\r', ""), "one\ntwo\n");
+        assert_eq!(text(StoredVersion::Index), "one\ntwo\n");
+    }
 }

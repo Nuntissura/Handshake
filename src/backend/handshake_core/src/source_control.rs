@@ -3,15 +3,25 @@ use std::{
     ffi::OsStr,
     io,
     path::{Component, Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// The largest version of a file that is returned as text for a comparison.
+const MAX_VERSION_BYTES: u64 = 4 * 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct SourceControlRepository {
     root: PathBuf,
+    /// Set when nobody waits for the answer any more; a running git is then ended.
+    stop: Option<Arc<AtomicBool>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +34,9 @@ pub struct SourceControlStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusEntry {
     pub path: String,
+    /// The name before a rename or copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
     pub index: Option<StatusCode>,
     pub worktree: Option<StatusCode>,
 }
@@ -54,6 +67,34 @@ pub struct SourceControlDiff {
     pub path: String,
     pub scope: DiffScope,
     pub patch: String,
+}
+
+/// A version of a file that git holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StoredVersion {
+    /// The last commit.
+    Head,
+    /// What is staged.
+    Index,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionState {
+    Text,
+    /// Git holds no such version: the file is new or was deleted there.
+    Absent,
+    Binary,
+    TooLarge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlFileVersion {
+    pub path: String,
+    pub version: StoredVersion,
+    pub state: VersionState,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +158,8 @@ pub enum SourceControlError {
         code: Option<i32>,
         stderr: String,
     },
+    #[error("git was stopped")]
+    Stopped,
     #[error("invalid git repository {path}: {reason}")]
     InvalidRepository { path: String, reason: String },
     #[error("invalid source-control path {path}: {reason}")]
@@ -133,8 +176,19 @@ pub enum SourceControlError {
 
 impl SourceControlRepository {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, SourceControlError> {
-        let path = path.as_ref();
-        let output = run_git_bytes(path, ["rev-parse", "--show-toplevel"])?;
+        Self::open_with(path.as_ref(), None)
+    }
+
+    /// A repository for reading only: once `stop` is set, its git processes are ended.
+    pub fn open_stoppable(
+        path: impl AsRef<Path>,
+        stop: Arc<AtomicBool>,
+    ) -> Result<Self, SourceControlError> {
+        Self::open_with(path.as_ref(), Some(stop))
+    }
+
+    fn open_with(path: &Path, stop: Option<Arc<AtomicBool>>) -> Result<Self, SourceControlError> {
+        let output = run_git_bytes(path, stop.as_deref(), ["rev-parse", "--show-toplevel"])?;
         let root = String::from_utf8_lossy(&output).trim().to_string();
         if root.is_empty() {
             return Err(SourceControlError::InvalidRepository {
@@ -144,6 +198,7 @@ impl SourceControlRepository {
         }
         Ok(Self {
             root: PathBuf::from(root),
+            stop,
         })
     }
 
@@ -152,7 +207,20 @@ impl SourceControlRepository {
     }
 
     pub fn status(&self) -> Result<SourceControlStatus, SourceControlError> {
-        let stdout = self.git_bytes(["status", "--porcelain=v1", "-z"])?;
+        self.status_with(false)
+    }
+
+    /// With `all_untracked` each new file is named; without it a new folder is one entry.
+    pub fn status_with(
+        &self,
+        all_untracked: bool,
+    ) -> Result<SourceControlStatus, SourceControlError> {
+        let untracked = if all_untracked {
+            "--untracked-files=all"
+        } else {
+            "--untracked-files=normal"
+        };
+        let stdout = self.git_bytes(["status", "--porcelain=v1", "-z", untracked])?;
         let branch = self.current_branch()?;
         Ok(SourceControlStatus {
             repo_root: self.root.clone(),
@@ -167,7 +235,7 @@ impl SourceControlRepository {
         scope: DiffScope,
     ) -> Result<SourceControlDiff, SourceControlError> {
         let normalized = normalize_repo_path(path)?;
-        let mut args = vec!["diff".to_string()];
+        let mut args = vec!["diff".to_string(), "--no-color".to_string()];
         if scope == DiffScope::Staged {
             args.push("--cached".to_string());
         }
@@ -181,11 +249,49 @@ impl SourceControlRepository {
         })
     }
 
+    /// The text of a file as it was committed or staged, with the line ends git writes to disk.
+    pub fn file_version(
+        &self,
+        path: &str,
+        version: StoredVersion,
+    ) -> Result<SourceControlFileVersion, SourceControlError> {
+        let path = normalize_repo_path(path)?;
+        let object = match version {
+            StoredVersion::Head => format!("HEAD:{path}"),
+            StoredVersion::Index => format!(":{path}"),
+        };
+        let answer = |state: VersionState, text: String| SourceControlFileVersion {
+            path: path.clone(),
+            version,
+            state,
+            text,
+        };
+        let size = match self.git_bytes(["cat-file", "-s", object.as_str()]) {
+            Ok(size) => String::from_utf8_lossy(&size)
+                .trim()
+                .parse::<u64>()
+                .unwrap_or(u64::MAX),
+            Err(SourceControlError::GitCommandFailed { .. }) => {
+                return Ok(answer(VersionState::Absent, String::new()));
+            }
+            Err(error) => return Err(error),
+        };
+        if size > MAX_VERSION_BYTES {
+            return Ok(answer(VersionState::TooLarge, String::new()));
+        }
+        let bytes = self.git_bytes(["cat-file", "--filters", object.as_str()])?;
+        if bytes.len() as u64 > MAX_VERSION_BYTES {
+            return Ok(answer(VersionState::TooLarge, String::new()));
+        }
+        Ok(match String::from_utf8(bytes) {
+            Ok(text) if !text.contains('\0') => answer(VersionState::Text, text),
+            _ => answer(VersionState::Binary, String::new()),
+        })
+    }
+
     pub fn stage(&self, paths: &[&str]) -> Result<SourceControlReceipt, SourceControlError> {
         let paths = normalize_paths(paths)?;
-        let mut args = vec!["add".to_string(), "--".to_string()];
-        args.extend(paths.iter().map(|path| literal_pathspec(path)));
-        self.git_bytes(args)?;
+        self.git_with_paths(&["add", "--"], &paths)?;
         Ok(SourceControlReceipt {
             operation: "stage".to_string(),
             paths,
@@ -195,15 +301,38 @@ impl SourceControlRepository {
 
     pub fn unstage(&self, paths: &[&str]) -> Result<SourceControlReceipt, SourceControlError> {
         let paths = normalize_paths(paths)?;
-        let mut args = vec![
-            "restore".to_string(),
-            "--staged".to_string(),
-            "--".to_string(),
-        ];
-        args.extend(paths.iter().map(|path| literal_pathspec(path)));
-        self.git_bytes(args)?;
+        let has_commit = match self.git_bytes(["rev-parse", "--verify", "--quiet", "HEAD"]) {
+            Ok(_) => true,
+            Err(SourceControlError::GitCommandFailed { .. }) => false,
+            Err(error) => return Err(error),
+        };
+        // Before the first commit there is nothing to restore from: the file only leaves the index.
+        let args: &[&str] = if has_commit {
+            &["restore", "--staged", "--"]
+        } else {
+            &["rm", "--cached", "-r", "-f", "--quiet", "--"]
+        };
+        self.git_with_paths(args, &paths)?;
         Ok(SourceControlReceipt {
             operation: "unstage".to_string(),
+            paths,
+            event_ledger_event_id: None,
+        })
+    }
+
+    /// Put the staged version, or else the committed one, back in the folder. What is staged stays.
+    pub fn discard_unstaged(
+        &self,
+        paths: &[&str],
+        confirmed: bool,
+    ) -> Result<SourceControlReceipt, SourceControlError> {
+        if !confirmed {
+            return Err(SourceControlError::DiscardRequiresConfirmation);
+        }
+        let paths = normalize_paths(paths)?;
+        self.git_with_paths(&["restore", "--worktree", "--"], &paths)?;
+        Ok(SourceControlReceipt {
+            operation: "discard_unstaged".to_string(),
             paths,
             event_ledger_event_id: None,
         })
@@ -233,14 +362,34 @@ impl SourceControlRepository {
             })
             .collect();
 
+        // A file with a staged and an unstaged change loses only the unstaged one.
+        let mixed: BTreeSet<&str> = status
+            .entries
+            .iter()
+            .filter(|entry| match (entry.index, entry.worktree) {
+                (Some(index), Some(worktree)) => ![index, worktree]
+                    .iter()
+                    .any(|code| matches!(code, StatusCode::Untracked | StatusCode::Unmerged)),
+                _ => false,
+            })
+            .map(|entry| entry.path.as_str())
+            .collect();
+
         let mut tracked_paths = Vec::new();
         let mut untracked_paths = Vec::new();
+        let mut mixed_paths = Vec::new();
         for path in &paths {
             if untracked.contains(path) {
                 untracked_paths.push(path.clone());
+            } else if mixed.contains(path.as_str()) {
+                mixed_paths.push(path.as_str());
             } else {
                 tracked_paths.push(path.clone());
             }
+        }
+
+        if !mixed_paths.is_empty() {
+            self.discard_unstaged(&mixed_paths, true)?;
         }
 
         if !tracked_paths.is_empty() {
@@ -370,16 +519,43 @@ impl SourceControlRepository {
         Ok((!branch.is_empty()).then_some(branch))
     }
 
+    /// Run one command over many paths, in parts that fit on a Windows command line.
+    fn git_with_paths(&self, command: &[&str], paths: &[String]) -> Result<(), SourceControlError> {
+        const MAX_PART: usize = 20_000;
+        let mut rest = paths;
+        while !rest.is_empty() {
+            let mut length = 0;
+            let fits = rest
+                .iter()
+                .take_while(|path| {
+                    length += path.len() + 16;
+                    length <= MAX_PART
+                })
+                .count()
+                .max(1);
+            let (part, after) = rest.split_at(fits);
+            let mut args: Vec<String> = command.iter().map(|arg| arg.to_string()).collect();
+            args.extend(part.iter().map(|path| literal_pathspec(path)));
+            self.git_bytes(args)?;
+            rest = after;
+        }
+        Ok(())
+    }
+
     fn git_bytes<I, S>(&self, args: I) -> Result<Vec<u8>, SourceControlError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        run_git_bytes(&self.root, args)
+        run_git_bytes(&self.root, self.stop.as_deref(), args)
     }
 }
 
-fn run_git_bytes<I, S>(repo: &Path, args: I) -> Result<Vec<u8>, SourceControlError>
+fn run_git_bytes<I, S>(
+    repo: &Path,
+    stop: Option<&AtomicBool>,
+    args: I,
+) -> Result<Vec<u8>, SourceControlError>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
@@ -388,22 +564,89 @@ where
         .into_iter()
         .map(|arg| arg.as_ref().to_string_lossy().to_string())
         .collect();
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    // Reading the status must not leave a lock behind when it is stopped.
+    command
+        .arg("--no-optional-locks")
         .arg("-C")
         .arg(repo)
         .args(["-c", "core.longpaths=true"])
         .args(&args)
-        .output()?;
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Without this every git call flashes a console window over the app.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = match stop {
+        None => command.output()?,
+        Some(stop) => output_unless_stopped(command, stop)?,
+    };
 
     if output.status.success() {
         return Ok(output.stdout);
     }
 
+    // Some refusals, such as "nothing to commit", are written to the normal output.
+    let told = [&output.stderr, &output.stdout]
+        .into_iter()
+        .map(|text| String::from_utf8_lossy(text).trim().to_string())
+        .find(|text| !text.is_empty())
+        .unwrap_or_default();
     Err(SourceControlError::GitCommandFailed {
         repo: repo.display().to_string(),
         args,
         code: output.status.code(),
-        stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        stderr: told,
+    })
+}
+
+fn read_all(mut pipe: impl io::Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        bytes
+    })
+}
+
+/// Run a reading git command to its end, or end it when `stop` is set.
+fn output_unless_stopped(
+    mut command: Command,
+    stop: &AtomicBool,
+) -> Result<std::process::Output, SourceControlError> {
+    if stop.load(Ordering::Acquire) {
+        return Err(SourceControlError::Stopped);
+    }
+    let mut child = command.spawn()?;
+    let stdout = child.stdout.take().map(|pipe| read_all(pipe));
+    let stderr = child.stderr.take().map(|pipe| read_all(pipe));
+    let mut wait = Duration::from_millis(1);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if stop.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(SourceControlError::Stopped);
+        }
+        std::thread::sleep(wait);
+        wait = (wait * 2).min(Duration::from_millis(20));
+    };
+    let bytes = |reader: Option<std::thread::JoinHandle<Vec<u8>>>| {
+        reader
+            .and_then(|reader| reader.join().ok())
+            .unwrap_or_default()
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: bytes(stdout),
+        stderr: bytes(stderr),
     })
 }
 
@@ -417,11 +660,16 @@ fn parse_status_entries(stdout: &[u8]) -> Vec<StatusEntry> {
         let index = record[0] as char;
         let worktree = record[1] as char;
         let path = String::from_utf8_lossy(&record[3..]).replace('\\', "/");
-        if matches!(index, 'R' | 'C') {
-            let _old_path = records.next();
-        }
+        let old_path = if matches!(index, 'R' | 'C') || matches!(worktree, 'R' | 'C') {
+            records
+                .next()
+                .map(|old| String::from_utf8_lossy(old).replace('\\', "/"))
+        } else {
+            None
+        };
         entries.push(StatusEntry {
             path,
+            old_path,
             index: status_code(index),
             worktree: status_code(worktree),
         });

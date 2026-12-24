@@ -3,7 +3,13 @@
 //! This is the product-callable wrapper over `crate::source_control`: local git
 //! only, typed JSON results, and explicit confirmation for destructive discard.
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
 
 use async_trait::async_trait;
 use axum::{
@@ -20,7 +26,8 @@ use uuid::Uuid;
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::source_control::{
     normalize_paths, validate_branch_name, DiffScope, SourceControlCommit, SourceControlError,
-    SourceControlReceipt, SourceControlRepository, SourceControlStatus,
+    SourceControlFileVersion, SourceControlReceipt, SourceControlRepository, SourceControlStatus,
+    StoredVersion,
 };
 use crate::storage::Database;
 use crate::AppState;
@@ -136,6 +143,7 @@ pub fn routes_with_event_recorder(event_recorder: Arc<dyn SourceControlEventReco
     Router::new()
         .route("/source-control/status", get(status))
         .route("/source-control/diff", get(diff))
+        .route("/source-control/file-version", get(file_version))
         .route("/source-control/stage", post(stage))
         .route("/source-control/unstage", post(unstage))
         .route("/source-control/discard", post(discard))
@@ -163,6 +171,21 @@ struct DiffQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct StatusQuery {
+    repo_path: String,
+    /// Name each new file instead of its new folder.
+    #[serde(default)]
+    all_untracked: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct FileVersionQuery {
+    repo_path: String,
+    path: String,
+    version: StoredVersion,
+}
+
+#[derive(Debug, Deserialize)]
 struct LogQuery {
     repo_path: String,
     #[serde(default)]
@@ -186,6 +209,9 @@ struct DiscardRequest {
     repo_path: String,
     paths: Vec<String>,
     confirmed: bool,
+    /// Touch only what is not staged; a file that is only staged is then left as it is.
+    #[serde(default)]
+    unstaged_only: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -200,18 +226,66 @@ struct BranchRequest {
     name: String,
 }
 
-async fn status(Query(query): Query<RepoQuery>) -> ApiResult<SourceControlStatus> {
-    let repo = repo(&query.repo_path)?;
-    repo.status().map(Json).map_err(map_error)
+/// Sets the flag when the request is dropped, for example because the person stopped waiting.
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+/// Run a reading git command away from the server's own threads and end it when nobody waits for it.
+async fn read_repo<T: Send + 'static>(
+    repo_path: String,
+    read: impl FnOnce(&SourceControlRepository) -> Result<T, SourceControlError> + Send + 'static,
+) -> ApiResult<T> {
+    let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
+    let flag = stop.0.clone();
+    git_work(move || {
+        SourceControlRepository::open_stoppable(&repo_path, flag).and_then(|repo| read(&repo))
+    })
+    .await
+    .map(Json)
+}
+
+/// Run git away from the server's own threads. A write that started runs to its end.
+async fn git_work<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SourceControlError> + Send + 'static,
+) -> Result<T, ApiError> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(result) => result.map_err(map_error),
+        Err(error) => Err(map_error(SourceControlError::GitIo(std::io::Error::other(
+            error,
+        )))),
+    }
+}
+
+async fn status(Query(query): Query<StatusQuery>) -> ApiResult<SourceControlStatus> {
+    let all_untracked = query.all_untracked;
+    read_repo(query.repo_path, move |repo| repo.status_with(all_untracked)).await
 }
 
 async fn diff(
     Query(query): Query<DiffQuery>,
 ) -> ApiResult<crate::source_control::SourceControlDiff> {
-    let repo = repo(&query.repo_path)?;
-    repo.diff(&query.path, query.scope)
-        .map(Json)
-        .map_err(map_error)
+    let DiffQuery {
+        repo_path,
+        path,
+        scope,
+    } = query;
+    read_repo(repo_path, move |repo| repo.diff(&path, scope)).await
+}
+
+async fn file_version(
+    Query(query): Query<FileVersionQuery>,
+) -> ApiResult<SourceControlFileVersion> {
+    let FileVersionQuery {
+        repo_path,
+        path,
+        version,
+    } = query;
+    read_repo(repo_path, move |repo| repo.file_version(&path, version)).await
 }
 
 async fn stage(
@@ -219,12 +293,12 @@ async fn stage(
     headers: HeaderMap,
     Json(payload): Json<PathsRequest>,
 ) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(&payload.repo_path)?;
+    let repo = repo(payload.repo_path).await?;
     let paths = path_refs(&payload.paths);
     let normalized_paths = normalize_paths(&paths).map_err(map_error)?;
     let event_ledger_event_id =
         record_write_receipt(&state, &headers, &repo, "stage", normalized_paths, None).await?;
-    let mut receipt = repo.stage(&paths).map_err(map_error)?;
+    let mut receipt = git_work(move || repo.stage(&path_refs(&payload.paths))).await?;
     receipt.event_ledger_event_id = Some(event_ledger_event_id);
     Ok(Json(receipt))
 }
@@ -234,12 +308,12 @@ async fn unstage(
     headers: HeaderMap,
     Json(payload): Json<PathsRequest>,
 ) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(&payload.repo_path)?;
+    let repo = repo(payload.repo_path).await?;
     let paths = path_refs(&payload.paths);
     let normalized_paths = normalize_paths(&paths).map_err(map_error)?;
     let event_ledger_event_id =
         record_write_receipt(&state, &headers, &repo, "unstage", normalized_paths, None).await?;
-    let mut receipt = repo.unstage(&paths).map_err(map_error)?;
+    let mut receipt = git_work(move || repo.unstage(&path_refs(&payload.paths))).await?;
     receipt.event_ledger_event_id = Some(event_ledger_event_id);
     Ok(Json(receipt))
 }
@@ -249,7 +323,7 @@ async fn discard(
     headers: HeaderMap,
     Json(payload): Json<DiscardRequest>,
 ) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(&payload.repo_path)?;
+    let repo = repo(payload.repo_path).await?;
     let paths = path_refs(&payload.paths);
     if !payload.confirmed {
         return repo
@@ -260,7 +334,15 @@ async fn discard(
     let normalized_paths = normalize_paths(&paths).map_err(map_error)?;
     let event_ledger_event_id =
         record_write_receipt(&state, &headers, &repo, "discard", normalized_paths, None).await?;
-    let mut receipt = repo.discard(&paths, payload.confirmed).map_err(map_error)?;
+    let mut receipt = git_work(move || {
+        let paths = path_refs(&payload.paths);
+        if payload.unstaged_only {
+            repo.discard_unstaged(&paths, payload.confirmed)
+        } else {
+            repo.discard(&paths, payload.confirmed)
+        }
+    })
+    .await?;
     receipt.event_ledger_event_id = Some(event_ledger_event_id);
     Ok(Json(receipt))
 }
@@ -270,7 +352,7 @@ async fn commit(
     headers: HeaderMap,
     Json(payload): Json<CommitRequest>,
 ) -> ApiResult<SourceControlCommit> {
-    let repo = repo(&payload.repo_path)?;
+    let repo = repo(payload.repo_path).await?;
     let message = payload.message.trim().to_string();
     if message.is_empty() {
         return Err(map_error(SourceControlError::EmptyCommitMessage));
@@ -284,7 +366,7 @@ async fn commit(
         Some(message.clone()),
     )
     .await?;
-    let mut commit = repo.commit(&message).map_err(map_error)?;
+    let mut commit = git_work(move || repo.commit(&message)).await?;
     commit.event_ledger_event_id = Some(event_ledger_event_id);
     Ok(Json(commit))
 }
@@ -292,8 +374,7 @@ async fn commit(
 async fn branches(
     Query(query): Query<RepoQuery>,
 ) -> ApiResult<Vec<crate::source_control::SourceControlBranch>> {
-    let repo = repo(&query.repo_path)?;
-    repo.branches().map(Json).map_err(map_error)
+    read_repo(query.repo_path, |repo| repo.branches()).await
 }
 
 async fn create_branch(
@@ -301,7 +382,7 @@ async fn create_branch(
     headers: HeaderMap,
     Json(payload): Json<BranchRequest>,
 ) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(&payload.repo_path)?;
+    let repo = repo(payload.repo_path).await?;
     let branch_name = validate_branch_name(&payload.name).map_err(map_error)?;
     let event_ledger_event_id = record_write_receipt(
         &state,
@@ -312,7 +393,7 @@ async fn create_branch(
         None,
     )
     .await?;
-    let mut receipt = repo.create_branch(&branch_name).map_err(map_error)?;
+    let mut receipt = git_work(move || repo.create_branch(&branch_name)).await?;
     receipt.event_ledger_event_id = Some(event_ledger_event_id);
     Ok(Json(receipt))
 }
@@ -322,7 +403,7 @@ async fn switch_branch(
     headers: HeaderMap,
     Json(payload): Json<BranchRequest>,
 ) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(&payload.repo_path)?;
+    let repo = repo(payload.repo_path).await?;
     let branch_name = validate_branch_name(&payload.name).map_err(map_error)?;
     let event_ledger_event_id = record_write_receipt(
         &state,
@@ -333,27 +414,25 @@ async fn switch_branch(
         None,
     )
     .await?;
-    let mut receipt = repo.switch_branch(&branch_name).map_err(map_error)?;
+    let mut receipt = git_work(move || repo.switch_branch(&branch_name)).await?;
     receipt.event_ledger_event_id = Some(event_ledger_event_id);
     Ok(Json(receipt))
 }
 
 async fn log(Query(query): Query<LogQuery>) -> ApiResult<crate::source_control::SourceControlLog> {
-    let repo = repo(&query.repo_path)?;
-    repo.log(query.limit.unwrap_or(50))
-        .map(Json)
-        .map_err(map_error)
+    let limit = query.limit.unwrap_or(50);
+    read_repo(query.repo_path, move |repo| repo.log(limit)).await
 }
 
 async fn blame(
     Query(query): Query<BlameQuery>,
 ) -> ApiResult<crate::source_control::SourceControlBlame> {
-    let repo = repo(&query.repo_path)?;
-    repo.blame(&query.path).map(Json).map_err(map_error)
+    let BlameQuery { repo_path, path } = query;
+    read_repo(repo_path, move |repo| repo.blame(&path)).await
 }
 
-fn repo(path: &str) -> Result<SourceControlRepository, (StatusCode, Json<Value>)> {
-    SourceControlRepository::open(path).map_err(map_error)
+async fn repo(path: String) -> Result<SourceControlRepository, ApiError> {
+    git_work(move || SourceControlRepository::open(path)).await
 }
 
 fn path_refs(paths: &[String]) -> Vec<&str> {
@@ -454,13 +533,21 @@ fn map_error(err: SourceControlError) -> (StatusCode, Json<Value>) {
         | SourceControlError::EmptyBranchName
         | SourceControlError::EmptyCommitMessage
         | SourceControlError::GitCommandFailed { .. } => StatusCode::BAD_REQUEST,
-        SourceControlError::GitIo(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        SourceControlError::GitIo(_) | SourceControlError::Stopped => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    };
+    // What git itself said, without the command line around it.
+    let reason = match &err {
+        SourceControlError::GitCommandFailed { stderr, .. } if !stderr.is_empty() => stderr.clone(),
+        other => other.to_string(),
     };
     (
         status,
         Json(json!({
             "error": "source_control_error",
             "detail": err.to_string(),
+            "reason": reason,
         })),
     )
 }
@@ -542,7 +629,10 @@ mod tests {
             .as_str()
             .expect("stage receipt id")
             .to_string();
-        assert!(stage_receipt_id.starts_with("KE-"), "got {stage_receipt_id}");
+        assert!(
+            stage_receipt_id.starts_with("KE-"),
+            "got {stage_receipt_id}"
+        );
 
         let commit: Value = http
             .post(format!("{base}/source-control/commit"))
