@@ -72058,5 +72058,35 @@
     "dropped_means": "The last result stays as it is, red or NOT_RUN, and is told to the validator openly. Nothing dropped is counted as green. The repairs lanes-33, 34, 37 and 38 therefore have no run on head 11.",
     "no_new_repair_round": "Head bcd095f45494203b78ff43922d3ea24768fffc8f goes to the independent validator as it is, also if one of the three runs is red. The validator starts at once and runs the contract compile (B7) on disk D: beside them.",
     "validator_scope": "B1-B7, AC1, AC2 and the contract. No new criteria."
+  },
+  "operator_direction_20261224_contract_only_and_working_app": {
+    "recorded_at_utc": "2026-12-24T11:13:05.185235+00:00",
+    "operator_verbatim": "I don't care about December 13 I care about now, I want a working app and 172 passing validation set by the Mt nothing ekse",
+    "yardstick": "The contract of MT-172 as written: scope.acceptance_criteria AC1 and AC2, proof, the obligations it states, and its picotasks judged on existing results. B1-B7 of 2026-12-13 are pointers, no yardstick.",
+    "contract_text_on_runtime": "Independent owning MT proof for consumed source obligations before combined acceptance, not before source preservation/import; do not execute all retained commands indiscriminately",
+    "amends": "operator_direction_20261224_only_the_failing_points",
+    "runs": "0957 and its build are dropped. 0973 and 0974 run once each for information about the app; no verdict waits for them.",
+    "app": "The production build of this head starts as soon as disk D: is free, without waiting for the verdict."
+  },
+  "host_lead_20261224_release_production_build_head_11": {
+    "recorded_at_utc": "2026-12-24T11:13:05.185235+00:00",
+    "build": {
+      "head": "bcd095f45494203b78ff43922d3ea24768fffc8f",
+      "tree": "bfed364d5008716a47745ed5cf51c4a5946aab47",
+      "input_sha256": "514f74965c9ee6e86bd3d17d0469cc007f2a23285d10df79ee1e2be0897544de",
+      "scripts": {
+        "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "build.py": "ca020a0739bd4099d5f21d37a9e7943835315e2cb7acd9d36136d8f53b043e77",
+        "run.sh": "46f05a86b2d82a0509f79d45745387dcae3824a8391f86889b7da4e8c958e5b5",
+        "fresh.py": "4971ae09a7f6768d1bec25ec1965cb615707a5d575f075157d67589d9ff2795c",
+        "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca",
+        "own.py": "db88fd7c1a77b953166c322997b2370c87796332d37bb00008d90af964dabf9f"
+      }
+    },
+    "clone": "r52/last-head-11",
+    "slot": "disk D:, after the contract compile of the independent validator",
+    "by": "a672583dc5aa3fd19",
+    "why_before_the_verdict": "The Operator wants a working app now. If the verdict changes the code, this build is repeated.",
+    "use": "trial copy for the Operator after a short look by hand; no publication"
   }
 }
