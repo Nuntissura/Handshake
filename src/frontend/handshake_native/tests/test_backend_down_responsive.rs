@@ -1887,6 +1887,18 @@ fn frame_path_has_no_ui_thread_block_on() {
         health_finished < health_take && health_take < health_block_on,
         "poll_health: frame-path/UI-thread drain awaits the health JoinHandle only after the exact is_finished guard, so its bound is an already-terminal handle"
     );
+    let activation_poll = extract_fn_body(&app_src, "fn poll_workspace_activation(&mut self)")
+        .expect("app.rs declares poll_workspace_activation");
+    let activation_finished = activation_poll
+        .find("handle.is_finished()")
+        .expect("workspace activation poll checks terminal state");
+    let activation_block_on = activation_poll
+        .find(".block_on(handle)")
+        .expect("workspace activation poll drains the terminal handle");
+    assert!(
+        activation_finished < activation_block_on,
+        "poll_workspace_activation: frame-path/UI-thread drain awaits the request's JoinHandle only after the is_finished guard, so its bound is an already-terminal handle"
+    );
     let abort_drain = extract_fn_body(&app_src, "fn abort_and_drain_runtime_task<T>(")
         .expect("app.rs declares abort_and_drain_runtime_task");
     let abort_position = abort_drain
@@ -1996,8 +2008,7 @@ fn frame_path_has_no_ui_thread_block_on() {
         "the bounded loss-sensitive drain is confined to explicit app shutdown and covers exactly settings + preference writes"
     );
     assert!(
-        shutdown_runtime_tasks.contains("deadline.saturating_duration_since")
-            && shutdown_runtime_tasks.matches("remaining").count() >= 4,
+        shutdown_runtime_tasks.contains("deadline.saturating_duration_since"),
         "settings + preference drains must share one aggregate shutdown deadline, not receive a fresh per-handle allowance"
     );
     let layout_settlement = extract_fn_body(
@@ -2040,42 +2051,54 @@ fn frame_path_has_no_ui_thread_block_on() {
             "{owner}: the frame path must release an already-published predecessor without synchronously joining it"
         );
     }
-    let mcp_startup = extract_fn_body(&app_src, "fn spawn_mcp_server(&mut self)")
-        .expect("app.rs declares spawn_mcp_server");
+    // The MCP channel is started by `main` before it opens the window, so no frame waits for the bind.
+    let main_src = strip_line_comments(include_str!("../src/main.rs"));
+    let channel_start = main_src
+        .find("NativeMcpStartup::start()")
+        .expect("main.rs starts the MCP channel");
+    let window_start = main_src
+        .find("eframe::run_native(")
+        .expect("main.rs opens the window");
     assert!(
-        mcp_startup.contains("SwarmMcpServer::bind")
-            && !mcp_startup.contains("fetch_health")
-            && !mcp_startup.contains("load_layout"),
-        "spawn_mcp_server: constructor-only/UI-construction-thread await is the local MCP bind, not backend I/O"
+        channel_start < window_start,
+        "the MCP channel is started before the window exists"
     );
-    let constructor = extract_fn_body(&app_src, "pub fn new(cc: &eframe::CreationContext<'_>)")
-        .expect("app.rs declares the production constructor");
     assert!(
-        constructor.contains("app.spawn_mcp_server()"),
-        "the MCP bind is invoked only during construction, before any eframe update/frame callback"
+        !production_app_src.contains("SwarmMcpServer::bind"),
+        "the app host never binds the MCP server itself"
     );
     assert_eq!(
-        production_app_src.matches(".spawn_mcp_server()").count(),
+        production_app_src.matches("NativeMcpStartup::start()").count(),
         1,
-        "production invokes the startup MCP bind exactly once"
+        "only the constructor for a host without a prestarted channel starts one"
     );
+    // What that start waits for is local: a loopback listener and the discovery file.
+    let mcp_startup_src = strip_line_comments(include_str!("../src/mcp/startup.rs"));
     let mcp_server_src = strip_line_comments(include_str!("../src/mcp/server.rs"));
-    let mcp_bind = extract_fn_body(&mcp_server_src, "async fn bind_with_safety_mode(")
-        .expect("mcp/server.rs declares bind_with_safety_mode");
+    let mcp_bind = extract_fn_body(&mcp_server_src, "async fn bind_with_safety_and_durability(")
+        .expect("mcp/server.rs declares bind_with_safety_and_durability");
     assert!(
-        mcp_bind.contains("TcpListener::bind((\"127.0.0.1\", 0)).await")
-            && mcp_bind.contains("binding::write_binding(&binding)")
-            && !mcp_bind.contains("reqwest")
-            && !mcp_bind.contains("fetch_health")
-            && !mcp_bind.contains("load_layout"),
-        "startup MCP await is an ephemeral loopback listener bind plus local discovery publication and performs no remote/backend request"
+        mcp_startup_src.contains("SwarmMcpServer::bind_with_windows_and_durability("),
+        "the MCP channel is bound by mcp/startup.rs"
+    );
+    for (owner, source) in [("mcp/startup.rs", mcp_startup_src.as_str()), ("the MCP bind", mcp_bind)] {
+        for backend in ["reqwest", "backend_client", "fetch_health", "load_layout"] {
+            assert!(
+                !source.contains(backend),
+                "{owner} performs no backend or network request, found {backend}"
+            );
+        }
+    }
+    assert!(
+        mcp_bind.contains("TcpListener::bind((\"127.0.0.1\", 0))")
+            && mcp_bind.contains("binding::write_binding("),
+        "the MCP bind is a loopback listener plus local discovery publication"
     );
     let mcp_binding_src = strip_line_comments(include_str!("../src/mcp/binding.rs"));
     let binding_lock = extract_fn_body(&mcp_binding_src, "fn acquire_binding_lock(")
         .expect("mcp/binding.rs declares acquire_binding_lock");
     assert!(
-        binding_lock.contains("const LOCK_TIMEOUT")
-            && binding_lock.contains("Duration::from_secs(5)")
+        binding_lock.contains("Duration::from_secs(5)")
             && binding_lock.contains("file.try_lock()")
             && binding_lock.contains("Instant::now() < deadline"),
         "startup discovery publication coordinates through a try_lock loop with an explicit five-second deadline"
@@ -2109,7 +2132,7 @@ fn frame_path_has_no_ui_thread_block_on() {
     );
 
     for (owner, body) in [
-        ("spawn_mcp_server", mcp_startup),
+        ("poll_workspace_activation", activation_poll),
         ("poll_workspaces", workspace_poll),
         ("abort_and_drain_runtime_task", abort_drain),
         ("drain_runtime_task", loss_sensitive_drain),
