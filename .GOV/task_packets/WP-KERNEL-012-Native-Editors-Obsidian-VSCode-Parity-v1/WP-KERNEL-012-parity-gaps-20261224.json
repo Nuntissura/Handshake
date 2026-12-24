@@ -1,0 +1,92 @@
+{
+  "file_id": "WP-KERNEL-012-parity-gaps-20261224",
+  "file_kind": "work_order",
+  "updated_at": "2026-12-24",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "operator_basis": "2026-12-24: 'make sure we have a feature parity of obsidian and vs code. and every mt satisfied vs the master spec'; 'you can built and work on other mt's if possible if this can speed up dev time'; earlier the same day: MT-172 first",
+  "evidence": {
+    "study": "Handshake_Artifacts/WP-KERNEL-012/parity/parity.tsv and parity-groups.md, by a1f88fca27e455c13, from reading code only at 598e694da",
+    "counts": {
+      "features": 74,
+      "works_by_reading": 20,
+      "partly": 21,
+      "not_reachable": 6,
+      "missing": 27
+    }
+  },
+  "rules": [
+    "patches only, nothing is built or published before MT-172 has its verdict",
+    "logic and state in files that do not depend on the screen toolkit, because MT-213 to MT-220 replace it; only thin screen code in egui",
+    "a feature counts as done only when a person can reach it with a click or key in the built app",
+    "typed text and files are never lost or overwritten without asking",
+    "independent review of each patch; the microtask contract is written when the package is taken into a build"
+  ],
+  "packages": [
+    {
+      "id": "P1",
+      "name": "Manage notes and working shortcuts",
+      "state": "ASSIGNED",
+      "done_when": [
+        "a note and a canvas can be made, deleted with a way back, and put into a folder by click and by drag",
+        "every shortcut that a menu shows works, and a changed shortcut applies"
+      ]
+    },
+    {
+      "id": "P2",
+      "name": "Write like in Obsidian, with pictures and attachments",
+      "state": "ASSIGNED",
+      "done_when": [
+        "#, -, 1., >, [ ], **, * and ` format while typing, and Ctrl+Z gives the plain characters back",
+        "web links can be made and opened",
+        "a screenshot can be pasted, a file chosen or dropped from Windows, and it is still there after a restart"
+      ]
+    },
+    {
+      "id": "P3",
+      "name": "Open and manage code files without losing work",
+      "state": "ASSIGNED",
+      "done_when": [
+        "folder tree, Open File, new, rename and delete to the Recycle Bin",
+        "quitting or a crash never loses unsaved code",
+        "a file changed outside the app is never overwritten without asking",
+        "Index this folder can be started and stopped"
+      ]
+    },
+    {
+      "id": "P4",
+      "name": "Code typing and colours",
+      "state": "NEXT"
+    },
+    {
+      "id": "P5",
+      "name": "Vault import and export",
+      "state": "NEXT"
+    },
+    {
+      "id": "P6",
+      "name": "Terminal; MT-100 is marked passed although the command always fails",
+      "state": "NEXT"
+    },
+    {
+      "id": "P7",
+      "name": "Source control and Problems",
+      "state": "NEXT"
+    },
+    {
+      "id": "P8",
+      "name": "Split panes, with MT-200 and MT-212",
+      "state": "NEXT"
+    },
+    {
+      "id": "P9",
+      "name": "Search and switcher",
+      "state": "NEXT"
+    },
+    {
+      "id": "P10",
+      "name": "Later list of the study: debugger, tasks, version history, spell check, page preview, callouts and others",
+      "state": "KEPT_NOT_DROPPED"
+    }
+  ],
+  "note_autosave": "with a4e028173df4e211f (after-172-10), because that agent holds the note save code"
+}
