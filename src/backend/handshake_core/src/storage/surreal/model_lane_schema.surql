@@ -1417,16 +1417,20 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object,
             };
         })) = 0 { RETURN false; };
     };
-    LET $runs = SELECT VALUE run_id FROM model_lane_authority
-        WHERE owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
-        AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
-        AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_match($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-    IF $row.run_id NOT IN $runs { RETURN false; };
     -- Without a handoff that carries the bundle id, only the run's own field selected the run: all its rows belong.
     LET $own_bundle = $selection.lookup_kind = 'context_bundle_id'
         AND array::len(fn::wp012_model_lane_navigation_naming_rows($row, 'context_handoff', 'context_bundle_id', $selection.lookup_ref)) = 0;
     IF !$own_bundle AND $selection.lookup_kind IN ['artifact_ref', 'context_bundle_id', 'document_id', 'loom_block_id', 'loom_ref']
         AND !fn::wp012_model_lane_navigation_child_match($row, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+    -- Only the run of this row is asked for, one matching row is enough, and a row that is not linked is refused
+    -- above: the match can read every message and handoff of a run, once for each row that is checked.
+    LET $selected_run_id = $row.run_id;
+    LET $runs = SELECT VALUE run_id FROM model_lane_authority
+        WHERE run_id = $selected_run_id AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
+        AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+        AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_match($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+        LIMIT 1;
+    IF $row.run_id NOT IN $runs { RETURN false; };
     LET $record = encoding::json::decode($row.record_json);
     LET $body = IF $row.record_kind = 'message' { $record.inner } ELSE { $record };
     -- A run found only by the reason code of a handoff shows only the handoffs with that code.
