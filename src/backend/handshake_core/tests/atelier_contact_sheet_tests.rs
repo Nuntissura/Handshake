@@ -7,16 +7,19 @@
 //! integrity and item-ID lineage. No mock store, no canned refs. The reference ran against managed
 //! PostgreSQL and skipped without `DATABASE_URL`; this port always runs.
 
+#[path = "account_session_support/mod.rs"]
+mod account_session_support;
 mod atelier_surreal_support;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use account_session_support::{same_account_actor, AccountFixture};
 use async_trait::async_trait;
 use atelier_surreal_support::AtelierSurrealHarness;
-use handshake_core::api::atelier_ckc_intake_facial as lane_api;
 use handshake_contact_sheet::CONTACT_SHEET_EXPORT_SCHEMA_ID;
+use handshake_core::api::atelier::with_account_session;
 use handshake_core::atelier::intake::{
     IntakeBatchMode, IntakeProfileMode, NewIntakeBatch, NewIntakeItem,
 };
@@ -141,17 +144,17 @@ fn app_state(harness: &AtelierSurrealHarness) -> AppState {
     }
 }
 
-async fn serve(state: AppState) -> (String, reqwest::Client, tokio::task::JoinHandle<()>) {
+async fn serve(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback listener");
     let addr = listener.local_addr().expect("listener address");
     let server = tokio::spawn(async move {
-        axum::serve(listener, lane_api::routes(state))
+        axum::serve(listener, handshake_core::api::routes(state))
             .await
             .expect("intake/facial lane API server");
     });
-    (format!("http://{addr}"), reqwest::Client::new(), server)
+    (format!("http://{addr}"), server)
 }
 
 /// Extract the L1 artifact UUID from a native `artifact://.../payload` handle, asserting the shape
@@ -251,13 +254,21 @@ async fn atelier_contact_sheet_export_route_persists_svg_and_lineage_receipt() {
     let workspace_root = shared_workspace_root().clone();
     let harness = AtelierSurrealHarness::create().await;
     let store = &harness.atelier;
-    let (batch_id, seeded) = seed_intake_batch(store, 3).await;
-
-    // Ground the lineage in persisted state, not the request echo.
-    let canonical = store
-        .list_intake_items(batch_id, None)
-        .await
-        .expect("list seeded intake items");
+    let account = AccountFixture::install(&harness.storage).await;
+    let person = same_account_actor(&harness.storage, &account, "operator").await;
+    let agent = same_account_actor(&harness.storage, &account, "mt-061-agent").await;
+    let state = app_state(&harness);
+    let ((batch_id, seeded), canonical) = with_account_session(&state, &person.headers(), async {
+        let (batch_id, seeded) = seed_intake_batch(store, 3).await;
+        // Ground the lineage in persisted state, not the request echo.
+        let canonical = store
+            .list_intake_items(batch_id, None)
+            .await
+            .expect("list seeded intake items");
+        ((batch_id, seeded), canonical)
+    })
+    .await
+    .expect("seed the batch as the signed-in person");
     assert_eq!(
         canonical.len(),
         3,
@@ -281,7 +292,8 @@ async fn atelier_contact_sheet_export_route_persists_svg_and_lineage_receipt() {
         "items": request_items,
     });
 
-    let (base, client, server) = serve(app_state(&harness)).await;
+    let (base, server) = serve(state).await;
+    let client = person.client();
 
     let response = client
         .post(format!("{base}/atelier/contact-sheets/export"))
@@ -328,7 +340,8 @@ async fn atelier_contact_sheet_export_route_persists_svg_and_lineage_receipt() {
         .expect("read bogus response body");
 
     // An agent caller without a model-operation lease is a pre-context transport 400.
-    let leaseless_agent = client
+    let leaseless_agent = agent
+        .client()
         .post(format!("{base}/atelier/contact-sheets/export"))
         .header("x-hsk-actor-id", "mt-061-agent")
         .json(&request_body)
@@ -495,7 +508,16 @@ async fn atelier_contact_sheet_export_route_rejects_source_ref_that_does_not_mat
 {
     let _workspace_root = shared_workspace_root();
     let harness = AtelierSurrealHarness::create().await;
-    let (batch_id, seeded) = seed_intake_batch(&harness.atelier, 1).await;
+    let account = AccountFixture::install(&harness.storage).await;
+    let person = same_account_actor(&harness.storage, &account, "operator").await;
+    let state = app_state(&harness);
+    let (batch_id, seeded) = with_account_session(
+        &state,
+        &person.headers(),
+        seed_intake_batch(&harness.atelier, 1),
+    )
+    .await
+    .expect("seed the batch as the signed-in person");
 
     let forged_items = serde_json::json!([{
         "item_id": seeded[0].item_id.to_string(),
@@ -512,7 +534,8 @@ async fn atelier_contact_sheet_export_route_rejects_source_ref_that_does_not_mat
         "items": forged_items,
     });
 
-    let (base, client, server) = serve(app_state(&harness)).await;
+    let (base, server) = serve(state).await;
+    let client = person.client();
     let response = client
         .post(format!("{base}/atelier/contact-sheets/export"))
         .header("x-hsk-actor-id", "operator")

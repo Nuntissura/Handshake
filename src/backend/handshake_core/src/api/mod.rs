@@ -291,6 +291,7 @@ pub fn routes(state: AppState) -> Router {
     let user_manual_routes = user_manual::routes(state.clone());
     let atelier_routes = atelier::routes(state.clone())
         .merge(atelier_ckc_media::routes(state.clone()))
+        .merge(atelier_ckc_intake_facial::routes(state.clone()))
         .merge(atelier_ckc_prompt_feedback::routes(state.clone()))
         .merge(atelier_ckc_ops::routes(state.clone()))
         .merge(atelier_ckc_sheets::routes(state.clone()));

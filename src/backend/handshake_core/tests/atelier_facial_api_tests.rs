@@ -1,5 +1,5 @@
 //! WP-CKC-posekit-overhaul (SurrealDB port) MT-061: Facial native command API + intake
-//! classification API proof over the real `api::atelier_ckc_intake_facial` Axum router.
+//! classification API proof over the product router `api::routes`.
 //!
 //! Ported from the reference `atelier_facial_api_tests.rs` (feat/WP-CKC-posekit-overhaul, MT-029 /
 //! MT-031 / MT-055). The reference drove a PostgreSQL-backed intake batch and claimed model-operation
@@ -10,7 +10,7 @@
 
 mod account_session_support;
 mod atelier_surreal_support;
-use account_session_support::{AccountFixture, OwnerSession};
+use account_session_support::{same_account_actor, AccountFixture, OwnerSession};
 use handshake_core::api::atelier as atelier_api;
 use std::collections::HashMap;
 
@@ -20,7 +20,6 @@ use std::sync::{Arc, OnceLock};
 use async_trait::async_trait;
 use atelier_surreal_support::AtelierSurrealHarness;
 use chrono::Utc;
-use handshake_core::api::atelier_ckc_intake_facial as lane_api;
 use handshake_core::atelier::facial_native::review::FacialReviewClaimReceipt;
 use handshake_core::atelier::intake::{
     IntakeBatchMode, IntakeLane, IntakeProfileMode, NewIntakeBatch, NewIntakeItem,
@@ -163,43 +162,10 @@ async fn facial_actor_sessions(
     owner: &OwnerSession,
     actors: &[&str],
 ) -> HashMap<String, OwnerSession> {
-    use sha2::{Digest, Sha256};
     let mut sessions = HashMap::new();
     for actor in actors {
-        let principal = harness
-            .storage
-            .provision_principal(
-                &owner.actor_id,
-                &format!("{}-{actor}", owner.actor_id),
-                if *actor == "operator" {
-                    "human_account"
-                } else {
-                    "local_model"
-                },
-                actor,
-                "Operator",
-                &["fs.read".to_owned(), "fs.write".to_owned()],
-                &owner.actor_id,
-                Some(&hex::encode(Sha256::digest(
-                    owner.channel_binding_token.as_bytes(),
-                ))),
-                std::time::Duration::from_secs(3600),
-            )
-            .await
-            .expect("provision same-account Facial principal/session");
-        assert_eq!(principal.identity.account_id, owner.account_id);
-        sessions.insert(
-            (*actor).to_owned(),
-            OwnerSession {
-                session_token: principal.session.token,
-                channel_binding_token: owner.channel_binding_token.clone(),
-                account_id: principal.identity.account_id,
-                principal_id: principal.identity.principal_id,
-                access_space_id: principal.identity.access_space_id,
-                session_id: principal.session.session_id,
-                actor_id: (*actor).to_owned(),
-            },
-        );
+        let session = same_account_actor(&harness.storage, owner, actor).await;
+        sessions.insert((*actor).to_owned(), session);
     }
     sessions
 }
@@ -210,7 +176,7 @@ async fn serve(state: AppState) -> (String, reqwest::Client, tokio::task::JoinHa
         .expect("bind loopback listener");
     let addr = listener.local_addr().expect("listener address");
     let server = tokio::spawn(async move {
-        axum::serve(listener, lane_api::routes(state))
+        axum::serve(listener, handshake_core::api::routes(state))
             .await
             .expect("intake/facial lane API server");
     });

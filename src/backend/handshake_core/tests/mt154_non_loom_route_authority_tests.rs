@@ -2599,6 +2599,75 @@ async fn mt154_manual_resync_and_adapter_list_require_session() {
     );
 }
 
+/// The product router mounts the contact-sheet, intake classification and facial routes: the owning
+/// account reaches them, a caller without a login or of another account gets nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt171_intake_facial_routes_serve_only_the_owning_account() {
+    let m = Matrix::start().await;
+    let owner = m.owner.client();
+    let (status, batch) = status_and_json(
+        owner
+            .post(m.url("/atelier/intake/batches"))
+            .json(&json!({ "idempotency_key": "mt171-batch", "source_label": "MT-171 intake" }))
+            .send()
+            .await
+            .expect("owner POST batch"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{batch}");
+    let batch_id = batch["batch_id"].as_str().expect("batch id");
+    let (status, item) = status_and_json(
+        owner
+            .post(m.url(&format!("/atelier/intake/batches/{batch_id}/items")))
+            .json(&json!({ "source_path": "mt171/a.png", "file_name": "a.png", "byte_len": 10 }))
+            .send()
+            .await
+            .expect("owner POST item"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{item}");
+    let item_id = item["item_id"].as_str().expect("item id");
+
+    let url = m.url(&format!("/atelier/intake/items/{item_id}/classification"));
+    let body = json!({ "lane": "deferred" });
+    let (status, denied) = status_and_json(
+        anonymous()
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .expect("anonymous classification"),
+    )
+    .await;
+    assert_constant_denial(status, &denied, "anonymous classification");
+    let (status, foreign) = status_and_json(
+        m.other
+            .client()
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .expect("foreign classification"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "another account's item: {foreign}"
+    );
+    let (status, applied) = status_and_json(
+        owner
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .expect("owner classification"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_eq!(applied["item"]["lane"], "deferred", "{applied}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt154_dcc_action_trigger_requires_write_capability() {
     let m = Matrix::start().await;

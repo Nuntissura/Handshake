@@ -311,6 +311,45 @@ impl AccountFixture {
     }
 }
 
+/// Another principal and session of `owner`'s account whose actor id is `actor`, for the Atelier
+/// routes: `operator` is the person, any other name is a local model.
+pub async fn same_account_actor(
+    storage: &SurrealStorage,
+    owner: &OwnerSession,
+    actor: &str,
+) -> OwnerSession {
+    let principal = storage
+        .provision_principal(
+            &owner.actor_id,
+            &format!("{}-{actor}", owner.actor_id),
+            if actor == "operator" {
+                "human_account"
+            } else {
+                "local_model"
+            },
+            actor,
+            "Operator",
+            &["fs.read".to_owned(), "fs.write".to_owned()],
+            &owner.actor_id,
+            Some(&hex::encode(Sha256::digest(
+                owner.channel_binding_token.as_bytes(),
+            ))),
+            std::time::Duration::from_secs(3600),
+        )
+        .await
+        .expect("provision same-account principal and session");
+    assert_eq!(principal.identity.account_id, owner.account_id);
+    OwnerSession {
+        session_token: principal.session.token,
+        channel_binding_token: owner.channel_binding_token.clone(),
+        account_id: principal.identity.account_id,
+        principal_id: principal.identity.principal_id,
+        access_space_id: principal.identity.access_space_id,
+        session_id: principal.session.session_id,
+        actor_id: actor.to_owned(),
+    }
+}
+
 impl std::ops::Deref for AccountFixture {
     type Target = OwnerSession;
 
