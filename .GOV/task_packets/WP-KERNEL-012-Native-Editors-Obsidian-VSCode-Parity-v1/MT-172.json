@@ -72291,5 +72291,19 @@
       "sha256": "4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157"
     },
     "limits": "Only these 54 tests. Each may create and remove only its own temporary entries, counted before and after; any other difference stops the run. No provider account, no real password. Any test outside the approved lists stays out."
+  },
+  "host_lead_20261224_shared_folder_for_chats_without_program": {
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-24T14:17:58.883529+00:00",
+    "changes": "host_lead_20261223_checkout_lease_conditions, only for separate chat turns that start no program",
+    "why": "A person with two chats in one folder is refused while the first still answers. Seen as red in two backend tests of head 4e540a4b.",
+    "decision": "Such turns may hold one folder together (r52/app-line-2 e1ede6c0), after the reviewer's GO.",
+    "conditions": [
+      "a positive list decides that the turn starts no program: cloud model with an own key, or a model inside the backend with an engine profile; anything unknown stays alone",
+      "no tool of such a turn can write, delete or run anything in the folder; if one can, the turn stays alone",
+      "only the same canonical folder and worktree id are shared; every launch that may start a program is refused beside any other, in both directions",
+      "the folder is free only when the last turn has ended and cleaned up"
+    ],
+    "unchanged": "All conditions of 2026-12-23 for batches; the PASS of MT-172 stands on its own head."
   }
 }
