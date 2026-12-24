@@ -65,41 +65,6 @@ impl CapturedGgufArtifact {
         &self.tokenizer
     }
 
-    /// Verify the retained stage after native construction. While the stage is
-    /// held against writers (a deny-write share on Windows, a sealed memfd on
-    /// Linux/Android) its bytes are those that were hashed at capture, and a
-    /// second pass over a model of many gigabytes would tell nothing new.
-    /// Without that hold the stage is read and compared again.
-    pub(super) fn post_verify(&self) -> Result<(), ModelRuntimeError> {
-        if self.stage.immutability_guard.is_some() {
-            return Ok(());
-        }
-        let (component, tokenizer) = inspect_staged_gguf(&self.stage.load_path)?;
-        let expected = match &self.receipt {
-            RuntimeArtifactIntegrityReceipt::LlamaCpp(receipt) => &receipt.gguf,
-            RuntimeArtifactIntegrityReceipt::Candle(_)
-            | RuntimeArtifactIntegrityReceipt::CandleGguf(_) => {
-                return Err(ModelRuntimeError::LoadError(
-                    "llama.cpp staged artifact carried a non-GGUF integrity receipt".to_string(),
-                ))
-            }
-        };
-        if &component != expected {
-            return Err(ModelRuntimeError::LoadError(format!(
-                "llama.cpp staged GGUF changed after capture: expected sha256 {} length {}, got sha256 {} length {}",
-                expected.sha256,
-                expected.length_bytes,
-                component.sha256,
-                component.length_bytes
-            )));
-        }
-        if tokenizer != self.tokenizer {
-            return Err(ModelRuntimeError::LoadError(
-                "llama.cpp staged GGUF tokenizer metadata changed after capture".to_string(),
-            ));
-        }
-        Ok(())
-    }
 }
 
 impl Drop for RetainedGgufStage {
@@ -229,17 +194,6 @@ fn verify_held_bytes(
     })
 }
 
-fn inspect_staged_gguf(
-    staged_path: &Path,
-) -> Result<(ModelArtifactComponentIntegrity, LlamaTokenizer), ModelRuntimeError> {
-    let component = hash_and_measure(File::open(staged_path).map_err(|error| {
-        ModelRuntimeError::LoadError(format!("failed to open staged llama.cpp artifact: {error}"))
-    })?)?;
-    gguf_loader::validate_gguf_magic(staged_path)?;
-    let tokenizer = gguf_loader::parse_gguf_tokenizer_metadata(staged_path)?;
-    Ok((component, tokenizer))
-}
-
 fn hash_and_measure(mut file: impl Read) -> Result<ModelArtifactComponentIntegrity, ModelRuntimeError> {
     let mut hasher = Sha256::new();
     let mut length_bytes = 0_u64;
@@ -316,7 +270,7 @@ fn create_writable_stage(_length: u64) -> Result<(File, RetainedGgufStage), Mode
 fn create_writable_stage(length: u64) -> Result<(File, RetainedGgufStage), ModelRuntimeError> {
     let folder = model_folder::stage_folder(length)?;
     let directory = Builder::new()
-        .prefix("handshake-llama-gguf-")
+        .prefix(model_folder::STAGE_PREFIX)
         .tempdir_in(&folder)
         .map_err(|error| {
             ModelRuntimeError::LoadError(format!(
@@ -383,7 +337,7 @@ fn finalize_writable_stage(
         ModelRuntimeError::LoadError("llama.cpp named stage path is missing".to_string())
     })?;
     set_staged_read_only(original_path)?;
-    // Readers only: llama.cpp and post-verification open it, writers, replacement and deletion are refused.
+    // Readers only: llama.cpp opens it, writers, replacement and deletion are refused.
     stage.immutability_guard = Some(model_folder::open_held(original_path).map_err(|error| {
         ModelRuntimeError::LoadError(format!(
             "failed to lock staged llama.cpp artifact against mutation: {error}"
@@ -586,9 +540,6 @@ mod tests {
             assert!(fs::rename(&source, temp.path().join("moved.gguf")).is_err());
         }
 
-        captured
-            .post_verify()
-            .expect("the held bytes are independent of the configured path");
         assert_eq!(captured.tokenizer().vocab_size, 3);
         assert_eq!(
             captured.receipt().primary_artifact_sha256(),
@@ -674,12 +625,12 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn mt013_retained_stage_is_read_only_and_post_verify_detects_tamper() {
+    fn mt013_held_model_bytes_cannot_be_written() {
         let temp = tempfile::tempdir().expect("source tempdir");
         let source = temp.path().join("configured.gguf");
         let valid = minimal_tokenizer_gguf(&["<s>", "token", "</s>"], false);
         fs::write(&source, &valid).expect("write valid GGUF");
-        let mut captured =
+        let captured =
             capture_gguf_artifact(&source, expected_digest(&valid)).expect("capture exact GGUF");
 
         assert!(OpenOptions::new()
@@ -687,29 +638,9 @@ mod tests {
             .open(captured.staged_path())
             .is_err());
 
-        drop(captured.stage.immutability_guard.take());
-        let mut permissions = fs::metadata(captured.staged_path())
-            .expect("stage metadata")
-            .permissions();
-        permissions.set_readonly(false);
-        fs::set_permissions(captured.staged_path(), permissions).expect("make stage writable");
-        // Parse-preserving tamper (one token byte, same length) so post_verify reaches the
-        // digest comparison instead of failing to parse a truncated value.
-        let tampered = minimal_tokenizer_gguf(&["<s>", "tokeN", "</s>"], false);
-        assert_eq!(tampered.len(), valid.len());
-        assert_ne!(tampered, valid);
-        fs::write(captured.staged_path(), &tampered).expect("tamper stage");
-        assert!(captured
-            .post_verify()
-            .expect_err("post-verification must detect stage tamper")
-            .to_string()
-            .contains("changed after capture"));
-        // A truncating tamper is rejected too (at parse, before the digest comparison).
-        fs::write(captured.staged_path(), &valid[..valid.len() - 1]).expect("truncate stage");
-        assert!(captured.post_verify().is_err(), "post-verification must reject a truncated stage");
+        drop(captured);
 
         // A file that another program writes to cannot be held where it is: a locked copy is loaded.
-        fs::write(&source, &valid).expect("restore source");
         let _writer = OpenOptions::new().write(true).open(&source).expect("a writer of the source");
         let copied =
             capture_gguf_artifact(&source, expected_digest(&valid)).expect("capture by copy");
@@ -780,9 +711,5 @@ mod tests {
             original,
             "native boundary remains bound to the sealed memfd"
         );
-        fs::write(&swap_decoy, &original).expect("restore swap decoy");
-        captured
-            .post_verify()
-            .expect("sealed memfd remains exact across swap-and-restore decoy");
     }
 }

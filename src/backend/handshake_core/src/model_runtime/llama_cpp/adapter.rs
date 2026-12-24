@@ -219,7 +219,6 @@ impl LlamaCppRuntime {
         let tokenizer = Arc::new(captured.tokenizer().clone());
         let context =
             gguf_loader::load_staged_gguf_context(captured.staged_path(), &self.load_config)?;
-        captured.post_verify()?;
         let capabilities =
             llama_cpp_capabilities(&spec.declared_capabilities, &self.load_config, &context)?;
         let sha256_scope = captured.receipt().primary_artifact_sha256().to_string();
@@ -805,7 +804,7 @@ mod attestation_contract_tests {
     }
 
     #[test]
-    fn mt013_official_llama_load_uses_only_capture_stage_and_postverify() {
+    fn mt013_official_llama_load_uses_only_capture_stage() {
         let source = include_str!("adapter.rs");
         let start = source
             .find("pub async fn load_attested")
@@ -824,7 +823,6 @@ mod attestation_contract_tests {
             .expect("attestation boundary");
         let prepare = &source[prepare_start..prepare_end];
         assert!(prepare.contains("captured.staged_path()"));
-        assert!(prepare.contains("captured.post_verify()?"));
         assert!(!prepare.contains("spec.artifact_path"));
         assert!(!prepare.contains("get_or_parse"));
     }

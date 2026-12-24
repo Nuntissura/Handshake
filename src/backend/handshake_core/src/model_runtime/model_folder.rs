@@ -136,12 +136,73 @@ fn held_path(file: &std::fs::File) -> Option<PathBuf> {
     })
 }
 
+/// The name that the folder of a llama.cpp model copy begins with.
+pub(crate) const STAGE_PREFIX: &str = "handshake-llama-gguf-";
+
+/// The folder of the model copies, claimed by this backend for as long as it runs. A backend that finds no other
+/// claim on it first removes what killed loads have left there.
+fn claim_stage_folder() -> std::io::Result<PathBuf> {
+    static CLAIM: OnceLock<std::fs::File> = OnceLock::new();
+    let folder = data_dir()
+        .ok_or_else(|| std::io::Error::other("no data folder"))?
+        .join("model-stage");
+    std::fs::create_dir_all(&folder)?;
+    if CLAIM.get().is_none() {
+        let claim = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(folder.join("in-use.lock"))?;
+        if fs2::FileExt::try_lock_exclusive(&claim).is_ok() {
+            // Not through a link: what the folder leads to then is not the app's alone.
+            if std::fs::symlink_metadata(&folder)?.is_dir() {
+                remove_left_copies(&folder);
+            }
+            fs2::FileExt::unlock(&claim)?;
+        }
+        fs2::FileExt::lock_shared(&claim)?;
+        let _ = CLAIM.set(claim);
+    }
+    Ok(folder)
+}
+
+/// Removes only what the app writes: a folder of its own name with its one file in it. A link is not followed, and a
+/// folder that holds anything else stays.
+fn remove_left_copies(folder: &Path) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        // The type of the entry itself: a link to a folder is not a folder here.
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir())
+            || !entry.file_name().to_string_lossy().starts_with(STAGE_PREFIX)
+        {
+            continue;
+        }
+        let copy = entry.path().join("model.gguf");
+        if let Some(data) = std::fs::symlink_metadata(&copy).ok().filter(std::fs::Metadata::is_file) {
+            let mut permissions = data.permissions();
+            permissions.set_readonly(false);
+            let _ = std::fs::set_permissions(&copy, permissions);
+            if std::fs::remove_file(&copy).is_ok() {
+                tracing::info!(target: "handshake_core", file = %copy.display(), bytes = data.len(), "removed a model copy that a killed load left");
+            }
+        }
+        let _ = std::fs::remove_dir(entry.path());
+    }
+}
+
+/// Called where the backend builds its model catalog at its start.
+pub(crate) fn remove_left_copies_at_start() {
+    if let Err(error) = claim_stage_folder() {
+        tracing::warn!(target: "handshake_core", %error, "cannot look for left model copies");
+    }
+}
+
 /// Where a model that cannot be held in place is copied to before a load, with room for its `bytes`.
 pub(crate) fn stage_folder(bytes: u64) -> Result<PathBuf, ModelRuntimeError> {
-    let folder = data_dir()
-        .ok_or_else(|| ModelRuntimeError::LoadError("no data folder for a copy of the model".to_owned()))?
-        .join("model-stage");
-    let free = std::fs::create_dir_all(&folder).and_then(|()| fs2::available_space(&folder)).map_err(|error| {
+    let folder = claim_stage_folder().map_err(|error| {
+        ModelRuntimeError::LoadError(format!("cannot use the folder for a copy of the model: {error}"))
+    })?;
+    let free = fs2::available_space(&folder).map_err(|error| {
         ModelRuntimeError::LoadError(format!("cannot use {}: {error}", folder.display()))
     })?;
     // Leave the drive some room of its own.
@@ -797,4 +858,27 @@ fn genie_x_profile(
         },
         device: Device::Cpu,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mt196_only_the_apps_own_left_model_copies_are_removed() {
+        let folder = tempfile::tempdir().expect("stage folder");
+        let [left, shared, other] = ["handshake-llama-gguf-left", "handshake-llama-gguf-shared", "other"]
+            .map(|name| folder.path().join(name));
+        for copy in [&left, &shared, &other] {
+            std::fs::create_dir(copy).expect("copy folder");
+            std::fs::write(copy.join("model.gguf"), b"copy").expect("copy");
+        }
+        std::fs::write(shared.join("notes.txt"), b"not the app's").expect("another file");
+
+        remove_left_copies(folder.path());
+
+        assert!(!left.exists(), "a left copy goes with its folder");
+        assert!(shared.join("notes.txt").is_file(), "another file and its folder stay");
+        assert!(other.join("model.gguf").is_file(), "a folder of another name is not looked into");
+    }
 }

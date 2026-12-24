@@ -185,6 +185,7 @@ impl ModelCatalog {
         runtime_roles: HashMap<ModelId, ModelRuntimeRole>,
         active_embedding_model_id: Option<ModelId>,
     ) -> Arc<Self> {
+        super::model_folder::remove_left_copies_at_start();
         Arc::new(Self {
             registry,
             runtime_roles,
@@ -203,6 +204,7 @@ impl ModelCatalog {
     /// An empty catalog (no configured local models). Deterministic empty-list
     /// behavior for the no-local-model boot path and for consumers/tests.
     pub fn empty() -> Arc<Self> {
+        super::model_folder::remove_left_copies_at_start();
         Arc::new(Self {
             registry: Arc::new(ModelRegistry::default()),
             runtime_roles: HashMap::new(),
