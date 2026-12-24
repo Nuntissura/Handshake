@@ -11096,9 +11096,15 @@ pub const JOB_NOT_STOPPABLE: &str = "HSK-409-WORKFLOW-JOB-NOT-STOPPABLE";
 pub const JOB_ALREADY_ENDED: &str = "HSK-409-WORKFLOW-JOB-ENDED";
 const STOPPED_BY_USER: &str = "stopped_by_user";
 
-/// Media downloader jobs and MCP tool calls have their own stop, which also ends what they started outside the run.
+/// An MCP tool call has its own stop, which also tells its server.
 fn job_stops_elsewhere(job: &AiJob) -> bool {
-    job.protocol_id == "mcp_tool_call_v1" || job.protocol_id.starts_with("hsk.media_downloader.")
+    job.protocol_id == "mcp_tool_call_v1"
+}
+
+/// Whether dropping the run stops the job. A media download ends what it started outside the run by itself,
+/// when it is told to.
+fn job_stops_by_drop(job: &AiJob) -> bool {
+    !job_stops_elsewhere(job) && !job.protocol_id.starts_with("hsk.media_downloader.")
 }
 
 fn job_has_ended(state: &JobState) -> bool {
@@ -11134,6 +11140,9 @@ pub async fn stop_job(state: &AppState, job: &AiJob) -> Result<JobStopOutcome, W
                 match running.get(&job.job_id) {
                     Some(Some(stop)) => {
                         stop.send_replace(true);
+                    }
+                    Some(None) if job.protocol_id == MD_BATCH_PROTOCOL_ID_V0 => {
+                        md_request_cancel(&md_job_cancel_key(job.job_id));
                     }
                     Some(None) => return Err(WorkflowError::Terminal(JOB_NOT_STOPPABLE.to_string())),
                     // It ended between the two looks; the job's state says how.
@@ -11203,7 +11212,7 @@ async fn start_workflow_for_job_inner(
         .then(|| {
             JobRun::begin(
                 job.job_id,
-                artifact_authority.is_none() && !job_stops_elsewhere(&job),
+                artifact_authority.is_none() && job_stops_by_drop(&job),
                 exclusive,
             )
         })

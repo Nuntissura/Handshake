@@ -1,4 +1,5 @@
 //! What waits for the person: one line at the top of the window, and the tab "Jobs" with a row for each.
+//! The tab also lists the jobs of the account that run now, in every workspace, so that each can be stopped.
 //!
 //! Three lists of stopped jobs (`GET /jobs`) and the work that waits in Operator Chat
 //! (`GET /operator-chat/routing/waiting`) are read at most every 30 seconds and after each answer. The
@@ -9,7 +10,7 @@
 //! This is the only reader of the list of waiting work: the pane of Operator Chat takes it from here.
 //!
 //! The acts of this file are `POST /jobs/:id/resume`, for a job that was interrupted, and
-//! `POST /jobs/:id/cancel`, which ends a job that stands or that was started here. What an act did is never
+//! `POST /jobs/:id/cancel`, which stops a job that runs or ends one that stands. What an act did is never
 //! assumed: the job is read again afterwards and its state is shown.
 
 use std::collections::HashSet;
@@ -28,6 +29,8 @@ const ASK_EVERY: Duration = Duration::from_secs(30);
 const NOT_READ: &str = "Not everything that waits could be read.";
 /// The states in which a job does nothing until somebody acts.
 const STOPPED_STATES: [&str; 3] = ["stalled", "awaiting_user", "awaiting_validation"];
+/// The states in which a job goes on by itself.
+const ACTIVE_STATES: [&str; 2] = ["running", "queued"];
 /// The most jobs that one answer of `GET /jobs` holds.
 const JOBS_IN_ONE_ANSWER: usize = 200;
 /// One page of the waiting work looks at 60 requests at most, also those that were answered before. The
@@ -178,10 +181,9 @@ impl Job {
         self.state == "stalled" && self.what_runs(str::to_owned).is_some()
     }
 
-    /// Whether the cancel route can take it. A media download and an MCP tool call have their own stop.
+    /// Whether the cancel route can take it. An MCP tool call is stopped where its server is.
     pub(crate) fn can_stop(&self) -> bool {
         !matches!(self.state.as_str(), "completed" | "completed_with_issues" | "cancelled" | "failed" | "poisoned")
-            && self.job_kind != "media_downloader"
             && self.protocol_id != "mcp_tool_call_v1"
     }
 
@@ -195,6 +197,8 @@ impl Job {
                     second time.";
         }
         match (self.state.as_str(), self.job_kind.as_str(), self.status_reason.as_str()) {
+            ("running", ..) => "It runs.",
+            ("queued", ..) => "It waits in the queue and starts by itself.",
             ("awaiting_user", "model_run", "paused_cloud_consent") => {
                 "It asked for a cloud model, but its permission for the cloud is missing or does not hold. The \
                  permission cannot be added afterwards, so this session cannot go on. Choose a cloud model in \
@@ -337,6 +341,8 @@ struct Followed {
     phase: Phase,
     /// Set when the last click was "Stop".
     stop: Option<StopAnswer>,
+    /// Its row stood under "Running" at the first click and stays there.
+    in_running: bool,
     /// Why the start or the stop was refused or has no answer yet, for "Details".
     trouble: Option<String>,
     /// Set when the start got no answer: until then a job that still stands may be about to start.
@@ -350,6 +356,14 @@ enum StopAnswer {
     Accepted,
     Refused,
     Missing,
+}
+
+/// The part of the tab in which the row of a job stands.
+#[derive(Clone, Copy)]
+enum Place {
+    Waits,
+    Running,
+    Stopped,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -371,6 +385,8 @@ struct State {
     next_round: Option<Instant>,
     open_requests: usize,
     jobs: [Read<Vec<Job>>; 3],
+    /// The jobs that run or wait in the queue, of every workspace of the account.
+    active: [Read<Vec<Job>>; 2],
     /// The pages that were read; `next` is set when they did not reach the oldest request.
     work: Read<Arc<WaitingPage>>,
     work_pages: usize,
@@ -398,12 +414,17 @@ impl State {
 
     /// A click on a job: from here on its row tells what the click did.
     fn follow(&mut self, job: Job, stop: Option<StopAnswer>) {
+        let in_running = match self.followed(&job.job_id) {
+            Some(before) => before.in_running,
+            None => ACTIVE_STATES.contains(&job.state.as_str()),
+        };
         self.followed.retain(|followed| followed.job.job_id != job.job_id);
         // When it stops once more, that is news.
         let key = job.key();
         self.set_aside.remove(&key);
         self.seen.remove(&key);
-        self.followed.push(Followed { job, phase: Phase::Asked, stop, trouble: None, unanswered: None });
+        self.followed
+            .push(Followed { job, phase: Phase::Asked, stop, in_running, trouble: None, unanswered: None });
     }
 }
 
@@ -438,6 +459,7 @@ struct Row {
 struct View {
     /// What the person can act on, and the results of clicks.
     rows: Vec<Row>,
+    running: Vec<Row>,
     stopped: Vec<Row>,
     /// How many of `stopped` the person has not seen yet.
     new_stopped: usize,
@@ -584,6 +606,12 @@ impl WaitingItems {
             let request = self.get("/jobs", &[("status", job_state), ("wsid", workspace_id)]);
             self.ask(request, read_as::<Vec<Job>>, move |mut state, _, jobs| state.jobs[list].store(jobs));
         }
+        for (list, job_state) in ACTIVE_STATES.into_iter().enumerate() {
+            // Without a workspace: paid work can be stopped from here wherever it was started. The backend
+            // gives a sign-in the jobs of its own account only.
+            let request = self.get("/jobs", &[("status", job_state)]);
+            self.ask(request, read_as::<Vec<Job>>, move |mut state, _, jobs| state.active[list].store(jobs));
+        }
         let moving = self.lock().followed.iter()
             .filter(|followed| {
                 followed.phase != Phase::Read || matches!(followed.job.state.as_str(), "queued" | "running")
@@ -712,7 +740,10 @@ impl WaitingItems {
         let mut view = View { loaded: state.work.value.is_some(), ..View::default() };
         view.failures.extend(state.work.failure.clone());
         let mut jobs = state.followed.iter()
-            .map(|followed| (&followed.job, followed_row(followed), true))
+            .map(|followed| {
+                let place = if followed.in_running { Place::Running } else { Place::Waits };
+                (&followed.job, followed_row(followed), place)
+            })
             .collect::<Vec<_>>();
         let mut known = state.followed.iter().map(|followed| followed.job.job_id.as_str()).collect::<HashSet<_>>();
         if let Some(page) = &state.work.value {
@@ -747,15 +778,32 @@ impl WaitingItems {
                     let mut row = job.row();
                     let waits = job.can_start_again() && !state.set_aside.contains(&row.key);
                     row.not_now = waits;
-                    jobs.push((job, row, waits));
+                    jobs.push((job, row, if waits { Place::Waits } else { Place::Stopped }));
+                }
+            }
+        }
+        for read in &state.active {
+            view.loaded &= read.value.is_some();
+            view.failures.extend(read.failure.clone());
+            let list = read.value.as_deref().unwrap_or_default();
+            if list.len() >= JOBS_IN_ONE_ANSWER {
+                view.notes.push(format!("There may be more running jobs: only the newest {JOBS_IN_ONE_ANSWER} are read."));
+            }
+            for job in list {
+                if known.insert(&job.job_id) {
+                    jobs.push((job, job.row(), Place::Running));
                 }
             }
         }
         // By age alone: a job keeps its place when it is started again, so that no other button comes under
         // the pointer.
         jobs.sort_by(|(a, ..), (b, ..)| (b.created_at, &b.job_id).cmp(&(a.created_at, &a.job_id)));
-        for (_, row, waits) in jobs {
-            let list = if waits { &mut view.rows } else { &mut view.stopped };
+        for (_, row, place) in jobs {
+            let list = match place {
+                Place::Waits => &mut view.rows,
+                Place::Running => &mut view.running,
+                Place::Stopped => &mut view.stopped,
+            };
             list.push(row);
         }
         view.new_stopped = view.stopped.iter().filter(|row| !state.seen.contains(&row.key)).count();
@@ -832,6 +880,11 @@ impl WaitingItems {
                 ui.label(note);
             }
             show_rows(ui, prefix, &view.rows, &mut clicked);
+            if !view.running.is_empty() {
+                ui.add_space(8.0);
+                ui.strong("Running");
+                show_rows(ui, prefix, &view.running, &mut clicked);
+            }
             if !view.stopped.is_empty() {
                 ui.add_space(8.0);
                 ui.strong("Stopped");
@@ -852,7 +905,8 @@ impl WaitingItems {
                 let mut state = self.lock();
                 state.followed.retain(|followed| followed.job.job_id != job_id);
                 // The lists can be older than the click.
-                for jobs in state.jobs.iter_mut().filter_map(|read| read.value.as_mut()) {
+                let state = &mut *state;
+                for jobs in state.jobs.iter_mut().chain(&mut state.active).filter_map(|read| read.value.as_mut()) {
                     jobs.retain(|job| job.job_id != job_id);
                 }
                 state.next_round = None;
@@ -1196,6 +1250,30 @@ mod tests {
         harness.run();
         harness.get_by_label_contains("It was stopped.");
         harness.get_by_label("Close");
+    }
+
+    #[test]
+    fn a_job_that_runs_is_listed_with_stop_wherever_it_was_started() {
+        let (items, backend) = items(|request| {
+            if request.url.contains("status=running") {
+                json!([job(JOB, "model_run", "running", "running")])
+            } else if request.url.ends_with(JOB) {
+                job(JOB, "model_run", "cancelled", "stopped_by_user")
+            } else {
+                nothing(request)
+            }
+        });
+        let mut harness = screen(&items, true);
+        harness.get_by_label("Running");
+        harness.get_by_label_contains("It runs.");
+        harness.get_by_label("Nothing waits for you.");
+        let every_workspace = format!("{BASE}/jobs?status=running");
+        assert!(backend.sent.lock().unwrap().iter().any(|request| request.url == every_workspace));
+
+        harness.get_by_label("Stop").click();
+        harness.run();
+        harness.get_by_label_contains("It was stopped.");
+        harness.get_by_label("Running");
     }
 
     #[test]

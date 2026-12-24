@@ -654,9 +654,11 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  when Handshake closes or you sign in again.\n\
                  - \"Close\" (`jobs-pane.<pane id>.job.<job id>.close`) removes the row that tells the result of \
                  a start or a stop.\n\
-                 - \"Stop for good\" (`jobs-pane.<pane id>.job.<job id>.stop`) ends a job that stands, except a \
-                 media download; it cannot be continued afterwards. A job that was started again here has \
-                 \"Stop\" while it waits in the queue or runs. The row says that stopping was asked for until \
+                 - \"Stop for good\" (`jobs-pane.<pane id>.job.<job id>.stop`) ends a job that stands; it cannot \
+                 be continued afterwards.\n\
+                 - Under \"Running\" stand the jobs of your account that run or wait in the queue, from every \
+                 workspace and wherever they were started, each with \"Stop\" (same id). A tool call of an MCP \
+                 server is stopped where its server is. The row says that stopping was asked for until \
                  the job reads as cancelled. A provider may still bill a request that was already sent.\n\
                  - Work that waits in Operator Chat has \"Look at the work\" (`jobs-pane.<pane \
                  id>.work.<execution id>.<stage id>.open`), which opens it there, see [[operator-chat-launch]].\n\
