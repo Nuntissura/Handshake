@@ -68667,5 +68667,83 @@
     "build": "program swarm_lane_diagnostics_surreal_tests from r52/c7-core (e049e082) on slot-disk-c, at a boundary between two phases, same features and jobs as the core build",
     "run": "swarm_lane_diagnostics_backend_projection_matches_eventledger, once, when a672583dc5aa3fd19 asks; its desktop reader starts within 20 minutes",
     "file": "an earlier projection file in Handshake_Artifacts/handshake-test/wp1-final-audit is copied aside by name and hash before the run and may then be replaced"
+  },
+  "host_lead_20261224_release_builds_and_tests_c5028af3": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "head": {
+      "core": "e8e7f84b5b84e2a05a56f1ea4f040129f79c811c, tree e4b796589ac14f1ffc3b86fda9da0922acf49255",
+      "final": "c5028af343f90e240c0465e6e874c94c4227e5dc, tree 73f0389d485247a9a31a1451a57d882e767a5fd5",
+      "clone": "MT-172/r52/c2, detached, clean, not published"
+    },
+    "patches_on_a4e2ec14": [
+      {
+        "name": "lanes-4",
+        "sha256": "5d9d66330f691f1aa166338da28a82a9e21742c2968b08e4207cc068e2e5f95a"
+      },
+      {
+        "name": "batch-1 (test only)",
+        "sha256": "ea8178295718fd5d21157a635264cf0fe65f454c1ee5a2405dde4238bdfabc0d"
+      },
+      {
+        "name": "batch-2 (test only)",
+        "sha256": "b2272c9b9be3d93baca9b0238f7490a4794a70f1b11cbad03adeb7cd271c7786"
+      },
+      {
+        "name": "desktop-open-and-model",
+        "sha256": "85413babc9a97c033b046e686d6089ecbc48aaa815ea4faa8301c1ca9adb14e4"
+      }
+    ],
+    "review": "GO for all four, by reading only (afe34c560918f0b95 for batch-2, ad1ca30f2ac10807d for desktop-open-and-model)",
+    "replaces": "the desktop part of host_lead_20261224_release_desktop_builds_a4e2ec14 that was not run; the production build of a4e2ec14 does not count for this head",
+    "outside_allowed_paths": [
+      "src/frontend/handshake_native/src/app.rs",
+      "src/frontend/handshake_native/src/model_runtime_panel.rs",
+      "src/frontend/handshake_native/tests/test_model_runtime_panel_argus.rs"
+    ],
+    "disk_c": {
+      "release_to": "a668e1b86ce6575e9",
+      "slot": "slot-disk-c",
+      "target": "C:/.temp/WP-KERNEL-012/team-b/target",
+      "programs": [
+        "handshake_core library tests",
+        "cloud_model_lane_policy_surreal_tests",
+        "model_lane_schema_surreal_tests",
+        "swarm_lane_diagnostics_surreal_tests"
+      ],
+      "features": "app-runtime,surreal-test-support,test-utils",
+      "jobs": "-j 8 at 60 GB or more free commit memory, -j 4 at 30 to 60, else -j 2",
+      "tests": [
+        "the selectors whose inputs these patches change, by the list of a668e1b86ce6575e9 and a672583dc5aa3fd19",
+        "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope",
+        "swarm_lane_diagnostics_backend_projection_matches_eventledger once, when a672583dc5aa3fd19 asks; its desktop reader starts within 20 minutes"
+      ]
+    },
+    "disk_d": {
+      "release_to": "a672583dc5aa3fd19",
+      "slot": "slot-disk-d",
+      "jobs": "-j 4 while a build runs on disk C:, else -j 8 at 60 GB or more free commit memory, else -j 2",
+      "order": [
+        "1. native-build, watcher-build and composition-build",
+        "2. production build into MT-172/r52/production-build-c5028af3, from a clone of its own",
+        "3. desktop tests build, then its steps on the hidden desktop, with the PT013 reader and the PT012 watcher run"
+      ],
+      "scripts": "as for a4e2ec14 with only head, tree and paths changed; their hashes follow in a record before the desktop tests run"
+    },
+    "limits": "at most three store tests at once, each with a new store on disk D:; own password-storage entries only, counted before and after; jail test alone; nothing on the visible desktop; no other handshake_core.exe",
+    "faults_of_this_pc": "CX-VERIFY-007: a build step that crashes without a source error at most three times; a red test once more alone, twice red is red",
+    "decision_launch_checkpoint": {
+      "decided_by": "afe34c560918f0b95 as reviewer, on purpose",
+      "result": "a launch without a stored recovery checkpoint is accepted for this head; the reviewer found no text in the Master Spec or acceptance criteria that asks for it at launch",
+      "loss": "if the app stops while a lane runs and none was stored, recovery of that run answers missing_checkpoint; run, lanes and messages stay stored",
+      "not_proven": "no run shows that a launch stores its checkpoint; the cause (2 second limit or a capture error) is not measured",
+      "later": "lasting repair after MT-172 by a672583dc5aa3fd19",
+      "tell_validator": true
+    },
+    "known_not_repaired_in_this_head": [
+      "entries of the search result list do not react to a click through the model access; a real mouse click is not tried",
+      "Open Workspace Folder and Launch Model Session open behind the panes",
+      "a local model session ended at once with HSK-LOCAL-FALLBACK while the app kept saying waiting to start; cause under investigation, and if it is an MT-172 acceptance point it is repaired before the verdict"
+    ]
   }
 }
