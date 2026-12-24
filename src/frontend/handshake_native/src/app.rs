@@ -5072,6 +5072,7 @@ mod replace_file_failure_tests {
                 &backup,
                 b"new snapshot\n",
                 Some(b"old snapshot\n"),
+                None,
             )
             .expect_err("partial ReplaceFileW state remains a failed save");
             assert!(error.to_string().contains("HSK_PRESERVE_TEMP:"));
@@ -5099,6 +5100,7 @@ mod replace_file_failure_tests {
             &backup,
             b"new snapshot\n",
             Some(b"old snapshot\n"),
+            None,
         )
         .expect_err("restored original still reports the uncommitted save");
         assert!(error.to_string().contains("original target restored"));
@@ -5125,6 +5127,7 @@ mod replace_file_failure_tests {
             &backup,
             b"new snapshot\n",
             Some(b"old snapshot\n"),
+            None,
         )
         .expect_err("injected restore failure must remain visible");
         assert!(error.to_string().contains("HSK_PRESERVE_TEMP_AND_BACKUP:"));
@@ -5152,6 +5155,7 @@ mod replace_file_failure_tests {
             &backup,
             b"new snapshot\n",
             Some(b"old snapshot\n"),
+            None,
         )
         .expect_err("a post-move API error must not acknowledge the save");
         assert!(error.to_string().contains("HSK_PRESERVE_TEMP:"));
@@ -5159,6 +5163,55 @@ mod replace_file_failure_tests {
         assert_eq!(std::fs::read(&temp).unwrap(), b"new snapshot\n");
         assert!(!backup.exists());
         std::fs::remove_dir_all(root).expect("clean partial-effect fixture");
+    }
+
+    /// Another program holds the file, writes it and lets go while the save tries again.
+    struct WrittenWhileHeld {
+        tries: u32,
+    }
+
+    impl Win32CodeSaveApi for WrittenWhileHeld {
+        fn replace(
+            &mut self,
+            _replaced: &std::path::Path,
+            _replacement: &std::path::Path,
+            _backup: &std::path::Path,
+        ) -> std::io::Result<()> {
+            Err(std::io::Error::from_raw_os_error(32))
+        }
+
+        fn move_replace(
+            &mut self,
+            source: &std::path::Path,
+            target: &std::path::Path,
+        ) -> std::io::Result<()> {
+            self.tries += 1;
+            if self.tries == 1 {
+                std::fs::write(target, b"their snapshot\n")?;
+                return Err(std::io::Error::from_raw_os_error(32));
+            }
+            std::fs::rename(source, target)
+        }
+    }
+
+    #[test]
+    fn what_another_program_writes_while_the_save_retries_is_not_replaced() {
+        CODE_SAVE_REPLACEFILE_AVAILABLE.store(true, Ordering::Relaxed);
+        let (root, target, temp, backup) = partial_effect_fixture("written-while-held");
+        let still = super::code_documents::disk_hash(&target).unwrap();
+        let error = replace_code_save_temp_with_api(
+            &mut WrittenWhileHeld { tries: 0 },
+            &temp,
+            &target,
+            &backup,
+            b"new snapshot\n",
+            Some(b"old snapshot\n"),
+            Some(still),
+        )
+        .expect_err("the other program's text stays");
+        assert_eq!(error.to_string(), super::code_documents::CHANGED_ON_DISK);
+        assert_eq!(std::fs::read(&target).unwrap(), b"their snapshot\n");
+        std::fs::remove_dir_all(root).expect("clean fixture");
     }
 }
 
@@ -5443,6 +5496,7 @@ fn replace_code_save_temp_with_api<A: Win32CodeSaveApi>(
     backup_path: &std::path::Path,
     expected: &[u8],
     original: Option<&[u8]>,
+    still: Option<Option<code_documents::Hash>>,
 ) -> std::io::Result<()> {
     if let Some(original) = original {
         if CODE_SAVE_REPLACEFILE_AVAILABLE.load(std::sync::atomic::Ordering::Relaxed) {
@@ -5490,24 +5544,39 @@ fn replace_code_save_temp_with_api<A: Win32CodeSaveApi>(
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut attempt = 0_u64;
     loop {
-        match api.move_replace(temp_path, path) {
-            Ok(()) => {
-                sync_code_save_snapshot(path)?;
-                let _ = std::fs::remove_file(backup_path);
-                return Ok(());
+        // Another program may have written while it held the file: the content that was checked is the only
+        // one ever replaced, so it is checked again before every try.
+        let unchanged = match still {
+            None => Ok(true),
+            Some(still) => code_documents::disk_hash(path).map(|now| now == still),
+        };
+        match unchanged {
+            Ok(false) => return Err(std::io::Error::other(code_documents::CHANGED_ON_DISK)),
+            // It cannot be read now: nothing is replaced before it can be compared.
+            Err(why) => {
+                if std::time::Instant::now() >= deadline {
+                    return Err(std::io::Error::other(why));
+                }
             }
-            Err(error) => {
-                if code_save_bytes_match(path, expected) {
-                    let _ = std::fs::remove_file(temp_path);
+            Ok(true) => match api.move_replace(temp_path, path) {
+                Ok(()) => {
                     sync_code_save_snapshot(path)?;
                     let _ = std::fs::remove_file(backup_path);
                     return Ok(());
                 }
-                let transient_sharing_denial = matches!(error.raw_os_error(), Some(5 | 32 | 33));
-                if !transient_sharing_denial || std::time::Instant::now() >= deadline {
-                    return Err(error);
+                Err(error) => {
+                    if code_save_bytes_match(path, expected) {
+                        let _ = std::fs::remove_file(temp_path);
+                        sync_code_save_snapshot(path)?;
+                        let _ = std::fs::remove_file(backup_path);
+                        return Ok(());
+                    }
+                    let transient_sharing_denial = matches!(error.raw_os_error(), Some(5 | 32 | 33));
+                    if !transient_sharing_denial || std::time::Instant::now() >= deadline {
+                        return Err(error);
+                    }
                 }
-            }
+            },
         }
         attempt = attempt.wrapping_add(1);
         std::thread::sleep(std::time::Duration::from_millis(1 + attempt % 7));
@@ -5521,6 +5590,7 @@ fn replace_code_save_temp(
     backup_path: &std::path::Path,
     expected: &[u8],
     original: Option<&[u8]>,
+    still: Option<Option<code_documents::Hash>>,
 ) -> std::io::Result<()> {
     replace_code_save_temp_with_api(
         &mut SystemWin32CodeSaveApi,
@@ -5529,6 +5599,7 @@ fn replace_code_save_temp(
         backup_path,
         expected,
         original,
+        still,
     )
 }
 
@@ -5539,6 +5610,7 @@ fn replace_code_save_temp(
     _backup_path: &std::path::Path,
     _expected: &[u8],
     _original: Option<&[u8]>,
+    _still: Option<Option<code_documents::Hash>>,
 ) -> std::io::Result<()> {
     std::fs::rename(temp_path, path)?;
     std::fs::File::open(path.parent().unwrap_or_else(|| std::path::Path::new(".")))?.sync_all()
@@ -5670,8 +5742,13 @@ fn atomic_save_code_document(
             &backup_path,
             bytes,
             original_bytes.as_deref(),
+            still,
         )
         .map_err(|error| {
+            // The caller knows this one by its words and asks the person.
+            if error.to_string() == code_documents::CHANGED_ON_DISK {
+                return error;
+            }
             std::io::Error::new(error.kind(), format!("atomic replacement failed: {error}"))
         })?;
         Ok(())
