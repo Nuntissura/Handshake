@@ -6886,9 +6886,19 @@ impl ModelLaneStore {
         let store = self.clone();
         let run = run_id.to_owned();
         let bundle = context_bundle_id.to_owned();
+        // The CRDT rows behind a handoff are readable only while its downstream lane is held, as in a consume. A row
+        // that cannot be read here is refused by the replay itself.
+        let stored = crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::Consume,
+            provider.list_run(SurrealRecordKind::ContextHandoff, run_id, &scope),
+        ).await?;
+        let lanes = stored.into_iter().filter_map(|row| surreal_context_bundle_handoff_record(row).ok())
+            .filter(|record| record.context_bundle_id == context_bundle_id && record.crdt_payload.is_some())
+            .map(|record| record.inner.downstream_lane_id)
+            .collect();
         provider.with_context_bundle_transaction(
             crate::storage::surreal::ContextCoordinationPurpose::Consume,
-            run.clone(), Vec::new(), scope,
+            run.clone(), lanes, scope,
             move || async move { store.replay_context_bundle_handoffs_in_transaction(&run, &bundle).await },
         ).await
     }
