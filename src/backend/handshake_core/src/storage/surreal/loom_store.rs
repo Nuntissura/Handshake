@@ -5,7 +5,7 @@
 //! write guard and passes the resulting [`MutationMetadata`] into mutating
 //! functions. Multi-record invariants are kept in one SurrealQL transaction.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::str::FromStr;
 use std::time::Instant;
 
@@ -2235,23 +2235,6 @@ async fn read_blocks(
     Ok(blocks)
 }
 
-async fn workspace_edges(
-    db: &SurrealDataContext<'_>,
-    workspace_id: &str,
-) -> StorageResult<Vec<LoomEdge>> {
-    db.query_values::<EdgeRow, _>(
-        "SELECT * FROM loom_edges WHERE workspace_id = $workspace;",
-        WorkspaceBinding {
-            workspace: thing("workspaces", workspace_id),
-        },
-    )
-    .await
-    .map_err(map_err)?
-    .into_iter()
-    .map(edge_to_domain)
-    .collect()
-}
-
 pub(crate) async fn traverse_graph(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
@@ -2365,7 +2348,6 @@ fn block_matches_view(
     block: &LoomBlock,
     filters: &LoomViewFilters,
     mimes: &HashMap<String, String>,
-    edges: &[LoomEdge],
 ) -> bool {
     if filters
         .content_type
@@ -2388,148 +2370,173 @@ fn block_matches_view(
     } else {
         Some(block.updated_at.format("%Y-%m-%d").to_string())
     };
-    if filters.date_from.is_some_and(|from| {
+    !(filters.date_from.is_some_and(|from| {
         let boundary = from.format("%Y-%m-%d").to_string();
         date.as_deref().is_none_or(|d| d < boundary.as_str())
     }) || filters.date_to.is_some_and(|to| {
         let boundary = to.format("%Y-%m-%d").to_string();
         date.as_deref().is_none_or(|d| d > boundary.as_str())
-    }) {
-        return false;
-    }
-    let has_edge = |kind: LoomEdgeType, ids: &[String]| {
-        ids.is_empty()
-            || edges.iter().any(|edge| {
-                edge.source_block_id == block.block_id
-                    && edge.edge_type == kind
-                    && ids.contains(&edge.target_block_id)
-            })
-    };
-    has_edge(LoomEdgeType::Tag, &filters.tag_ids)
-        && has_edge(LoomEdgeType::Mention, &filters.mention_ids)
+    }))
 }
 
+/// The blocks with a connection of `kind` to one of `targets`; `None` when nothing is asked.
+fn blocks_connected_to<'a>(
+    edges: &'a [LoomEdge],
+    kind: LoomEdgeType,
+    targets: &[String],
+) -> Option<HashSet<&'a str>> {
+    (!targets.is_empty()).then(|| {
+        edges
+            .iter()
+            .filter(|edge| edge.edge_type == kind && targets.contains(&edge.target_block_id))
+            .map(|edge| edge.source_block_id.as_str())
+            .collect()
+    })
+}
+
+/// A view of the blocks. Like [`search_loom_blocks`]: the store owner chooses and orders the rows that the reader may
+/// read, and the blocks that are returned are read again as the reader.
 pub(crate) async fn query_loom_view(
-    db: &SurrealDataContext<'_>,
+    storage: &SurrealStorage,
     workspace_id: &str,
     view_type: LoomViewType,
     filters: LoomViewFilters,
     limit: u32,
     offset: u32,
 ) -> StorageResult<LoomViewResponse> {
-    // The store asks the rights for every row it reads, so only what the view needs is read.
+    let readable = readable_rows::readable_rows(storage, workspace_id)
+        .await
+        .map_err(map_err)?;
     let edges = if matches!(view_type, LoomViewType::Unlinked | LoomViewType::Sorted)
         || !filters.tag_ids.is_empty()
         || !filters.mention_ids.is_empty()
     {
-        workspace_edges(db, workspace_id).await?
+        readable_rows::owner_edges::<EdgeRow>(storage, workspace_id, readable.as_ref())
+            .await
+            .map_err(map_err)?
+            .into_iter()
+            .map(edge_to_domain)
+            .collect::<StorageResult<Vec<_>>>()?
     } else {
         Vec::new()
     };
     let mimes = if filters.mime.is_some() {
-        asset_mimes(db, workspace_id).await?
+        let workspace_id = workspace_id.to_owned();
+        storage
+            .with_storage_operation(move |db| {
+                Box::pin(async move { asset_mimes(&db, &workspace_id).await })
+            })
+            .await
+            .map_err(StorageError::from)??
     } else {
         HashMap::new()
     };
-    let statement = match view_type {
-        LoomViewType::Pins => {
-            "SELECT * FROM loom_blocks WHERE workspace_id = $workspace AND pinned = true;"
-        }
-        LoomViewType::Favorites => {
-            "SELECT * FROM loom_blocks WHERE workspace_id = $workspace AND favorite = true;"
-        }
-        _ => "SELECT * FROM loom_blocks WHERE workspace_id = $workspace;",
+    let tagged = blocks_connected_to(&edges, LoomEdgeType::Tag, &filters.tag_ids);
+    let mentioning = blocks_connected_to(&edges, LoomEdgeType::Mention, &filters.mention_ids);
+    let linked: HashSet<&str> = if view_type == LoomViewType::Unlinked {
+        edges
+            .iter()
+            .filter(|edge| matches!(edge.edge_type, LoomEdgeType::Mention | LoomEdgeType::Tag))
+            .flat_map(|edge| [edge.source_block_id.as_str(), edge.target_block_id.as_str()])
+            .collect()
+    } else {
+        HashSet::new()
     };
-    let mut blocks: Vec<_> = block_query(db, statement, workspace_id)
-        .await?
-        .into_iter()
-        .filter(|block| block_matches_view(block, &filters, &mimes, &edges))
-        .collect();
-    match view_type {
-        LoomViewType::All | LoomViewType::Favorites | LoomViewType::Unlinked => {
-            if view_type == LoomViewType::Favorites {
-                blocks.retain(|block| block.favorite);
-            } else if view_type == LoomViewType::Unlinked {
-                blocks.retain(|block| {
-                    !edges.iter().any(|edge| {
-                        matches!(edge.edge_type, LoomEdgeType::Mention | LoomEdgeType::Tag)
-                            && (edge.source_block_id == block.block_id
-                                || edge.target_block_id == block.block_id)
-                    })
-                });
+    let mut blocks = graph_blocks(storage, workspace_id, readable.as_ref()).await?;
+    blocks.retain(|block| {
+        let id = block.block_id.as_str();
+        let in_view = match view_type {
+            LoomViewType::Pins => block.pinned,
+            LoomViewType::Favorites => block.favorite,
+            LoomViewType::Unlinked => !linked.contains(id),
+            LoomViewType::All | LoomViewType::Sorted => true,
+        };
+        in_view
+            && tagged.as_ref().is_none_or(|ids| ids.contains(id))
+            && mentioning.as_ref().is_none_or(|ids| ids.contains(id))
+            && block_matches_view(block, &filters, &mimes)
+    });
+    let (offset, limit) = (offset as usize, limit as usize);
+    if view_type == LoomViewType::Sorted {
+        let by_id: HashMap<&str, &LoomBlock> = blocks
+            .iter()
+            .map(|block| (block.block_id.as_str(), block))
+            .collect();
+        let mut grouped: BTreeMap<(&str, &str), Vec<&LoomBlock>> = BTreeMap::new();
+        for edge in &edges {
+            if !matches!(edge.edge_type, LoomEdgeType::Mention | LoomEdgeType::Tag) {
+                continue;
             }
-            blocks.sort_by(|left, right| {
-                right
-                    .updated_at
-                    .cmp(&left.updated_at)
-                    .then_with(|| left.block_id.cmp(&right.block_id))
-            });
-            let blocks = blocks
-                .into_iter()
-                .skip(offset as usize)
-                .take(limit as usize)
-                .collect();
-            Ok(match view_type {
-                LoomViewType::All => LoomViewResponse::All { blocks },
-                LoomViewType::Favorites => LoomViewResponse::Favorites { blocks },
-                _ => LoomViewResponse::Unlinked { blocks },
-            })
+            if let Some(block) = by_id.get(edge.source_block_id.as_str()) {
+                grouped
+                    .entry((edge.edge_type.as_str(), edge.target_block_id.as_str()))
+                    .or_default()
+                    .push(block);
+            }
         }
-        LoomViewType::Pins => {
-            blocks.retain(|block| block.pinned);
-            blocks.sort_by(|left, right| {
-                left.pin_order
-                    .is_none()
-                    .cmp(&right.pin_order.is_none())
-                    .then_with(|| left.pin_order.cmp(&right.pin_order))
-                    .then_with(|| right.updated_at.cmp(&left.updated_at))
-                    .then_with(|| left.block_id.cmp(&right.block_id))
-            });
-            Ok(LoomViewResponse::Pins {
-                blocks: blocks
-                    .into_iter()
-                    .skip(offset as usize)
-                    .take(limit as usize)
-                    .collect(),
+        let page: Vec<_> = grouped
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|(group, mut blocks)| {
+                blocks.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+                blocks.truncate(100);
+                (group, blocks)
             })
-        }
-        LoomViewType::Sorted => {
-            let by_id: HashMap<_, _> = blocks
+            .collect();
+        let ids: BTreeSet<String> = page
+            .iter()
+            .flat_map(|(_, blocks)| blocks.iter().map(|block| block.block_id.clone()))
+            .collect();
+        let read: HashMap<String, LoomBlock> =
+            blocks_as_reader(storage, workspace_id, ids.into_iter().collect())
+                .await?
                 .into_iter()
                 .map(|block| (block.block_id.clone(), block))
                 .collect();
-            let mut grouped: BTreeMap<(String, String), Vec<LoomBlock>> = BTreeMap::new();
-            for edge in &edges {
-                if !matches!(edge.edge_type, LoomEdgeType::Mention | LoomEdgeType::Tag) {
-                    continue;
-                }
-                if let Some(block) = by_id.get(&edge.source_block_id) {
-                    grouped
-                        .entry((
-                            edge.edge_type.as_str().to_owned(),
-                            edge.target_block_id.clone(),
-                        ))
-                        .or_default()
-                        .push(block.clone());
-                }
-            }
-            let groups = grouped
+        let mut groups = Vec::with_capacity(page.len());
+        for ((edge_type, target_block_id), blocks) in page {
+            let blocks: Vec<LoomBlock> = blocks
                 .into_iter()
-                .skip(offset as usize)
-                .take(limit as usize)
-                .map(|((edge_type, target_block_id), mut blocks)| {
-                    blocks.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
-                    blocks.truncate(100);
-                    Ok(LoomViewGroup {
-                        edge_type: LoomEdgeType::from_str(&edge_type)?,
-                        target_block_id,
-                        blocks,
-                    })
-                })
-                .collect::<StorageResult<Vec<_>>>()?;
-            Ok(LoomViewResponse::Sorted { groups })
+                .filter_map(|block| read.get(&block.block_id).cloned())
+                .collect();
+            if !blocks.is_empty() {
+                groups.push(LoomViewGroup {
+                    edge_type: LoomEdgeType::from_str(edge_type)?,
+                    target_block_id: target_block_id.to_owned(),
+                    blocks,
+                });
+            }
         }
+        return Ok(LoomViewResponse::Sorted { groups });
     }
+    blocks.sort_by(|left, right| {
+        let newest = right
+            .updated_at
+            .cmp(&left.updated_at)
+            .then_with(|| left.block_id.cmp(&right.block_id));
+        if view_type != LoomViewType::Pins {
+            return newest;
+        }
+        left.pin_order
+            .is_none()
+            .cmp(&right.pin_order.is_none())
+            .then_with(|| left.pin_order.cmp(&right.pin_order))
+            .then(newest)
+    });
+    let page = blocks
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|block| block.block_id)
+        .collect();
+    let blocks = blocks_as_reader(storage, workspace_id, page).await?;
+    Ok(match view_type {
+        LoomViewType::Pins => LoomViewResponse::Pins { blocks },
+        LoomViewType::Favorites => LoomViewResponse::Favorites { blocks },
+        LoomViewType::Unlinked => LoomViewResponse::Unlinked { blocks },
+        LoomViewType::All | LoomViewType::Sorted => LoomViewResponse::All { blocks },
+    })
 }
 
 fn source_kind(block: &LoomBlock) -> LoomSearchSourceKind {
@@ -6324,24 +6331,16 @@ mod tests {
             .expect("search projection exists");
         assert!(projection.search_text.contains("Alpha renamed"));
 
-        let workspace = workspace_id.to_owned();
-        let pins = store
-            .with_storage_operation(move |db| {
-                Box::pin(async move {
-                    query_loom_view(
-                        &db,
-                        &workspace,
-                        LoomViewType::Pins,
-                        LoomViewFilters::default(),
-                        10,
-                        0,
-                    )
-                    .await
-                })
-            })
-            .await
-            .expect("pins view lifecycle")
-            .expect("query pins view");
+        let pins = query_loom_view(
+            &store,
+            workspace_id,
+            LoomViewType::Pins,
+            LoomViewFilters::default(),
+            10,
+            0,
+        )
+        .await
+        .expect("query pins view");
         let LoomViewResponse::Pins { blocks } = pins else {
             panic!("pins query returned a different view variant");
         };

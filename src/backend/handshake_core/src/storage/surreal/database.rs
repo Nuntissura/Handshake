@@ -1759,23 +1759,15 @@ impl Database for SurrealDatabase {
         limit: u32,
         offset: u32,
     ) -> StorageResult<LoomViewResponse> {
-        let workspace_id = workspace_id.to_owned();
-        self.storage
-            .with_storage_operation(move |database| {
-                Box::pin(async move {
-                    super::loom_store::query_loom_view(
-                        &database,
-                        &workspace_id,
-                        view_type,
-                        filters,
-                        limit,
-                        offset,
-                    )
-                    .await
-                })
-            })
-            .await
-            .map_err(StorageError::from)?
+        super::loom_store::query_loom_view(
+            &self.storage,
+            workspace_id,
+            view_type,
+            filters,
+            limit,
+            offset,
+        )
+        .await
     }
 
     async fn search_loom_blocks(
