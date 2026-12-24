@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -386,10 +387,16 @@ fn run() -> &'static str {
     })
 }
 
-/// One file for each run, workspace and document: a copy of one workspace never replaces that of another,
-/// and nothing typed now replaces a record that an earlier run left, whether or not it was read yet.
-pub(super) fn record_file(dir: &Path, workspace_id: &str, key: &str) -> PathBuf {
-    dir.join(format!("{}-{}.json", short_name(&format!("{workspace_id}\n{key}")), run()))
+/// The writer name of one shell. Signing out and in builds a new shell in the same run.
+fn new_writer() -> String {
+    static SHELLS: AtomicU64 = AtomicU64::new(0);
+    format!("{}.{}", run(), SHELLS.fetch_add(1, Ordering::Relaxed))
+}
+
+/// One file for each writer, workspace and document: a copy of one workspace never replaces that of another,
+/// and nothing typed now replaces a record that an earlier run or shell left, whether or not it was read yet.
+fn record_file(dir: &Path, workspace_id: &str, key: &str, writer: &str) -> PathBuf {
+    dir.join(format!("{}-{writer}.json", short_name(&format!("{workspace_id}\n{key}"))))
 }
 
 /// A run keeps this file locked while it lives, so that no other Handshake takes over its records.
@@ -416,19 +423,20 @@ fn hold_run_lock(dir: &Path) {
 fn of_a_live_run(dir: &Path, record: &Path) -> bool {
     let stem = record.file_stem().and_then(|stem| stem.to_str());
     let Some((_, writer)) = stem.and_then(|stem| stem.split_once('-')) else { return false };
-    if writer == run() {
+    let process = writer.split_once('.').map_or(writer, |(process, _)| process);
+    if process == run() {
         return false;
     }
-    let Ok(lock) = std::fs::OpenOptions::new().write(true).open(run_lock(dir, writer)) else { return false };
+    let Ok(lock) = std::fs::OpenOptions::new().write(true).open(run_lock(dir, process)) else { return false };
     matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// Written beside and renamed, so a forced end leaves the old record or the new one, never half of one.
-fn write_record(dir: &Path, record: &Unsaved) -> std::io::Result<()> {
+fn write_record(dir: &Path, record: &Unsaved, writer: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     // Before the first record: whoever finds one can tell that its writer is alive.
     hold_run_lock(dir);
-    let target = record_file(dir, &record.workspace_id, &record.key);
+    let target = record_file(dir, &record.workspace_id, &record.key, writer);
     let temporary = target.with_extension("tmp");
     let mut file = std::fs::File::create(&temporary)?;
     file.write_all(&serde_json::to_vec(record)?)?;
@@ -442,8 +450,8 @@ fn write_record(dir: &Path, record: &Unsaved) -> std::io::Result<()> {
     Ok(())
 }
 
-fn remove_record(dir: &Path, workspace_id: &str, key: &str) {
-    let target = record_file(dir, workspace_id, key);
+fn remove_record(dir: &Path, workspace_id: &str, key: &str, writer: &str) {
+    let target = record_file(dir, workspace_id, key, writer);
     let _ = std::fs::remove_file(target.with_extension("tmp"));
     let _ = std::fs::remove_file(target);
 }
@@ -514,27 +522,40 @@ enum Job {
 }
 
 /// Writes and removes the records on its own thread, in the order asked.
-#[derive(Default)]
 pub(super) struct Keeper {
     jobs: Option<mpsc::Sender<Job>>,
     failed: Arc<Mutex<Option<String>>>,
+    /// Part of the names of the records written and removed here.
+    writer: String,
+}
+
+impl Default for Keeper {
+    fn default() -> Self {
+        Self { jobs: None, failed: Arc::default(), writer: new_writer() }
+    }
 }
 
 impl Keeper {
+    /// Where the copy of this document is written.
+    pub(super) fn record_file(&self, dir: &Path, workspace_id: &str, key: &str) -> PathBuf {
+        record_file(dir, workspace_id, key, &self.writer)
+    }
+
     fn send(&mut self, job: Job) {
         if self.jobs.is_none() {
             let (sender, receiver) = mpsc::channel::<Job>();
             let failed = Arc::clone(&self.failed);
+            let writer = self.writer.clone();
             let worker = std::thread::Builder::new().name("unsaved-code".to_owned()).spawn(move || {
                 for job in receiver {
                     match job {
                         Job::Write(dir, mut record, text) => {
                             record.text = text.to_string();
-                            if let Err(error) = write_record(&dir, &record) {
+                            if let Err(error) = write_record(&dir, &record, &writer) {
                                 *failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
                             }
                         }
-                        Job::Remove(dir, workspace_id, key) => remove_record(&dir, &workspace_id, &key),
+                        Job::Remove(dir, workspace_id, key) => remove_record(&dir, &workspace_id, &key, &writer),
                         Job::Done(done) => {
                             let _ = done.send(());
                         }
@@ -685,6 +706,7 @@ mod tests {
         let elsewhere = Unsaved { workspace_id: "x".to_owned(), ..record(&path) };
         keeper.write(data.path(), elsewhere, TextBuffer::new("other\n"));
         assert!(keeper.flush(Duration::from_secs(10)));
+        let writer = keeper.writer.clone();
         drop(keeper); // a forced end: nothing else runs
 
         let found = records_to_restore(data.path(), "w");
@@ -694,7 +716,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(project.path()).unwrap().count(), 1);
         assert_eq!(std::fs::read(&path).unwrap(), b"saved\n");
 
-        let mut keeper = Keeper::default();
+        let mut keeper = Keeper { writer, ..Keeper::default() };
         keeper.remove(data.path(), "w", "a");
         keeper.remove(data.path(), "x", "a");
         assert!(keeper.flush(Duration::from_secs(10)));
@@ -734,15 +756,30 @@ mod tests {
     }
 
     #[test]
+    fn a_new_shell_of_the_same_run_does_not_write_over_an_older_record() {
+        let data = tempfile::tempdir().unwrap();
+        // Signing out and in builds a new shell, which types in the same document.
+        for text in ["old\n", "new\n"] {
+            let mut keeper = Keeper::default();
+            keeper.write(data.path(), record(&data.path().join("a.rs")), TextBuffer::new(text));
+            assert!(keeper.flush(Duration::from_secs(10)));
+        }
+        let found = records_to_restore(data.path(), "w").into_iter();
+        let mut texts: Vec<String> = found.map(|record| record.text).collect();
+        texts.sort();
+        assert_eq!(texts, ["new\n", "old\n"]);
+    }
+
+    #[test]
     fn a_record_that_the_file_already_says_is_not_restored() {
         let (project, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let path = project.path().join("a.rs");
         std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
         let typed = Unsaved { text: "one\r\ntwo\n".to_owned(), crlf: true, ..record(&path) };
         // Turned to other line endings and not saved: that is restored.
-        write_record(data.path(), &Unsaved { crlf: false, ..typed.clone() }).unwrap();
+        write_record(data.path(), &Unsaved { crlf: false, ..typed.clone() }, run()).unwrap();
         assert!(!records_to_restore(data.path(), "w")[0].crlf);
-        write_record(data.path(), &typed).unwrap();
+        write_record(data.path(), &typed, run()).unwrap();
         assert!(records_to_restore(data.path(), "w").is_empty());
         assert_eq!(files_beside_the_lock(data.path()), 0);
     }

@@ -130,7 +130,7 @@ impl HandshakeApp {
             let unsaved = &mut self.code_files.unsaved;
             if !dirty {
                 if let Some((_, workspace)) = unsaved.kept.remove(&key) {
-                    unsaved.touched.insert(documents::record_file(&dir, &workspace, &key));
+                    unsaved.touched.insert(unsaved.keeper.record_file(&dir, &workspace, &key));
                     unsaved.keeper.remove(&dir, &workspace, &key);
                 }
                 continue;
@@ -155,7 +155,7 @@ impl HandshakeApp {
                 text: String::new(),
                 file: std::path::PathBuf::new(),
             };
-            unsaved.touched.insert(documents::record_file(&dir, &record.workspace_id, &record.key));
+            unsaved.touched.insert(unsaved.keeper.record_file(&dir, &record.workspace_id, &record.key));
             unsaved.keeper.write(&dir, record, panel.buffer());
             unsaved.kept.insert(key, (version, workspace_id));
         }
@@ -183,7 +183,7 @@ impl HandshakeApp {
         unsaved.tabs.retain(|(content_id, _, _)| content_id != key);
         if let Some((_, workspace)) = unsaved.kept.remove(key) {
             if let Some(dir) = unsaved.dir.clone() {
-                unsaved.touched.insert(documents::record_file(&dir, &workspace, key));
+                unsaved.touched.insert(unsaved.keeper.record_file(&dir, &workspace, key));
                 unsaved.keeper.remove(&dir, &workspace, key);
             }
         }
@@ -253,7 +253,7 @@ impl HandshakeApp {
             // This run wrote this very record and still holds its document.
             let kept = self.code_files.unsaved.kept.get(&record.key);
             if kept.is_some_and(|(_, workspace)| *workspace == record.workspace_id)
-                && record.file == documents::record_file(&dir, &record.workspace_id, &record.key)
+                && record.file == self.code_files.unsaved.keeper.record_file(&dir, &record.workspace_id, &record.key)
             {
                 continue;
             }
@@ -522,7 +522,7 @@ mod tests {
         let mut app = shell(&recovery);
         let (key, panel) = typed(&mut app, &folder.path().join("a.rs"), "one\n");
         written(&mut app);
-        let record = documents::record_file(&recovery, &app.active_project_id, &key);
+        let record = app.code_files.unsaved.keeper.record_file(&recovery, &app.active_project_id, &key);
         assert!(record.is_file());
 
         // The next write fails: a folder is where its temporary file goes.
