@@ -1,0 +1,491 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "artifact_policy": {
+    "authority_surface": "MACHINE_CONTRACT",
+    "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",
+    "projection_creation": "ON_DEMAND_OR_CONTRACT_BOUND",
+    "operator_facing_authority": false,
+    "model_created_markdown_authority_allowed": false
+  },
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-228",
+  "created_at_utc": "2026-12-24T21:20:41Z",
+  "updated_at_utc": "2026-12-24T21:20:41Z",
+  "identity": {
+    "mt_id": "MT-228",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Native owners for functions of the old web app",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "wp_pin": "896f4e15",
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "1.20.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "host lead",
+    "decision_ref": "packet.json#/host_lead_20261224_old_web_app_functions_mt",
+    "reason": "AC221-1 needs a native owner with observed proof for each old function. Six functions had none, and MT-221 may not change product code.",
+    "operator_basis": "Not an Operator order for this MT. The host lead acts under MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof (\"resolve blockers, operator choices and unknowns by deliberating with your team. just make sure not to drop features described in the wp/mt/master spec\").",
+    "operator_can_decide_otherwise": true,
+    "signature": "No signature is asked: the work packet holds its activation signature, and no rule that asks for another signature per MT was found. KB-PREP-003 asks to record the Operator's approval: there is none for this MT, only the delegation in operator_basis."
+  },
+  "context_capsule": {
+    "owning_module": "src/frontend/handshake_native",
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md -> v02.232",
+      "MT-228.json#/spec_basis/anchors"
+    ],
+    "read_context": [
+      "MT-228.json#/source_evidence",
+      "MT-221.json#/legacy_functions_without_owner_20261224",
+      "MT-221.json#/legacy_app_census_20261224"
+    ],
+    "consumed_capability_refs": [
+      "The backend routes in MT-228.json#/source_evidence"
+    ],
+    "module_maintenance_refs": [
+      "MT-228.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Six functions of the old web app work in the native app.",
+    "requirement_refs": [
+      "MT-221.json#/closure_unit/materialized_acceptance/0",
+      "MT-228.json#/spec_basis"
+    ],
+    "acceptance_refs": [
+      "AC228-1",
+      "AC228-2",
+      "AC228-3",
+      "AC228-4",
+      "AC228-5",
+      "AC228-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC228-1",
+        "text": "Loom AI review (census row C21): A signed-in person starts an AI job for Loom blocks, sees its suggestions, and accepts or rejects one, or accepts all of a job. Observed once in the running app."
+      },
+      {
+        "id": "AC228-2",
+        "text": "Session spawn tree (census row C16): A signed-in person sees the sessions as a tree: parent, role, depth, children, spawn mode, whether cascade cancel is available, and announce-back. Observed once in the running app."
+      },
+      {
+        "id": "AC228-3",
+        "text": "Font manager (census row C27): A signed-in person sees the bundled and own fonts, imports a font, previews it and removes an own font. Observed once in the running app."
+      },
+      {
+        "id": "AC228-4",
+        "text": "Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and starts the download; the job then appears in the Jobs list. Observed once in the running app."
+      },
+      {
+        "id": "AC228-5",
+        "text": "Inference Lab (census row C29): A signed-in person chooses a loaded model of an engine profile and uses the panels of the old lab that this model supports. Observed once in the running app."
+      },
+      {
+        "id": "AC228-6",
+        "text": "Session list, search and replay (census row C30): A signed-in person sees the recorded sessions, searches across them and reads one session back in order. Observed once in the running app."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Six native pages over existing backend code.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "attempts_counted_per_failing_check_not_per_hypothesis": true,
+    "written_diagnosis_required_before_further_attempts": true,
+    "post_diagnosis_runs": {
+      "probe": 1,
+      "confirm": 1
+    },
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_ref": "src/frontend/handshake_native",
+    "module_change_stage": "host_adaptation",
+    "baseline_commit": "1074f2baf8dbe32f3de362e27616c7284451d212",
+    "baseline_role": "Read for source_evidence only; read the files again at claim.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "foreground_note": "The one try by hand (MT228-HAND) is the exception.",
+    "depends_on": [],
+    "start_precondition": "AC228-1, 2 and 4 can start. AC228-3, 5 and 6 wait for the decision of the host lead in open_items. One writer per file at a time.",
+    "allowed_write_paths": [
+      "src/frontend/handshake_native/src/app.rs (only opening these pages)",
+      "src/frontend/handshake_native/src/lib.rs (module lines)",
+      "src/frontend/handshake_native/src/backend_client.rs (only calls to the routes in source_evidence)",
+      "src/frontend/handshake_native/src/ (one new module per page)",
+      "src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)"
+    ],
+    "allowed_write_paths_note": "Found by the papers agent by reading. The builder was asked for the exact files and had not answered when this was written; the list is made exact with that answer.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "app/**",
+      "Files of WP-KERNEL-STUDIO",
+      "src/backend/** until the host lead has decided on the missing backend of a row",
+      "Any path not allocated by the host lead"
+    ],
+    "stop_conditions": [
+      "The backend turns out to be missing for a row: report it to the host lead before anything is built there."
+    ],
+    "build_owner": "ae55a7cb5e70fb3d8",
+    "build_clone": null,
+    "build_clone_note": "To be named by the host lead.",
+    "build_order": [
+      "C21",
+      "C16",
+      "C27",
+      "C26",
+      "C29",
+      "C30"
+    ],
+    "build_order_note": "The host lead ordered C16, C27, C26, C29. The places of C21 and C30 are not ordered."
+  },
+  "proof": {
+    "parent_proof_refs": [],
+    "rule": "One try by hand per row. No measurement, no further proof and no extra test file is asked for.",
+    "checks": [
+      {
+        "check_id": "MT228-HAND",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC228-1",
+          "AC228-2",
+          "AC228-3",
+          "AC228-4",
+          "AC228-5",
+          "AC228-6"
+        ],
+        "command_or_method": "Sign in to the running app and use each of the six functions once.",
+        "expected": "Written down per row as seen, with the head commit.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result per row"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-228.json",
+    "microtask_projection": null,
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "refinement_contract": "MT-228.json#/refinement",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "markdown_projection": {
+    "path": null,
+    "status": "NOT_REQUESTED",
+    "source_hash": null,
+    "generated_at_utc": null,
+    "generator": null
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Host lead: missing backend of C27, C29 and C30; then builder ae55a7cb5e70fb3d8"
+  },
+  "scope": {
+    "summary": "Six functions of the old web app get a native page: Loom AI review, session spawn tree, font manager, start of a media download, Inference Lab, and list, search and replay of sessions. Nothing else.",
+    "allowed_paths": [
+      "src/frontend/handshake_native/src/app.rs (only opening these pages)",
+      "src/frontend/handshake_native/src/lib.rs (module lines)",
+      "src/frontend/handshake_native/src/backend_client.rs (only calls to the routes in source_evidence)",
+      "src/frontend/handshake_native/src/ (one new module per page)",
+      "src/frontend/handshake_native/src/manual_content_editors.rs (only these pages)"
+    ],
+    "allowed_paths_status": "See execution.allowed_write_paths_note",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane",
+      "app/**",
+      "Files of WP-KERNEL-STUDIO",
+      "src/backend/** until the host lead has decided on the missing backend of a row",
+      "Any path not allocated by the host lead"
+    ],
+    "acceptance_criteria": [
+      "AC228-1: Loom AI review (census row C21): A signed-in person starts an AI job for Loom blocks, sees its suggestions, and accepts or rejects one, or accepts all of a job. Observed once in the running app.",
+      "AC228-2: Session spawn tree (census row C16): A signed-in person sees the sessions as a tree: parent, role, depth, children, spawn mode, whether cascade cancel is available, and announce-back. Observed once in the running app.",
+      "AC228-3: Font manager (census row C27): A signed-in person sees the bundled and own fonts, imports a font, previews it and removes an own font. Observed once in the running app.",
+      "AC228-4: Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and starts the download; the job then appears in the Jobs list. Observed once in the running app.",
+      "AC228-5: Inference Lab (census row C29): A signed-in person chooses a loaded model of an engine profile and uses the panels of the old lab that this model supports. Observed once in the running app.",
+      "AC228-6: Session list, search and replay (census row C30): A signed-in person sees the recorded sessions, searches across them and reads one session back in order. Observed once in the running app."
+    ],
+    "proof_targets": [
+      "MT228-HAND"
+    ],
+    "non_goals": [
+      "The rest of the media package",
+      "The timeline and the evidence drawer: MT-209",
+      "The screens on the Operator's list: C10, C13, C14 and the fixed panels of C16",
+      "Removing anything from the old web app"
+    ]
+  },
+  "spec_basis": {
+    "current_spec_entrypoint": ".GOV/spec/SPEC_CURRENT.md",
+    "spec_version": "v02.232",
+    "anchors": [
+      {
+        "for": "AC228-1",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-6-development-roadmap.md",
+        "line": 1368,
+        "quote": "provide accept/reject UI to convert to `TAG` edges"
+      },
+      {
+        "for": "AC228-2",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-6-development-roadmap.md",
+        "line": 735,
+        "quote": "Display session list, state machine, spawn tree"
+      },
+      {
+        "for": "AC228-3",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
+        "line": 8576,
+        "quote": "MUST provide an \"Import Font\" action."
+      },
+      {
+        "for": "AC228-4",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
+        "line": 2638,
+        "quote": "## 10.14 Media Downloader (Unified Web Media Archiving Surface)"
+      },
+      {
+        "for": "AC228-5",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/10-product-surfaces.md",
+        "line": 8074,
+        "quote": "The Inference Lab UI is a toggle interface for the eight production inference techniques"
+      }
+    ],
+    "ac221_1": "\"Each row names its native owner and exact observed proof\"",
+    "per_criterion_note": "No spec sentence was found for AC228-6; it rests on AC221-1 and the old function."
+  },
+  "refinement": {
+    "status": "SHORT_REFINEMENT_RECORDED",
+    "request": "Host lead 2026-12-24: a separate MT builds the old functions without a native owner; MT-221 only judges.",
+    "why": "Without these pages a person loses functions when the old web app goes.",
+    "research_basis": "The old screens and the existing backend. No outside research was done for this contract.",
+    "assumptions": [],
+    "risks_ref": "MT-228.json#/red_team"
+  },
+  "source_evidence": {
+    "read_only": true,
+    "commit": "1074f2baf8dbe32f3de362e27616c7284451d212",
+    "nothing_built_or_run": true,
+    "facts": [
+      {
+        "for": "AC228-1",
+        "census_row": "C21",
+        "old_screen": "app/src/components/LoomAiReviewPanel.tsx",
+        "lines": "216-282",
+        "backend": [
+          "src/backend/handshake_core/src/api/loom.rs 433-450: ai-jobs, accept-all, ai-suggestions, accept, reject"
+        ],
+        "backend_missing": null
+      },
+      {
+        "for": "AC228-2",
+        "census_row": "C16",
+        "old_screen": "app/src/components/KernelDccProjectionView.tsx",
+        "lines": "582-625",
+        "backend": [
+          "src/backend/handshake_core/src/api/kernel.rs 1068: GET /kernel/dcc_projection, field session_spawn_runtime_records"
+        ],
+        "backend_missing": null
+      },
+      {
+        "for": "AC228-3",
+        "census_row": "C27",
+        "old_screen": "app/src/components/FontManagerView.tsx",
+        "lines": "80-215",
+        "backend": [],
+        "backend_missing": "No backend route. The code stands in the old app only: app/src-tauri/src/fonts.rs 437-536."
+      },
+      {
+        "for": "AC228-4",
+        "census_row": "C26",
+        "old_screen": "app/src/components/MediaDownloaderView.tsx",
+        "lines": "307, 392-451",
+        "backend": [
+          "src/backend/handshake_core/src/api/jobs.rs 443: POST /jobs",
+          "src/backend/handshake_core/src/workflows.rs 26447: runs the batch job"
+        ],
+        "backend_missing": null
+      },
+      {
+        "for": "AC228-5",
+        "census_row": "C29",
+        "old_screen": "app/src/components/inference_lab/InferenceLab.tsx",
+        "lines": "14-32, 100-330",
+        "backend": [],
+        "backend_missing": "No route found for LoRA, steering, KV cache, speculative decoding or distillation. The old app called Tauri commands. api/model_runtime_registry.rs gives the models only."
+      },
+      {
+        "for": "AC228-6",
+        "census_row": "C30",
+        "old_screen": "app/src/components/session/SessionReplayPanel.tsx",
+        "lines": "682, 1446, 1768-1862, 2276",
+        "backend": [
+          "src/backend/handshake_core/src/session_transcript/mod.rs 339-557: merges, filters and searches",
+          "src/backend/handshake_core/src/flight_recorder/mod.rs 6682, 6700: reads the events",
+          "src/backend/handshake_core/src/api/operator_chat.rs 284: transcript of one run"
+        ],
+        "backend_missing": "No route that lists, searches or replays recorded sessions. The merging code is in the backend, but only the old app called it."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "gui_creation_required": true,
+    "argus_required": true,
+    "trace_projection_required_when_non_ui": true,
+    "surfaces": [
+      "Loom AI review",
+      "Session spawn tree",
+      "Font manager",
+      "Start of a media download",
+      "Inference Lab",
+      "Session list, search and replay"
+    ],
+    "argus_targets": [],
+    "expected_evidence": [
+      "The result per row of MT228-HAND"
+    ],
+    "not_applicable_reason": null
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true,
+    "manual_version_bump_required": "ONLY_IF_THE_CORPUS_CHANGES",
+    "target_entries": [
+      "src/frontend/handshake_native/src/manual_content_editors.rs (these pages)"
+    ],
+    "expected_evidence": [
+      "user_manual_diff"
+    ],
+    "not_applicable_reason": null
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "resources_touched": [
+      "Loom suggestions, session records, jobs and fonts of the signed-in account"
+    ],
+    "expected_evidence": [
+      "The existing sign-in check of each route is used unchanged"
+    ],
+    "not_applicable_reason": null
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT228-HAND",
+      "obligation_or_reason": "The functions are visible pages."
+    },
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT228-HAND",
+      "obligation_or_reason": "Actions go through existing routes; their existing events stay."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT228-HAND",
+      "obligation_or_reason": "The guide describes the pages in the same change."
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not determined.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not determined.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not determined.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "profile": "NATIVE_PAGES_OVER_EXISTING_BACKEND",
+    "risks": [
+      "RT228-1 a page looks finished but shows nothing real, as the empty pages do today.",
+      "RT228-2 sessions of another account or workspace become visible."
+    ],
+    "minimum_controls": [
+      "RT228-1: each function is used once with real data (MT228-HAND).",
+      "RT228-2: every page uses routes that check the signed-in person."
+    ],
+    "design_notes": []
+  },
+  "open_items": [
+    {
+      "id": "OI228-1",
+      "for": [
+        "AC228-3",
+        "AC228-5",
+        "AC228-6"
+      ],
+      "status": "open, for the host lead",
+      "text": "Backend missing, see source_evidence.facts.backend_missing. Nothing is built for these rows before the host lead decides."
+    },
+    {
+      "id": "OI228-2",
+      "for": [
+        "AC228-4",
+        "AC228-6"
+      ],
+      "status": "open, for the host lead",
+      "text": "Parts of the old screens outside the ordered scope: C26 pause, resume, retry, cookie import and sign-in sessions (MediaDownloaderView.tsx 458-573); C30 export, resume and live view (SessionReplayPanel.tsx 492, 741, 2309). Census row C30 names export. They have no owner here and are not dropped."
+    }
+  ],
+  "handoff": {
+    "coder_session": null,
+    "wp_validator_session": null,
+    "review_request_receipt_id": null,
+    "review_response_receipt_id": null,
+    "model_reports": [
+      "observations",
+      "blockers",
+      "attempt_diagnoses",
+      "operator_decision_requests",
+      "residual_risks",
+      "proposed_followups"
+    ],
+    "worker_final_status": null,
+    "next_actor": "Host lead"
+  },
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "replaces": {
+    "why_here": "Nothing is replaced. The owner notes in MT-221 point here.",
+    "items": []
+  }
+}

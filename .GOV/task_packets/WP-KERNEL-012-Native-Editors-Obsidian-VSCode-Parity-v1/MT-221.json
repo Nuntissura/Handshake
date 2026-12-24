@@ -47,7 +47,7 @@
     "title": "Legacy app census and Vulkan switch-over evidence",
     "group": "GUI-VULKAN",
     "version": 1,
-    "contract_revision": 5
+    "contract_revision": 6
   },
   "parent": {
     "wp_contract_revision": 1,
@@ -674,7 +674,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-24T21:18:20Z",
+  "updated_at_utc": "2026-12-24T21:20:41Z",
   "legacy_app_census_and_retirement_sequence_20261129": {
     "recorded_on": "2026-11-29",
     "recorded_by": "Orchestrator with the census author, independent dependency specialist and independent adversarial reviewer",
@@ -972,7 +972,7 @@
       "recorded_at_utc": "2026-12-24T21:18:20Z",
       "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
       "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
-      "effect": "Assigns owners. Adds no criterion, changes no status and approves no drop.",
+      "effect": "Assigns owners and replaces the proposals in the rows above. Adds no criterion, changes no status and approves no drop.",
       "rows": [
         {
           "census_rows": [
@@ -984,34 +984,16 @@
         },
         {
           "census_rows": [
-            "C21"
-          ],
-          "owner": "MT-221: the screen, in the present app; the backend path is MT-046 IC-13",
-          "maker": "ae55a7cb5e70fb3d8"
-        },
-        {
-          "census_rows": [
-            "C16",
+            "C21",
+            "C16: session spawn tree",
             "C27",
             "C26",
-            "C29"
-          ],
-          "owner": "MT-221: native, small, reusing existing panels and backend routes",
-          "maker": "ae55a7cb5e70fb3d8",
-          "order": [
-            "C16: session spawn tree",
-            "C27: font manager",
-            "C26: only the start of a media download over the existing backend, not the whole media package",
-            "C29: inference lab, over the engine profiles"
-          ],
-          "why": "AC221-1 needs a working native function"
-        },
-        {
-          "census_rows": [
+            "C29",
             "C30"
           ],
-          "owner": "open",
-          "read_literally": "AC221-1 does not accept WP-KERNEL-017 MT-163. The words in the way are \"its WP-KERNEL-017 removal owner\": MT-163 removes nothing. It adds a steering timeline to the existing session replay, and the native replay surface it extends does not exist."
+          "owner": "MT-228",
+          "maker": "ae55a7cb5e70fb3d8",
+          "why": "AC221-1 needs a native owner with observed proof, and MT-221 judges but does not build. WP-KERNEL-017 MT-163 does not fit for C30: AC221-1 says \"removal owner\", and MT-163 removes nothing."
         },
         {
           "census_rows": [
@@ -1023,8 +1005,9 @@
           "owner": "stay on the list for the Operator; nobody removes anything"
         }
       ],
-      "pointer_studio_font_manager": "Studio MT-34511 counts FontManager as an existing shell pane to be reused. Natively it is an empty page until C27 is made here. Studio files were not changed.",
-      "open_write_paths": "MT-221 does not allow this work yet: execution.allowed_write_paths is empty and execution.forbidden_write_paths names \"All product paths, including app/**, CI, native source, manuals and asset sources\". Not changed here; the host lead has to change it or name another MT."
+      "pointer_studio_font_manager": "Studio MT-34511 counts FontManager as an existing shell pane to be reused. Natively it is an empty page until MT-228 has made C27. Studio files were not changed.",
+      "updated_at_utc": "2026-12-24T21:20:41Z",
+      "write_paths": "The prohibition on product paths in execution stays as it is."
     }
   }
 }

@@ -14,7 +14,7 @@
   "title": "RD-MT163-SteeringTranscripts",
   "group": "RD Recording + diagnostics + manuals",
   "created_at_utc": "2026-07-21T00:00:00Z",
-  "updated_at_utc": "2026-12-24T21:16:41Z",
+  "updated_at_utc": "2026-12-24T21:20:41Z",
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-163.json",
     "packet_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/packet.json"
@@ -167,7 +167,8 @@
     "census_rows": [
       "C30"
     ],
-    "status": "proposal of the papers agent; changes no criterion and no status",
-    "text": "The native replay surface that this MT presupposes does not exist at product commit 1074f2baf: no list of all sessions, no search, replay or export. Proposed owner: this MT."
+    "status": "pointer; changes no criterion and no status",
+    "text": "The native replay surface that this MT extends does not exist at product commit 1074f2baf. WP-KERNEL-012 MT-228 makes the native list, search and replay of sessions (host lead, 2026-12-24).",
+    "updated_at_utc": "2026-12-24T21:20:41Z"
   }
 }
