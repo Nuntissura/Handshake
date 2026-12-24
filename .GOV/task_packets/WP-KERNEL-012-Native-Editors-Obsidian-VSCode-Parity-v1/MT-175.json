@@ -14689,10 +14689,10 @@
     "counts": {
       "paths": 110,
       "equal": 19,
-      "changed": 76,
+      "changed": 75,
       "replaced": 9,
       "removed": 1,
-      "lost": 5
+      "lost": 6
     },
     "equal_paths": [
       "src/frontend/handshake_native/src/bin/palmistry.rs",
@@ -14724,7 +14724,7 @@
       "src/frontend/handshake_native/src/accessibility/mod.rs": "changed: WP012 accessibility work (2a436d4c0, 6b375026d, 952d6bbe6); no item missing by name [checked: names] [import: conflict_not_written] [commits: 4 since the import, latest: 43c51d6aa MT-172 repairs from the app trial and new menus; 2a436d4c0 MT-172 keep one line at the top and show what \"Start again\" runs]",
       "src/frontend/handshake_native/src/accessibility/registry.rs": "changed: new menus (43c51d6aa); every source item present [checked: names] [import: conflict_not_written] [commits: 2 since the import, latest: 3f0ee900e MT-172 Open Workspace: \"Browse...\" opens the Windows folder window; 43c51d6aa MT-172 repairs from the app trial and new menus]",
       "src/frontend/handshake_native/src/accessibility/snapshot.rs": "changed: 9ccbcef54; every source item present [checked: names] [import: clean_three_way] [commits: 1 since the import, latest: 9ccbcef54 Mount draft Kumihimo workbench and bind private account diagnostics]",
-      "src/frontend/handshake_native/src/app.rs": "changed by WP012 work; LOST N1 and N2: custom theme tokens and unknown settings keys are erased by a save (N1), a failed MCP bind is not retried (N2); CLI login replaced by launch_cli_bridge_login/dispatch_cli_login; model session concurrency by swarm_model_sessions_max_concurrent; settings popout by SETTINGS_POPOUT_KEY; stored-layout load keeps what was opened before it arrived (poll_layout_load); settings are not saved before they were read; argus wake kept (mcp/argus.rs request_repaint_of). See source_tests_not_present [checked: named behaviours] [import: conflict_not_written] [commits: 92 since the import, latest: bf58c9ae7 Merge app-line-2 051a3a4d: delete and code index by record, search lim; 051a3a4d8 App: after a backend restart the workspace on the screen opens first]",
+      "src/frontend/handshake_native/src/app.rs": "LOST 10 (drawer confirm acknowledgement, repair 7bc585d1b); changed by WP012 work; LOST N1 and N2: custom theme tokens and unknown settings keys are erased by a save (N1), a failed MCP bind is not retried (N2); CLI login replaced by launch_cli_bridge_login/dispatch_cli_login; model session concurrency by swarm_model_sessions_max_concurrent; settings popout by SETTINGS_POPOUT_KEY; stored-layout load keeps what was opened before it arrived (poll_layout_load); settings are not saved before they were read; argus wake kept (mcp/argus.rs request_repaint_of). See source_tests_not_present [checked: named behaviours] [import: conflict_not_written] [commits: 92 since the import, latest: bf58c9ae7 Merge app-line-2 051a3a4d: delete and code index by record, search lim; 051a3a4d8 App: after a backend restart the workspace on the screen opens first]",
       "src/frontend/handshake_native/src/atelier_panel.rs": "changed by later WP012 work (MT-175, MT-212, MT-172, MT-033); all 331 functions, 40 structs, 7 enums and 324 constants of the source present by name; labels say CastKit where the source said CKC; function kept [checked: names] [import: new_source_path] [commits: 13 since the import, latest: 1a6ee33c1 MT-033 CastKit rows insert by click; MT-046 IC-05 claim; 46a3fc920 MT-033 Atelier media, characters and moodboards reach canvases and not]",
       "src/frontend/handshake_native/src/backend_client.rs": "changed: session_token_for_save replaced by the signed-in account context on the knowledge-documents client; operator-chat inventory sanitizing and cloud-access parsing present; four in-source tests absent; function kept [checked: bodies of the absent items] [import: conflict_not_written] [commits: 39 since the import, latest: f6378c096 MT-196: a llama.cpp chat uses the chat template of the model file; 8e0411ed7 Merge app-line-2 bc27c264 into MT-196: dexterity 0.2.0 pins and the in]",
       "src/frontend/handshake_native/src/command_palette.rs": "changed: static disabled flag replaced by the live effective_disabled predicate, function kept [checked: diff] [import: clean_three_way] [commits: none since the import]",
@@ -14809,19 +14809,15 @@
       "src/frontend/handshake_native/tests/test_wp1_console_stream_pane_argus.rs": "test changed by WP012 work after or instead of the source version; every item the source added or changed is present by name [checked: names] [import: new_source_path] [commits: 1 since the import, latest: e049e0823 MT-172 core head: 17 reviewed patches on 40d100f1]"
     },
     "lost": [
-      "N1: saving a setting erases custom theme tokens and unknown keys (workspace_settings.rs:731, app.rs ~23588); about 30-50 lines",
-      "N2: MCP bind failure never retried (mcp/startup.rs ~65-80); about 30-50 lines",
-      "N3: palette command swarmdiagnostics.open absent (command_registry.rs); about 10-20 lines",
-      "LOST 8: installer guards of WP1 absent (scripts/build_installer.ps1); about 20 lines; repair assigned",
-      "LOST 9: screenshot reply without sha256, viewport_id, title, pid (mcp/screenshot.rs); about 15 lines",
+      "N1: saving a setting erases custom theme tokens and unknown keys (workspace_settings.rs:731, app.rs ~23588); about 30-50 lines. Repair a7987d7af (read, not run)",
+      "N2: MCP bind failure never retried (mcp/startup.rs ~65-80); about 30-50 lines. Repair 175640708, bounded to 4 tries (read, not run)",
+      "N3: palette command swarmdiagnostics.open absent (command_registry.rs); about 10-20 lines. Repair db84d5dc3 (read, not run)",
+      "LOST 8: installer guards of WP1 absent (scripts/build_installer.ps1); about 20 lines. Repair f4f96021a (read, not run)",
+      "LOST 9: screenshot reply without sha256, viewport_id, title, pid (mcp/screenshot.rs); about 15 lines. Repair b0e39ec2e (read, not run)",
+      "LOST 10: an Argus click on the drawer confirm buttons ended in a rejected receipt although the delete was dispatched (app.rs show_confirm_discard_window ~22070); the WP1 source acknowledged hsk.drawer.confirm.ok (98efa4d app.rs ~2798). Found after the first account. Repair 7bc585d1b (read, not run)",
       "already recorded open by the host lead and still true: swarm actions-per-frame setting, resource sampling off switch, open-at-start and settings shortcuts, usermanual.search does not focus the field"
     ],
     "not_found_out": [
-      "whether a secret change still wakes an idle window",
-      "whether rows of a removed workspace can stay visible in the project tree",
-      "whether an Argus click on the drawer confirm buttons ends in an applied receipt",
-      "whether receipt provenance follows a rotated secret without rebind",
-      "behaviour behind the other absent source tests (see source_tests_not_present)",
       "Cargo.lock not compared"
     ],
     "source_tests_not_present": {
@@ -14970,6 +14966,103 @@
           "help_menu_opens_real_user_manual_pane",
           "run_menu_opens_real_user_manual_pane"
         ]
+      },
+      "coverage": {
+        "ruling": "no source test is re-created",
+        "groups": [
+          {
+            "source_group": "app.rs argus wake viewport",
+            "covered_by": "code mcp/argus.rs:767 request_repaint_of; popout in tests/test_argus_production_socket_live"
+          },
+          {
+            "source_group": "app.rs menu navigation before authority",
+            "covered_by": "nothing_is_saved_before_the_stored_layout_is_known"
+          },
+          {
+            "source_group": "app.rs settings delta before authority, flush preserves unknown keys",
+            "covered_by": "repair a7987d7af (a_save_keeps_the_limits_and_the_keys_this_build_does_not_edit) and workspace_reentry_edits_start_from_cached_settings_before_load_completes"
+          },
+          {
+            "source_group": "app.rs settings edit after resolution, stale same-workspace generation",
+            "covered_by": "workspace_switch_drops_stale_a_load_and_waits_for_b_canonical_load, workspace_reentry_edits_start_from_cached_settings_before_load_completes"
+          },
+          {
+            "source_group": "app.rs missing drawer client cannot acknowledge",
+            "covered_by": "none",
+            "not_covered": "the drawer receipt behaviour (repair 7bc585d1b added no test)"
+          },
+          {
+            "source_group": "app.rs settings without project, failed settings load",
+            "covered_by": "code app.rs ~22967: loads while a refresh is pending, writes nothing while there is no value",
+            "not_covered": "no test"
+          },
+          {
+            "source_group": "backend_client.rs (4)",
+            "covered_by": "code present",
+            "not_covered": "accepts only compiled provider ids; inventory rejection does not echo untrusted values; no direct test of the routing POST on the wire (routing used by test_operator_chat_selection_and_transcript_argus)"
+          },
+          {
+            "source_group": "mcp/action.rs (7)",
+            "covered_by": "drain_emits_one_targeted_event_per_action_and_respects_burst_cap, set_value_resolves_to_targeted_native_replacement, argus_set_value_keeps_concurrent_text_targets_isolated, revalidation_accepts_generation_refresh_but_rejects_node_identity_drift, same_target_serializes_until_observed_acknowledgement, simultaneous_same_target_mutations_admit_exactly_one_until_acknowledged, receipt_projection_expires_an_overdue_action_without_another_dispatch_cycle, expired_in_flight_action_releases_target_lease",
+            "note": "two-step focus and replace was replaced by one targeted request; the admission budget setting is a recorded open item"
+          },
+          {
+            "source_group": "mcp/argus.rs (12)",
+            "covered_by": "capture_ticket tests, prestarted_mcp_rejects_unpublished_operations_and_cleans_abandoned_creator, duplicate_author_id_is_rejected_before_enqueue_and_if_introduced_before_dispatch, handler_ack_requires_exact_live_context_and_later_completed_frame, unrelated_handler_ack_and_no_ack_never_complete_or_release_target, handler_ack_cannot_resurrect_expired_receipt_or_accept_removed_target, set_value_completion_requires_successor_generation_and_exact_live_identity, argus_show_context_menu_completes_only_after_mounted_header_popup_render",
+            "note": "release_terminal replaced by the MAX_RECEIPTS cap; nested viewport pairing and window-list sorting have no test of their own and no criterion names them"
+          },
+          {
+            "source_group": "binding.rs (4)",
+            "covered_by": "older_server_shutdown_never_removes_newer_server_binding, concurrent_stale_teardown_cannot_remove_newer_live_binding",
+            "not_covered": "the cross-process write lock of the binding file (3 source tests; code present)"
+          },
+          {
+            "source_group": "screenshot.rs (9)",
+            "covered_by": "screenshot_capture_target_resolves_the_detached_settings_window_by_stable_id",
+            "note": "zero handle, torn-down popout, two popouts with one title, overwrite and retry limit have no test; none is a protection a criterion asks for"
+          },
+          {
+            "source_group": "server.rs (2)",
+            "covered_by": "prestarted_mcp_rejects_unpublished_operations_and_cleans_abandoned_creator",
+            "note": "the publication timeout no longer exists: the binding is written before the accept loops and its error returned"
+          },
+          {
+            "source_group": "session.rs (7)",
+            "covered_by": "changed_label_retry_preserves_original_pending_receipt_before_cleanup, handle_line_click_enqueues_into_shared_channel_and_attributes, stable_client_session_id_survives_connection_replacement, test_mcp_wire_click_steers_running_shell, released_registry_lease_does_not_admit_same_target_before_render_ack, test_lease_serializes_same_widget_not_different_widgets, test_channel_busy_retry_does_not_block_different_widget, receipt_projection_expires_an_overdue_action_without_another_dispatch_cycle",
+            "not_covered": "the secret is read again for every receipt: code only, no test"
+          },
+          {
+            "source_group": "tools.rs (6)",
+            "covered_by": "prestarted_mcp_rejects_unpublished_operations_and_cleans_abandoned_creator, unauthorized_request_is_rejected_with_minus_32001, screenshot_window_close_during_capture_rejects_image, screenshot_initial_stale_revision_does_not_start_capture, canonical_and_legacy_names_normalize_to_the_same_operations",
+            "note": "refusal of set_value on secret fields changed by decision (25e1491c7, 9ccbcef54) to a private, redacted set_value: account_password_keeps_private_set_value_without_projecting_value, account_password_unacknowledged_receipt_never_retains_requested_value, secret_input_value_and_generic_mutation_are_redacted"
+          },
+          {
+            "source_group": "settings_dialog.rs (5) and workspace_settings.rs (3)",
+            "covered_by": "detached_settings_window_renders_all_cloud_access_controls_with_stable_author_ids, mt021_production_settings_consent_concurrency_and_console_main_detached, typing_and_saving_a_byok_key_clears_the_ui_buffer, typed_byok_key_is_wiped_from_egui_memory_after_close",
+            "note": "admission budget is a recorded open item; persisting only an explicit concurrency value and the fixed-interval note have code but no test"
+          },
+          {
+            "source_group": "tests/ diagnostics palette, focus audits, mcp_tools bind",
+            "covered_by": "live_focus_and_keyboard_audit_is_quiet_under_swarm; palette command repaired by db84d5dc3 (no test)",
+            "not_covered": "bind fails closed when the discovery record cannot be published (code present in mcp/server.rs)"
+          },
+          {
+            "source_group": "tests/ model_runtime_panel_argus (8, PostgreSQL)",
+            "covered_by": "mt014_projection_provenance_rejects_stale_nonce_root_status_and_hash, displayed_revision_and_entire_uncertain_retry_intent_reach_transport, absent_canonical_revision_disables_selection_but_observed_zero_is_retained, mismatched_success_keeps_retry_and_explicit_discard_requires_refresh, replacement_factory_does_not_consume_prior_selection_delivery, production_socket_model_runtime_rows_refresh_receipt_negative_states_and_detached_window",
+            "note": "embedding rows without a switch and the STALE mark have code but no test"
+          },
+          {
+            "source_group": "tests/ operator_chat_launch_argus, settings dialog (13), top menu bar (7)",
+            "covered_by": "operator_chat_offline_argus_opens_and_reports_unavailable_inventory, operator_chat_live_argus_docked_and_detached_launch_transcript, mt021; menus replaced by 43c51d6aa: operator_leaves_reach_all_six_exact_destinations_by_author_id, swarm_accessible_actions_listed",
+            "note": "open-at-start settings and settings shortcuts are recorded open items; re-dock, close and single host of the detached window have no test"
+          }
+        ],
+        "present_but_untested_under_AC1": [
+          "auth/privacy: cloud access snapshot accepts only compiled provider ids; inventory rejection does not echo untrusted values (backend_client.rs)",
+          "error: bind fails closed when the discovery record cannot be published; a failed settings load writes nothing; drawer confirm receipt (repaired, no test)",
+          "durability: cross-process write lock of the MCP binding file; signing secret read for every receipt"
+        ],
+        "criteria_read": "AC1 and AC2 of MT-173, 174 and 175 name no behaviour and no test. AC1 asks to preserve the current auth, schema, error, rollback and durability protections."
       }
     },
     "criterion_2": {
@@ -15025,14 +15118,14 @@
           "named_runs": [
             "lib_filter:argus",
             "lib_filter:mcp::session::tests",
-            "lib_filter:mcp::session::tests::argus",
             "lib_filter:mcp::tools::tests",
-            "lib_filter:mcp::tools::tests::argus",
             "test_manual_pane_editors",
             "test_uia_steer_proof"
           ],
           "named_checks_not_present": [
-            "lib_filter:manual_content_editors::tests::argus_visual_inspection_topic_documents_native_model_flow"
+            "lib_filter:manual_content_editors::tests::argus_visual_inspection_topic_documents_native_model_flow",
+            "lib_filter:mcp::session::tests::argus",
+            "lib_filter:mcp::tools::tests::argus"
           ]
         },
         {
@@ -15062,13 +15155,13 @@
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 47,
           "named_runs": [
-            "lib_filter:actor_post_error_detail",
-            "lib_filter:local_ckc",
             "test_manual_pane_editors"
           ],
           "named_checks_not_present": [
+            "lib_filter:actor_post_error_detail",
             "lib_filter:atelier_client_accepts_explicit_actor_id",
             "lib_filter:atelier_sheet_export_parser_preserves_refs_for_argus",
+            "lib_filter:local_ckc",
             "test_atelier_panel"
           ]
         },
@@ -15299,7 +15392,9 @@
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 1,
           "named_runs": [
-            "atelier_facial_api_tests",
+            "atelier_facial_api_tests"
+          ],
+          "named_checks_not_present": [
             "lib_filter:atelier_facial_command_response"
           ]
         },
@@ -15729,16 +15824,11 @@
       },
       "runs_needed": {
         "src/frontend/handshake_native": [
-          "lib_filter:actor_post_error_detail",
           "lib_filter:argus",
           "lib_filter:atelier_facial",
-          "lib_filter:atelier_facial_command_response",
-          "lib_filter:local_ckc",
           "lib_filter:mcp::server::tests::handle_line_rejects_bad_token_over_wire_shape",
           "lib_filter:mcp::session::tests",
-          "lib_filter:mcp::session::tests::argus",
           "lib_filter:mcp::tools::tests",
-          "lib_filter:mcp::tools::tests::argus",
           "lib_filter:module_switcher::tests::definitions_match_react",
           "lib_filter:tab_bar::tests::default_label_matches_react_tab_label_map",
           "test_argus_production_socket_live_surfaces",
@@ -15856,7 +15946,85 @@
           "lib_filter:production_runtime_without_model_lane_store_fails_closed_for_dexterity_command_spawn"
         ]
       },
-      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08"
-    }
+      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08",
+      "exact_runs": "Handshake_Artifacts/WP-KERNEL-012/after-172/runs-171-175.json",
+      "correction": {
+        "at_utc": "2026-12-24T20:32:30Z",
+        "removed_from_named_runs": [
+          "lib_filter:actor_post_error_detail",
+          "lib_filter:atelier_facial_command_response",
+          "lib_filter:local_ckc",
+          "lib_filter:mcp::session::tests::argus",
+          "lib_filter:mcp::tools::tests::argus"
+        ],
+        "why": "reading errors of the first account: names after \"--\" were read as a whole-suite run or as the filters \"test\" and \"result\", a filter that exists only as a function name matches no test, and several filters given without --lib select integration tests, not library tests. exact_runs holds the test names per crate and program and supersedes runs_needed and run_commands where they differ; tests that write to Windows password storage are left out there and listed separately"
+      }
+    },
+    "settled_by_reading": [
+      {
+        "question": "whether a secret change still wakes an idle window",
+        "answer": "no fault: the per-frame watcher connection step replaced the supervisor, and every frame asks for a repaint after 250 ms (app.rs:4771, HEARTBEAT_IDLE_REPAINT_INTERVAL), so the window does not idle longer"
+      },
+      {
+        "question": "whether rows of a removed workspace can stay visible in the project tree",
+        "answer": "no fault against the source: nothing of a workspace is drawn before activation is admitted (app.rs ~40556), the tree gets only the admitted workspace, and the app has no workspace delete; a workspace removed elsewhere while open keeps its rows until reload, as before"
+      },
+      {
+        "question": "whether an Argus click on the drawer confirm buttons ends in an applied receipt",
+        "answer": "real fault, now LOST 10: neither button was acknowledged, so the receipt ended rejected although the delete was dispatched"
+      },
+      {
+        "question": "whether receipt provenance follows a rotated secret without rebind",
+        "answer": "no fault: the signing secret is read from the provider for every receipt (app.rs ~20961, internal_diagnostics.rs:180, mcp/server.rs:963); no present test rotates it"
+      }
+    ],
+    "repairs_after_judged_code": {
+      "note": "the dispositions describe bf58c9ae; these repairs are later commits and are not part of the judged code",
+      "repairs": [
+        {
+          "item": "N1",
+          "commit": "a7987d7af",
+          "clone": "MT-172/r52/app-limits-1",
+          "seen_by_reading": "a settings save overlays only changed values on the stored settings (field preserved replaced by loaded); test workspace_settings::tests::a_save_keeps_the_limits_and_the_keys_this_build_does_not_edit",
+          "limit": "not built or run by this author; the clone is on another line than bf58c9ae (on top of MT-206 work)"
+        },
+        {
+          "item": "N2",
+          "commit": "175640708",
+          "clone": "MT-172/r52/app-small-mts-1",
+          "seen_by_reading": "mcp/startup.rs tries the bind up to 4 times (pauses 100, 400, 1500 ms), then warns and disables",
+          "limit": "not built or run by this author; bounded, while the source retried without a limit with a growing pause; other line than bf58c9ae; no test seen"
+        },
+        {
+          "item": "N3",
+          "commit": "db84d5dc3",
+          "clone": "MT-172/r52/app-small-mts-1",
+          "seen_by_reading": "palette command swarmdiagnostics.open (Swarm: Open Lane Diagnostics) opens the swarm-lane-diagnostics tab",
+          "limit": "not built or run by this author; no test added; other line than bf58c9ae"
+        },
+        {
+          "item": "LOST 9",
+          "commit": "b0e39ec2e",
+          "clone": "MT-172/r52/app-hand-1",
+          "seen_by_reading": "screenshot reply carries sha256, viewport_id, title and pid; live capture fills all four, an encoded-only image carries the digest; a test asserts sha256",
+          "limit": "not built or run by this author"
+        },
+        {
+          "item": "LOST 8",
+          "commit": "f4f96021a",
+          "clone": "MT-172/r52/app-installer-1",
+          "seen_by_reading": "builds Palmistry first, embeds its digest in core, checks the staged watcher digest; without WiX it fails unless -ForceZip, which makes a file marked development-unsigned",
+          "limit": "not built or run by this author; tests/native_gui/README.md line 25 of that clone still names handshake-setup.zip"
+        },
+        {
+          "item": "LOST 10",
+          "commit": "7bc585d1b",
+          "clone": "MT-172/r52/app-mcp-stop-1",
+          "seen_by_reading": "confirm acknowledges hsk.drawer.confirm.ok only when the delete was dispatched, cancel acknowledges hsk.drawer.confirm.cancel, both allowing the target transition",
+          "limit": "not built or run by this author; no test added; other line than bf58c9ae"
+        }
+      ]
+    },
+    "updated_at_utc": "2026-12-24T20:32:30Z"
   }
 }

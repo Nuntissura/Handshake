@@ -4961,7 +4961,13 @@
     "not_found_out": [],
     "source_tests_not_present": {
       "meaning": "test functions the source added whose name exists nowhere under src/ at bf58c9ae (git-pinned crates not searched); a renamed successor was not searched per test",
-      "by_file": {}
+      "by_file": {},
+      "coverage": {
+        "ruling": "no source test is re-created",
+        "groups": [],
+        "present_but_untested_under_AC1": [],
+        "criteria_read": "AC1 and AC2 of MT-173, 174 and 175 name no behaviour and no test. AC1 asks to preserve the current auth, schema, error, rollback and durability protections."
+      }
     },
     "criterion_2": {
       "entries": [
@@ -5108,7 +5114,9 @@
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 1,
           "named_runs": [
-            "atelier_facial_api_tests",
+            "atelier_facial_api_tests"
+          ],
+          "named_checks_not_present": [
             "lib_filter:atelier_facial_command_response"
           ]
         },
@@ -5196,9 +5204,7 @@
           "owner": "WP-KERNEL-012 MT-171",
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 2,
-          "named_runs": [
-            "lib_filter:result"
-          ]
+          "named_runs": []
         },
         {
           "contract": "WP-CKC-posekit-overhaul MT-050",
@@ -5248,9 +5254,7 @@
           "owner": "WP-KERNEL-012 MT-171",
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 0,
-          "named_runs": [
-            "lib_filter:test"
-          ],
+          "named_runs": [],
           "other_cargo_commands": 1,
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
@@ -5292,8 +5296,7 @@
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 0,
           "named_runs": [
-            "atelier_prompt_feedback_tests",
-            "whole_suite:?"
+            "atelier_prompt_feedback_tests"
           ],
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
@@ -5316,8 +5319,7 @@
           "files_of_this_contract_in_this_mt": 0,
           "named_runs": [
             "loom_artifact_migration_tests",
-            "loom_media_tiers_tests",
-            "whole_suite:src/backend/handshake_core"
+            "loom_media_tiers_tests"
           ],
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
@@ -5401,7 +5403,6 @@
           "lib_filter:facial_native",
           "lib_filter:facial_quality",
           "lib_filter:facial_review",
-          "lib_filter:test",
           "loom_artifact_migration_tests",
           "loom_media_tiers_tests",
           "model_lane_context_bundle_surreal_tests",
@@ -5413,12 +5414,10 @@
           "user_manual_behavior_coverage_tests",
           "user_manual_content_tests",
           "user_manual_freshness_fixture_tests",
-          "user_manual_storage_tests",
-          "whole_suite:src/backend/handshake_core"
+          "user_manual_storage_tests"
         ],
         "src/frontend/handshake_native": [
           "lib_filter:atelier_facial",
-          "lib_filter:atelier_facial_command_response",
           "test_argus_production_socket_live_surfaces",
           "test_manual_pane_editors",
           "test_swarm_lane_diagnostics_argus"
@@ -5428,11 +5427,9 @@
           "atelier_facial_quality_dedupe_tests",
           "lib_filter:facial_ingest_analysis_groups_duplicates_and_scores_quality",
           "lib_filter:facial_native_run_selects_profile_features_and_degraded_reasons",
-          "lib_filter:result",
           "user_manual_api_tests",
           "user_manual_behavior_coverage_tests",
-          "user_manual_storage_tests",
-          "whole_suite:?"
+          "user_manual_storage_tests"
         ]
       },
       "named_checks_not_present": {
@@ -5445,7 +5442,25 @@
           "test_atelier_panel"
         ]
       },
-      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08"
-    }
+      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08",
+      "exact_runs": "Handshake_Artifacts/WP-KERNEL-012/after-172/runs-171-175.json",
+      "correction": {
+        "at_utc": "2026-12-24T20:32:30Z",
+        "removed_from_named_runs": [
+          "lib_filter:atelier_facial_command_response",
+          "lib_filter:result",
+          "lib_filter:test",
+          "whole_suite:?",
+          "whole_suite:src/backend/handshake_core"
+        ],
+        "why": "reading errors of the first account: names after \"--\" were read as a whole-suite run or as the filters \"test\" and \"result\", a filter that exists only as a function name matches no test, and several filters given without --lib select integration tests, not library tests. exact_runs holds the test names per crate and program and supersedes runs_needed and run_commands where they differ; tests that write to Windows password storage are left out there and listed separately"
+      }
+    },
+    "settled_by_reading": [],
+    "repairs_after_judged_code": {
+      "note": "the dispositions describe bf58c9ae; these repairs are later commits and are not part of the judged code",
+      "repairs": []
+    },
+    "updated_at_utc": "2026-12-24T20:32:30Z"
   }
 }

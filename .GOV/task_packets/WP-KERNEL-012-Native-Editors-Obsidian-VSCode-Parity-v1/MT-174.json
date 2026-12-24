@@ -12549,14 +12549,14 @@
       "LOST 1: POST /atelier/media-assets streaming upload absent (api/atelier.rs; WP1/CKC ~198-345). Repair reported: df26cdff9",
       "LOST 3: state recovery protection (account, workspace, revoked access) of the source store: replaced by the present store; protection under repair (coordinator decision). Implementer statement 313977859",
       "LOST 4: CKC intake_facial routes not mounted (api/mod.rs). Repair reported: 5229a9fb8",
-      "LOST 5: POST /internal-diagnostics/model-lane/observe only in the unmounted palmistry::routes (api/palmistry.rs:5251) while backend_client.rs ~17390 still posts it. Open at time of writing",
+      "LOST 5: POST /internal-diagnostics/model-lane/observe only in the unmounted palmistry::routes (api/palmistry.rs:5251) while backend_client.rs ~17390 still posts it. Repair 337de5a4b (read, not run)",
       "LOST 6: empty file accepted by the loom import. Repair reported: 9bca66008",
-      "LOST 7: only one official CLI at a time (backend_runtime/configuration.rs ~155-175). Open at time of writing; coordinator: both must work side by side",
+      "LOST 7: only one official CLI at a time (backend_runtime/configuration.rs ~155-175); coordinator: both must work side by side. Repair d5af9180f (read, not run)",
       "withdrawn LOST 2: cut-off model runs are closed after sign-in (2debd7a2a, Operator decision), not lost"
     ],
     "not_found_out": [
-      "whether the auto-discovered former WP1 test files compile and pass without their source required-features (nothing was compiled)",
-      "Cargo.lock not compared"
+      "Cargo.lock not compared",
+      "whether the former WP1 test files build without test-utils and surreal-test-support (every proof command passes both)"
     ],
     "source_tests_not_present": {
       "meaning": "test functions the source added whose name exists nowhere under src/ at bf58c9ae (git-pinned crates not searched); a renamed successor was not searched per test",
@@ -12569,6 +12569,25 @@
         "src/backend/handshake_core/src/main.rs": [
           "core_boot_model_lane_recovery_is_bounded_and_fails_closed"
         ]
+      },
+      "coverage": {
+        "ruling": "no source test is re-created",
+        "groups": [
+          {
+            "source_group": "api/mod.rs launch and reclaim registry (1)",
+            "covered_by": "process_ledger/runtime.rs:425-426 registers both adapters; tests/cloud_hypervisor_adapter_tests.rs uses PALMISTRY_WATCHER_ADAPTER_ID"
+          },
+          {
+            "source_group": "api/mod.rs discovery contract and codex npm shim (2)",
+            "covered_by": "replaced by the operator configuration file (42c67e971); with repair d5af9180f: one_configuration_file_offers_both_official_clis, codex_npm_shim_builds_direct_injection_safe_argv_for_metacharacters"
+          },
+          {
+            "source_group": "main.rs bounded boot recovery",
+            "covered_by": "recovery moved after sign-in (2debd7a2a): the_clean_up_of_earlier_sessions_runs_only_for_a_live_login_and_until_it_is_stopped"
+          }
+        ],
+        "present_but_untested_under_AC1": [],
+        "criteria_read": "AC1 and AC2 of MT-173, 174 and 175 name no behaviour and no test. AC1 asks to preserve the current auth, schema, error, rollback and durability protections."
       }
     },
     "criterion_2": {
@@ -12708,11 +12727,13 @@
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 1,
           "named_runs": [
-            "atelier_facial_api_tests",
-            "lib_filter:atelier_facial_command_response"
+            "atelier_facial_api_tests"
           ],
           "affected_by": [
             "LOST 1"
+          ],
+          "named_checks_not_present": [
+            "lib_filter:atelier_facial_command_response"
           ]
         },
         {
@@ -12811,9 +12832,7 @@
           "owner": "WP-KERNEL-012 MT-174 (files also under MT-171)",
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 0,
-          "named_runs": [
-            "lib_filter:result"
-          ],
+          "named_runs": [],
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
         {
@@ -12871,9 +12890,7 @@
           "owner": "WP-KERNEL-012 MT-174",
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 0,
-          "named_runs": [
-            "whole_suite:src/backend/handshake_core"
-          ],
+          "named_runs": [],
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
         {
@@ -12883,9 +12900,7 @@
           "owner": "WP-KERNEL-012 MT-174",
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 0,
-          "named_runs": [
-            "lib_filter:test"
-          ],
+          "named_runs": [],
           "other_cargo_commands": 1,
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
@@ -12927,8 +12942,7 @@
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 0,
           "named_runs": [
-            "atelier_prompt_feedback_tests",
-            "whole_suite:?"
+            "atelier_prompt_feedback_tests"
           ],
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
@@ -12961,8 +12975,7 @@
           "files_of_this_contract_in_this_mt": 0,
           "named_runs": [
             "loom_artifact_migration_tests",
-            "loom_media_tiers_tests",
-            "whole_suite:src/backend/handshake_core"
+            "loom_media_tiers_tests"
           ],
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
@@ -13301,8 +13314,7 @@
             "lib_filter:swarm_orchestration::production_factory::tests::cloud_success_dispatch_records_start_and_teardown_records_stop_and_unloads",
             "lib_filter:swarm_orchestration::production_factory::tests::from_vault_factory_cloud_spawn_records_start_and_stop",
             "lib_filter:swarm_orchestration::production_factory::tests::official_cli_provider_selection_honors_requested_provider",
-            "lib_filter:swarm_orchestration::production_factory::tests::production_coordinator_constructs_and_rejects_unloadable_local_spawn_without_orphan",
-            "whole_suite:?"
+            "lib_filter:swarm_orchestration::production_factory::tests::production_coordinator_constructs_and_rejects_unloadable_local_spawn_without_orphan"
           ],
           "named_checks_not_present": [
             "lib_filter:swarm_orchestration::events::tests::durable_swarm_fr_bridge_surreal_outbox"
@@ -13412,7 +13424,6 @@
           "lib_filter:swarm_orchestration::tests::duplicate_spawn_compensation_never_commits_ready_hook_for_loser",
           "lib_filter:swarm_orchestration::tests::failed_orphan_cleanup_retains_checkout_lease_until_retry_teardown_and_stop",
           "lib_filter:swarm_orchestration::tests::terminal_cleanup_waits_for_in_progress_ready_hook_publication_fence",
-          "lib_filter:test",
           "llama_cpp_e2e_smoke",
           "llm_client_local_routing_tests",
           "llm_default_boot_resolution_tests",
@@ -13456,14 +13467,12 @@
           "user_manual_content_tests",
           "user_manual_freshness_fixture_tests",
           "user_manual_storage_tests",
-          "whole_suite:src/backend/handshake_core",
           "work_profile_provider_ref_tests",
           "workspace_settings_surreal_tests",
           "worktree_vm_registry_surreal_tests"
         ],
         "src/frontend/handshake_native": [
           "lib_filter:atelier_facial",
-          "lib_filter:atelier_facial_command_response",
           "test_argus_production_socket_live_surfaces",
           "test_cloud_access_client_zeroizing",
           "test_cloud_models_detached_settings_argus",
@@ -13482,13 +13491,11 @@
           "cloud_model_lane_policy_pg_tests",
           "lib_filter:facial_ingest_analysis_groups_duplicates_and_scores_quality",
           "lib_filter:facial_native_run_selects_profile_features_and_degraded_reasons",
-          "lib_filter:result",
           "mixed_model_lane_integration_pg_tests",
           "model_lane_schema_pg_tests",
           "user_manual_api_tests",
           "user_manual_behavior_coverage_tests",
-          "user_manual_storage_tests",
-          "whole_suite:?"
+          "user_manual_storage_tests"
         ],
         "app/src-tauri": [
           "lib_filter:commands::swarm_runtime::tests::configured_cloud_lane_builds_a_live_cloud_session",
@@ -13519,8 +13526,46 @@
           "lib_filter:production_runtime_without_model_lane_store_fails_closed_for_dexterity_command_spawn"
         ]
       },
-      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08"
-    }
+      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08",
+      "exact_runs": "Handshake_Artifacts/WP-KERNEL-012/after-172/runs-171-175.json",
+      "correction": {
+        "at_utc": "2026-12-24T20:32:30Z",
+        "removed_from_named_runs": [
+          "lib_filter:atelier_facial_command_response",
+          "lib_filter:result",
+          "lib_filter:test",
+          "whole_suite:?",
+          "whole_suite:src/backend/handshake_core"
+        ],
+        "why": "reading errors of the first account: names after \"--\" were read as a whole-suite run or as the filters \"test\" and \"result\", a filter that exists only as a function name matches no test, and several filters given without --lib select integration tests, not library tests. exact_runs holds the test names per crate and program and supersedes runs_needed and run_commands where they differ; tests that write to Windows password storage are left out there and listed separately"
+      }
+    },
+    "settled_by_reading": [
+      {
+        "question": "whether the former WP1 test files are discovered and compile without their source required-features",
+        "answer": "they are discovered (no autotests=false; the present files are cargo targets by discovery); every mod declaration resolves; they compile on bf58c9ae with the features of the proof commands (MT-172/r52/app-engine-profiles-1-check-logs/bf58c9ae-check-record.json: core check of lib, bins and tests exit 0, native likewise). Whether they build without test-utils and surreal-test-support was not checked; every proof command passes both"
+      }
+    ],
+    "repairs_after_judged_code": {
+      "note": "the dispositions describe bf58c9ae; these repairs are later commits and are not part of the judged code",
+      "repairs": [
+        {
+          "item": "LOST 5",
+          "commit": "337de5a4b",
+          "clone": "MT-172/r52/app-waiting-1",
+          "seen_by_reading": "POST /internal-diagnostics/model-lane/observe added to palmistry::receipt_routes, which api/mod.rs merges; the handler requires the session token and channel binding and the caller scope; test observe_route_tests::the_observe_route_records_both_tiers_for_the_signed_in_owner added",
+          "limit": "not built or run by this author"
+        },
+        {
+          "item": "LOST 7",
+          "commit": "d5af9180f",
+          "clone": "MT-172/r52/app-waiting-1",
+          "seen_by_reading": "one configuration file may be one record or a list with at most one record per provider; configuration.rs offers every record; tests one_configuration_file_offers_both_official_clis and codex_npm_shim_builds_direct_injection_safe_argv_for_metacharacters",
+          "limit": "not built or run by this author"
+        }
+      ]
+    },
+    "updated_at_utc": "2026-12-24T20:32:30Z"
   },
   "host_lead_decision_20261224_extraction_paths": {
     "recorded_at_utc": "2026-12-24T20:20:52.687690+00:00",

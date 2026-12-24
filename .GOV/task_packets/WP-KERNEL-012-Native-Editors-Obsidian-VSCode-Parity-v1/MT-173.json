@@ -5327,7 +5327,6 @@
     },
     "lost": [],
     "not_found_out": [
-      "storage/surreal/substrate_smoke.rs equals the source but storage/surreal.rs has no \"mod substrate_smoke;\" so the test surreal_substrate_smoke is never compiled (1-line repair)",
       "storage/surreal/schema.surql not compared table by table with the source file",
       "state_recovery_schema.surql is included by no code at bf58c9ae (see MT-174 LOST 3)"
     ],
@@ -5337,6 +5336,17 @@
         "src/backend/handshake_core/src/storage/surreal/schema.rs": [
           "source_manifest_is_order_and_content_sensitive"
         ]
+      },
+      "coverage": {
+        "ruling": "no source test is re-created",
+        "groups": [
+          {
+            "source_group": "schema.rs source_manifest (1)",
+            "covered_by": "mt109_authority_catalog_pins_are_deterministic, mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin, mt139_current_schema_info_pin_matches_fresh_mem_catalog"
+          }
+        ],
+        "present_but_untested_under_AC1": [],
+        "criteria_read": "AC1 and AC2 of MT-173, 174 and 175 name no behaviour and no test. AC1 asks to preserve the current auth, schema, error, rollback and durability protections."
       }
     },
     "criterion_2": {
@@ -5381,9 +5391,7 @@
           "owner": "WP-KERNEL-012 MT-173",
           "proof_required": "independent WP_VALIDATOR judgement of each requirement on the combined candidate",
           "files_of_this_contract_in_this_mt": 0,
-          "named_runs": [
-            "whole_suite:src/backend/handshake_core"
-          ],
+          "named_runs": [],
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
         {
@@ -5405,8 +5413,7 @@
           "files_of_this_contract_in_this_mt": 0,
           "named_runs": [
             "loom_artifact_migration_tests",
-            "loom_media_tiers_tests",
-            "whole_suite:src/backend/handshake_core"
+            "loom_media_tiers_tests"
           ],
           "files_note": "none of its listed target files is imported by this MT; bound through the source map only"
         },
@@ -5511,8 +5518,7 @@
           "user_manual_behavior_coverage_tests",
           "user_manual_content_tests",
           "user_manual_freshness_fixture_tests",
-          "user_manual_storage_tests",
-          "whole_suite:src/backend/handshake_core"
+          "user_manual_storage_tests"
         ],
         "app/src-tauri": [
           "lib_filter:commands::swarm_runtime::tests::configured_cloud_lane_builds_a_live_cloud_session",
@@ -5528,7 +5534,26 @@
           "lib_filter:production_runtime_without_model_lane_store_fails_closed_for_dexterity_command_spawn"
         ]
       },
-      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08"
-    }
+      "limits": "present means the target or filter name exists, not that it covers the requirement; earlier run results were not re-checked; no entry was marked unconsumed, so nothing is moved to Phase08",
+      "exact_runs": "Handshake_Artifacts/WP-KERNEL-012/after-172/runs-171-175.json",
+      "correction": {
+        "at_utc": "2026-12-24T20:32:30Z",
+        "removed_from_named_runs": [
+          "whole_suite:src/backend/handshake_core"
+        ],
+        "why": "reading errors of the first account: names after \"--\" were read as a whole-suite run or as the filters \"test\" and \"result\", a filter that exists only as a function name matches no test, and several filters given without --lib select integration tests, not library tests. exact_runs holds the test names per crate and program and supersedes runs_needed and run_commands where they differ; tests that write to Windows password storage are left out there and listed separately"
+      }
+    },
+    "settled_by_reading": [
+      {
+        "question": "substrate_smoke.rs is declared by no module",
+        "answer": "listed for removal, nothing removed (removal needs the Operator's approval of the list): its assertions (open and fresh bootstrap, one write and query through the data facade, closed after shutdown) are covered by tests/surreal_workspace_crud_tests.rs workspace_crud_uses_schema_defaults_and_typed_missing_error, mt139_current_schema_info_pin_matches_fresh_mem_catalog, storage/tests.rs only_a_missing_store_is_set_up_and_a_cut_off_set_up_starts_again and the is_closed assertions of storage/surreal.rs"
+      }
+    ],
+    "repairs_after_judged_code": {
+      "note": "the dispositions describe bf58c9ae; these repairs are later commits and are not part of the judged code",
+      "repairs": []
+    },
+    "updated_at_utc": "2026-12-24T20:32:30Z"
   }
 }
