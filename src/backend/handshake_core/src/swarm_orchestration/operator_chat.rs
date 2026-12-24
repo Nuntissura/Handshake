@@ -6048,6 +6048,8 @@ impl OperatorChatLaunchService {
             templated = formatted.is_some();
             let prompt = formatted.unwrap_or_else(|| history.as_ref()
                 .map_or_else(|| selection.prompt.clone(), |history| history.text_for_local(&selection.prompt)));
+            // Some chat formats write the opening of the thoughts themselves; the answer then only closes them.
+            let thoughts_opened = prompt.trim_end().ends_with("<think>");
             let request = crate::llm::CompletionRequest::new(request_id, prompt,
                 actual_model_id.to_string()).with_max_tokens(snapshot.profile.preset.max_tokens)
                 .with_temperature(temperature);
@@ -6062,6 +6064,20 @@ impl OperatorChatLaunchService {
                 result = &mut future => result,
             };
             drop(future);
+            // A person's stop keeps what was written: the chat goes on with it. It is stored before the engine has
+            // settled, because a slow engine can outlast the lane.
+            if let Some(live) = live.filter(|live| live.stop_asked() && (outcome.is_err() || cancel.is_cancelled())) {
+                let text = close_cut_thoughts(live.written_text(), thoughts_opened);
+                if !text.trim().is_empty() {
+                    if let Err(error) = capture.record_activity_with_adapter(run, lane, model_id, request_id, 1,
+                        &AgentActivity::Text { text },
+                        crate::model_runtime::built_in_profile::catalog_binding(snapshot.profile.engine)).await
+                    {
+                        tracing::warn!(target: "handshake_core::operator_chat", %error,
+                            "the part of a stopped answer was not stored");
+                    }
+                }
+            }
             let drain = control.drain().await;
             // Too long, and nothing has run: once more without the oldest turn.
             if matches!((&outcome, &drain), (Err(crate::llm::LlmError::BudgetExceeded(_)),
@@ -6069,19 +6085,6 @@ impl OperatorChatLaunchService {
                 && history.as_mut().is_some_and(ChatHistory::leave_out_oldest) { continue; }
             break (outcome, drain);
         };
-        // A person's stop keeps what was written: the chat goes on with it.
-        if let Some(live) = live.filter(|live| live.stop_asked() && (outcome.is_err() || cancel.is_cancelled())) {
-            let text = live.written_text();
-            if !text.trim().is_empty() {
-                if let Err(error) = capture.record_activity_with_adapter(run, lane, model_id, request_id, 1,
-                    &AgentActivity::Text { text },
-                    crate::model_runtime::built_in_profile::catalog_binding(snapshot.profile.engine)).await
-                {
-                    tracing::warn!(target: "handshake_core::operator_chat", %error,
-                        "the part of a stopped answer was not stored");
-                }
-            }
-        }
         // A request that the profile refuses never reaches the engine.
         if let (Err(error), crate::llm::InvocationDrainOutcome::NeverSubmitted) = (&outcome, &drain) {
             return Err(match error {
@@ -6573,6 +6576,8 @@ async fn read_chat_turn(
     {
         return Err(OperatorChatError::PreviousChatUnavailable);
     }
+    // A turn that failed ends its lane as cancelled, too. The panes never go on from a failed turn; only a client that
+    // names such a run as the earlier one meets it, and then its message goes along the same way.
     let stopped = replay.lanes.iter()
         .any(|lane| lane.kind != ModelLaneKind::HumanOperator && lane.status == ModelLaneStatus::Cancelled);
     chat_turn(&replay.messages, stopped).ok_or(OperatorChatError::PreviousChatUnavailable)
@@ -6593,8 +6598,18 @@ fn without_thinking(answer: &str) -> &str {
     }
 }
 
-/// What goes along as the answer of a stopped message of which the model had written no answer yet.
-const STOPPED_BEFORE_ANSWER: &str = "(This answer was stopped before anything was written.)";
+/// Closes the thoughts that a stop cut off, so that they are not shown or sent along as the answer. `opened`: the
+/// chat format had written the opening of the thoughts.
+fn close_cut_thoughts(mut written: String, opened: bool) -> String {
+    let tagged = written.trim_start().starts_with("<think>");
+    if written.trim().is_empty() || !(opened || tagged) || written.contains("</think>") { return written; }
+    if !tagged { written.insert_str(0, "<think>\n"); }
+    written.push_str("\n</think>\n");
+    written
+}
+
+/// What goes along as the answer of an ended message of which no answer was written.
+const STOPPED_BEFORE_ANSWER: &str = "(This message was ended before an answer was written.)";
 
 /// The answer that goes along with the next message. Of a stopped message it is what the model had written; thoughts
 /// that it had not finished are no answer.
@@ -6858,6 +6873,10 @@ mod tests {
         assert_eq!(along("<think>\nLet me", true), super::STOPPED_BEFORE_ANSWER);
         assert_eq!(along("", true), super::STOPPED_BEFORE_ANSWER);
         assert_eq!(along("", false), "", "an answer that failed without text stays out of the chat");
+        let cut = super::close_cut_thoughts("Let me".into(), true);
+        assert_eq!(cut, "<think>\nLet me\n</think>\n");
+        assert_eq!(along(&cut, true), super::STOPPED_BEFORE_ANSWER);
+        assert_eq!(super::close_cut_thoughts("Paris is".into(), false), "Paris is");
     }
 
     use super::*;
