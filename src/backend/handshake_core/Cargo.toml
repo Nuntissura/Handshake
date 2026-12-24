@@ -283,7 +283,7 @@ globset = "0.4"
 # WP-CKC-posekit-overhaul Facial native lane: optional ONNX inference for facial identity /
 # quality plugins (feature `facial-onnx-runtime`); absent by default so the kernel build stays lean.
 tract-onnx = { version = "0.21", optional = true }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tree-sitter = "0.25"
 tree-sitter-rust = "0.23"
 tree-sitter-javascript = "0.23"
