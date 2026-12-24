@@ -11,14 +11,17 @@
 //! The grandchild re-executes the pinned image because the attached AppContainer grants
 //! execute only on the pinned executable. The readiness path comes from `NO_COLOR` (the only
 //! explicit environment name the bridge forwards) and must lie inside the launch's ReadWrite
-//! working-directory bind. Dependency-free; built only with the `test-utils` feature.
+//! working-directory bind. Built only with the `test-utils` feature.
 //!
 //! `review` mode is the official-CLI fixture for the AC9 genuine role runtime (CG-27): the test
 //! runner's `HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH` names a `claude_code` config whose
 //! `args_template` is `["review", "--model", "{model}", "{prompt}"]` and whose `output_format`
-//! is `raw_text`. It prints one fixed review line naming the model and the prompt length and
-//! exits 0; it reads no credential and makes no network call.
+//! is `raw_text`. It is a stand-in and no real model: it answers a review request of the app with
+//! the report that the request asks for, on the artifact in that request. It accepts an artifact
+//! that names the version under review and asks for changes on any other. A prompt
+//! without a review request gets one fixed line. It reads no credential and makes no network call.
 
+use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -79,9 +82,30 @@ fn review() {
             std::process::exit(2);
         }
     };
-    println!(
-        "Fixture review by {model}: inspected a {} byte persisted artifact prompt; no independent finding is asserted by this fixture.",
-        prompt.len()
-    );
+    match review_report(model, prompt) {
+        Some(report) => println!("{report}"),
+        None => println!("Fixture review by {model}: the prompt holds no review request."),
+    }
     std::io::stdout().flush().expect("flush review stdout");
+}
+
+/// The example report of the request, which carries the binding of the review, with the answer of this stand-in.
+fn review_report(model: &str, prompt: &str) -> Option<Value> {
+    let (request, artifact) = prompt.split_once("\nArtifact:\n")?;
+    let example = request.lines().find(|line| line.starts_with('{'))?;
+    let mut report: Value = serde_json::from_str(example).ok()?;
+    let artifact: Value = serde_json::from_str(artifact).ok()?;
+    let version = artifact["artifact_version"].as_str().filter(|version| !version.is_empty());
+    let accepts = version.is_some() && version == report["artifact_version"].as_str();
+    let (recommendation, findings) = if accepts {
+        ("recommend_accept", json!([]))
+    } else {
+        ("recommend_changes", json!([{"code": "artifact-version", "severity": "blocking", "location": null,
+            "detail": "the artifact does not name the version under review"}]))
+    };
+    let fields = report.as_object_mut()?;
+    fields.insert("recommendation".into(), recommendation.into());
+    fields.insert("findings".into(), findings);
+    fields.insert("summary".into(), format!("Stand-in {model}, no real model: only artifact_version was compared.").into());
+    Some(report)
 }
