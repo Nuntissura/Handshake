@@ -71947,5 +71947,13 @@
     "sha256": "79eef8c20b36dffaa8fdb269e757a03b42fe85a536e10daac997a3e9897e6d18",
     "difference": "a prompt without a review request gets one fixed line, as before, in place of an error; the review answer is the same. Both files read by the host lead.",
     "unchanged": "the independent GO comes before the build"
+  },
+  "host_lead_20261224_release_trace_build_0830_verdict": {
+    "by": "host lead",
+    "date": "2026-12-24",
+    "release": "one trace build of model_lane_promotion_surreal_tests on head b5da03e3 with a patch that only prints the place of every refused right, then one run of 0830 with the repaired stand-in; -j by the machine rule",
+    "why": "0830 (PT010) stops with TransactionAuthorityRequired while the app stores the review and the verdict of the validator; the cause was not found by reading",
+    "limits": "the trace patch goes into no head and is taken out afterwards, tree checked; it prints no login token, password or prompt text; the run is no proof for MT-172",
+    "repair": "if the app is at fault: lanes-34, smallest change, nobody gains a right, independent GO, into head 11"
   }
 }
