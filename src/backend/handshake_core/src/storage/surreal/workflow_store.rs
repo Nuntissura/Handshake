@@ -350,6 +350,40 @@ pub(crate) async fn settle_node_execution(
     row.map(map_node).transpose()
 }
 
+#[derive(SurrealValue)]
+struct JobAttemptBindings {
+    job: RecordId,
+    node_type: String,
+}
+
+/// Whether any run of the job has a node of `node_type` that holds an answer of a model.
+pub(crate) async fn job_has_recorded_answer(
+    storage: &SurrealStorage,
+    job_id: uuid::Uuid,
+    node_type: &str,
+) -> StorageResult<bool> {
+    let bindings = JobAttemptBindings {
+        job: RecordId::new("ai_jobs", job_id.to_string()),
+        node_type: node_type.to_owned(),
+    };
+    let row: Option<NodeRow> = storage
+        .with_data_operation(move |database| {
+            Box::pin(async move {
+                database
+                    .query_first(
+                        "SELECT * FROM workflow_node_executions WHERE node_type = $node_type \
+                         AND workflow_run_id.job_id = $job \
+                         AND type::is_object(output_payload.provider) LIMIT 1;",
+                        bindings,
+                    )
+                    .await
+            })
+        })
+        .await
+        .map_err(StorageError::from)?;
+    Ok(row.is_some())
+}
+
 pub(crate) async fn list_node_executions(
     storage: &SurrealStorage,
     run_id: uuid::Uuid,

@@ -14,6 +14,9 @@ use uuid::Uuid;
 use super::{
     session_of_the_request, sha256_hex_str, MtPromptEnvelopeHashes, ValidationResult, WorkflowError,
 };
+use crate::diagnostics::{
+    DiagnosticInput, DiagnosticSeverity, DiagnosticSource, DiagnosticSurface, LinkConfidence,
+};
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::llm::{CompletionResponse, TokenUsage};
 use crate::models::AiJob;
@@ -33,6 +36,8 @@ pub(crate) const ATTEMPT_NOT_UNCONFIRMED: &str = "HSK-409-WORKFLOW-ATTEMPT-NOT-U
 pub(super) const UNCONFIRMED: &str = "unconfirmed_side_effect";
 pub(super) const CONTEXT_MISMATCH: &str = "recovery_context_mismatch";
 pub(super) const RETRY_ACTION: &str = "retry_unconfirmed_attempt";
+/// Why a job waits after a failure that came after the model had answered.
+pub(super) const ANSWER_KEPT: &str = "recorded_answer_kept";
 
 /// Who the attempt was made for. A later login of the same account is the same owner.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -507,6 +512,67 @@ pub(super) async fn receipt(
     Ok(())
 }
 
+/// Whether a run of this job has an answer of the model on record. A job that has one is not ended by a
+/// failure: it can be resumed, and the answer is used without asking the model again.
+pub(super) async fn job_keeps_an_answer(state: &AppState, job_id: Uuid) -> bool {
+    match workflow_store::job_has_recorded_answer(&state.surreal, job_id, ATTEMPT_NODE_TYPE).await {
+        Ok(kept) => kept,
+        Err(error) => {
+            tracing::error!(target: "handshake_core::recovery", %job_id, %error,
+                "the recorded attempts of a failed job could not be read");
+            false
+        }
+    }
+}
+
+/// The internal diagnostics record of a recovery event: a fixed code and typed values, never a prompt, an
+/// answer, a path or the text of an error. A record that cannot be written does not change the job.
+pub(super) async fn diagnose(
+    state: &AppState,
+    job_id: Uuid,
+    severity: DiagnosticSeverity,
+    code: &str,
+    message: String,
+) {
+    let input = DiagnosticInput {
+        title: format!("Micro task recovery: {code}"),
+        message,
+        severity,
+        source: DiagnosticSource::Engine,
+        surface: DiagnosticSurface::System,
+        tool: Some(PRODUCER.to_string()),
+        code: Some(code.to_string()),
+        tags: None,
+        wsid: current_record_user_scope().and_then(|scope| scope.workspace_id),
+        job_id: Some(job_id.to_string()),
+        model_id: None,
+        actor: None,
+        capability_id: None,
+        policy_decision_id: None,
+        locations: None,
+        evidence_refs: None,
+        link_confidence: LinkConfidence::Direct,
+        status: None,
+        count: None,
+        first_seen: None,
+        last_seen: None,
+        timestamp: None,
+        updated_at: None,
+    };
+    let recorded = match input.into_diagnostic() {
+        Ok(diagnostic) => state
+            .diagnostics
+            .record_diagnostic(diagnostic)
+            .await
+            .map_err(|error| error.to_string()),
+        Err(error) => Err(error.to_string()),
+    };
+    if let Err(error) = recorded {
+        tracing::error!(target: "handshake_core::recovery", %job_id, code, %error,
+            "a recovery diagnostic was not recorded");
+    }
+}
+
 /// The governed reconciliation of an unconfirmed attempt: the signed-in person accepts that what the
 /// attempt may have done is done again. A recorded answer is kept, so then only the validation runs again.
 pub(crate) async fn allow_unconfirmed_retry(
@@ -521,6 +587,14 @@ pub(crate) async fn allow_unconfirmed_retry(
         || attempt.lineage.owner != context.owner
         || !matches!(attempt.status, JobState::Running)
     {
+        diagnose(
+            state,
+            job.job_id,
+            DiagnosticSeverity::Warning,
+            "HSK-MT-RETRY-REFUSED",
+            format!("attempt {id}"),
+        )
+        .await;
         return Err(refused());
     }
     let answered = attempt

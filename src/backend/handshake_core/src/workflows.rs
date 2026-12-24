@@ -12580,7 +12580,35 @@ async fn run_job(
             .unwrap_or("unknown")
             .to_string();
 
-        let result = run_micro_task_executor_v1(state, job, workflow_run_id, trace_id).await;
+        let mut result = run_micro_task_executor_v1(state, job, workflow_run_id, trace_id).await;
+        let interrupted = matches!(&result, Err(error)
+            if !matches!(error, WorkflowError::SecurityViolation(_)));
+        if interrupted {
+            // A failure after the model answered must not cost the answer: a failed job cannot be
+            // resumed, a waiting one can.
+            let kept = recovery::job_keeps_an_answer(state, job.job_id).await;
+            recovery::diagnose(
+                state,
+                job.job_id,
+                crate::diagnostics::DiagnosticSeverity::Error,
+                "HSK-MT-RUN-INTERRUPTED",
+                format!("workflow run {workflow_run_id}; recorded answer kept: {kept}"),
+            )
+            .await;
+            if kept {
+                let error = result.err().map(|error| error.to_string()).unwrap_or_default();
+                result = Ok(RunJobOutcome {
+                    state: JobState::AwaitingUser,
+                    status_reason: recovery::ANSWER_KEPT.to_string(),
+                    output: Some(json!({
+                        "wp_id": wp_id,
+                        "reason": recovery::ANSWER_KEPT,
+                        "error": error,
+                    })),
+                    error_message: Some(error),
+                });
+            }
+        }
         match &result {
             Ok(outcome) if matches!(outcome.state, JobState::Failed) => {
                 record_micro_task_event(
@@ -17951,6 +17979,28 @@ async fn pause_for_step_recovery(
         .await?;
     }
 
+    recovery::diagnose(
+        state,
+        job.job_id,
+        crate::diagnostics::DiagnosticSeverity::Warning,
+        if step_recovery.status == recovery::UNCONFIRMED {
+            "HSK-MT-STEP-UNCONFIRMED"
+        } else {
+            "HSK-MT-STEP-OWNER-MISMATCH"
+        },
+        format!(
+            "attempt {}; answer recorded: {}; level {}; iteration {}; seconds since dispatch: {}",
+            step_recovery.attempt_id,
+            step_recovery.provider_result_recorded,
+            step_recovery.escalation_level,
+            step_recovery.iteration,
+            step_recovery
+                .started_at
+                .map_or(-1, |started| (Utc::now() - started).num_seconds()),
+        ),
+    )
+    .await;
+
     record_event_safely(
         state,
         FlightRecorderEvent::new(
@@ -20628,6 +20678,19 @@ NEED: {{what you need to unblock}}
                 let provider = attempt_result.provider.clone().ok_or_else(|| {
                     WorkflowError::Terminal(format!("HSK-500-WORKFLOW-STEP-STATE: {step_id}"))
                 })?;
+                if replay.is_some() {
+                    recovery::diagnose(
+                        state,
+                        job.job_id,
+                        crate::diagnostics::DiagnosticSeverity::Info,
+                        "HSK-MT-STEP-REPLAYED",
+                        format!(
+                            "attempt {attempt_id}; checks recorded: {confirmed}; provider latency ms: {}",
+                            provider.latency_ms
+                        ),
+                    )
+                    .await;
+                }
                 let response = provider.response();
                 let completed_ts = provider.completed_at;
                 let completion_signal = parse_completion_signal(&response.text);

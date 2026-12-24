@@ -20,6 +20,7 @@ use handshake_core::role_mailbox::{
     build_software_delivery_overlay_triage_row, SoftwareDeliveryOverlayTriageRowV1,
 };
 use handshake_core::runtime_governance::RuntimeGovernancePaths;
+use handshake_core::storage::surreal::{SurrealDatabase, SurrealStorage, SurrealStorageConfig};
 use handshake_core::storage::{
     tests::{embedded_test_backend, EmbeddedTestBackend},
     AccessMode, AiJob, AiJobListFilter, Database, JobKind, JobMetrics, JobState, NewAiJob, SafetyMode,
@@ -72,7 +73,8 @@ use handshake_core::workflows::{
         TrackedMicroTaskArtifactV1, TrackedWorkPacketArtifactV1, WorkflowQueueReasonCode,
         WorkflowStateFamily,
     },
-    start_workflow_for_job, ModelSwapRequestV0_4, SessionRegistry, SessionSchedulerConfig,
+    mark_stalled_workflows, start_workflow_for_job, ModelSwapRequestV0_4, SessionRegistry,
+    SessionSchedulerConfig,
 };
 use handshake_core::AppState;
 use once_cell::sync::Lazy;
@@ -90,6 +92,15 @@ struct QueuedLlmClient {
     catalog: Option<Arc<ModelCatalog>>,
     completion_calls: AtomicU32,
     completion_fails: bool,
+    during_completion: Mutex<Option<DuringCompletion>>,
+}
+
+/// What a test lets happen while the model answers.
+enum DuringCompletion {
+    /// The marker file is written and the answer never arrives: the process is ended from outside.
+    Hang(PathBuf),
+    /// A file of the job becomes a folder, so that a later write of it fails.
+    BlockFile(PathBuf),
 }
 
 /// Two local models of the test catalogue. The hash of the artifact is one repeated byte.
@@ -134,7 +145,12 @@ impl QueuedLlmClient {
             catalog: None,
             completion_calls: AtomicU32::new(0),
             completion_fails: false,
+            during_completion: Mutex::new(None),
         }
+    }
+
+    fn during_next_completion(&self, during: DuringCompletion) {
+        *self.during_completion.lock().expect("during_completion mutex poisoned") = Some(during);
     }
 
     fn with_loaded_models(mut self) -> Self {
@@ -249,6 +265,22 @@ fn test_guard() -> std::sync::MutexGuard<'static, ()> {
 impl LlmClient for QueuedLlmClient {
     async fn completion(&self, _req: CompletionRequest) -> Result<CompletionResponse, LlmError> {
         self.completion_calls.fetch_add(1, Ordering::SeqCst);
+        let during = self
+            .during_completion
+            .lock()
+            .expect("during_completion mutex poisoned")
+            .take();
+        match during {
+            Some(DuringCompletion::Hang(marker)) => {
+                std::fs::write(marker, b"").expect("write the marker");
+                std::future::pending::<()>().await;
+            }
+            Some(DuringCompletion::BlockFile(path)) => {
+                std::fs::remove_file(&path).expect("remove the job file");
+                std::fs::create_dir(&path).expect("block the job file");
+            }
+            None => {}
+        }
         if self.completion_fails {
             return Err(LlmError::RateLimit);
         }
@@ -4158,6 +4190,136 @@ async fn micro_task_recorded_attempt_restores_lost_files_without_asking_the_mode
         std::fs::read_to_string(&response_path)?,
         "done <mt_complete>yes</mt_complete>"
     );
+    Ok(())
+}
+
+/// MT-208: a write that fails after the model answered does not cost the answer. The job waits, and the
+/// next run uses the recorded answer.
+#[tokio::test]
+async fn micro_task_write_failure_after_the_answer_keeps_it_for_a_resume(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let llm = Arc::new(QueuedLlmClient::new(vec![
+        "done <mt_complete>yes</mt_complete>".to_string(),
+    ]));
+    let Some(state) = setup_state(llm.clone()).await? else {
+        return Ok(());
+    };
+    let (job, job_dir) = new_one_step_job(&state).await?;
+    let job_id = job.job_id.to_string();
+    let ledger = job_dir.join("run_ledger.json");
+    llm.during_next_completion(DuringCompletion::BlockFile(ledger.clone()));
+    let _ = start_workflow_for_job(&state, job, None).await;
+
+    let waiting = state.storage.get_ai_job(&job_id).await?;
+    assert!(matches!(waiting.state, JobState::AwaitingUser));
+    assert_eq!(waiting.status_reason, "recorded_answer_kept");
+    assert_eq!(llm.completion_calls(), 1);
+
+    std::fs::remove_dir(&ledger)?;
+    start_workflow_for_job(&state, waiting, None).await?;
+
+    let done = state.storage.get_ai_job(&job_id).await?;
+    assert!(matches!(done.state, JobState::Completed));
+    assert_eq!(llm.completion_calls(), 1);
+    Ok(())
+}
+
+/// Which process of the crash proof this is, and the folder that all of them use.
+const CRASH_PHASE_ENV: &str = "HSK_TEST_MT208_CRASH_PHASE";
+const CRASH_DIR_ENV: &str = "HSK_TEST_MT208_CRASH_DIR";
+
+/// MT-208 AC2: the backend process is killed after the model was asked and before the answer is on
+/// record. A second process on the same store does not ask the model again without a person's word. The
+/// store is opened in a temporary folder without a login, so no Windows credential is written.
+#[test]
+fn micro_task_backend_killed_before_the_answer_is_recorded_waits_after_restart(
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Ok(phase) = std::env::var(CRASH_PHASE_ENV) {
+        let dir = PathBuf::from(std::env::var(CRASH_DIR_ENV)?);
+        // The store needs a larger stack than a test thread has.
+        return std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                tokio::runtime::Builder::new_multi_thread()
+                    .thread_stack_size(10 * 1024 * 1024)
+                    .enable_all()
+                    .build()
+                    .expect("build the runtime")
+                    .block_on(crash_proof_process(&phase, &dir))
+                    .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "the process of the crash proof panicked")?
+            .map_err(Into::into);
+    }
+    let _test_guard = test_guard();
+    let _process_lock = acquire_process_serial_lock()?;
+    let dir = tempdir()?;
+    let process = |phase: &str| -> std::io::Result<std::process::Command> {
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        command
+            .args([
+                "micro_task_backend_killed_before_the_answer_is_recorded_waits_after_restart",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(CRASH_PHASE_ENV, phase)
+            .env(CRASH_DIR_ENV, dir.path());
+        Ok(command)
+    };
+
+    let mut first = process("first")?.spawn()?;
+    let asked = dir.path().join("asked");
+    let deadline = std::time::Instant::now() + Duration::from_secs(600);
+    while !asked.exists() && first.try_wait()?.is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let was_running = first.try_wait()?.is_none();
+    first.kill()?;
+    first.wait()?;
+    assert!(was_running && asked.exists(), "killed while the model was answering");
+    assert!(process("restart")?.status()?.success());
+    Ok(())
+}
+
+async fn crash_proof_process(phase: &str, dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let storage =
+        SurrealStorage::open(SurrealStorageConfig::for_data_dir(dir.join("data"))?).await?;
+    let database = Arc::new(SurrealDatabase::new(storage.clone()));
+    database.run_migrations().await?;
+    let flight_recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
+    let llm = Arc::new(QueuedLlmClient::new(Vec::new()));
+    let state = AppState {
+        storage: database,
+        surreal: storage,
+        flight_recorder: flight_recorder.clone(),
+        diagnostics: flight_recorder,
+        llm_client: llm.clone(),
+        capability_registry: Arc::new(CapabilityRegistry::new()),
+        session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+    };
+    let job_id_file = dir.join("job_id");
+    if phase == "first" {
+        seed_locus_work_packet(&state, "WP-TEST").await?;
+        let (job, _) = new_one_step_job(&state).await?;
+        std::fs::write(&job_id_file, job.job_id.to_string())?;
+        llm.during_next_completion(DuringCompletion::Hang(dir.join("asked")));
+        start_workflow_for_job(&state, job, None).await?;
+        return Err("the model call returned".into());
+    }
+
+    let job_id = std::fs::read_to_string(&job_id_file)?;
+    mark_stalled_workflows(&state, 0, true).await?;
+    let stalled = state.storage.get_ai_job(&job_id).await?;
+    assert!(matches!(stalled.state, JobState::Stalled));
+    start_workflow_for_job(&state, stalled, None).await?;
+
+    let waiting = state.storage.get_ai_job(&job_id).await?;
+    assert!(matches!(waiting.state, JobState::AwaitingUser));
+    assert_eq!(waiting.status_reason, "unconfirmed_side_effect");
+    assert_eq!(llm.completion_calls(), 0);
+    state.surreal.shutdown().await?;
     Ok(())
 }
 
