@@ -5382,9 +5382,10 @@ fn official_cli_configuration_section() -> NewManualSection {
         "`HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH` names a JSON file and is the only way to offer an \
          official CLI. PATH is not searched. Without the variable no official CLI can be \
          launched or logged in to from Handshake; the log then only has the warning \
-         `official_cli_configuration_unavailable`. The file describes one provider, so only one \
-         official CLI can be configured at a time. The body of this section shows the format for \
-         Codex on Windows.\n\n\
+         `official_cli_configuration_unavailable`. The file holds one record, or a list \
+         `[record, record]` with one record for `codex` and one for `claude_code` to offer both side by \
+         side; two records for one provider are refused, and a mistake in one record refuses the whole \
+         file. The body of this section shows one record, for Codex on Windows.\n\n\
          The variable must hold an absolute path. The file is at most 1 MiB, every field is \
          required, and an unknown field is refused. `version` is 1 and `configured` is true. \
          `provider` is `codex` or `claude_code`. `executable_path` is an existing file, absolute \
@@ -5808,7 +5809,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 "Pick a model + folder, launch, and watch the transcript",
                 "1. The picker enumerates LOCAL models via the MT-014 `ModelCatalog::list()`, \
                  BYOK cloud providers via the live cloud access registry, official CLI rows \
-                 that are enabled only for the provider configured through \
+                 that are enabled only for the providers configured through \
                  `HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH` and logged in (PATH is not searched, see \
                  [[cloud-model-access]]), and a SUBAGENT row for SubagentManager-owned lanes. \
                  An unconfigured cloud or CLI provider degrades to \

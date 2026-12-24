@@ -147,7 +147,7 @@ pub(super) fn model_access_state(
     Vec<String>,
 ), Box<dyn std::error::Error>> {
     use crate::model_runtime::cloud::{
-        CliBridgeProvider, CloudLaneObservability, LiveCliSpawner,
+        CloudLaneObservability, LiveCliSpawner,
         ProductionCliBridgeAuthStatusProbe,
     };
     use crate::model_runtime::cloud::official_cli_bridge::CliSubprocessSpawner;
@@ -159,24 +159,14 @@ pub(super) fn model_access_state(
     match std::env::var_os(api::model_access::HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH) {
         Some(path) => {
             let path = PathBuf::from(path);
-            let config = match api::model_access::load_official_cli_config_from_path(
-                &path, CliBridgeProvider::Codex,
-            ) {
-                Ok(config) => (CliBridgeProvider::Codex, config),
-                Err(api::model_access::OfficialCliConfigError::Contract("provider")) => (
-                    CliBridgeProvider::ClaudeCode,
-                    api::model_access::load_official_cli_config_from_path(
-                        &path, CliBridgeProvider::ClaudeCode,
-                    )?,
-                ),
-                Err(error) => return Err(error.into()),
-            };
-            let (launch, _) = config.1.clone().into_parts();
-            launch_configs.push((config.0.id().to_owned(), config.1));
-            spawner.pin_config(&launch).map_err(|_| io::Error::new(
-                io::ErrorKind::InvalidInput, "official CLI launch graph rejected",
-            ))?;
-            launches.push((config.0, launch));
+            for (provider, config) in api::model_access::load_official_cli_configs_from_path(&path)? {
+                let (launch, _) = config.clone().into_parts();
+                launch_configs.push((provider.id().to_owned(), config));
+                spawner.pin_config(&launch).map_err(|_| io::Error::new(
+                    io::ErrorKind::InvalidInput, "official CLI launch graph rejected",
+                ))?;
+                launches.push((provider, launch));
+            }
         }
         None => tracing::warn!(
             target: "handshake_core::model_access",
