@@ -2829,6 +2829,21 @@ where F: std::future::Future<Output = Result<T, SurrealStorageError>> {
     Ok(result)
 }
 
+/// Reads the role evidence that `operation_id` stored before under `record_id`. Its event is not known yet, so the binding
+/// names none. With that the store shows such a row and accepts no new one.
+fn with_role_evidence_lookup<T>(
+    record_id: &str, operation_id: Uuid,
+    issuer_scope: &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+    expected_child_read: Option<RegistryPublicationAuthority>, expected_owner_read: Option<RegistryPublicationAuthority>,
+    read: impl std::future::Future<Output = T>,
+) -> impl std::future::Future<Output = T> {
+    PROTECTED_ROLE_CREATION_BINDING.scope(ProtectedRoleCreationBinding {
+        record_kind: "role_evidence".to_owned(), record_id: record_id.to_owned(), event_id: String::new(),
+        record_sha256: String::new(), operation_id: operation_id.to_string(), issuer_scope: issuer_scope.into(),
+        expected_child_read, expected_owner_read,
+    }, read)
+}
+
 #[derive(Clone, PartialEq, Eq, SurrealValue)]
 struct ProtectedRoleScopeBinding {
     owner_account_id: String, actor_principal_id: String, authenticated_session_id: String,
@@ -4324,6 +4339,9 @@ impl OwnerIssuanceSeal<'_> {
         if !permitted { return Err(SurrealStorageError::TransactionAuthorityRequired); }
         with_sealed_role_creation(record_kind, record_id, event_id, record_sha256, self.operation_id(), self.current_scope(), None, None, &self.permit.auth.created_role_rows, future).await
     }
+    pub(crate) async fn with_role_evidence_lookup<T>(&self, record_id: &str, read: impl std::future::Future<Output = T>) -> T {
+        with_role_evidence_lookup(record_id, self.operation_id(), self.current_scope(), None, None, read).await
+    }
     pub(crate) fn operation_id(&self) -> Uuid { self.permit.command.operation_id() }
     pub(crate) fn current_scope(&self) -> &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution {
         &self.permit.auth.exact
@@ -4607,6 +4625,13 @@ impl CurrentConsumerSeal<'_> {
                 Ok(result)
             }).await
         } else { work.await }
+    }
+    pub(crate) async fn with_role_evidence_lookup<T>(&self, record_id: &str, read: impl std::future::Future<Output = T>) -> T {
+        let read = with_role_evidence_lookup(record_id, self.operation_id(), self.current_scope(),
+            self.owner.protected_child_read_authority(), self.owner.protected_owner_read_authority(), read);
+        if let OwnedRoleTransaction::RoutingCapture(capture) = self.owner {
+            capture.storage.with_record_user_scope(capture.source_create.record_user_scope(), read).await
+        } else { read.await }
     }
     pub(crate) fn protected_consumption_body(&self) -> Option<&ProtectedRoleEvidenceConsumptionBody> {
         self.command().runner_issuance()?.protected_consumption.get().map(|published| &published.body)

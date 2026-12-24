@@ -1538,6 +1538,9 @@ struct CanonicalRoleEvidenceRow {
 
 
 #[derive(SurrealValue)]
+struct RoleEvidenceRecordBinding { record_id: String }
+
+#[derive(SurrealValue)]
 struct RoleEvidenceInsertBindings {
     record_id: String,
     event_id: String,
@@ -1592,6 +1595,12 @@ impl RoleEvidenceCreationAuthority<'_, '_> {
         match self {
             Self::Owner(seal) => seal.with_protected_role_authority_creation("role_evidence", record_id, event_id, hash, future).await,
             Self::Consumer(seal) => seal.with_protected_role_authority_creation("role_evidence", record_id, event_id, hash, future).await,
+        }
+    }
+    async fn with_lookup<T>(&self, record_id: &str, read: impl std::future::Future<Output = T>) -> T {
+        match self {
+            Self::Owner(seal) => seal.with_role_evidence_lookup(record_id, read).await,
+            Self::Consumer(seal) => seal.with_role_evidence_lookup(record_id, read).await,
         }
     }
 }
@@ -8976,18 +8985,13 @@ COMMIT TRANSACTION;
             access_space_id: body.scope.access_space_id.to_string(),
             workspace_id: body.scope.workspace_id.as_str().to_owned(),
         };
-        let mut existing = self.find_by_term_in_transaction(
-            transaction, ModelLaneRecordKind::RoleEvidence,
-            &format!("idempotency_key={}", body.action.idempotency_key), &scope,
-        ).await?;
-        if existing.len() > 1 {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "Operator idempotency key resolves to ambiguous authority" });
-        }
-        if existing.is_empty() && self.get_in_transaction(
-            transaction, ModelLaneRecordKind::RoleEvidence, &body.action.action_id, &scope,
-        ).await?.is_some() {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "Operator immutable action changed its idempotency key" });
-        }
+        // The record id holds the idempotency key and the login. When another operation used this key, or this action has
+        // another key, the row is not shown here and the unique ids of the table refuse the new one.
+        let record_id = stable_record_id(ModelLaneRecordKind::RoleEvidence.as_str(), &body.action.idempotency_key, &scope);
+        let mut existing = creation.with_lookup(&record_id, transaction.query_values_at::<StoredRow, _>(
+            "SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM type::record('model_lane_authority', $record_id);",
+            RoleEvidenceRecordBinding { record_id: record_id.clone() }, 0,
+        )).await?;
         let event = if let Some(existing) = existing.pop() {
             let receipt = serde_json::from_str::<domain::RoleReceipt>(&existing.record_json)
                 .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "existing Operator receipt is malformed" })?;
@@ -9027,7 +9031,7 @@ COMMIT TRANSACTION;
             .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "Operator approval receipt cannot be canonicalized" })?)
             .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "Operator approval receipt is not UTF-8" })?;
         let bindings = RoleEvidenceInsertBindings {
-            record_id: stable_record_id(ModelLaneRecordKind::RoleEvidence.as_str(), &body.action.idempotency_key, &scope),
+            record_id,
             event_id: receipt.event.event_id.clone(),
             event_sequence: i64::try_from(receipt.event.event_seq)
                 .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "Operator event sequence exceeds canonical storage range" })?,

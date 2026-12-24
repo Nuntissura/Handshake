@@ -88,8 +88,9 @@ pub const SCHEMA_REVISION: i64 = 172;
 // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: fn::wp012_profile_admission_current_head and fn::wp012_lane_cut_off; previous 6617bf8336d361d90af27f3daf816af8166a713f677a9646c3dbe9be00b42782.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 3b7c9fc3c97f70399c7fd0b4ada018cdee3039cc965bf60d313e88c2ca826637.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d85eba2ed2ceb96400173371533d2fcc8b20f76d818a25c0f25ace58e8af23af.
+// A repeated approval finds the stored one (MT-172 lanes-15), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b1ee454fa4ecabdc619aa5fe2cdbe390c1cda24bc687b73504e75b1d44e9bd0c.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "b1ee454fa4ecabdc619aa5fe2cdbe390c1cda24bc687b73504e75b1d44e9bd0c",
+    "8e187a5a5fd87ebcb764122f75b324008c463cba47db921e1412a1c5fbbbe3d6",
     4650,
     943,
 ));

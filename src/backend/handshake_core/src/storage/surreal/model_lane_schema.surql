@@ -2564,9 +2564,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_creation_read_snapshots($cre
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_create($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_role_evidence_create: any) {
     LET $creation = $wp012_role_evidence_create;
+    -- A repeated operation looks for the role evidence that it stored before. It does not know the event yet and names
+    -- none. The last condition of this function then shows a row of the same operation only.
+    LET $lookup = $row.record_kind = 'role_evidence' AND $creation.event_id = '';
     IF $creation = NONE OR $row.record_kind NOT IN ['role_evidence', 'validator_designation', 'role_evidence_consumption']
         OR $creation.record_kind != $row.record_kind OR $creation.record_id != <string>record::id($row.id)
-        OR $creation.event_id != $row.event_id OR $creation.record_sha256 != crypto::sha256($row.record_json)
+        OR (!$lookup AND ($creation.event_id != $row.event_id OR $creation.record_sha256 != crypto::sha256($row.record_json)))
         OR $creation.issuer_scope.owner_account_id != record::id($auth.account_id)
         OR $creation.issuer_scope.actor_principal_id != record::id($auth.principal_id)
         OR $creation.issuer_scope.authenticated_session_id != record::id($auth.id)
