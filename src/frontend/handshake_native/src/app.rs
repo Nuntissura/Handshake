@@ -15193,6 +15193,7 @@ impl HandshakeApp {
                 true
             }
             "swarmboard.open" => self.navigate_to_tab("swarm"),
+            "swarmdiagnostics.open" => self.navigate_to_tab("swarm-lane-diagnostics"),
             "inferencelab.open" => self.navigate_to_tab("inference-lab"),
             "flightrecorder.open" => {
                 // MT-036: opening Flight Recorder is an operator-requested observation of the
@@ -25274,6 +25275,7 @@ impl HandshakeApp {
             "flight-recorder" => PaneType::FlightRecorder,
             "user-manual" => PaneType::UserManual,
             "swarm" => PaneType::Swarm,
+            "swarm-lane-diagnostics" => PaneType::SwarmLaneDiagnostics,
             "operator-chat" => PaneType::OperatorChatLaunch,
             "wp1-orchestration-console" => PaneType::Wp1OrchestrationConsole,
             _ => return false,

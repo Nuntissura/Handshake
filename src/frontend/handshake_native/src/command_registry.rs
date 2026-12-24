@@ -222,6 +222,15 @@ const APP_COMMANDS: &[AppCommand] = &[
         disabled: false,
     },
     AppCommand {
+        id: "swarmdiagnostics.open",
+        kind: CommandKind::App,
+        label: "Swarm: Open Lane Diagnostics",
+        description: "Open Swarm Lane Diagnostics on the active pane.",
+        keywords: &["swarm", "lane", "diagnostics", "run", "swarmdiagnostics.open"],
+        stable_id: "hs-swarm-palette-open-lane-diagnostics",
+        disabled: false,
+    },
+    AppCommand {
         id: "inferencelab.open",
         kind: CommandKind::App,
         label: "Run: Open Inference Lab",
