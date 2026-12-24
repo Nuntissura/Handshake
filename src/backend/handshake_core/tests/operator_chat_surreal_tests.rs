@@ -1772,16 +1772,22 @@ async fn operator_chat_surreal_reaped_session_is_finished_by_its_own_login() {
     cleanup_scope(isolated, storage).await;
 }
 
-/// Starts a CLI session that has no turn yet. Gives its instance, run and lane.
+/// Starts a CLI session that has no turn yet, in the folder of its `owner`: a command-line program keeps its folder
+/// to itself. Gives its instance, run and lane.
 async fn spawn_idle(
     fixture: &AuthenticatedModelLaneFixture,
     create: &AuthenticatedModelLaneTestOperation,
     harness: &DurableServiceHarness,
     owner: &str,
 ) -> (ModelInstanceId, String, String) {
+    let folder = std::env::temp_dir().join(format!("{owner}-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join(".git")).expect("create the folder of the session");
+    let mut choice = selection(OperatorChatLaneKind::Cli, "gpt-5-codex", owner);
+    choice.working_dir = folder.display().to_string();
+    choice.worktree_id = Some(format!("wt-{owner}"));
     let request = harness
         .service
-        .build_spawn_request(&selection(OperatorChatLaneKind::Cli, "gpt-5-codex", owner))
+        .build_spawn_request(&choice)
         .expect("build the launch request");
     let contract = request
         .dexterity_launch
@@ -3602,8 +3608,8 @@ async fn operator_chat_surreal_cleanup_accepts_the_stop_of_a_late_reclaimer() {
         reclaimed,
         "the stored STOP is unchanged"
     );
-    // There is room for one session only.
-    let (second, _, _) = spawn_idle(&fixture, &create, &harness, "owner-after-reclaim").await;
+    // There is room for one session only, and the same owner gets the same folder again.
+    let (second, _, _) = spawn_idle(&fixture, &create, &harness, "owner-late-reclaim").await;
     assert_ne!(second, instance_id);
     cancel_under(
         &fixture,
