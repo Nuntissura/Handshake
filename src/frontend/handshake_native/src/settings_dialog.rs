@@ -3667,6 +3667,7 @@ fn render_model_folder(
     }
 
     let mut saveable = false;
+    let mut to_llama_cpp = None;
     egui::ScrollArea::vertical()
         .id_salt("settings.engine-profiles.models")
         .max_height(260.0)
@@ -3698,11 +3699,24 @@ fn render_model_folder(
                 // The reason that holds for every model is above the list.
                 if let Some(reason) = reason.as_ref().filter(|_| preset_problem.is_none()) {
                     ui.weak(reason);
+                    if preset == ModelPreset::Candle && model.llama_cpp.is_none() {
+                        ui.add_enabled_ui(free, |ui| {
+                            let author_id = format!("settings.engine-profiles.model.{}.llama-cpp", model.model);
+                            if engine_profile_button(ui, &author_id, "Use llama.cpp") {
+                                to_llama_cpp = Some(model.model.clone());
+                            }
+                        });
+                    }
                 } else if let Some(memory) = memory {
                     ui.colored_label(ui.visuals().warn_fg_color, memory);
                 }
             }
         });
+
+    if to_llama_cpp.is_some() {
+        models.preset = ModelPreset::LlamaCpp;
+        models.selected = to_llama_cpp;
+    }
 
     let mut save = false;
     ui.add_enabled_ui(free && saveable && state.registry.is_some(), |ui| {

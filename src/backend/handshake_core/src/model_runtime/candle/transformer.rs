@@ -370,6 +370,14 @@ pub(super) struct CandleQwen3GgufModel {
     device: Device,
 }
 
+/// Candle's quantized Llama does not scale positions as a file of Llama 3.1 or later states and llama.cpp applies:
+/// the same file would answer differently, without a word.
+pub(crate) fn gguf_scales_positions(content: &candle_core::quantized::gguf_file::Content) -> bool {
+    content.tensor_infos.contains_key("rope_freqs.weight")
+        || matches!(content.metadata.get("llama.rope.scaling.type"),
+            Some(candle_core::quantized::gguf_file::Value::String(kind)) if kind != "none")
+}
+
 impl CandleQwen3GgufModel {
     pub(super) fn from_captured_gguf(
         content: candle_core::quantized::gguf_file::Content, bytes: &[u8],
@@ -377,6 +385,10 @@ impl CandleQwen3GgufModel {
     ) -> Result<Self, ModelRuntimeError> {
         let llama = matches!(content.metadata.get("general.architecture"),
             Some(candle_core::quantized::gguf_file::Value::String(name)) if name == "llama");
+        if llama && gguf_scales_positions(&content) {
+            return Err(ModelRuntimeError::LoadError(
+                "Candle does not apply the position scaling of this GGUF file; llama.cpp does".into()));
+        }
         let prefix = if llama { "llama" } else { "qwen3" };
         let get = |key: &str| -> Result<u32, ModelRuntimeError> {
             let key = format!("{prefix}.{key}");

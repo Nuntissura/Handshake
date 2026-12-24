@@ -407,7 +407,11 @@ impl ModelCatalog {
 
     fn listed_for_engine_profile(&self, profile: &handshake_dexterity::EngineProfile) -> Option<ModelCatalogEntry> {
         let binding = super::built_in_profile::catalog_binding(profile.engine);
-        self.list().into_iter().chain(self.on_demand_entries())
+        // A model of the person's folder whose file is gone no longer stands for it: after a move, the saved
+        // state names the new place.
+        let on_demand = self.on_demand_entries().into_iter()
+            .filter(|entry| std::path::Path::new(&entry.artifact_path).is_file());
+        self.list().into_iter().chain(on_demand)
             .filter(|entry| entry.runtime_binding == binding).find(|entry| {
             if !profile.engine.is_built_in() {
                 return entry.artifact_sha256 == profile.model.content_sha256;

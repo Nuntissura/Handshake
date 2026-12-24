@@ -306,7 +306,8 @@ fn judge_gguf(file: &Found) -> Verdict {
     let tokenizer = head.tokenizer_model.as_deref().unwrap_or("");
     let pre = head.tokenizer_pre.as_deref().unwrap_or("");
     let candle = match name {
-        "qwen3" | "llama" if supports_candle_tokenizer(name, tokenizer, pre) => None,
+        "llama" if supports_candle_tokenizer(name, tokenizer, pre) => candle_position_problem(&file.path),
+        "qwen3" if supports_candle_tokenizer(name, tokenizer, pre) => None,
         "qwen3" | "llama" if tokenizer == "llama" => Some(
             "Candle reads the tokenizers of Llama 3 and Qwen3 only; this model has a SentencePiece tokenizer.".into(),
         ),
@@ -326,6 +327,27 @@ fn supports_candle_tokenizer(architecture: &str, model: &str, pre: &str) -> bool
 #[cfg(not(feature = "candle-runtime-engine"))]
 fn supports_candle_tokenizer(_: &str, _: &str, _: &str) -> bool {
     false
+}
+
+/// Only the table of the tensors tells, which lies behind what the head above reads.
+#[cfg(feature = "candle-runtime-engine")]
+fn candle_position_problem(path: &Path) -> Option<String> {
+    let content = std::fs::File::open(path).ok().and_then(|file| {
+        candle_core::quantized::gguf_file::Content::read(&mut std::io::BufReader::new(file)).ok()
+    });
+    match content {
+        Some(content) if !super::candle::transformer::gguf_scales_positions(&content) => None,
+        Some(_) => Some(
+            "This file needs llama.cpp: Candle does not apply its position scaling and would answer differently."
+                .into(),
+        ),
+        None => Some("The file is not a GGUF model that can be read.".into()),
+    }
+}
+
+#[cfg(not(feature = "candle-runtime-engine"))]
+fn candle_position_problem(_: &Path) -> Option<String> {
+    None
 }
 
 fn judge_safetensors(file: &Found) -> Verdict {
