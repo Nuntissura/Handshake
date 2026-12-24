@@ -18480,5 +18480,16 @@
     },
     "crash_rule": "CX-VERIFY-007: a build step that crashes without a compile error at most three times, recorded; a red test once more alone.",
     "next": "Hand try by the host lead, verdicts by independent validators, then merge into main without force."
+  },
+  "operator_order_20261224_finish_wp012": {
+    "said_by": "Operator, 2026-12-24, in chat",
+    "words": "Let's finish wp kernel 012 to a passing validation. Commit and push after each passing Mt, no branching op wp kernel 012",
+    "how_it_is_carried_out": [
+      "Every MT that passes: the validator records the verdict in that MT and pushes that commit to gov_kernel at once.",
+      "Product code goes into main, without force, once it is built and its tests have run; work before that happens in detached clones without a branch.",
+      "No branch and no stash for this WP, local or remote.",
+      "Criteria stay the ones in the MT, WP and Master Spec: none added, none weakened, no feature dropped."
+    ],
+    "open_at_this_moment": "71 MTs are not passed (149 passed); MT-136-candidate-boundary.json is a boundary file, not an MT"
   }
 }
