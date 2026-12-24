@@ -9,31 +9,60 @@ const BASE_CATALOG: (&str, usize, usize, usize) =
 const PRODUCTION_CATALOG: (&str, usize, usize, usize) =
     ("45ade0987cf96eeaf9ac88e2e8a6d09ca90ec9bba5d6a0e8f63c4d217e8c437d", 346, 4650, 943);
 
-/// The two functions that revision 173 changes, each with the index that it now names.
-const CHANGED_FUNCTIONS: [(&str, &str); 2] = [
-    (MEMBER_PARENT_FUNCTION, " WITH INDEX protected_resources_external_unique"),
-    (DOCUMENT_DELETE_FUNCTION, " WITH INDEX idx_knowledge_sources_rich_document"),
+/// The two functions that revision 173 changes, each with its new text and the text of revision 172.
+const CHANGED_FUNCTIONS: [(&str, (&str, &str)); 2] = [
+    (MEMBER_PARENT_FUNCTION, MEMBER_PARENT_CHANGE),
+    (DOCUMENT_DELETE_FUNCTION, DOCUMENT_DELETE_CHANGE),
 ];
 pub(super) const MEMBER_PARENT_FUNCTION: &str = "wp012_member_parent_metadata";
 pub(super) const DOCUMENT_DELETE_FUNCTION: &str = "mt120_document_delete";
-/// The index that revision 173 adds.
-const ADDED_INDEX: &str =
-    "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ";
+/// Revision 172 showed the workspace row to every login of the account and space as soon as it had an administration
+/// row, whether or not that login held a right on it.
+pub(super) const MEMBER_PARENT_CHANGE: (&str, &str) = (
+    r#"    -- Table permissions do not hold inside this function, so it asks for the right on the administration row itself: the
+    -- two grants that issue invitations, or the one that revokes them. A login without these capabilities has none.
+    IF !($auth.delegated_capabilities CONTAINSANY ['*', 'account.identity.enroll', 'account.identity.enrollment.revoke']) { RETURN false; };
+    FOR $child IN (SELECT * FROM protected_resources WITH INDEX protected_resources_external_unique
+        WHERE resource_kind = 'account_administration' AND parent_resource_id = $r.id
+        AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
+        AND lifecycle_state = 'active') {
+        IF fn::wp012_member_admin_metadata($child)
+            OR fn::mt109_has_grant('account_administration', $child.external_resource_id, 'update', 'account.identity.enrollment.revoke') { RETURN true; };
+    };
+    RETURN false;
+"#,
+    r#"    LET $children = SELECT VALUE id FROM protected_resources
+        WHERE resource_kind = 'account_administration' AND parent_resource_id = $r.id
+        AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
+        AND lifecycle_state = 'active' LIMIT 1;
+    -- Child visibility requires the independent dual-grant metadata predicate.
+    RETURN array::len($children) = 1;
+"#,
+);
+/// An index holds a list once for each of its entries, and the engine does not compare again what the index has compared.
+/// `type::is_string` keeps a source with a list out, as before.
+const DOCUMENT_DELETE_CHANGE: (&str, &str) = (
+    " WITH INDEX idx_knowledge_sources_rich_document WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document AND type::is_string(provenance.rich_document_id)",
+    " WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document",
+);
+/// The index and the field that revision 173 adds.
+const ADDED: [&str; 2] = [
+    "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ",
+    "DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ",
+];
 
-fn added_index() -> &'static str {
-    let spans = canonical_upgrade_spans(SCHEMA, &[ADDED_INDEX]);
-    let (&start, &end) = spans.first_key_value().expect("the index of revision 173");
+fn added(header: &'static str) -> &'static str {
+    let spans = canonical_upgrade_spans(SCHEMA, &[header]);
+    let (&start, &end) = spans.first_key_value().expect("a declaration of revision 173");
     &SCHEMA[start..end]
 }
 
-/// What revision 173 changes: the new index first, then the functions.
+/// What revision 173 changes: the index and the field first, then the functions.
 pub(super) fn upgrade_statements() -> String {
-    let mut statements = format!("{}\n", added_index());
-    for (name, _) in CHANGED_FUNCTIONS {
-        statements.push_str(schema_function_definition(name));
-        statements.push('\n');
-    }
-    statements
+    ADDED.into_iter().map(added)
+        .chain(CHANGED_FUNCTIONS.into_iter().map(|(name, _)| schema_function_definition(name)))
+        .map(|statement| format!("{statement}\n"))
+        .collect()
 }
 
 pub(super) fn receipt_pins(production: bool) -> (&'static str, &'static str, &'static str) {
@@ -70,16 +99,18 @@ pub(super) fn matches_observed_catalog(observed: &ObservedSchema, production: bo
 
 #[cfg(test)]
 pub(super) fn previous_function(name: &str) -> String {
-    let (_, index_choice) = CHANGED_FUNCTIONS.into_iter().find(|(changed, _)| *changed == name)
+    let (_, (current, previous)) = CHANGED_FUNCTIONS.into_iter().find(|(changed, _)| *changed == name)
         .expect("a function that revision 173 changes");
-    let current = schema_function_definition(name);
-    assert_eq!(current.matches(index_choice).count(), 1, "revision 173 names the index once");
-    current.replacen(index_choice, "", 1)
+    let function = schema_function_definition(name);
+    assert_eq!(function.matches(current).count(), 1, "the text of revision 173 is there once");
+    function.replacen(current, previous, 1)
 }
 
 #[cfg(test)]
 pub(super) fn restore_shared_schema(source: String) -> String {
-    let source = source.replacen(&format!("{}\n\n", added_index()), "", 1);
+    let source = ADDED.into_iter().fold(source, |source, header| {
+        source.replacen(&format!("{}\n\n", added(header)), "", 1)
+    });
     CHANGED_FUNCTIONS.into_iter().fold(source, |source, (name, _)| {
         source.replacen(schema_function_definition(name), &previous_function(name), 1)
     })
