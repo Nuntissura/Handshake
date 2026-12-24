@@ -867,7 +867,7 @@
     "next_actor": "KERNEL_BUILDER",
     "no_context_instruction": "FAIL_V1 by WP_VALIDATOR-N1B-20260916-113023 at ba03f5638e3f6b1903cb2829c1e846958d0dbf42; KERNEL_BUILDER remediates the items in remediation_required, reruns the named binaries, and returns READY_FOR_VALIDATION_V2."
   },
-  "updated_at_utc": "2026-10-01T20:40:00Z",
+  "updated_at_utc": "2026-12-24T18:58:20Z",
   "remediation_v2": {
     "session": "KERNEL_BUILDER-C1",
     "candidate_sha": "ce1e87698fcffdc97e559dae99d9009357427c4a",
@@ -2816,5 +2816,54 @@
       "Independent live GUI, Argus and Vulkan assessment retained. No credential, service, seed, device or kernel work. Host to integrate and own proof scheduling."
     ],
     "decision": "Preserve detached, compile only in compatible native union. No validation or pass. No other private changes adopted. End Team N exclusive app.rs recovery."
+  },
+  "follow_up_20261224_fu_143_1": {
+    "schema_id": "hsk.named_follow_up@1",
+    "follow_up_id": "FU-143-1",
+    "at": "2026-12-24T18:58:20Z",
+    "name": "Buttons pushed out of the pane by a long text in the same row",
+    "criterion": "AC-143-6",
+    "answers": "#/lifecycle/implementation_result_2026_09_03/ac_143_6_class_answer/surviving_candidates_not_fixed_here",
+    "recorded_by": "papers agent af7b957f013b5deab, on order of the host lead",
+    "read_at_head": "bf58c9ae74fd453e840ab566e7b9959be405413b",
+    "method": "Read only. Nothing was run or measured; the effect is derived from the code and from egui 0.33.3 (ui.rs 703-725, layout.rs 464-515).",
+    "state": "OPEN. Still needed in all three files.",
+    "mechanism": "In a plain ui.horizontal row a label does not wrap. A text wider than the pane takes the whole row, and a button that comes after it is drawn outside the visible part. In the journal this was solved in date_nav.rs 338-350: buttons first, then the text with .truncate().",
+    "instances": [
+      {
+        "file": "src/frontend/handshake_native/src/graph/sidebar_panel.rs",
+        "lines": "855-880",
+        "control": "the remove button of a pinned or favourite block",
+        "effect": "With a long title the button cannot be seen or clicked.",
+        "other_way": "Unpin and Unfavorite in the Loom node menu"
+      },
+      {
+        "file": "src/frontend/handshake_native/src/graph/sidebar_panel.rs",
+        "lines": "714-721",
+        "control": "Retry of a section",
+        "effect": "With a long error text Retry cannot be seen. One fixed text is about 100 characters and itself says to retry (app.rs 31618-31621).",
+        "other_way": "none found"
+      },
+      {
+        "file": "src/frontend/handshake_native/src/graph/tags_panel.rs",
+        "lines": "563-570 and 846-853",
+        "control": "Retry of the tag list and of a tag hub",
+        "effect": "With a long error text Retry cannot be seen.",
+        "other_way": "none found"
+      },
+      {
+        "file": "src/frontend/handshake_native/src/app.rs",
+        "lines": "39892-39909",
+        "control": "Start again, in the line about the own backend (MT-227)",
+        "effect": "The text can hold the full path of the log folder (own_backend.rs 168-171). In a narrow window the button cannot be seen.",
+        "other_way": "none found"
+      }
+    ],
+    "not_an_instance": [
+      "The 'Propose to Memory' notice in app.rs that covered the journal buttons now has its own strip (app.rs 27643-27661).",
+      "tags_panel.rs 676-678 and sidebar_panel.rs 934-936 lose only a count or a type word, not a button."
+    ],
+    "host_lead_rule": "A real fault that a person can meet is built, not only recorded. The host lead decides who builds it.",
+    "verdict": "NONE. No status is changed."
   }
 }
