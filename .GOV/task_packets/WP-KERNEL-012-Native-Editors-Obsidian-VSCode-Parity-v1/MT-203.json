@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-24T19:38:35.730473+00:00",
+  "updated_at_utc": "2026-12-24T19:39:46.648415+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Central GPU ownership, memory accountability and native lifecycle integration",
     "version": 1,
-    "contract_revision": 3
+    "contract_revision": 4
   },
   "closure_unit": {
     "outcome": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -1556,20 +1556,35 @@
     "recorded_at_utc": "2026-12-24T19:38:35.730473+00:00",
     "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
     "renderer_edits_in_the_vulkan_lane": {
-      "decision": "The edits of agent a776513b605e86029 in src/frontend/handshake_native/vulkan-renderer in the Vulkan lane copy, the fault seam and two counters, only under the feature fault-seam, count as MT-203 work. MT-213.json#/execution/forbidden_write_paths/1 forbids that folder to MT-213 and stays as it is.",
+      "decision": "All four renderer edits of agent a776513b605e86029 in src/frontend/handshake_native/vulkan-renderer in the Vulkan lane copy, compared with dc61ad3f5, count as MT-203 work, and the reviewer looks at all four. MT-213.json#/execution/forbidden_write_paths/1 forbids that folder to MT-213 and stays as it is.",
       "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-213/vulkan-lane/h, detached HEAD",
       "covered_edits": [
+        "374568358, always active: src/vulkan/present/swapchain.rs, the swapchain size stays within the maximum of the surface, with a unit test",
+        "007cd0298, test code only: tests/support/present_cases.rs, pacing of one present test",
         "0289adf76 (not compiled yet): Cargo.toml, src/lib.rs, src/vulkan.rs, src/vulkan/fault.rs, src/vulkan/queue.rs; feature fault-seam, function lose_next_submissions(count)",
         "not committed on 2026-12-24: src/lib.rs, src/vulkan/fault.rs, src/vulkan/open.rs; counters INSTANCES and DEVICES, read through created()"
       ],
-      "other_edits_not_named_in_the_decision": [
-        "374568358, always active, not under the feature: src/vulkan/present/swapchain.rs, the swapchain size stays within the maximum of the surface, with a unit test",
-        "007cd0298, test code only: tests/support/present_cases.rs"
-      ]
+      "correction": {
+        "corrected_at_utc": "2026-12-24T19:39:46.648415+00:00",
+        "reason": "The first version said that the edits are only under the feature fault-seam. That is true for the fault seam and the two counters, not for the other two.",
+        "previous": {
+          "decision": "The edits of agent a776513b605e86029 in src/frontend/handshake_native/vulkan-renderer in the Vulkan lane copy, the fault seam and two counters, only under the feature fault-seam, count as MT-203 work. MT-213.json#/execution/forbidden_write_paths/1 forbids that folder to MT-213 and stays as it is.",
+          "covered_edits": [
+            "0289adf76 (not compiled yet): Cargo.toml, src/lib.rs, src/vulkan.rs, src/vulkan/fault.rs, src/vulkan/queue.rs; feature fault-seam, function lose_next_submissions(count)",
+            "not committed on 2026-12-24: src/lib.rs, src/vulkan/fault.rs, src/vulkan/open.rs; counters INSTANCES and DEVICES, read through created()"
+          ],
+          "other_edits_not_named_in_the_decision": [
+            "374568358, always active, not under the feature: src/vulkan/present/swapchain.rs, the swapchain size stays within the maximum of the surface, with a unit test",
+            "007cd0298, test code only: tests/support/present_cases.rs"
+          ],
+          "basis_of_judgement": "MT-203 is judged on the literal text of its acceptance criteria. Gaps G203-A3, G203-A4 and G203-A5 stay open and belong to MT-198 and MT-222."
+        }
+      }
     },
     "basis_of_judgement": {
-      "decision": "MT-203 is judged on the literal text of its acceptance criteria. Gaps G203-A3, G203-A4 and G203-A5 stay open and belong to MT-198 and MT-222.",
-      "reason_given": "The Studio asset of MT-198 and MT-222 is paused by the Operator, as stated by the host lead."
+      "decision": "MT-203 is judged on the literal text of its acceptance criteria. Gaps G203-A3, G203-A4 and G203-A5 stay open and belong to MT-198 and MT-222. No acceptance criterion of MT-203 names G203-A1 to A5. AC203-2 covers the old GUI as well and stays open until the cutover.",
+      "reason_given": "The Studio asset of MT-198 and MT-222 is paused by the Operator, as stated by the host lead.",
+      "checked": "The seven criteria were read: none names a gap id. That AC203-2 covers the old GUI and waits for the cutover is the reading of the host lead; the criterion says \"all affected modules\"."
     }
   }
 }

@@ -47,7 +47,7 @@
     "title": "Toolkit-free host ports for Argus actions, snapshots, capture and the UI heartbeat",
     "group": "GUI-VULKAN",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "parent": {
     "wp_contract_revision": 1,
@@ -233,7 +233,11 @@
       "src/frontend/handshake_host_ports/palmistry_launch/**",
       "src/frontend/handshake_native/src/diagnostics/palmistry_launch.rs (extraction with release only: the file is also in MT-175 and MT-199 scope; one named writer and a recorded release are required)",
       "src/frontend/handshake_native/tests/test_palmistry_launch.rs (S8 include_str retarget only, WP012-S8-TEST-RETARGET-20261127)",
-      "src/frontend/handshake_native/tests/test_crash_client_install.rs (S8 include_str retarget only, WP012-S8-TEST-RETARGET-20261127)"
+      "src/frontend/handshake_native/tests/test_crash_client_install.rs (S8 include_str retarget only, WP012-S8-TEST-RETARGET-20261127)",
+      "src/frontend/handshake_native/tests/test_mcp_conformance.rs (#/host_lead_decision_20261224_paths)",
+      "src/frontend/handshake_native/tests/test_backend_down_responsive.rs (two include_str paths only, #/host_lead_decision_20261224_paths)",
+      "src/frontend/handshake_native/src/manual_content_editors.rs (manual entry of MT-215 only, #/host_lead_decision_20261224_paths)",
+      "src/backend/handshake_core/src/user_manual/** (manual entry of MT-215 and the manual version only, #/host_lead_decision_20261224_paths)"
     ],
     "forbidden_write_paths": [
       ".GOV/**",
@@ -840,7 +844,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-24T19:39:46.648415+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-214.json",
@@ -3243,5 +3247,32 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_decision_20261224_paths": {
+    "recorded_at_utc": "2026-12-24T19:39:46.648415+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "added_write_paths": [
+      "src/frontend/handshake_native/tests/test_mcp_conformance.rs (#/host_lead_decision_20261224_paths)",
+      "src/frontend/handshake_native/tests/test_backend_down_responsive.rs (two include_str paths only, #/host_lead_decision_20261224_paths)",
+      "src/frontend/handshake_native/src/manual_content_editors.rs (manual entry of MT-215 only, #/host_lead_decision_20261224_paths)",
+      "src/backend/handshake_core/src/user_manual/** (manual entry of MT-215 and the manual version only, #/host_lead_decision_20261224_paths)"
+    ],
+    "why": {
+      "test_mcp_conformance.rs": "AC215-2: it runs the shared conformance suite against the egui host.",
+      "test_backend_down_responsive.rs": "It reads src/mcp/server.rs and src/mcp/binding.rs as text (lines 2062 and 2073 in the lane copy ports-1); their code moves to the mcp_wire crate. Only these two paths change, nothing that the test asks.",
+      "manual entry": "#/user_manual_obligation requires it in the same change and names both places."
+    },
+    "release": {
+      "files": [
+        "src/frontend/handshake_native/src/mcp/**",
+        "src/frontend/handshake_native/src/accessibility/**"
+      ],
+      "released_to": "MT-215, for the extraction (steps S3, S4 and S6)",
+      "released_by": "host lead for MT-212",
+      "rule_checked_in_mt212": "MT-212.json lists accessibility/registry.rs and mcp/action.rs, argus.rs, binding.rs, screenshot.rs and tools.rs as its paths and calls them potential paths, \"not an active write lease\" (#/execution/path_authority). It has no rule that forbids the release. Its only earlier release to MT-215 is #/native_manifest_release_20261127 for Cargo.toml and Cargo.lock. The rule that asks for a recorded release is in this contract (#/execution/start_precondition and #/execution/shared_resource_locks/1); this record is that release.",
+      "claims": "The claim and the status of MT-212 are unchanged."
+    },
+    "earlier_decision": "#/operator_decision_20261127_s8_phase_b/test_retarget says that test_backend_down_responsive.rs is not edited; packet.json#/operator_decisions_20261127_s8_phase_b/decisions/0/not_edited gives the reason for line 1076, an entry of the proof path list of MT-088. That is the limit of step S8 and stays valid: line 1076 is not edited. The two include paths here belong to step S6. In 2026-11 the Operator was asked before MT-215 changed include paths in tests of other MTs; this decision is by the host lead only.",
+    "unchanged": "Status, acceptance criteria and forbidden paths, among them no change to the MCP wire JSON, permission checks or lease semantics."
   }
 }
