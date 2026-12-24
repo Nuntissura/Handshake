@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-224",
   "created_at_utc": "2026-12-11T14:52:58Z",
-  "updated_at_utc": "2026-12-11T14:52:58Z",
+  "updated_at_utc": "2026-12-24T20:55:20Z",
   "identity": {
     "mt_id": "MT-224",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Delegated agent launch with an issued limited child identity",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -989,5 +989,18 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "note_20261224_model_tool_loop": {
+    "recorded_at_utc": "2026-12-24T20:55:20Z",
+    "source": "Text of the MT-224 agent a35bd9879cb7e8c89, on the order of the host lead as he states; not an Operator decision. Checked by the papers agent af7b957f013b5deab at R/app-desktop-join-1 1074f2baf, read only.",
+    "subject": "Model tool loop (a model in a chat calling tools itself).",
+    "what_it_is": "A multi-turn chat run in which the model is offered tool definitions, answers with tool calls, gets their results back and continues.",
+    "today": "No chat runtime of Handshake offers this itself today: model_runtime/cloud/anthropic_byok.rs:1116 says tool_use is \"not used here\", openai_byok.rs:1274 maps tool_calls to a plain stop, and local structured decoding is refused (model_runtime/llama_cpp/generate.rs:134, candle/generate.rs:191). The lanes over a vendor CLI are different: that CLI calls its own tools, and Handshake only reads those events (cloud/cli_bridge_runtime.rs, cloud/agent_activity.rs).",
+    "owner": "Not MT-224. No MT-224 criterion asks for it: AC224-1/2/4/7 ask for issued child launches and AC224-3/8 for a steer over a durable queued instruction. The loop belongs to multi-model orchestration.",
+    "spec": "Master Spec v02.232, 4.3.9.16.3 (Multi-Turn Chat Adapter, with tools in the request and tool_calls in the answer) and 4.3.9.16.4 (Tool Calling Schema).",
+    "folded_into": "The stub WP-1-Provider-Feature-Coverage-Agentic-Ready-v1 is SUPERSEDED on the task board and folded into WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 (IN_PROGRESS), MT-002, 003, 004 and 009. Preserved acceptance in its bundled-stubs.json: \"At least one provider path supports multi-turn streaming tool loops without bypassing ToolGate or Tool Registry.\"",
+    "open_there": "None of those four MTs names the multi-turn loop itself. The nearest is MT-003 #/scope/acceptance_criteria/6, which routes the tool calls of tool-capable lanes through checks, logging, execution and result capture.",
+    "relation": "The delegated child launch and the steer endpoint that MT-224 is to build (not built yet) are the entrance that the loop uses later. A start or steer made by a model goes through them, with the same rights checks.",
+    "unchanged": "Status, criteria, paths and proof."
   }
 }
