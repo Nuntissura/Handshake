@@ -570,8 +570,12 @@ impl PersonRunLimits {
         })
     }
 
-    /// The budget in force: `built` with the set limits. The loop cap of `built` can only be lowered.
+    /// The budget in force: `built` with the set limits. A set limit never raises a token, cost, memory,
+    /// work-unit or loop cap that `built` already has.
     pub fn applied_to(self, built: RunBudget) -> RunBudget {
+        fn tighter<T: Ord>(set: Option<T>, built: Option<T>) -> Option<T> {
+            set.into_iter().chain(built).min()
+        }
         let max_concurrent = self.max_concurrent.unwrap_or(built.max_concurrent);
         RunBudget {
             max_concurrent,
@@ -581,14 +585,16 @@ impl PersonRunLimits {
             max_lifetime_spawns: self
                 .max_lifetime_spawns
                 .map_or(built.max_lifetime_spawns, |set| set.min(built.max_lifetime_spawns)),
-            max_total_tokens: self.max_total_tokens.or(built.max_total_tokens),
-            max_total_cost_micros: self.max_total_cost_micros.or(built.max_total_cost_micros),
-            max_committed_memory_bytes: self
-                .max_committed_memory_bytes
-                .or(built.max_committed_memory_bytes),
-            max_concurrent_work_units: self
-                .max_concurrent_work_units
-                .or(built.max_concurrent_work_units),
+            max_total_tokens: tighter(self.max_total_tokens, built.max_total_tokens),
+            max_total_cost_micros: tighter(self.max_total_cost_micros, built.max_total_cost_micros),
+            max_committed_memory_bytes: tighter(
+                self.max_committed_memory_bytes,
+                built.max_committed_memory_bytes,
+            ),
+            max_concurrent_work_units: tighter(
+                self.max_concurrent_work_units,
+                built.max_concurrent_work_units,
+            ),
             refuse_saturated_cold_start: self.max_concurrent_cold_starts.is_some()
                 || built.refuse_saturated_cold_start,
         }
