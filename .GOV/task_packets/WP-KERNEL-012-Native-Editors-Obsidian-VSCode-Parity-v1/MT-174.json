@@ -6499,13 +6499,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-174",
   "created_at_utc": "2026-10-10T04:43:44.287718+00:00",
-  "updated_at_utc": "2026-12-24T20:20:52.687690+00:00",
+  "updated_at_utc": "2026-12-24T20:21:10.872637+00:00",
   "identity": {
     "mt_id": "MT-174",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Reconcile shared core/bootstrap/manifests import paths",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "closure_unit": {
     "outcome": "Reconcile shared core/bootstrap/manifests import paths",
@@ -6577,7 +6577,9 @@
       "src/backend/handshake_core/src/storage/surreal/schema.rs",
       "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs (#/host_lead_decision_20261224_extraction_paths)",
       "src/backend/handshake_core/src/model_runtime/llama_cpp/** (#/host_lead_decision_20261224_extraction_paths)",
-      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)"
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction/tests.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/tests/llama_cpp_generate_tests.rs (one assertion, #/host_lead_decision_20261224_extraction_paths)"
     ],
     "forbidden_write_paths": [
       ".GOV/**",
@@ -9072,7 +9074,9 @@
       "src/backend/handshake_core/src/storage/surreal/schema.rs",
       "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs (#/host_lead_decision_20261224_extraction_paths)",
       "src/backend/handshake_core/src/model_runtime/llama_cpp/** (#/host_lead_decision_20261224_extraction_paths)",
-      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)"
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction/tests.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/tests/llama_cpp_generate_tests.rs (one assertion, #/host_lead_decision_20261224_extraction_paths)"
     ],
     "forbidden_paths": [
       ".GOV/**",
@@ -13524,7 +13528,9 @@
     "added_write_paths": [
       "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs (#/host_lead_decision_20261224_extraction_paths)",
       "src/backend/handshake_core/src/model_runtime/llama_cpp/** (#/host_lead_decision_20261224_extraction_paths)",
-      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)"
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/src/capability_registry_workflow/extraction/tests.rs (#/host_lead_decision_20261224_extraction_paths)",
+      "src/backend/handshake_core/tests/llama_cpp_generate_tests.rs (one assertion, #/host_lead_decision_20261224_extraction_paths)"
     ],
     "already_listed": "src/backend/handshake_core/src/llm/mod.rs",
     "why": "The extraction job runs on the person's engine profile, with the model's chat template and forced JSON. Found by a802683575759e213.",
@@ -13541,7 +13547,7 @@
         "MT-172 (single files)",
         "MT-196 (model_runtime/**)"
       ],
-      "rule": "One writer per file at a time."
+      "rule": "One writer per file at a time. Host lead, 2026-12-24: a802683575759e213 starts only after the word of a1efb8a726a9fbda7 and tells the two others."
     },
     "unchanged": "Status, claim and acceptance criteria.",
     "authority": "packet.json#/operator_words_20261224_decide_with_the_team"
