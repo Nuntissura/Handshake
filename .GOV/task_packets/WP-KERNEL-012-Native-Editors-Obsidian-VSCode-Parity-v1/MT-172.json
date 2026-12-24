@@ -68520,5 +68520,15 @@
     "limits": "at most three store tests at once, each with a store of its own; sign-in tests one by one, removing only their own vault entries; the jail test alone; no other handshake_core.exe",
     "later_patches": "editor-14 is expected to change only the desktop app; results of handshake_core tests stay valid if no input of theirs changes",
     "a_red": "runs once more alone; the repair goes to its author at once while the rest goes on"
+  },
+  "operator_direction_20261224_remove_old_tests": {
+    "date": "2026-12-24",
+    "operator_verbatim": [
+      "how come that so many mistakes and errors keep showing up in created tests. i feel we are waisting more time fixing tests scripts than the actual app",
+      "clean up the repo for every old testfile, i feel this is something i never have asked or thought about because to me tests files and proofs is temporary and i assumed you would delete them but you do not. so have an agent delete or move all tests files, for the app and repo. delete, if that does not work, move it to the bin."
+    ],
+    "on_disk": "one agent lists old results, logs, test databases, clones and unused compiler targets with exact paths; the host lead checks the list; then they are deleted, or moved to the Recycle Bin if a delete fails. Not touched: what the running builds use, the trial copy, work of other packets, the Operator's own files, anything holding the only copy of source or designs.",
+    "in_the_app": "one agent cuts the test code in a clone of its own. A test stays only if it proves something the user notices, protects data or access, is in the short selection of MT-172, or is named by an open microtask and useful. The cut lands right after MT-172 has passed, because the build now running uses these files.",
+    "rule_from_now": "a new test only when it proves something the user notices or protects data or access, and it runs at once; a test that only checks how code is built inside is deleted, not repaired; results of a round are removed when its microtask has its verdict"
   }
 }
