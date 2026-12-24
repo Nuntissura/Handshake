@@ -174,7 +174,7 @@
       "validation_boundary": "KERNEL_BUILDER issues NO PASS verdict. Only a WP Validator or Integration Validator may transition READY_FOR_VALIDATION_V4 -> COMPLETED."
     },
     "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "Host lead: close validation_v8_20261224.open_gap, then WP_VALIDATOR judges that alone.",
     "status_before_remediation_v6": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -1413,5 +1413,91 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "validation_v8_20261224": {
+    "verdict": "INCONCLUSIVE",
+    "at": "2026-12-24T18:36:28Z",
+    "validated_by": "WP_VALIDATOR independent subagent a532b3270a00579e8; wrote none of this code",
+    "recorded_by": "the validator, on order of the host lead",
+    "candidate": {
+      "commit": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+      "tree": "61bdb840375381ea347e16288ced94da1800a70a",
+      "same_code": "git diff 161e7eb7 4f02a6b8 -- src app is empty. The backend program of the round was built from 4e540a4b (el7/core.json, sha256 4635251818987d2165b9fd4687b171b2ef9f6f64fc8593381b2f53bbfa8afb87) and git diff 4e540a4b 4f02a6b8 -- src/backend is empty."
+    },
+    "results": {
+      "rows": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el7/results.tsv",
+      "sha256": "0a597dbdef06ffa68b7731536460f8ce21261b3a4330a4555fbd848f29b1728b",
+      "run_folders": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el7/<nnnn>"
+    },
+    "earlier_evidence": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+      "entry": "verdicts/MT-074",
+      "sha256": "10d1632288681e01f755c06300f652eb4496492163a5a702c9b772dfca64e264",
+      "note": "First reading of the same day at faf3d965; the file also holds other MTs."
+    },
+    "yardstick": "Acceptance criteria and the open points of the last verdict only (MT-172.json#/operator_direction_20261224_no_invented_criteria).",
+    "criteria": [
+      {
+        "id": "four proofs registered",
+        "result": "met",
+        "evidence": "OP-01..OP-04 ran by name (el7/0795 to 0798)."
+      },
+      {
+        "id": "manifest with 4 entries",
+        "result": "met",
+        "evidence": "4 entries with all fields, read; surface anchor and readiness manifest tests green (0556, 0557)."
+      },
+      {
+        "id": "OP-01",
+        "result": "met",
+        "evidence": "el7/0795 green; embed sha256 equals the routed bytes."
+      },
+      {
+        "id": "OP-02",
+        "result": "met",
+        "evidence": "el7/0796 green; calendar binding persists."
+      },
+      {
+        "id": "OP-03",
+        "result": "met",
+        "evidence": "el7/0797 green; reverse lookup lists the note."
+      },
+      {
+        "id": "OP-04",
+        "result": "met",
+        "evidence": "el7/0798 green; its 6 action receipts are applied, 0 indeterminate."
+      },
+      {
+        "id": "no mocks, no second store",
+        "result": "met",
+        "evidence": "other_pillar_no_local_store_no_fake_db (0554), product API only (0750)."
+      },
+      {
+        "id": "no src edits by this MT",
+        "result": "met",
+        "evidence": "By reading, as in the first reading."
+      },
+      {
+        "id": "typed blockers",
+        "result": "met",
+        "evidence": "No FAIL and no untyped blocker in the manifest."
+      },
+      {
+        "id": "manifest has 0 FAIL after a full passing run",
+        "result": "met",
+        "evidence": "Read."
+      },
+      {
+        "id": "idempotent: a second run gives the same results",
+        "result": "not shown",
+        "evidence": "OP-01..OP-04 ran once on 4f02a6b8."
+      }
+    ],
+    "open_gap": "One second run of the four OP proofs on the same build (PC-074-01 again), same results and no left rows.",
+    "next": "Judge only open_gap; the criteria marked met stay settled unless their inputs change.",
+    "told_openly": [
+      "PostgreSQL wording is superseded by the packet storage contract (embedded SurrealDB).",
+      "PC-FAULT-001 (memory) is open on this computer. The test programs of this round were not built a second time and compared (CX-VERIFY-007 d)."
+    ]
   }
 }

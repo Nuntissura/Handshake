@@ -84,12 +84,12 @@
   },
   "lifecycle": {
     "active": false,
-    "validator_verdict": "BLOCKED",
+    "validator_verdict": "PASS_V4 (validation_v4_20261224)",
     "claimed_by": "KERNEL_BUILDER-20260812-113007",
-    "completed_by": null,
+    "completed_by": "WP_VALIDATOR a532b3270a00579e8",
     "created_by": "KERNEL_BUILDER-20260812-113007",
-    "status": "BLOCKED",
-    "blocked_on": "MT-117 (AC-130-2 folded into MT-117 AC-117-4; UserManual chip contract folded into MT-117 AC-117-6; WP012-OPERATOR-OWNERSHIP-20261002)",
+    "status": "PASS_V4",
+    "blocked_on": null,
     "depends_on": [
       "MT-117"
     ],
@@ -114,7 +114,7 @@
     "validated_by": "WP_VALIDATOR-SOL-MEDIUM",
     "validated_at_utc": "2026-09-26T15:51:00Z",
     "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "none",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_by": "KERNEL_BUILDER-C1",
     "ready_for_validation_transition": {
@@ -941,5 +941,50 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "validation_v4_20261224": {
+    "verdict": "PASS_V4",
+    "at": "2026-12-24T18:36:28Z",
+    "validated_by": "WP_VALIDATOR independent subagent a532b3270a00579e8; wrote none of this code",
+    "recorded_by": "the validator, on order of the host lead",
+    "candidate": {
+      "commit": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+      "tree": "61bdb840375381ea347e16288ced94da1800a70a",
+      "same_code": "git diff 161e7eb7 4f02a6b8 -- src app is empty. The backend program of the round was built from 4e540a4b (el7/core.json, sha256 4635251818987d2165b9fd4687b171b2ef9f6f64fc8593381b2f53bbfa8afb87) and git diff 4e540a4b 4f02a6b8 -- src/backend is empty."
+    },
+    "results": {
+      "rows": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el7/results.tsv",
+      "sha256": "0a597dbdef06ffa68b7731536460f8ce21261b3a4330a4555fbd848f29b1728b",
+      "run_folders": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el7/<nnnn>"
+    },
+    "earlier_evidence": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+      "entry": "verdicts/MT-130",
+      "sha256": "10d1632288681e01f755c06300f652eb4496492163a5a702c9b772dfca64e264",
+      "note": "First reading of the same day at faf3d965; the file also holds other MTs."
+    },
+    "yardstick": "Acceptance criteria and the open points of the last verdict only (MT-172.json#/operator_direction_20261224_no_invented_criteria).",
+    "criteria": [
+      {
+        "id": "AC-130-1",
+        "result": "met",
+        "evidence": "operator_decision_20260914: RATIFIED_BY_OPERATOR, existing chip contract. It was ratified after the code moved; the Operator accepted that."
+      },
+      {
+        "id": "AC-130-2",
+        "result": "met",
+        "evidence": "OP-01..OP-04 green with finish_require_no_indeterminate (el7/0795 to 0798); their four canonical Argus files hold 13 action receipts, all applied (4, 2, 1, 6), 0 indeterminate. Every canonical action binds a terminal predicate (0552); mt117_bounded_completion_tests (0031 to 0036)."
+      },
+      {
+        "id": "AC-130-3",
+        "result": "met",
+        "evidence": "reserved_token_parser closed-token test (0251); calendar daily_journal_panel_accesskit_nodes_present (0460) and open_or_create_daily_note live (0765), not deferred. canonical_argus_driver.rs is not changed by MT-117/130."
+      }
+    ],
+    "open_gap": "none",
+    "told_openly": [
+      "The former blocked_on MT-117 is not a condition of any MT-130 criterion; the manual statement folded out of MT-130 is MT-117 AC-117-6.",
+      "PC-FAULT-001 (memory) is open on this computer. The test programs of this round were not built a second time and compared (CX-VERIFY-007 d)."
+    ]
   }
 }

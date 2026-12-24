@@ -48,7 +48,7 @@
     "validated_by": "WP_VALIDATOR-C7V-20260923-2345",
     "validated_at_utc": "2026-09-23T23:38:21.613Z",
     "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "Host lead: close validation_v3_20261224.open_gap, then WP_VALIDATOR judges that alone.",
     "blocked_on": "end-of-WP MT-127 AC-127-3 separate governed ignored proofs (including controlled interactive desktop), AC-127-4 exclusive-host fat-LTO release packaging, and AC-127-6 final same-configuration full native sweep",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
@@ -3441,5 +3441,67 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "validation_v3_20261224": {
+    "verdict": "INCONCLUSIVE",
+    "at": "2026-12-24T18:36:28Z",
+    "validated_by": "WP_VALIDATOR independent subagent a532b3270a00579e8; wrote none of this code",
+    "recorded_by": "the validator, on order of the host lead",
+    "candidate": {
+      "commit": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+      "tree": "61bdb840375381ea347e16288ced94da1800a70a",
+      "same_code": "git diff 161e7eb7 4f02a6b8 -- src app is empty. The backend program of the round was built from 4e540a4b (el7/core.json, sha256 4635251818987d2165b9fd4687b171b2ef9f6f64fc8593381b2f53bbfa8afb87) and git diff 4e540a4b 4f02a6b8 -- src/backend is empty."
+    },
+    "results": {
+      "rows": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el7/results.tsv",
+      "sha256": "0a597dbdef06ffa68b7731536460f8ce21261b3a4330a4555fbd848f29b1728b",
+      "run_folders": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el7/<nnnn>"
+    },
+    "earlier_evidence": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+      "entry": "verdicts/MT-127",
+      "sha256": "10d1632288681e01f755c06300f652eb4496492163a5a702c9b772dfca64e264",
+      "note": "First reading of the same day at faf3d965; the file also holds other MTs."
+    },
+    "yardstick": "Acceptance criteria and the open points of the last verdict only (MT-172.json#/operator_direction_20261224_no_invented_criteria).",
+    "criteria": [
+      {
+        "id": "AC-127-1",
+        "result": "met",
+        "evidence": "ac_127_1_routing has 20 rows, each with owner, first panic message and file:line."
+      },
+      {
+        "id": "AC-127-2",
+        "result": "met",
+        "evidence": "Typed blockers naming the missing input; block_collection_view and interconnect binaries ran in this round."
+      },
+      {
+        "id": "AC-127-3",
+        "result": "not shown",
+        "evidence": "Of the four ignored proofs only test_no_silent_hang_end_to_end ran green (el7/0749). test_drawer_integration did not run (repaired for the next version, 8f3e80b4f); test_focus_audit_live and test_mt108_argus_matrix did not run. test_e7_knowledge_accesskit_argus is green."
+      },
+      {
+        "id": "AC-127-4",
+        "result": "not shown",
+        "evidence": "bundled_deps_audit and installer_build_smoke have not run."
+      },
+      {
+        "id": "AC-127-5",
+        "result": "met",
+        "evidence": "By reading 58f163071: the three narrowed checks are restored; test_menu_wireup and test_manual_pane_editors green."
+      },
+      {
+        "id": "AC-127-6",
+        "result": "not shown",
+        "evidence": "The final full sweep has not run; el7 is a selection."
+      }
+    ],
+    "open_gap": "The end-of-WP runs: the three remaining ignored proofs (AC-127-3), the two release build binaries on an otherwise idle computer (AC-127-4) and the final full sweep with the same configuration and totals (AC-127-6).",
+    "next": "Judge only open_gap; the criteria marked met stay settled unless their inputs change.",
+    "told_openly": [
+      "The only two rows the table tags to MT-127 are green; that does not cover the MT.",
+      "The first reading of today (faf3d965) was FAIL on AC-127-1 because of 12 unrouted rows; the routing table has been completed since.",
+      "PC-FAULT-001 (memory) is open on this computer. The test programs of this round were not built a second time and compared (CX-VERIFY-007 d)."
+    ]
   }
 }

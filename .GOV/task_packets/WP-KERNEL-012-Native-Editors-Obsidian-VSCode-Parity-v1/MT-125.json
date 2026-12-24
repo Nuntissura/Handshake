@@ -61,7 +61,7 @@
     "validated_by": "WP_VALIDATOR-N1B-20260916-113023",
     "validated_at_utc": "2026-09-16T23:19:54.810Z",
     "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "Host lead: close validation_v3_20261224.open_gap, then WP_VALIDATOR judges that alone.",
     "status_before_remediation_v2": "PARTIAL_PENDING_OPERATOR_DECISION",
     "prior_validator_verdict": "PARTIAL_V2",
     "blocked_on": "end-of-WP proof run per operator_decision_2026_09_24 (RED half (fix reverted, test must fail))"
@@ -690,5 +690,61 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "validation_v3_20261224": {
+    "verdict": "INCONCLUSIVE",
+    "at": "2026-12-24T18:36:28Z",
+    "validated_by": "WP_VALIDATOR independent subagent a532b3270a00579e8; wrote none of this code",
+    "recorded_by": "the validator, on order of the host lead",
+    "candidate": {
+      "commit": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+      "tree": "61bdb840375381ea347e16288ced94da1800a70a",
+      "same_code": "git diff 161e7eb7 4f02a6b8 -- src app is empty. The backend program of the round was built from 4e540a4b (el7/core.json, sha256 4635251818987d2165b9fd4687b171b2ef9f6f64fc8593381b2f53bbfa8afb87) and git diff 4e540a4b 4f02a6b8 -- src/backend is empty."
+    },
+    "results": {
+      "rows": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el7/results.tsv",
+      "sha256": "0a597dbdef06ffa68b7731536460f8ce21261b3a4330a4555fbd848f29b1728b",
+      "run_folders": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el7/<nnnn>"
+    },
+    "earlier_evidence": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/verdicts-20261224/editor-verdicts.json",
+      "entry": "verdicts/MT-125",
+      "sha256": "10d1632288681e01f755c06300f652eb4496492163a5a702c9b772dfca64e264",
+      "note": "First reading of the same day at faf3d965; the file also holds other MTs."
+    },
+    "yardstick": "Acceptance criteria and the open points of the last verdict only (MT-172.json#/operator_direction_20261224_no_invented_criteria).",
+    "criteria": [
+      {
+        "id": "AC-125-1",
+        "result": "met",
+        "evidence": "two_workspaces_route_terminal_and_model_seed_to_their_own_canonical_roots green (el7/0582); no std::env::current_dir() left in src/app.rs."
+      },
+      {
+        "id": "AC-125-2",
+        "result": "met",
+        "evidence": "el7/0582 with two workspaces; mt125_sourceless_code_targets_use_chosen_workspace_root_never_process_cwd (0654)."
+      },
+      {
+        "id": "AC-125-3",
+        "result": "met",
+        "evidence": "el7/0582 covers the model folder dialog seed."
+      },
+      {
+        "id": "AC-125-4",
+        "result": "met",
+        "evidence": "workspace_without_root_fails_typed_and_operator_visible (el7/0585) and removed-while-dialog-open (0583)."
+      },
+      {
+        "id": "AC-125-5",
+        "result": "not shown",
+        "evidence": "No accepted red run with the resolution reverted to std::env::current_dir() (operator_decision_2026_09_24: at the end of the WP)."
+      }
+    ],
+    "open_gap": "AC-125-5: one run with the workspace-root resolution reverted to std::env::current_dir(), where the two-workspace test must fail.",
+    "next": "Judge only open_gap; the criteria marked met stay settled unless their inputs change.",
+    "told_openly": [
+      "Two reds are tagged to MT-125 and neither is one of its criteria: run_menu_terminal_click_surfaces_endpoint_missing_status_node (el7/0579, test fault: app opened signed out) and the MT-079 mounted pane lifecycle (el7/0652, code_editor_toggle_wrap).",
+      "PC-FAULT-001 (memory) is open on this computer. The test programs of this round were not built a second time and compared (CX-VERIFY-007 d)."
+    ]
   }
 }
