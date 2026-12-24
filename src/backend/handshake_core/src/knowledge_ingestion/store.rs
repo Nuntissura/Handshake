@@ -27,11 +27,13 @@ const RECEIPTS: &str = "knowledge_ingestion_receipts";
 /// because no login may delete a span. It repeats the conditions under which the user may create these spans; if one
 /// fails, or a new span is refused, the old spans stay. The loop is `fn::mt120_index_source_write` of the schema for
 /// `$login`: any valid grant will do, as in `fn::mt109_has_grant` and `fn::mt109_has_workspace_access`.
+/// The first IF needs its function call: SurrealDB 3.2.0 runs an IF without a call or a data statement without a
+/// database, and then reading a field of the record `$source` fails with "Specify a database to use".
 const REPLACE_SPANS_OF_SIGNED_IN_USER: &str = "\
-    IF $source.workspace_id != $workspace OR !($source.source_kind IN ['file', 'rich_document']) \
+    IF !fn::mt109_session_lineage_live($login) \
+        OR $source.workspace_id != $workspace OR !($source.source_kind IN ['file', 'rich_document']) \
         OR $receipt.source_id != $source OR $receipt.workspace_id != $workspace { \
         THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
-    IF !fn::mt109_session_lineage_live($login) { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
     FOR $right IN [ \
         { kind: 'knowledge_source', external: record::id($source), action: 'update', capability: 'memory.propose' }, \
         { kind: 'workspace', external: record::id($workspace), action: 'read', capability: 'memory.read' }] { \
@@ -61,7 +63,7 @@ const REPLACE_SPANS_OF_SIGNED_IN_USER: &str = "\
         CREATE type::record('knowledge_ingestion_spans', $span.span_id) CONTENT $span; }; \
     SELECT * FROM knowledge_ingestion_spans WHERE source_id = $source ORDER BY span_index;";
 /// The position of the last statement, which returns the new spans.
-const REPLACED_SPANS: usize = 5;
+const REPLACED_SPANS: usize = 4;
 static REPAIR_MUTATION_LOCK: Mutex<()> = Mutex::const_new(());
 
 fn thing(table: &str, key: &str) -> RecordId {
