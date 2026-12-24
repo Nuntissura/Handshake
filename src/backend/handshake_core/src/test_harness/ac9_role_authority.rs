@@ -462,21 +462,25 @@ impl Ac9RoleAuthorityFixture {
             let runner = runtime.service.validator_runner_runtime_selection(instance)
                 .inspect_err(report_production_fault("ac9_runner_selection", operator_chat_fault_class))
                 .map_err(prerequisite)?;
-            let designation = runtime.service.designate_authenticated_validator(
-                bootstrap, auth.clone(),
-                crate::swarm_orchestration::model_lane::WorkspaceValidatorRunnerDesignationInput {
-                    operation_id: uuid::Uuid::now_v7(),
-                    action: action(),
-                    scope: scope.clone(),
-                    run: binding,
-                    subject,
-                    expected,
-                    retention: designation_retention,
-                    runner,
-                    requested_task_snapshot,
-                },
-            )
+            let input = crate::swarm_orchestration::model_lane::WorkspaceValidatorRunnerDesignationInput {
+                operation_id: uuid::Uuid::now_v7(),
+                action: action(),
+                scope: scope.clone(),
+                run: binding,
+                subject,
+                expected,
+                retention: designation_retention,
+                runner,
+                requested_task_snapshot,
+            };
+            // The route of the app names a validator outside of the storage scope of a caller. Tests produce the roles
+            // inside of one, and a task of its own does not inherit it.
+            let (service, owner, owner_auth) = (runtime.service.clone(), bootstrap.clone(), auth.clone());
+            let designation = tokio::spawn(async move {
+                service.designate_authenticated_validator(&owner, owner_auth, input).await
+            })
             .await
+            .map_err(prerequisite)?
             .inspect_err(report_production_fault("ac9_designation", operator_chat_fault_class))
             .inspect_err(|error| {
                 let _ = AC9_DESIGNATION_PROBE.try_with(|_| report_designation_fault(error));
