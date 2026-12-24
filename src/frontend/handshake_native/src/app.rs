@@ -39813,7 +39813,7 @@ impl HandshakeApp {
         if !restarted || !self.workspace_activation.required() {
             return;
         }
-        // A workspace chosen while the backend was down waits here; it comes before the earlier one.
+        // A workspace chosen while the backend was down waits here.
         let chosen = self.workspace_activation.take_desired();
         let asked = self
             .workspace_activation
@@ -39827,7 +39827,9 @@ impl HandshakeApp {
             .workspace_activation
             .has_committed_workspace()
             .then(|| self.active_project_id.clone());
-        if let Some(workspace) = chosen.or(asked).or(open) {
+        // The earlier workspace opens first, so that its unsaved text can be stored. A later choice waits behind
+        // it and is opened next, as in every switch.
+        for workspace in open.into_iter().chain(asked).chain(chosen) {
             self.request_workspace_activation(&workspace);
             if let Some(index) = self.workspace_activation.requests().len().checked_sub(1) {
                 let mut request = self.workspace_activation.take_request(index);
