@@ -4777,7 +4777,9 @@
     "delegated_launch_addition_ref": "packet.json#/operator_decisions_20261211_delegated_launch",
     "authored_count_note_20261211": "Numeric MT contract files: 216 before and 217 after the MT-224 addition; authored_count above is historical and unchanged.",
     "flight_recorder_surrealdb_addition_ref": "packet.json#/operator_decisions_20261214_flight_recorder_surrealdb",
-    "authored_count_note_20261214": "Numeric MT contract files: 217 before and 218 after the MT-225 addition; authored_count above is historical and unchanged."
+    "authored_count_note_20261214": "Numeric MT contract files: 217 before and 218 after the MT-225 addition; authored_count above is historical and unchanged.",
+    "chat_turns_addition_ref": "packet.json#/host_lead_20261224_chat_turns_mt",
+    "authored_count_note_20261224": "Numeric MT contract files: 218 before and 219 after the MT-226 addition; authored_count above is historical and unchanged."
   },
   "packet_acceptance_matrix": {
     "schema": "PACKET_ACCEPTANCE_MATRIX_V1",
@@ -16504,6 +16506,31 @@
     "numbering": {
       "allocated": "MT-225",
       "next_unallocated_id": "MT-226"
+    }
+  },
+  "host_lead_20261224_chat_turns_mt": {
+    "recorded_on": "2026-12-24",
+    "recorded_by": "papers agent on the order of the host lead (kernel JSON only; no product code)",
+    "decision": "The host lead opens MT-226 in this work packet: the four points are existing duties of the Master Spec v02.232 without an MT. The Operator did not order it and can still decide otherwise.",
+    "basis_ref": "MT-226.json#/governance_basis",
+    "allocated_mt": "MT-226",
+    "contract_ref": "MT-226.json",
+    "purpose": "Local and cloud chat: the model knows the earlier turns, a hot model stays loaded, Stop ends an answer, the answer appears while it is written.",
+    "depends_on": [],
+    "dependency": "Blocks no other MT. Scope and acceptance of MT-098 and MT-172 are unchanged.",
+    "closure_refs": [
+      "AC226-1",
+      "AC226-2",
+      "AC226-3",
+      "AC226-4"
+    ],
+    "status": "PENDING",
+    "state": "CONTRACT_RECORDED_NOT_STARTED",
+    "open_items_ref": "MT-226.json#/open_items",
+    "historical_counts": "packet.json#/microtasks/contract_glob discovers MT-226.json. mt_plan and tracker arrays are historical and are not rewritten, matching the MT-222 to MT-225 additions.",
+    "numbering": {
+      "allocated": "MT-226",
+      "next_unallocated_id": "MT-227"
     }
   },
   "integration_closeout_obligations": {

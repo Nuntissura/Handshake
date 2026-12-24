@@ -1,0 +1,571 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "artifact_policy": {
+    "authority_surface": "MACHINE_CONTRACT",
+    "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",
+    "projection_creation": "ON_DEMAND_OR_CONTRACT_BOUND",
+    "operator_facing_authority": false,
+    "model_created_markdown_authority_allowed": false
+  },
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-226",
+  "created_at_utc": "2026-12-24T14:26:03Z",
+  "updated_at_utc": "2026-12-24T14:26:03Z",
+  "identity": {
+    "mt_id": "MT-226",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Local and cloud chat: earlier turns, loaded model, Stop, answer while it is written",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "wp_pin": "896f4e15",
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "1.20.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "host lead",
+    "decision_ref": "packet.json#/host_lead_20261224_chat_turns_mt",
+    "reason": "These are existing duties of the Master Spec without an MT in this work packet.",
+    "operator_basis": "Not an Operator order for this MT. The host lead acts under MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof (\"resolve blockers, operator choices and unknowns by deliberating with your team. just make sure not to drop features described in the wp/mt/master spec\").",
+    "operator_can_decide_otherwise": true,
+    "signature": "No signature is asked: the work packet holds its activation signature, and no rule that asks for another signature per MT was found. KB-PREP-003 asks to record the Operator's approval: there is none for this MT, only the delegation in operator_basis."
+  },
+  "context_capsule": {
+    "owning_module": "src/backend/handshake_core/src/swarm_orchestration",
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md -> v02.232",
+      "MT-226.json#/spec_basis/anchors"
+    ],
+    "read_context": [
+      "MT-226.json#/source_evidence",
+      "MT-226.json#/refinement"
+    ],
+    "consumed_capability_refs": [
+      "The chat route and both chat panes of MT-098 and MT-172, unchanged in scope"
+    ],
+    "module_maintenance_refs": [
+      "MT-226.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person holds a real conversation with a local or a cloud model: the model knows the earlier turns, a hot model stays loaded, Stop ends an answer, and the answer appears while it is written.",
+    "requirement_refs": [
+      "MT-226.json#/spec_basis/anchors"
+    ],
+    "acceptance_refs": [
+      "AC226-1",
+      "AC226-2",
+      "AC226-3",
+      "AC226-4"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC226-1",
+        "text": "The model knows the earlier turns of the same chat: a message is sent with the full or windowed history of its chat. When the history does not fit the context window, it is shortened deterministically, configurable per model family. After a restart of Handshake the chat continues from its last message (OI226-1 says for which sign-in). For a cloud model the disclosure and the consent cover the earlier turns that are sent. Turns of another session's thread are not sent."
+      },
+      {
+        "id": "AC226-2",
+        "text": "A local chat model that the loading policy marks as hot stays loaded after an answer, so the next message to it does not load it again. The policy also says which models load on demand and when a model is evicted. Loading and unloading are logged with VRAM/CPU and throughput metrics."
+      },
+      {
+        "id": "AC226-3",
+        "text": "A Stop button in the chat ends the running answer: the model call checks the cancellation flag at tool-call boundaries and between streaming chunks, and the run ends as CANCELLED, not as FAILED."
+      },
+      {
+        "id": "AC226-4",
+        "text": "The answer appears in the chat while it is written: the chunks of the model are shown as they are generated, up to an explicit end-of-stream marker."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Touches the launch path, the cloud consent and the isolation between persons.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "attempts_counted_per_failing_check_not_per_hypothesis": true,
+    "written_diagnosis_required_before_further_attempts": true,
+    "post_diagnosis_runs": {
+      "probe": 1,
+      "confirm": 1
+    },
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_ref": "src/backend/handshake_core/src/swarm_orchestration",
+    "module_change_stage": "host_adaptation",
+    "baseline_commit": "834ac1d7001b35130c2a1cabedf9515d41b950de",
+    "baseline_role": "Read for source_evidence only; read the files again at claim.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "foreground_note": "The one try by hand (MT226-HAND) is the exception.",
+    "depends_on": [],
+    "start_precondition": "The host lead allocates the write paths. MT-098 and MT-172 change the same files, so there is one writer per file at a time.",
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "No write grant yet. Candidates are in scope.allowed_paths.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path not allocated by the host lead at claim time"
+    ],
+    "stop_conditions": [
+      "OI226-1 is open and the work reaches the continuation of a chat under a new sign-in"
+    ]
+  },
+  "proof": {
+    "parent_proof_refs": [],
+    "rule": "At most one test per criterion and one try by hand. No further test is asked for.",
+    "checks": [
+      {
+        "check_id": "MT226-HISTORY",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC226-1"
+        ],
+        "command_or_method": "One test over the chat route with a recording model: two messages in one chat, then a reopened store and a third message; the sent prompt holds the earlier turns. The same test checks that another person's turn is not in the prompt, and that the disclosed cloud payload is the sent payload, earlier turns included.",
+        "expected": "The prompt of message three holds turns one and two; no foreign turn; disclosed and sent payload are the same.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result"
+        ]
+      },
+      {
+        "check_id": "MT226-LOADED",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC226-2"
+        ],
+        "command_or_method": "One test: two messages to a hot local model in one chat; count the load events.",
+        "expected": "One load event with its metrics, two answers.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result"
+        ]
+      },
+      {
+        "check_id": "MT226-STOP",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC226-3"
+        ],
+        "command_or_method": "One test: stop an answer between two chunks with the Stop button.",
+        "expected": "No later chunk is taken; the run is CANCELLED.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result"
+        ]
+      },
+      {
+        "check_id": "MT226-STREAM",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC226-4"
+        ],
+        "command_or_method": "One test: a model that writes in chunks and waits before the last one; look at the chat before the last chunk is released.",
+        "expected": "The first chunks are visible before the end.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result"
+        ]
+      },
+      {
+        "check_id": "MT226-HAND",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC226-1",
+          "AC226-2",
+          "AC226-3",
+          "AC226-4"
+        ],
+        "command_or_method": "One try by hand in the running app with a local model: two messages that build on each other, stop an answer, close and open the app, ask again.",
+        "expected": "Written down as seen, with the model and the head commit.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-226.json",
+    "microtask_projection": null,
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "refinement_contract": "MT-226.json#/refinement",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "markdown_projection": {
+    "path": null,
+    "status": "NOT_REQUESTED",
+    "source_hash": null,
+    "generated_at_utc": null,
+    "generator": null
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Host lead: decide OI226-1 and allocate the write paths."
+  },
+  "scope": {
+    "summary": "Four existing duties of the Master Spec for the local and the cloud chat. MT-098 and MT-172 stay as they are; this MT blocks no other MT.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/coordinator.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/src/api/operator_chat.rs",
+      "src/backend/handshake_core/src/api/own_chat_session.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+      "src/frontend/handshake_native/src/runtime_chat/route.rs",
+      "src/frontend/handshake_native/src/operator_chat_pane.rs",
+      "src/frontend/handshake_native/src/backend_client.rs",
+      "src/frontend/handshake_native/src/manual_content_editors.rs"
+    ],
+    "allowed_paths_status": "CANDIDATE_PATHS_FROM_READ_ONLY_INSPECTION_NOT_GRANTED",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path not allocated by the host lead at claim time"
+    ],
+    "acceptance_criteria": [
+      "AC226-1: The model knows the earlier turns of the same chat: a message is sent with the full or windowed history of its chat. When the history does not fit the context window, it is shortened deterministically, configurable per model family. After a restart of Handshake the chat continues from its last message (OI226-1 says for which sign-in). For a cloud model the disclosure and the consent cover the earlier turns that are sent. Turns of another session's thread are not sent.",
+      "AC226-2: A local chat model that the loading policy marks as hot stays loaded after an answer, so the next message to it does not load it again. The policy also says which models load on demand and when a model is evicted. Loading and unloading are logged with VRAM/CPU and throughput metrics.",
+      "AC226-3: A Stop button in the chat ends the running answer: the model call checks the cancellation flag at tool-call boundaries and between streaming chunks, and the run ends as CANCELLED, not as FAILED.",
+      "AC226-4: The answer appears in the chat while it is written: the chunks of the model are shown as they are generated, up to an explicit end-of-stream marker."
+    ],
+    "proof_targets": [
+      "MT226-HISTORY",
+      "MT226-LOADED",
+      "MT226-STOP",
+      "MT226-STREAM",
+      "MT226-HAND"
+    ],
+    "non_goals": [
+      "Tool calls inside the chat",
+      "Changes to the routing stages, the validator review or the engine profiles",
+      "A chat history that is shared between persons"
+    ]
+  },
+  "spec_basis": {
+    "current_spec_entrypoint": ".GOV/spec/SPEC_CURRENT.md",
+    "spec_version": "v02.232",
+    "anchors": [
+      {
+        "for": "AC226-1",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-user-experience-and-development.md",
+        "section": "4.3.9.16.3",
+        "lines": "2285-2304",
+        "quote": "MUST support a multi-turn chat interface"
+      },
+      {
+        "for": "AC226-1",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/02-system-architecture.md",
+        "section": "2.5.2.1",
+        "lines": "7233-7237",
+        "quote": "Truncation policy is deterministic and configurable per model family"
+      },
+      {
+        "for": "AC226-1",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-user-experience-and-development.md",
+        "section": "4.3.9.19.4",
+        "lines": "2492-2500",
+        "quote": "continues from the last message",
+        "note": "With INV-RECOVER-001 (line 2504) the ground for 'also after a restart'."
+      },
+      {
+        "for": "AC226-1",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-user-experience-and-development.md",
+        "section": "4.3.9.14",
+        "lines": "2107-2155",
+        "quote": "exact prompt content (or content hash + size for large payloads)",
+        "note": "The earlier turns are part of the prompt, so the consent for a cloud call covers them; INV-CONSENT-001 is line 2153."
+      },
+      {
+        "for": "AC226-1",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-user-experience-and-development.md",
+        "section": "4.3.9.12.4",
+        "lines": "1954-1960",
+        "quote": "One session MUST NOT read another session's message thread"
+      },
+      {
+        "for": "AC226-2",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/04-llm-infrastructure.md",
+        "section": "4.5",
+        "lines": "2129-2132",
+        "quote": "Define hot vs on-demand model loading, GPU/CPU selection, and eviction"
+      },
+      {
+        "for": "AC226-2",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/04-llm-infrastructure.md",
+        "section": "4.3.3.2",
+        "lines": "727-735",
+        "quote": "Keep \"Hot\" Models Resident"
+      },
+      {
+        "for": "AC226-2",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/04-llm-infrastructure.md",
+        "section": "4.4.3.2",
+        "lines": "2105",
+        "quote": "Keep LLM models hot; unload for big image jobs",
+        "note": "A recommendation in the box about image generation, not a MUST."
+      },
+      {
+        "for": "AC226-2",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/06-mechanical-integrations.md",
+        "section": "6.3.3.6.3.4",
+        "lines": "5807-5811",
+        "quote": "Automatic unloading of unused models",
+        "note": "Written for the Photo Stack. Named as supporting text only; the criterion does not rest on it."
+      },
+      {
+        "for": "AC226-3",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-user-experience-and-development.md",
+        "section": "4.3.9.13.4",
+        "lines": "2081",
+        "quote": "the active model call MUST check the flag at tool-call boundaries and between streaming chunks",
+        "note": "The text names cancellation, not a Stop button. The button is the person's way to it: ModelRunJob.cancellation_token 'correlates to operator cancel action'."
+      },
+      {
+        "for": "AC226-4",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/02-system-architecture.md",
+        "section": "2.5.2.1",
+        "lines": "7226-7230",
+        "quote": "is **streaming-first**: the runtime returns chunks as they are generated"
+      },
+      {
+        "for": "AC226-4",
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-user-experience-and-development.md",
+        "section": "4.3.9.16.3",
+        "lines": "2285-2304",
+        "quote": "MUST support a multi-turn chat interface",
+        "note": "ChatRequest.stream has the default true."
+      }
+    ]
+  },
+  "refinement": {
+    "status": "SHORT_REFINEMENT_RECORDED",
+    "request": "Host lead 2026-12-24: one MT for the local and cloud chat with the four points; only what the Master Spec asks; at most one test per criterion and one try by hand with a local model.",
+    "why": "In the source that was read every message is a new run with only its own text, the model is loaded for it and unloaded after it, Cancel stops only the waiting, and the answer comes as a whole.",
+    "research_basis": "The approach is the one the Master Spec prescribes. No outside research was done for this contract.",
+    "assumptions": [
+      "The chat panes and the launch route of MT-098 and MT-172 are in the head before the work starts"
+    ],
+    "risks_ref": "MT-226.json#/red_team"
+  },
+  "source_evidence": {
+    "read_only": true,
+    "commit": "834ac1d7001b35130c2a1cabedf9515d41b950de",
+    "nothing_built_or_run": true,
+    "facts": [
+      {
+        "path": "src/backend/handshake_core/src/user_manual/seed.rs",
+        "lines": "5450-5458",
+        "fact": "The manual says that each launch starts a new run and the model receives only the prompt of that launch, and that an earlier chat cannot be continued."
+      },
+      {
+        "path": "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs",
+        "lines": "2175-2260, 2810-2832",
+        "fact": "create_local_candle loads the model for the launch; the teardown of the session unloads it."
+      },
+      {
+        "path": "src/frontend/handshake_native/src/runtime_chat/route.rs",
+        "lines": "181-190",
+        "fact": "stop_waiting forgets the message in the pane; its comment says that the backend has no route that stops one launch."
+      },
+      {
+        "path": "src/frontend/handshake_native/src/manual_content_editors.rs",
+        "lines": "1031-1035",
+        "fact": "The guide says that the answer comes as a whole when the turn of the model has ended, and that Cancel stops only the waiting."
+      },
+      {
+        "path": "src/backend/handshake_core/src/api/own_chat_session.rs",
+        "lines": "32-41, 113-139",
+        "fact": "The chat session id is made from account, Principal, AccessSpace and workspace, so the same person finds it again after a new login. It is created with memory_policy EPHEMERAL; INV-SESS-004 allows no change of that policy within a session."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "gui_creation_required": true,
+    "argus_required": true,
+    "trace_projection_required_when_non_ui": true,
+    "surfaces": [
+      "Runtime Chat (runtime_chat/panel.rs)",
+      "Operator Chat (operator_chat_pane.rs)"
+    ],
+    "argus_targets": [
+      "runtime-chat-cancel (existing id of the Cancel button)"
+    ],
+    "expected_evidence": [
+      "The states that MT226-STOP and MT226-STREAM read from the pane"
+    ],
+    "not_applicable_reason": null
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true,
+    "manual_version_bump_required": true,
+    "target_entries": [
+      "src/backend/handshake_core/src/user_manual/seed.rs (operator chat launch: the sentences on new runs and earlier turns)",
+      "src/frontend/handshake_native/src/manual_content_editors.rs (Runtime Chat guide)",
+      "src/backend/handshake_core/src/user_manual/mod.rs::USER_MANUAL_VERSION"
+    ],
+    "expected_evidence": [
+      "user_manual_diff"
+    ],
+    "not_applicable_reason": null
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "resources_touched": [
+      "Chat messages of a person",
+      "Cloud disclosure and consent",
+      "The prompt that is sent to a model"
+    ],
+    "identity_and_scope_contexts": [
+      "Owner account, Principal, AccessSpace, workspace and session"
+    ],
+    "enforcement_boundaries": [
+      "The history is read with the rights of the signed-in caller",
+      "INV-CONSENT-001 before every cloud call"
+    ],
+    "cross_account_negative_cases": [
+      "A turn of another person is not in the prompt (in MT226-HISTORY)"
+    ],
+    "remote_saas_mcp_sync_cases": [
+      "The disclosed cloud payload is the sent payload (in MT226-HISTORY)"
+    ],
+    "expected_evidence": [
+      "Result of MT226-HISTORY"
+    ],
+    "not_applicable_reason": null
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT226-HISTORY",
+      "obligation_or_reason": "The history is read only for the caller's own chat."
+    },
+    {
+      "rule_ref": "HBR-PRIV-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT226-HISTORY",
+      "obligation_or_reason": "A prompt made from earlier turns goes no wider than those turns."
+    },
+    {
+      "rule_ref": "HBR-PRIV-007",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT226-HISTORY",
+      "obligation_or_reason": "A cloud call carries the earlier turns under its consent."
+    },
+    {
+      "rule_ref": "HBR-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT226-STREAM",
+      "obligation_or_reason": "The chat pane changes."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT226-STREAM",
+      "obligation_or_reason": "Automated tests run without a window in front."
+    },
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT226-LOADED",
+      "obligation_or_reason": "Loading, unloading and cancelling are observable behaviour."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT226-HAND",
+      "obligation_or_reason": "The manual describes the new behaviour in the same change."
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "WIRED",
+      "reason": "Load, unload and cancellation events.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not determined.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not determined.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "profile": "CHAT_HISTORY_AND_LOADED_MODEL",
+    "risks": [
+      "RT226-1 memory use: a model that stays loaded holds RAM or VRAM; several hot models can fill the computer.",
+      "RT226-2 consent: the earlier turns go to a cloud provider although the person agreed only to the new message, for example after a change from a local to a cloud model in the same chat.",
+      "RT226-3 isolation: a turn of one person's chat reaches another person, through the history or through state that a loaded model keeps between messages."
+    ],
+    "minimum_controls": [
+      "RT226-1: the policy of AC226-2 names the hot models and the eviction.",
+      "RT226-2: disclosure and consent cover the earlier turns that are sent (AC226-1, MT226-HISTORY).",
+      "RT226-3: the history is read with the rights of the caller and only from the same chat (AC226-1, MT226-HISTORY); a loaded model does not carry the state of one person's chat into another's."
+    ]
+  },
+  "open_items": [
+    {
+      "id": "OI226-1",
+      "item": "After a restart under the same, still live sign-in session a chat can continue (2.3.13.12.9, WP012-P2-AUTH-R2-010, and 4.3.9.19.4). After a new login it cannot: WP012-P2-AUTH-R2-014 (module 02, line 2883) allows a new session only to read an own earlier chat and says it MUST NOT continue it. A new login can continue an own chat only after a change of that text. Whether the app keeps a sign-in over a restart was not read; if it asks for a new login each time, the restart part of AC226-1 waits for this decision. Not decided here.",
+      "owner": "Host lead; the Operator can decide otherwise",
+      "blocks": "Only the continuation under a new login"
+    }
+  ],
+  "handoff": {
+    "coder_session": null,
+    "wp_validator_session": null,
+    "review_request_receipt_id": null,
+    "review_response_receipt_id": null,
+    "model_reports": [
+      "observations",
+      "blockers",
+      "attempt_diagnoses",
+      "operator_decision_requests",
+      "residual_risks",
+      "proposed_followups"
+    ],
+    "worker_final_status": null,
+    "next_actor": "Host lead"
+  },
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}
