@@ -47,7 +47,7 @@
     "title": "Legacy app census and Vulkan switch-over evidence",
     "group": "GUI-VULKAN",
     "version": 1,
-    "contract_revision": 7
+    "contract_revision": 8
   },
   "parent": {
     "wp_contract_revision": 1,
@@ -674,7 +674,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-24T21:22:49Z",
+  "updated_at_utc": "2026-12-24T21:23:32Z",
   "legacy_app_census_and_retirement_sequence_20261129": {
     "recorded_on": "2026-11-29",
     "recorded_by": "Orchestrator with the census author, independent dependency specialist and independent adversarial reviewer",
@@ -1008,7 +1008,7 @@
             "C29"
           ],
           "owner": "open until the Operator answers; on the Operator's list, not built",
-          "why": "No old screen could load a model for it, and most of its functions have no backend route: there is no working function to bring over."
+          "why": "No old screen could load a model for it, and most of its functions have no backend route: there is no working function to bring over. The load command (kernel_model_runtime_load) is registered in app/src-tauri/src/lib.rs, but nothing in app/src calls it."
         }
       ],
       "pointer_studio_font_manager": "Studio MT-34511 counts FontManager as an existing shell pane to be reused. Natively it is an empty page until MT-228 has made C27. Studio files were not changed.",

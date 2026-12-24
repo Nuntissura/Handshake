@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-228",
   "created_at_utc": "2026-12-24T21:20:41Z",
-  "updated_at_utc": "2026-12-24T21:22:49Z",
+  "updated_at_utc": "2026-12-24T21:23:32Z",
   "identity": {
     "mt_id": "MT-228",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Native owners for functions of the old web app",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -69,7 +69,7 @@
       },
       {
         "id": "AC228-2",
-        "text": "Session spawn tree (census row C16): A signed-in person sees the sessions as a tree: parent, role, depth, children, spawn mode, whether cascade cancel is available, and announce-back. Observed once in the running app."
+        "text": "Session spawn tree (census row C16): A signed-in person sees the sessions as a table with Parent, Depth and Active children, and with role, children, spawn mode, whether cascade cancel is available, and announce-back. Observed once in the running app."
       },
       {
         "id": "AC228-3",
@@ -77,7 +77,7 @@
       },
       {
         "id": "AC228-4",
-        "text": "Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and starts the download; the job then appears in the Jobs list and can be paused, resumed, retried and cancelled. Observed once in the running app."
+        "text": "Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and the old start options (concurrency, forum max pages, allow-list domains, as far as the present job route takes them) and starts the download; the job then appears in the Jobs list and can be paused, resumed, retried and cancelled. Observed once in the running app."
       },
       {
         "id": "AC228-6",
@@ -87,7 +87,7 @@
     "retired_ids": [
       {
         "id": "AC228-5",
-        "reason": "C29 (Inference Lab) left this MT on 2026-12-24 by decision of the host lead. No old screen could load a model for it, and most of its functions have no backend route, so there is no working function to bring over. It is on the Operator's list; its row in MT-221 stays open until the Operator answers."
+        "reason": "C29 (Inference Lab) left this MT on 2026-12-24 by decision of the host lead. No old screen could load a model for it, and most of its functions have no backend route, so there is no working function to bring over. It is on the Operator's list; its row in MT-221 stays open until the Operator answers. The load command (kernel_model_runtime_load) is registered in app/src-tauri/src/lib.rs, but nothing in app/src calls it."
       }
     ]
   },
@@ -116,7 +116,7 @@
     "foreground_or_interactive_tools_forbidden": true,
     "foreground_note": "The one try by hand (MT228-HAND) is the exception.",
     "depends_on": [],
-    "start_precondition": "C21, C16 and C26 start when afe34c560918f0b95 finds the contract right; C30 and C27 when the paths are final. One writer per file at a time.",
+    "start_precondition": "The builder starts when his exact list of files is committed in this contract. One writer per file at a time.",
     "allowed_write_paths": [
       "src/frontend/handshake_native/src/app.rs (only opening these pages)",
       "src/frontend/handshake_native/src/lib.rs (module lines)",
@@ -204,7 +204,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Reader afe34c560918f0b95, then builder ae55a7cb5e70fb3d8"
+    "next_actor": "Builder ae55a7cb5e70fb3d8: exact list of files; then the build"
   },
   "scope": {
     "summary": "Five functions of the old web app get a native page: Loom AI review, session spawn tree, start of a media download, sessions (list, search, replay, export), and the font manager. Nothing else.",
@@ -232,9 +232,9 @@
     ],
     "acceptance_criteria": [
       "AC228-1: Loom AI review (census row C21): A signed-in person starts an AI job for Loom blocks, sees its suggestions, and accepts or rejects one, or accepts all of a job. Observed once in the running app.",
-      "AC228-2: Session spawn tree (census row C16): A signed-in person sees the sessions as a tree: parent, role, depth, children, spawn mode, whether cascade cancel is available, and announce-back. Observed once in the running app.",
+      "AC228-2: Session spawn tree (census row C16): A signed-in person sees the sessions as a table with Parent, Depth and Active children, and with role, children, spawn mode, whether cascade cancel is available, and announce-back. Observed once in the running app.",
       "AC228-3: Font manager (census row C27): A signed-in person sees the bundled and own fonts, imports a font, previews it and removes an own font. Observed once in the running app.",
-      "AC228-4: Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and starts the download; the job then appears in the Jobs list and can be paused, resumed, retried and cancelled. Observed once in the running app.",
+      "AC228-4: Start of a media download (census row C26): A signed-in person chooses the kind of source, fills in the addresses and the old start options (concurrency, forum max pages, allow-list domains, as far as the present job route takes them) and starts the download; the job then appears in the Jobs list and can be paused, resumed, retried and cancelled. Observed once in the running app.",
       "AC228-6: Session list, search, replay and export (census row C30): A signed-in person sees the recorded sessions, searches across them, reads one session back in order and exports it. Observed once in the running app."
     ],
     "proof_targets": [
@@ -321,7 +321,7 @@
         "lines": "80-215",
         "backend": [],
         "backend_missing": "No backend route. The code stands in the old app only: app/src-tauri/src/fonts.rs 437-536.",
-        "decision": "In the native app, without a backend route if that works; only what the old screen did."
+        "decision": "Local code in the native app, no backend route; only what the old screen did."
       },
       {
         "for": "AC228-4",
@@ -355,7 +355,7 @@
   "gui_obligation": {
     "operator_surface_required": true,
     "gui_creation_required": true,
-    "argus_required": true,
+    "argus_required": false,
     "trace_projection_required_when_non_ui": true,
     "surfaces": [
       "Loom AI review",
@@ -368,7 +368,8 @@
     "expected_evidence": [
       "The result per row of MT228-HAND"
     ],
-    "not_applicable_reason": null
+    "not_applicable_reason": null,
+    "argus_note": "Host lead, 2026-12-24: not needed by AC221-1."
   },
   "user_manual_obligation": {
     "required": true,
@@ -387,10 +388,11 @@
     "required": true,
     "applicable": true,
     "resources_touched": [
-      "Loom suggestions, session records, jobs and fonts of the signed-in account"
+      "Loom suggestions, session records and jobs of the signed-in account",
+      "Fonts of this installation: local files, not tied to an account"
     ],
     "expected_evidence": [
-      "The existing sign-in check of each route is used unchanged"
+      "The existing sign-in check of each route is used unchanged; the new session route has the checks of its neighbours"
     ],
     "not_applicable_reason": null
   },
@@ -418,19 +420,19 @@
     {
       "tier": "FLIGHT_RECORDER",
       "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
-      "reason": "Not determined.",
+      "reason": "Not determined. This line asks for no test.",
       "result": "NOT_IMPLEMENTED_NOT_RUN"
     },
     {
       "tier": "INTERNAL_DIAGNOSTICS",
       "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
-      "reason": "Not determined.",
+      "reason": "Not determined. This line asks for no test.",
       "result": "NOT_IMPLEMENTED_NOT_RUN"
     },
     {
       "tier": "PALMISTRY",
       "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
-      "reason": "Not determined.",
+      "reason": "Not determined. This line asks for no test.",
       "result": "NOT_IMPLEMENTED_NOT_RUN"
     }
   ],
@@ -455,7 +457,7 @@
         "AC228-6"
       ],
       "status": "closed: host lead, 2026-12-24",
-      "text": "The backend may be built for C30 (route, export included) and the font code brought over for C27. No schema change. C29 (Inference Lab) left this MT on 2026-12-24 by decision of the host lead. No old screen could load a model for it, and most of its functions have no backend route, so there is no working function to bring over. It is on the Operator's list; its row in MT-221 stays open until the Operator answers."
+      "text": "The backend may be built for C30 (route, export included) and the font code is brought over for C27 as local code without a route; src/backend/** opens only for C30. No schema change. C29 (Inference Lab) left this MT on 2026-12-24 by decision of the host lead. No old screen could load a model for it, and most of its functions have no backend route, so there is no working function to bring over. It is on the Operator's list; its row in MT-221 stays open until the Operator answers."
     },
     {
       "id": "OI228-2",
@@ -500,7 +502,13 @@
   "validation": {
     "review_verdict": "PENDING",
     "proof_records": [],
-    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN",
+    "contract_read": {
+      "by": "afe34c560918f0b95, by reading 623c8143e and the old code at 1074f2baf",
+      "question": "Does the contract ask more than AC221-1 needs?",
+      "result": "AC228-1, 4 and 6: nothing more. AC228-2: a table is enough. AC228-3: the fonts belong to the installation. AC228-5 asked too much. Missing: the column Active children and the start options of downloads.",
+      "handled": "Taken over on the order of the host lead, 2026-12-24."
+    }
   },
   "replaces": {
     "why_here": "Nothing is replaced. The owner notes in MT-221 point here.",
