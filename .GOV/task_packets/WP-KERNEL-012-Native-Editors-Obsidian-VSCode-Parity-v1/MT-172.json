@@ -68953,7 +68953,7 @@
     "released_slot_d": "production build, composition with PT013, desktop tests build, in this order, after: pins proven, the four reds green on this head, the 45 repeats through without a new open red. Release values (hashes) follow in host_lead_20261224_release_builds_last_head",
     "counts_from_before": "core tests of e8e7f84b and e049e082 that reach neither the changed function nor the queries of lanes-5; native-build and watcher-build of c5028af3"
   },
-  "host_lead_20261224_release_builds_last_head": {
+  "host_lead_20261224_release_builds_last_head_f273db86_superseded": {
     "build": {
       "head": "f273db86deaa566134a1c2e7da3e07ab74aee30b",
       "tree": "79ddec9951c74aa0651d3445b89a991b77f82041",
@@ -68997,5 +68997,60 @@
     "by": "host lead",
     "start_condition": "the production build starts only on the word of a668e1b86ce6575e9 that on f273db86 the schema pins are proven and the four reds are green, and that the 45 repeats are through without a new open red. No further word of the host lead is needed then. After it: composition with PT013, desktop tests, remaining native steps; -j at most 4 while slot c is taken",
     "carried": "native-build and watcher-build of c5028af3 count: r52/native-run-c5028af3/carried-to-f273db86.json, sha256 97a066f364d20a0ed092fbfd29bce01285bbf2462743bb12bcc03bce22dfda56"
+  },
+  "host_lead_20261224_release_last_head_d581f41b": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "head": "d581f41b6ec25ccba62415e7afe3e1ca97eacaa8",
+    "tree": "65fe974f2a1c9d678e5d27ba3473eb6062351de0",
+    "clone": "MT-172/r52/last-head-4",
+    "adds_to_f273db86": "lanes-8 (adb8ed7169a7af9e966d820a17868ec273e44ba023873bc9700c5f31a7cf1cb0): only tests/model_lane_diagnostics_surreal_tests.rs; the test read a marker file that its own store holds locked; GO by reading of afe34c560918f0b95",
+    "released_slot_c": "as host_lead_20261224_release_last_head_f273db86; programs built from f273db86 count; from this head: model_lane_diagnostics_surreal_tests and the library tests (first test: bootstrap_is_concurrent_restart_safe_and_receipt_is_live)"
+  },
+  "host_lead_20261224_release_builds_last_head": {
+    "build": {
+      "head": "d581f41b6ec25ccba62415e7afe3e1ca97eacaa8",
+      "tree": "65fe974f2a1c9d678e5d27ba3473eb6062351de0",
+      "input_sha256": "8cf22e7dbb29227f22cdd59d1e9004bda842b14894548237166c24d73b419a2a",
+      "scripts": {
+        "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "build.py": "ca020a0739bd4099d5f21d37a9e7943835315e2cb7acd9d36136d8f53b043e77",
+        "run.sh": "46f05a86b2d82a0509f79d45745387dcae3824a8391f86889b7da4e8c958e5b5",
+        "fresh.py": "4971ae09a7f6768d1bec25ec1965cb615707a5d575f075157d67589d9ff2795c",
+        "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca",
+        "own.py": "db88fd7c1a77b953166c322997b2370c87796332d37bb00008d90af964dabf9f"
+      }
+    },
+    "native": {
+      "head": "d581f41b6ec25ccba62415e7afe3e1ca97eacaa8",
+      "tree": "65fe974f2a1c9d678e5d27ba3473eb6062351de0",
+      "input_sha256": "7c1159b3764fc3f11ec77f73c0323223ddfcb48f7aacfd30a8f9892a03e8b461",
+      "scripts": {
+        "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "run.py": "aec2a76c5e63d572949cff0b5c44f940111b8f3d067d79b25377ad93f1d506b4",
+        "live.py": "70130bd49ca418ad76c1a9af3ef373dfd9fe1b5e798975733ceda05ead19d4b0",
+        "hidden.py": "f98bbbdd2372873998319ff138bcff0496321b861edadecbc72e7c14204b7ea5",
+        "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca",
+        "run.sh": "d42d68f1cde467c9863776412c21ba4c46f81fdf06444c2ac5ed7781d76f5074",
+        "own.py": "db88fd7c1a77b953166c322997b2370c87796332d37bb00008d90af964dabf9f"
+      }
+    },
+    "desktop": {
+      "head": "d581f41b6ec25ccba62415e7afe3e1ca97eacaa8",
+      "tree": "65fe974f2a1c9d678e5d27ba3473eb6062351de0",
+      "input_sha256": "249954b7e2b7bfe01880d2f800a5c441ca133d74f17a2303d51e1324eae5fb34",
+      "scripts": {
+        "build.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "run.py": "af7759b81d6b7bb60b0f11da44fc45544c27c325af70a734129f05119e0f10e9",
+        "run.sh": "401d2e186c97abcebfa6c14b4dc89024ada2ab872a3ba22f7631287761ed77ed",
+        "jobs.py": "c2781d7a8a3f6fbe01d7fb231b689df3017ca3dcac043693f0ec84749bdf23ca",
+        "own.py": "db88fd7c1a77b953166c322997b2370c87796332d37bb00008d90af964dabf9f"
+      }
+    },
+    "date": "2026-12-24",
+    "by": "host lead",
+    "start_condition": "the production build starts only on the word of a668e1b86ce6575e9 that, on f273db86 or d581f41b (same source, one test file differs), three of the schema pins are proven by a plain store test and the four reds are green, and that the repeats outside the library program are through without a new open red. Named as open at that moment: PRODUCTION_ATELIER_CATALOG_SHA256 (first library test; if wrong, the build is stopped) and the diagnostics test repaired by lanes-8 (must be green before the verdict). No further word of the host lead is needed. After it: composition with PT013, desktop tests, remaining native steps; -j at most 4 while slot c is taken",
+    "later_test_only_changes": "once the build has started, a repair of only a test file neither stops nor repeats it; the program counts for the successor head by a list of changed files and inputs",
+    "carried": "native-build and watcher-build of c5028af3 count: r52/native-run-c5028af3/carried-to-d581f41b.json, sha256 7c709900031a3b8d914ad74cb68d868682986031312a6030a79772f946cf6976"
   }
 }
