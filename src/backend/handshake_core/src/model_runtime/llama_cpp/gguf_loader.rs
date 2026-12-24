@@ -317,6 +317,23 @@ pub(crate) fn gguf_head(path: &Path) -> Result<GgufHead, ModelRuntimeError> {
     Ok(head)
 }
 
+/// The chat template that the file carries. It comes after the list of tokens, so this reads past that list.
+pub(crate) fn gguf_chat_template(path: &Path) -> Result<Option<String>, ModelRuntimeError> {
+    let mut reader = open_reader(path)?;
+    read_magic_version(&mut reader, path)?;
+    let _tensor_count = read_u64(&mut reader, path, "tensor_count")?;
+    let metadata_count = read_u64(&mut reader, path, "metadata_kv_count")?;
+    for _ in 0..metadata_count {
+        let key = read_string(&mut reader, path, "metadata key")?;
+        let value_type = read_u32(&mut reader, path, "metadata value type")?;
+        if key == "tokenizer.chat_template" && value_type == GGUF_TYPE_STRING {
+            return read_string(&mut reader, path, &key).map(Some);
+        }
+        skip_value(&mut reader, value_type, path, 0)?;
+    }
+    Ok(None)
+}
+
 fn default_n_threads() -> u32 {
     std::thread::available_parallelism()
         .map(|threads| threads.get().min(8) as u32)

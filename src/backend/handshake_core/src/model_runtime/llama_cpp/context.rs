@@ -69,6 +69,17 @@ impl LlamaCppContext {
         })
     }
 
+    /// The chat template of the loaded file, when it carries one.
+    pub(super) fn chat_template(&self) -> Option<String> {
+        #[cfg(feature = "llama-cpp-runtime-engine")]
+        {
+            let LlamaCppBackend::Native(native) = &self.backend;
+            native.model.chat_template(None).ok()?.to_string().ok()
+        }
+        #[cfg(not(feature = "llama-cpp-runtime-engine"))]
+        None
+    }
+
     pub(super) fn load_from_file(
         path: &Path,
         config: &LlamaCppLoadConfig,

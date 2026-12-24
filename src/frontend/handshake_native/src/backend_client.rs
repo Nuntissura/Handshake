@@ -24170,6 +24170,8 @@ pub struct ModelFolderView {
     pub problem: Option<String>,
     pub genie_x_problem: Option<String>,
     pub models: Vec<FolderModel>,
+    #[serde(default)]
+    pub chat_formats: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]

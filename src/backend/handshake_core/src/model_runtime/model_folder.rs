@@ -5,7 +5,7 @@
 //! SET-STORE-003), so the choice, and the files of the models that have a profile, are in a file of the data folder.
 //! The profiles themselves stay in the engine profile registry and name their model by its digest only.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,7 +18,8 @@ use sha2::{Digest, Sha256};
 
 use super::built_in_profile::standard_profile;
 use super::chat_models::free_memory_bytes;
-use super::llama_cpp::gguf_loader::gguf_head;
+use super::chat_template;
+use super::llama_cpp::gguf_loader::{gguf_chat_template, gguf_head};
 use super::{EngineProfileSnapshotV1, ModelCatalog, ModelCatalogEntry, ModelRuntimeError};
 
 const STATE_FILE: &str = "chat-model-folder.json";
@@ -44,6 +45,9 @@ struct SavedModel {
     content_sha256: String,
     bytes: u64,
     modified_ms: u64,
+    /// What a llama.cpp chat with it sends: its own chat template or plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chat_format: Option<String>,
 }
 
 /// The folder and its models.
@@ -57,6 +61,8 @@ pub struct ModelFolderView {
     /// Why GenieX cannot run on this computer at all.
     pub genie_x_problem: Option<String>,
     pub models: Vec<FolderModel>,
+    /// What the llama.cpp profile of a model sends, by the digest of the model files.
+    pub chat_formats: BTreeMap<String, String>,
 }
 
 /// One model. An engine field is `None` when that engine opens the model, else why it does not.
@@ -313,6 +319,9 @@ pub fn view(catalog: Option<&ModelCatalog>) -> ModelFolderView {
         problem,
         genie_x_problem,
         models,
+        chat_formats: read_state().models.into_iter()
+            .filter_map(|model| Some((model.content_sha256, model.chat_format?)))
+            .collect(),
     }
 }
 
@@ -682,6 +691,9 @@ fn digest_files(path: &Path, binding: &'static str, done: &AtomicU64) -> Result<
         content_sha256,
         bytes: before.0,
         modified_ms: before.1,
+        chat_format: (binding == "llama_cpp").then(|| {
+            chat_template::describe(gguf_chat_template(path).ok().flatten().as_deref()).to_owned()
+        }),
     })
 }
 

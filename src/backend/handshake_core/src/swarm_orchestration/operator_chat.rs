@@ -6040,15 +6040,20 @@ impl OperatorChatLaunchService {
                 | handshake_dexterity::Sampling::BuiltInCandle { temperature, .. }
                 | handshake_dexterity::Sampling::BuiltInLlamaCpp { temperature, .. } => *temperature as f32,
         };
+        let mut templated;
         let (outcome, drain) = loop {
-            let prompt = history.as_ref()
-                .map_or_else(|| selection.prompt.clone(), |history| history.text_for_local(&selection.prompt));
+            // The chat format of the model, when llama.cpp loaded it with one. Its length is what is counted.
+            let formatted = crate::model_runtime::chat_template::render(actual_model_id,
+                &history.as_ref().map(ChatHistory::turns).unwrap_or_default(), &selection.prompt);
+            templated = formatted.is_some();
+            let prompt = formatted.unwrap_or_else(|| history.as_ref()
+                .map_or_else(|| selection.prompt.clone(), |history| history.text_for_local(&selection.prompt)));
             let request = crate::llm::CompletionRequest::new(request_id, prompt,
                 actual_model_id.to_string()).with_max_tokens(snapshot.profile.preset.max_tokens)
                 .with_temperature(temperature);
             let (mut future, control) = client.clone().owned_completion(request, deadline).into_parts();
             if let Some(live) = live {
-                let has_turns = history.as_ref().is_some_and(|history| history.usage().sent_turns > 0);
+                let has_turns = !templated && history.as_ref().is_some_and(|history| history.usage().sent_turns > 0);
                 control.on_text(live.writer(has_turns.then_some(NEXT_USER)));
             }
             let outcome = tokio::select! { biased;
@@ -6081,7 +6086,7 @@ impl OperatorChatLaunchService {
         let history = history.map(|history| history.usage());
         let mut text = response.text;
         // A model without a chat template can go on and write the next words of the user, too.
-        if history.as_ref().is_some_and(|history| history.sent_turns > 0) {
+        if !templated && history.as_ref().is_some_and(|history| history.sent_turns > 0) {
             if let Some(end) = text.find(NEXT_USER) { text.truncate(end); }
         }
         capture.record_activity_with_adapter(run, lane, model_id, request_id, 1,
@@ -6152,11 +6157,15 @@ impl OperatorChatLaunchService {
         // coordinator-owned session token before the runtime receives it.
         // Callers therefore cannot bypass the coordinator's terminal ledger
         // transition by supplying their own cancellation token.
-        let prompt = match (history, selection.lane_kind) {
-            (Some(history), OperatorChatLaneKind::Cloud) =>
+        // A model that llama.cpp loaded with a chat template gets the conversation in that form.
+        let formatted = crate::model_runtime::chat_template::render(model_id,
+            &history.map(ChatHistory::turns).unwrap_or_default(), &selection.prompt);
+        let prompt = match (formatted, history, selection.lane_kind) {
+            (Some(formatted), _, _) => GenPrompt::new(formatted),
+            (None, Some(history), OperatorChatLaneKind::Cloud) =>
                 GenPrompt::new(selection.prompt.clone()).with_history(history.turns()),
-            (Some(history), _) => GenPrompt::new(history.text_for_cli(&selection.prompt)),
-            (None, _) => GenPrompt::new(selection.prompt.clone()),
+            (None, Some(history), _) => GenPrompt::new(history.text_for_cli(&selection.prompt)),
+            (None, None, _) => GenPrompt::new(selection.prompt.clone()),
         };
         let request = GenerateRequest {
             id: model_id,

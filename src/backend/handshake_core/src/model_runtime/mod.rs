@@ -4,6 +4,7 @@ pub mod candle;
 pub mod capabilities;
 pub mod catalog;
 pub(crate) mod chat_models;
+pub(crate) mod chat_template;
 pub mod cloud;
 pub mod error;
 pub mod invariant;

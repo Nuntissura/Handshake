@@ -233,6 +233,8 @@ impl LlamaCppRuntime {
             LlamaCppKvCache::scope_for_model(id, &sha256_scope),
         );
         let lora_stack = context.lora_stack_ops(id, base_model_tag);
+        let chat_template = context.chat_template()
+            .and_then(|template| crate::model_runtime::chat_template::register(id, template));
         let artifact_integrity = captured.receipt().clone();
         let handle = LlamaModelHandle {
             context,
@@ -245,6 +247,7 @@ impl LlamaCppRuntime {
             generation_epoch: Arc::new(AtomicU64::new(0)),
             perf_stats: Arc::new(Mutex::new(LlamaCppPerfStats::default())),
             artifact_integrity,
+            _chat_template: chat_template,
         };
         // llama.cpp has read the whole file (it is not mapped): the person's file is free again, or the copy
         // of it is deleted.
@@ -323,6 +326,7 @@ struct LlamaModelHandle {
     generation_epoch: Arc<AtomicU64>,
     perf_stats: Arc<Mutex<LlamaCppPerfStats>>,
     artifact_integrity: RuntimeArtifactIntegrityReceipt,
+    _chat_template: Option<crate::model_runtime::chat_template::LoadedTemplate>,
 }
 
 #[cfg(feature = "llama-cpp-runtime-engine")]

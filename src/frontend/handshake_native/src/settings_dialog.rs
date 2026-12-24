@@ -3568,6 +3568,18 @@ fn render_engine_profiles_tab(
                 ui.separator();
                 ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
                     render_engine_profile_editor(ui, editor);
+                    let profile = &editor.profile;
+                    let chat_format = match profile.engine {
+                        Engine::BuiltInLlamaCpp => state.models.view.as_ref()
+                            .and_then(|view| view.chat_formats.get(&profile.model.content_sha256))
+                            .map(String::as_str),
+                        Engine::BuiltInCandle => Some("plain text; Candle does not apply a chat template"),
+                        _ => None,
+                    };
+                    if let Some(chat_format) = chat_format {
+                        let line = ui.label(format!("Chat format: {chat_format}"));
+                        set_author_id(ui, line.id, "settings.engine-profiles.draft.chat-format");
+                    }
                     let can_save = !editor.inspect_only && !candidate_profile_invalid(editor);
                     ui.add_enabled_ui(can_save, |ui| {
                         if engine_profile_button(
