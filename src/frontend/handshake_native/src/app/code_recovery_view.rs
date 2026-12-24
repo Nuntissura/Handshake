@@ -36,6 +36,8 @@ pub(super) struct UnsavedCode {
     asked: HashSet<String>,
     reading: bool,
     found: Arc<Mutex<Option<Found>>>,
+    /// Record files this run wrote or removed since the running read began; the read may hold them.
+    touched: HashSet<std::path::PathBuf>,
     /// Restored documents that still have unsaved text: content id, tab label, workspace.
     tabs: Vec<(String, String, String)>,
     quitting: Option<Quit>,
@@ -128,6 +130,7 @@ impl HandshakeApp {
             let unsaved = &mut self.code_files.unsaved;
             if !dirty {
                 if let Some((_, workspace)) = unsaved.kept.remove(&key) {
+                    unsaved.touched.insert(documents::record_file(&dir, &workspace, &key));
                     unsaved.keeper.remove(&dir, &workspace, &key);
                 }
                 continue;
@@ -152,6 +155,7 @@ impl HandshakeApp {
                 text: String::new(),
                 file: std::path::PathBuf::new(),
             };
+            unsaved.touched.insert(documents::record_file(&dir, &record.workspace_id, &record.key));
             unsaved.keeper.write(&dir, record, panel.buffer());
             unsaved.kept.insert(key, (version, workspace_id));
         }
@@ -179,6 +183,7 @@ impl HandshakeApp {
         unsaved.tabs.retain(|(content_id, _, _)| content_id != key);
         if let Some((_, workspace)) = unsaved.kept.remove(key) {
             if let Some(dir) = unsaved.dir.clone() {
+                unsaved.touched.insert(documents::record_file(&dir, &workspace, key));
                 unsaved.keeper.remove(&dir, &workspace, key);
             }
         }
@@ -227,6 +232,7 @@ impl HandshakeApp {
         let (Some(dir), Some(runtime)) = (self.unsaved_code_dir(), self.runtime_handle.clone()) else { return };
         self.code_files.unsaved.asked.insert(workspace.clone());
         self.code_files.unsaved.reading = true;
+        self.code_files.unsaved.touched.clear();
         let cell = Arc::clone(&self.code_files.unsaved.found);
         let wake = ctx.clone();
         runtime.spawn_blocking(move || {
@@ -240,6 +246,10 @@ impl HandshakeApp {
         let Some(dir) = self.code_files.unsaved.dir.clone() else { return };
         let mut restored = 0;
         for record in found {
+            // Written or removed by this run while the read ran: what was read is older than the tab.
+            if self.code_files.unsaved.touched.contains(&record.file) {
+                continue;
+            }
             // This run wrote this very record and still holds its document.
             let kept = self.code_files.unsaved.kept.get(&record.key);
             if kept.is_some_and(|(_, workspace)| *workspace == record.workspace_id)

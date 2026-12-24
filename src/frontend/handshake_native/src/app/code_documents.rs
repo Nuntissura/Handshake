@@ -392,9 +392,42 @@ pub(super) fn record_file(dir: &Path, workspace_id: &str, key: &str) -> PathBuf 
     dir.join(format!("{}-{}.json", short_name(&format!("{workspace_id}\n{key}")), run()))
 }
 
+/// A run keeps this file locked while it lives, so that no other Handshake takes over its records.
+fn run_lock(dir: &Path, run: &str) -> PathBuf {
+    dir.join(format!("run-{run}.lock"))
+}
+
+fn hold_run_lock(dir: &Path) {
+    static HELD: Mutex<Vec<(PathBuf, std::fs::File)>> = Mutex::new(Vec::new());
+    let path = run_lock(dir, run());
+    let mut held = HELD.lock().unwrap_or_else(|error| error.into_inner());
+    if held.iter().any(|(held, _)| *held == path) {
+        return;
+    }
+    // Where the drive cannot lock, the records are written all the same.
+    if let Ok(file) = std::fs::File::create(&path) {
+        if file.try_lock().is_ok() {
+            held.push((path, file));
+        }
+    }
+}
+
+/// Whether the record belongs to another Handshake that is still running.
+fn of_a_live_run(dir: &Path, record: &Path) -> bool {
+    let stem = record.file_stem().and_then(|stem| stem.to_str());
+    let Some((_, writer)) = stem.and_then(|stem| stem.split_once('-')) else { return false };
+    if writer == run() {
+        return false;
+    }
+    let Ok(lock) = std::fs::OpenOptions::new().write(true).open(run_lock(dir, writer)) else { return false };
+    matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+}
+
 /// Written beside and renamed, so a forced end leaves the old record or the new one, never half of one.
 fn write_record(dir: &Path, record: &Unsaved) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
+    // Before the first record: whoever finds one can tell that its writer is alive.
+    hold_run_lock(dir);
     let target = record_file(dir, &record.workspace_id, &record.key);
     let temporary = target.with_extension("tmp");
     let mut file = std::fs::File::create(&temporary)?;
@@ -421,7 +454,7 @@ pub(super) fn records_to_restore(dir: &Path, workspace_id: &str) -> Vec<Unsaved>
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut found: Vec<(SystemTime, Unsaved)> = Vec::new();
     for file in entries.flatten().map(|entry| entry.path()) {
-        if file.extension().and_then(|value| value.to_str()) != Some("json") {
+        if file.extension().and_then(|value| value.to_str()) != Some("json") || of_a_live_run(dir, &file) {
             continue;
         }
         let Some(mut record) = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Unsaved>(&bytes).ok())
@@ -635,6 +668,12 @@ mod tests {
         }
     }
 
+    /// What is in a recovery folder, not counting the lock of this run.
+    fn files_beside_the_lock(dir: &Path) -> usize {
+        let entries = std::fs::read_dir(dir).unwrap().flatten();
+        entries.filter(|entry| entry.path().extension().is_none_or(|extension| extension != "lock")).count()
+    }
+
     #[test]
     fn unsaved_text_is_on_disk_outside_the_project_until_it_is_removed() {
         let (project, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -659,7 +698,7 @@ mod tests {
         keeper.remove(data.path(), "w", "a");
         keeper.remove(data.path(), "x", "a");
         assert!(keeper.flush(Duration::from_secs(10)));
-        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+        assert_eq!(files_beside_the_lock(data.path()), 0);
 
         // The folder the person opened is remembered for its workspace, and is no record of unsaved text.
         remember_folder(data.path(), "w", "C:/a").unwrap();
@@ -678,6 +717,23 @@ mod tests {
     }
 
     #[test]
+    fn a_record_of_a_handshake_that_still_runs_is_neither_read_nor_removed() {
+        let data = tempfile::tempdir().unwrap();
+        let theirs = Unsaved { text: "theirs\n".to_owned(), ..record(&data.path().join("a.rs")) };
+        // Another running Handshake: a record under its run name and the lock it holds.
+        let file = data.path().join("0123456789abcdef-other-run.json");
+        std::fs::write(&file, serde_json::to_vec(&theirs).unwrap()).unwrap();
+        let lock = std::fs::File::create(run_lock(data.path(), "other-run")).unwrap();
+        lock.try_lock().unwrap();
+        assert!(records_to_restore(data.path(), "w").is_empty());
+        assert!(file.is_file());
+
+        // It has ended: the record is what a crash left.
+        lock.unlock().unwrap();
+        assert_eq!(records_to_restore(data.path(), "w").len(), 1);
+    }
+
+    #[test]
     fn a_record_that_the_file_already_says_is_not_restored() {
         let (project, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let path = project.path().join("a.rs");
@@ -688,6 +744,6 @@ mod tests {
         assert!(!records_to_restore(data.path(), "w")[0].crlf);
         write_record(data.path(), &typed).unwrap();
         assert!(records_to_restore(data.path(), "w").is_empty());
-        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+        assert_eq!(files_beside_the_lock(data.path()), 0);
     }
 }
