@@ -1079,7 +1079,10 @@ impl RichEditorDocumentStore {
         if last_view {
             for key in &removed_keys {
                 if let Some(state) = states.get(key) {
-                    state.lock().unwrap_or_else(|e| e.into_inner()).document_owner().invalidate();
+                    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+                    // Text typed since the last draft would end with this view. The request runs on.
+                    state.send_waiting_draft();
+                    state.document_owner().invalidate();
                 }
             }
         }
@@ -4299,5 +4302,27 @@ mod tests {
         assert!(!cell.deliver_if_current(generation_a, "workspace-a", Ok(row("event-a"))));
         let current = cell.rows().expect("current workspace result");
         assert_eq!(current.rows[0].event_id, "event-b");
+    }
+
+    #[test]
+    fn closing_the_last_view_of_a_note_sends_the_draft_that_still_waits() {
+        use crate::rich_editor::save::draft_manager::{DraftManager, ReqwestDraftBackend};
+
+        let store = RichEditorDocumentStore::new(Arc::new(Mutex::new(RichEditorState::new(BlockNode::doc(vec![
+            BlockNode::paragraph("untitled"),
+        ])))));
+        let state = store.state_for_view(Some("KRD-1"), "pane-a");
+        {
+            let mut state = state.lock().unwrap();
+            state.document_owner().bind_context("test-workspace", "KRD-1", crate::backend_client::BACKEND_BASE_URL, None, None).expect("fixture owner binding");
+            // Without a runtime nothing leaves the process; `last_upsert` records what would be sent.
+            let backend = Arc::new(ReqwestDraftBackend::new(crate::backend_client::BACKEND_BASE_URL));
+            state.draft = Some(DraftManager::new(backend, None, "KRD-1", 1, &serde_json::Value::Null));
+            assert!(state.insert_plain_text_for_host("typed just now"));
+        }
+        store.retire_closed_view("KRD-1", "pane-a", &[]);
+        let state = state.lock().unwrap();
+        let sent = state.draft.as_ref().and_then(|draft| draft.last_upsert.as_ref()).expect("the draft is sent");
+        assert!(sent.content_json.to_string().contains("typed just now"));
     }
 }

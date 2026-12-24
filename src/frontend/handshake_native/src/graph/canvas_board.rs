@@ -3656,7 +3656,7 @@ impl LoomCanvasBoard {
         let remove_bg = if remove_resp.hovered() {
             palette.error_text.gamma_multiply(0.25)
         } else {
-            palette.surface_strong
+            palette.raised_bg()
         };
         if ui.is_rect_visible(remove_rect) {
             painter.rect_filled(remove_rect, 3.0, remove_bg);

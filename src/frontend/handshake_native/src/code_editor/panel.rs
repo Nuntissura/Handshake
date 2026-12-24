@@ -650,6 +650,35 @@ pub fn scope_to_color(scope: HighlightScope, syntax: &HsSyntaxTokens) -> egui::C
     }
 }
 
+/// The colour of `scope` in the running editor and its minimap.
+///
+/// MT-072 Fix 1: a selected palette resolves through the SAME `resolve_scope_color` the Settings preview
+/// swatch uses (Muted/Standard tables; Custom overrides with a Standard fallback), and theme tokens are
+/// used when no palette is installed. The Standard table is drawn for a dark background, so on a light
+/// one the light theme's tokens stand in for it wherever the person chose no colour of their own.
+pub(crate) fn live_scope_color(
+    scope: HighlightScope,
+    syntax: &HsSyntaxTokens,
+    syntax_palette: Option<&crate::workspace_settings::SyntaxPalette>,
+) -> egui::Color32 {
+    use crate::workspace_settings::SyntaxPaletteMode;
+    let Some(palette) = syntax_palette else {
+        return scope_to_color(scope, syntax);
+    };
+    let [r, g, b, _] = syntax.background.to_array();
+    let light = u16::from(r) + u16::from(g) + u16::from(b) > 3 * 128;
+    let standard_colour = match palette.mode {
+        SyntaxPaletteMode::Standard => true,
+        SyntaxPaletteMode::Custom => palette.custom_for(scope.scope_key()).is_none(),
+        SyntaxPaletteMode::Muted => false,
+    };
+    if light && standard_colour {
+        scope_to_color(scope, syntax)
+    } else {
+        crate::code_editor::resolve_scope_color(scope, palette)
+    }
+}
+
 /// Resolve the active theme's syntax tokens from the live egui visuals (dark vs light) so the panel's
 /// colors track the shell theme without threading the whole palette through every call site.
 fn syntax_tokens_for(visuals: &egui::Visuals) -> HsSyntaxTokens {
@@ -6473,14 +6502,7 @@ impl CodeEditorPanel {
             .syntax_palette
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        match palette.as_ref() {
-            // MT-072 Fix 1: a LIVE palette of ANY mode resolves through the SAME `resolve_scope_color` the
-            // Settings preview swatch uses (Muted/Standard tables; Custom overrides with a Standard fallback
-            // for un-overridden scopes), so selecting Muted or Standard recolors the RUNNING editor — not
-            // only the preview. Theme tokens are the fallback ONLY when no palette selection is installed.
-            Some(p) => crate::code_editor::resolve_scope_color(scope, p),
-            None => scope_to_color(scope, syntax),
-        }
+        live_scope_color(scope, syntax, palette.as_ref())
     }
 
     // ── WP-KERNEL-012 MT-035 wave-7: LIVE line-height multiplier + bracket-match/indent-guide gating ──
@@ -7683,7 +7705,9 @@ impl CodeEditorPanel {
         // A slim toggle row pinned to the top of the editor pane (MC-001: the outline + minimap each
         // have a toggle button so AC-003's three-panel layout is operator-controllable). Rendered first
         // so it claims its strip; the side panels + center editor divide the remaining rect.
-        ui.horizontal(|ui| {
+        // Wrapped: a row wider than a narrow pane would widen this `ui`, and every panel below would then
+        // be laid out (and painted) into the neighbouring pane.
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let outline_resp = ui
                 .selectable_label(show_outline, "\u{2261} Outline")
@@ -7853,6 +7877,9 @@ impl CodeEditorPanel {
             if ui.is_rect_visible(full_rect) {
                 ui.painter().rect_filled(full_rect, 0.0, bg);
             }
+            // Long lines are not wrapped or horizontally scrolled: cut them at the editor area instead of
+            // letting them paint over the minimap / note-refs panel.
+            ui.shrink_clip_rect(full_rect);
 
             // MT-007: RESERVE the gutter strip on the LEFT of the center editor area BEFORE the scroll
             // area, so the editor rows start to the right of the gutter (no overlap). The strip width is

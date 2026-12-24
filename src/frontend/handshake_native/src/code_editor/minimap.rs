@@ -8,9 +8,8 @@
 //!
 //! ## Theme-driven colors (no hardcoded hex — MT step 1)
 //!
-//! Row colors come from [`scope_to_color`](super::panel::scope_to_color) until the shell installs a live
-//! [`SyntaxPalette`](crate::workspace_settings::SyntaxPalette). Muted, Standard, and Custom then all route
-//! through [`resolve_scope_color`](super::highlight::resolve_scope_color), matching the mounted editor body.
+//! Row colors come from the same `live_scope_color` rule as the mounted editor body: theme tokens, or the
+//! live [`SyntaxPalette`](crate::workspace_settings::SyntaxPalette) once the shell installs one.
 //! Both paths avoid literal widget colors: either active theme `HsSyntaxTokens` or the persisted user palette
 //! owns the color.
 //! An unhighlighted line uses the theme background darkened 10% (a derived shade of a theme color, not
@@ -36,9 +35,11 @@
 use std::ops::Range;
 
 use super::buffer::TextBuffer;
-use super::highlight::{resolve_scope_color, HighlightScope, HighlightSpan};
-use super::panel::scope_to_color;
+use super::highlight::{HighlightScope, HighlightSpan};
+use super::panel::live_scope_color;
 use crate::workspace_settings::SyntaxPalette;
+#[cfg(test)]
+use super::highlight::resolve_scope_color;
 #[cfg(test)]
 use crate::workspace_settings::SyntaxPaletteMode;
 
@@ -204,7 +205,7 @@ impl Minimap {
             if row < row_colors.len() && row_scope[row].is_none() {
                 // First non-Other scope on a row wins (deterministic; keyword/string/etc dominate).
                 row_scope[row] = Some(span.scope);
-                row_colors[row] = minimap_scope_color(span.scope, &syntax, syntax_palette);
+                row_colors[row] = live_scope_color(span.scope, &syntax, syntax_palette);
             }
         }
         row_colors
@@ -340,17 +341,6 @@ impl Minimap {
             content_rect: rect,
             response_id: response.id,
         }
-    }
-}
-
-fn minimap_scope_color(
-    scope: HighlightScope,
-    syntax: &crate::theme::HsSyntaxTokens,
-    syntax_palette: Option<&SyntaxPalette>,
-) -> egui::Color32 {
-    match syntax_palette {
-        Some(palette) => resolve_scope_color(scope, palette),
-        None => scope_to_color(scope, syntax),
     }
 }
 

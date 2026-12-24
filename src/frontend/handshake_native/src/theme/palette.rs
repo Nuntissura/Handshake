@@ -313,6 +313,17 @@ impl HsPalette {
         self
     }
 
+    /// Background of a raised or hovered control that carries `text` or `text_subtle` (pane Lock,
+    /// stash tab, search header, rail and project-tab hover). The light `surface_strong` is the same
+    /// navy as the light `text`, so a light palette uses its `border` token there.
+    pub fn raised_bg(&self) -> Color32 {
+        if self.is_dark() {
+            self.surface_strong
+        } else {
+            self.border
+        }
+    }
+
     /// Heuristic: is this a dark palette? Used to seed the egui base `Visuals`.
     /// Perceptual luminance of `bg` below mid-gray => dark.
     pub fn is_dark(&self) -> bool {

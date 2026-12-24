@@ -1091,6 +1091,17 @@ impl RichEditorState {
         true
     }
 
+    /// Store an edit that still waits for the draft debounce, because the note or the app is being left.
+    /// The returned task ends when the answer is there.
+    pub fn send_waiting_draft(&mut self) -> Option<tokio::task::JoinHandle<()>> {
+        if !self.draft.as_ref().is_some_and(|draft| draft.has_waiting_edit()) {
+            return None;
+        }
+        let document = self.document_snapshot().ok()?;
+        let content = crate::rich_editor::document_model::doc_json::to_content_json_value(&document);
+        self.draft.as_mut()?.send_upsert(content)
+    }
+
     /// Drain the one-shot Stage embed save completion. The shell calls this across every stored rich
     /// state, including hidden tabs.
     pub fn take_stage_embed_save_completion(&mut self) -> Option<StageEmbedSaveCompletion> {

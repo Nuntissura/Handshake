@@ -550,11 +550,12 @@ impl SplitLayoutWidget {
                 effective_record.pane_type = active_tab.pane_type.clone();
                 effective_record.content_id = active_tab.content_id.clone();
             }
-            let diagnostics_closed = active_tab.is_none()
-                && effective_record.pane_type == PaneType::SwarmLaneDiagnostics;
+            // A pane whose last tab was closed is empty: the record's own content is not shown again.
+            let closed = tab_bars.get(&pane_id).is_some_and(|bar| bar.tabs.is_empty())
+                || (active_tab.is_none() && effective_record.pane_type == PaneType::SwarmLaneDiagnostics);
 
             let factory = factory_for(&effective_record.pane_type);
-            let (role, label) = if diagnostics_closed {
+            let (role, label) = if closed {
                 (egui::accesskit::Role::Pane, "Empty pane".to_owned())
             } else {
                 (factory.accesskit_role(), effective_record.pane_type.label())
@@ -584,7 +585,7 @@ impl SplitLayoutWidget {
                         bus.set_undo_focus_owner(pane_id.clone(), false);
                     });
             }
-            if !diagnostics_closed {
+            if !closed {
                 factory.render(&mut child, &render_ctx);
             }
             emit_accesskit(ui.ctx(), pane_egui_id, pane_id.as_ref(), role, &label);

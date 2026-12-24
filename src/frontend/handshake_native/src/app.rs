@@ -8356,8 +8356,8 @@ const NOTO_SANS_ARABIC: &[u8] = include_bytes!("../assets/fonts/NotoSansArabic-R
 const NOTO_SANS_DEVANAGARI: &[u8] =
     include_bytes!("../assets/fonts/NotoSansDevanagari-Regular.ttf");
 
-/// egui `font_data` key for the primary proportional face (Inter). Always index-0 / first in both the
-/// Proportional and Monospace fallback vecs so the Latin look is unchanged (MC-1 / AC1).
+/// egui `font_data` key for the primary proportional face (Inter). Always index-0 / first in the
+/// Proportional fallback vec (MC-1 / AC1); it is not in the Monospace family.
 pub const FONT_KEY_INTER: &str = "Inter";
 /// egui `font_data` key for the Simplified-Chinese CJK face (Han + Kana + box-drawing).
 pub const FONT_KEY_NOTO_SC: &str = "NotoSansSC";
@@ -8375,11 +8375,9 @@ pub const FONT_KEY_NOTO_ARABIC: &str = "NotoSansArabic";
 /// egui `font_data` key for the Devanagari/Indic face (MT-078 — same unshaped Tier-3 caveat as Arabic).
 pub const FONT_KEY_NOTO_DEVANAGARI: &str = "NotoSansDevanagari";
 
-/// The Unicode-coverage fallback faces appended (in this exact order) AFTER the primary Inter face to
-/// BOTH the Proportional and Monospace families. Inter is NOT in this list — it is inserted at index 0
-/// separately so it always wins for Latin/Cyrillic/Greek (RISK-2). The MT-075 family-order unit test
-/// asserts each family vec equals `[Inter, ..FALLBACK_FACE_ORDER, <egui defaults: Proportional/Monospace,
-/// Emoji>]`. Emoji is NOT listed here because egui's `FontDefinitions::default()` already appends its
+/// The Unicode-coverage fallback faces appended (in this exact order) AFTER the first face of BOTH the
+/// Proportional (Inter) and Monospace (Hack) families. Neither first face is in this list, so each
+/// always wins for Latin/Cyrillic/Greek in its family (RISK-2). Emoji is NOT listed here because egui's `FontDefinitions::default()` already appends its
 /// `NotoEmoji` face to every family and we retain those defaults.
 ///
 /// MT-078 APPENDS the three RTL/complex-script faces (Hebrew, Arabic, Devanagari) at the END of this
@@ -21631,7 +21629,7 @@ impl HandshakeApp {
         let palette = self.current_theme.palette();
         let colors = crate::search_rail::RailVisuals {
             active_pill_bg: palette.accent_soft,
-            inactive_pill_bg: palette.surface_strong,
+            inactive_pill_bg: palette.raised_bg(),
             text: palette.text,
             accent: palette.accent,
         };
@@ -21800,7 +21798,7 @@ impl HandshakeApp {
             badge_bg: palette.accent_soft,
             badge_text: palette.text,
             error_text: palette.error_text,
-            affordance_bg: palette.surface_strong,
+            affordance_bg: palette.raised_bg(),
             affordance_hover_bg: palette.accent_soft,
             affordance_text: palette.text,
             resize_idle: palette.divider_idle,
@@ -36797,14 +36795,7 @@ impl HandshakeApp {
             sent.extend(journal.lock().unwrap_or_else(|e| e.into_inner()).send_unsaved_text());
         }
         for state in self.editor_mounts.rich_documents.states() {
-            let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
-            if !state.draft.as_ref().is_some_and(|draft| draft.has_waiting_edit()) {
-                continue;
-            }
-            if let Ok(document) = state.document_snapshot() {
-                let content = crate::rich_editor::document_model::doc_json::to_content_json_value(&document);
-                sent.extend(state.draft.as_mut().and_then(|draft| draft.send_upsert(content)));
-            }
+            sent.extend(state.lock().unwrap_or_else(|e| e.into_inner()).send_waiting_draft());
         }
         sent.extend(self.send_unsaved_new_notes());
         sent
@@ -37140,7 +37131,7 @@ impl HandshakeApp {
         let palette = self.current_theme.palette();
         let colors = ProjectTabColors {
             bar_bg: palette.bg, active_bg: palette.accent_soft, inactive_bg: palette.surface,
-            hover_bg: palette.surface_strong, text: palette.text,
+            hover_bg: palette.raised_bg(), text: palette.text,
             disabled_text: palette.text_subtle, accent: palette.accent, error: palette.error_text,
         };
         let account = self.local_account.context.clone();
@@ -38506,13 +38497,14 @@ impl HandshakeApp {
     /// `ctx.set_fonts`. Only compiled under `bundled-fonts` (the default); the no-bundle build keeps
     /// eframe's default fonts and never calls this.
     ///
-    /// Fallback contract (RISK-2 / AC1): Inter is inserted at index 0 of BOTH the Proportional and the
-    /// Monospace family vecs, so it always wins for Latin/Cyrillic/Greek and the Latin look is
-    /// unchanged. The four broad-coverage Noto faces (`FALLBACK_FACE_ORDER`: SC, KR, Symbols2, Math)
-    /// are appended AFTER Inter, BEFORE egui's own defaults — so a Han/Kana/Hangul/box-drawing/symbol
-    /// codepoint resolves to the first Noto face that has it, and emoji still fall through to egui's
-    /// default `NotoEmoji`. The Monospace family gets the SAME fallbacks (AC3: CJK comments / box
-    /// drawing in the code editor render). egui renders the single notdef box for a codepoint present
+    /// Fallback contract (RISK-2 / AC1): Inter is inserted at index 0 of the Proportional family vec,
+    /// so it always wins for Latin/Cyrillic/Greek there. The Monospace family keeps egui's fixed-width
+    /// face (Hack) at index 0: the code editor places brackets, carets, selections, find matches, indent
+    /// guides and pointer hits at `column * one advance width`, which only holds for a fixed-width face.
+    /// The broad-coverage Noto faces (`FALLBACK_FACE_ORDER`) follow the first face in BOTH families,
+    /// BEFORE egui's remaining defaults — so a Han/Kana/Hangul/box-drawing/symbol codepoint resolves to
+    /// the first Noto face that has it, and emoji still fall through to egui's default `NotoEmoji`
+    /// (AC3: CJK comments in the code editor render). egui renders the single notdef box for a codepoint present
     /// in NO registered font, with no panic and no layout break (AC6) — that is egui's built-in
     /// behavior, preserved here because we never clear the default fonts.
     #[cfg(feature = "bundled-fonts")]
@@ -38562,16 +38554,17 @@ impl HandshakeApp {
         );
 
         // 2) Build the ordered fallback chain in BOTH the Proportional and Monospace families:
-        //    [Inter] ++ FALLBACK_FACE_ORDER ++ <egui's existing default faces (incl. NotoEmoji)>.
-        //    Inter goes to index 0 (front); the Noto faces are inserted right after it (index 1..),
-        //    pushing egui's defaults toward the back. This keeps Inter first (MC-1) while ensuring the
-        //    Noto faces are consulted BEFORE egui's default proportional/monospace face (which has no
-        //    CJK) but the emoji default is still reachable for emoji.
+        //    [first face] ++ FALLBACK_FACE_ORDER ++ <egui's remaining default faces (incl. NotoEmoji)>.
+        //    The first face is Inter for Proportional (MC-1) and egui's fixed-width Hack for Monospace
+        //    (Inter is proportional: with it first, every column-positioned code overlay drifts).
+        fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .insert(0, FONT_KEY_INTER.to_owned());
         for family in [FontFamily::Proportional, FontFamily::Monospace] {
             let vec = fonts.families.entry(family).or_default();
-            // Inter first.
-            vec.insert(0, FONT_KEY_INTER.to_owned());
-            // Broad-coverage faces immediately after Inter, preserving FALLBACK_FACE_ORDER.
+            // Broad-coverage faces immediately after the first face, preserving FALLBACK_FACE_ORDER.
             for (offset, face) in FALLBACK_FACE_ORDER.iter().enumerate() {
                 vec.insert(1 + offset, (*face).to_owned());
             }
@@ -39626,6 +39619,13 @@ impl HandshakeApp {
             if let Ok(mut p) = self.editor_mounts.secondary.palette.lock() {
                 *p = palette;
             }
+            // The note editors and the journal page carry their own theme, which starts dark.
+            for rich_state in self.editor_mounts.rich_documents.states().into_iter().chain(self.journal_editor()) {
+                rich_state.lock().unwrap_or_else(|e| e.into_inner()).theme = self.current_theme;
+            }
+            if let Some(journal) = self.mounted_journal() {
+                journal.lock().unwrap_or_else(|e| e.into_inner()).theme = self.current_theme;
+            }
         }
 
         // Apply the integrated-rail scrollbar style (MT-010) every frame from the LIVE palette, so
@@ -40030,11 +40030,11 @@ impl HandshakeApp {
         let rail_palette = self.current_theme.palette();
         let left_rail_colors = LeftRailColors {
             icon_bg: rail_palette.surface,
-            icon_hover_bg: rail_palette.surface_strong,
+            icon_hover_bg: rail_palette.raised_bg(),
             icon_active_bg: rail_palette.accent_soft,
             icon_text: rail_palette.text,
             row_bg: rail_palette.surface,
-            row_hover_bg: rail_palette.surface_strong,
+            row_hover_bg: rail_palette.raised_bg(),
             row_text: rail_palette.text,
             group_text: rail_palette.text_subtle,
             muted_text: rail_palette.text_subtle,
@@ -40133,7 +40133,7 @@ impl HandshakeApp {
             bg: palette.surface,
             title: palette.text,
             lock_text: palette.text_subtle,
-            lock_bg: palette.surface_strong,
+            lock_bg: palette.raised_bg(),
             lock_hover_bg: palette.accent_soft,
             locked_accent: palette.accent,
         };
@@ -40699,9 +40699,11 @@ impl HandshakeApp {
                 .or_else(|| factories.get(fallback_key))
                 .expect("placeholder fallback factory always registered")
                 .as_ref();
-            let diagnostics_closed = record.pane_type == PaneType::SwarmLaneDiagnostics
-                && tab_bar_states.get(pane_id).and_then(TabBarState::active).is_none();
-            let (role, label) = if diagnostics_closed {
+            // A pane whose last tab was closed is empty, as when docked.
+            let closed = tab_bar_states.get(pane_id).is_some_and(|bar| bar.tabs.is_empty())
+                || (record.pane_type == PaneType::SwarmLaneDiagnostics
+                    && tab_bar_states.get(pane_id).and_then(TabBarState::active).is_none());
+            let (role, label) = if closed {
                 (egui::accesskit::Role::Pane, "Empty pane".to_owned())
             } else {
                 (factory.accesskit_role(), record.pane_type.label())
@@ -40815,7 +40817,7 @@ impl HandshakeApp {
             // Background pane hit target must be registered before the factory's controls/context
             // menus so it cannot shadow their pointer responses in the detached viewport.
             child.interact(body_rect, pane_egui_id, egui::Sense::hover());
-            if !diagnostics_closed {
+            if !closed {
                 factory.render(&mut child, &render_ctx);
             }
             // Live AccessKit pane node in the pop-out's own tree, addressed by the SAME author_id as

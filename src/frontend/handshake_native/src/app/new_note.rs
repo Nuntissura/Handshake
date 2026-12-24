@@ -51,7 +51,14 @@ pub(super) struct NewNotes {
     /// Leaving waits until the new notes are stored or the person gives their text up.
     leaving: Option<Leaving>,
     give_up_text: bool,
+    /// The empty note whose Save the status line answered, and what the person looked at then.
+    nothing_to_save: Option<(String, ShownPlace)>,
 }
+
+/// The active pane and what its active tab shows.
+type ShownPlace = (Option<PaneId>, Option<(PaneType, Option<String>)>);
+
+const NOTHING_TO_SAVE: &str = "This note is empty, so there is nothing to save yet.";
 
 impl NewNotes {
     fn saves(&self) -> std::sync::MutexGuard<'_, Saves> {
@@ -321,18 +328,37 @@ impl HandshakeApp {
         }
     }
 
+    fn shown_place(&self) -> ShownPlace {
+        let tab = self.active_pane.as_ref().and_then(|pane| self.tab_bar_states.get(pane)?.active());
+        (self.active_pane.clone(), tab.map(|tab| (tab.pane_type.clone(), tab.content_id.clone())))
+    }
+
+    /// "Nothing to save" is over once that note holds text or the person goes elsewhere.
+    fn drop_stale_nothing_to_save(&mut self) {
+        let Some((note_id, place)) = self.new_notes.nothing_to_save.as_ref() else { return };
+        if *place == self.shown_place() && !self.new_note_holds_text(note_id) {
+            return;
+        }
+        self.new_notes.nothing_to_save = None;
+        if self.quick_switcher_nav_status.as_deref() == Some(NOTHING_TO_SAVE) {
+            self.quick_switcher_nav_status = None;
+        }
+    }
+
     /// Send the first saves that were asked for and take in the answers.
     pub(super) fn drive_new_note_saves(&mut self, ctx: &egui::Context) {
         if self.capturing_snapshot {
             return;
         }
+        self.drop_stale_nothing_to_save();
         for (note_id, state) in self.editor_mounts.rich_documents.new_notes() {
             let asked = state.lock().unwrap_or_else(|error| error.into_inner()).first_save == FirstSave::Requested;
             if asked && self.new_note_holds_text(&note_id) {
                 self.send_first_save(&note_id);
             } else if asked {
                 self.set_first_save(&note_id, FirstSave::Idle);
-                self.quick_switcher_nav_status = Some("This note is empty, so there is nothing to save yet.".to_owned());
+                self.quick_switcher_nav_status = Some(NOTHING_TO_SAVE.to_owned());
+                self.new_notes.nothing_to_save = Some((note_id, self.shown_place()));
             }
         }
         let delivered = std::mem::take(&mut self.new_notes.saves().delivered);
@@ -505,6 +531,7 @@ impl HandshakeApp {
     /// Whether the tab stays open for now, because closing it would lose the text of a new note.
     pub(super) fn keep_new_note_open(&mut self, pane: &PaneId, tab: &TabState) -> bool {
         let Some(note_id) = tab.content_id.as_deref().filter(|id| is_new_note_id(id)) else {
+            self.store_closed_start_note(tab);
             return false;
         };
         if self.retained_rich_document_views(note_id).len() > 1 || !self.new_note_has_unsaved_text(note_id) {
@@ -517,6 +544,18 @@ impl HandshakeApp {
             self.new_notes.closing = close;
         }
         true
+    }
+
+    /// The start note's tab closes without a question, because the note keeps its text. An empty pane does
+    /// not show it, so unsaved text is stored now as a document.
+    fn store_closed_start_note(&self, tab: &TabState) {
+        let views = self.tab_bar_states.values().flat_map(|bar| &bar.tabs).filter(|tab| shows_note(tab, "")).count();
+        if shows_note(tab, "") && views == 1
+            && self.local_account.context.as_ref().is_some_and(|account| account.is_active())
+            && self.new_note_has_unsaved_text("")
+        {
+            self.send_first_save("");
+        }
     }
 
     pub(super) fn drive_new_note_close_dialog(&mut self, ctx: &egui::Context) {
