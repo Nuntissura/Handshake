@@ -1595,6 +1595,33 @@ const SURFACES: &[SurfaceDescriptor] = &[
     ),
     // -- Live swarm admission control (api/operator_chat.rs, WP-1 MT-021) ---
     surface!(
+        "operator_chat.model_folder.read",
+        SurfaceGroup::OperatorChat,
+        "GET",
+        "/operator-chat/model-folder",
+        "List the models of the folder that was chosen on this computer, and which engine preset opens each.",
+        "Requires the signed-in session that the workspace is mounted for.",
+        "JSON {folder, suggestion (the downloadsFolder of LM Studio), problem, genie_x_problem, models: [{model, name, detail, candle, llama_cpp, genie_x, candle_memory, llama_cpp_memory}]}. An engine field is null when that engine opens the model, else it says why not."
+    ),
+    surface!(
+        "operator_chat.model_folder.choose",
+        SurfaceGroup::OperatorChat,
+        "PUT",
+        "/operator-chat/model-folder",
+        "Choose the model folder of this computer. The choice stays after a restart.",
+        "JSON {folder: <whole path>}. Requires the signed-in session that the workspace is mounted for.",
+        "The same JSON as the read. A path that is no folder keeps the earlier choice and problem says so."
+    ),
+    surface!(
+        "operator_chat.model_folder.profile",
+        SurfaceGroup::OperatorChat,
+        "POST",
+        "/operator-chat/model-folder/profile",
+        "Make the Engine Profile of a model of the folder with an engine. It stores no profile.",
+        "JSON {model (the model field of the list), engine: candle, llama_cpp or genie_x}.",
+        "JSON {state: working, done_bytes, total_bytes} while the backend reads the model files (send the same request again); {state: ready, snapshot, already_saved}; or {state: failed, reason}. Store a snapshot with already_saved false by the operation create of POST /workspaces/:workspace_id/engine-profiles."
+    ),
+    surface!(
         "operator_chat.swarm.max_concurrent.read",
         SurfaceGroup::OperatorChat,
         "GET",

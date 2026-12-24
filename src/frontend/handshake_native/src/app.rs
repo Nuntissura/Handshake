@@ -24659,6 +24659,16 @@ impl HandshakeApp {
         if !self.capturing_snapshot { record_gui_observation(operation, GuiPhase::Pending); }
     }
 
+    /// MT-196: what the Engine Profiles page asks about the model folder.
+    fn send_model_folder_request(&mut self) {
+        let Some(account) = self.local_account.context.clone().filter(|account| account.is_active()) else { return; };
+        let Some(handle) = self.runtime_handle.clone() else { return; };
+        let Some((call, cell)) = self.engine_profiles.poll_model_folder() else { return; };
+        crate::backend_client::ModelRuntimeRegistryClient::new(&self.rich_doc_base_url, handle)
+            .with_authenticated_context(Some(account))
+            .model_folder(call, cell);
+    }
+
     fn request_engine_profile_refresh(&mut self) {
         if let Some(token) = self.engine_profiles.begin_refresh() {
             self.dispatch_engine_profile_request(token, None);
@@ -24721,6 +24731,7 @@ impl HandshakeApp {
             if self.engine_profiles.needs_registry_refresh() {
                 self.request_engine_profile_refresh();
             }
+            self.send_model_folder_request();
         }
         let was_general_tab = self.engine_profiles.is_general_tab();
         let diagnostics_view = self.diagnostics_view();

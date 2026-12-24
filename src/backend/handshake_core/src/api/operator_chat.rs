@@ -23,7 +23,7 @@ use axum::{
     routing::{get, post, put},
     Extension, Json, Router,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -32,6 +32,7 @@ use crate::api::own_chat_session::{is_chat_session_id, may_name_session, own_cha
 use crate::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError};
 use crate::model_runtime::built_in_profile::{catalog_binding, standard_profile, CONTEXT_LENGTH_UNKNOWN, HAS_ENGINE_PROFILE};
 use crate::model_runtime::catalog::ModelCatalog;
+use crate::model_runtime::model_folder;
 use crate::model_runtime::cloud::{
     enumerate_cli_bridge_with_probe, enumerate_cloud_access, CliBridgeAuthStatus,
     CliBridgeAuthStatusProbe, CliBridgeProvider, InMemoryAccessRegistry, ProviderAccessRegistry,
@@ -395,12 +396,92 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
             post(scoped_cancel_routing_lifecycle),
         )
         .route(
+            "/operator-chat/model-folder",
+            guard("fs.read", ResourceAction::Read, get(scoped_read_model_folder)).merge(
+                guard("fs.write", ResourceAction::Update, put(scoped_choose_model_folder)),
+            ),
+        )
+        .route(
+            "/operator-chat/model-folder/profile",
+            guard("fs.write", ResourceAction::Create, post(scoped_prepare_model_profile)),
+        )
+        .route(
             "/operator-chat/swarm/max-concurrent",
             guard("fs.read", ResourceAction::Read, get(scoped_get_swarm_max_concurrent)).merge(
                 guard("fs.write", ResourceAction::Update, put(scoped_set_swarm_max_concurrent)),
             ),
         )
         .with_state(state)
+}
+
+/// MT-196: the folder of model files that the person chose, and which engine opens each model.
+async fn scoped_read_model_folder(
+    State(state): State<OperatorChatState>,
+    scope: RequestAccountScope,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    let catalog = state.catalog.clone();
+    on_model_files(move || model_folder::view(catalog.as_deref())).await
+}
+
+#[derive(Deserialize)]
+struct ModelFolderChoice {
+    folder: String,
+}
+
+async fn scoped_choose_model_folder(
+    State(state): State<OperatorChatState>,
+    scope: RequestAccountScope,
+    Json(choice): Json<ModelFolderChoice>,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    let catalog = state.catalog.clone();
+    on_model_files(move || {
+        // A folder that is refused leaves the chosen one; the view says why.
+        let refused = model_folder::set_folder(&choice.folder).err();
+        let mut view = model_folder::view(catalog.as_deref());
+        view.problem = refused.or(view.problem);
+        view
+    }).await
+}
+
+#[derive(Deserialize)]
+struct ModelProfileChoice {
+    model: String,
+    engine: String,
+}
+
+/// The profile of a model of the folder with an engine. The client stores it with the profile registry.
+async fn scoped_prepare_model_profile(
+    State(state): State<OperatorChatState>,
+    scope: RequestAccountScope,
+    Json(choice): Json<ModelProfileChoice>,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    let store = operator_chat_store(&state)?;
+    let registry = crate::storage::surreal::SurrealModelRegistryStore::new(store.surreal_storage().clone())
+        .list_engine_profiles(scope.exact()).await.map_err(|_| (
+            StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "engine_profile_registry_unavailable"})),
+        ))?;
+    let catalog = state.catalog.clone().ok_or_else(model_files_failed)?;
+    on_model_files(move || {
+        let stored: Vec<_> = registry.profiles.iter().filter(|definition| !definition.tombstoned)
+            .filter_map(|definition| definition.head().ok().cloned()).collect();
+        model_folder::prepare(&catalog, &choice.model, &choice.engine, &stored,
+            |id| registry.profiles.iter().any(|definition| definition.profile_id == id))
+    }).await
+}
+
+fn model_files_failed() -> ApiError {
+    (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "model_files_unavailable"})))
+}
+
+/// Reading model files does not belong on the threads of the server.
+async fn on_model_files<T: Serialize + Send + 'static>(
+    read: impl FnOnce() -> T + Send + 'static,
+) -> Result<Json<Value>, ApiError> {
+    let answer = tokio::task::spawn_blocking(read).await.map_err(|_| model_files_failed())?;
+    Ok(Json(json!(answer)))
 }
 
 async fn scoped_get_swarm_max_concurrent(

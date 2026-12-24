@@ -352,9 +352,15 @@ pub(super) fn decode_llama_config_value(
     Ok((llama_config.into_config(false), eos_token_ids))
 }
 
+/// The pinned Candle model of one GGUF architecture.
+enum GgufKernel {
+    Qwen3(candle_transformers::models::quantized_qwen3::ModelWeights),
+    Llama(candle_transformers::models::quantized_llama::ModelWeights),
+}
+
 /// Host adapter only. Quantized attention/MLP/cache math stays in pinned Candle.
 pub(super) struct CandleQwen3GgufModel {
-    model: candle_transformers::models::quantized_qwen3::ModelWeights,
+    model: GgufKernel,
     layers: u32,
     hidden: u32,
     vocab: u32,
@@ -369,19 +375,24 @@ impl CandleQwen3GgufModel {
         content: candle_core::quantized::gguf_file::Content, bytes: &[u8],
         vocab: u32, eos: Vec<u32>, device: &Device,
     ) -> Result<Self, ModelRuntimeError> {
+        let llama = matches!(content.metadata.get("general.architecture"),
+            Some(candle_core::quantized::gguf_file::Value::String(name)) if name == "llama");
+        let prefix = if llama { "llama" } else { "qwen3" };
         let get = |key: &str| -> Result<u32, ModelRuntimeError> {
-            content.metadata.get(key).ok_or_else(|| ModelRuntimeError::LoadError(format!("Qwen3 GGUF missing {key}")))?
-                .to_u32().map_err(|e| ModelRuntimeError::LoadError(format!("Qwen3 GGUF {key}: {e}")))
+            let key = format!("{prefix}.{key}");
+            content.metadata.get(&key).ok_or_else(|| ModelRuntimeError::LoadError(format!("GGUF missing {key}")))?
+                .to_u32().map_err(|e| ModelRuntimeError::LoadError(format!("GGUF {key}: {e}")))
         };
-        let layers = get("qwen3.block_count")?;
-        let hidden = get("qwen3.embedding_length")?;
-        let context = get("qwen3.context_length")? as usize;
-        let heads = get("qwen3.attention.head_count")?;
-        let kv_heads = get("qwen3.attention.head_count_kv")?;
-        let key = get("qwen3.attention.key_length")?;
+        let layers = get("block_count")?;
+        let hidden = get("embedding_length")?;
+        let context = get("context_length")? as usize;
+        let heads = get("attention.head_count")?;
+        let kv_heads = get("attention.head_count_kv")?;
+        // A Llama file does not state the width of a head; it follows from the embedding.
+        let key = if llama { hidden.checked_div(heads).unwrap_or(0) } else { get("attention.key_length")? };
         if layers == 0 || layers > 1024 || hidden == 0 || hidden > 65536 || context == 0 || context > 1_048_576
             || heads == 0 || kv_heads == 0 || heads % kv_heads != 0 || heads > 1024 || key == 0 || key > 1024 || key % 2 != 0 {
-            return Err(ModelRuntimeError::LoadError("Qwen3 GGUF invalid architecture dimensions".into()));
+            return Err(ModelRuntimeError::LoadError("GGUF invalid architecture dimensions".into()));
         }
         if let Some(value) = content.metadata.get("qwen3.attention.value_length") {
             if value.to_u32().map_err(|e| ModelRuntimeError::LoadError(e.to_string()))? != key {
@@ -393,17 +404,28 @@ impl CandleQwen3GgufModel {
                 return Err(ModelRuntimeError::LoadError("Qwen3 GGUF dtype metadata unsupported".into()));
             }
         }
-        for name in ["qwen3.attention.layer_norm_rms_epsilon", "qwen3.rope.freq_base"] {
-            let value = content.metadata.get(name).ok_or_else(|| ModelRuntimeError::LoadError(format!("Qwen3 GGUF missing {name}")))?
-                .to_f32().map_err(|e| ModelRuntimeError::LoadError(e.to_string()))?;
-            if !value.is_finite() || value <= 0.0 { return Err(ModelRuntimeError::LoadError(format!("Qwen3 GGUF invalid {name}"))); }
+        for name in ["attention.layer_norm_rms_epsilon", "rope.freq_base"] {
+            let name = format!("{prefix}.{name}");
+            let Some(value) = content.metadata.get(&name) else {
+                // Candle has the usual base of Llama when a file names none.
+                if llama && name.ends_with("freq_base") { continue; }
+                return Err(ModelRuntimeError::LoadError(format!("GGUF missing {name}")));
+            };
+            let value = value.to_f32().map_err(|e| ModelRuntimeError::LoadError(e.to_string()))?;
+            if !value.is_finite() || value <= 0.0 { return Err(ModelRuntimeError::LoadError(format!("GGUF invalid {name}"))); }
         }
         let embed = content.tensor_infos.get("token_embd.weight").ok_or_else(|| ModelRuntimeError::LoadError("Qwen3 GGUF missing embedding".into()))?;
         if embed.shape.dims() != [vocab as usize, hidden as usize] {
             return Err(ModelRuntimeError::LoadError("Qwen3 GGUF tokenizer/embedding dimensions differ".into()));
         }
-        let model = candle_transformers::models::quantized_qwen3::ModelWeights::from_gguf(content, &mut std::io::Cursor::new(bytes), device)
-            .map_err(|e| ModelRuntimeError::LoadError(format!("captured Qwen3 GGUF kernel load failed: {e}")))?;
+        let mut reader = std::io::Cursor::new(bytes);
+        let model = if llama {
+            candle_transformers::models::quantized_llama::ModelWeights::from_gguf(content, &mut reader, device)
+                .map(GgufKernel::Llama)
+        } else {
+            candle_transformers::models::quantized_qwen3::ModelWeights::from_gguf(content, &mut reader, device)
+                .map(GgufKernel::Qwen3)
+        }.map_err(|e| ModelRuntimeError::LoadError(format!("captured GGUF kernel load failed: {e}")))?;
         Ok(Self { model, layers, hidden, vocab, context, eos, offset: 0, device: device.clone() })
     }
 }
@@ -417,13 +439,17 @@ impl TransformerModel for CandleQwen3GgufModel {
         steering: &[SteeringVectorId], lora: &[LoraId]) -> Result<Tensor, ModelRuntimeError> {
         self.validate_lora_overrides(lora)?;
         if !steering.is_empty() || !hooks.snapshot_vectors_for_request(&[])?.is_empty() {
-            return Err(ModelRuntimeError::CapabilityNotSupported { capability: "activation_steering".into(), adapter: "candle_qwen3_gguf".into() });
+            return Err(ModelRuntimeError::CapabilityNotSupported { capability: "activation_steering".into(), adapter: "candle_gguf".into() });
         }
         let (_, len) = input_ids.dims2().map_err(|e| ModelRuntimeError::GenerateError(e.to_string()))?;
         let next = self.offset.checked_add(len).filter(|next| *next <= self.context)
-            .ok_or_else(|| ModelRuntimeError::GenerateError("Qwen3 GGUF context exhausted".into()))?;
-        if len == 0 { return Err(ModelRuntimeError::GenerateError("Qwen3 GGUF empty forward input".into())); }
-        let logits = self.model.forward(input_ids, self.offset).map_err(|e| ModelRuntimeError::GenerateError(e.to_string()))?;
+            .ok_or_else(|| ModelRuntimeError::GenerateError("GGUF context exhausted".into()))?;
+        if len == 0 { return Err(ModelRuntimeError::GenerateError("GGUF empty forward input".into())); }
+        let logits = match &mut self.model {
+            GgufKernel::Qwen3(model) => model.forward(input_ids, self.offset),
+            // Candle's Llama starts a new cache by itself at position 0.
+            GgufKernel::Llama(model) => model.forward(input_ids, self.offset),
+        }.map_err(|e| ModelRuntimeError::GenerateError(e.to_string()))?;
         self.offset = next;
         Ok(logits)
     }
@@ -433,10 +459,12 @@ impl TransformerModel for CandleQwen3GgufModel {
     fn eos_token_ids(&self) -> &[u32] { &self.eos }
     fn device(&self) -> Device { self.device.clone() }
     fn reset_generation_state(&mut self) -> Result<(), ModelRuntimeError> {
-        self.model.clear_kv_cache(); self.offset = 0; Ok(())
+        if let GgufKernel::Qwen3(model) = &mut self.model { model.clear_kv_cache(); }
+        self.offset = 0;
+        Ok(())
     }
     fn validate_lora_overrides(&self, ids: &[LoraId]) -> Result<(), ModelRuntimeError> {
-        if !ids.is_empty() { return Err(ModelRuntimeError::CapabilityNotSupported { capability: "lora".into(), adapter: "candle_qwen3_gguf".into() }); }
+        if !ids.is_empty() { return Err(ModelRuntimeError::CapabilityNotSupported { capability: "lora".into(), adapter: "candle_gguf".into() }); }
         Ok(())
     }
 }

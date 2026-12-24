@@ -164,6 +164,12 @@ impl CandleRuntime {
         #[cfg(feature = "candle-runtime-engine")]
         {
             let started = Instant::now();
+            let safetensors = spec.artifact_path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("safetensors"));
+            crate::model_runtime::model_folder::require_memory(
+                &spec.artifact_path,
+                crate::model_runtime::model_folder::candle_copies(safetensors),
+            )?;
             let captured = capture_candle_artifact(&spec)?;
             // Architecture-derived unsupported requirements fail before native
             // construction; no model/tokenizer cache publication has occurred.
@@ -186,6 +192,10 @@ impl CandleRuntime {
             CapturedCandleArtifact::Safetensors(captured) => self.prepare_captured_safetensors(spec, captured, started),
             CapturedCandleArtifact::Qwen3Gguf { weights, content, tokenizer, receipt } => {
                 let id = ModelId::new_v7();
+                let architecture = match content.metadata.get("general.architecture") {
+                    Some(candle_core::quantized::gguf_file::Value::String(name)) if name == "llama" => "llama_gguf",
+                    _ => "qwen3_gguf",
+                };
                 let model = CandleQwen3GgufModel::from_captured_gguf(content, weights.as_ref(),
                     tokenizer.vocab_size, tokenizer.eos_token_ids, &self.native_device)?;
                 let width = model.hidden_dim() as usize;
@@ -194,7 +204,7 @@ impl CandleRuntime {
                 let handle = CandleModelHandle {
                     context_capacity_tokens,
                     backend: CandleModelBackend::Qwen3Gguf { model: Arc::new(Mutex::new(Box::new(model))),
-                        chat_template: tokenizer.chat_template },
+                        chat_template: tokenizer.chat_template, architecture },
                     capabilities, cancel: CancellationToken::new(),
                     load_duration_ms: started.elapsed().as_millis().max(1),
                     device_selection: self.device_selection.clone(),
@@ -470,6 +480,7 @@ enum CandleModelBackend {
     Qwen3Gguf {
         model: Arc<Mutex<Box<dyn TransformerModel>>>,
         chat_template: String,
+        architecture: &'static str,
     },
     #[cfg(feature = "candle-runtime-engine")]
     Transformer {
@@ -646,7 +657,7 @@ impl ModelRuntime for CandleRuntime {
         #[cfg(feature = "candle-runtime-engine")]
         if matches!(&handle.backend, CandleModelBackend::Qwen3Gguf { .. }) {
             return Err(ModelRuntimeError::CapabilityNotSupported {
-                capability: "per_position_teacher_forcing_logits".into(), adapter: "candle_qwen3_gguf".into(),
+                capability: "per_position_teacher_forcing_logits".into(), adapter: "candle_gguf".into(),
             });
         }
 
@@ -706,7 +717,7 @@ impl ModelRuntime for CandleRuntime {
         #[cfg(feature = "candle-runtime-engine")]
         if matches!(&handle.backend, CandleModelBackend::Qwen3Gguf { .. }) {
             return Err(ModelRuntimeError::CapabilityNotSupported {
-                capability: "embedding".into(), adapter: "candle_qwen3_gguf".into(),
+                capability: "embedding".into(), adapter: "candle_gguf".into(),
             });
         }
 
@@ -946,7 +957,7 @@ fn candle_backend_arch_name(backend: &CandleModelBackend) -> &'static str {
         #[cfg(feature = "candle-runtime-engine")]
         CandleModelBackend::Transformer { .. } => "transformer",
         #[cfg(feature = "candle-runtime-engine")]
-        CandleModelBackend::Qwen3Gguf { .. } => "qwen3_gguf",
+        CandleModelBackend::Qwen3Gguf { architecture, .. } => architecture,
         #[cfg(feature = "candle-runtime-engine")]
         CandleModelBackend::Mamba2 { .. } => "mamba2",
         #[cfg(feature = "candle-runtime-engine")]

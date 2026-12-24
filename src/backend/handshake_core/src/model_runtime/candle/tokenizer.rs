@@ -66,8 +66,8 @@ pub fn cache_tokenizer_if_present(
     Ok(())
 }
 
-/// The supported embedded Qwen3 tokenizer. The captured template is provenance
-/// only: GenerateRequest remains plain/preformatted text and does not render it.
+/// The supported embedded tokenizer of a GGUF model: the byte-level BPE of Qwen3 or of Llama 3. The captured template
+/// is provenance only: GenerateRequest remains plain/preformatted text and does not render it.
 #[cfg(feature = "candle-runtime-engine")]
 #[derive(Debug)]
 pub struct Qwen3GgufTokenizer {
@@ -75,6 +75,11 @@ pub struct Qwen3GgufTokenizer {
     pub eos_token_ids: Vec<u32>,
     pub chat_template: String,
     pub vocab_size: u32,
+}
+
+/// Whether Candle reads the tokenizer that a GGUF model of this architecture names.
+pub(crate) fn supports_gguf_tokenizer(architecture: &str, model: &str, pre: &str) -> bool {
+    model == "gpt2" && matches!((architecture, pre), ("qwen3", "qwen2") | ("llama", "llama-bpe"))
 }
 
 #[cfg(feature = "candle-runtime-engine")]
@@ -85,14 +90,22 @@ pub fn tokenizer_from_qwen3_gguf_metadata(
     use tokenizers::{AddedToken, Tokenizer, models::bpe::{BPE, Vocab},
         pre_tokenizers::{byte_level::ByteLevel, sequence::Sequence, split::{Split, SplitPattern}},
         SplitDelimiterBehavior};
-    let invalid = |detail: &str| ModelRuntimeError::LoadError(format!("unsupported or malformed Qwen3 GGUF tokenizer: {detail}"));
+    let invalid = |detail: &str| ModelRuntimeError::LoadError(format!("unsupported or malformed GGUF tokenizer: {detail}"));
     let string = |key: &str| -> Result<&str, ModelRuntimeError> {
         match metadata.get(key) { Some(Value::String(v)) => Ok(v), _ => Err(invalid(key)) }
     };
-    if string("general.architecture")? != "qwen3" || string("tokenizer.ggml.model")? != "gpt2"
-        || string("tokenizer.ggml.pre")? != "qwen2" { return Err(invalid("architecture/model/pre")); }
-    for key in ["tokenizer.ggml.add_bos_token", "tokenizer.ggml.add_eos_token"] {
-        match metadata.get(key) { None | Some(Value::Bool(false)) => {}, _ => return Err(invalid(key)) }
+    let architecture = string("general.architecture")?;
+    let llama = architecture == "llama";
+    if !supports_gguf_tokenizer(architecture, string("tokenizer.ggml.model")?, string("tokenizer.ggml.pre")?) {
+        return Err(invalid("architecture/model/pre"));
+    }
+    let add_bos = match metadata.get("tokenizer.ggml.add_bos_token") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) if llama => true,
+        _ => return Err(invalid("tokenizer.ggml.add_bos_token")),
+    };
+    match metadata.get("tokenizer.ggml.add_eos_token") {
+        None | Some(Value::Bool(false)) => {}, _ => return Err(invalid("tokenizer.ggml.add_eos_token"))
     }
     let array = |key: &str| -> Result<&Vec<Value>, ModelRuntimeError> {
         match metadata.get(key) { Some(Value::Array(v)) if !v.is_empty() && v.len() <= 1_000_000 => Ok(v), _ => Err(invalid(key)) }
@@ -123,8 +136,11 @@ pub fn tokenizer_from_qwen3_gguf_metadata(
     let model = BPE::builder().vocab_and_merges(vocab, merges).byte_fallback(false).build()
         .map_err(|e| invalid(&format!("BPE: {e}")))?;
     let mut tokenizer = Tokenizer::new(model);
-    // Qwen2 pretokenizer configuration; tokenization itself is HF tokenizers.
-    let split = Split::new(SplitPattern::Regex(r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+".into()), SplitDelimiterBehavior::Isolated, false)
+    // The two pretokenizers differ only in how many digits make one piece. Tokenization itself is HF tokenizers.
+    let digits = if llama { r"\p{N}{1,3}" } else { r"\p{N}" };
+    let pattern = [r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|", digits,
+        r"| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"].concat();
+    let split = Split::new(SplitPattern::Regex(pattern), SplitDelimiterBehavior::Isolated, false)
         .map_err(|e| invalid(&format!("pretokenizer: {e}")))?;
     tokenizer.with_pre_tokenizer(Some(Sequence::new(vec![split.into(), ByteLevel::new(false, false, false).into()])));
     tokenizer.with_decoder(Some(ByteLevel::new(false, false, false)));
@@ -143,8 +159,30 @@ pub fn tokenizer_from_qwen3_gguf_metadata(
             if id as usize >= tokens.len() { return Err(invalid(key)); }
         }
     }
-    let chat_template = string("tokenizer.chat_template")?;
-    if chat_template.is_empty() || chat_template.len() > 1024 * 1024 { return Err(invalid("chat template")); }
-    Ok(Qwen3GgufTokenizer { tokenizer: Arc::new(tokenizer), eos_token_ids: vec![eos],
+    let mut eos_token_ids = vec![eos];
+    let chat_template = if llama {
+        // Llama 3 chat models end a turn with `<|eot_id|>`, whatever the file names as its end token.
+        eos_token_ids.extend(tokenizer.token_to_id("<|eot_id|>").filter(|end_of_turn| *end_of_turn != eos));
+        // A base model has no template.
+        string("tokenizer.chat_template").unwrap_or_default()
+    } else {
+        let template = string("tokenizer.chat_template")?;
+        if template.is_empty() { return Err(invalid("chat template")); }
+        template
+    };
+    if chat_template.len() > 1024 * 1024 { return Err(invalid("chat template")); }
+    if add_bos {
+        let bos = metadata.get("tokenizer.ggml.bos_token_id").ok_or_else(|| invalid("missing BOS"))?
+            .to_u32().map_err(|_| invalid("BOS type"))?;
+        let Some(Value::String(bos_token)) = tokens.get(bos as usize) else { return Err(invalid("BOS ID")); };
+        let template = tokenizers::processors::template::TemplateProcessing::builder()
+            .try_single(vec![bos_token.as_str(), "$A"])
+            .map_err(|e| invalid(&format!("BOS template: {e}")))?
+            .special_tokens(vec![(bos_token.as_str(), bos)])
+            .build()
+            .map_err(|e| invalid(&format!("BOS template: {e}")))?;
+        tokenizer.with_post_processor(Some(template));
+    }
+    Ok(Qwen3GgufTokenizer { tokenizer: Arc::new(tokenizer), eos_token_ids,
         chat_template: chat_template.to_owned(), vocab_size: tokens.len() as u32 })
 }

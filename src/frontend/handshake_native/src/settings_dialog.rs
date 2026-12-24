@@ -3034,6 +3034,7 @@ use handshake_dexterity::{Device, Engine, EngineProfile, Model, ModelFormat, Pre
 use crate::backend_client::{
     EngineProfileSnapshotV1, EngineProfileIdentityV1, EngineProfileRegistryV1,
     EngineProfileMutationV1, EngineProfileMutationRequestV1,
+    ModelFolderAnswer, ModelFolderCall, ModelFolderCell, ModelFolderView, ModelPreparation,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3161,8 +3162,93 @@ fn engine_profile_identity(snapshot: &EngineProfileSnapshotV1) -> EngineProfileI
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ModelPreset {
+    #[default]
+    Candle,
+    LlamaCpp,
+    GenieX,
+}
+
+impl ModelPreset {
+    const ALL: [Self; 3] = [Self::Candle, Self::LlamaCpp, Self::GenieX];
+
+    fn engine(self) -> &'static str {
+        match self { Self::Candle => "candle", Self::LlamaCpp => "llama_cpp", Self::GenieX => "genie_x" }
+    }
+
+    fn name(self) -> &'static str {
+        match self { Self::Candle => "Candle", Self::LlamaCpp => "llama.cpp", Self::GenieX => "GenieX" }
+    }
+
+    fn author_id(self) -> &'static str {
+        match self {
+            Self::Candle => "settings.engine-profiles.preset.candle",
+            Self::LlamaCpp => "settings.engine-profiles.preset.llama-cpp",
+            Self::GenieX => "settings.engine-profiles.preset.genie-x",
+        }
+    }
+}
+
+/// MT-196: a new profile from a model of the person's folder.
+#[derive(Debug, Clone, Default)]
+struct ModelFolderState {
+    view: Option<ModelFolderView>,
+    /// Where the answer to the request on its way arrives.
+    waiting: Option<ModelFolderCell>,
+    next: Option<ModelFolderCall>,
+    /// The request for the chosen model, asked again while the backend reads the model.
+    preparing: Option<ModelFolderCall>,
+    not_before: Option<std::time::Instant>,
+    asked: bool,
+    folder_field: String,
+    preset: ModelPreset,
+    selected: Option<String>,
+    /// Bytes read and bytes to read, while the backend reads the chosen model.
+    progress: Option<(u64, u64)>,
+    /// The profile to store with the next frame.
+    to_save: Option<EngineProfileSnapshotV1>,
+    /// The name of the profile whose storing is on its way.
+    saving: Option<String>,
+    message: Option<String>,
+}
+
+impl ModelFolderState {
+    fn busy(&self) -> bool { self.progress.is_some() || self.to_save.is_some() || self.saving.is_some() }
+
+    fn take_answer(&mut self, answer: Result<ModelFolderAnswer, String>) {
+        match answer {
+            Ok(ModelFolderAnswer::Folder(view)) => {
+                if self.view.as_ref().and_then(|old| old.folder.as_ref()) != view.folder.as_ref() {
+                    self.folder_field = view.folder.clone().unwrap_or_default();
+                    self.selected = None;
+                }
+                self.view = Some(view);
+            }
+            Ok(ModelFolderAnswer::Prepared(ModelPreparation::Working { done_bytes, total_bytes })) => {
+                self.progress = Some((done_bytes, total_bytes));
+            }
+            Ok(ModelFolderAnswer::Prepared(ModelPreparation::Ready { snapshot, already_saved })) => {
+                self.progress = None;
+                if already_saved {
+                    self.message = Some(format!(
+                        "This model already has the profile {}. Choose it in a chat.", snapshot.profile.preset.name,
+                    ));
+                } else {
+                    self.to_save = Some(snapshot);
+                }
+            }
+            Ok(ModelFolderAnswer::Prepared(ModelPreparation::Failed { reason })) | Err(reason) => {
+                self.progress = None;
+                self.message = Some(reason);
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct EngineProfilesSettingsState {
+    models: ModelFolderState,
     scope: Option<EngineProfilesScope>,
     open_count: u64,
     editor_generation: u64,
@@ -3201,9 +3287,35 @@ impl EngineProfilesSettingsState {
         self.navigation_error = Some("The feature could not be opened. Finish any pending navigation, then retry.");
     }
 
+    /// The request about the model folder that is due, with the place for its answer. The caller sends it.
+    pub fn poll_model_folder(&mut self) -> Option<(ModelFolderCall, ModelFolderCell)> {
+        if self.scope.is_none() || self.tab != EngineProfilesTab::EngineProfiles { return None; }
+        if let Some(cell) = self.models.waiting.clone() {
+            let answer = cell.try_lock().ok().and_then(|mut slot| slot.take())?;
+            self.models.waiting = None;
+            if matches!(&answer, Ok(ModelFolderAnswer::Prepared(ModelPreparation::Working { .. }))) {
+                self.models.next = self.models.preparing.clone();
+                self.models.not_before = Some(std::time::Instant::now() + std::time::Duration::from_millis(500));
+            }
+            self.models.take_answer(answer);
+        }
+        if self.models.not_before.is_some_and(|at| std::time::Instant::now() < at) { return None; }
+        self.models.not_before = None;
+        let call = match self.models.next.take() {
+            Some(call) => call,
+            None if !self.models.asked => ModelFolderCall::Read,
+            None => return None,
+        };
+        self.models.asked = true;
+        let cell = ModelFolderCell::default();
+        self.models.waiting = Some(cell.clone());
+        Some((call, cell))
+    }
+
     pub fn bind_scope(&mut self, scope: Option<EngineProfilesScope>) {
         if self.scope != scope {
             self.exit();
+            self.models = ModelFolderState::default();
             self.scope = scope;
             self.registry = None;
             self.refresh_attempted = false;
@@ -3224,17 +3336,20 @@ impl EngineProfilesSettingsState {
             self.feature = None;
             self.section = None;
             self.navigation_error = None;
+            self.models = ModelFolderState::default();
         }
     }
 
     pub fn exit(&mut self) {
         if let Some((token, _)) = self.pending.take() { self.orphaned.push(token); }
+        self.models.saving = None;
         self.editor = None;
         self.delete_candidate = None;
     }
 
     fn replace_editor(&mut self, editor: Option<EngineProfileEditor>) {
         if let Some((token, _)) = self.pending.take() { self.orphaned.push(token); }
+        self.models.saving = None;
         let Some(generation) = self.editor_generation.checked_add(1) else {
             self.exhausted = true;
             self.error = Some("Close and reopen Settings to continue editing profiles.".to_owned());
@@ -3310,8 +3425,12 @@ impl EngineProfilesSettingsState {
         }
         let clear_editor = *clear_editor;
         self.pending = None;
+        let saving = self.models.saving.take();
         match result {
             Ok(registry) => {
+                if let Some(name) = saving {
+                    self.models.message = Some(format!("The profile {name} is saved. Choose it in a chat."));
+                }
                 self.registry = Some(registry);
                 if clear_editor { self.editor = None; }
                 self.delete_candidate = None;
@@ -3347,25 +3466,13 @@ fn render_engine_profiles_tab(
     if state.pending.is_some() { ui.label("Saving Engine Profiles..."); }
 
     let mut refresh = false;
-    let mut create = false;
     ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
         refresh = engine_profile_button(ui, "settings.engine-profiles.refresh", "Refresh");
-        create = engine_profile_button(ui, ENGINE_PROFILE_CREATE_AUTHOR_ID, "Create profile")
-            && state.registry.is_some();
     });
     if refresh { return SettingsOutcome::EngineProfilesRefreshRequested; }
-    if create {
-        if let Some(registry) = state.registry.as_ref() {
-            let previous_generation = state.editor_generation;
-            let editor = EngineProfileEditor::create(registry);
-            state.replace_editor(Some(editor));
-            if state.editor_generation != previous_generation {
-                crate::mcp::argus::acknowledge_action_effect(
-                    ui.ctx(),
-                    "settings.engine-profiles.create",
-                );
-            }
-        }
+
+    if let Some(request) = render_model_folder(ui, state) {
+        return state.emit(request, false);
     }
 
     let Some(registry) = state.registry.clone() else {
@@ -3445,32 +3552,196 @@ fn render_engine_profiles_tab(
         }
     }
 
+    ui.separator();
+    let mut create = false;
     let mut close_editor = false;
     let mut request = None;
-    if let Some(editor) = state.editor.as_mut() {
-        ui.separator();
-        ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
-            render_engine_profile_editor(ui, editor);
-            let can_save = !editor.inspect_only && !candidate_profile_invalid(editor);
-            ui.add_enabled_ui(can_save, |ui| {
-                if engine_profile_button(
-                    ui, "settings.engine-profiles.draft.save", "Save profile",
-                ) { request = editor.request(); }
+    // Everything typed by hand: numbers and digests. Open while a profile is in the editor.
+    let advanced = egui::CollapsingHeader::new("Advanced")
+        .id_salt("settings.engine-profiles.advanced")
+        .open(state.editor.is_some().then_some(true))
+        .show(ui, |ui| {
+            ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
+                create = engine_profile_button(ui, ENGINE_PROFILE_CREATE_AUTHOR_ID, "Create profile");
             });
-            if !editor.inspect_only && candidate_profile_invalid(editor) {
-                ui.label(engine_profile_problem(&editor.profile));
+            if let Some(editor) = state.editor.as_mut() {
+                ui.separator();
+                ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
+                    render_engine_profile_editor(ui, editor);
+                    let can_save = !editor.inspect_only && !candidate_profile_invalid(editor);
+                    ui.add_enabled_ui(can_save, |ui| {
+                        if engine_profile_button(
+                            ui, "settings.engine-profiles.draft.save", "Save profile",
+                        ) { request = editor.request(); }
+                    });
+                    if !editor.inspect_only && candidate_profile_invalid(editor) {
+                        ui.label(engine_profile_problem(&editor.profile));
+                    }
+                });
+                close_editor = engine_profile_button(
+                    ui, "settings.engine-profiles.draft.close", "Close editor",
+                );
             }
         });
-        close_editor = engine_profile_button(
-            ui, "settings.engine-profiles.draft.close", "Close editor",
-        );
-    }
+    set_author_id(ui, advanced.header_response.id, "settings.engine-profiles.advanced");
     if close_editor {
         state.replace_editor(None);
     } else if let Some(request) = request {
         outcome = state.emit(request, true);
+    } else if create {
+        let previous_generation = state.editor_generation;
+        let editor = EngineProfileEditor::create(&registry);
+        state.replace_editor(Some(editor));
+        if state.editor_generation != previous_generation {
+            crate::mcp::argus::acknowledge_action_effect(
+                ui.ctx(),
+                "settings.engine-profiles.create",
+            );
+        }
     }
     outcome
+}
+
+/// MT-196: the model folder, a preset, a model and Save. Returns the request that stores a prepared profile.
+fn render_model_folder(
+    ui: &mut egui::Ui,
+    state: &mut EngineProfilesSettingsState,
+) -> Option<EngineProfileMutationRequestV1> {
+    ui.separator();
+    ui.strong("New profile from a model file");
+    let pending = state.pending.is_some() || state.exhausted;
+    let models = &mut state.models;
+    if !models.asked || models.waiting.is_some() || models.next.is_some() || models.to_save.is_some() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+    }
+    let free = !pending && !models.busy();
+
+    let mut choose = None;
+    ui.add_enabled_ui(free, |ui| {
+        engine_profile_text(ui, "settings.engine-profiles.folder.path", "Model folder", &mut models.folder_field);
+        ui.horizontal(|ui| {
+            if engine_profile_button(ui, "settings.engine-profiles.folder.use", "Use this folder") {
+                choose = Some(ModelFolderCall::Choose { folder: models.folder_field.clone() });
+            }
+            if engine_profile_button(ui, "settings.engine-profiles.folder.reload", "Look again") {
+                choose = Some(ModelFolderCall::Read);
+            }
+        });
+    });
+    let Some(view) = models.view.clone() else {
+        if let Some(message) = &models.message {
+            ui.label(message);
+        } else {
+            ui.label("Loading the model folder...");
+        }
+        if choose.is_some() { models.next = choose; }
+        return None;
+    };
+    if let Some(suggestion) = &view.suggestion {
+        ui.label(format!("LM Studio keeps its models in {suggestion}"));
+        ui.add_enabled_ui(free, |ui| {
+            if engine_profile_button(ui, "settings.engine-profiles.folder.suggestion", "Use LM Studio's folder") {
+                choose = Some(ModelFolderCall::Choose { folder: suggestion.clone() });
+            }
+        });
+    }
+    if let Some(problem) = &view.problem {
+        ui.colored_label(ui.visuals().warn_fg_color, problem);
+    } else if view.folder.is_none() {
+        ui.label("Choose the folder that holds your model files.");
+    }
+
+    ui.add_enabled_ui(free, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Preset");
+            for preset in ModelPreset::ALL {
+                let choice = ui.selectable_value(&mut models.preset, preset, preset.name());
+                set_author_id(ui, choice.id, preset.author_id());
+            }
+        });
+    });
+    let preset = models.preset;
+    let preset_problem = view.genie_x_problem.as_ref().filter(|_| preset == ModelPreset::GenieX);
+    if let Some(problem) = preset_problem {
+        ui.colored_label(ui.visuals().warn_fg_color, problem);
+    }
+
+    let mut saveable = false;
+    egui::ScrollArea::vertical()
+        .id_salt("settings.engine-profiles.models")
+        .max_height(260.0)
+        .show(ui, |ui| {
+            for model in &view.models {
+                let (reason, memory) = match preset {
+                    ModelPreset::Candle => (&model.candle, &model.candle_memory),
+                    ModelPreset::LlamaCpp => (&model.llama_cpp, &model.llama_cpp_memory),
+                    ModelPreset::GenieX => (&model.genie_x, &None),
+                };
+                let opens: Vec<&str> = ModelPreset::ALL.into_iter().filter(|preset| match preset {
+                    ModelPreset::Candle => model.candle.is_none(),
+                    ModelPreset::LlamaCpp => model.llama_cpp.is_none(),
+                    ModelPreset::GenieX => model.genie_x.is_none() && view.genie_x_problem.is_none(),
+                }).map(ModelPreset::name).collect();
+                let opens = if opens.is_empty() {
+                    "no preset opens it".to_owned()
+                } else {
+                    format!("opens with {}", opens.join(", "))
+                };
+                let selected = models.selected.as_ref() == Some(&model.model);
+                saveable |= selected && reason.is_none() && preset_problem.is_none();
+                ui.add_enabled_ui(free && reason.is_none() && preset_problem.is_none(), |ui| {
+                    let row = ui.selectable_label(selected, &model.name);
+                    set_author_id(ui, row.id, &format!("settings.engine-profiles.model.{}", model.model));
+                    if row.clicked() { models.selected = Some(model.model.clone()); }
+                });
+                ui.weak(format!("{}; {opens}", model.detail));
+                // The reason that holds for every model is above the list.
+                if let Some(reason) = reason.as_ref().filter(|_| preset_problem.is_none()) {
+                    ui.weak(reason);
+                } else if let Some(memory) = memory {
+                    ui.colored_label(ui.visuals().warn_fg_color, memory);
+                }
+            }
+        });
+
+    let mut save = false;
+    ui.add_enabled_ui(free && saveable && state.registry.is_some(), |ui| {
+        save = engine_profile_button(ui, "settings.engine-profiles.model.save", "Save profile of this model");
+    });
+    if save {
+        if let Some(model) = models.selected.clone() {
+            let call = ModelFolderCall::Prepare { model, engine: preset.engine() };
+            models.preparing = Some(call.clone());
+            models.progress = Some((0, 0));
+            models.message = None;
+            choose = Some(call);
+        }
+    }
+    if let Some((done, total)) = models.progress {
+        if total > 0 {
+            ui.add(egui::ProgressBar::new(done as f32 / total as f32).text(format!(
+                "Reading the model: {:.1} of {:.1} GB", done as f64 / 1e9, total as f64 / 1e9,
+            )));
+        } else {
+            ui.label("Reading the model...");
+        }
+    }
+    if let Some(message) = &models.message {
+        ui.label(message);
+    }
+    if choose.is_some() { models.next = choose; }
+
+    if pending { return None; }
+    let registry = state.registry.as_ref()?;
+    let snapshot = models.to_save.take()?;
+    models.saving = Some(snapshot.profile.preset.name.clone());
+    Some(EngineProfileMutationRequestV1 {
+        request_id: uuid::Uuid::new_v4(),
+        reason: "operator_model_folder_profile_save".to_owned(),
+        expected_registry_generation: registry.registry_generation,
+        expected_active_generation: registry.active_generation,
+        mutation: EngineProfileMutationV1::Create { snapshot },
+    })
 }
 
 fn candidate_profile_invalid(editor: &EngineProfileEditor) -> bool {

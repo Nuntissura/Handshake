@@ -194,6 +194,10 @@ impl LlamaCppRuntime {
         #[cfg(feature = "llama-cpp-runtime-engine")]
         {
             let started = Instant::now();
+            crate::model_runtime::model_folder::require_memory(
+                &spec.artifact_path,
+                crate::model_runtime::model_folder::LLAMA_CPP_COPIES,
+            )?;
             let captured = capture_gguf_artifact(&spec.artifact_path, expected_sha256)?;
             let prepared = self.prepare_captured_artifact(&spec, captured, started)?;
             self.attest_and_publish(prepared, required_capabilities, expected_sha256)

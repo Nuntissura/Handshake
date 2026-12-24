@@ -46,8 +46,8 @@ pub(super) fn describe(entry: &ModelCatalogEntry) -> Option<Result<BuiltInModel,
     };
     let path = Path::new(&entry.artifact_path);
     let read = if engine == Engine::BuiltInLlamaCpp || starts_with_gguf(path) {
-        super::llama_cpp::gguf_loader::gguf_context_length(path)
-            .map(|context| (ModelFormat::Gguf, context, entry.artifact_sha256.clone()))
+        super::llama_cpp::gguf_loader::gguf_head(path)
+            .map(|head| (ModelFormat::Gguf, head.context_length, entry.artifact_sha256.clone()))
     } else {
         describe_safetensors(path, &entry.artifact_sha256)
             .map(|(context, digest)| (ModelFormat::Safetensors, context, digest))

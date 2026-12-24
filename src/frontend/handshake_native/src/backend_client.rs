@@ -24169,6 +24169,52 @@ pub struct EngineProfileMutationRequestV1 {
 pub type EngineProfileRegistryCell =
     Arc<Mutex<Option<Result<EngineProfileRegistryV1, String>>>>;
 
+/// The model folder and its models. An engine field is `None` when that engine opens the model, else why not.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct ModelFolderView {
+    pub folder: Option<String>,
+    pub suggestion: Option<String>,
+    pub problem: Option<String>,
+    pub genie_x_problem: Option<String>,
+    pub models: Vec<FolderModel>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct FolderModel {
+    pub model: String,
+    pub name: String,
+    pub detail: String,
+    pub candle: Option<String>,
+    pub llama_cpp: Option<String>,
+    pub genie_x: Option<String>,
+    pub candle_memory: Option<String>,
+    pub llama_cpp_memory: Option<String>,
+}
+
+/// Where the work on the profile of a model stands.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ModelPreparation {
+    Working { done_bytes: u64, total_bytes: u64 },
+    Ready { snapshot: EngineProfileSnapshotV1, already_saved: bool },
+    Failed { reason: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelFolderCall {
+    Read,
+    Choose { folder: String },
+    Prepare { model: String, engine: &'static str },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelFolderAnswer {
+    Folder(ModelFolderView),
+    Prepared(ModelPreparation),
+}
+
+pub type ModelFolderCell = Arc<Mutex<Option<Result<ModelFolderAnswer, String>>>>;
+
 impl ModelRuntimeRegistryClient {
     pub fn fetch_engine_profiles(&self, workspace_id: &str, cell: EngineProfileRegistryCell) {
         let client = self.client.clone();
@@ -24207,6 +24253,31 @@ impl ModelRuntimeRegistryClient {
                     .map_err(|error| AppError::Parse(error.to_string())))
                 .map_err(|_| "Engine profile change was not accepted. Refresh before retrying."
                     .to_owned());
+            if let Ok(mut slot) = cell.lock() { *slot = Some(result); }
+        });
+    }
+
+    /// MT-196: the model folder of the computer, and the profiles that its models make.
+    pub fn model_folder(&self, call: ModelFolderCall, cell: ModelFolderCell) {
+        let client = self.client.clone();
+        let account = self.authenticated_context.clone();
+        let url = format!("{}/operator-chat/model-folder", self.base_url);
+        self.runtime.spawn(async move {
+            let request = match &call {
+                ModelFolderCall::Read => client.get(&url),
+                ModelFolderCall::Choose { folder } => client.put(&url)
+                    .json(&serde_json::json!({ "folder": folder })),
+                ModelFolderCall::Prepare { model, engine } => client.post(format!("{url}/profile"))
+                    .json(&serde_json::json!({ "model": model, "engine": engine })),
+            };
+            let result = authenticated_json_expect_success(
+                &client, account, "model folder", request.timeout(Duration::from_secs(60)),
+            ).await
+                .and_then(|value| match call {
+                    ModelFolderCall::Prepare { .. } => serde_json::from_value(value).map(ModelFolderAnswer::Prepared),
+                    _ => serde_json::from_value(value).map(ModelFolderAnswer::Folder),
+                }.map_err(|error| AppError::Parse(error.to_string())))
+                .map_err(|error| format!("The model folder could not be reached: {error}"));
             if let Ok(mut slot) = cell.lock() { *slot = Some(result); }
         });
     }

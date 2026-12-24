@@ -4693,7 +4693,41 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
             section(
                 "workflows",
                 "Engine Profiles: durable definitions and active choice",
-                "Open Settings > Engine Profiles (settings.tab.engine-profiles) while signed in to the intended workspace. Refresh (settings.engine-profiles.refresh) reads GET /workspaces/:workspace_id/engine-profiles; Create profile (settings.engine-profiles.create) opens the editor. Enter a registered model ID, artifact SHA-256, engine, device and complete preset/options. The editor validates the canonical EngineProfile and fingerprint; model ID alone is not a profile. For a model that is loaded inside the backend (engines built_in_candle and built_in_llama_cpp) the quickest way is the button at the model in Runtime Chat or Operator Chat, `Make an engine profile for a model inside the backend`; the profile then stands here and can be edited. Save profile uses settings.engine-profiles.draft.save. Inspect/Edit/Delete/Make active use settings.engine-profiles.<fingerprint>.inspect, .edit, .delete, .activate. Confirm or cancel deletion with settings.engine-profiles.delete.confirm / settings.engine-profiles.delete.cancel. Close editor is settings.engine-profiles.draft.close.\n\nPOST /workspaces/:workspace_id/engine-profiles accepts EngineProfileMutationRequestV1: request_id, reason, expected_registry_generation, expected_active_generation and mutation. The mutation operation tag is create/new_revision/tombstone/activate. Create carries snapshot; new_revision carries expected_head, expected_head_generation and snapshot; tombstone/activate carry expected_head and expected_head_generation. Snapshot contains the entire canonical profile and fingerprint. Both methods return EngineProfileRegistryV1: registry_generation, profiles with immutable revisions/head_generation/tombstoned, active_generation and optional active identity. Create starts at revision 1; edit keeps the ID and appends exactly N+1. Delete tombstones the head while retaining history. Editing/deleting the active head clears active atomically; explicitly make the desired current revision active again. Started work retains its original snapshot. Engine Profiles are distinct from WorkProfileV1 role routes and the application/default model switch.\n\nDefinitions and active choice are durable scoped SurrealDB state with ENGINE_PROFILE_MUTATION_RECORDED receipts. Authentication/workspace authorization derives the actor and exact scope on every operation; the body cannot grant another account, principal, access space or workspace. Historical receipts retain original authenticated-session attribution; persistence does not grant a new login access without current authorization. Same-model profiles remain distinct by ID/revision/fingerprint, engine, device and preset/options. Active labels a candidate in Operator Chat; it does not silently accept or execute it.",
+                "Open Settings > Engine Profiles (settings.tab.engine-profiles) while signed in to the intended workspace. Refresh (settings.engine-profiles.refresh) reads GET /workspaces/:workspace_id/engine-profiles; under Advanced (settings.engine-profiles.advanced) Create profile (settings.engine-profiles.create) opens the editor. Enter a registered model ID, artifact SHA-256, engine, device and complete preset/options. The editor validates the canonical EngineProfile and fingerprint; model ID alone is not a profile. For a model that is loaded inside the backend (engines built_in_candle and built_in_llama_cpp) the quickest way is the button at the model in Runtime Chat or Operator Chat, `Make an engine profile for a model inside the backend`; the profile then stands here and can be edited. Save profile uses settings.engine-profiles.draft.save. Inspect/Edit/Delete/Make active use settings.engine-profiles.<fingerprint>.inspect, .edit, .delete, .activate. Confirm or cancel deletion with settings.engine-profiles.delete.confirm / settings.engine-profiles.delete.cancel. Close editor is settings.engine-profiles.draft.close.\n\nPOST /workspaces/:workspace_id/engine-profiles accepts EngineProfileMutationRequestV1: request_id, reason, expected_registry_generation, expected_active_generation and mutation. The mutation operation tag is create/new_revision/tombstone/activate. Create carries snapshot; new_revision carries expected_head, expected_head_generation and snapshot; tombstone/activate carry expected_head and expected_head_generation. Snapshot contains the entire canonical profile and fingerprint. Both methods return EngineProfileRegistryV1: registry_generation, profiles with immutable revisions/head_generation/tombstoned, active_generation and optional active identity. Create starts at revision 1; edit keeps the ID and appends exactly N+1. Delete tombstones the head while retaining history. Editing/deleting the active head clears active atomically; explicitly make the desired current revision active again. Started work retains its original snapshot. Engine Profiles are distinct from WorkProfileV1 role routes and the application/default model switch.\n\nDefinitions and active choice are durable scoped SurrealDB state with ENGINE_PROFILE_MUTATION_RECORDED receipts. Authentication/workspace authorization derives the actor and exact scope on every operation; the body cannot grant another account, principal, access space or workspace. Historical receipts retain original authenticated-session attribution; persistence does not grant a new login access without current authorization. Same-model profiles remain distinct by ID/revision/fingerprint, engine, device and preset/options. Active labels a candidate in Operator Chat; it does not silently accept or execute it.",
+            ),
+            section(
+                "workflows",
+                "Engine Profiles: a model from the model folder",
+                "The quickest way to a local model for chat, without typing numbers or digests:\n\n\
+                 1. Open Settings > Engine Profiles. Under `New profile from a model file` put the folder that holds \
+                 your models into `Model folder` (settings.engine-profiles.folder.path) and click `Use this folder` \
+                 (settings.engine-profiles.folder.use). When LM Studio is installed its folder is offered \
+                 (settings.engine-profiles.folder.suggestion). The choice stays. `Look again` \
+                 (settings.engine-profiles.folder.reload) reads the folder anew.\n\
+                 2. Choose a preset: Candle (settings.engine-profiles.preset.candle), llama.cpp \
+                 (settings.engine-profiles.preset.llama-cpp) or GenieX (settings.engine-profiles.preset.genie-x).\n\
+                 3. Click a model (settings.engine-profiles.model.<path below the folder>). Under each model stands \
+                 which preset opens it, and why the chosen one does not.\n\
+                 4. Click `Save profile of this model` (settings.engine-profiles.model.save). The first time the \
+                 backend reads the whole model and shows how far it is; the app stays usable. Then choose the \
+                 profile in the model list of a chat. The model is loaded when the first message is sent.\n\n\
+                 Which preset opens what:\n\
+                 - llama.cpp: one GGUF file of the architectures that its version knows, among them llama, gemma2, \
+                 gemma4, qwen3 and qwen35.\n\
+                 - Candle: a GGUF file of qwen3 or of llama with the tokenizer of Llama 3, and a safetensors model \
+                 of the llama architecture with config.json, tokenizer.json and one weights file. Not gemma, not \
+                 qwen35, not a llama model with a SentencePiece tokenizer.\n\
+                 - GenieX: only the models of its own configuration (`Models of the GenieX provider`). Without it \
+                 the page says why.\n\
+                 - A model split over several files is listed once and no preset opens it. Projector files (mmproj) \
+                 are left out.\n\n\
+                 A model that needs more memory than is free has a line that says so, and loading it is refused with \
+                 `Not enough free memory for this model`. The engines in the backend run on the CPU only, so a large \
+                 model is slow. They send the prompt as plain text, without the chat format of the model.\n\n\
+                 The settings of such a profile are those of the standard profile; `Advanced` \
+                 (settings.engine-profiles.advanced) holds the editor. The folder and the files of the profiled models \
+                 are stored in chat-model-folder.json in the data folder of Handshake, not in the database. A changed \
+                 or moved model file drops out of the chat: make a new profile.",
             ),
             section(
                 "recovery",
@@ -5421,7 +5455,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  chooses it. Nothing is made without the click.\n\
                  3. To change it, open Settings > Engine Profiles and use Edit. For another profile of the same \
                  model copy its digest, format and context length; the engines there are \"Built-in Candle\" and \
-                 \"Built-in llama.cpp\".\n\n\
+                 \"Built-in llama.cpp\". A model that is not loaded gets its profile from the model folder of that \
+                 page.\n\n\
                  The standard settings: a context limit of 8192 tokens, or the context length of the model when that \
                  is less; an answer of at most half of it, and at most 4096 tokens; temperature 0.7, top K 40, top P \
                  0.95, min P 0.05 (llama.cpp only), seed 0. Top K 0 is no limit.\n\n\
@@ -6190,6 +6225,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 anchor_value: "/operator-chat/swarm/max-concurrent".into(),
                 http_method: "PUT",
             },
+            route_anchor("GET", "/operator-chat/model-folder"),
+            route_anchor("PUT", "/operator-chat/model-folder"),
+            route_anchor("POST", "/operator-chat/model-folder/profile"),
             page_link("swarm-budget-and-spawn-rejection"),
             page_link("wp1-orchestration-console"),
         ],

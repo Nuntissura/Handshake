@@ -128,6 +128,8 @@ pub struct ModelCatalog {
     runtime_availability: Arc<std::sync::RwLock<Arc<ModelRuntimeAvailability>>>,
     /// What the files of the models of the built-in engines say, by model id. Read once; a load checks again.
     built_in: Arc<std::sync::Mutex<HashMap<String, Result<BuiltInModel, &'static str>>>>,
+    /// The models of the person's folder that have an engine profile. `list` leaves them out: nothing loaded them.
+    on_demand: Arc<std::sync::RwLock<Vec<ModelCatalogEntry>>>,
     /// The loaded models that a chat can use again. Here because every coordinator of this backend shares the catalog.
     chat_models: Arc<super::chat_models::ChatModels>,
 }
@@ -150,6 +152,7 @@ impl ModelCatalog {
                 ModelRuntimeAvailability::default(),
             ))),
             built_in: Arc::default(),
+            on_demand: Arc::default(),
             chat_models: Arc::default(),
         })
     }
@@ -170,6 +173,7 @@ impl ModelCatalog {
                 ModelRuntimeAvailability::default(),
             ))),
             built_in: Arc::default(),
+            on_demand: Arc::default(),
             chat_models: Arc::default(),
         })
     }
@@ -191,6 +195,7 @@ impl ModelCatalog {
                 ModelRuntimeAvailability::default(),
             ))),
             built_in: Arc::default(),
+            on_demand: Arc::default(),
             chat_models: Arc::default(),
         })
     }
@@ -208,6 +213,7 @@ impl ModelCatalog {
                 ModelRuntimeAvailability::default(),
             ))),
             built_in: Arc::default(),
+            on_demand: Arc::default(),
             chat_models: Arc::default(),
         })
     }
@@ -305,6 +311,37 @@ impl ModelCatalog {
         self.list().is_empty()
     }
 
+    /// A model that is loaded only for a run, by the loading policy of the chat models. The same file and engine
+    /// keep their id while the backend runs.
+    pub(crate) fn add_on_demand(&self, path: &str, binding: &str, name: &str, artifact_sha256: &str) -> ModelCatalogEntry {
+        let mut entries = self.on_demand.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let same = |entry: &ModelCatalogEntry| entry.artifact_path == path && entry.runtime_binding == binding;
+        if let Some(entry) = entries.iter().find(|entry| same(entry) && entry.artifact_sha256 == artifact_sha256) {
+            return entry.clone();
+        }
+        // The file changed: what was said about the old one no longer holds.
+        entries.retain(|entry| !same(entry));
+        let entry = ModelCatalogEntry {
+            model_id: Uuid::now_v7().to_string(),
+            display_name: name.to_owned(),
+            base_model_tag: name.to_owned(),
+            artifact_sha256: artifact_sha256.to_owned(),
+            artifact_path: path.to_owned(),
+            runtime_binding: binding.to_owned(),
+            runtime_role: ModelRuntimeRole::Completion,
+            default_selectable: true,
+            supports_embedding: false,
+            embedding_dimension: None,
+            ready: true,
+        };
+        entries.push(entry.clone());
+        entry
+    }
+
+    fn on_demand_entries(&self) -> Vec<ModelCatalogEntry> {
+        self.on_demand.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
     /// Resolve a `model_id` (UUIDv7 string) to a human label. An unparseable or
     /// unknown id yields the stable [`UNKNOWN_MODEL_LABEL`] sentinel — never a
     /// panic, never an empty string.
@@ -333,7 +370,8 @@ impl ModelCatalog {
         {
             return None;
         }
-        let entries = self.list();
+        let mut entries = self.list();
+        entries.extend(self.on_demand_entries());
         // A run with an Engine Profile keeps the digest of all files of a safetensors model as its anchor.
         entries.iter().find(|entry| entry.artifact_sha256 == anchor)
             .or_else(|| entries.iter().find(|entry| self.built_in_model(entry)
@@ -359,9 +397,18 @@ impl ModelCatalog {
 
     /// The model that an Engine Profile names: the same engine and the same content, and for a built-in engine also
     /// the format and the context length that its files state.
+    /// A model of the person's folder is taken in here, at the first use of its profile.
     pub fn entry_for_engine_profile(&self, profile: &handshake_dexterity::EngineProfile) -> Option<ModelCatalogEntry> {
+        self.listed_for_engine_profile(profile).or_else(|| {
+            super::model_folder::register_saved(self);
+            self.listed_for_engine_profile(profile)
+        })
+    }
+
+    fn listed_for_engine_profile(&self, profile: &handshake_dexterity::EngineProfile) -> Option<ModelCatalogEntry> {
         let binding = super::built_in_profile::catalog_binding(profile.engine);
-        self.list().into_iter().filter(|entry| entry.runtime_binding == binding).find(|entry| {
+        self.list().into_iter().chain(self.on_demand_entries())
+            .filter(|entry| entry.runtime_binding == binding).find(|entry| {
             if !profile.engine.is_built_in() {
                 return entry.artifact_sha256 == profile.model.content_sha256;
             }
@@ -384,6 +431,7 @@ impl ModelCatalog {
             return Some(self.to_entry(&registration, Some(role)));
         }
         self.registry.lookup(id).map(|reg| self.to_entry(reg, None))
+            .or_else(|| self.on_demand_entries().into_iter().find(|entry| entry.model_id == model_id))
     }
 
     /// Select a READY embedding-capable model for a required vector dimension.

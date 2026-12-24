@@ -10,6 +10,7 @@ pub mod invariant;
 pub mod kv_cache;
 pub mod llama_cpp;
 pub mod lora;
+pub mod model_folder;
 pub mod perf;
 pub mod process_ledger_integration;
 pub mod registry;

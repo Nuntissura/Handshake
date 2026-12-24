@@ -454,19 +454,32 @@ pub(crate) async fn record(recorder: Option<&Arc<dyn FlightRecorder>>, event: Fl
     }
 }
 
+#[cfg(windows)]
+fn memory_status() -> Option<windows_sys::Win32::System::SystemInformation::MEMORYSTATUSEX> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: a plain structure of numbers, with the length that the call asks for.
+    unsafe {
+        let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        (GlobalMemoryStatusEx(&mut status) != 0).then_some(status)
+    }
+}
+
+/// The physical memory that is free now; `None` where it cannot be asked for.
+#[cfg(windows)]
+pub(crate) fn free_memory_bytes() -> Option<u64> {
+    memory_status().map(|status| status.ullAvailPhys)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn free_memory_bytes() -> Option<u64> {
+    None
+}
+
 /// The larger share in use of the physical memory and of the memory that Windows can still promise.
 #[cfg(windows)]
 fn memory_in_use_percent() -> Option<u64> {
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    // SAFETY: a plain structure of numbers, with the length that the call asks for.
-    let status = unsafe {
-        let mut status: MEMORYSTATUSEX = std::mem::zeroed();
-        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        if GlobalMemoryStatusEx(&mut status) == 0 {
-            return None;
-        }
-        status
-    };
+    let status = memory_status()?;
     let promised = status.ullTotalPageFile.saturating_sub(status.ullAvailPageFile);
     let promised_percent = (promised / 1024 * 100).checked_div(status.ullTotalPageFile / 1024)?;
     Some(promised_percent.max(u64::from(status.dwMemoryLoad)))
