@@ -4283,6 +4283,10 @@ fn show_with_author_scope(
     if let Some(bm) = restore_bookmark {
         let restore_author_id = bookmark_restore_author_id(&bm.id);
         state.restore_bookmark(&bm);
+        // The saved search's options are now the chosen ones; the kept ones would undo them.
+        for (name, on) in [("case", state.case_sensitive), ("word", state.whole_word), ("regex", state.is_regex)] {
+            crate::person_view::keep_switch(ui.ctx(), &format!("{kept_at}.{name}"), on);
+        }
         state.record_same_target_activation(&restore_author_id);
     }
     if let Some(id) = remove_bookmark_id {

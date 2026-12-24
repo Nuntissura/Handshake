@@ -220,6 +220,8 @@ pub struct ProjectTree {
     cabinet_generation: u64,
     cabinet_source_revision: u64,
     cabinet_active_resource: Option<String>,
+    /// The tree opened its group to show this entry, and that is not yet noted.
+    cabinet_revealed: Option<String>,
     cabinet_rename_identity: Option<(u64, u64, String)>,
     /// Backend root used for asynchronous project-content loads. Production keeps
     /// [`BACKEND_BASE_URL`]; managed-runtime tests rebind it together with the shell's other clients.
@@ -283,6 +285,7 @@ impl ProjectTree {
             cabinet_generation: 0,
             cabinet_source_revision: 0,
             cabinet_active_resource: None,
+            cabinet_revealed: None,
             cabinet_rename_identity: None,
             backend_base_url: BACKEND_BASE_URL.to_owned(),
             authenticated_context: None,
@@ -382,7 +385,10 @@ impl ProjectTree {
         if self.sync_cabinet().is_err() { return; }
         let id = self.cabinet.model().and_then(|model| model.snapshot().entries.iter().find(|entry| entry.resource_id == resource).map(|entry| entry.id.clone()));
         if let Some(id) = id {
-            if self.cabinet.reveal(&id).is_ok() { self.cabinet_active_resource = Some(resource.to_owned()); }
+            if self.cabinet.reveal(&id).is_ok() {
+                self.cabinet_active_resource = Some(resource.to_owned());
+                self.cabinet_revealed = Some(id);
+            }
         }
     }
 
@@ -770,6 +776,16 @@ impl ProjectTree {
                 // this one-shot flag through `take_retry_request`.
                 self.retry_requested = true;
             }
+        }
+
+        // A group opened to show the active file stays open; the kept state would close it again.
+        if let Some(id) = self.cabinet_revealed.take() {
+            let group = match id.split_once(':') {
+                Some(("document", _)) => "documents",
+                Some(("canvas", _)) => "canvases",
+                _ => "bookmarks",
+            };
+            crate::person_view::keep_section(ui.ctx(), &format!("project-tree.group.{group}"), true);
         }
 
         // Documents group.

@@ -1459,7 +1459,14 @@ impl LoomGraphView {
         // A new or restarted graph is fitted into the canvas, unless the person has chosen how to look at it.
         let view_at = if is_local_mode { "graph.local" } else { "graph.global" };
         if is_stable && self.fit_to_view_pending {
-            match kept_graph_view(ui.ctx(), view_at) {
+            // The kept view of a local graph is that of one note; another note's graph is fitted.
+            let kept = kept_graph_view(ui.ctx(), view_at).filter(|_| match &self.mode {
+                GraphMode::Local { block_id, .. } => {
+                    crate::person_view::kept_text(ui.ctx(), LOCAL_VIEW_OF).as_deref() == Some(block_id.as_str())
+                }
+                GraphMode::Global => true,
+            });
+            match kept {
                 Some((zoom, pan)) => {
                     self.zoom = zoom;
                     self.pan = pan;
@@ -1502,6 +1509,9 @@ impl LoomGraphView {
         }
         if std::mem::take(&mut self.view_chosen) {
             keep_graph_view(ui.ctx(), view_at, self.zoom, self.pan);
+            if let GraphMode::Local { block_id, .. } = &self.mode {
+                crate::person_view::keep_text(ui.ctx(), LOCAL_VIEW_OF, block_id);
+            }
         }
         // Click: open the node under the pointer (AC5).
         if canvas_resp.clicked() {
@@ -2060,6 +2070,9 @@ impl LoomGraphView {
 fn dim_color(color: Color32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), DIM_ALPHA)
 }
+
+/// The note whose local graph the kept local view belongs to.
+const LOCAL_VIEW_OF: &str = "graph.local.of";
 
 /// How the person last looked at a graph: zoom and position, kept in thousandths.
 fn kept_graph_view(ctx: &egui::Context, at: &str) -> Option<(f32, Vec2)> {
