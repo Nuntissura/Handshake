@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-197",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-11-25T19:06:54Z",
+  "updated_at_utc": "2026-12-24T13:53:00Z",
   "identity": {
     "mt_id": "MT-197",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -746,7 +746,7 @@
     ],
     "design": {
       "record_id": "WP012-DESIGN-DIRECTION-20261125",
-      "state": "DIRECTION_RECORDED_NOT_DESIGNED",
+      "state": "DESIGN_RECORDED_NOT_VALIDATED",
       "recorded_at_utc": "2026-11-25T19:06:54Z",
       "verbatim": [
         {
@@ -784,17 +784,3093 @@
         "useful_values": "4 px grid; edges snap so panes share one physical pixel edge; radius 0 docked; body 12/16, caption 11/14, title 13/18; icon grids 20/16/12; field and row 24 px; contrast pairs computed to WCAG 2.2 AA (4.5:1 text, 3:1 non-text)",
         "use": "Input to the Handshake token set, host-supplied through KG-05; the Operator decides where it differs"
       },
-      "conflicts_to_resolve": [
-        "Motion: design-system rules say docks, tabs, menus and presets change in one frame and only four things animate; Operator direction asks for motion and MT-200 requires a visible redock settle.",
-        "Palette: design-system identity is neutral grey and its shell_conflict note says today's shell palette (dark #121418) is blue-tinted; an Operator decision is needed before shell colours change."
+      "designed_at_utc": "2026-12-24T13:53:00Z",
+      "author": "Design agent of MT-197 (Claude, 2026-12-24); wrote no product code",
+      "scope_of_use": "Binding input for MT-198 to MT-203, both for the new Vulkan shell and for fixes in the app of today where a finding names one. The draft pictures stay material references (GUI-DESKTOP-005).",
+      "conflicts_resolved": [
+        "Motion: MT-200.json#/motion_decision_20261126 holds. Docks, tabs, menus and presets change in one frame; only the items in that table move.",
+        "Palette: the blue and warm identity of today stays. Only the roles that fail the contrast check change; the neutral grey of the draft is not taken, so no identity decision is needed.",
+        "Tokens: grid, edges, icon sizes and row heights of baseline_tokens are taken; its colours are not."
       ],
-      "not_done": "No layout, icon set, component sheet or workflow map is designed. AC197-2 and AC197-3 (distinct expert designer, separate workflow tester) are unmet."
+      "conflicts_to_resolve": [],
+      "layouts": [
+        {
+          "id": "L1-notes-and-chat",
+          "name": "Notes and chat (start layout)",
+          "for": "Writing beside a chat; every new workspace opens like this",
+          "rects": {
+            "1280x800": {
+              "menu_row": [
+                0,
+                0,
+                1280,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1280,
+                36
+              ],
+              "status_bar": [
+                0,
+                776,
+                1280,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                712
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                712
+              ],
+              "side_panel": [
+                41,
+                64,
+                240,
+                712
+              ],
+              "edge_side_centre": [
+                281,
+                64,
+                1,
+                712
+              ],
+              "centre": [
+                282,
+                64,
+                617,
+                712
+              ],
+              "edge_centre_right": [
+                899,
+                64,
+                1,
+                712
+              ],
+              "right_pane": [
+                900,
+                64,
+                380,
+                712
+              ]
+            },
+            "1920x1080": {
+              "menu_row": [
+                0,
+                0,
+                1920,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1920,
+                36
+              ],
+              "status_bar": [
+                0,
+                1056,
+                1920,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                992
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                992
+              ],
+              "side_panel": [
+                41,
+                64,
+                240,
+                992
+              ],
+              "edge_side_centre": [
+                281,
+                64,
+                1,
+                992
+              ],
+              "centre": [
+                282,
+                64,
+                1077,
+                992
+              ],
+              "edge_centre_right": [
+                1359,
+                64,
+                1,
+                992
+              ],
+              "right_pane": [
+                1360,
+                64,
+                560,
+                992
+              ]
+            }
+          },
+          "content": {
+            "side_panel": "Project tree (Cabinet)",
+            "centre": "Notes, one new empty note with the caret in it",
+            "right_pane": "Tabs: Chat (front), Sidebar, View: Outline"
+          },
+          "distinct": "A wide note beside a chat, no code sample, no bottom panel.",
+          "replaces": "default_panes app.rs:7216 (code sample, note, chat) with weights 0.7/0.55 split_layout.rs:156-158"
+        },
+        {
+          "id": "L2-code",
+          "name": "Code",
+          "for": "Working in a folder of source files",
+          "rects": {
+            "1280x800": {
+              "menu_row": [
+                0,
+                0,
+                1280,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1280,
+                36
+              ],
+              "status_bar": [
+                0,
+                776,
+                1280,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                712
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                712
+              ],
+              "side_panel": [
+                41,
+                64,
+                280,
+                712
+              ],
+              "edge_side_centre": [
+                321,
+                64,
+                1,
+                712
+              ],
+              "centre": [
+                322,
+                64,
+                637,
+                511
+              ],
+              "edge_centre_bottom": [
+                322,
+                575,
+                637,
+                1
+              ],
+              "bottom_panel": [
+                322,
+                576,
+                637,
+                200
+              ],
+              "edge_centre_right": [
+                959,
+                64,
+                1,
+                712
+              ],
+              "right_pane": [
+                960,
+                64,
+                320,
+                712
+              ]
+            },
+            "1920x1080": {
+              "menu_row": [
+                0,
+                0,
+                1920,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1920,
+                36
+              ],
+              "status_bar": [
+                0,
+                1056,
+                1920,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                992
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                992
+              ],
+              "side_panel": [
+                41,
+                64,
+                280,
+                992
+              ],
+              "edge_side_centre": [
+                321,
+                64,
+                1,
+                992
+              ],
+              "centre": [
+                322,
+                64,
+                1177,
+                791
+              ],
+              "edge_centre_bottom": [
+                322,
+                855,
+                1177,
+                1
+              ],
+              "bottom_panel": [
+                322,
+                856,
+                1177,
+                200
+              ],
+              "edge_centre_right": [
+                1499,
+                64,
+                1,
+                992
+              ],
+              "right_pane": [
+                1500,
+                64,
+                420,
+                992
+              ]
+            }
+          },
+          "content": {
+            "side_panel": "Project tree of the opened folder (Cabinet)",
+            "centre": "Code Symbol tabs; Open Diff Editor and Find in Files open here as tabs",
+            "bottom_panel": "Tabs: Problems, terminal",
+            "right_pane": "Tabs: Chat, View: Outline"
+          },
+          "distinct": "Wide tree, three-way frame with a panel under the code; the minimap (80 px) belongs to the code pane and is clipped to it."
+        },
+        {
+          "id": "L3-castkit",
+          "name": "CastKit",
+          "for": "Characters, sheets, moodboards and media",
+          "rects": {
+            "1280x800": {
+              "menu_row": [
+                0,
+                0,
+                1280,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1280,
+                36
+              ],
+              "status_bar": [
+                0,
+                776,
+                1280,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                712
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                712
+              ],
+              "side_panel": [
+                41,
+                64,
+                300,
+                712
+              ],
+              "edge_side_centre": [
+                341,
+                64,
+                1,
+                712
+              ],
+              "centre": [
+                342,
+                64,
+                597,
+                712
+              ],
+              "edge_centre_right": [
+                939,
+                64,
+                1,
+                712
+              ],
+              "right_pane": [
+                940,
+                64,
+                340,
+                712
+              ]
+            },
+            "1920x1080": {
+              "menu_row": [
+                0,
+                0,
+                1920,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1920,
+                36
+              ],
+              "status_bar": [
+                0,
+                1056,
+                1920,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                992
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                992
+              ],
+              "side_panel": [
+                41,
+                64,
+                300,
+                992
+              ],
+              "edge_side_centre": [
+                341,
+                64,
+                1,
+                992
+              ],
+              "centre": [
+                342,
+                64,
+                1097,
+                992
+              ],
+              "edge_centre_right": [
+                1439,
+                64,
+                1,
+                992
+              ],
+              "right_pane": [
+                1440,
+                64,
+                480,
+                992
+              ]
+            }
+          },
+          "content": {
+            "side_panel": "Atelier / CastKit panel: character and album lists",
+            "centre": "Atelier, one tab per open character sheet or moodboard; media as a grid of 160 px tiles, gap 8",
+            "right_pane": "Fields of the selected sheet or picture, two columns from 480 px width"
+          },
+          "distinct": "Picture-led: the centre has no text gutter, the lists sit left and the fields right."
+        },
+        {
+          "id": "L4-canvas-and-graph",
+          "name": "Canvas and graph",
+          "for": "Placing and connecting items freely",
+          "rects": {
+            "1280x800": {
+              "menu_row": [
+                0,
+                0,
+                1280,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1280,
+                36
+              ],
+              "status_bar": [
+                0,
+                776,
+                1280,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                712
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                712
+              ],
+              "side_panel": [
+                41,
+                64,
+                240,
+                712
+              ],
+              "edge_side_centre": [
+                281,
+                64,
+                1,
+                712
+              ],
+              "centre": [
+                282,
+                64,
+                697,
+                712
+              ],
+              "edge_centre_right": [
+                979,
+                64,
+                1,
+                712
+              ],
+              "right_pane": [
+                980,
+                64,
+                300,
+                712
+              ]
+            },
+            "1920x1080": {
+              "menu_row": [
+                0,
+                0,
+                1920,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1920,
+                36
+              ],
+              "status_bar": [
+                0,
+                1056,
+                1920,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                992
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                992
+              ],
+              "side_panel": [
+                41,
+                64,
+                240,
+                992
+              ],
+              "edge_side_centre": [
+                281,
+                64,
+                1,
+                992
+              ],
+              "centre": [
+                282,
+                64,
+                1277,
+                992
+              ],
+              "edge_centre_right": [
+                1559,
+                64,
+                1,
+                992
+              ],
+              "right_pane": [
+                1560,
+                64,
+                360,
+                992
+              ]
+            }
+          },
+          "content": {
+            "side_panel": "Project tree, to drag notes and other items onto the canvas",
+            "centre": "Canvas or knowledge graph",
+            "right_pane": "Tabs: Sidebar (links of the selected card), Tags"
+          },
+          "distinct": "The narrowest right pane, so the surface is as wide as the tree allows; a click on the rail gives it the room of the side panel too. Zoom in the status bar, no floating tool box."
+        },
+        {
+          "id": "L5-operations",
+          "name": "Model work",
+          "for": "Following model runs",
+          "rects": {
+            "1280x800": {
+              "menu_row": [
+                0,
+                0,
+                1280,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1280,
+                36
+              ],
+              "status_bar": [
+                0,
+                776,
+                1280,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                712
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                712
+              ],
+              "side_panel": [
+                41,
+                64,
+                240,
+                712
+              ],
+              "edge_side_centre": [
+                281,
+                64,
+                1,
+                712
+              ],
+              "centre_left": [
+                282,
+                64,
+                498,
+                471
+              ],
+              "edge_centre": [
+                780,
+                64,
+                1,
+                471
+              ],
+              "centre_right": [
+                781,
+                64,
+                499,
+                471
+              ],
+              "edge_centre_bottom": [
+                282,
+                535,
+                998,
+                1
+              ],
+              "bottom_panel": [
+                282,
+                536,
+                998,
+                240
+              ]
+            },
+            "1920x1080": {
+              "menu_row": [
+                0,
+                0,
+                1920,
+                28
+              ],
+              "header_row": [
+                0,
+                28,
+                1920,
+                36
+              ],
+              "status_bar": [
+                0,
+                1056,
+                1920,
+                24
+              ],
+              "left_rail": [
+                0,
+                64,
+                40,
+                992
+              ],
+              "edge_rail_side": [
+                40,
+                64,
+                1,
+                992
+              ],
+              "side_panel": [
+                41,
+                64,
+                240,
+                992
+              ],
+              "edge_side_centre": [
+                281,
+                64,
+                1,
+                992
+              ],
+              "centre_left": [
+                282,
+                64,
+                818,
+                751
+              ],
+              "edge_centre": [
+                1100,
+                64,
+                1,
+                751
+              ],
+              "centre_right": [
+                1101,
+                64,
+                819,
+                751
+              ],
+              "edge_centre_bottom": [
+                282,
+                815,
+                1638,
+                1
+              ],
+              "bottom_panel": [
+                282,
+                816,
+                1638,
+                240
+              ]
+            }
+          },
+          "content": {
+            "side_panel": "Project tree",
+            "centre_left": "Swarm board",
+            "centre_right": "Operator Chat or Console",
+            "bottom_panel": "Tabs: Lane Diagnostics, Flight Recorder, Jobs, Timeline, Problems"
+          },
+          "distinct": "Two equal work areas over a wide table area."
+        }
+      ],
+      "layout_rules": [
+        "The OS draws the title bar (snap layouts, move and system menu come with it). Its text is \"<open item> - <project> - Handshake\". The second title row app.rs:39855 goes; its theme buttons stay only in VIEW and Settings > General > Appearance.",
+        "Chrome is two rows: menu 28 px and header 36 px = 64 px, against about 150 px today (six rows in pictures n7 and n8). Each pane adds one 32 px tab row and no separate pane header.",
+        "Menu row: the 11 menus from x=8, 12/16 px text, 8 px left and right of each word, 28 px high; at the right edge the Account button (24 px high, 8 px from the edge), which opens a menu with what the strip of today shows (local_account.rs:710-740): signed in as, Check session, Log out.",
+        "Header row: project tabs from x=8, 28 px high, 96 to 200 px wide, overflow list as in panes; then the Handpick field, 28 px high, 320 to 720 px wide, centred in the free space, 12 px from its neighbours. \"Browser import\" moves into FILE. Loom, Search, project:, Bookmark, Save and Expand move inside the open Handpick panel; the closed field shows only its icon, its text and Ctrl+P.",
+        "Signed out: menu row, then the sign-in form alone in the middle of the window, 360 px wide: Account name, Password, Log in or Create the first account (primary). No panes and no rail behind it. After the first login the same place asks for the workspace name.",
+        "Left rail 40 px: buttons 32 x 32 with 20 px icons, from the top Files, Notes, Tags; at the bottom Stash, Waiting items (with number) and Settings. Existing ids left-rail.* stay; left-rail.activity.tags, left-rail.waiting-items and left-rail.settings are added. The selected section has a 2 px accent line at the left edge. In the section Files the head of the side panel has the choice Project or CastKit. CastKit lists characters, moodboards and albums. The choice follows the centre pane that had the focus last, until the person changes it; that choice then holds until another module is opened from WINDOW. A click on the selected section closes the side panel; this replaces the triangle button.",
+        "Side panel: 240 px, 180 px minimum, 40 % of the window maximum. Its 28 px head has the section name and at most three 24 px buttons.",
+        "Panes touch (GUI-DESKTOP-007). The shared edge is one physical pixel in colour edge, hit area 8 px, pointer col-resize or row-resize; hovered, focused or dragged it becomes 2 px in focus or accent colour, drawn inside the hit area, so nothing moves. Double click gives both sides equal size; on the edge of the side panel it sets 240 px. Radius 0, no shadow and no gap between docked parts.",
+        "Minimum pane 240 x 120 px. A drag stops there. A pane can fill the area with F10 and goes back with F10, as today. When the window gets smaller: first the side panel closes (window under 960 px), then the bottom panel shrinks to 120 px, then the right pane to 240 px, then the centre. Smallest window 680 x 480 (640 x 480 today, main.rs:759), because 11 menus and Account need about 660 px: rail 40 + edge 1 + centre 398 + edge 1 + right 240.",
+        "Pop out: a pane in its own OS window has only its tab row and content, no menu row. Its place in the main window closes and the neighbours take the room; Merge back puts it at its old place. The placeholder tile of today goes.",
+        "WINDOW opens a module: the page that the module last had in front comes to the front, or its default page. Switching adds one tab, not the whole tab set; the other pages of the module stand in its WINDOW submenu. This differs from the tab set rule of WP-KERNEL-011 MT-012; it is by contract today, so MT-200 changes the rule and its test in the same change (feature map AC200-10).",
+        "The layout of each workspace is saved on every change and comes back at the next start. \"Reset Layout\" gives L1. L2 to L5 are rows of a submenu beside it in VIEW. They are arrangements of the same panes, not features; they move open tabs and close none. Whatever belongs in the bottom panel (Problems, Jobs, Timeline, Flight Recorder, Stash) opens that panel when it is closed, in every layout. A layout changes only by this choice; opening a folder or a module does not change it. At the start the frame stays empty until the saved layout is known, with the ring after 150 ms, so nothing jumps.",
+        "Messages: one line in the pane that they concern, 28 px, above its content. Only a lost backend and a crash notice use a line over the whole width, under the header row. An ended session covers everything under the menu row with opaque bg and shows the sign-in form in the middle, as when signed out. Popped-out windows are covered in the same way, with \"Log in in the main window\" and a button that brings it to the front. No floating button lies over content: \"Panes / reveal (F6)\" becomes VIEW and F6, \"stash\" the rail button."
+      ],
+      "rejected_layouts": [
+        "Three equal columns with code first (today): puts a code sample in front of a person who writes notes.",
+        "Menu and Handpick in one row: 11 menus need about 700 px and leave the field under 320 px on a 1000 px window.",
+        "Cards with gaps and rounded corners: forbidden by GUI-DESKTOP-007 and the \"no saas look\" direction.",
+        "A permanent second side bar for links and outline: a permanent panel needs a permanent use; they are tabs of the right pane."
+      ],
+      "colour": {
+        "roles": {
+          "bg": {
+            "light": "#EEF2F6",
+            "dark": "#1B282F",
+            "use": "Menu, header, rail, side panel, tab row, status bar",
+            "palette_rs_field": "bg"
+          },
+          "surface": {
+            "light": "#FFFFFF",
+            "dark": "#162127",
+            "use": "Content of panes, menus, popovers, dialogs, fields",
+            "palette_rs_field": "surface"
+          },
+          "raised": {
+            "light": "#E2E8F0",
+            "dark": "#263B45",
+            "use": "Hover and pressed; chips; code in text",
+            "palette_rs_field": "surface_strong and raised_bg()"
+          },
+          "selected": {
+            "light": "#DBEAFE",
+            "dark": "#3E3C38",
+            "use": "Selected row or tab, text selection",
+            "palette_rs_field": "accent_soft"
+          },
+          "edge": {
+            "light": "#CBD5E1",
+            "dark": "#3A4D57",
+            "use": "Shared pane edges and lines in tables; decoration, never the only sign of a control",
+            "palette_rs_field": "divider_idle and border"
+          },
+          "control_border": {
+            "light": "#64748B",
+            "dark": "#7F959E",
+            "use": "Outline of fields, checkboxes, buttons",
+            "palette_rs_field": "border_strong"
+          },
+          "text": {
+            "light": "#0F172A",
+            "dark": "#F0F4F4",
+            "use": "Text",
+            "palette_rs_field": "text"
+          },
+          "text_subtle": {
+            "light": "#475569",
+            "dark": "#BDCBCF",
+            "use": "Secondary text, icons at rest",
+            "palette_rs_field": "text_subtle"
+          },
+          "text_disabled": {
+            "light": "#64748B",
+            "dark": "#8FA3AB",
+            "use": "Disabled text and icons",
+            "palette_rs_field": "new"
+          },
+          "accent": {
+            "light": "#2563EB",
+            "dark": "#F4B98B",
+            "use": "Primary button, links, selection line, active edge",
+            "palette_rs_field": "accent, divider_grab"
+          },
+          "on_accent": {
+            "light": "#FFFFFF",
+            "dark": "#1A1410",
+            "use": "Text on accent",
+            "palette_rs_field": "new"
+          },
+          "focus": {
+            "light": "#1D4ED8",
+            "dark": "#95DCFF",
+            "use": "Focus ring, hovered edge",
+            "palette_rs_field": "divider_hover"
+          },
+          "success_text": {
+            "light": "#166534",
+            "dark": "#86EFAC",
+            "use": "Done",
+            "palette_rs_field": "success_text, runtime_ready"
+          },
+          "success_bg": {
+            "light": "#DCFCE7",
+            "dark": "#193C31",
+            "use": "Background of a done message",
+            "palette_rs_field": "success_bg"
+          },
+          "warning_text": {
+            "light": "#92400E",
+            "dark": "#E8B45A",
+            "use": "Needs attention, model dormant",
+            "palette_rs_field": "runtime_attention"
+          },
+          "warning_bg": {
+            "light": "#FEF3C7",
+            "dark": "#3A3224",
+            "use": "Background of a warning",
+            "palette_rs_field": "new"
+          },
+          "error_text": {
+            "light": "#B91C1C",
+            "dark": "#FCA5A5",
+            "use": "Failed, refused",
+            "palette_rs_field": "error_text"
+          },
+          "error_bg": {
+            "light": "#FEE2E2",
+            "dark": "#443136",
+            "use": "Background of an error",
+            "palette_rs_field": "error_bg"
+          },
+          "scroll_thumb": {
+            "light": "#7C8AA0",
+            "dark": "#6F858F",
+            "use": "Scrollbar at rest",
+            "palette_rs_field": "scrollbar_idle"
+          },
+          "scroll_thumb_active": {
+            "light": "#475569",
+            "dark": "#BDCBCF",
+            "use": "Scrollbar hovered or dragged",
+            "palette_rs_field": "scrollbar_hover, scrollbar_grab"
+          },
+          "highlight_bg": {
+            "light": "#FFD600",
+            "dark": "#FFD600",
+            "use": "Found text",
+            "palette_rs_field": "search_highlight_bg"
+          },
+          "on_highlight": {
+            "light": "#0F172A",
+            "dark": "#0F172A",
+            "use": "Text on highlight_bg, in both themes",
+            "palette_rs_field": "new"
+          },
+          "scrim": {
+            "light": "#0F172A66",
+            "dark": "#0A0F12A6",
+            "use": "Behind a modal dialog",
+            "palette_rs_field": "new"
+          }
+        },
+        "contrast": {
+          "rule": "WCAG 2.2: text 4.5:1 or more (1.4.3), outlines, scrollbars and focus 3:1 or more (1.4.11). Computed with the WCAG formula from the values above. Disabled text and edge are outside the rule.",
+          "light": {
+            "text on bg": 15.87,
+            "text on surface": 17.85,
+            "text on raised": 14.48,
+            "text on selected": 14.63,
+            "text_subtle on bg": 6.74,
+            "text_subtle on surface": 7.58,
+            "text_subtle on raised": 6.15,
+            "text_subtle on selected": 6.21,
+            "accent on bg": 4.59,
+            "accent on surface": 5.17,
+            "success_text on surface": 7.13,
+            "success_text on success_bg": 6.49,
+            "warning_text on surface": 7.09,
+            "warning_text on warning_bg": 6.37,
+            "error_text on surface": 6.47,
+            "error_text on error_bg": 5.3,
+            "on_accent on accent": 5.17,
+            "on_highlight on highlight_bg": 12.64,
+            "control_border on bg": 4.23,
+            "control_border on surface": 4.76,
+            "control_border on raised": 3.86,
+            "scroll_thumb on bg": 3.11,
+            "scroll_thumb on surface": 3.5,
+            "focus on bg": 5.96,
+            "focus on surface": 6.7,
+            "focus on raised": 5.44,
+            "focus on selected": 5.49
+          },
+          "dark": {
+            "text on bg": 13.62,
+            "text on surface": 14.79,
+            "text on raised": 10.56,
+            "text on selected": 9.93,
+            "text_subtle on bg": 9.06,
+            "text_subtle on surface": 9.84,
+            "text_subtle on raised": 7.03,
+            "text_subtle on selected": 6.61,
+            "accent on bg": 8.74,
+            "accent on surface": 9.49,
+            "success_text on surface": 11.68,
+            "success_text on success_bg": 8.63,
+            "warning_text on surface": 8.67,
+            "warning_text on warning_bg": 6.68,
+            "error_text on surface": 8.64,
+            "error_text on error_bg": 6.36,
+            "on_accent on accent": 10.56,
+            "on_highlight on highlight_bg": 12.64,
+            "control_border on bg": 4.81,
+            "control_border on surface": 5.23,
+            "control_border on raised": 3.73,
+            "scroll_thumb on bg": 3.9,
+            "scroll_thumb on surface": 4.24,
+            "focus on bg": 10.03,
+            "focus on surface": 10.9,
+            "focus on raised": 7.78,
+            "focus on selected": 7.32
+          }
+        },
+        "rules": [
+          "The palette keeps today's identity: blue accent in Light, warm accent on blue-green in Dark. Only values that fail or confuse are changed; the neutral grey identity of the Studio draft is not taken.",
+          "Accent is text only on bg and surface. In a selected or hovered row a link is colour text with an underline.",
+          "A state never depends on colour alone: selected has a 2 px line, an error an icon and words.",
+          "Material is opaque in both themes; no glass and no transparency behind text.",
+          "One token set for shell, notes, code, canvas, CastKit and dialogs; no colour literal in a view (MT-200 AC200-9). Existing overrides (with_overrides) use the palette_rs_field names."
+        ],
+        "changed_from_today": [
+          {
+            "what": "Light raised background",
+            "today": "surface_strong #0F172A, the same as text (theme/palette.rs:146)",
+            "now": "#E2E8F0",
+            "why": "Dark on dark in Light, picture n7"
+          },
+          {
+            "what": "Scrollbar at rest",
+            "today": "1.34:1 in Light and 1.08:1 in Dark",
+            "now": "3.5:1 and 4.24:1",
+            "why": "Cannot be seen"
+          },
+          {
+            "what": "Field outline in Light",
+            "today": "border #E2E8F0, 1.23:1",
+            "now": "control_border, 4.76:1",
+            "why": "Fields do not look like fields"
+          },
+          {
+            "what": "bg in Light",
+            "today": "#F8FAFC",
+            "now": "#EEF2F6",
+            "why": "Chrome and content look the same"
+          },
+          {
+            "what": "Text on found words in Dark",
+            "today": "text colour on amber, 1.27:1",
+            "now": "on_highlight, 12.64:1",
+            "why": "Unreadable",
+            "state": "computed from the tokens; not seen in a picture"
+          }
+        ],
+        "code_colours": {
+          "keep": "theme/syntax.rs values stay",
+          "light_on_surface": {
+            "keyword": 8.59,
+            "string": 7.85,
+            "comment": 5.14,
+            "number": 4.6,
+            "type_name": 4.59
+          },
+          "dark_on_surface": {
+            "keyword": 5.56,
+            "string": 6.2,
+            "comment": 4.92,
+            "number": 9.65,
+            "type_name": 8.05
+          }
+        }
+      },
+      "type": {
+        "families": {
+          "interface_and_notes": "Inter Regular and Inter Bold (bundled, assets/fonts), then the bundled Noto fonts",
+          "code_and_terminal": "Hack, then Inter, then Noto; one fixed cell width taken from Hack, so brackets and carets align"
+        },
+        "unit": "logical px, size/line height; the OS scale multiplies both, lines snap to whole physical px",
+        "ramp": {
+          "small": "12/16 Regular: status bar, menu words, secondary text; nothing in the interface is smaller",
+          "ui": "13/18 Regular: rows, tabs, buttons, fields, dialogs",
+          "ui_strong": "13/18 Bold: section names, selected module",
+          "heading": "16/24 Bold: dialog titles, empty-state line",
+          "note_body": "15/24 Regular, column at most 720 px, centred, 32 px side room (16 px under 480 px width)",
+          "note_h1": "24/32 Bold",
+          "note_h2": "20/28 Bold",
+          "note_h3": "17/24 Bold",
+          "note_h4_to_h6": "15/24 Bold",
+          "code": "13/20 Hack",
+          "terminal": "13/18 Hack"
+        },
+        "rules": [
+          "Sentence case; the menu names, module names and CastKit keep their spelling.",
+          "Left aligned, numbers in tables right aligned with tabular figures.",
+          "Too long: one line with ellipsis at the end, for paths in the middle, full text in the tooltip.",
+          "Editor font size and family from Settings > General > Editor apply to note_body and code, line height scales along.",
+          "No italics in the interface; notes may have them."
+        ],
+        "why_not_11": "Windows guidance sets 12 px Regular as the smallest legible size; the 11/14 caption of the Studio draft is not used."
+      },
+      "spacing": {
+        "grid": 4,
+        "steps_px": [
+          4,
+          8,
+          12,
+          16,
+          24,
+          32
+        ],
+        "heights_px": {
+          "row_in_tree_list_menu": 24,
+          "tab": 32,
+          "field_and_button": 28,
+          "field_and_button_in_toolbar": 24,
+          "toolbar": 32,
+          "dialog_footer": 44,
+          "result_row_in_handpick": 28
+        },
+        "paddings_px": {
+          "row": 8,
+          "button": 12,
+          "field": 8,
+          "popover": 4,
+          "dialog": 16,
+          "between_fields": 12,
+          "icon_to_text": 8
+        },
+        "indent_px": 16,
+        "radius_px": {
+          "docked": 0,
+          "button_field_chip": 2,
+          "menu_popover_dialog": 4
+        },
+        "elevation": "Menus, popovers and dialogs: 1 px control_border and shadow 0 4 16 with black 24 % (Dark 48 %). Nothing else has a shadow.",
+        "targets": "At least 24 x 24 px (WCAG 2.2, 2.5.8)",
+        "scale": "Checked at 100, 125, 150 and 200 % (MT-200 AC200-12); positions round to physical px, edges are 1 physical px at every scale"
+      },
+      "icons": {
+        "grid": {
+          "rail": "20 px with 2 px empty border",
+          "rows_tabs_toolbars": "16 px with 1 px empty border",
+          "marks_and_chevrons": "12 px"
+        },
+        "drawing": "One colour, line 1.5 px (1.25 px at 12 px), round ends, straight parts on the pixel grid, no fill except where the table says so. Paths in the one token set of MT-200; no emoji, no font glyphs such as the triangles in left_rail.rs:217.",
+        "colour": "text_subtle at rest, text when hovered or selected, text_disabled when disabled; error, warning and success marks in their text colour",
+        "with_words": "Every icon button has a tooltip with name and key, and that name as its accessible name. A menu row has an icon only when the same action has a button.",
+        "set": {
+          "Files": "folder",
+          "Notes": "sheet with three lines",
+          "Tags": "number sign",
+          "Stash": "tray with arrow in",
+          "Waiting items": "bell",
+          "Settings": "gear",
+          "Chat, Operator Chat": "speech bubble",
+          "Code Symbol": "angle brackets",
+          "Journal": "calendar leaf with one line",
+          "Calendar Event": "calendar leaf with a dot",
+          "Loom Block": "square with corner link",
+          "Wiki Page": "open book",
+          "Canvas": "two cards with a line",
+          "Knowledge graph": "three linked dots",
+          "Atelier, CastKit": "person outline in a frame",
+          "Media Downloader": "arrow down to a line",
+          "Fonts": "capital A",
+          "Flight Recorder": "filled dot in a circle",
+          "Visual Debugger": "frame with cross lines",
+          "Swarm": "four dots in a square",
+          "Lane Diagnostics": "three lanes",
+          "Inference Lab": "flask",
+          "Model Runtime": "chip",
+          "Kernel DCC": "cube",
+          "Source Control": "branch",
+          "Problems": "triangle with exclamation mark",
+          "Jobs": "list with check marks",
+          "Timeline": "horizontal line with marks",
+          "User Manual": "question mark in a circle",
+          "Console": "terminal frame",
+          "Search (Handpick)": "magnifier",
+          "More": "three dots in a row",
+          "Close": "cross",
+          "Locked": "closed padlock",
+          "Unsaved": "filled 8 px dot",
+          "Pinned": "pin",
+          "Pop out": "frame with arrow out",
+          "Merge back": "frame with arrow in",
+          "Chevron": "angle right, turned 90 degrees when open",
+          "Add": "plus",
+          "Error": "circle with cross",
+          "Warning": "triangle with exclamation mark",
+          "Done": "check mark",
+          "Working": "ring, 1200 ms a turn"
+        }
+      },
+      "scrollbars": {
+        "track": "12 px gutter, always reserved, transparent; content never moves when the bar appears",
+        "thumb": "6 px wide at rest, 8 px when hovered or dragged, 2 px from the outer edge, 32 px minimum length, radius 3",
+        "colour": "scroll_thumb, scroll_thumb_active",
+        "hidden_when": "content fits; no empty track is drawn",
+        "use": "Click in the gutter moves one page; drag keeps its grip when the pointer leaves; wheel three rows, Shift+wheel sideways; PageUp, PageDown, Home, End",
+        "shared_with": "Same grip and colours as the pane edges; tree, note, code, chat, canvas lists, popovers and dialogs use this one control"
+      },
+      "motion_ref": "MT-200.json#/motion_decision_20261126",
+      "components": {
+        "state_order": "normal, hovered, pressed, focused, selected, disabled, working, error. A control keeps its size and place in every state.",
+        "focus": "2 px ring in focus, inside the edge of docked parts and 1 px outside of buttons and fields; only after keyboard use or in a field. A focused item scrolls into view and is never covered (WCAG 2.2, 2.4.11).",
+        "sheet": {
+          "primary_button": "28 px high, accent, on_accent text, radius 2; hovered: 2 px inner line in on_accent; pressed: that line at the bottom only; disabled: raised with text_disabled; working: ring instead of the icon, word stays, no second click. One per dialog or form.",
+          "button": "28 px, surface with 1 px control_border; hovered raised; pressed raised with focus-coloured outline; disabled outline in edge and text_disabled",
+          "icon_button": "24 x 24 (rail 32 x 32), no outline; hovered raised; switched on: selected with 2 px accent line at the bottom (rail: left)",
+          "menu_row": "24 px: 16 px mark column, word, key right in text_subtle; hovered or focused raised; disabled text_disabled with the reason in the tooltip; submenu chevron; groups split by a 1 px edge line with 4 px room",
+          "tab": "32 px high, 120 to 220 px wide, 1 px edge line between two tabs; two tabs with the same title show their folder or number behind it in text_subtle: icon 16, title, one 16 px end place that shows the dot when unsaved, the ring while saving, the cross when hovered (24 x 24 hit area). In front: surface with 2 px accent line on top; others bg; pane without focus: line in text_subtle. Middle click and Ctrl+W close. Arrow keys move, Enter fronts, dragging reorders or docks. Too many: list button at the right.",
+          "pane_actions": "At the right end of the tab row: More (24 x 24) with the entries of today's pane menu: Lock or Unlock, Undo (n), Pop Out Pane, Maximize, Close Pane, split; on a feature page also Settings, in Chat also Open Operator Chat and Earlier chats and runs. Shift+F10 on a tab shows the same menu with Close Tab, Dock left, right, up, down and Put into Stash on top, and Move left, Move right for the order. A locked pane shows the padlock beside it. Ids pane-{id}-header, -title, -lock and tabbar-{id} stay; -header is now the tab row, -lock the menu row.",
+          "tree_row": "Cabinet: 24 px, indent 16, chevron 12, icon 16; hovered raised, selected with accent line, focus ring; Right opens a closed node and then goes in, Left closes and then goes up, Enter opens the item, typing jumps, F2 renames, drag shows a 2 px line at the target; children that still load show the ring in place of the chevron",
+          "list_row": "24 px one line, 40 px two lines (title ui, place small); same colours as tree_row",
+          "text_field": "28 px, surface, 1 px control_border; focused 2 px focus; error 1 px error_text and one line of words under it; disabled bg; clear cross only with text; hint text in text_subtle",
+          "checkbox_and_switch": "16 x 16 box in a 24 px row, the words are part of the target; on: accent with on_accent mark. Settings use the checkbox; no sliding switch.",
+          "select": "As text_field with chevron; list is a menu",
+          "splitter": "Edge 1 px; hovered, focused, dragged 2 px (focus, focus, accent); arrows move 5 % as today (split_layout.rs), Home does what double click does, Escape ends the drag at the old place",
+          "dialog": "surface, radius 4, 16 px padding, 420 px wide (640 for long forms), centred over its window with scrim; title heading, at most three buttons right aligned, primary last; Enter primary, Escape cancels, focus goes back to where it was. Always in front of panes. Only for a decision that cannot wait.",
+          "popover_and_tooltip": "Popover max 480 px wide and 60 % of the window high, scrolls inside; tooltip small, max 320 px, after 500 ms, under the control and never over a result list; gone at any key",
+          "tag_chip": "20 px high in text, 24 px target; raised, radius 2, \"#\" in text_subtle, name in text; hovered underline; click opens the tag, cross removes it where tags are edited",
+          "message_line": "28 px: icon, one sentence, at most two buttons, cross; when it does not fit in the width, the sentence wraps and the buttons stand in a line of their own under it, 52 to 92 px high; colours of success, warning or error; the sentence says what happened and what still is safe",
+          "empty_state": "Icon 20, one heading line, at most one sentence small, one button; in the upper third of the pane",
+          "loading": "Nothing for 150 ms, then ring and one word in the place of the content; what was there stays visible; after 5 s a sentence and Cancel or Retry (the backend answers or stops within 5 s, diagnostics/operation_watchdog.rs:29; starting and making a workspace take longer and say so)",
+          "table": "Head 24 px small, rows 24 px, lines in edge, sortable heads are buttons, first column stays when scrolling sideways",
+          "status_bar": "24 px, small; left: backend, save state of the front item, waiting items; right: line and column, language, encoding, line end, zoom. Only what belongs to the front pane; a path stands in the tooltip."
+        },
+        "state_words": {
+          "empty": "What this place is for and the one action that fills it",
+          "loading": "\"Loading\" and what",
+          "error": "What failed, that the text is still there when it is, Retry",
+          "denied": "\"Log in again\" with the button, or who may do it; no content of the refused item",
+          "recovery": "What came back and from where; Restore and Discard. Discard keeps the draft until the next save and shows Undo in its place"
+        },
+        "words_to_avoid": "No route names, table names, ids or product internals in a sentence for a person (today atelier_panel.rs:4458 and atelier_panel.rs:7898)."
+      },
+      "keyboard": {
+        "rule": "Existing chords stay. New ones are marked new and are free in code_editor/keymap.rs and rich_editor/formatting/keymap.rs at the cited commit; the implementer adds them to the keymap list so that Settings > General > Keybindings shows and changes them.",
+        "global": [
+          [
+            "Ctrl+P",
+            "Quick Switcher: find and open"
+          ],
+          [
+            "Ctrl+Shift+P",
+            "Command Palette"
+          ],
+          [
+            "Ctrl+N",
+            "New Document"
+          ],
+          [
+            "Ctrl+S",
+            "Save"
+          ],
+          [
+            "Ctrl+Shift+F",
+            "Find in Files"
+          ],
+          [
+            "Ctrl+W",
+            "Close Tab (new)"
+          ],
+          [
+            "Ctrl+Shift+T",
+            "Open the last closed tab again (new)"
+          ],
+          [
+            "Ctrl+Tab, Ctrl+Shift+Tab",
+            "Next, previous tab of the pane"
+          ],
+          [
+            "F6, Shift+F6",
+            "Next, previous part: menu, header, rail, side panel, each pane, bottom panel, status bar"
+          ],
+          [
+            "Ctrl+,",
+            "Settings (new)"
+          ],
+          [
+            "Alt pressed and let go with no other key",
+            "Menu row; Alt+letter opens that menu, EDITORS has I because EDIT has E (top_menu_bar.rs:321-323)"
+          ],
+          [
+            "F10",
+            "Maximize the pane, again: back (as today, kumihimo.rs:1175-1181)"
+          ],
+          [
+            "Alt+Left, Alt+Right",
+            "Back, forward over all panes; in a code pane first through its own places as today (code_editor/keymap.rs:629-630), then over panes"
+          ],
+          [
+            "Alt+PageUp, Alt+PageDown",
+            "Previous, next day in the Journal (new)"
+          ],
+          [
+            "Shift+F10 or menu key",
+            "Context menu of the focused item"
+          ],
+          [
+            "Escape",
+            "Closes the innermost layer, then gives the focus back"
+          ],
+          [
+            "Ctrl+Shift+Z",
+            "Undo Cross-Pane"
+          ]
+        ],
+        "find_field": "Ctrl+P puts the caret in the Handpick field of the header. Arrow keys move in the results, Enter opens by the opening rule, and repeats the search when only Retry is there, Ctrl+Enter keeps its Handpick meaning (save), Alt+Enter searches, Ctrl+Space completes (MT-201 AC201-9). There is no second Quick Switcher window. Order of hits: same title, title starts so, title has it, text has it; a text hit shows the found words behind the title in text_subtle; manual pages last.",
+        "notes": [
+          [
+            "Ctrl+B and the other formatting chords",
+            "as in rich_editor/formatting/keymap.rs"
+          ],
+          [
+            "[[ or #",
+            "list of notes or tags at the caret; Enter inserts"
+          ],
+          [
+            "Ctrl+Enter on a link or tag",
+            "opens it like a click (new)"
+          ],
+          [
+            "Ctrl+Alt+Enter on a link or tag",
+            "opens it beside (new)"
+          ],
+          [
+            "Ctrl+Y",
+            "Redo"
+          ]
+        ],
+        "code": "All chords of code_editor/keymap.rs stay, with their VS Code meaning.",
+        "reach_rule": "Everything with a mouse action has a key path: Tab goes through the controls of a part, F6 between parts, arrows inside a tree, list, tab row, menu or table. What is dragged also has a menu row: Dock left, right, up, down and Put into Stash on a tab; Open beside, Put into Stash and Add to canvas on a tree row (the canvas in front; else a list of the canvases with New canvas); Connect to on a card.",
+        "closing": "Ctrl+W on a note with unsaved text saves it first and closes when it is saved. If that fails the tab stays with its message line. After closing, the focus is in the tab that comes to the front; in an empty pane on its button Open.",
+        "chat": "Enter sends, Shift+Enter makes a new line; while an answer runs, Escape in the field stops waiting, after an open menu or list is closed. An answer that arrives never takes the focus."
+      },
+      "menus": {
+        "bar": [
+          "FILE",
+          "EDIT",
+          "VIEW",
+          "GO",
+          "RUN",
+          "HELP",
+          "EDITORS",
+          "OPERATOR",
+          "WINDOW",
+          "AGENDA",
+          "MAIL"
+        ],
+        "rule": "Every command stands in one menu. A row that is taken away keeps its command id for the Command Palette, for models and for tests; UserManual changes with it.",
+        "one_home": [
+          {
+            "command": "Command Palette, Quick Switcher",
+            "home": [
+              "menu.go.command-palette",
+              "menu.go.quick-switcher"
+            ],
+            "taken_away": [
+              "menu.edit.command-palette",
+              "menu.edit.quick-switcher",
+              "menu.view.open-quick-switcher",
+              "menu.operator.command-palette"
+            ]
+          },
+          {
+            "command": "Find in Files",
+            "home": [
+              "menu.edit.find-all"
+            ],
+            "taken_away": [
+              "menu.view.open-find-in-files"
+            ]
+          },
+          {
+            "command": "Daily journal",
+            "home": [
+              "menu.agenda.today"
+            ],
+            "taken_away": [
+              "menu.view.open-daily-journal",
+              "menu.editors.journal"
+            ]
+          },
+          {
+            "command": "Swarm Board, Flight Recorder",
+            "home": [
+              "menu.operator.swarm-board",
+              "menu.operator.flight-recorder"
+            ],
+            "taken_away": [
+              "menu.run.swarm-board",
+              "menu.run.flight-recorder"
+            ]
+          },
+          {
+            "command": "User Manual",
+            "home": [
+              "menu.help.user-manual"
+            ],
+            "taken_away": [
+              "menu.operator.user-manual"
+            ]
+          },
+          {
+            "command": "Settings",
+            "home": [
+              "menu.operator.settings"
+            ],
+            "taken_away": [
+              "menu.help.settings"
+            ],
+            "also": "gear in the rail and Ctrl+,"
+          },
+          {
+            "command": "Launch Model Session",
+            "home": [
+              "menu.operator.model-session-launch"
+            ],
+            "taken_away": [
+              "menu.run.model-session-launch"
+            ]
+          },
+          {
+            "command": "Next and previous problem",
+            "home": [
+              "menu-go-next-diagnostic",
+              "menu-go-prev-diagnostic"
+            ],
+            "taken_away": [
+              "menu.editors.next-diagnostic",
+              "menu.editors.prev-diagnostic"
+            ]
+          },
+          {
+            "command": "Saved Views",
+            "home": [
+              "menu.agenda.calendar-views"
+            ],
+            "taken_away": [
+              "menu.view.open-block-collections"
+            ]
+          },
+          {
+            "command": "Theme",
+            "home": [
+              "menu.view.theme-dark",
+              "menu.view.theme-light"
+            ],
+            "taken_away": [
+              "buttons in the title row app.rs:39855"
+            ]
+          }
+        ],
+        "disabled_rows": "menu.view.toggle-file-drawer (\"No native file drawer yet\") is not drawn: the side panel is that drawer. MAIL stays with Inbox and the reason \"Handshake has no mail yet\" (top_menu_bar.rs:154), because the Operator wants the menu; no mail screen is designed.",
+        "groups": {
+          "FILE": "new, open; save; export (submenu Export Document); close tab; quit",
+          "EDIT": "undo; clipboard; find and replace; code (submenu: comment, fold)",
+          "VIEW": "theme and view mode; panels; \"Open Editor Surfaces\" as submenu; layouts and Reset Layout",
+          "GO": "find; pane; problem; back; code places",
+          "RUN": "Operator Chat, Inference Lab, terminal",
+          "EDITORS": "side views; Stage; code actions",
+          "OPERATOR": "board, launch, Console, Flight Recorder; Settings",
+          "WINDOW": "modules MAIN, ATELIER > CastKit, INGEST, STAGE, LAB, STUDIO; \"Other windows\"",
+          "AGENDA": "Today's Journal Note, Saved Views (Table, Board, Calendar)",
+          "HELP": "User Manual, About Handshake"
+        }
+      },
+      "links_and_tags": {
+        "opening_rule": "One rule for every link, tag, search hit, tree row and card: click fronts the tab that already has the item, in whatever pane it is; else it opens as a tab at the end of the centre pane that had the focus last. A click in the side panel, Chat, Sidebar or Tags and a hit of the find field never cover that pane. Nothing that is open is replaced. A centre pane is every pane outside the side panel and the bottom panel whose front tab is not Chat, Sidebar, Outline or Tags; if there is none, one is made. Ctrl+click opens beside: in the centre pane at the right of it, or in a new one there if there is none and both keep 240 px; dragging to an edge does the same at that edge. Alt+Left goes back to the exact place. The tree and Sidebar show the open item.",
+        "pane_by_kind": [
+          {
+            "kind": "Note, block marked note, id KRD-",
+            "pane": "Notes",
+            "today": "works",
+            "ref": "app.rs:7239-7241"
+          },
+          {
+            "kind": "Journal day",
+            "pane": "Journal",
+            "today": "works",
+            "ref": "trial-777d80c5 findings, topic works"
+          },
+          {
+            "kind": "File or symbol",
+            "pane": "Code Symbol at the line",
+            "today": "works for files from the tree and problems; NOT_INSPECTED from a note in a picture"
+          },
+          {
+            "kind": "Tag",
+            "pane": "Tags, with the tag selected and its members listed",
+            "today": "works in source, no picture",
+            "ref": "app.rs:30066-30071"
+          },
+          {
+            "kind": "Canvas",
+            "pane": "Canvas",
+            "today": "faulty: no way to make or choose one",
+            "ref": "graph/canvas_board.rs:113-115"
+          },
+          {
+            "kind": "CastKit character, sheet, moodboard, picture",
+            "pane": "Atelier at that item",
+            "today": "missing as a link from notes, tags or search as a whole; pictures can be inserted from the side panel",
+            "ref": "app.rs:36476-36500"
+          },
+          {
+            "kind": "Loom block without its own page",
+            "pane": "Loom Block",
+            "today": "faulty in a4e2ec14: a note hit opened it empty",
+            "ref": "trial-a4e2ec14 findings"
+          }
+        ],
+        "castkit_as_block": "A CastKit item gets a light Loom block the first time that something links to it or tags it. It holds kind, title and the item id; the content stays in CastKit. No new block kind (the nine kinds stay).",
+        "tags": {
+          "one_name": "A tag is one tag_hub block. Writing #name anywhere uses the same rule as notes (normalize_tag_name in the backend), upper and lower case are the same tag, \"/\" makes a level.",
+          "where": [
+            {
+              "place": "Text of a note",
+              "today": "works in source since saving connects the tags and makes a missing hub",
+              "ref": "src/backend/handshake_core/src/api/loom.rs:2563-2583, src/backend/handshake_core/src/api/knowledge_documents.rs:1230"
+            },
+            {
+              "place": "Journal",
+              "today": "works in source by the same save"
+            },
+            {
+              "place": "Album and picture tags in CastKit",
+              "today": "missing: own word lists, no hub",
+              "ref": "atelier_panel.rs:527, atelier_panel.rs:572, atelier_panel.rs:625"
+            },
+            {
+              "place": "Canvas cards, code files",
+              "today": "missing"
+            }
+          ],
+          "tag_view": "Pane Tags: left the tag tree with counts and a filter field, right the members of the selected tag, grouped by kind (Notes, Journal, CastKit, Canvas, Code Symbol), each row opens in the pane of its kind; above them the note text of the hub itself.",
+          "edit": "Chips with a field behind them in the head of a note, sheet, picture and card; typing offers existing tags first and \"Make tag name\" last. Rename and merge stand in the menu of the tag and say how many items change.",
+          "failure": "Saving a note today only logs a tag that could not be connected (src/backend/handshake_core/src/api/loom.rs:2574). The note then shows the message line \"Saved. Tags are not linked yet.\" with Retry."
+        },
+        "sidebar": "For the item in front: Backlinks, Unlinked Mentions (with \"Link\" per row), outgoing links, tags. Same for notes, CastKit items, cards and files. It shows the item of the pane that had the focus last, and says which.",
+        "field_basis": "Obsidian replaces the active tab on a click and opens a new tab with Ctrl+click; here nothing is replaced, so that no open text goes out of sight. Obsidian treats tags without regard to case and nests them with \"/\"; backlinks and unlinked mentions are two lists beside the note."
+      },
+      "feature_map": [
+        [
+          "MAIN",
+          "Workspace, Journal, Loom Block, Wiki Page (Notes), User Manual, Problems, Jobs, Timeline",
+          "Notes and Journal: centre, rail and tree; Problems, Jobs, Timeline: bottom panel; User Manual: tab"
+        ],
+        [
+          "CKC (CastKit in ATELIER)",
+          "Atelier, Kernel DCC, Code Symbol, Source Control and the shared pages",
+          "L3; Kernel DCC and Source Control: centre tab from the WINDOW submenu"
+        ],
+        [
+          "INGEST",
+          "Media Downloader, Fonts, Flight Recorder, Visual Debugger, Problems",
+          "Centre tabs; Problems and Flight Recorder: bottom panel"
+        ],
+        [
+          "STAGE",
+          "Fonts, Inference Lab, Visual Debugger, Flight Recorder, Problems",
+          "Centre tabs; EDITORS keeps the three Stage commands"
+        ],
+        [
+          "LAB",
+          "Inference Lab, Model Runtime, Swarm, Lane Diagnostics, Fonts, Kernel DCC, User Manual",
+          "L5"
+        ],
+        [
+          "STUDIO",
+          "Model Runtime, Swarm, Lane Diagnostics, Inference Lab, Fonts, Kernel DCC, User Manual",
+          "L5"
+        ],
+        [
+          "Outside the modules",
+          "Notes Search, Find in Files, Chat, Operator Chat, Console, Calendar Event, Canvas, knowledge graph, folders, tags, block collections, wiki projection",
+          "Notes Search: result list of Handpick, \"Show all\" makes it a tab; Chat: right pane; folders and tags: rail; the rest centre tabs from VIEW or RUN"
+        ]
+      ],
+      "research_basis": {
+        "record_id": "WP012-DESIGN-RESEARCH-20261224",
+        "read_on": "2026-12-24",
+        "sources": [
+          {
+            "url": "https://code.visualstudio.com/docs/getstarted/userinterface",
+            "pattern": "Rail, side bar, editor groups, panel, status bar; split and group keys",
+            "taken": "Rail with one side panel, bottom panel for problems and terminal"
+          },
+          {
+            "url": "https://code.visualstudio.com/docs/configure/settings",
+            "pattern": "Tree of groups with search, changes apply at once, mark on changed values, reset per value",
+            "taken": "Settings tree and its rules"
+          },
+          {
+            "url": "https://code.visualstudio.com/api/ux-guidelines/views",
+            "pattern": "Few views, at most three actions on a tree row, short text for an empty view",
+            "taken": "Head of the side panel, empty states"
+          },
+          {
+            "url": "https://code.visualstudio.com/api/ux-guidelines/notifications",
+            "pattern": "One message at a time, only when needed, errors with an action",
+            "taken": "Message line in the pane"
+          },
+          {
+            "url": "https://obsidian.md/help/tags",
+            "pattern": "Nested tags with /, any case, a click searches",
+            "taken": "Tag spelling and tag page"
+          },
+          {
+            "url": "https://obsidian.md/help/plugins/backlinks",
+            "pattern": "Linked and unlinked mentions at the right",
+            "taken": "Sidebar tab in the right pane"
+          },
+          {
+            "url": "https://obsidian.md/help/tabs",
+            "pattern": "Click in the active tab, Ctrl+click in a new tab, drag to split, pin, pop out, layout kept",
+            "taken": "Opening rule and tab behaviour"
+          },
+          {
+            "url": "https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography",
+            "pattern": "12 px smallest regular size, 12/16, 14/20, 20/28, sentence case",
+            "taken": "Type scale"
+          },
+          {
+            "url": "https://www.w3.org/TR/WCAG22/",
+            "pattern": "Text 4.5:1, controls 3:1, focus not hidden, target 24 x 24 px",
+            "taken": "Colour checks and control size"
+          },
+          {
+            "url": "https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html",
+            "pattern": "After device loss objects must still be destroyed, waits end",
+            "taken": "Device loss order"
+          },
+          {
+            "url": "https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_memory_budget.html",
+            "pattern": "Budget and usage are estimates of the process that change",
+            "taken": "Pressure signal, numbers marked estimated"
+          }
+        ],
+        "not_taken": [
+          "Floating notifications in a corner",
+          "Modal Settings",
+          "Community plug-in and extension surfaces: no contract asks for them here"
+        ]
+      },
+      "prototype_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/prototype.html (start layout, colours, sizes and main actions; where it differs, this text counts)",
+      "not_done": "Nothing of this is built or seen on screen. Building and proof belong to MT-198 to MT-203."
     },
     "prototype_workflow_feedback": [
       {
         "ref": "#/ac197_3_escape_prototype_confirmation_20261129",
         "prior": "#/ac197_3_exact_handle_prototype_result_20261129",
         "scope": "Separate evaluator. Handpick Tab containment, modeled composition, Escape, query retention and opener restoration only. Original failures preserved. No native IME or complete workflow verdict."
+      },
+      {
+        "record_id": "WP012-WORKFLOWS-20261224",
+        "scope": "Sixteen workflows of several steps, each with findings and with the empty, loading, error, denied and recovery state.",
+        "findings_from": "Source at the cited commit and the two hand tests of MT-172, done by other sessions in the running app. Read here by the author of the design; the tester's own record is the next entry.",
+        "state_format": "status, what is there today, reference, what the design asks for",
+        "flows": [
+          {
+            "id": "WF-01",
+            "flow": "Start for the first time, sign in, name the first workspace",
+            "steps": [
+              "Start",
+              "Account name and password, Log in",
+              "Workspace name, Create workspace",
+              "Notes and chat is open, caret in an empty note"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "Account, login and first workspace work; a second login takes 4.2 to 4.7 s",
+                "ref": "trial-777d80c5"
+              },
+              {
+                "status": "faulty",
+                "finding": "First workspace took 30.5 s and nothing shows progress",
+                "ref": "trial-777d80c5",
+                "design": "The button becomes working, under it \"Making your workspace\"; after 10 s \"This takes longer the first time\""
+              },
+              {
+                "status": "faulty",
+                "finding": "Start shows a code sample, a note and an unconnected chat",
+                "ref": "trial-a4e2ec14, app.rs:7216",
+                "design": "L1"
+              },
+              {
+                "status": "faulty",
+                "finding": "Whether an account exists is asked only after a click on \"Check setup\"",
+                "ref": "local_account.rs:756, local_account.rs:788",
+                "design": "Asked by itself at the start; the button then says Log in or Create the first account, Check setup goes"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "Says to log in or choose Check setup",
+                "ref": "local_account.rs:756"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "A ring turns while a request runs",
+                "ref": "local_account.rs:828",
+                "design": "Adds the word \"Logging in\""
+              },
+              "error": {
+                "status": "faulty",
+                "finding": "Twice \"Backend unavailable\" at a cold start while it was starting; since then the wait is 60 s and a slow answer is named as slow",
+                "ref": "trial-a4e2ec14, local_account.rs:198-206",
+                "design": "Until the first answer: \"Handshake is starting\", asked again every 2 s without a click"
+              },
+              "denied": {
+                "status": "faulty",
+                "finding": "An ended session takes away all panes and says that unsaved edits are lost at the next login",
+                "ref": "app.rs:39348-39354",
+                "design": "The panes are covered and the password is asked in the middle. The same account goes on where it was, with every text; another account sees nothing of it and is told \"Text of the account before is kept as drafts for that account\""
+              },
+              "recovery": {
+                "status": "faulty",
+                "finding": "Login after an ended session discards the edits",
+                "ref": "local_account.rs:800-804",
+                "design": "As above; the text is kept as a draft first"
+              }
+            }
+          },
+          {
+            "id": "WF-02",
+            "flow": "Arrange the window: tabs, split, pop out, merge back, restart",
+            "steps": [
+              "Drag a tab to an edge",
+              "Drag the shared edge",
+              "Pop Out Pane, Merge Back",
+              "Close all, start again"
+            ],
+            "findings": [
+              {
+                "status": "faulty",
+                "finding": "Tabs are not back after a restart: the app sends hsk.native_worksurface_layout@1, the backend takes only hsk.workbench_layout_state@1",
+                "ref": "trial-777d80c5, src/frontend/layout_snapshot/src/lib.rs:131, src/backend/handshake_core/src/storage/surreal/state_store.rs:444",
+                "design": "The backend accepts both schema ids by their own shape checks; the pane shows a tab whose item is gone with \"This item is no longer there\""
+              },
+              {
+                "status": "faulty",
+                "finding": "Old content stays under \"(no tab)\" and can be edited",
+                "ref": "trial-777d80c5, pane_header.rs:423",
+                "now": "repaired in source at 023cd7501, not yet seen in a picture",
+                "design": "A pane without a tab shows only the empty state"
+              },
+              {
+                "status": "faulty",
+                "finding": "Empty strip at the right of the third pane",
+                "ref": "trial-777d80c5 picture n16",
+                "now": "repaired in source at 87a9c9ff7, not yet seen in a picture",
+                "design": "Rectangles tile the window, see layouts"
+              },
+              {
+                "status": "faulty",
+                "finding": "ATELIER opens nine extra tabs, by WP-KERNEL-011 MT-012",
+                "ref": "trial-a4e2ec14",
+                "design": "One tab per switch, see layout_rules"
+              },
+              {
+                "status": "faulty",
+                "finding": "Dialogs open behind the panes; 15 px show",
+                "ref": "trial-a4e2ec14 pictures 25 and 26, app.rs:25277",
+                "design": "Dialog rule in components"
+              },
+              {
+                "status": "works",
+                "finding": "Splits resize by pointer and by keys in steps of 5 %",
+                "ref": "split_layout.rs:49-54"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "missing",
+                "finding": "Nothing says what an empty pane is for",
+                "ref": "pane_header.rs:423",
+                "design": "\"Nothing is open here\" with the button \"Open\" (goes to the find field)"
+              },
+              "loading": {
+                "status": "missing",
+                "finding": "No sign while a layout loads",
+                "ref": "app.rs:39890",
+                "design": "Empty frame until the layout is known, ring after 150 ms"
+              },
+              "error": {
+                "status": "faulty",
+                "finding": "A rejected layout is not told",
+                "ref": "trial-777d80c5",
+                "design": "Message line \"The arrangement could not be saved\" with Retry"
+              },
+              "denied": {
+                "status": "works",
+                "finding": "An ended session shows no pane",
+                "ref": "app.rs:39348"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "VIEW > Reset Layout",
+                "ref": "top_menu_bar.rs:1205"
+              }
+            }
+          },
+          {
+            "id": "WF-03",
+            "flow": "Find something and open it",
+            "steps": [
+              "Ctrl+P or click the field",
+              "Type",
+              "Arrow down",
+              "Enter",
+              "Item is in front, caret at the hit"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "Search finds a word inside notes, once per note",
+                "ref": "trial-777d80c5"
+              },
+              {
+                "status": "faulty",
+                "finding": "A hit opened an empty Loom Block",
+                "ref": "trial-a4e2ec14",
+                "now": "source opens KRD- blocks as notes (app.rs:7239), not yet seen in a picture for search",
+                "design": "pane_by_kind"
+              },
+              {
+                "status": "faulty",
+                "finding": "Manual pages without the word are listed",
+                "ref": "trial-777d80c5 picture n8",
+                "design": "Manual pages only when the title or text has every word; they come last, folded to one row"
+              },
+              {
+                "status": "faulty",
+                "finding": "Two ways that look different: field in the header and the Quick Switcher window",
+                "ref": "trial-777d80c5 picture n10",
+                "design": "One field, see keyboard"
+              },
+              {
+                "status": "faulty",
+                "finding": "Tooltip lies over a result",
+                "ref": "trial-777d80c5 picture n8",
+                "design": "Tooltip rule in components"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "\"No matches\"",
+                "ref": "search_rail.rs:1691",
+                "design": "Adds \"Make note <text>\""
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Searching…\"",
+                "ref": "search_rail.rs:1679",
+                "design": "Ring in the field, old hits stay"
+              },
+              "error": {
+                "status": "works",
+                "finding": "Connection failed, query kept, Retry",
+                "ref": "search_rail.rs:1932, search_rail.rs:1685"
+              },
+              "denied": {
+                "status": "works",
+                "finding": "Access denied, results are cleared",
+                "ref": "search_rail.rs:1364",
+                "design": "An ended session covers the field, WF-01; without the right for a hit: \"You may not open this\""
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Retry repeats the kept query",
+                "ref": "search_rail.rs:1685"
+              }
+            }
+          },
+          {
+            "id": "WF-04",
+            "flow": "Write a note, save it, come back to it",
+            "steps": [
+              "Ctrl+N",
+              "Type",
+              "Ctrl+S or wait",
+              "Close",
+              "Open from the tree"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "New, Save, name from the first line, open with its text, all there after a restart",
+                "ref": "trial-777d80c5"
+              },
+              {
+                "status": "faulty",
+                "finding": "Ctrl+N did nothing; New, Save and Export stayed grey with a note open",
+                "ref": "trial-a4e2ec14",
+                "now": "not tried again: trial-777d80c5",
+                "design": "New is always on when signed in; Save follows the front tab"
+              },
+              {
+                "status": "faulty",
+                "finding": "Status line keeps \"This note is empty, so there is nothing to save yet.\"",
+                "ref": "trial-777d80c5, app/new_note.rs:63",
+                "now": "repaired in source at 023cd7501, not yet seen in a picture",
+                "design": "Save state stands in the tab and at the left of the status bar: Unsaved, Saving, Saved 14:02"
+              },
+              {
+                "status": "faulty",
+                "finding": "In Light the note stays dark and headings cannot be read",
+                "ref": "trial-777d80c5 picture n7",
+                "now": "repaired in source at 023cd7501, not yet seen in a picture",
+                "design": "Colour roles"
+              },
+              {
+                "status": "works",
+                "finding": "Ctrl+Y is redo and Ctrl+Shift+Z is Undo Cross-Pane",
+                "ref": "rich_editor/renderer/rich_editor_widget.rs:3076-3090",
+                "design": "The comment table in rich_editor/formatting/keymap.rs:19 still names Ctrl+Shift+Z as redo and is corrected"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "\"nothing to save yet\"",
+                "ref": "app/new_note.rs:63",
+                "design": "An empty note shows \"Start writing\" in text_subtle and closes without a question"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Saving this new note\"",
+                "ref": "rich_editor/renderer/rich_editor_widget.rs:4135"
+              },
+              "error": {
+                "status": "works",
+                "finding": "Says why and that the text is still here",
+                "ref": "rich_editor/save/first_save.rs:95"
+              },
+              "denied": {
+                "status": "faulty",
+                "finding": "A note says that its text is still here, the window says that unsaved edits are lost",
+                "ref": "app/new_note.rs:210, app.rs:39349",
+                "design": "WF-01, denied"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Draft comes back; conflict offers yours, server or merge",
+                "ref": "rich_editor/save/conflict_ui.rs:311, rich_editor/save/conflict_ui.rs:152",
+                "design": "Conflict is a message line in the note; the choice opens beside the text, not over it"
+              }
+            }
+          },
+          {
+            "id": "WF-05",
+            "flow": "Tag and link across notes, CastKit, canvas and code",
+            "steps": [
+              "Write #garden and [[Garden plan]]",
+              "Click the tag",
+              "See everything with that tag",
+              "Open a CastKit character from there",
+              "Back"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "[[Garden plan]] becomes a link; Backlinks shows two notes",
+                "ref": "trial-777d80c5"
+              },
+              {
+                "status": "works",
+                "finding": "Saving a note connects its tags and makes the hub",
+                "ref": "src/backend/handshake_core/src/api/loom.rs:2563",
+                "now": "in source, not seen in a picture"
+              },
+              {
+                "status": "missing",
+                "finding": "CastKit tags are word lists of their own",
+                "ref": "atelier_panel.rs:527, atelier_panel.rs:572",
+                "design": "links.tags"
+              },
+              {
+                "status": "missing",
+                "finding": "No link from a note or tag to a character, sheet or moodboard",
+                "ref": "app.rs:7239",
+                "design": "links.castkit_as_block"
+              },
+              {
+                "status": "missing",
+                "finding": "No tags on canvas cards and code files",
+                "ref": "graph/canvas_board.rs:70",
+                "design": "links.tags"
+              },
+              {
+                "status": "works",
+                "finding": "A tag click resolves the name and opens the tag",
+                "ref": "app.rs:30066"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "\"No tags\", \"No blocks tagged with this hub\"",
+                "ref": "graph/tags_panel.rs:605, graph/tags_panel.rs:906",
+                "design": "\"Nothing has this tag yet\""
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Loading tags\"",
+                "ref": "graph/tags_panel.rs:597"
+              },
+              "error": {
+                "status": "faulty",
+                "finding": "Words are product internals: \"Tag hub ... was not found\"",
+                "ref": "app.rs:30130",
+                "design": "\"The tag garden does not exist yet\" with Make tag"
+              },
+              "denied": {
+                "status": "works",
+                "finding": "\"Account login required\", the text stays",
+                "ref": "app.rs:30096"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Retry in list and members",
+                "ref": "graph/tags_panel.rs:565, graph/tags_panel.rs:848"
+              }
+            }
+          },
+          {
+            "id": "WF-06",
+            "flow": "Open a folder, read and change code, follow a problem",
+            "steps": [
+              "FILE > Open Workspace",
+              "Choose a file in the tree",
+              "Edit, F12, F8",
+              "Ctrl+Shift+F, replace",
+              "Save"
+            ],
+            "findings": [
+              {
+                "status": "faulty",
+                "finding": "\"Open Workspace Folder\" opens behind the panes",
+                "ref": "trial-a4e2ec14 picture 25, app.rs:25277",
+                "design": "Dialog rule in components"
+              },
+              {
+                "status": "faulty",
+                "finding": "Bracket colours stand beside the brackets",
+                "ref": "trial-777d80c5 picture n13",
+                "now": "repaired in source at 023cd7501, not yet seen in a picture",
+                "design": "type.families"
+              },
+              {
+                "status": "faulty",
+                "finding": "Minimap lies over the code and the next pane",
+                "ref": "trial-777d80c5 picture n13",
+                "now": "repaired in source at 023cd7501, not yet seen in a picture",
+                "design": "80 px inside the code pane, hidden under 480 px pane width"
+              },
+              {
+                "status": "works",
+                "finding": "Find, multi-cursor, fold, rename, quick fix, format have the VS Code chords",
+                "ref": "code_editor/keymap.rs:596"
+              },
+              {
+                "status": "works",
+                "finding": "Find in Files with replace and preview",
+                "ref": "find_in_files.rs:3674, find_in_files.rs:3041"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "faulty",
+                "finding": "A code sample stands in the start pane",
+                "ref": "app.rs:7218",
+                "design": "\"No file is open\" with Open Workspace"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Waiting to open\"",
+                "ref": "code_editor/panel.rs:14260"
+              },
+              "error": {
+                "status": "works",
+                "finding": "A failed rename or format is told in the pane",
+                "ref": "code_editor/panel.rs:5117"
+              },
+              "denied": {
+                "status": "faulty",
+                "finding": "\"No workspace selected\" is used for every reason",
+                "ref": "find_in_files.rs:2913",
+                "design": "Different sentences for no workspace and ended session"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Undo per file and across panes",
+                "ref": "top_menu_bar.rs:938"
+              }
+            }
+          },
+          {
+            "id": "WF-07",
+            "flow": "Chat with a model beside a note",
+            "steps": [
+              "Chat is open at the right",
+              "Type, Send",
+              "Answer runs in",
+              "Choose \"Earlier chats and runs\""
+            ],
+            "findings": [
+              {
+                "status": "faulty",
+                "finding": "Start pane said \"Runtime Chat ... not connected\"",
+                "ref": "trial-a4e2ec14",
+                "now": "repaired in source at faf3d9653, not yet seen in a picture",
+                "design": "Chat is ready with a field, or says the one thing that is missing"
+              },
+              {
+                "status": "faulty",
+                "finding": "Chat frame was narrower than its pane",
+                "ref": "trial-777d80c5",
+                "now": "repaired in source at 87a9c9ff7, not yet seen in a picture",
+                "design": "Text fills the pane, 720 px at most, field at the bottom, 3 to 10 lines high"
+              },
+              {
+                "status": "faulty",
+                "finding": "A local model ended at once while the app kept saying \"waiting to start\"",
+                "ref": "trial-a4e2ec14, app.rs:38896",
+                "design": "State from the job itself, asked again until it has an end; reason in one sentence"
+              },
+              {
+                "status": "faulty",
+                "finding": "Two chats: Chat and Operator Chat",
+                "ref": "pane_registry.rs:103-104",
+                "design": "Chat is for talking; Operator Chat stays for launching and following sessions. Chat has \"Open Operator Chat\" in More instead of the button of today; \"Earlier chats and runs\" stands in Operator Chat and in the same menu"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "Asks to choose a model and write a message",
+                "ref": "runtime_chat/route.rs:306",
+                "design": "\"Ask something\" and the name of the chosen model"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Reading the models...\", then \"The model is working.\"",
+                "ref": "runtime_chat/route.rs:300-302",
+                "design": "Answer appears while it runs; Stop beside the field"
+              },
+              "error": {
+                "status": "works",
+                "finding": "Says that no answer came or could not be read, and where to look",
+                "ref": "runtime_chat/route.rs:258-261"
+              },
+              "denied": {
+                "status": "works",
+                "finding": "\"The message was not accepted, and no model has answered.\"",
+                "ref": "runtime_chat/route.rs:227"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "After Stop it says where the answer may still be found",
+                "ref": "runtime_chat/route.rs:178"
+              }
+            }
+          },
+          {
+            "id": "WF-08",
+            "flow": "Make a CastKit character, fill its sheet, build a moodboard, add a picture",
+            "steps": [
+              "WINDOW > ATELIER > CastKit",
+              "New character",
+              "Sheet, Save",
+              "Moodboard, add pictures, Save",
+              "Tag it, link it from a note"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "A character is made and stored",
+                "ref": "trial-a4e2ec14"
+              },
+              {
+                "status": "faulty",
+                "finding": "Sheet cannot be saved: the starting sheet lacks CHAR-ID-001",
+                "ref": "trial-a4e2ec14",
+                "design": "Save is on only when the backend would take it; the missing field is marked and scrolled to"
+              },
+              {
+                "status": "faulty",
+                "finding": "Moodboard cannot be saved: its id is a placeholder",
+                "ref": "trial-a4e2ec14",
+                "design": "The board exists from the first picture on; no pending id is sent"
+              },
+              {
+                "status": "faulty",
+                "finding": "Search labels stand upright, letter by letter, in a narrow pane",
+                "ref": "trial-a4e2ec14",
+                "design": "Fields in one column under 480 px, words above the field"
+              },
+              {
+                "status": "faulty",
+                "finding": "Status lines name routes and tables",
+                "ref": "atelier_panel.rs:4458, atelier_panel.rs:7898",
+                "design": "state_words"
+              },
+              {
+                "status": "faulty",
+                "finding": "A model cannot list characters and moodboards",
+                "ref": "trial-a4e2ec14",
+                "design": "Same lists as rows with stable ids"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "\"No CastKit characters yet\"",
+                "ref": "atelier_panel.rs:12061",
+                "design": "Adds the button New character"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Loading CastKit database...\"",
+                "ref": "atelier_panel.rs:11211",
+                "design": "\"Loading characters\""
+              },
+              "error": {
+                "status": "faulty",
+                "finding": "400 without a word on the field",
+                "ref": "trial-a4e2ec14",
+                "design": "Field marked, sentence, text stays"
+              },
+              "denied": {
+                "status": "faulty",
+                "finding": "No refusal is told; only the lists are emptied with \"No CastKit data loaded for the current context.\"",
+                "ref": "atelier_panel.rs:4162",
+                "design": "WF-01, denied; without the right: \"Only the owner can open this\""
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Retry items in the side panel",
+                "ref": "atelier_side_panel.rs:527",
+                "design": "Unsaved sheet fields come back as a draft, as in notes"
+              }
+            }
+          },
+          {
+            "id": "WF-09",
+            "flow": "Lay items out on a canvas and connect them",
+            "steps": [
+              "VIEW > Open Canvas (L4 if wanted)",
+              "New canvas or choose one",
+              "Drag a note from the tree onto it",
+              "Draw a line",
+              "Open a card"
+            ],
+            "findings": [
+              {
+                "status": "missing",
+                "finding": "The app cannot create or choose a canvas",
+                "ref": "graph/canvas_board.rs:115",
+                "design": "Empty state has New canvas and the list of canvases; canvases stand in the tree"
+              },
+              {
+                "status": "works",
+                "finding": "Cards, grid, zoom 25 to 400 %",
+                "ref": "graph/canvas_board.rs:70-88"
+              },
+              {
+                "status": "works",
+                "finding": "A failed move goes back and says so",
+                "ref": "graph/canvas_board.rs:1350"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "\"No canvas is open.\"",
+                "ref": "graph/canvas_board.rs:113"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Loading canvas\"",
+                "ref": "graph/canvas_board.rs:3010"
+              },
+              "error": {
+                "status": "works",
+                "finding": "Card goes back, \"save failed\"",
+                "ref": "graph/canvas_board.rs:1350"
+              },
+              "denied": {
+                "status": "missing",
+                "finding": "No sentence of its own found",
+                "ref": "graph/canvas_board.rs:2574",
+                "design": "WF-01, denied; without the right to change: cards do not move, \"You can only look at this canvas\""
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Retry",
+                "ref": "graph/canvas_board.rs:2574"
+              }
+            }
+          },
+          {
+            "id": "WF-10",
+            "flow": "Journal and AGENDA",
+            "steps": [
+              "AGENDA > Today's Journal Note",
+              "Write",
+              "AGENDA > Saved Views, Calendar",
+              "Open another day"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "Today opens, saves by itself, links work",
+                "ref": "trial-777d80c5"
+              },
+              {
+                "status": "works",
+                "finding": "AGENDA has today and the saved views",
+                "ref": "top_menu_bar.rs:140"
+              },
+              {
+                "status": "missing",
+                "finding": "No step from one day to the next in AGENDA",
+                "ref": "top_menu_bar.rs:140",
+                "design": "Journal head: previous day, date (opens a month), next day; Alt+PageUp and Alt+PageDown"
+              },
+              {
+                "status": "missing",
+                "finding": "MAIL has no content: \"Handshake has no mail yet\"",
+                "ref": "top_menu_bar.rs:154",
+                "design": "Menu stays, no screen"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "A new day is an empty note that takes text at once",
+                "ref": "trial-777d80c5"
+              },
+              "loading": {
+                "status": "missing",
+                "finding": "No sign seen for a slow day",
+                "ref": "trial-777d80c5",
+                "design": "Ring in the head"
+              },
+              "error": {
+                "status": "works",
+                "finding": "\"Calendar event request failed after bounded retries\"",
+                "ref": "graph/daily_journal_panel.rs:151",
+                "design": "\"The calendar did not answer\" with Retry"
+              },
+              "denied": {
+                "status": "works",
+                "finding": "Same as notes",
+                "ref": "app/new_note.rs:210"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Same draft as notes",
+                "ref": "rich_editor/save/conflict_ui.rs:311"
+              }
+            }
+          },
+          {
+            "id": "WF-11",
+            "flow": "Change a setting, manage an engine profile",
+            "steps": [
+              "Ctrl+,",
+              "Search or choose in the tree",
+              "Change",
+              "Engine Profiles, New, Activate",
+              "Close, open again"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "Search, module tabs, feature rows, links to General",
+                "ref": "settings_dialog.rs:83, settings_dialog.rs:1183, settings_dialog.rs:1257"
+              },
+              {
+                "status": "faulty",
+                "finding": "Fixed window of 480 x 560 px for 11 sections and 43 feature rows",
+                "ref": "settings_dialog.rs:1151",
+                "design": "settings_hierarchy.window"
+              },
+              {
+                "status": "faulty",
+                "finding": "Settings stands in two menus and no key opens it",
+                "ref": "top_menu_bar.rs:1583, top_menu_bar.rs:1801",
+                "design": "menus.one_home"
+              },
+              {
+                "status": "works",
+                "finding": "Engine Profiles have make, change, delete, activate",
+                "ref": "settings_dialog.rs:3093-3118"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "\"No matching settings.\"",
+                "ref": "settings_dialog.rs:1120"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "Engine Profiles tell pending work",
+                "ref": "app.rs:24402"
+              },
+              "error": {
+                "status": "works",
+                "finding": "Error row with retry",
+                "ref": "settings_dialog.rs:125-127"
+              },
+              "denied": {
+                "status": "works",
+                "finding": "\"Account login required\", \"Account context changed\"",
+                "ref": "app.rs:24370, app.rs:24381"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "An old answer is thrown away as stale",
+                "ref": "settings_dialog.rs:3278"
+              }
+            }
+          },
+          {
+            "id": "WF-12",
+            "flow": "Read in Light and Dark, at other sizes, by keyboard only",
+            "steps": [
+              "VIEW > Theme: Light",
+              "Windows scale 150 %",
+              "F6 through all parts",
+              "Shift+F10 on a tab"
+            ],
+            "findings": [
+              {
+                "status": "faulty",
+                "finding": "\"Light\" at the top right did not react to two real clicks",
+                "ref": "trial-a4e2ec14",
+                "design": "Theme in VIEW and Settings"
+              },
+              {
+                "status": "works",
+                "finding": "Light and Dark switch",
+                "ref": "trial-777d80c5"
+              },
+              {
+                "status": "faulty",
+                "finding": "Headings, Lock and stash unreadable in Light",
+                "ref": "trial-777d80c5 picture n7",
+                "now": "repaired in source at 023cd7501, not yet seen in a picture",
+                "design": "colour.changed_from_today"
+              },
+              {
+                "status": "faulty",
+                "finding": "Scrollbars cannot be seen: 1.34:1 and 1.08:1",
+                "ref": "theme/palette.rs:164, theme/palette.rs:229",
+                "design": "scrollbars"
+              },
+              {
+                "status": "faulty",
+                "finding": "Icons are font glyphs of uneven size",
+                "ref": "left_rail.rs:217",
+                "design": "icons"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "Not a separate state",
+                "ref": "theme/palette.rs:145"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "The theme changes in one frame",
+                "ref": "trial-777d80c5"
+              },
+              "error": {
+                "status": "works",
+                "finding": "An unknown colour value is ignored",
+                "ref": "theme/palette.rs:269"
+              },
+              "denied": {
+                "status": "faulty",
+                "finding": "A failed save is told; that the theme is only for this run then is not",
+                "ref": "settings_dialog.rs:1067-1077",
+                "design": "Appearance stays usable when signed out, for this run"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Settings > Appearance sets it back",
+                "ref": "settings_dialog.rs:1507"
+              }
+            }
+          },
+          {
+            "id": "WF-13",
+            "flow": "The backend goes away and comes back; look at what happened",
+            "steps": [
+              "Backend stops",
+              "App says so",
+              "Backend is back",
+              "OPERATOR > Flight Recorder, Problems"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "Loss and return are recorded once each",
+                "ref": "app.rs:38238-38295"
+              },
+              {
+                "status": "faulty",
+                "finding": "Only the status bar says it: \"Backend: error: ...\"",
+                "ref": "app.rs:38344",
+                "design": "Message line over the whole width: \"Handshake cannot save now. Your text is kept here.\"; writing goes on, Save waits"
+              },
+              {
+                "status": "faulty",
+                "finding": "Diagnostics list shows \"event(14)\" and \"Other\" for all window events",
+                "ref": "diagnostics/panel.rs:614-646",
+                "design": "Labels in diagnostics_binding"
+              },
+              {
+                "status": "faulty",
+                "finding": "Closing the app leaves the backend; the start file then refuses",
+                "ref": "trial-777d80c5",
+                "design": "WF-15"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "Lane Diagnostics: \"No Dexterity model-lane run loaded.\"; Flight Recorder and Problems were not looked at for this state",
+                "ref": "swarm_lane_diagnostics.rs:279",
+                "design": "\"No model run yet\""
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Loading Dexterity model-lane diagnostics...\"",
+                "ref": "swarm_lane_diagnostics.rs:253"
+              },
+              "error": {
+                "status": "works",
+                "finding": "Error text in the status bar",
+                "ref": "app.rs:38344"
+              },
+              "denied": {
+                "status": "works",
+                "finding": "Workspace stays locked until login",
+                "ref": "app.rs:36859"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Return is noticed without a click",
+                "ref": "app.rs:38263"
+              }
+            }
+          },
+          {
+            "id": "WF-14",
+            "flow": "Put aside, undo, answer what waits",
+            "steps": [
+              "Drag an item to Stash",
+              "Ctrl+Shift+Z",
+              "Open Waiting items",
+              "Answer"
+            ],
+            "findings": [
+              {
+                "status": "faulty",
+                "finding": "\"stash\" floats over the lower right of a pane",
+                "ref": "trial-777d80c5 picture n16",
+                "design": "Rail button; drawer in the bottom panel, which opens for it in every layout, 220 px, 120 to 480"
+              },
+              {
+                "status": "works",
+                "finding": "Undo lists per pane and across panes",
+                "ref": "app.rs:26008, app.rs:26017"
+              },
+              {
+                "status": "works",
+                "finding": "Waiting items are asked every 30 s and told in full sentences",
+                "ref": "waiting_items.rs:707, waiting_items.rs:808"
+              },
+              {
+                "status": "faulty",
+                "finding": "They take a panel over the whole width at the top",
+                "ref": "waiting_items.rs:707",
+                "design": "Number on the bell; list as popover"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "\"No local undo entries.\"",
+                "ref": "app.rs:26008",
+                "design": "Stash: \"Drop something here to keep it at hand\""
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Loading\"",
+                "ref": "stash_shelf.rs:592"
+              },
+              "error": {
+                "status": "works",
+                "finding": "Says that a job could not be read",
+                "ref": "waiting_items.rs:632"
+              },
+              "denied": {
+                "status": "missing",
+                "finding": "No sentence for a refused answer found; a job without a screen is named as such",
+                "ref": "waiting_items.rs:189",
+                "design": "\"You may not answer this\" and who may"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "Unclear starts are looked at again",
+                "ref": "waiting_items.rs:808"
+              }
+            }
+          },
+          {
+            "id": "WF-15",
+            "flow": "Quit with unsaved text, start again",
+            "steps": [
+              "FILE > Quit",
+              "Unsaved notes",
+              "Start",
+              "Text is there"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "Unsaved text came back after a restart",
+                "ref": "trial-a4e2ec14"
+              },
+              {
+                "status": "works",
+                "finding": "Unsaved notes are saved first or named",
+                "ref": "app/new_note.rs:302",
+                "design": "A dialog comes only when saving fails: \"2 notes could not be saved\", their names, and the buttons \"Quit, keep drafts\" and \"Stay\""
+              },
+              {
+                "status": "faulty",
+                "finding": "Backend keeps running and blocks the next start",
+                "ref": "trial-777d80c5",
+                "design": "Quit ends the backend that this app started; a start that finds it running uses it"
+              },
+              {
+                "status": "faulty",
+                "finding": "Tabs do not come back",
+                "ref": "trial-777d80c5",
+                "design": "WF-02"
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "Nothing unsaved: closes without a question",
+                "ref": "trial-777d80c5"
+              },
+              "loading": {
+                "status": "works",
+                "finding": "\"Your new notes are being saved first.\"",
+                "ref": "app/new_note.rs:302"
+              },
+              "error": {
+                "status": "works",
+                "finding": "Says how many notes would be lost and why",
+                "ref": "app/new_note.rs:303"
+              },
+              "denied": {
+                "status": "faulty",
+                "finding": "A note says that its text is still here, the window says that edits are lost",
+                "ref": "app/new_note.rs:210, app.rs:39349",
+                "design": "WF-01, denied"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "\"Unsaved draft recovered from a previous session.\"",
+                "ref": "rich_editor/save/conflict_ui.rs:311"
+              }
+            }
+          },
+          {
+            "id": "WF-16",
+            "flow": "The graphics device fails while working (new shell)",
+            "steps": [
+              "Device is lost",
+              "Window redraws",
+              "Work goes on"
+            ],
+            "findings": [
+              {
+                "status": "works",
+                "finding": "New shell rebinds and gives up after three losses in a row",
+                "ref": "src/frontend/handshake_shell/surface/src/recovery.rs:16",
+                "now": "in source and tests of the lane, not in the app that a person uses"
+              },
+              {
+                "status": "missing",
+                "finding": "A person is not told in the running app",
+                "ref": "src/frontend/handshake_shell/shell/src/unavailable.rs:18",
+                "design": "Under 2 s: nothing. Longer: the last picture stays and the title bar, which the OS draws, says \"Drawing stopped, trying again\". After giving up: OS message \"Handshake cannot draw its window. Your text is stored as drafts.\""
+              }
+            ],
+            "states": {
+              "empty": {
+                "status": "works",
+                "finding": "Not a separate state",
+                "ref": "src/frontend/handshake_shell/surface/src/recovery.rs:16"
+              },
+              "loading": {
+                "status": "missing",
+                "finding": "No sign while rebinding",
+                "ref": "src/frontend/handshake_shell/surface/src/recovery.rs:19",
+                "design": "As above"
+              },
+              "error": {
+                "status": "works",
+                "finding": "\"Handshake cannot draw its window\"",
+                "ref": "src/frontend/handshake_shell/shell/src/unavailable.rs:18"
+              },
+              "denied": {
+                "status": "works",
+                "finding": "Without device authority the shell refuses to start; today it always does, because none can be issued",
+                "ref": "src/frontend/handshake_shell/shell/src/authority.rs:119-121"
+              },
+              "recovery": {
+                "status": "works",
+                "finding": "New device generation, old handles refused",
+                "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs:346"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "record_id": "WP012-WORKFLOW-TESTER-20261224",
+        "tester": "Separate agent, not an author of the design (agent id a9dcac6dfce1f4cac); no verdict on the microtask",
+        "kind": "Prototype and paper evidence. Not real-app acceptance.",
+        "prototype": [
+          {
+            "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/prototype-tested-1.html",
+            "sha256": "54149cec56bfbc5be7bf1d827d0d724e31b370974dd71a87c184611832b8ad08",
+            "round": 1
+          },
+          {
+            "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/prototype.html",
+            "sha256": "8be94f583fe3c94a02e5d0246bc629ac0cf54b361dfd7631d01d9f63397d31e1",
+            "round": 2
+          }
+        ],
+        "prototype_limits": "A small HTML sketch made from the values of this record. It covers sign-in, start layout, find field, notes, tabs, tags, chat, menus, Settings, the quit dialog and the five states. It has no canvas, journal, terminal, code editing, engine profiles, docking, pop out or Stash; for those the flows were read against the text only.",
+        "method": "Headless Edge with real mouse and key events; 1280 x 800, 1920 x 1080, 960 x 640 and 640 x 480; both themes, most actions once in Dark at 1280 x 800. Fallback font, since Inter is not installed; text widths computed from the bundled Inter. All cited file:line references of the design were opened.",
+        "pictures": [
+          "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/tester/1-find-opens-second-copy-over-chat.png",
+          "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/tester/2-message-line-three-rows-960x640.png",
+          "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/tester/3-denied-settings-covers-login.png",
+          "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/tester/4-five-tabs-same-titles.png",
+          "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/tester/5-sketch-chat-send-removes-right-pane.png",
+          "Handshake_Artifacts/WP-KERNEL-012/MT-197/design-20261224/tester/round2-settings-covers-sign-in-form.png"
+        ],
+        "round_1": {
+          "actions": [
+            {
+              "action": "Sign in with keys",
+              "result": "works"
+            },
+            {
+              "action": "New note, type, save, close, open from the tree",
+              "result": "works"
+            },
+            {
+              "action": "Close a note with unsaved text",
+              "result": "faulty: closed without a word"
+            },
+            {
+              "action": "Find with keys only",
+              "result": "works, order of hits poor"
+            },
+            {
+              "action": "Find without a hit, make the note",
+              "result": "works"
+            },
+            {
+              "action": "Link, tag, CastKit item from the tag, Alt+Left three times",
+              "result": "works"
+            },
+            {
+              "action": "Open from Sidebar or find field while the right pane is active",
+              "result": "faulty: covers the chat, second copy"
+            },
+            {
+              "action": "Tabs by keys, close, open again, middle click",
+              "result": "works"
+            },
+            {
+              "action": "Shared edge by mouse and keys",
+              "result": "works"
+            },
+            {
+              "action": "All 11 menus by keys",
+              "result": "works"
+            },
+            {
+              "action": "F6 round",
+              "result": "works"
+            },
+            {
+              "action": "Settings: search, tree, theme, Escape, focus back",
+              "result": "works"
+            },
+            {
+              "action": "Chat send",
+              "result": "faulty: script error of the sketch"
+            },
+            {
+              "action": "Quit dialog by keys",
+              "result": "works"
+            },
+            {
+              "action": "Empty, loading, error, denied, recovery on a note",
+              "result": "works"
+            },
+            {
+              "action": "Find field in error and denied",
+              "result": "works"
+            },
+            {
+              "action": "Settings in error, denied, no hit",
+              "result": "works, denied without a way out"
+            },
+            {
+              "action": "Alt+Right, Alt+letter, Shift+F10",
+              "result": "not possible in the prototype"
+            }
+          ],
+          "readability": [
+            "No gap or overlap between docked panes at three sizes",
+            "All 56 contrast values recomputed and right",
+            "Message line broke into three rows at 960 px",
+            "Five tabs with the same start of the title looked alike",
+            "Settings covered the whole note"
+          ]
+        },
+        "round_1_findings": [
+          {
+            "id": "F1",
+            "kind": "feasibility",
+            "finding": "Links and hits opened over Chat or Sidebar",
+            "round_2": "closed"
+          },
+          {
+            "id": "F2",
+            "kind": "feasibility",
+            "finding": "Click and Ctrl+click did the same, no key for opening",
+            "round_2": "partly: no key for beside",
+            "after_round_2": "text changed again, not tested"
+          },
+          {
+            "id": "F3",
+            "kind": "feasibility",
+            "finding": "Order of hits not given",
+            "round_2": "closed"
+          },
+          {
+            "id": "F4",
+            "kind": "feasibility",
+            "finding": "Closing one unsaved tab and the quit dialog not described",
+            "round_2": "closed"
+          },
+          {
+            "id": "F5",
+            "kind": "feasibility",
+            "finding": "Words on a lost device cannot be drawn by it",
+            "round_2": "closed"
+          },
+          {
+            "id": "F6",
+            "kind": "feasibility",
+            "finding": "Canvas layout closed the tree that the flow drags from",
+            "round_2": "closed"
+          },
+          {
+            "id": "F7",
+            "kind": "feasibility",
+            "finding": "No way to the CastKit lists",
+            "round_2": "partly: no way back to the lists",
+            "after_round_2": "text changed again, not tested"
+          },
+          {
+            "id": "F8",
+            "kind": "feasibility",
+            "finding": "Mouse actions without a key path",
+            "round_2": "partly: Stash from a tree row, order of tabs",
+            "after_round_2": "text changed again, not tested"
+          },
+          {
+            "id": "F9",
+            "kind": "feasibility",
+            "finding": "Equal size impossible on the side panel edge",
+            "round_2": "closed"
+          },
+          {
+            "id": "F10",
+            "kind": "feasibility",
+            "finding": "Menu row wider than the smallest window",
+            "round_2": "closed"
+          },
+          {
+            "id": "F11",
+            "kind": "feasibility",
+            "finding": "Send key, tab menu, layout on folder open, focus after close not given",
+            "round_2": "closed"
+          },
+          {
+            "id": "C1",
+            "kind": "consistency",
+            "finding": "F10 already maximizes a pane",
+            "round_2": "closed"
+          },
+          {
+            "id": "C2",
+            "kind": "consistency",
+            "finding": "The redo finding was wrong; the app does it right",
+            "round_2": "closed"
+          },
+          {
+            "id": "C3",
+            "kind": "consistency",
+            "finding": "Alt+E stands for two menus",
+            "round_2": "closed"
+          },
+          {
+            "id": "C4",
+            "kind": "consistency",
+            "finding": "Three command pairs still stood in two menus",
+            "round_2": "closed"
+          },
+          {
+            "id": "C5",
+            "kind": "consistency",
+            "finding": "Keys used in flows but not in the key list",
+            "round_2": "closed"
+          },
+          {
+            "id": "C6",
+            "kind": "consistency",
+            "finding": "CastKit named in two ways",
+            "round_2": "closed"
+          },
+          {
+            "id": "C7",
+            "kind": "consistency",
+            "finding": "More menu incomplete",
+            "round_2": "closed"
+          },
+          {
+            "id": "C8",
+            "kind": "consistency",
+            "finding": "Enter and Right in the Settings tree unclear",
+            "round_2": "closed"
+          },
+          {
+            "id": "C9",
+            "kind": "consistency",
+            "finding": "Stash height, waiting time, one wrong flow number, one producer",
+            "round_2": "closed"
+          },
+          {
+            "id": "R1",
+            "kind": "readability",
+            "finding": "Message line does not fit in narrow panes",
+            "round_2": "partly: sentence longer than one line",
+            "after_round_2": "text changed again, not tested"
+          },
+          {
+            "id": "R2",
+            "kind": "readability",
+            "finding": "Tabs look alike",
+            "round_2": "closed"
+          },
+          {
+            "id": "R3",
+            "kind": "readability",
+            "finding": "Settings covers the work",
+            "round_2": "partly: still covers Chat at 1280 px",
+            "after_round_2": "accepted: it is 720 px wide, can be moved and popped out"
+          },
+          {
+            "id": "R4",
+            "kind": "readability",
+            "finding": "Hint text without a colour role",
+            "round_2": "closed"
+          },
+          {
+            "id": "R5",
+            "kind": "readability",
+            "finding": "Focus and accent look alike on an edge in Light",
+            "round_2": "left as it is"
+          },
+          {
+            "id": "S1",
+            "kind": "denied",
+            "finding": "Denied described in three ways",
+            "round_2": "partly: three flows kept old words",
+            "after_round_2": "text changed again, not tested"
+          },
+          {
+            "id": "S2",
+            "kind": "denied",
+            "finding": "Denied in Settings without a way out",
+            "round_2": "partly: covered the sign-in form",
+            "after_round_2": "text changed again, not tested"
+          },
+          {
+            "id": "S3",
+            "kind": "denied",
+            "finding": "Theme hidden when signed out",
+            "round_2": "closed"
+          },
+          {
+            "id": "S4",
+            "kind": "error",
+            "finding": "Error: which value counts",
+            "round_2": "closed"
+          },
+          {
+            "id": "S5",
+            "kind": "error",
+            "finding": "Error in the find field without a key",
+            "round_2": "closed"
+          },
+          {
+            "id": "S6",
+            "kind": "loading",
+            "finding": "Loading: start layout first, then a jump",
+            "round_2": "closed"
+          },
+          {
+            "id": "S7",
+            "kind": "recovery",
+            "finding": "Recovery: Discard without a way back",
+            "round_2": "closed"
+          },
+          {
+            "id": "S8",
+            "kind": "empty",
+            "finding": "Empty: clear, no finding",
+            "round_2": "no finding"
+          }
+        ],
+        "round_2": {
+          "works": [
+            "Chat twice",
+            "Find field and Sidebar row while Chat is active: centre, no second copy",
+            "Order of hits",
+            "Close with unsaved text; close when saving fails keeps the tab",
+            "Denied: one sign-in form, then the same note with its words",
+            "Settings: error, place at three sizes",
+            "Quit dialog"
+          ],
+          "faulty_in_the_prototype_only": [
+            "Focus after the last tab closes",
+            "Find error stays until typing",
+            "Settings stays open when the session ends, its head cannot be dragged",
+            "Alt+Left also opens a menu",
+            "An arriving answer takes the focus",
+            "Six tabs push More out of reach",
+            "680 x 480 is cut off"
+          ],
+          "new_findings": [
+            {
+              "id": "N1",
+              "finding": "Settings covers the sign-in form"
+            },
+            {
+              "id": "N2",
+              "finding": "Popped-out windows not covered after an ended session"
+            },
+            {
+              "id": "N3",
+              "finding": "When Alt alone acts"
+            },
+            {
+              "id": "N4",
+              "finding": "Centre pane not defined"
+            },
+            {
+              "id": "N5",
+              "finding": "Repeated Ctrl+click"
+            },
+            {
+              "id": "N6",
+              "finding": "Side panel changes by itself"
+            },
+            {
+              "id": "N7",
+              "finding": "Bottom panel in L1, L3, L4"
+            },
+            {
+              "id": "N8",
+              "finding": "Chat menu differs in two places"
+            },
+            {
+              "id": "N9",
+              "finding": "Escape in the chat field"
+            },
+            {
+              "id": "N10",
+              "finding": "Settings at 680 x 480"
+            }
+          ],
+          "after_round_2": "N1 to N10 are answered in the text of this record by the author. These last changes were not tested again and are not in the prototype.",
+          "flows_buildable_from_the_text": "WF-01, 07, 09 and 16 yes with N2, N8 and the canvas choice, WF-08 not fully (F7, N6); the author has closed these points since. The others: yes after the round 1 changes.",
+          "references": "All 202 were opened in round 1; 16 did not show what was claimed. They are replaced or the claim is reworded."
+        },
+        "not_tried": [
+          "The GPU contract, renderer decision and coverage parts were not judged by the tester",
+          "Real app, input methods, screen reader, scale 125 to 200 %",
+          "Motion, tooltips over results, long lists",
+          "The pictures and findings of the two hand tests were not opened by the tester"
+        ]
       }
     ],
     "renderer_decision": {
@@ -907,7 +3983,13 @@
         "MT-203 present support (surface and swapchain) not in its unit",
         "Kumihimo D8 presenter versus MT-214 surface boundary needs the asset owner's acknowledgement",
         "kernel issuer for device.gpu.shell has no acceptance row"
-      ]
+      ],
+      "recheck_20261224": {
+        "by": "Author of this design; not an independent review",
+        "result": "The choice stands: ash 0.38, no wgpu, egui or winit in vulkan-renderer and handshake_shell. The new shell exists as source and passed lane tests (root screen 6 of 6, accessibility 23 of 23); the lane is paused, unpublished, and the V3 run on a real backend is not done.",
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/vulkan-lane/RESUME.md",
+        "reviewers": "The two reviews in basis are recorded without names. None is added here."
+      }
     },
     "exact_source_allocation": {
       "team_ref": "packet.json#/operator_professional_desktop_ui_20261024/team_plan",
@@ -960,11 +4042,422 @@
         "refinement.json#/hbr_delta_20261221",
         ".GOV/spec/SPEC_CURRENT.md"
       ],
-      "basis": "v02.230 §15 GUI-DESKTOP-001..055, including GUI-DESKTOP-044. Existing contract linkage only. No semantic change. Resolve any later design/specification delta in its owning contract before dependent adoption."
+      "basis": "v02.230 §15 GUI-DESKTOP-001..055, including GUI-DESKTOP-044. Existing contract linkage only. No semantic change. Resolve any later design/specification delta in its owning contract before dependent adoption.",
+      "current_check_20261224": "SPEC_CURRENT is v02.231; module 15 has the same rules GUI-DESKTOP-001 to 055 and NATIVE-RENDER-BOOT-001 to 009. This design adds no spec rule."
     },
     "note": "Populate this owning result without duplicate report/inventory. Prototype feedback is not real-app acceptance.",
-    "settings_hierarchy": null,
-    "central_gpu_ownership_and_memory_contract": null,
+    "settings_hierarchy": {
+      "record_id": "WP012-SETTINGS-HIERARCHY-20261224",
+      "decision": "One tree at the left, one page at the right. The tree is the Cabinet control and replaces the tab rows of today; every existing id stays on the tree row that takes over.",
+      "window": {
+        "size": "720 x 600 px, resizable from 560 x 360, never higher than the room under the header (one column under 640 px: tree first, page with Back)",
+        "today": "fixed 480 x 560, settings_dialog.rs:1151",
+        "tree": "240 px, 180 to 360, 1 px shared edge",
+        "page": "surface, 24 px side room, text column at most 560 px, rows of 28 px: name left 220 px, control right, one line of explanation in small only where the name does not say it",
+        "head": "search field over both columns (settings.search), Pop out (settings.popout) and Close (settings.close) at the right",
+        "kind": "Not modal: it opens at the right edge of the window under the header, can be moved by its head, and the app behind it stays usable; it stays in front of its window. Popped out it is an ordinary OS window with the same content."
+      },
+      "open": [
+        "OPERATOR > Open Settings",
+        "gear in the rail",
+        "Ctrl+,",
+        "Command Palette",
+        "a feature page: More > Settings goes to that feature"
+      ],
+      "tree": [
+        {
+          "node": "General",
+          "id": "settings.tab.general",
+          "children": [
+            {
+              "node": "Appearance",
+              "section": "appearance",
+              "line": "settings_dialog.rs:1507",
+              "holds": "theme, reduce_motion, view_mode, calendar_view_tzid"
+            },
+            {
+              "node": "Editor",
+              "section": "editor",
+              "line": "settings_dialog.rs:2035",
+              "holds": "editor_prefs"
+            },
+            {
+              "node": "Syntax",
+              "section": "syntax",
+              "line": "settings_dialog.rs:2075",
+              "holds": "syntax_palette"
+            },
+            {
+              "node": "Keybindings",
+              "section": "keybindings",
+              "line": "settings_dialog.rs:1623",
+              "holds": "keybindings, editor_keybindings; conflicts and reset per row"
+            },
+            {
+              "node": "Layout",
+              "section": "layout",
+              "line": "settings_dialog.rs:1913",
+              "holds": "Reset Layout (settings.reset-layout)"
+            },
+            {
+              "node": "Terminal",
+              "section": "terminal",
+              "line": "settings_dialog.rs:1894",
+              "holds": "shown as not connected yet"
+            },
+            {
+              "node": "Cloud Models",
+              "section": "cloud-models",
+              "line": "settings_dialog.rs:1451",
+              "holds": "provider login and key state; the key itself goes to the vault and is never shown"
+            },
+            {
+              "node": "Model session",
+              "section": "model-session",
+              "line": "settings_dialog.rs:1947",
+              "holds": "opens Launch Model Session"
+            },
+            {
+              "node": "Swarm",
+              "section": "swarm",
+              "line": "settings_dialog.rs:1768",
+              "holds": "swarm_model_sessions_max_concurrent, swarm_board_default_open"
+            },
+            {
+              "node": "Diagnostics",
+              "section": "diagnostics",
+              "line": "settings_dialog.rs:2136",
+              "holds": "read only"
+            },
+            {
+              "node": "About",
+              "section": "about",
+              "line": "settings_dialog.rs:2098",
+              "holds": "version"
+            }
+          ]
+        },
+        {
+          "node": "Engine Profiles",
+          "id": "settings.tab.engine-profiles",
+          "children": "one row per profile, the active one with a check mark; page = the profile, buttons New, Change, Delete, Activate, Refresh",
+          "line": "settings_dialog.rs:1223"
+        },
+        {
+          "node": "MAIN",
+          "id": "settings.module.module-main",
+          "features": [
+            "workspace",
+            "loom-daily-journal",
+            "loom-block",
+            "loom-wiki-page",
+            "user-manual",
+            "problems",
+            "jobs",
+            "timeline"
+          ],
+          "feature_id": "settings.feature.module-main.<feature>"
+        },
+        {
+          "node": "ATELIER > CastKit",
+          "id": "settings.module.module-ckc",
+          "features": [
+            "atelier",
+            "kernel-dcc",
+            "code-symbol",
+            "source-control",
+            "loom-daily-journal",
+            "loom-block",
+            "loom-wiki-page",
+            "user-manual",
+            "problems",
+            "jobs",
+            "timeline"
+          ],
+          "feature_id": "settings.feature.module-ckc.<feature>"
+        },
+        {
+          "node": "INGEST",
+          "id": "settings.module.module-ingest",
+          "features": [
+            "media-downloader",
+            "fonts",
+            "flight-recorder",
+            "visual-debugger",
+            "problems"
+          ],
+          "feature_id": "settings.feature.module-ingest.<feature>"
+        },
+        {
+          "node": "STAGE",
+          "id": "settings.module.module-stage",
+          "features": [
+            "fonts",
+            "inference-lab",
+            "visual-debugger",
+            "flight-recorder",
+            "problems"
+          ],
+          "feature_id": "settings.feature.module-stage.<feature>"
+        },
+        {
+          "node": "LAB",
+          "id": "settings.module.module-lab",
+          "features": [
+            "inference-lab",
+            "model-runtime",
+            "swarm",
+            "swarm-lane-diagnostics",
+            "fonts",
+            "kernel-dcc",
+            "user-manual"
+          ],
+          "feature_id": "settings.feature.module-lab.<feature>"
+        },
+        {
+          "node": "STUDIO",
+          "id": "settings.module.module-studio",
+          "features": [
+            "model-runtime",
+            "swarm",
+            "swarm-lane-diagnostics",
+            "inference-lab",
+            "fonts",
+            "kernel-dcc",
+            "user-manual"
+          ],
+          "feature_id": "settings.feature.module-studio.<feature>"
+        },
+        {
+          "node": "Features outside the modules",
+          "id": "settings.features.shared",
+          "features": [
+            "loom-search-v2",
+            "find-in-files",
+            "runtime-chat",
+            "operator-chat",
+            "wp1-orchestration-console",
+            "calendar-event"
+          ],
+          "line": "settings_dialog.rs:1311"
+        }
+      ],
+      "names": "A row shows the tab label of the pane kind (pane_registry.rs:116-143), never the id. The six module names are those of the WINDOW menu.",
+      "counts": {
+        "general_sections": 11,
+        "modules": 6,
+        "module_feature_routes": 43,
+        "source": "src/frontend/handshake_native/src/module_switcher.rs:162-256"
+      },
+      "feature_page": [
+        "Its own settings, if it has any",
+        "Links to the General sections that it uses (settings.feature.section.<key>, settings_dialog.rs:1257)",
+        "Open (settings.feature.open.<feature>, settings_dialog.rs:1191)",
+        "Without a setting: one sentence that says so and where the choice is made (settings.feature.disposition, settings_dialog.rs:1362)"
+      ],
+      "disposition_repairs": [
+        {
+          "feature": "runtime-chat",
+          "today": "\"Chat is unavailable. No dedicated preference.\" (settings_dialog.rs:1349), wrong since the chat works",
+          "now": "\"Chat has no settings of its own. Models are under Cloud Models and Engine Profiles.\""
+        },
+        {
+          "feature": "swarm",
+          "today": "the start option is saved but not applied (settings_dialog.rs:1354)",
+          "now": "the row is disabled with that reason until it is applied"
+        }
+      ],
+      "discoverability": [
+        "Search looks through names, explanations and keywords of every node and shows the hits as tree rows with their path; Enter goes to the row and marks it for 2 s",
+        "A feature that stands in two modules has one page; both rows lead to it",
+        "A setting that differs from its start value has a 2 px accent line at the left and \"Reset\" in its menu",
+        "Nothing is hidden: what does not work yet is disabled with its reason"
+      ],
+      "keyboard": [
+        "Focus starts in the search field; Down goes to the tree",
+        "In the tree the keys of tree_row; Enter goes to the page. Enter in the search field goes to the first hit",
+        "Tab goes through the page; Escape clears the search, then closes; focus returns to where Settings was opened from"
+      ],
+      "persistence": {
+        "authority": "Typed document hsk.workspace_settings_state@1 through GET and PUT /workspaces/{id}/settings, stored per workspace in the backend; no second store",
+        "when": "Each change is saved at once; there is no Save button. Text and number fields save on Enter or when left. Engine Profiles are the exception: a draft with Save, because a revision is made.",
+        "feedback": "A small \"Saved\" at the row for 2 s; the control shows what the app uses now; while it is being saved it has the ring",
+        "match": "An answer counts only for the same account, principal, session, access space and workspace, the same opening of Settings and the same change number; every other answer is dropped and recorded as stale (settings_dialog.rs:3278, app.rs:24374-24378)",
+        "engine_profiles": "DEX-EP-001 to DEX-EP-023 stay: revision and fingerprint are kept, Activate names the full profile, dispatch uses the confirmed active one, a revision that changed meanwhile is shown and not overwritten",
+        "secrets": "Keys and passwords go to the vault route and never into this document"
+      },
+      "states": {
+        "loading": "Tree at once from the program; the page shows its rows disabled with the ring after 150 ms. 5 s without an answer is an error.",
+        "empty": "Search without a hit: \"No matching settings.\" and Clear. Engine Profiles without a profile: \"No engine profile yet\" and New.",
+        "error": "Message line in the page: \"This change is not saved\" with Retry (settings.persist.error, settings.persist.retry; settings_dialog.rs:125-127); control and app keep the wanted value for this run, with a warning mark until it is saved. Engine Profiles: \"The profile list did not load\" with Refresh.",
+        "denied": "Signed out or ended session: the window goes, the sign-in form is there. Opened again from the menu it shows the tree and Appearance, which works for this run; every other page says \"Log in to see and change this\" with the button Log in, which closes Settings and puts the caret in Account name. No value of the old account is left on screen. Without the right for a change: controls disabled, \"Only the owner of this workspace can change this\".",
+        "recovery": "After login or when the backend is back the page loads again by itself. If the stored document has changed meanwhile: \"Changed elsewhere. Loaded again.\" and the own unsaved change is offered once more. A draft of a profile stays open until Save or Discard."
+      },
+      "diagnostics": "SettingsTab for each node, SettingsOutcome for each save, EngineProfileRefresh and EngineProfileMutation; see diagnostics_binding",
+      "replaces_missing": "settings.html and design_evidence_json of 2026-12-01 are gone; their inventory (11, 6, 43) was counted again from the source above."
+    },
+    "central_gpu_ownership_and_memory_contract": {
+      "record_id": "WP012-GPU-OWNERSHIP-20261224",
+      "decision": "One GpuOwner per app process holds instance, device, queue, memory and ledger. The host keeps it. Every module gets a GpuClient and nothing else.",
+      "basis": [
+        "GUI-DESKTOP-027 to GUI-DESKTOP-040",
+        "NATIVE-RENDER-BOOT-001 to NATIVE-RENDER-BOOT-009",
+        "MT-203, MT-214, MT-219, MT-222"
+      ],
+      "roles": {
+        "kernel issuer (MT-222)": "gives the one right to start the shell renderer, bound to process birth and shell generation",
+        "capability registry (MT-219)": "names device.gpu.shell",
+        "Core": "installation-wide quota and its persistence; the ledger here covers one process",
+        "host shell (MT-214)": "opens, polls, rebinds and closes the owner; sets the policy; attaches and revokes clients; forwards events",
+        "GpuOwner (MT-203)": "device, queue, allocations, submissions, settlement, presents",
+        "module client": "asks, records commands, drops what it no longer needs; reaches only its own claims",
+        "renderer asset (Kumihimo UI pass)": "pipelines, atlases, text; draws through a client of the host, never on a device of its own"
+      },
+      "contract": {
+        "open": {
+          "owner": "host shell",
+          "rule": "GpuOwner::open or PresentHost::open with a real hardware Vulkan device, or a typed Unavailable. No CPU, Direct3D or OpenGL fallback.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs:174, src/frontend/handshake_shell/surface/src/host.rs:48"
+        },
+        "authority": {
+          "owner": "kernel issuer",
+          "rule": "Without an issued authority the product refuses to start the shell. Test authority exists in test programs only.",
+          "ref": "src/frontend/handshake_shell/shell/src/authority.rs:119-121"
+        },
+        "module_attachment": {
+          "owner": "host shell",
+          "rule": "attach_client gives one handle per module client with fixed ids; revoke_client stops new work of that client at once. Its running work and memory stay on its account until they have ended; other clients notice nothing.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs:237, src/frontend/handshake_native/vulkan-renderer/src/owner.rs:249"
+        },
+        "admission": {
+          "owner": "GpuOwner",
+          "rule": "Every job starts with admit: kind (Render, Compute, Upload, Readback, Display) and the bytes to reserve. No policy means no admission. Refusals: HostQuotaUnavailable, BudgetExceeded, ClaimLimit, DeviceLost, DeviceUnavailable, AdmissionClosed, ClientDetached.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:70, src/frontend/handshake_native/vulkan-renderer/src/outcome.rs:165-181"
+        },
+        "budget": {
+          "owner": "Core sets, host passes on, GpuOwner enforces",
+          "rule": "QuotaPolicy::Configured carries revision, byte limit, number of claims and submissions in flight per claim. This design sets no number: the limit comes from Core. Known today: each window reserves 256 MiB; the four claims of the test policy are no product value.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/records.rs:53-63, src/frontend/handshake_shell/surface/src/shell.rs:24, src/frontend/handshake_shell/shell/src/program.rs:286-306"
+        },
+        "allocation": {
+          "owner": "GpuOwner",
+          "rule": "Images and buffers are made by the owner, charged to the claim before they exist and destroyed by the owner. Memory that a client gets in another way through a lease is reported with charge before it is used; raw handles are for the reviewed renderer bridge only.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:83, src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:133, src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:145"
+        },
+        "staging": {
+          "owner": "GpuOwner",
+          "rule": "Upload and readback memory is charged as Staging, apart from Committed, and is given back when the copy has ended. A module keeps no upload ring of its own.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:83-93"
+        },
+        "shared_or_dedicated": {
+          "owner": "GpuOwner",
+          "rule": "Per heap Dedicated, Shared or Unknown as the device reports it; an integrated device is Unknown, not guessed. Ledger bytes and driver bytes are shown side by side and never added; each number is marked measured, estimated or unknown.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/device.rs:52-60, src/frontend/handshake_native/vulkan-renderer/src/device.rs:82-97"
+        },
+        "pressure": {
+          "owner": "host shell reacts, module gives back",
+          "rule": "Signals are BudgetExceeded, ReservationExceeded and OverBudget (driver budget from VK_EXT_memory_budget), and usage above budget in memory_snapshot, read once a second while frames are drawn and never while idle. Order: 1. offscreen caches of panes that are not visible, 2. picture previews outside the view, down to the visible size, 3. new pictures wait with the ring, 4. the action is refused with a message line. Windows already open keep their swapchain. Nothing changes the backend and no saved work is touched.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs:283, src/frontend/handshake_native/vulkan-renderer/src/refusal.rs:20"
+        },
+        "submission_and_in_flight": {
+          "owner": "GpuOwner",
+          "rule": "submit records into the owner's command buffer on the owner's queue and returns at once; one timeline value per submission shows its end. Too much work in flight is refused with InFlightLimit; the caller tries at the next frame. No wait on the frame path.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:124"
+        },
+        "settlement_and_reclaim": {
+          "owner": "client settles, GpuOwner closes",
+          "rule": "settle once with Completed, Canceled, Failed, Lost, NoEffect or Abandoned; an outcome that contradicts what the owner saw is refused. Memory kept after settling stays charged until release_retained. A dropped claim is closed by the owner after its work has ended; a second release is refused as DoubleRelease; what cannot be proven free is reported as ClaimLeaked.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:201, src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:210, src/frontend/handshake_native/vulkan-renderer/src/records.rs:104-114"
+        },
+        "windows": {
+          "owner": "host shell",
+          "rule": "All windows (main, popped-out panes, popped-out Settings) use the one owner, each with one Display claim. Resize, minimise and restore make a new swapchain; the old one ends after its last present is proven. Closing a window releases only its claim. A pane that moves between windows keeps its content and is drawn under the claim of the new window.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:158, src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:170"
+        },
+        "device_loss": {
+          "owner": "GpuOwner sees it, host shell acts",
+          "rule": "All claims of the old generation stop; nothing is refunded. The host calls rebind_device: same adapter, next generation. Each client drops its leases and calls rebind_claim, then makes its resources again from its own data. A client that does not only keeps its own claims on the lost device. After 3 losses in a row or 24 looks without a rebind the shell gives up and shows its last message; texts are drafts by then.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs:346, src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:215, src/frontend/handshake_shell/surface/src/recovery.rs:16-19"
+        },
+        "logout": {
+          "owner": "host shell",
+          "rule": "Revokes the clients that hold account or workspace content and drops their pictures. The shell client with menu and sign-in form goes on under the kernel right. Work in flight stays on its first account until it has ended.",
+          "ref": "NATIVE-RENDER-BOOT-005"
+        },
+        "shutdown": {
+          "owner": "host shell",
+          "rule": "Stop input, stop admission, let clients settle, prove the last presents (at most 1 s), destroy windows, close. The report must say is_settled: no open or retained claims, no bytes, nothing in flight, no lease, no held device. Else the process ends without a clean mark and says what was left.",
+          "ref": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs:360, src/frontend/handshake_native/vulkan-renderer/src/owner_core.rs:17-43, src/frontend/handshake_shell/surface/src/decide.rs:221"
+        },
+        "outside": {
+          "owner": "model runtimes",
+          "rule": "Local model engines run in their own processes and keep their own CPU, NPU and GPU use under their runtime contracts. It is not charged here; it shows only as a smaller driver budget. No engine is moved into the shell.",
+          "ref": "GUI-DESKTOP-006, GUI-DESKTOP-028"
+        }
+      },
+      "no_bypass": [
+        "No module depends on ash, wgpu or gpu-alloc; only vulkan-renderer and the reviewed renderer bridge do. The dependency check of MT-214 AC214-1 covers it.",
+        "No module makes an instance, device, queue, pool, swapchain or byte limit of its own; a picture cache asks for Committed bytes like everybody else.",
+        "The frozen egui host still draws with wgpu and has no accounting (src/frontend/handshake_native/src/main.rs:807-845). It is not extended; it goes with MT-220."
+      ],
+      "clients": [
+        {
+          "client": "shell",
+          "work": "Display per window, Render for menu, header, rail, status bar, docking"
+        },
+        {
+          "client": "notes and code",
+          "work": "Render, glyph atlas through the UI pass"
+        },
+        {
+          "client": "canvas and graph",
+          "work": "Render"
+        },
+        {
+          "client": "CastKit",
+          "work": "Upload and Render of pictures; Readback for export. CKC MT-065 keeps its own criterion until its owner has reconciled it with Vulkan."
+        },
+        {
+          "client": "capture (Argus)",
+          "work": "Readback of the presented frame, MT-215 AC215-5"
+        }
+      ],
+      "proof_boundaries": {
+        "exists_in_source": [
+          "owner, ledger, clients, images, buffers, presents, rebind and their tests in vulkan-renderer",
+          "shell surface with recovery and bounded shutdown"
+        ],
+        "open": [
+          {
+            "what": "issuer, registry entry, grants",
+            "owner": "MT-222, MT-219"
+          },
+          {
+            "what": "installation quota and its persistence",
+            "owner": "Core, MT-203 AC203-3"
+          },
+          {
+            "what": "renderer asset takes the host device, settles without waiting, port without wgpu",
+            "owner": "renderer asset, MT-203 AC203-6"
+          },
+          {
+            "what": "pressure steps in the modules",
+            "owner": "MT-200 AC200-7"
+          },
+          {
+            "what": "forwarding of the 36 owner events that are dropped today",
+            "owner": "MT-203 AC203-7"
+          },
+          {
+            "what": "run on the real machine with loss, pressure and several windows",
+            "owner": "MT-202 AC202-6"
+          }
+        ],
+        "not_proof": "This record, source reading and the test policy prove no memory management in the running app (GUI-DESKTOP-040)."
+      },
+      "field_basis": "Vulkan: after a loss objects are not destroyed by themselves and must still be destroyed before the device; waits return in finite time. VK_EXT_memory_budget: budget and usage are estimates for this process that change with the system.",
+      "replaces_missing": "gpu-ownership-design.json of 2026-12-01 is gone; the contract was written again from the source at the cited commit."
+    },
     "coverage_snapshot_limit": "References resolve beneath the verified Handshake_Artifacts root. Preserve original coverage IDs, acceptance/proof anchors, historical source/contract hashes, held cases and non-UI obligations. Overlaps are references, never additional contract counts. Snapshot hashes differ from current contracts; these links establish neither fresh completeness, implementation, runtime nor acceptance. Lifecycle, verdict and design status unchanged.",
     "bounded_current_source_deltas_20261026": [
       {
@@ -991,9 +4484,968 @@
         "source_sha256": "fdefdbbde4d0c584c0a2bc48eccb1b828dcd2dd52629f7331d6034e77c47f29c",
         "finding": "settings.engine-profiles.create opens the editor but supplies no required action-effect acknowledgement after successful draft opening.",
         "state": "SOURCE_VERIFIED_IMPLEMENTATION_OPEN_RUNTIME_NOT_RUN",
-        "reader": "/root/wp1_gui_contract_delta"
+        "reader": "/root/wp1_gui_contract_delta",
+        "current_check_20261224": "Closed in the source: the acknowledgement follows the opened draft (settings_dialog.rs:3343). Not run."
       }
-    ]
+    ],
+    "design_review_refs_20261221_note_20261224": "The five records above judged files that no longer exist. The content that stands today is in design, settings_hierarchy, central_gpu_ownership_and_memory_contract and diagnostics_binding.",
+    "source_basis_20261224": {
+      "product_commit": "87a9c9ff7",
+      "branch_of_work": "the repair branch of MT-172; not integrated into main",
+      "path_rule": "file:line is read at this commit. A path that starts with src/ is relative to the product root, every other path to src/frontend/handshake_native/src/.",
+      "pictures": "trial-a4e2ec14 and trial-777d80c5 mean the findings files under Handshake_Artifacts/WP-KERNEL-012/MT-172/. The second trial ran on commit 777d80c5; what was repaired in the three commits after it is marked and has not been seen in a picture.",
+      "words": {
+        "works": "seen in the app or complete in the source",
+        "faulty": "there, and wrong",
+        "missing": "not there"
+      }
+    },
+    "diagnostics_binding": {
+      "record_id": "WP012-DIAGNOSTICS-BINDING-20261224",
+      "decision": "No new event kind, no new watcher and no new store. GUI and GPU events use the 56-byte record DiagEvent that exists; what is missing are numbers in two lists and the producers that write them.",
+      "gui_events": {
+        "record": {
+          "event_code": "Other 65535",
+          "counter_a": "operation, 0x4755_4900_0000_00NN",
+          "counter_b": "phase: Accepted 1, Pending 2, Completed 3, Rejected 4, Stale 5, Unavailable 6, Failed 7, Dismissed 8",
+          "sequence_id": "one count per process",
+          "ref": "src/frontend/handshake_native/src/diagnostics/gui_events.rs:7-75"
+        },
+        "rows": [
+          {
+            "operation": "RendererBinding",
+            "number": "0x05",
+            "event": "Renderer chosen at start",
+            "control_ids": "-",
+            "producer": "main.rs:818, main.rs:851",
+            "phases": "Pending, Completed, Failed",
+            "state": "present"
+          },
+          {
+            "operation": "KumihimoOwner",
+            "number": "0x09",
+            "event": "Docking starts",
+            "control_ids": "-",
+            "producer": "kumihimo.rs:936",
+            "phases": "Accepted",
+            "state": "present"
+          },
+          {
+            "operation": "KumihimoLayout",
+            "number": "0x0a",
+            "event": "Split, dock, reset, restore",
+            "control_ids": "edges and tabs of the dock",
+            "producer": "kumihimo.rs:937, kumihimo.rs:942, kumihimo.rs:943",
+            "phases": "Pending, Completed, Failed",
+            "state": "present"
+          },
+          {
+            "operation": "KumihimoInteraction",
+            "number": "0x0b",
+            "event": "Drag, resize by key",
+            "control_ids": "edges",
+            "producer": "kumihimo.rs:938, kumihimo.rs:941",
+            "phases": "Completed, Rejected",
+            "state": "present"
+          },
+          {
+            "operation": "KumihimoCleanup, KumihimoWindowRetired",
+            "number": "0x0c, 0x0d",
+            "event": "Docking ends, popped-out window closed",
+            "control_ids": "window id",
+            "producer": "kumihimo.rs:939-940",
+            "phases": "Completed",
+            "state": "present"
+          },
+          {
+            "operation": "CabinetChildRead",
+            "number": "0x0f",
+            "event": "Tree node opens",
+            "control_ids": "project tree rows",
+            "producer": "app.rs:31344",
+            "phases": "Pending, Completed, Failed",
+            "state": "present"
+          },
+          {
+            "operation": "HandpickInput, HandpickRetrieval, HandpickNavigation, HandpickWriting",
+            "number": "0x06, 0x07, 0x08, 0x0e",
+            "event": "Typing, search, opening a hit, writing from the field",
+            "control_ids": "bottom-rail.*",
+            "producer": "search_rail.rs:1170, search_rail.rs:1409, app.rs:21705, search_rail/composition.rs:154",
+            "phases": "Accepted to Dismissed",
+            "state": "present"
+          },
+          {
+            "operation": "SettingsTab, SettingsOutcome",
+            "number": "0x01, 0x02",
+            "event": "Settings page, save",
+            "control_ids": "settings.*",
+            "producer": "settings_dialog.rs:1211, app.rs:23730, app.rs:23940",
+            "phases": "Accepted, Pending, Completed, Rejected, Stale, Failed",
+            "state": "present"
+          },
+          {
+            "operation": "EngineProfileRefresh, EngineProfileMutation",
+            "number": "0x03, 0x04",
+            "event": "List, make, change, delete, activate",
+            "control_ids": "settings.engine-profiles.*",
+            "producer": "app.rs:24365-24402",
+            "phases": "Pending to Failed",
+            "state": "present"
+          },
+          {
+            "operation": "SwarmLaneDiagnosticsFetch",
+            "number": "0x10",
+            "event": "Lane list loads",
+            "control_ids": "swarm lane pane",
+            "producer": "backend_client.rs:112",
+            "phases": "Pending, Completed, Failed",
+            "state": "present"
+          },
+          {
+            "operation": "NoteEmbedPreview, NoteEmbedAction",
+            "number": "0x11, 0x12",
+            "event": "Embed shown, embed or link opened",
+            "control_ids": "embed chips",
+            "producer": "rich_editor/hs_embeds/mod.rs:124, app.rs:28595",
+            "phases": "Accepted to Failed",
+            "state": "present"
+          },
+          {
+            "operation": "MenuCommand",
+            "number": "0x13",
+            "event": "Menu row or palette command runs",
+            "control_ids": "menu.*",
+            "producer": "app.rs:25653",
+            "phases": "Accepted, Rejected",
+            "state": "to add"
+          },
+          {
+            "operation": "TabChange",
+            "number": "0x14",
+            "event": "Tab opens, comes to front, closes",
+            "control_ids": "tab-{pane}-{n}, tab-close-{pane}-{n}",
+            "producer": "app.rs:24754, app.rs:24852",
+            "phases": "Completed, Rejected, Dismissed",
+            "state": "to add"
+          },
+          {
+            "operation": "PaneChange",
+            "number": "0x15",
+            "event": "Lock, pop out, merge back",
+            "control_ids": "pane-{id}-lock, pane-{id}-header",
+            "producer": "app.rs:14858 asks for it; the event is written where the request is applied",
+            "phases": "Completed, Rejected",
+            "state": "to add"
+          },
+          {
+            "operation": "ModuleSwitch",
+            "number": "0x16",
+            "event": "WINDOW opens a module",
+            "control_ids": "module-*",
+            "producer": "app.rs:26206",
+            "phases": "Completed",
+            "state": "to add"
+          },
+          {
+            "operation": "ThemeChange",
+            "number": "0x17",
+            "event": "Light, Dark",
+            "control_ids": "menu.view.theme-*, settings.theme",
+            "producer": "app.rs:38620",
+            "phases": "Completed",
+            "state": "to add"
+          },
+          {
+            "operation": "AccountSession",
+            "number": "0x18",
+            "event": "Login, logout, session ended",
+            "control_ids": "account.submit, account.confirm-discard",
+            "producer": "local_account.rs:658-671, app.rs:39348",
+            "phases": "Pending, Completed, Rejected, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "WorkspaceActivation",
+            "number": "0x19",
+            "event": "Workspace opens",
+            "control_ids": "account.create-workspace, project tabs",
+            "producer": "app.rs:36855-36859, app.rs:37074",
+            "phases": "Pending, Completed, Rejected, Unavailable",
+            "state": "to add"
+          },
+          {
+            "operation": "NoteSave",
+            "number": "0x1a",
+            "event": "Save by key, by itself, first save",
+            "control_ids": "menu.file.save",
+            "producer": "rich_editor/renderer/rich_editor_widget.rs:4015, rich_editor/save/first_save.rs:95",
+            "phases": "Pending, Completed, Rejected, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "NoteRecovery",
+            "number": "0x1b",
+            "event": "Conflict choice, draft restored or discarded",
+            "control_ids": "conflict-keep-yours, draft-restore, draft-discard",
+            "producer": "rich_editor/renderer/rich_editor_widget.rs:4200-4214, rich_editor/renderer/rich_editor_widget.rs:4236-4262",
+            "phases": "Accepted, Completed, Dismissed",
+            "state": "to add"
+          },
+          {
+            "operation": "TagAction",
+            "number": "0x1c",
+            "event": "Tag opens, tag changes",
+            "control_ids": "tag rows",
+            "producer": "app.rs:30066",
+            "phases": "Pending, Completed, Rejected, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "CanvasAction",
+            "number": "0x1d",
+            "event": "Card placed, moved, save refused",
+            "control_ids": "canvas cards",
+            "producer": "app.rs:27628, graph/canvas_board.rs:1350",
+            "phases": "Completed, Rejected, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "CastKitAction",
+            "number": "0x1e",
+            "event": "Character, sheet, moodboard, picture",
+            "control_ids": "atelier-ckc-*",
+            "producer": "atelier_panel.rs:4004, atelier_panel.rs:4079",
+            "phases": "Pending, Completed, Rejected, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "ChatSend",
+            "number": "0x1f",
+            "event": "Message sent, answer ended",
+            "control_ids": "chat field and Send",
+            "producer": "runtime_chat/panel.rs:535, operator_chat_pane.rs:1881",
+            "phases": "Pending, Completed, Rejected, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "WaitingItemAction",
+            "number": "0x20",
+            "event": "Answer, start again",
+            "control_ids": "waiting items rows",
+            "producer": "waiting_items.rs:583",
+            "phases": "Pending, Completed, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "FindInFilesAction",
+            "number": "0x21",
+            "event": "Search, replace",
+            "control_ids": "find in files controls",
+            "producer": "find_in_files.rs:3041",
+            "phases": "Pending, Completed, Rejected, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "CodeFileAction",
+            "number": "0x22",
+            "event": "File opens, saves",
+            "control_ids": "code pane",
+            "producer": "app.rs:21241, app.rs:5534",
+            "phases": "Completed, Failed",
+            "state": "to add"
+          },
+          {
+            "operation": "StashAction",
+            "number": "0x23",
+            "event": "Put aside, take back, convert",
+            "control_ids": "left-rail.stash-toggle, stash cards",
+            "producer": "app.rs:22065",
+            "phases": "Completed, Rejected",
+            "state": "to add"
+          }
+        ],
+        "rule": "record_gui_observation is called where the outcome is known, not where the click is drawn. False means that no ring exists; it is never shown as delivered."
+      },
+      "mechanical_events": [
+        {
+          "event": "PanicCaught 1",
+          "producer": "diagnostics/panic_hook.rs:269"
+        },
+        {
+          "event": "SlowFrame 2, from 100 ms",
+          "producer": "diagnostics/frame_timing.rs:50"
+        },
+        {
+          "event": "ResourceSample 3",
+          "producer": "diagnostics/resource_counters.rs:164-176"
+        },
+        {
+          "event": "BackendUnreachable 4, BackendRecovered 5 (counter_a = port)",
+          "producer": "app.rs:38238-38295"
+        },
+        {
+          "event": "PaneMounted 6",
+          "producer": "app.rs:9009-9018",
+          "limit": "one start mark for the whole window, not one per pane; panes are covered by TabChange and PaneChange"
+        },
+        {
+          "event": "PalmistryHandshake 9",
+          "producer": "src/frontend/handshake_shell/shell/src/palmistry.rs:331"
+        },
+        {
+          "event": "Shutdown 10",
+          "producer": "src/frontend/handshake_shell/shell/src/program.rs:873"
+        },
+        {
+          "event": "StalledOperation 11",
+          "producer": "diagnostics/operation_watchdog.rs:31"
+        },
+        {
+          "event": "VulkanDeviceLost 13",
+          "producer": "src/frontend/handshake_shell/shell/src/program.rs:585-612"
+        },
+        {
+          "event": "PresentStalled 14 of the record, written as SlowFrame Degraded by the heartbeat port",
+          "producer": "src/frontend/handshake_host_ports/ui_heartbeat/src/port.rs:348"
+        },
+        {
+          "event": "FreezeSuspected 7, CrashDetected 8",
+          "producer": "the watcher, from outside"
+        }
+      ],
+      "gpu_events": {
+        "source": "src/frontend/handshake_native/vulkan-renderer/src/diag.rs:300-336",
+        "sink": "One OwnerDiagnostics of the host shell takes the place of DeviceLossNotifications (src/frontend/handshake_shell/shell/src/program.rs:368-372), which drops every event but number 2. It puts events in a bounded queue of 128 and the loop thread writes them, as record_device_losses does; a full queue is counted and the count is written.",
+        "record": {
+          "event_code": "2 stays VulkanDeviceLost 13; all others Other 65535",
+          "counter_a": "0x4750_5500 in the high 32 bits, event number in bits 16 to 31, module number in bits 0 to 15",
+          "counter_b": "the value named in the row",
+          "phase_severity": "is_degraded gives Degraded and Warn, otherwise End and Info"
+        },
+        "rows": [
+          {
+            "n": 1,
+            "event": "Phase",
+            "counter_b": "phase",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 2,
+            "event": "VulkanDeviceLost",
+            "counter_b": "generation",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 3,
+            "event": "Unavailable",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 4,
+            "event": "Admitted",
+            "counter_b": "reserved bytes",
+            "keep": "recorder only"
+          },
+          {
+            "n": 5,
+            "event": "AdmissionDenied",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 6,
+            "event": "AuthorizeRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 7,
+            "event": "ChargeRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 8,
+            "event": "Settled",
+            "counter_b": "retained bytes",
+            "keep": "recorder only"
+          },
+          {
+            "n": 9,
+            "event": "SettleRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 10,
+            "event": "RetainedReleased",
+            "counter_b": "released bytes",
+            "keep": "recorder only"
+          },
+          {
+            "n": 11,
+            "event": "ClaimRebound",
+            "counter_b": "old claim",
+            "keep": "recorder only"
+          },
+          {
+            "n": 12,
+            "event": "ClaimRebindRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 13,
+            "event": "ClientRevoked",
+            "counter_b": "claims",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 14,
+            "event": "ShutdownOutstanding",
+            "counter_b": "charged bytes",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 15,
+            "event": "SubmitRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 16,
+            "event": "SubmissionRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 17,
+            "event": "DeviceFault",
+            "counter_b": "fault",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 18,
+            "event": "GenerationRetired",
+            "counter_b": "generation",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 19,
+            "event": "DeviceRebindRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 20,
+            "event": "DeviceRetainedAtClose",
+            "counter_b": "holders",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 21,
+            "event": "ClientAttached",
+            "counter_b": "0",
+            "keep": "recorder only"
+          },
+          {
+            "n": 22,
+            "event": "AttachRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 23,
+            "event": "ClientDropped",
+            "counter_b": "claims",
+            "keep": "recorder only"
+          },
+          {
+            "n": 24,
+            "event": "ClaimAbandoned",
+            "counter_b": "charged bytes",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 25,
+            "event": "ClaimReclaimed",
+            "counter_b": "released bytes",
+            "keep": "recorder only"
+          },
+          {
+            "n": 26,
+            "event": "ClaimLeaked",
+            "counter_b": "leaked bytes",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 27,
+            "event": "LostDeviceSetAside",
+            "counter_b": "holders",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 28,
+            "event": "RetainedDeviceDestroyed",
+            "counter_b": "generation",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 29,
+            "event": "DeviceLeaked",
+            "counter_b": "generation",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 30,
+            "event": "DeviceCreatingAtClose",
+            "counter_b": "0",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 31,
+            "event": "ResourceMade",
+            "counter_b": "bytes",
+            "keep": "recorder only"
+          },
+          {
+            "n": 32,
+            "event": "ResourceEnded",
+            "counter_b": "bytes",
+            "keep": "recorder only"
+          },
+          {
+            "n": 33,
+            "event": "ResourceRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 34,
+            "event": "SwapchainChanged",
+            "counter_b": "swapchain",
+            "keep": "recorder only"
+          },
+          {
+            "n": 35,
+            "event": "SwapchainEnded",
+            "counter_b": "swapchain",
+            "keep": "recorder only"
+          },
+          {
+            "n": 36,
+            "event": "PresentRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          },
+          {
+            "n": 37,
+            "event": "AccessRefused",
+            "counter_b": "reason",
+            "keep": "recorder and ring"
+          }
+        ],
+        "keep_rule": "Ring and survivor record hold the last 64 events, so frequent good news stays in the recorder. While bytes change, one row per second goes to the ring: number 240 with charged bytes, 241 with staging bytes, 242 with bytes in use by the driver count."
+      },
+      "labels": "event_code_label (diagnostics/panel.rs:614-646) names codes 12 and 14 and splits Other by counter_a into the operation or GPU event and its phase, in the Diagnostics pane and in Palmistry reports.",
+      "allowlist": "Only the typed fields above. No title, path, text, query, tag, name, account name, address, key or error sentence. A reason is its number.",
+      "correlation": {
+        "session": "session id of the launch = instance id of the runtime lease = owner of the ring (src/frontend/handshake_shell/shell/src/palmistry.rs:166-177)",
+        "process_instance": "own uuid, never equal to the session id",
+        "launch_nonce": "16 random bytes in the ring head and in the watcher start; records of another ring are refused",
+        "target_process": "PID and creation time in 100 ns of the app, both given to the watcher (src/frontend/palmistry/src/cli.rs:38, src/frontend/palmistry/src/cli.rs:55-72, refused when 0) and signed in WatcherSigningIdentity (src/frontend/palmistry_control_protocol/src/lib.rs:8-24)",
+        "control": "control_ids of the row; the id itself is not in the record, the operation number stands for it",
+        "business_events": "Flight Recorder keeps its own events (document_saved, code_edit, embed_created and nine others, event_emitter.rs:103-117); both are joined by session id and time, not by content"
+      },
+      "retention": {
+        "recorder": "newest 512 in the process",
+        "ring": "shared memory file of this launch, read by the watcher",
+        "survivor": "after a crash or freeze the watcher writes the last 64 ordinary events with a signed SurvivorReport (src/frontend/palmistry/src/survivor_store.rs:204, src/frontend/palmistry_control_protocol/src/lib.rs:66); it is never changed or deleted by itself",
+        "forwarding": "to the Flight Recorder blocked as SchemaIncompatible until WP-KERNEL-016 (src/frontend/palmistry/src/fr_forward.rs:43)"
+      },
+      "shutdown": {
+        "order": [
+          "input and admission stop",
+          "every claim settled, every window gone",
+          "Shutdown marker is written only when settled and nothing failed (src/frontend/handshake_shell/shell/src/program.rs:872-888)",
+          "the watcher is asked once and must answer with a signed confirmation and end with success (src/frontend/handshake_shell/shell/src/palmistry.rs:68-79)",
+          "Acknowledged is recorded"
+        ],
+        "otherwise": "NotConnected or NotAcknowledged is recorded as such. An empty process list later proves nothing. After an unsettled end the watcher is not told that it was clean, so it records the end itself."
+      },
+      "reused_proof": [
+        "MT-081 to MT-096: ring, recorder, watcher, freeze and crash records stay as proven while their inputs are unchanged",
+        "MT-214 AC214-11 and MT-215 AC215-6, AC215-11: heartbeat and shutdown of the new shell"
+      ],
+      "later_proof": "That these events survive a crash is shown with an owned crash of the real app under MT-202 AC202-7, not with a prototype, a killed foreign process or this table.",
+      "replaces_missing": "owner-diagnostics-binding.json of 2026-12-01 is gone. Its row (device loss) is now written by the shell: DeviceLossNotifications and record_device_losses replaced NullDiagnostics there."
+    },
+    "coverage_recheck_20261224": {
+      "record_id": "WP012-COVERAGE-RECHECK-20261224",
+      "counted": "Contract files on disk 218 + 68 + 30 = 316. Rows in MT-212.json#/picotask_plan/original_contract_coverage 204 + 68 + 30 = 302. The other 14 are MT-212 to MT-225, bound in #/design_result/coverage_20261221/wp012_remaining.",
+      "method": "Every reference in the 302 rows was opened today. 468 links lead to 92 workflows, none unknown and none unused. Each workflow has actions, acceptance and proof; 66 of them name no visible states, for these the states of #/design_result/design/components apply.",
+      "references": {
+        "resolve": {
+          "original_contract": "68 of 68",
+          "original_ac_anchors": "361 of 361",
+          "source_contract_ref": "234 of 234",
+          "original_gui_clause_ref": "30 of 30",
+          "full_original_acceptance_ref": "30 of 30",
+          "exclusion_ref": "8 of 8",
+          "original_acceptance_refs": "1351 of 1351",
+          "original_proof_pointers": "617 of 617",
+          "clause_links": "43 of 43"
+        },
+        "do_not_resolve": {
+          "existing_coverage_ref": "98 of 98",
+          "complete_mapped_requirements_ref": "196 of 204",
+          "source_snapshot_refs": "385 of 400"
+        },
+        "effect": "The refs that fail point to the three external coverage files that are gone. They held a copy of the acceptance, which the resolving refs give from the contracts themselves. The map below replaces their membership."
+      },
+      "workflow_to_contracts": {
+        "GUI-WP012-172-CHAT": {
+          "wp1": "3, 6, 9, 12, 14, 16-17, 23",
+          "wp012": "98, 172"
+        },
+        "GUI-WP012-172-MODELS": {
+          "wp1": "3, 9, 13-14, 16-17, 19, 23",
+          "wp012": "101, 125, 172"
+        },
+        "GUI-WP012-172-ROUTING": {
+          "wp1": "4, 6-7, 9, 17-18",
+          "wp012": "172"
+        },
+        "GUI-WP012-172-SCOPE": {
+          "wp1": "1-3, 5-9, 12, 14-30",
+          "wp012": "172"
+        },
+        "GUI-WP012-172-DIAGNOSTICS": {
+          "wp1": "1-2, 4-13, 17-21, 24-30",
+          "wp012": "81-96, 105-107, 172, 197, 199-202, 209"
+        },
+        "GUI-WP012-172-MANUAL": {
+          "wp1": "1, 5, 9-11, 17, 22, 24-30",
+          "wp012": "172, 202, 209"
+        },
+        "GUI-CKC-MT-004-atelier-entry": {
+          "ckc": "1, 3-4, 6, 23-24, 40-41, 65"
+        },
+        "GUI-CKC-MT-007-argus": {
+          "ckc": "7-8, 22, 38, 53, 65-66"
+        },
+        "GUI-CKC-MT-009-sheet": {
+          "ckc": "9, 32, 37, 59-60, 65"
+        },
+        "GUI-CKC-MT-010-media": {
+          "ckc": "10, 32-39, 56, 60, 65"
+        },
+        "GUI-CKC-MT-011-search": {
+          "ckc": "11, 60, 65"
+        },
+        "GUI-CKC-MT-012-story-moodboard": {
+          "ckc": "12, 44-46, 59, 65"
+        },
+        "GUI-CKC-MT-013-book-layout": {
+          "ckc": "13, 23, 65"
+        },
+        "GUI-CKC-MT-014-posekit-export": {
+          "ckc": "14, 43, 56, 62, 65"
+        },
+        "GUI-CKC-MT-015-markers-framing": {
+          "ckc": "15, 62, 65"
+        },
+        "GUI-CKC-MT-016-artifact-links": {
+          "ckc": "16, 44, 49, 59, 65"
+        },
+        "GUI-CKC-MT-017-ingest": {
+          "ckc": "17, 19, 61, 65"
+        },
+        "GUI-CKC-MT-018-contact-sheet": {
+          "ckc": "18, 48, 61, 65"
+        },
+        "GUI-CKC-MT-030-facial-review": {
+          "ckc": "19, 25-31, 44, 48, 53-55, 61, 65"
+        },
+        "GUI-CKC-MT-020-prompt-feedback": {
+          "ckc": "20, 44, 51-52, 63, 65"
+        },
+        "GUI-CKC-MT-042-settings": {
+          "ckc": "42, 62, 65"
+        },
+        "GUI-CKC-MT-062-model-ops": {
+          "ckc": "22, 36, 56, 62, 65"
+        },
+        "GUI-CKC-MT-047-media-lifetime": {
+          "ckc": "44, 47, 57-58, 64-65, 67-68"
+        },
+        "GUI-CKC-MT-050-png-recovery": {
+          "ckc": "43-44, 50, 62, 65"
+        },
+        "GUI-CKC-MT-021-manual": {
+          "ckc": "2, 8, 21, 38, 53, 65-66"
+        },
+        "GUI-CKC-MT-005-vulkan-host": {
+          "ckc": "5, 7, 22-24, 58, 65-66"
+        },
+        "GUI-WP1-MT015-001": {
+          "wp1": "15"
+        },
+        "GUI-WP1-MT015-002": {
+          "wp1": "15"
+        },
+        "GUI-WP1-MT021-001": {
+          "wp1": "21"
+        },
+        "GUI-WP1-MT021-002": {
+          "wp1": "21"
+        },
+        "GUI-WP1-MT021-003": {
+          "wp1": "21"
+        },
+        "GUI-WP012-host-vulkan": {
+          "wp012": "79-80, 137, 174-175, 186, 197-199, 202, 209"
+        },
+        "GUI-WP012-layout-dock": {
+          "wp012": "97, 197, 200, 202"
+        },
+        "GUI-WP012-layout-persistence": {
+          "wp012": "199-200"
+        },
+        "GUI-WP012-layout-materials": {
+          "wp012": "197, 200"
+        },
+        "GUI-WP012-code-text": {
+          "wp012": "1-2, 189-190"
+        },
+        "GUI-WP012-code-cursors": {
+          "wp012": "3, 10, 51"
+        },
+        "GUI-WP012-code-find": {
+          "wp012": "4"
+        },
+        "GUI-WP012-code-fold": {
+          "wp012": "5"
+        },
+        "GUI-WP012-code-navigation": {
+          "wp012": "6, 8, 39, 47, 52-53, 167"
+        },
+        "GUI-WP012-code-diagnostics": {
+          "wp012": "7, 49, 157"
+        },
+        "GUI-WP012-code-rename": {
+          "wp012": "48, 133"
+        },
+        "GUI-WP012-code-diff": {
+          "wp012": "9"
+        },
+        "GUI-WP012-code-format": {
+          "wp012": "50, 190"
+        },
+        "GUI-WP012-code-chrome": {
+          "wp012": "54, 132"
+        },
+        "GUI-WP012-rich-edit": {
+          "wp012": "11-12, 40, 110, 191-192"
+        },
+        "GUI-WP012-rich-format": {
+          "wp012": "13, 193-194"
+        },
+        "GUI-WP012-rich-embeds": {
+          "wp012": "14, 33, 116, 138, 171"
+        },
+        "GUI-WP012-rich-links": {
+          "wp012": "15, 57, 124, 170"
+        },
+        "GUI-WP012-rich-slash": {
+          "wp012": "16, 131"
+        },
+        "GUI-WP012-rich-properties": {
+          "wp012": "17"
+        },
+        "GUI-WP012-rich-find": {
+          "wp012": "18"
+        },
+        "GUI-WP012-rich-journal": {
+          "wp012": "19, 67, 130, 143"
+        },
+        "GUI-WP012-rich-save": {
+          "wp012": "20, 37, 99, 109, 120, 123, 136, 139, 152-153, 169, 173, 183"
+        },
+        "GUI-WP012-rich-reading": {
+          "wp012": "55-56, 59"
+        },
+        "GUI-WP012-graph-tags": {
+          "wp012": "23, 58"
+        },
+        "GUI-WP012-graph-view": {
+          "wp012": "21, 60"
+        },
+        "GUI-WP012-graph-folders": {
+          "wp012": "22"
+        },
+        "GUI-WP012-graph-sidebar": {
+          "wp012": "24, 62, 113-114, 119, 161"
+        },
+        "GUI-WP012-graph-wiki": {
+          "wp012": "25"
+        },
+        "GUI-WP012-graph-canvas": {
+          "wp012": "26, 61"
+        },
+        "GUI-WP012-graph-collections": {
+          "wp012": "27"
+        },
+        "GUI-WP012-search-loom": {
+          "wp012": "28"
+        },
+        "GUI-WP012-search-files": {
+          "wp012": "29, 122"
+        },
+        "GUI-WP012-search-handpick": {
+          "wp012": "30, 201-202"
+        },
+        "GUI-WP012-interop-selection": {
+          "wp012": "31, 35"
+        },
+        "GUI-WP012-interop-loom": {
+          "wp012": "32, 38, 160, 162-164, 166, 168"
+        },
+        "GUI-WP012-interop-coderefs": {
+          "wp012": "34"
+        },
+        "GUI-WP012-interop-events": {
+          "wp012": "36, 111, 145"
+        },
+        "GUI-WP012-fems-retrieval": {
+          "wp012": "63"
+        },
+        "GUI-WP012-fems-proposal": {
+          "wp012": "64-65, 112, 115, 118, 146"
+        },
+        "GUI-WP012-interop-stage": {
+          "wp012": "66, 117"
+        },
+        "GUI-WP012-interop-locus": {
+          "wp012": "68, 154, 158-159"
+        },
+        "GUI-WP012-navigation-menus": {
+          "wp012": "69-70, 135"
+        },
+        "GUI-WP012-navigation-status": {
+          "wp012": "71"
+        },
+        "GUI-WP012-settings-hierarchy": {
+          "wp012": "72, 197, 200-202"
+        },
+        "GUI-WP012-settings-profiles": {
+          "wp012": "185, 195-196, 200, 202, 210-211"
+        },
+        "GUI-WP012-manual-topics": {
+          "wp012": "73, 104, 202"
+        },
+        "GUI-WP012-inspect-layout": {
+          "wp012": "102, 121, 126"
+        },
+        "GUI-WP012-inspect-capture-auth": {
+          "wp012": "155"
+        },
+        "GUI-WP012-argus-actions": {
+          "wp012": "41-43, 103, 128-129, 134, 199, 202, 209"
+        },
+        "GUI-WP012-diagnostics-export": {
+          "wp012": "156"
+        },
+        "GUI-WP012-runtime-mcp": {
+          "wp012": "204-205, 209"
+        },
+        "GUI-WP012-runtime-budget": {
+          "wp012": "142, 151, 206, 209"
+        },
+        "GUI-WP012-runtime-fences": {
+          "wp012": "207, 209"
+        },
+        "GUI-WP012-runtime-recovery": {
+          "wp012": "187, 208-209"
+        },
+        "GUI-WP012-runtime-shutdown": {
+          "wp012": "188, 202"
+        },
+        "GUI-WP012-gpu-ownership": {
+          "wp012": "197, 199-203, 209"
+        },
+        "GUI-WP012-proof-workflows": {
+          "wp012": "44-46, 74, 108, 127, 140-141, 144, 147-150, 165, 184, 197, 200-202"
+        },
+        "GUI-WP012-process-terminal": {
+          "wp012": "100, 125"
+        },
+        "GUI-WP012-input-ime": {
+          "wp012": "75-76, 199"
+        },
+        "GUI-WP012-input-unicode": {
+          "wp012": "77-78, 199"
+        }
+      },
+      "unresolved_cases": [
+        "The eight WP012 and three CKC proof exceptions named in #/ac197_1_effective_coverage_314_20261129 stay open",
+        "Eight WP1 contracts carry an exclusion with its reason in exclusion_ref; they are linked, not dropped",
+        "The findings marked faulty and missing in #/design_result/prototype_workflow_feedback/1"
+      ],
+      "non_ui": "Backend, data and proof obligations stay in their contracts and are linked by the rows; this design changes none of them."
+    },
+    "citations_20261224": {
+      "record_id": "WP012-CITATIONS-20261224",
+      "rule": "The older records of this file keep their text as history. Where they cite a file that no longer exists, this list says what stands in its place. The folders MT-197, ui-design-candidates-20261024-01, asset-requests-20261126, MT-200, MT-203, MT-214 and MT-218 under Handshake_Artifacts/WP-KERNEL-012/ and the folder Handshake_Artifacts/WP-CKC-posekit-overhaul do not exist on this computer (looked up 2026-12-24).",
+      "replaced": [
+        {
+          "missing": "three coverage files under #/design_result/all_contract_coverage and three under MT-197/coverage-*.json",
+          "now": "#/design_result/coverage_recheck_20261224"
+        },
+        {
+          "missing": "material-docking/ac197-workbench-material-20261201-01",
+          "now": "#/design_result/design (layouts, colours, type, spacing, icons, scrollbars, components)"
+        },
+        {
+          "missing": "material-docking/ac197-settings-design-20261201-01 and -02",
+          "now": "#/design_result/settings_hierarchy"
+        },
+        {
+          "missing": "MT-197/ac197-7-gpu-ownership-design-20261201-01 and -02",
+          "now": "#/design_result/central_gpu_ownership_and_memory_contract"
+        },
+        {
+          "missing": "MT-197/ac197-8-owner-diagnostics-binding-20261201-01 and -02",
+          "now": "#/design_result/diagnostics_binding"
+        },
+        {
+          "missing": "MT-197/handpick-* and frontend-interaction/handpick-interaction-candidate.html, results and process receipts",
+          "now": "Not reproduced. Their results stay as text and digests in the ac197_3 records and are not counted here. Handpick is judged in WF-03 from today's source and pictures."
+        },
+        {
+          "missing": "asset-requests-20261126/request.json and message-for-asset-dev-leader.md",
+          "now": "The content that matters is in #/asset_request_20261126 and #/design_result/renderer_decision/ui_layer/conditions_before_adoption"
+        },
+        {
+          "missing": "MT-214/eval-agent/p8b-private-receipt-03 and MT-218/private-runtime-adapter-prep-20261129",
+          "now": "src/frontend/handshake_shell/shell/src/program.rs:862-890 and palmistry.rs:68-79 at the cited commit for what the code does; no run is claimed"
+        }
+      ],
+      "existing_evidence": [
+        "Handshake_Artifacts/WP-KERNEL-012/MT-172/trial-777d80c5/GUI-TEST-FINDINGS-20261224.md",
+        "Handshake_Artifacts/WP-KERNEL-012/MT-172/trial-777d80c5/pictures",
+        "Handshake_Artifacts/WP-KERNEL-012/MT-172/trial-a4e2ec14/GUI-TEST-FINDINGS-20261224.md",
+        "Handshake_Artifacts/WP-KERNEL-012/parity/parity.tsv",
+        "Handshake_Artifacts/WP-KERNEL-012/parity/parity-groups.md",
+        "Handshake_Artifacts/WP-KERNEL-012/explore-20261223/modules.md",
+        "Handshake_Artifacts/WP-KERNEL-012/explore-20261223/loom.md",
+        "Handshake_Artifacts/WP-KERNEL-012/MT-213/vulkan-lane/RESUME.md",
+        ".GOV/docs_repo/wp012-desktop-ui-drafts/ui-draft-mockup.html",
+        ".GOV/docs_repo/wp012-desktop-ui-drafts/desktop-material-reference.png"
+      ]
+    }
   },
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
