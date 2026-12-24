@@ -156,6 +156,8 @@
 
 [CX-VERIFY-006] The cargo `-j`/`--jobs` value in a proof command is execution configuration, not an acceptance input: any executor, validators included, may run compile and test proof with parallel jobs bounded by available memory, and the result counts as the exact command. Use `-j 1` only when a recorded memory failure (for example os error 1455) requires it; all other flags (features, `--locked`, targets, manifest, toolchain) stay exact. (Operator 2026-12-15.)
 
+[CX-VERIFY-007] While `.GOV/roles_shared/records/COMPUTER_KNOWN_FAULTS.json` lists an open fault of the computer in use, one hardware error does not end a build, test round or MT: (a) a build step that ends with a compiler crash or a damaged output file, without a compile error in the source, is repeated unchanged, at most three times, keeping finished steps; (b) a red test runs once more alone, both results are recorded, and red twice is red; (c) a red or a build failure is attributed to the computer only on such evidence, never by assumption; (d) a program used for a final verdict or given to the Operator for daily use is built twice and compared, or built after the fault is repaired; (e) the validator is told of the open fault. This never turns a repeatable failure into a pass. (Operator 2026-12-24.)
+
 [CX-EXEC-003B] CX-EXEC-003 also applies to a steering role's own rounds: a round that produces no pushed commit or verdict forces a changed approach in the next round.
 
 [CX-EXEC-006] Deliverable progress is only pushed product commits and MT status/verdict changes. A report where neither changed says `no direct progress`. Process liveness, gate exits, compiles and reports are not progress.

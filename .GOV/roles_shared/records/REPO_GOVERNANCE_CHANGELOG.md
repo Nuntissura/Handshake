@@ -21,6 +21,13 @@
 
 ## Entries
 
+### 2026.12.24.01 / GOV-CHANGE-20261224-01
+
+- Status: APPLIED
+- Scope: Repo Governance
+- Tasks: Operator request 2026-12-24 (record the memory fault and keep it from failing a whole build or test round)
+- Summary: added CX-VERIFY-007, HSK-START-014 in AGENTS.md and CLAUDE.md, and the record COMPUTER_KNOWN_FAULTS.json with PC-FAULT-001. A new record was needed because no existing one holds facts about the computer.
+
 ### 2026.12.16.04 / GOV-CHANGE-20261216-04
 
 - Status: APPLIED

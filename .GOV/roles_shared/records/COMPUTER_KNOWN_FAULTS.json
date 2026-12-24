@@ -1,0 +1,29 @@
+{
+  "schema": "hsk.computer_known_faults@1",
+  "updated_at": "2026-12-24",
+  "owner": "any lead role; update when a measurement or repair changes it",
+  "computer": "DESKTOP-ILJA",
+  "faults": [
+    {
+      "id": "PC-FAULT-001",
+      "status": "OPEN",
+      "found": "2026-12-24",
+      "summary": "Main memory sometimes returns one wrong bit.",
+      "seen_as": [
+        "rustc stopped with 0xc0000005 while building the unit tests of handshake_core",
+        "linker reported a missing symbol (LNK2019) whose name differs from the defined one by one bit; no error in the source"
+      ],
+      "measured": "60 wrong places in three runs of 4 minutes over 80 to 85 GiB, always mask 0x0000000800000000 of a 64-bit word, no better under light load; about one per 50 to 120 GiB written.",
+      "most_likely_cause": "One weak memory stick, or four 32 GB sticks running at 3600, probably above their standard speed (D.O.C.P.). Not decided between the two; slot or processor less likely.",
+      "not_proven": "Which stick, and whether the standard speed removes it.",
+      "free_repair_not_done": "Set Ai Overclock Tuner from D.O.C.P. to Auto in the BIOS (ASUS ROG CROSSHAIR VIII FORMULA). Needs a person at the computer.",
+      "operator": "No warranty, no money for new memory and no stick is removed (2026-12-24). Work around it: CX-VERIFY-007.",
+      "evidence": [
+        "Handshake_Artifacts/WP-KERNEL-012/memory-check",
+        "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/el3/bitflip-evidence",
+        "MT-172.json#/host_lead_20261224_memory_fault_confirmed_continue"
+      ],
+      "close_when": "The check program memory-check/memcheck.rs runs 20 passes over 80 GiB without an error after a repair."
+    }
+  ]
+}
