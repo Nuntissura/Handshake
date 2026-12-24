@@ -54,7 +54,7 @@ const FEMS_ANCHOR_RS: &str = "pub fn anchor() {}\n";
 /// Parity-only shape covering the other batched passage/relationship forms: an inner doc
 /// comment documenting the file, an outer doc comment documenting a symbol, a TODO marker,
 /// two operator strings on one line (one shared concept key), an implements edge, a
-/// resolved call, an unresolved call (`String::new`) and one module imported twice.
+/// resolved call, an unresolved call (`String::new`), one module imported twice and a test of two functions.
 const RICH_LIB_RS: &str = "//! Crate docs for the MT-167 parity shape.
 
 use std::fmt;
@@ -77,6 +77,12 @@ impl Greet for Person {
 pub fn shout() { println!(\"loud\"); println!(\"again\"); }
 
 pub fn caller() {
+    shout();
+}
+
+#[test]
+fn caller_shouts() {
+    caller();
     shout();
 }
 ";

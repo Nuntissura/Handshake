@@ -1200,7 +1200,7 @@ impl CodeIndexEngine {
     /// Use one embedded-SurrealDB transaction for the narrow clean-code shape
     /// exercised by large repository indexing. A richer or damaged file is handed
     /// back in `per_file` for the established per-file writer, which keeps its
-    /// complete relationship, test-mapping, config, and failure semantics. Such a
+    /// complete relationship, config, and failure semantics. Such a
     /// file does not take its siblings out of the batch.
     pub(crate) async fn try_index_prepared_batch(
         &self,
@@ -1309,22 +1309,17 @@ impl CodeIndexEngine {
             let relationships = extract_relationships(&tree, text, &symbols);
             let test_mappings = extract_test_mappings(&tree, text, &symbols);
             docs.extend(operators);
-            // MT-167: passages and calls/implements/imports relationships are written in
-            // this same transaction below. Test mappings keep the per-file writer
-            // (validates edges are not mirrored here).
+            // MT-167: passages, relationships and test mappings are written in this same transaction below.
             let file_key = format!("file:{relative_path}");
-            let extras = if test_mappings.is_empty() {
-                batch_file_extras(
-                    language,
-                    relative_path,
-                    &file_key,
-                    &symbols,
-                    &docs,
-                    &relationships,
-                )
-            } else {
-                None
-            };
+            let extras = batch_file_extras(
+                language,
+                relative_path,
+                &file_key,
+                &symbols,
+                &docs,
+                &relationships,
+                &test_mappings,
+            );
             let Some((extras, relationships_written)) = extras else {
                 per_file.push((source_id.clone(), relative_path.clone()));
                 continue;
@@ -3284,8 +3279,8 @@ fn import_module_provenance() -> Value {
 /// `resolve_symbol_by_name` unchanged (exact path, then sorted last segment). `None`
 /// when a row would fail the per-file writer's validation,
 /// so that file keeps the per-file path and its exact semantics. Returns the extras
-/// and the number of relationship edges written (the per-file `write_relationships`
-/// count).
+/// and the number of relationship and test edges written (the per-file `write_relationships`
+/// and `write_test_mappings` counts).
 fn batch_file_extras(
     language: CodeLanguage,
     relative_path: &str,
@@ -3293,6 +3288,7 @@ fn batch_file_extras(
     symbols: &[ExtractedSymbol],
     docs: &[super::docs_todo::DocPassage],
     relationships: &[super::relationships::RelationshipCandidate],
+    test_mappings: &[TestMapping],
 ) -> Option<(BatchFileExtras, usize)> {
     fn valid_identity(entity_key: &str, display_name: &str) -> bool {
         !entity_key.trim().is_empty()
@@ -3449,6 +3445,60 @@ fn batch_file_extras(
             span_id,
         });
         relationships_written += 1;
+    }
+
+    for mapping in test_mappings {
+        let test_key = test_mapping_identity_key(mapping);
+        let Some(test) = symbols
+            .iter()
+            .find(|symbol| symbol.kind == SymbolKind::Test && symbol_identity_key(symbol) == test_key)
+            .map(|symbol| symbol.entity_key(language, relative_path))
+            .or_else(|| symbol_index.get(&mapping.test_symbol_path).map(|test| test.entity_id.clone()))
+        else {
+            continue;
+        };
+        let test_label = test_mapping_label(mapping);
+        for name in &mapping.referenced_names {
+            let Some(target) = resolve_symbol_by_name(&symbol_index, name) else {
+                continue;
+            };
+            if target == test {
+                continue;
+            }
+            let span_id = new_knowledge_id("KSP");
+            extras.spans.push(BatchSpanWrite {
+                span_id: span_id.clone(),
+                span_kind: KnowledgeSpanKind::Ast,
+                range_start: mapping.start_byte as i64,
+                range_end: mapping.end_byte as i64,
+                line_start: i64::from(mapping.start_line),
+                line_end: i64::from(mapping.end_line),
+                section_path: Some(format!("test:{test_label}")),
+                content_sha256: sha256_hex(
+                    format!(
+                        "validates|{test_label}|{}|{}|{name}",
+                        mapping.start_byte, mapping.end_byte
+                    )
+                    .as_bytes(),
+                ),
+                display_snippet: format!("test {test_label} -> {name}"),
+            });
+            extras.edges.push(BatchEdgeWrite {
+                relationship_id: derive_knowledge_relationship_id(
+                    KnowledgeEdgeType::Validates,
+                    KnowledgeEntityKind::Symbol,
+                    &test,
+                    KnowledgeEntityKind::Symbol,
+                    &target,
+                ),
+                edge_type: KnowledgeEdgeType::Validates,
+                source: (KnowledgeEntityKind::Symbol, test.clone()),
+                target: (KnowledgeEntityKind::Symbol, target),
+                confidence: 0.7,
+                span_id,
+            });
+            relationships_written += 1;
+        }
     }
     Some((extras, relationships_written))
 }
