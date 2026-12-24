@@ -14,7 +14,7 @@
   "title": "RD-MT163-SteeringTranscripts",
   "group": "RD Recording + diagnostics + manuals",
   "created_at_utc": "2026-07-21T00:00:00Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-24T21:16:41Z",
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-163.json",
     "packet_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/packet.json"
@@ -160,5 +160,14 @@
       "Refined the custody model against the code: FR payloads are hash/preview-redacted (duckdb.rs redaction, MT-161), so transcripts are designated the sole full-text custody surface, and the FR->entry mapping is hash-only with live capture supplying text — this resolves the otherwise-contradictory 'transcripts capture full exchange' vs 'FR never stores raw text'.",
       "Verified entries_from_fr_event exists (line 339) and already implements defensive FR-event mapping — the contract extends it rather than inventing a parallel mapper."
     ]
+  },
+  "pointer_20261224_old_web_app_functions": {
+    "recorded_at_utc": "2026-12-24T21:16:41Z",
+    "ref": "WP-KERNEL-012 MT-221.json#/legacy_functions_without_owner_20261224",
+    "census_rows": [
+      "C30"
+    ],
+    "status": "proposal of the papers agent; changes no criterion and no status",
+    "text": "The native replay surface that this MT presupposes does not exist at product commit 1074f2baf: no list of all sessions, no search, replay or export. Proposed owner: this MT."
   }
 }

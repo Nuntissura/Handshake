@@ -47,7 +47,7 @@
     "title": "Legacy app census and Vulkan switch-over evidence",
     "group": "GUI-VULKAN",
     "version": 1,
-    "contract_revision": 3
+    "contract_revision": 4
   },
   "parent": {
     "wp_contract_revision": 1,
@@ -674,7 +674,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-24T21:09:27Z",
+  "updated_at_utc": "2026-12-24T21:16:41Z",
   "legacy_app_census_and_retirement_sequence_20261129": {
     "recorded_on": "2026-11-29",
     "recorded_by": "Orchestrator with the census author, independent dependency specialist and independent adversarial reviewer",
@@ -775,5 +775,198 @@
     "earlier_census": "The census in #/legacy_app_census_and_retirement_sequence_20261129/census (sha256 d934d178..., product commit 7ce0891a) is not at its recorded path and was never in git. It is NOT reconstructed; its 2890 behaviour rows are not carried over.",
     "limits": "S1, static: no row has observed proof, nothing was built or run, and no drop is approved. It closes none of AC221-1 to AC221-4.",
     "checked_here": "Hash, size, row counts, and the product commit and app tree in git. The rows themselves were not read again against the code."
+  },
+  "legacy_functions_without_owner_20261224": {
+    "recorded_at_utc": "2026-12-24T21:16:41Z",
+    "made_by": "papers agent af7b957f013b5deab, on the order of the host lead; by reading only, nothing built or run",
+    "product_commit": "1074f2baf8dbe32f3de362e27616c7284451d212",
+    "about": "The 11 gap rows of #/legacy_app_census_20261224: who names them, what was behind them, and a proposed owner.",
+    "status": "Proposals. No drop is approved and nothing here closes AC221-1.",
+    "what_ac221_1_accepts": "Each row needs one of three: a native owner with exact observed proof, its WP-KERNEL-017 removal owner, or an explicit Operator-approved drop. \"Belongs to a later package\" is none of these. So C21, C26, C27, C29 and C30 stay open for AC221-1 until the function works natively or the Operator approves leaving it out.",
+    "operator_words": {
+      "ref": "#/operator_direction_20261125 Q8",
+      "quote": "dont remove features or adapter."
+    },
+    "mt_212": "AC212-1 covers source MTs of WP012, CKC and WP1. A search by name in its plan and criteria found one hit: picotask item 82 puts reliability rows into the KernelDcc pane. None of the 11 functions is ordered there.",
+    "rows": [
+      {
+        "census_row": "C07",
+        "function": "Timeline",
+        "named_by": [
+          {
+            "place": "WP-KERNEL-012/MT-209.json",
+            "at": "#/scope/acceptance_criteria/0/requirement",
+            "quote": "Operator Consoles retain Problems, Jobs, Timeline and Evidence drilldown."
+          },
+          {
+            "place": "10-product-surfaces.md:3276",
+            "quote": "- Provide filters: job_id, wsid, actor, surface, event types."
+          }
+        ],
+        "old_app": "Worked in the code: events of the Flight Recorder with filters, pinned slices in the browser store and an export time range.",
+        "proposal": "covered by MT-209, to be confirmed",
+        "note": "MT-209 names the Timeline as something that is kept; no criterion orders the native page to be built. The spec says MUST. The native Flight Recorder pane (MT-036) has a list without these filters and pins."
+      },
+      {
+        "census_row": "C11",
+        "function": "Evidence drawer",
+        "named_by": [
+          {
+            "place": "WP-KERNEL-012/MT-209.json",
+            "at": "#/scope/acceptance_criteria/0/requirement",
+            "quote": "Operator Consoles retain Problems, Jobs, Timeline and Evidence drilldown."
+          },
+          {
+            "place": "10-product-surfaces.md:3277",
+            "quote": "- Allow opening Evidence Drawer for any event."
+          }
+        ],
+        "old_app": "Worked in the code: detail of one diagnostic or event, copy as coder prompt, open the job or the timeline, export.",
+        "proposal": "covered by MT-209, to be confirmed",
+        "note": "Same gap in MT-209 as for the Timeline. The spec says MUST."
+      },
+      {
+        "census_row": "C16",
+        "function": "Kernel DCC projection",
+        "named_by": [
+          {
+            "place": "WP-KERNEL-012/MT-209.json",
+            "at": "#/scope/acceptance_criteria/0/requirement",
+            "quote": "Mount the spec-defined Dev Command Center reliability view through the existing KernelDcc pane"
+          }
+        ],
+        "old_app": "Mostly a shell: api/kernel.rs dcc_projection builds the panels with build_pre_use_dcc_mvp_runtime_surface(), which takes no state of the app. Only the session spawn tree reads records of the account.",
+        "proposal": "pane covered by MT-209; the fixed panels are a candidate to drop",
+        "note": "MT-209 brings the reliability view, not this projection and not the session spawn tree; the spawn tree has no owner."
+      },
+      {
+        "census_row": "C10",
+        "function": "Dependency failure banner",
+        "named_by": [
+          {
+            "place": "WP-KERNEL-017/MT-262.json",
+            "at": "#/scope/allowed_paths/8",
+            "quote": "(re-point the notes-editor dependency-failure case)"
+          }
+        ],
+        "old_app": "Worked in the code, for one case: a web part of the old editor (Monaco or Tiptap) that does not load. It does not report missing programs; person_can of census row C10 says more than the code does.",
+        "proposal": "candidate to drop",
+        "note": "The native editors have no web parts that load later. WP-KERNEL-017 MT-262 only re-points the notes case; it is not the removal owner of the whole banner. No spec sentence found."
+      },
+      {
+        "census_row": "C13",
+        "function": "Governance pack export",
+        "named_by": [
+          {
+            "place": "07-user-experience-and-development.md:1529",
+            "quote": "- The Governance Pack MUST NOT hardcode `Handshake_*` filenames when instantiating non-Handshake projects."
+          },
+          {
+            "place": "WP-KERNEL-012/MT-172.json",
+            "at": "#/host_lead_20261223_open_routes_decision/open_whole_wp/0",
+            "quote": "POST /api/governance_pack/export checks no caller and writes into any absolute folder the caller names"
+          }
+        ],
+        "old_app": "Worked in the code: a form that writes rule and template files for a new project into a folder.",
+        "proposal": "the old form is a candidate to drop",
+        "note": "Only the screen. The function stays in the spec and the backend route stays, with its open safety repair (MT-171 proposed). MT-159 puts the job of this export out of its scope."
+      },
+      {
+        "census_row": "C14",
+        "function": "Session chat log drawer (ANS-001)",
+        "named_by": [
+          {
+            "place": "02-system-architecture.md:14667",
+            "quote": "- Provide a side panel \"ANS-001 Timeline\" that lists messages newest->oldest"
+          }
+        ],
+        "old_app": "A shell for real use: it reads the chat log, but only the sample button of the Debug panel (DebugPanel.tsx) writes to it.",
+        "proposal": "candidate to drop",
+        "note": "For the panel the spec says SHOULD. The same section says MUST for an ANS-001 payload per answer with an expand control in the chat; no native code with that name was found. That gap is separate and is not dropped with the panel."
+      },
+      {
+        "census_row": "C21",
+        "function": "Loom AI review",
+        "named_by": [
+          {
+            "place": "WP-KERNEL-012/MT-046.json",
+            "at": "#/scope/ports_from_react/3",
+            "quote": "app/src/components/LoomAiReviewPanel.tsx"
+          },
+          {
+            "place": "07-6-development-roadmap.md:1368",
+            "quote": "provide accept/reject UI to convert to `TAG` edges"
+          }
+        ],
+        "old_app": "Worked in the code when a model is configured; without one the backend answers 409 HSK-409-LOOM-AI-NO-MODEL.",
+        "proposal": "stays in WP-KERNEL-012; an MT has to be named",
+        "note": "MT-046 IC-13 proves the backend path (job, list, accept), not a screen. Not a candidate to drop: the spec asks for it."
+      },
+      {
+        "census_row": "C26",
+        "function": "Media download: start, watch, cancel",
+        "named_by": [
+          {
+            "place": "WP-1-Media-Downloader-Loom-Bridge-v1.contract.json",
+            "at": "#/draft_scope/intent",
+            "quote": "Make Media Downloader outputs promotable into Loom as LoomBlocks"
+          }
+        ],
+        "old_app": "Worked in the code: the screen creates media_downloader jobs and workflows.rs runs them (YouTube, Instagram, forum pictures, other video).",
+        "proposal": "belongs to WP-1-Media-Downloader-Loom-Bridge-v1 (stub)",
+        "note": "The stub starts from a finished download; the native start screen has to be added to it when it is activated. WP-1-Media-Downloader-v2, which made the old screen, is validated and closed."
+      },
+      {
+        "census_row": "C27",
+        "function": "Font manager",
+        "named_by": [
+          {
+            "place": "WP-KERNEL-STUDIO/MT-34511.json",
+            "at": "#/scope/summary",
+            "quote": "Studio MUST reuse them and MUST NOT re-implement any of them"
+          },
+          {
+            "place": "11-shared-dev-platform-and-oss-foundations.md:8576",
+            "quote": "MUST provide an \"Import Font\" action."
+          }
+        ],
+        "old_app": "Worked in the code: import, list, load and the bundled fonts.",
+        "proposal": "no open package builds it; WP-KERNEL-STUDIO needs it",
+        "note": "Studio MT-34511 counts FontManager as an existing shell pane, but natively it is an empty page. No pointer was written there: that package belongs to the Studio lead."
+      },
+      {
+        "census_row": "C29",
+        "function": "Inference lab",
+        "named_by": [
+          {
+            "place": "10-product-surfaces.md:8074",
+            "quote": "The Inference Lab UI is a toggle interface for the eight production inference techniques"
+          },
+          {
+            "place": "WP-KERNEL-012/MT-172.json",
+            "at": "#/host_lead_20261224_start_tabs_and_tab_order/start_tabs",
+            "quote": "each module goes back to its MT-012 default tab as soon as that page has content"
+          }
+        ],
+        "old_app": "Real code, but without use today: its panels need a loaded model, no old screen calls the load command, and the old app refuses model session starts (MODEL_START_UNAVAILABLE).",
+        "proposal": "no open package builds it natively; a later package has to be named",
+        "note": "WP-KERNEL-004 made it for the old app and is validated and closed. Not a candidate to drop: spec section 10.14 asks for it."
+      },
+      {
+        "census_row": "C30",
+        "function": "Session list, search, replay and export",
+        "named_by": [
+          {
+            "place": "WP-KERNEL-017/MT-163.json",
+            "at": "#/scope/summary",
+            "quote": "the React SessionReplayPanel and the native replay surface render that timeline READ-ONLY"
+          }
+        ],
+        "old_app": "Worked in the code: list, search, transcript and export from chat log, Flight Recorder and process events.",
+        "proposal": "belongs to WP-KERNEL-017 MT-163",
+        "note": "MT-163 presupposes a native replay surface that does not exist at this commit; building it has to be added there. The native Operator chat shows the transcript of one run only."
+      }
+    ],
+    "operator_list": "WP-KERNEL-012/after-172/old-web-app-functions-for-operator.md in the artifact folder: C10, C13, C14 and the fixed panels of C16; not asked yet"
   }
 }

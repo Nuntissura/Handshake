@@ -94,5 +94,14 @@
       "Require official packet contract before Coder or Validator launch.",
       "Fail drift checks when stub Markdown changes without contract regeneration."
     ]
+  },
+  "pointer_20261224_old_web_app_functions": {
+    "recorded_at_utc": "2026-12-24T21:16:41Z",
+    "ref": "WP-KERNEL-012 MT-221.json#/legacy_functions_without_owner_20261224",
+    "census_rows": [
+      "C26"
+    ],
+    "status": "proposal of the papers agent; changes no criterion and no status",
+    "text": "Natively there is no screen that starts a download; the Jobs list shows such jobs. This stub starts from a finished download. Proposed: take in the native start screen when the stub is activated."
   }
 }
