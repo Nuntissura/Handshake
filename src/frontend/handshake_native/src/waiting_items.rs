@@ -222,6 +222,7 @@ impl Job {
             text: format!("{}. {}", self.title(), self.why_it_stands()),
             act: self.can_start_again().then(|| Act::StartAgain(self.clone())),
             stop: self.can_stop().then(|| self.clone()),
+            stop_asked: false,
             close: None,
             not_now: false,
             details: self.details(),
@@ -304,6 +305,7 @@ fn work_row(work: &WaitingWork) -> Option<(Row, bool)> {
             stage_id: work.stage_id.clone(),
         })),
         stop: None,
+        stop_asked: false,
         close: None,
         not_now: false,
         details: vec![format!("Execution {}, stage {}", work.execution_id, work.stage_id)],
@@ -397,6 +399,8 @@ struct State {
     tab_drawn: bool,
     tab_open: bool,
     followed: Vec<Followed>,
+    /// The job whose row asks "Stop for good?".
+    stop_asked: Option<String>,
     /// The keys of the jobs that the person does not want to start now.
     set_aside: HashSet<String>,
     /// What the person saw in the tab: the keys of stopped things, and the note about unreadable ones.
@@ -416,6 +420,7 @@ impl State {
             None => ACTIVE_STATES.contains(&job.state.as_str()),
         };
         self.followed.retain(|followed| followed.job.job_id != job.job_id);
+        self.stop_asked = None;
         // When it stops once more, that is news.
         let key = job.key();
         self.set_aside.remove(&key);
@@ -445,6 +450,8 @@ struct Row {
     act: Option<Act>,
     /// The job that "Stop" ends.
     stop: Option<Job>,
+    /// The row asks before it ends a job for good.
+    stop_asked: bool,
     /// Set for the result of a click: the job whose row can be closed.
     close: Option<String>,
     /// The row can be set aside.
@@ -482,6 +489,8 @@ impl View {
 enum Click {
     Act(Act),
     Stop(Job),
+    /// The row of this job asks "Stop for good?"; `None` takes the question back.
+    AskStop(Option<String>),
     Close(String),
     /// Sets the row with this key aside.
     NotNow(String),
@@ -795,7 +804,8 @@ impl WaitingItems {
         // By age alone: a job keeps its place when it is started again, so that no other button comes under
         // the pointer.
         jobs.sort_by(|(a, ..), (b, ..)| (b.created_at, &b.job_id).cmp(&(a.created_at, &a.job_id)));
-        for (_, row, place) in jobs {
+        for (job, mut row, place) in jobs {
+            row.stop_asked = state.stop_asked.as_deref() == Some(job.job_id.as_str());
             let list = match place {
                 Place::Waits => &mut view.rows,
                 Place::Running => &mut view.running,
@@ -897,6 +907,7 @@ impl WaitingItems {
         match clicked {
             Click::Act(Act::StartAgain(job)) => self.start_again(job),
             Click::Stop(job) => self.stop(job),
+            Click::AskStop(job_id) => self.lock().stop_asked = job_id,
             Click::Act(Act::Open(open)) => self.lock().open = Some(open),
             Click::Close(job_id) => {
                 let mut state = self.lock();
@@ -1010,14 +1021,23 @@ fn show_rows(ui: &mut egui::Ui, prefix: &str, rows: &[Row], clicked: &mut Option
                     *clicked = Some(Click::NotNow(row.key.clone()));
                 }
                 if let Some(job) = &row.stop {
-                    // A job that stands cannot be continued after this, and the button says so.
-                    let text = if matches!(job.state.as_str(), "queued" | "running") {
-                        "Stop"
+                    if ACTIVE_STATES.contains(&job.state.as_str()) {
+                        if button(ui, "Stop", &author("stop")) {
+                            *clicked = Some(Click::Stop(job.clone()));
+                        }
+                    } else if !row.stop_asked {
+                        // A job that stands cannot be continued after this: the button says so and the row asks.
+                        if button(ui, "Stop for good", &author("stop")) {
+                            *clicked = Some(Click::AskStop(Some(job.job_id.clone())));
+                        }
                     } else {
-                        "Stop for good"
-                    };
-                    if button(ui, text, &author("stop")) {
-                        *clicked = Some(Click::Stop(job.clone()));
+                        ui.label("Stop for good?");
+                        if button(ui, "Yes", &author("stop-yes")) {
+                            *clicked = Some(Click::Stop(job.clone()));
+                        }
+                        if button(ui, "No", &author("stop-no")) {
+                            *clicked = Some(Click::AskStop(None));
+                        }
                     }
                 }
                 if let Some(job_id) = &row.close {
@@ -1233,6 +1253,14 @@ mod tests {
         });
         let mut harness = screen(&items, true);
         harness.get_by_label("Stop for good").click();
+        harness.run();
+        harness.get_by_label("Stop for good?");
+        harness.get_by_label("No").click();
+        harness.run();
+        assert!(!backend.sent.lock().unwrap().iter().any(|request| request.method == HttpMethod::Post));
+        harness.get_by_label("Stop for good").click();
+        harness.run();
+        harness.get_by_label("Yes").click();
         harness.run();
         let posts = backend.sent.lock().unwrap().iter()
             .filter(|request| request.method == HttpMethod::Post)

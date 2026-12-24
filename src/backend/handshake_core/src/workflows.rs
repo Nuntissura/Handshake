@@ -11204,6 +11204,27 @@ pub enum JobStopOutcome {
     Ended,
     /// The job had ended before.
     AlreadyEnded,
+    /// An earlier stop of the job is still in progress.
+    AlreadyStopping,
+}
+
+/// The jobs that a stop is working on now.
+static STOPPING_JOBS: Lazy<Mutex<HashSet<Uuid>>> = Lazy::new(Default::default);
+
+struct Stopping(Uuid);
+
+impl Stopping {
+    /// `None` while another stop of the job is working.
+    fn begin(job_id: Uuid) -> Option<Self> {
+        let mut stopping = STOPPING_JOBS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        stopping.insert(job_id).then(|| Self(job_id))
+    }
+}
+
+impl Drop for Stopping {
+    fn drop(&mut self) {
+        STOPPING_JOBS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&self.0);
+    }
 }
 
 pub const JOB_NOT_STOPPABLE: &str = "HSK-409-WORKFLOW-JOB-NOT-STOPPABLE";
@@ -11233,6 +11254,9 @@ pub async fn stop_job(state: &AppState, job: &AiJob) -> Result<JobStopOutcome, W
     if job_has_ended(&job.state) {
         return Ok(JobStopOutcome::AlreadyEnded);
     }
+    let Some(_stopping) = Stopping::begin(job.job_id) else {
+        return Ok(JobStopOutcome::AlreadyStopping);
+    };
     let outcome = if matches!(job.job_kind, JobKind::ModelRun) {
         cancel_model_run_job(state, job.job_id, "user".to_string(), STOPPED_BY_USER.to_string()).await?;
         JobStopOutcome::Ended
@@ -11244,20 +11268,29 @@ pub async fn stop_job(state: &AppState, job: &AiJob) -> Result<JobStopOutcome, W
                     .lock()
                     .map_err(|_| WorkflowError::Terminal("job run set poisoned".to_string()))?;
                 // The MCP host also tells the server. A call that it does not have yet ends with the run.
-                let told_the_host = job.protocol_id == crate::mcp::host::MCP_TOOL_CALL_PROTOCOL_ID
-                    && state.session_registry.mcp_host.get().is_some_and(|host| host.cancel_job(job.job_id));
-                match running.get(&job.job_id).filter(|_| !told_the_host) {
-                    Some(Some(stop)) => {
-                        stop.send_replace(true);
-                    }
-                    Some(None) if job.protocol_id == MD_BATCH_PROTOCOL_ID_V0 => {
-                        md_request_cancel(&md_job_cancel_key(job.job_id));
-                    }
-                    Some(None) => return Err(WorkflowError::Terminal(JOB_NOT_STOPPABLE.to_string())),
+                let told_the_host = state
+                    .session_registry
+                    .mcp_host
+                    .get()
+                    .filter(|_| job.protocol_id == crate::mcp::host::MCP_TOOL_CALL_PROTOCOL_ID)
+                    .and_then(|host| host.cancel_job(job.job_id));
+                match (told_the_host, running.get(&job.job_id)) {
+                    (Some(true), _) => JobStopOutcome::AlreadyStopping,
                     // The host was told, or the run ended between the two looks: the job's state says how.
-                    None => {}
+                    (Some(false), _) | (None, None) => JobStopOutcome::StopRequested,
+                    (None, Some(Some(stop))) => {
+                        if stop.send_replace(true) {
+                            JobStopOutcome::AlreadyStopping
+                        } else {
+                            JobStopOutcome::StopRequested
+                        }
+                    }
+                    (None, Some(None)) if job.protocol_id == MD_BATCH_PROTOCOL_ID_V0 => {
+                        md_request_cancel(&md_job_cancel_key(job.job_id));
+                        JobStopOutcome::StopRequested
+                    }
+                    (None, Some(None)) => return Err(WorkflowError::Terminal(JOB_NOT_STOPPABLE.to_string())),
                 }
-                JobStopOutcome::StopRequested
             }
             Ok(_claim) => {
                 // Read again under the claim: a run may have ended since the caller read the job.

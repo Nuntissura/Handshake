@@ -844,7 +844,7 @@ async fn resume_job(
 #[derive(Serialize)]
 struct CancelJobResponse {
     job_id: Uuid,
-    /// `stop_requested`, `ended` or `already_ended`.
+    /// `stop_requested`, `already_stopping`, `ended` or `already_ended`.
     outcome: &'static str,
 }
 
@@ -874,6 +874,7 @@ async fn cancel_job(
         crate::workflows::JobStopOutcome::StopRequested => (StatusCode::ACCEPTED, "stop_requested"),
         crate::workflows::JobStopOutcome::Ended => (StatusCode::OK, "ended"),
         crate::workflows::JobStopOutcome::AlreadyEnded => (StatusCode::OK, "already_ended"),
+        crate::workflows::JobStopOutcome::AlreadyStopping => (StatusCode::ACCEPTED, "already_stopping"),
     };
     Ok((status, Json(CancelJobResponse { job_id: job.job_id, outcome })).into_response())
 }

@@ -675,7 +675,8 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  - \"Close\" (`jobs-pane.<pane id>.job.<job id>.close`) removes the row that tells the result of \
                  a start or a stop.\n\
                  - \"Stop for good\" (`jobs-pane.<pane id>.job.<job id>.stop`) ends a job that stands; it cannot \
-                 be continued afterwards.\n\
+                 be continued afterwards. The row asks once: \"Yes\" (`jobs-pane.<pane id>.job.<job \
+                 id>.stop-yes`) or \"No\" (`...stop-no`).\n\
                  - Under \"Running\" stand the jobs of your account that run or wait in the queue, from every \
                  workspace and wherever they were started, each with \"Stop\" (same id). For a tool call of an \
                  MCP server, Stop also asks the server to stop. The row says that stopping was asked for until \
@@ -1344,7 +1345,8 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - `POST /jobs/:id/cancel` stops a running job or ends a waiting one, a micro task job that keeps \
                  failing included. A running job answers `202` with `stop_requested`: the run is dropped where it \
                  waits, a model call included, and the job then reads `cancelled`. A provider may still bill a call \
-                 that was already sent. A job that was not running answers `ended`. A cancelled job cannot be resumed. \
+                 that was already sent. A second stop while the first is in progress \
+                 answers `already_stopping`. A job that was not running answers `ended`. A cancelled job cannot be resumed. \
                  For an MCP tool call the server is asked to stop the call; whether it did is not known.\n\
                  - The consent receipt's `user_id` is the authenticated session's principal; a \
                  `user_id` in the request body is ignored.\n\
