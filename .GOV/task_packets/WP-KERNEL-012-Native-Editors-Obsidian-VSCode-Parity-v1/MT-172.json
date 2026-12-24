@@ -69007,7 +69007,7 @@
     "adds_to_f273db86": "lanes-8 (adb8ed7169a7af9e966d820a17868ec273e44ba023873bc9700c5f31a7cf1cb0): only tests/model_lane_diagnostics_surreal_tests.rs; the test read a marker file that its own store holds locked; GO by reading of afe34c560918f0b95",
     "released_slot_c": "as host_lead_20261224_release_last_head_f273db86; programs built from f273db86 count; from this head: model_lane_diagnostics_surreal_tests and the library tests (first test: bootstrap_is_concurrent_restart_safe_and_receipt_is_live)"
   },
-  "host_lead_20261224_release_builds_last_head": {
+  "host_lead_20261224_release_builds_last_head_d581f41b_superseded": {
     "build": {
       "head": "d581f41b6ec25ccba62415e7afe3e1ca97eacaa8",
       "tree": "65fe974f2a1c9d678e5d27ba3473eb6062351de0",
@@ -69070,5 +69070,26 @@
     "fault": "two proof commands in this file run mt014_dim_mismatch_degrades_not_errors_on_reindex_and_search with --test loom_search_v2_tests; the test is in the library (src/loom_search/mod.rs), so these commands run 0 tests and prove nothing",
     "right_command": "cargo test -j 1 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib loom_search::tests::mt014_dim_mismatch_degrades_not_errors_on_reindex_and_search -- --exact --nocapture",
     "rule": "a run with --exact counts only when it shows 1 passed; 0 tests is no result"
+  },
+  "host_lead_20261224_release_last_head_0fb8ca79": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "head": "0fb8ca79a60a76c725111145cea15970846f44b9",
+    "tree": "c8b13a0f8ce445b4f390aeb280acbdc97df2d0a4",
+    "clone": "MT-172/r52/last-head-5",
+    "status": "for test builds, not yet the final head: repairs from the unrun tests may come on top",
+    "adds_to_d581f41b": {
+      "lanes-9": "cb6fe3bf664e2b01be4f679911560876e74d2113b9a931eeeb6872dc6dc320c6; tests and test modules only: they sign in before they store models",
+      "lanes-10": "a151b793b0c581023a57d9cd5553652be559015a05bf14285b13067caf743dbb; app: the login of a validator could not read its own rights, so naming a validator was refused; schema pins calculated, not measured",
+      "backend-close": "9a69c09ef7ca747b1ea63095921cdbe5a602839f92aec3f08e4d763cba1e3015; app: a kept record of a validator designation no longer holds the store open at closing",
+      "lanes-11": "03a3b870ae70c0b68f45deb8791f711b3f988133067644d386919127d94f4f05; test fixture only"
+    },
+    "reviews": "GO for all four by reading, afe34c560918f0b95",
+    "released_slot_c": [
+      "build in the existing target of slot-disk-c, jobs by the memory rule, first alone: model_lane_promotion_surreal_tests and operator_chat_capture_surreal_tests; run 961, 972, 984 and first_promotion_refuses_foreign_and_unknown_role_evidence_without_new_rows at once, before other tests",
+      "then the remaining programs of the selection that hold a test without a result or a held or red test, model_lane_diagnostics_surreal_tests, then the library (first test: bootstrap_is_concurrent_restart_safe_and_receipt_is_live, which measures the calculated pin)"
+    ],
+    "rows": "rows of older heads count only for tests that reach neither the changed access functions nor the changed code; list by a30b50cee0b16c332",
+    "production_build": "held (host_lead_20261224_hold_builds_for_unrun_tests); the release for d581f41b is superseded, a new one follows for the final head"
   }
 }
