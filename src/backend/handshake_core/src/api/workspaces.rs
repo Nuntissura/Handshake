@@ -3812,7 +3812,7 @@ pub(crate) mod tests {
         grants: &[(
             crate::storage::surreal::resource_authority::ResourceKind,
             &str,
-            &str,
+            &'static str,
             &[&str],
         )],
     ) -> Result<HeaderMap, Box<dyn std::error::Error>> {

@@ -927,7 +927,7 @@ fn resolve_facial_ingest_local_path(source_ref: &str) -> Option<String> {
         return None;
     }
     let store_root = artifact_store_root(&resolve_workspace_root().ok()?);
-    let relative = Path::new(layer.as_str())
+    let relative = std::path::Path::new(layer.as_str())
         .join(artifact_id.to_string())
         .join("payload");
     let path = store_root.join(&relative);
