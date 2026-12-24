@@ -531,7 +531,8 @@ fn failed_editor_preference_write_retries_and_redispatches_the_exact_edit() {
     let stub = StubPreferenceTransport::failing(PreferenceTransportError::Unavailable(
         "connection refused".to_owned(),
     ));
-    let (app, stub) = pref_wired_app(stub);
+    let (mut app, stub) = pref_wired_app(stub);
+    app.set_settings_retry_delay_for_test(std::time::Duration::ZERO);
     let mut harness =
         Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     // The dialog stays CLOSED (as in backend_unavailable_preference_write_degrades_visibly_without_freeze):
@@ -549,10 +550,8 @@ fn failed_editor_preference_write_retries_and_redispatches_the_exact_edit() {
     // The transient failure surfaces a visible, addressable Retry. Its label ("Retry saving preference")
     // is emitted ONLY for the typed Preference retry lane, so its presence proves the lane is armed.
     assert!(
-        run_until(&mut harness, 120, |app| app
-            .settings_persist_error()
-            .is_some()),
-        "a transient preference-write failure surfaces a visible persist error"
+        run_until(&mut harness, 120, |app| app.settings_problem_line().is_some()),
+        "a preference write that keeps failing is said in one line"
     );
     harness.run_steps(3);
     assert!(
@@ -822,6 +821,7 @@ fn repeated_failed_put_survives_close_reopen_and_keeps_retry_addressable() {
     let mut app = ok_app();
     app.set_runtime_handle(shared_runtime_handle());
     app.set_settings_transport(transport.clone());
+    app.set_settings_retry_delay_for_test(std::time::Duration::ZERO);
     app.bind_active_project_for_integration_test("workspace-retry");
     app.open_settings();
     let mut harness =
@@ -845,10 +845,15 @@ fn repeated_failed_put_survives_close_reopen_and_keeps_retry_addressable() {
         .apply_settings_outcome_for_test(SettingsOutcome::ThemeChanged(next_theme));
     harness.state_mut().close_settings();
     assert!(
-        run_until(&mut harness, 120, |app| {
-            app.settings_persist_error().is_some()
-        }),
-        "the failed close-flushed PUT is surfaced while Settings is closed"
+        run_until(&mut harness, 120, |app| app.settings_problem_line().is_some()),
+        "a PUT that keeps failing is said in the status bar while Settings is closed"
+    );
+    assert!(
+        !harness
+            .state()
+            .settings_problem_line()
+            .is_some_and(|line| line.contains("PUT")),
+        "the line is plain words, not the text of the failure"
     );
     let closed_snapshot = snapshot_harness(&mut harness);
     assert!(
@@ -878,6 +883,26 @@ fn repeated_failed_put_survives_close_reopen_and_keeps_retry_addressable() {
                 && app.settings_persist_error().is_some()
         }),
         "a second failed retry returns to the same addressable error state"
+    );
+    drive_argus_control(
+        &mut harness,
+        handshake_native::mcp::ARGUS_CLICK_METHOD,
+        handshake_native::settings_dialog::SETTINGS_PERSIST_DISMISS_AUTHOR_ID,
+        None,
+    );
+    let calls_when_closed = transport
+        .save_calls
+        .load(std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        run_until(&mut harness, 120, |app| {
+            app.settings_problem_line().is_none()
+                && app.settings_persist_error().is_some()
+                && transport
+                    .save_calls
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    > calls_when_closed
+        }),
+        "the closed line stays closed while the tries go on"
     );
     harness.state_mut().open_settings();
     assert!(
@@ -1792,6 +1817,8 @@ struct StubPrefInner {
     projection: Vec<PreferenceProjectionRow>,
     /// When set, `set`/`reset` fail with this error (degradation scripting).
     fail_write_with: Option<PreferenceTransportError>,
+    /// The next this many list calls get no answer.
+    fail_lists: usize,
 }
 
 impl StubPreferenceTransport {
@@ -1837,6 +1864,12 @@ impl PreferenceTransport for StubPreferenceTransport {
     ) -> Result<Vec<PreferenceProjectionRow>, PreferenceTransportError> {
         let mut s = self.inner.lock().unwrap();
         s.list_calls += 1;
+        if s.fail_lists > 0 {
+            s.fail_lists -= 1;
+            return Err(PreferenceTransportError::Unavailable(
+                "operation timed out".to_owned(),
+            ));
+        }
         Ok(s.projection.clone())
     }
     fn set(
@@ -1900,6 +1933,25 @@ fn pref_wired_app(
     // A settings transport is still needed for non-editor settings; a no-op stub suffices here.
     app.set_settings_transport(StubSettingsTransport::with_loaded(None));
     (app, stub)
+}
+
+/// One time-out while the computer is busy: the preferences are read again by themselves and nothing is shown.
+#[test]
+fn preferences_that_time_out_once_are_read_again_without_a_notice() {
+    let stub = StubPreferenceTransport::new();
+    stub.inner.lock().unwrap().fail_lists = 1;
+    let (mut app, stub) = pref_wired_app(stub);
+    app.set_settings_retry_delay_for_test(std::time::Duration::ZERO);
+    let mut harness =
+        Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    assert!(
+        run_until(&mut harness, 200, |app| stub.list_calls() >= 2
+            && app.settings_persist_error().is_none()),
+        "read again and settled: {} calls, {:?}",
+        stub.list_calls(),
+        harness.state().settings_persist_error()
+    );
+    assert_eq!(harness.state().settings_problem_line(), None);
 }
 
 #[test]

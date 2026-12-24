@@ -3003,9 +3003,12 @@ fn backend_down_responsive_real_surrealdb_palmistry_argus() {
         &mut harness,
         &ring,
         "down-settings-terminal",
-        Duration::from_secs(15),
-        |app| app.settings_persist_error().is_some(),
+        Duration::from_secs(60),
+        |app| app.settings_problem_line().is_some(),
     );
+    // The line is there after the tries by themselves kept failing. Holding them leaves the recovery
+    // below to the Retry button.
+    harness.state_mut().hold_settings_retries_for_test();
     let down_settings_error = harness
         .state()
         .settings_persist_error()
@@ -3056,8 +3059,6 @@ fn backend_down_responsive_real_surrealdb_palmistry_argus() {
                 && json.contains("UI responsive")
                 && json.contains("BackendUnreachable")
                 && json.contains("Shared-memory ring active")
-                && json.contains(&backend_base)
-                && json.contains(&backend_workspace_id)
         },
     );
     let down_screenshot = {

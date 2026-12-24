@@ -778,7 +778,7 @@ fn settings_dialog_controls_carry_correct_accesskit_roles() {
 }
 
 #[test]
-fn settings_persistence_retry_is_enabled_and_recovers_through_accesskit() {
+fn settings_load_that_times_out_once_is_retried_by_itself_without_a_notice() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -806,35 +806,18 @@ fn settings_persistence_retry_is_enabled_and_recovers_through_accesskit() {
         Some("backend temporarily unavailable")
     );
 
-    let retry = harness
+    assert_eq!(
+        harness.state().settings_problem_line(),
+        None,
+        "one failed try is not worth a line"
+    );
+    assert!(harness
         .root()
         .children_recursive()
-        .find(|node| {
-            node.accesskit_node().author_id()
-                == Some(handshake_native::settings_dialog::SETTINGS_PERSIST_RETRY_AUTHOR_ID)
-        })
-        .expect("visible Settings failure exposes its stable retry control");
-    let retry_node = retry.accesskit_node();
-    assert!(
-        !retry_node.is_disabled(),
-        "the visible Settings retry button must remain steerable through canonical AccessKit"
-    );
-    assert!(
-        retry_node
-            .data()
-            .supports_action(egui::accesskit::Action::Click),
-        "the Settings retry button must advertise Click"
-    );
-    let retry_id = retry_node.id();
-    harness.event(egui::Event::AccessKitActionRequest(
-        egui::accesskit::ActionRequest {
-            action: egui::accesskit::Action::Click,
-            target: retry_id,
-            data: None,
-        },
-    ));
+        .all(|node| node.accesskit_node().author_id()
+            != Some(handshake_native::settings_dialog::SETTINGS_PERSIST_ERROR_AUTHOR_ID)));
 
-    for _ in 0..50 {
+    for _ in 0..500 {
         harness.run_steps(1);
         if harness.state().settings_persist_error().is_none()
             && load_calls.load(std::sync::atomic::Ordering::SeqCst) >= 2
@@ -845,11 +828,11 @@ fn settings_persistence_retry_is_enabled_and_recovers_through_accesskit() {
     }
     assert!(
         harness.state().settings_persist_error().is_none(),
-        "the AccessKit retry must dispatch the real Settings recovery path"
+        "the load is tried again without anybody asking"
     );
     assert_eq!(
         load_calls.load(std::sync::atomic::Ordering::SeqCst),
         2,
-        "one failed load plus one operator retry"
+        "one failed load plus one try by itself"
     );
 }

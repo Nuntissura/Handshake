@@ -125,6 +125,8 @@ pub const SECTION_HEADER_AUTHOR_ID_PREFIX: &str = "settings.section.";
 pub const SETTINGS_PERSIST_RETRY_AUTHOR_ID: &str = "settings.persist.retry";
 /// Stable AccessKit status address for the visible settings persistence failure.
 pub const SETTINGS_PERSIST_ERROR_AUTHOR_ID: &str = "settings.persist.error";
+/// Stable id of the button that closes the line about settings that could not be read or stored.
+pub const SETTINGS_PERSIST_DISMISS_AUTHOR_ID: &str = "settings.persist.dismiss";
 
 /// Author_id for a BYOK provider's password-masked API-key input: `settings.cloud.byok.{provider}.key`.
 pub fn cloud_byok_key_author_id(provider: &str) -> String {
@@ -708,6 +710,8 @@ pub enum SettingsOutcome {
     WorksurfaceInspectorDumpRequested,
     /// Retry the exact failed GET or PUT while retaining the current in-memory settings.
     RetryPersistence,
+    /// Close the line about settings that could not be read or stored, until something goes through again.
+    DismissPersistenceProblem,
     /// The user dismissed the dialog (Escape, the Close button, or a backdrop click). The shell clears
     /// the open flag.
     Close,
@@ -1074,25 +1078,11 @@ fn show_host(
             }
 
             // Persistence error row (HBR: important state visible; surfaces a save/load failure).
-            if let Some(err) = view.persist_error {
+            if let Some(line) = view.persist_error {
                 ui.add_space(4.0);
-                let status = ui.colored_label(
-                    ui.visuals().error_fg_color,
-                    format!("Settings sync error: {err}"),
-                );
-                set_author_id(ui, status.id, SETTINGS_PERSIST_ERROR_AUTHOR_ID);
-                if view.persist_retry_operation.is_some() {
-                    let retry_label = match view.persist_retry_operation {
-                        Some(SettingsPersistenceOperation::Load) => "Retry settings load",
-                        Some(SettingsPersistenceOperation::Save) => "Retry settings save",
-                        Some(SettingsPersistenceOperation::Preference) => "Retry saving preference",
-                        None => unreachable!(),
-                    };
-                    let retry = ui.button(retry_label);
-                    emit_enabled_retry_node(ui, retry.id);
-                    if retry.clicked() && outcome == SettingsOutcome::None {
-                        outcome = SettingsOutcome::RetryPersistence;
-                    }
+                let chosen = persistence_problem_row(ui, line, view.persist_retry_operation);
+                if let Some(chosen) = chosen.filter(|_| outcome == SettingsOutcome::None) {
+                    outcome = chosen;
                 }
             }
 
@@ -2702,6 +2692,107 @@ fn set_author_id(ui: &egui::Ui, widget_id: egui::Id, author_id: &str) {
     let author_id = author_id.to_owned();
     ui.ctx()
         .accesskit_node_builder(widget_id, move |node| node.set_author_id(author_id));
+}
+
+/// How many tries in a row must fail before the person is told: a single time-out is not worth a line.
+pub const SETTINGS_FAILURES_BEFORE_NOTICE: u32 = 3;
+const SETTINGS_LONGEST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Reading and storing settings is tried again by itself. This says when, and what the person is told.
+#[derive(Debug, Clone)]
+pub struct SettingsRetry {
+    /// Tries in a row that did not reach the backend. Zero for a failure that another try cannot help.
+    pub failures: u32,
+    pub at: Option<std::time::Instant>,
+    pub dismissed: bool,
+    pub first_delay: std::time::Duration,
+    /// Test seam: nothing is tried by itself, so a proof can drive the Retry button.
+    pub held: bool,
+}
+
+impl Default for SettingsRetry {
+    fn default() -> Self {
+        Self {
+            failures: 0,
+            at: None,
+            dismissed: false,
+            first_delay: std::time::Duration::from_secs(1),
+            held: false,
+        }
+    }
+}
+
+impl SettingsRetry {
+    /// A try did not go through: the next one waits twice as long, up to a limit.
+    pub fn failed(&mut self) {
+        self.failures = self.failures.saturating_add(1);
+        let wait = self.first_delay * (1_u32 << (self.failures - 1).min(4));
+        self.at = Some(std::time::Instant::now() + wait.min(SETTINGS_LONGEST_RETRY_DELAY));
+    }
+
+    /// Something went through, or what failed cannot be helped by another try.
+    pub fn reset(&mut self) {
+        self.failures = 0;
+        self.at = None;
+        self.dismissed = false;
+    }
+
+    /// The line for the person, if there is one. A failure that is not tried again says what is wrong at
+    /// once; one that is tried again stays quiet at first and never shows addresses or library texts.
+    pub fn line(
+        &self,
+        error: &str,
+        operation: Option<SettingsPersistenceOperation>,
+    ) -> Option<String> {
+        if self.dismissed {
+            return None;
+        }
+        if self.failures == 0 {
+            return Some(error.to_owned());
+        }
+        if self.failures < SETTINGS_FAILURES_BEFORE_NOTICE {
+            return None;
+        }
+        Some(match operation {
+            Some(SettingsPersistenceOperation::Load) => {
+                "Your saved settings could not be loaded. Handshake tries again.".to_owned()
+            }
+            _ => "A settings change could not be saved. Handshake tries again.".to_owned(),
+        })
+    }
+}
+
+/// The line with its "try now" and close buttons, in the Settings window and in the status bar.
+pub fn persistence_problem_row(
+    ui: &mut egui::Ui,
+    line: &str,
+    operation: Option<SettingsPersistenceOperation>,
+) -> Option<SettingsOutcome> {
+    let mut chosen = None;
+    let color = ui.visuals().weak_text_color();
+    let status = ui.add(egui::Label::new(egui::RichText::new(line).color(color)));
+    ui.ctx().accesskit_node_builder(status.id, |node| {
+        node.set_role(accesskit::Role::Status);
+        node.set_author_id(SETTINGS_PERSIST_ERROR_AUTHOR_ID.to_owned());
+    });
+    if let Some(operation) = operation {
+        let label = match operation {
+            SettingsPersistenceOperation::Load => "Retry settings load",
+            SettingsPersistenceOperation::Save => "Retry settings save",
+            SettingsPersistenceOperation::Preference => "Retry saving preference",
+        };
+        let retry = ui.small_button(label);
+        emit_enabled_retry_node(ui, retry.id);
+        if retry.clicked() {
+            chosen = Some(SettingsOutcome::RetryPersistence);
+        }
+    }
+    let close = ui.small_button("x").on_hover_text("Close this notice");
+    set_author_id_and_label(ui, close.id, SETTINGS_PERSIST_DISMISS_AUTHOR_ID, "Close this notice");
+    if close.clicked() {
+        chosen = Some(SettingsOutcome::DismissPersistenceProblem);
+    }
+    chosen
 }
 
 /// Publish the visible persistence retry as the enabled button it is on screen. As with the fixed-id

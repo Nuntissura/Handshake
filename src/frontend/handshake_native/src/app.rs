@@ -6685,6 +6685,8 @@ pub struct HandshakeApp {
     /// Typed identity of the failed settings operation. The dialog's Retry action repeats exactly this
     /// GET or PUT; a failed PUT retains and re-sends the current in-memory editor settings.
     settings_retry_operation: Option<crate::settings_dialog::SettingsPersistenceOperation>,
+    /// When the failed operation is tried again by itself, and whether the person is told about it.
+    settings_retry: crate::settings_dialog::SettingsRetry,
     /// WP-KERNEL-012 MT-072 (FAIL_V2 remediation): the canonical PreferenceRecord transport (Master
     /// Spec §10.17). Editor preferences read from / write through this typed `view-defaults.editor.*`
     /// surface (`/workspaces/:id/preferences`) instead of the opaque `/settings` document. `None` in the
@@ -8883,6 +8885,7 @@ impl HandshakeApp {
             settings_io_handle: None,
             settings_persist_error: None,
             settings_retry_operation: None,
+            settings_retry: Default::default(),
             preference_transport,
             editor_preference_provenance: Default::default(),
             preference_write_queue: VecDeque::new(),
@@ -13980,6 +13983,7 @@ impl HandshakeApp {
             settings_io_handle: None,
             settings_persist_error: None,
             settings_retry_operation: None,
+            settings_retry: Default::default(),
             // Headless/test shell: no runtime to bridge a live preference transport onto. A test injects
             // a stub via `set_preference_transport`; without one, editor-preference writes are a no-op.
             preference_transport: None,
@@ -23261,6 +23265,24 @@ impl HandshakeApp {
         self.settings_persist_error.as_deref()
     }
 
+    /// The line the person sees about settings that could not be read or stored, if there is one.
+    pub fn settings_problem_line(&self) -> Option<String> {
+        let error = self.settings_persist_error.as_deref()?;
+        self.settings_retry.line(error, self.settings_retry_operation)
+    }
+
+    /// Test helper: how long the first try by itself waits.
+    #[doc(hidden)]
+    pub fn set_settings_retry_delay_for_test(&mut self, delay: std::time::Duration) {
+        self.settings_retry.first_delay = delay;
+    }
+
+    /// Test helper: stop the tries by themselves.
+    #[doc(hidden)]
+    pub fn hold_settings_retries_for_test(&mut self) {
+        self.settings_retry.held = true;
+    }
+
     /// WP-KERNEL-012 MT-072 (FAIL_V2): enqueue an editor-preference write to the canonical
     /// PreferenceRecord surface, bound to the active workspace. Flushed OFF the egui thread next frame
     /// (HBR-QUIET). No-op when there is no active workspace (nothing to scope the write to).
@@ -23321,7 +23343,7 @@ impl HandshakeApp {
         {
             return;
         }
-        if self.preference_write_queue.is_empty() {
+        if self.preference_write_queue.is_empty() || self.preference_writes_held() {
             return;
         }
         let (Some(transport), Some(handle)) = (
@@ -23388,6 +23410,12 @@ impl HandshakeApp {
             self.settings_save_due_at = None;
         }
 
+        // A change that waits for another try goes before the ones queued after it.
+        if self.preference_writes_held() {
+            if let Some(write) = self.preference_retry_write.take() {
+                self.preference_write_queue.push_front(write);
+            }
+        }
         let (loads, changes): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut self.preference_write_queue)
             .into_iter()
             .partition(|write| write.kind == PreferenceWriteKind::Hydrate);
@@ -23472,6 +23500,7 @@ impl HandshakeApp {
     /// without taking the backend down mid-capture.
     #[doc(hidden)]
     pub fn surface_preference_persist_error_for_test(&mut self, message: &str) {
+        self.settings_retry.reset();
         self.settings_persist_error = Some(message.to_owned());
         self.settings_retry_operation =
             Some(crate::settings_dialog::SettingsPersistenceOperation::Preference);
@@ -23526,6 +23555,89 @@ impl HandshakeApp {
         }
     }
 
+    /// A settings operation went through: the line goes, unless the stored settings still wait.
+    fn settings_went_through(&mut self) {
+        if let Some((operation, message)) =
+            self.settings_failures.get(&self.active_project_id).cloned()
+        {
+            self.settings_retry_operation = Some(operation);
+            self.settings_persist_error = Some(message);
+        } else if self.preference_retry_write.is_some() {
+            // A preference still waits for its next try.
+            self.settings_retry_operation =
+                Some(crate::settings_dialog::SettingsPersistenceOperation::Preference);
+            self.settings_persist_error
+                .get_or_insert_with(|| "A settings change could not be saved".to_owned());
+            if self.settings_retry.at.is_none() {
+                self.settings_retry.failed();
+            }
+        } else {
+            self.settings_retry_operation = None;
+            self.settings_persist_error = None;
+            self.settings_retry.reset();
+        }
+    }
+
+    /// Run the failed settings operation again. Returns false when there is nothing to run.
+    fn rerun_settings_operation(&mut self) -> bool {
+        match self.settings_retry_operation {
+            Some(crate::settings_dialog::SettingsPersistenceOperation::Load) => {
+                self.settings_load_pending = true;
+            }
+            Some(crate::settings_dialog::SettingsPersistenceOperation::Save) => {
+                let workspace = self.active_project_id.clone();
+                if self.settings_unsaved_by_workspace.contains_key(&workspace) {
+                    self.settings_save_queue
+                        .retain(|queued| queued != &workspace);
+                    // Retry is an exact operator command for this failed workspace, not a
+                    // request to service whichever workspace happens to be FIFO head.
+                    self.settings_save_queue.push_front(workspace);
+                    self.flush_settings_save_now();
+                } else {
+                    // A successful reload may have proved that an ambiguously failed PUT did
+                    // commit. With no local snapshot left to send, retire that stale failure;
+                    // never flush another workspace under A's Retry command.
+                    self.settings_failures.remove(&workspace);
+                }
+            }
+            Some(crate::settings_dialog::SettingsPersistenceOperation::Preference) => {
+                // MT-072 (FAIL_V2): re-dispatch the EXACT retained editor-preference write against
+                // the canonical PreferenceRecord route so a transient backend failure does not
+                // drop the operator's editor edit. The optimistic in-memory value is untouched.
+                let Some(write) = self.preference_retry_write.take() else {
+                    return false;
+                };
+                // Reading the stored preferences waits for the changes that are queued.
+                if write.kind == crate::preference_client::PreferenceWriteKind::Hydrate {
+                    self.preference_write_queue.push_back(write);
+                } else {
+                    self.preference_write_queue.push_front(write);
+                }
+                self.flush_preference_write_now();
+            }
+            None => return false,
+        }
+        true
+    }
+
+    /// The queue stands while a change that could not be stored waits for its next try.
+    fn preference_writes_held(&self) -> bool {
+        self.preference_retry_write.as_ref().is_some_and(|write| {
+            write.kind != crate::preference_client::PreferenceWriteKind::Hydrate
+        })
+    }
+
+    /// Try again now what waits for a later try: the backend answers again.
+    fn retry_waiting_saves(&mut self) {
+        if self.settings_persist_error.is_some() && self.settings_retry.failures > 0 {
+            self.settings_retry.at = Some(std::time::Instant::now());
+        }
+        // A layout that was refused meanwhile is not sent again until something marks it changed.
+        if self.layout_save_failed {
+            self.signal_layout_changed();
+        }
+    }
+
     fn drain_preference_delivery(&mut self) {
         use crate::preference_client::{
             PreferenceDeliveryOutcome as Out, PreferenceTransportError,
@@ -23540,6 +23652,12 @@ impl HandshakeApp {
         if let Some(delivery) = delivery {
             match delivery.outcome {
                 Out::Hydrate(Ok(rows)) => {
+                    if self.settings_retry_operation
+                        == Some(crate::settings_dialog::SettingsPersistenceOperation::Preference)
+                        && self.preference_retry_write.is_none()
+                    {
+                        self.settings_went_through();
+                    }
                     // Only apply to the workspace still bound (the binding may have changed mid-flight).
                     if delivery.workspace_id == self.active_project_id {
                         self.apply_preference_hydration(&rows);
@@ -23549,6 +23667,13 @@ impl HandshakeApp {
                     self.preference_in_flight_write = None;
                     self.settings_persist_error =
                         Some(format!("Could not load editor preferences: {err}"));
+                    self.settings_retry_operation =
+                        Some(crate::settings_dialog::SettingsPersistenceOperation::Preference);
+                    self.preference_retry_write = Some(crate::preference_client::PreferenceWrite {
+                        workspace_id: delivery.workspace_id.clone(),
+                        kind: crate::preference_client::PreferenceWriteKind::Hydrate,
+                    });
+                    self.settings_retry.failed();
                 }
                 Out::Set {
                     result: Ok(ref record),
@@ -23567,13 +23692,17 @@ impl HandshakeApp {
                     );
                     // A successful write clears any prior transient preference error + retained retry.
                     self.preference_in_flight_write = None;
-                    self.preference_retry_write = None;
-                    self.settings_persist_error = None;
-                    if matches!(
-                        self.settings_retry_operation,
-                        Some(crate::settings_dialog::SettingsPersistenceOperation::Preference)
-                    ) {
-                        self.settings_retry_operation = None;
+                    // Stored preferences that could not be read stay to be read.
+                    if self.preference_retry_write.as_ref().map_or(true, |write| {
+                        write.kind != crate::preference_client::PreferenceWriteKind::Hydrate
+                    }) {
+                        self.preference_retry_write = None;
+                        self.settings_retry.reset();
+                        self.settings_went_through();
+                        // Stored settings that still wait get their own tries.
+                        if self.settings_retry_operation.is_some() {
+                            self.settings_retry.failed();
+                        }
                     }
                 }
                 Out::Set {
@@ -23604,10 +23733,12 @@ impl HandshakeApp {
                         self.preference_retry_write = self.preference_in_flight_write.take();
                         self.settings_retry_operation =
                             Some(crate::settings_dialog::SettingsPersistenceOperation::Preference);
+                        self.settings_retry.failed();
                     } else {
                         self.preference_in_flight_write = None;
                         self.preference_retry_write = None;
                         self.settings_retry_operation = None;
+                        self.settings_retry.reset();
                     }
                 }
             }
@@ -24110,43 +24241,17 @@ impl HandshakeApp {
                 true
             }
             O::RetryPersistence => {
-                match self.settings_retry_operation {
-                    Some(crate::settings_dialog::SettingsPersistenceOperation::Load) => {
-                        self.settings_load_pending = true;
-                    }
-                    Some(crate::settings_dialog::SettingsPersistenceOperation::Save) => {
-                        let workspace = self.active_project_id.clone();
-                        if self.settings_unsaved_by_workspace.contains_key(&workspace) {
-                            self.settings_save_queue
-                                .retain(|queued| queued != &workspace);
-                            // Retry is an exact operator command for this failed workspace, not a
-                            // request to service whichever workspace happens to be FIFO head.
-                            self.settings_save_queue.push_front(workspace);
-                            self.flush_settings_save_now();
-                        } else {
-                            // A successful reload may have proved that an ambiguously failed PUT did
-                            // commit. With no local snapshot left to send, retire that stale failure;
-                            // never flush another workspace under A's Retry command.
-                            self.settings_failures.remove(&workspace);
-                        }
-                    }
-                    Some(crate::settings_dialog::SettingsPersistenceOperation::Preference) => {
-                        // MT-072 (FAIL_V2): re-dispatch the EXACT retained editor-preference write against
-                        // the canonical PreferenceRecord route so a transient backend failure does not
-                        // drop the operator's editor edit. The optimistic in-memory value is untouched.
-                        if let Some(write) = self.preference_retry_write.take() {
-                            self.preference_write_queue.push_front(write);
-                            self.flush_preference_write_now();
-                        } else {
-                            return false;
-                        }
-                    }
-                    None => return false,
+                if !self.rerun_settings_operation() {
+                    return false;
                 }
                 // Keep the current settings state intact. The error clears only optimistically for the
                 // visible retry transition and is replaced if the retried operation fails again.
                 self.settings_persist_error = None;
                 self.settings_retry_operation = None;
+                true
+            }
+            O::DismissPersistenceProblem => {
+                self.settings_retry.dismissed = true;
                 true
             }
             // MT-072 (FAIL_V2): editor settings are now authoritative on the canonical PreferenceRecord
@@ -24185,6 +24290,7 @@ impl HandshakeApp {
                 {
                     self.settings_persist_error = Some(message);
                     self.settings_retry_operation = None;
+                    self.settings_retry.reset();
                     if !self.capturing_snapshot {
                         crate::diagnostics::gui_events::record_gui_observation(
                             crate::diagnostics::gui_events::GuiDiagnosticOperation::SettingsOutcome,
@@ -24328,11 +24434,13 @@ impl HandshakeApp {
             self.swarm_concurrency_pending = None;
             self.swarm_model_sessions = crate::settings_dialog::SwarmModelSessionsSettingsState::default();
             self.swarm_concurrency_refresh_pending = true;
+            self.settings_retry.reset();
             if let Some((operation, message)) =
                 self.settings_failures.get(&active_workspace).cloned()
             {
                 self.settings_retry_operation = Some(operation);
                 self.settings_persist_error = Some(message);
+                self.settings_retry.failed();
             } else {
                 self.settings_retry_operation = None;
                 self.settings_persist_error = None;
@@ -24442,17 +24550,10 @@ impl HandshakeApp {
                                 msg,
                             ),
                         );
+                        self.settings_retry.failed();
                     }
                 }
-                if let Some((operation, message)) =
-                    self.settings_failures.get(&delivery.workspace_id).cloned()
-                {
-                    self.settings_retry_operation = Some(operation);
-                    self.settings_persist_error = Some(message);
-                } else {
-                    self.settings_retry_operation = None;
-                    self.settings_persist_error = None;
-                }
+                self.settings_went_through();
             }
             ctx.request_repaint();
         }
@@ -24462,6 +24563,11 @@ impl HandshakeApp {
             if let Some(delivery) = cell.take() {
                 self.settings_io_in_flight
                     .store(false, std::sync::atomic::Ordering::SeqCst);
+                let refused = matches!(
+                    delivery.result,
+                    Err(crate::workspace_settings::SettingsSaveError::Rejected(_))
+                );
+                let unreached = delivery.result.is_err() && !refused;
                 match delivery.result {
                     Ok(()) => {
                         self.settings_retry_snapshots.remove(&delivery.workspace_id);
@@ -24507,20 +24613,33 @@ impl HandshakeApp {
                 if self.settings_loaded_project_id.as_deref()
                     == Some(delivery.workspace_id.as_str())
                 {
-                    if let Some((operation, message)) =
-                        self.settings_failures.get(&delivery.workspace_id).cloned()
-                    {
-                        self.settings_retry_operation = Some(operation);
-                        self.settings_persist_error = Some(message);
-                    } else {
-                        self.settings_retry_operation = None;
-                        self.settings_persist_error = None;
+                    if refused {
+                        self.settings_retry.reset();
+                    } else if unreached {
+                        self.settings_retry.failed();
                     }
+                    self.settings_went_through();
                 }
                 if !self.settings_save_queue.is_empty() && self.settings_save_due_at.is_none() {
                     self.settings_save_due_at = Some(std::time::Instant::now());
                 }
                 ctx.request_repaint();
+            }
+        }
+
+        // 2b. Try again by itself what did not go through.
+        if let Some(at) = self.settings_retry.at.filter(|_| !self.settings_retry.held) {
+            let wait = at.saturating_duration_since(std::time::Instant::now());
+            if !wait.is_zero() {
+                ctx.request_repaint_after(wait);
+            } else {
+                self.settings_retry.at = None;
+                if self.settings_persist_error.is_some() {
+                    if !self.rerun_settings_operation() {
+                        self.settings_went_through();
+                    }
+                    ctx.request_repaint();
+                }
             }
         }
 
@@ -24581,7 +24700,10 @@ impl HandshakeApp {
         self.drain_preference_delivery();
         // Only keep repainting to drive the queue when there is a transport that can actually make
         // progress; otherwise the queue is dropped by the flush and no repaint storm is provoked.
-        if !self.preference_write_queue.is_empty() && self.preference_transport.is_some() {
+        if !self.preference_write_queue.is_empty()
+            && !self.preference_writes_held()
+            && self.preference_transport.is_some()
+        {
             ctx.request_repaint();
         }
 
@@ -24591,51 +24713,6 @@ impl HandshakeApp {
         // 5. Render the dialog + apply the outcome only while requested. Steps 1-4 deliberately run
         //    while closed so a close-during-GET/PUT cannot strand the deferred save.
         if !self.settings_open {
-            if let Some(error) = self.settings_persist_error.clone() {
-                let mut retry = false;
-                egui::Window::new("Settings persistence")
-                    .id(egui::Id::new("settings-persist-closed-status"))
-                    .collapsible(false)
-                    .resizable(false)
-                    .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 48.0))
-                    .show(ctx, |ui| {
-                        let status = ui.colored_label(
-                            ui.visuals().error_fg_color,
-                            format!("Settings sync error: {error}"),
-                        );
-                        ui.ctx().accesskit_node_builder(status.id, |node| {
-                            node.set_role(egui::accesskit::Role::Status);
-                            node.set_author_id(
-                                crate::settings_dialog::SETTINGS_PERSIST_ERROR_AUTHOR_ID.to_owned(),
-                            );
-                        });
-                        if let Some(operation) = self.settings_retry_operation {
-                            let label = match operation {
-                                crate::settings_dialog::SettingsPersistenceOperation::Load => {
-                                    "Retry settings load"
-                                }
-                                crate::settings_dialog::SettingsPersistenceOperation::Save => {
-                                    "Retry settings save"
-                                }
-                                crate::settings_dialog::SettingsPersistenceOperation::Preference => {
-                                    "Retry saving preference"
-                                }
-                            };
-                            let response = ui.button(label);
-                            crate::accessibility::emit_interactive_node(
-                                ui.ctx(),
-                                response.id,
-                                crate::settings_dialog::SETTINGS_PERSIST_RETRY_AUTHOR_ID,
-                            );
-                            retry = response.clicked();
-                        }
-                    });
-                if retry {
-                    self.apply_settings_outcome(
-                        crate::settings_dialog::SettingsOutcome::RetryPersistence,
-                    );
-                }
-            }
             return;
         }
         // MT-087: build the live internal_diagnostics projection + the active palette the Settings ->
@@ -24645,6 +24722,25 @@ impl HandshakeApp {
             self.drive_settings_detached_window(ctx);
         } else {
             self.render_settings_surface(ctx, false);
+        }
+    }
+
+    /// The settings line of the status bar, where it covers nothing. The open Settings window has its own.
+    fn settings_problem_segment(&mut self, ui: &mut egui::Ui) {
+        // Without a server the bar says so already.
+        if self.settings_open || (self.backend_down && self.settings_retry.failures > 0) {
+            return;
+        }
+        let Some(line) = self.settings_problem_line() else {
+            return;
+        };
+        let chosen = crate::settings_dialog::persistence_problem_row(
+            ui,
+            &line,
+            self.settings_retry_operation,
+        );
+        if let Some(chosen) = chosen {
+            self.apply_settings_outcome(chosen);
         }
     }
 
@@ -24841,6 +24937,7 @@ impl HandshakeApp {
             self.settings_diagnostics_force_open = true;
         }
         let diagnostics_force_open = self.settings_diagnostics_force_open;
+        let problem_line = self.settings_problem_line();
         let palette = self.current_theme.palette();
         let kumihimo_owner=self.kumihimo_host.clone();
         let mut cloud_projection = if self.capturing_snapshot {
@@ -24870,8 +24967,10 @@ impl HandshakeApp {
             swarm_model_sessions: &self.swarm_model_sessions,
             cloud,
             settings: &self.workspace_settings,
-            persist_error: self.settings_persist_error.as_deref(),
-            persist_retry_operation: self.settings_retry_operation,
+            persist_error: problem_line.as_deref(),
+            persist_retry_operation: self
+                .settings_retry_operation
+                .filter(|_| problem_line.is_some()),
             diagnostics: &diagnostics_view,
             diagnostics_force_open,
             palette: &palette,
@@ -37829,6 +37928,7 @@ impl HandshakeApp {
             // Text that the backend refused while no workspace was open goes out again.
             if std::mem::take(&mut request.backend_readiness_lost) {
                 self.send_unsaved_text();
+                self.retry_waiting_saves();
             }
             if let Some(runtime) = self.runtime_handle.clone() {
                 self.left_rail.project_tree.set_workspace(&request.workspace_id, &runtime);
@@ -38005,6 +38105,7 @@ impl HandshakeApp {
         self.settings_failures.clear();
         self.settings_persist_error = None;
         self.settings_retry_operation = None;
+        self.settings_retry.reset();
         self.settings_loaded_project_id = None;
         self.settings_load_pending = false;
 
@@ -39024,6 +39125,7 @@ impl HandshakeApp {
         if reachable && was_down {
             // Recovery edge: unreachable -> reachable.
             self.backend_down = false;
+            self.retry_waiting_saves();
             self.record_backend_event(false);
             tracing::info!("backend recovered (BackendRecovered emitted; degraded state cleared)");
         } else if !reachable && !was_down {
@@ -40838,6 +40940,7 @@ impl HandshakeApp {
                         // live AccessKit node) after the overlay closes; a no-op when no nav status is set.
                         self.quick_switcher_nav_status_segment(ui);
                         self.layout_save_status_segment(ui);
+                        self.settings_problem_segment(ui);
                         let undo_ctx = self.frame_ctx.as_ref().unwrap_or(ctx);
                         self.mt035_undo_status_segment(ui, undo_ctx);
                         self.lsp_status_segment(ui);
