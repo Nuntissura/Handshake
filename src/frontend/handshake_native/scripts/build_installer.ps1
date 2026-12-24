@@ -3,18 +3,20 @@
   WP-KERNEL-011 MT-031 — single-installer build + package script (PowerShell 7).
 
   WHAT IT DOES
-    1. Builds the native shell, the handshake_core backend, and the Palmistry watcher:
+    1. Builds the native shell, the Palmistry watcher, and the handshake_core backend:
          cargo build --profile release-native --bin handshake-native
-         cargo build --release --features app-runtime --bin handshake_core
          cargo build --release --bin palmistry
-       into the project-allocated external Handshake_Artifacts root.
+         cargo build --release --features app-runtime --bin handshake_core
+       into the project-allocated external Handshake_Artifacts root. Palmistry is built before the
+       backend because its SHA-256 is compiled into the backend (HANDSHAKE_PALMISTRY_EMBEDDED_SHA256);
+       a release backend starts no watcher whose hash differs.
     2. Stages the three product binaries + bundled assets (fonts and grammars) into
          <target>/release-native/staging/   matching the exe-relative bundle layout that
          installer::check_bundle_integrity verifies.
-    3. Produces ONE installer artifact at <out>/handshake-setup.{msi|zip}:
+    3. Produces ONE installer artifact at <out>/handshake-setup.msi:
          - WiX 4/5 MSI  if the `wix` (or `cargo wix`) toolchain is on PATH  [GATED];
-         - else a self-contained .zip fallback (always available via Compress-Archive).
-       It NEVER fakes an .msi when WiX is absent — the zip is a real single artifact.
+         - else it fails. A zip is produced only with -ForceZip, as handshake-development-unsigned.zip.
+       It NEVER fakes an .msi when WiX is absent.
     4. Exports HANDSHAKE_INSTALLER_ARTIFACT (process + GITHUB_ENV when present) and prints a final
        line: "INSTALLER_ARTIFACT=<path> SIZE_BYTES=<n>".
 
@@ -31,7 +33,7 @@
   PREREQUISITES (see installer/windows/BUNDLED_DEPS_POLICY.md):
     - Rust stable toolchain + cargo on PATH (required).
     - PowerShell 7 (required; this script).
-    - WiX 4/5 (`dotnet tool install --global wix`) — OPTIONAL; absent => zip fallback.
+    - WiX 4/5 (`dotnet tool install --global wix`) — required unless -ForceZip is given.
     SurrealDB is linked into handshake_core as an in-process embedded engine. No database executable,
     service, discovery variable, or placeholder binary is staged.
 #>
@@ -40,7 +42,7 @@
 param(
     # Override the release build target dir. It must remain inside Handshake_Artifacts.
     [string]$ShortTargetDir = $env:HANDSHAKE_SHORT_TARGET_DIR,
-    # Force the zip fallback even if WiX is present (used by the smoke to stay deterministic).
+    # Produce the unsigned development zip, with or without WiX (used by the smoke to stay deterministic).
     [switch]$ForceZip
 )
 
@@ -97,22 +99,27 @@ $RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $CrateRoot '../../..'))
 $CoreManifest = Join-Path $RepoRoot 'src/backend/handshake_core/Cargo.toml'
 $PalmistryManifest = Join-Path $RepoRoot 'src/frontend/palmistry/Cargo.toml'
 
-Write-Step "cargo build --release --features app-runtime --bin handshake_core"
-& cargo build --manifest-path $CoreManifest --release --features app-runtime --bin handshake_core
-if ($LASTEXITCODE -ne 0) { throw "handshake_core cargo build failed (exit $LASTEXITCODE)" }
-
 Write-Step "cargo build --release --bin palmistry"
 & cargo build --manifest-path $PalmistryManifest --release --bin palmistry
 if ($LASTEXITCODE -ne 0) { throw "palmistry cargo build failed (exit $LASTEXITCODE)" }
 
-$CoreExeName = 'handshake_core.exe'
 $PalmistryExeName = 'palmistry.exe'
-$CoreExePath = Join-Path (Join-Path $ShortTargetDir 'release') $CoreExeName
 $PalmistryExePath = Join-Path (Join-Path $ShortTargetDir 'release') $PalmistryExeName
-foreach ($binary in @($CoreExePath, $PalmistryExePath)) {
-    if (-not (Test-Path $binary -PathType Leaf)) {
-        throw "Built binary not found at $binary after cargo build"
-    }
+if (-not (Test-Path $PalmistryExePath -PathType Leaf)) {
+    throw "Built binary not found at $PalmistryExePath after cargo build"
+}
+# handshake_core reads this at compile time; it is the only watcher hash a release build trusts.
+$env:HANDSHAKE_PALMISTRY_EMBEDDED_SHA256 =
+    (Get-FileHash -LiteralPath $PalmistryExePath -Algorithm SHA256).Hash.ToLowerInvariant()
+
+Write-Step "cargo build --release --features app-runtime --bin handshake_core"
+& cargo build --manifest-path $CoreManifest --release --features app-runtime --bin handshake_core
+if ($LASTEXITCODE -ne 0) { throw "handshake_core cargo build failed (exit $LASTEXITCODE)" }
+
+$CoreExeName = 'handshake_core.exe'
+$CoreExePath = Join-Path (Join-Path $ShortTargetDir 'release') $CoreExeName
+if (-not (Test-Path $CoreExePath -PathType Leaf)) {
+    throw "Built binary not found at $CoreExePath after cargo build"
 }
 
 # --- 2. Stage the bundle (exe-relative layout) -----------------------------------------------------
@@ -124,6 +131,11 @@ New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 Copy-Item $ExePath (Join-Path $StagingDir $ExeName) -Force
 Copy-Item $CoreExePath (Join-Path $StagingDir $CoreExeName) -Force
 Copy-Item $PalmistryExePath (Join-Path $StagingDir $PalmistryExeName) -Force
+$StagedPalmistrySha256 =
+    (Get-FileHash -LiteralPath (Join-Path $StagingDir $PalmistryExeName) -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($StagedPalmistrySha256 -cne $env:HANDSHAKE_PALMISTRY_EMBEDDED_SHA256) {
+    throw "Staged Palmistry hash differs from HANDSHAKE_PALMISTRY_EMBEDDED_SHA256 compiled into handshake_core"
+}
 
 # 2b. fonts/  (from the crate's assets/fonts)
 $FontsSrc = Join-Path (Join-Path $CrateRoot 'assets') 'fonts'
@@ -181,13 +193,11 @@ if (-not $ForceZip -and (Test-WixAvailable)) {
     }
 }
 else {
-    if ($ForceZip) {
-        Write-Step "ForceZip set -> producing zip fallback artifact"
+    if (-not $ForceZip) {
+        throw "WiX is required for the installer; pass -ForceZip for an unsigned development zip"
     }
-    else {
-        Write-Step "WiX toolchain NOT available on this host -> producing zip fallback (single self-contained artifact)"
-    }
-    $Artifact = Join-Path $OutDir 'handshake-setup.zip'
+    Write-Step "ForceZip set -> producing an unsigned DEVELOPMENT zip"
+    $Artifact = Join-Path $OutDir 'handshake-development-unsigned.zip'
     if (Test-Path $Artifact) { Remove-Item -Force $Artifact }
     Compress-Archive -Path (Join-Path $StagingDir '*') -DestinationPath $Artifact -CompressionLevel Optimal
     if (-not (Test-Path $Artifact)) { throw "Compress-Archive did not produce $Artifact" }
