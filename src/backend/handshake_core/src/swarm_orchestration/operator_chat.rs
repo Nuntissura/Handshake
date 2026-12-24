@@ -6069,6 +6069,19 @@ impl OperatorChatLaunchService {
                 && history.as_mut().is_some_and(ChatHistory::leave_out_oldest) { continue; }
             break (outcome, drain);
         };
+        // A person's stop keeps what was written: the chat goes on with it.
+        if let Some(live) = live.filter(|live| live.stop_asked() && (outcome.is_err() || cancel.is_cancelled())) {
+            let text = live.written_text();
+            if !text.trim().is_empty() {
+                if let Err(error) = capture.record_activity_with_adapter(run, lane, model_id, request_id, 1,
+                    &AgentActivity::Text { text },
+                    crate::model_runtime::built_in_profile::catalog_binding(snapshot.profile.engine)).await
+                {
+                    tracing::warn!(target: "handshake_core::operator_chat", %error,
+                        "the part of a stopped answer was not stored");
+                }
+            }
+        }
         // A request that the profile refuses never reaches the engine.
         if let (Err(error), crate::llm::InvocationDrainOutcome::NeverSubmitted) = (&outcome, &drain) {
             return Err(match error {
@@ -6139,6 +6152,7 @@ impl OperatorChatLaunchService {
             .record_operator_prompt(&run, &operator_lane, &selection.prompt,
                 history.map(|history| history.previous_run_id.as_str()))
             .await?;
+        if let Some(live) = live { live.stored(&run.run_id); }
 
         let model_id = self
             .coordinator
@@ -6217,7 +6231,6 @@ impl OperatorChatLaunchService {
                     // operator never accepted.
                     if cancellation_requested() {
                         stream_cancelled = true;
-                        stdout_buffer.clear();
                         continue;
                     }
                     if token.finish_reason.is_none() && !token.text.is_empty() {
@@ -6261,7 +6274,19 @@ impl OperatorChatLaunchService {
         // captured on normal/error completion. On a cooperative cancellation it
         // is intentionally not promoted: only newline-complete activity blocks
         // observed before the terminal boundary are durable.
-        if !stream_cancelled && !cancellation_requested() && !stdout_buffer.trim().is_empty() {
+        // When the person stops, the text of a model is kept up to the last part taken before the stop, also inside a
+        // line: the chat goes on with it. A line of a command-line tool is of use only when it is complete.
+        let plain_text = selection.lane_kind != OperatorChatLaneKind::Cli;
+        if live.is_some_and(LiveAnswer::stop_asked) && plain_text && !stdout_buffer.trim().is_empty() {
+            match capture
+                .capture_answer_line(selection, &run, &lane, model_id, capture_request_id, next_capture_index, &stdout_buffer)
+                .await
+            {
+                Ok(stored) => captured_message_count += stored,
+                Err(error) => tracing::warn!(target: "handshake_core::operator_chat", %error,
+                    "the unfinished line of a stopped answer was not stored"),
+            }
+        } else if !stream_cancelled && !cancellation_requested() && !stdout_buffer.trim().is_empty() {
             show_tool_line(live, selection, &stdout_buffer);
             captured_message_count += capture
                 .capture_answer_line(
@@ -6338,6 +6363,11 @@ impl OperatorChatLaunchService {
     #[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
     pub(crate) fn begin_answer(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> Option<LiveAnswer> {
         self.live_chats.begin(launch_id, scope)
+    }
+
+    /// The stored run of the launch `launch_id` of the login `scope`.
+    pub(crate) fn stopped_run(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> Option<String> {
+        self.live_chats.run_id(launch_id, scope)
     }
 
     /// Asks the launch `launch_id` of the login `scope` to stop. Its own request reports the end. `false` when this
@@ -6543,7 +6573,8 @@ async fn read_chat_turn(
     {
         return Err(OperatorChatError::PreviousChatUnavailable);
     }
-    chat_turn(&replay.messages).ok_or(OperatorChatError::PreviousChatUnavailable)
+    let stopped = replay.lanes.iter().any(|lane| lane.status == ModelLaneStatus::Cancelled);
+    chat_turn(&replay.messages, stopped).ok_or(OperatorChatError::PreviousChatUnavailable)
 }
 
 /// An answer without the thoughts that a thinking model wrote before it: they are not sent along with the next
@@ -6561,9 +6592,21 @@ fn without_thinking(answer: &str) -> &str {
     }
 }
 
+/// What goes along as the answer of a stopped message of which the model had written no answer yet.
+const STOPPED_BEFORE_ANSWER: &str = "(This answer was stopped before anything was written.)";
+
+/// The answer that goes along with the next message. Of a stopped message it is what the model had written; thoughts
+/// that it had not finished are no answer.
+fn answer_to_send_along(written: &str, stopped: bool) -> &str {
+    let answer = without_thinking(written);
+    let only_thoughts = written.trim_start().starts_with("<think>") && !written.contains("</think>");
+    if stopped && (only_thoughts || answer.trim().is_empty()) { STOPPED_BEFORE_ANSWER } else { answer }
+}
+
 /// `None` when the messages are no chat: then there is no prompt of a person.
 fn chat_turn(
     messages: &[crate::swarm_orchestration::model_lane::ModelLaneMessageRecord],
+    stopped: bool,
 ) -> Option<(Option<crate::model_runtime::types::PromptTurn>, Option<String>)> {
     let said = |role: &'static str| messages.iter().map(|message| (&message.kind, &message.diagnostic_payload))
         .filter(move |(_, said)| said["surface"] == OPERATOR_CHAT_SURFACE_ID && said["turn_role"] == role);
@@ -6574,7 +6617,7 @@ fn chat_turn(
         .filter(|(kind, said)| **kind == ModelLaneMessageKind::Status && said["activity_kind"] == AgentActivityKind::Text.label())
         .filter_map(|(_, said)| said["capture"]["text"].as_str())
         .collect::<Vec<_>>().join("\n");
-    let answer = without_thinking(&answer).to_owned();
+    let answer = answer_to_send_along(&answer, stopped).to_owned();
     let turn = (!answer.trim().is_empty()).then(|| crate::model_runtime::types::PromptTurn {
         prompt: prompt["text"].as_str().unwrap_or_default().to_owned(), answer,
     });
@@ -6805,6 +6848,15 @@ mod tests {
         assert_eq!(strip("Let me see.\n</think>\n\nParis."), "Paris.");
         assert_eq!(strip("<think>\nParis."), "Paris.");
         assert_eq!(strip("Close it with `</think>` at the end."), "Close it with `</think>` at the end.");
+    }
+
+    #[test]
+    fn a_stopped_message_goes_along_with_what_was_written_of_its_answer() {
+        let along = super::answer_to_send_along;
+        assert_eq!(along("Paris is the", true), "Paris is the");
+        assert_eq!(along("<think>\nLet me", true), super::STOPPED_BEFORE_ANSWER);
+        assert_eq!(along("", true), super::STOPPED_BEFORE_ANSWER);
+        assert_eq!(along("", false), "", "an answer that failed without text stays out of the chat");
     }
 
     use super::*;

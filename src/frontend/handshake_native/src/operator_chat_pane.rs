@@ -318,7 +318,14 @@ pub(crate) const PREVIOUS_CHAT_UNAVAILABLE: &str = "previous_chat_unavailable";
 /// How the backend says that the person stopped the answer.
 pub(crate) const CHAT_STOPPED: &str = "chat_stopped";
 pub(crate) const STOPPED_ANSWER: &str =
-    "You stopped the answer. The model does not get this message and its answer again later in the chat.";
+    "You stopped the answer. The chat goes on: the model gets your message and what it had written of the answer.";
+pub(crate) const STOPPED_UNSTORED: &str =
+    "You stopped the answer before your message was stored. Send it again if you still want it.";
+
+/// The run that holds a stopped message, from the words of the refusal.
+pub(crate) fn stopped_run(error: &str) -> Option<&str> {
+    error.split_once(" for run ")?.1.split_whitespace().next()
+}
 pub(crate) const BEGINS_NEW_CHAT: &str =
     "The next message begins a new chat. Chats of an earlier sign-in can be read, but not continued.";
 pub(crate) const CONTINUES_CHAT: &str = "The model also gets the earlier messages of this chat.";
@@ -1912,8 +1919,15 @@ impl OperatorChatLaunchPaneFactory {
                                 }
                                 Err(error) if error.contains(CHAT_STOPPED) => {
                                     let written = split_thinking(pending.live.text(), false).answer;
-                                    state.launch_status =
-                                        Some(format!("{STOPPED_ANSWER}\n\n{written}").trim_end().to_owned());
+                                    let said = match stopped_run(&error) {
+                                        Some(run_id) => {
+                                            state.continues =
+                                                Some((run_id.to_owned(), pending.owner_session_id.clone()));
+                                            STOPPED_ANSWER
+                                        }
+                                        None => STOPPED_UNSTORED,
+                                    };
+                                    state.launch_status = Some(format!("{said}\n\n{written}").trim_end().to_owned());
                                     state.error = None;
                                 }
                                 Err(error) => {

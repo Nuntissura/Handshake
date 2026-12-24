@@ -5617,10 +5617,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  answer. For that the launch carries a `launch_id`, a new UUID of the client, and `POST \
                  /operator-chat/launch/:launch_id/stop` of the same login ends it: no further output of the model \
                  is taken, the process is ended, the lane and the model session are cancelled, and the launch \
-                 itself answers 409 `chat_stopped`. What was stored before stays in the transcript. The stop \
-                 answers 404 `chat_not_running` when the launch has ended or has only just been sent; the panes \
-                 repeat it until the launch has ended. The panes continue a chat after its last whole answer, so a \
-                 stopped message does not go along.\n\n\
+                 itself answers 409 `chat_stopped`, with the `run_id` of the stopped message once that is stored. \
+                 What the model had written stays in the transcript. The stop answers 404 `chat_not_running` when \
+                 the launch has ended or has only just been sent; the panes repeat it until the launch has ended. \
+                 The chat goes on after a stop: the next message takes along the stopped message and what was \
+                 written of its answer, without unfinished thoughts.\n\n\
                  After a new login the \
                  pane is empty and a new chat begins. The \
                  chats of earlier logins can be listed and read over the API (`GET /operator-chat/earlier-chats` \
