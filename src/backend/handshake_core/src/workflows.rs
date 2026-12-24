@@ -9975,8 +9975,45 @@ async fn run_model_run_job_inner(
         }
     }
 
-    let mut request =
-        CompletionRequest::new(trace_id, metadata.prompt.clone(), metadata.model_id.clone());
+    let provider_is_cloud = matches!(state.llm_client.profile().model_tier, ModelTier::Cloud)
+        || metadata.backend.trim().eq_ignore_ascii_case("cloud");
+    let mut model_id = metadata.model_id.clone();
+    if let Some(catalog) = state.llm_client.model_catalog() {
+        let no_question = metadata.prompt.trim().is_empty();
+        let refused = |reason: String| RunJobOutcome {
+            state: JobState::Failed,
+            status_reason: LOCAL_MODEL_NOT_AVAILABLE.to_string(),
+            output: None,
+            error_message: Some(reason),
+        };
+        if provider_is_cloud {
+            let asked = model_id.trim();
+            if catalog.entry(asked).is_some() || catalog.list().iter().any(|entry| entry.display_name == asked) {
+                return Ok(refused("This is a local model. A cloud launch cannot use it.".to_string()));
+            }
+        } else if metadata.backend.trim().eq_ignore_ascii_case("local")
+            // A question to an id goes to the client as it is, which knows the ids itself.
+            && (no_question || Uuid::parse_str(model_id.trim()).is_err())
+        {
+            let model = match loaded_answer_model(&catalog, &model_id) {
+                Ok(model) => model,
+                Err(reason) => return Ok(refused(reason)),
+            };
+            if no_question {
+                // The model is ready, and it is not asked to write anything.
+                let output = json!({
+                    "session_id": metadata.session_id.as_str(),
+                    "model_id": model.model_id,
+                    "model_name": model.display_name,
+                });
+                return complete_model_run(state, job, trace_id, &metadata, output, None, MODEL_LOADED_WITHOUT_QUESTION)
+                    .await;
+            }
+            model_id = model.model_id;
+        }
+    }
+
+    let mut request = CompletionRequest::new(trace_id, metadata.prompt.clone(), model_id);
     if let Some(max_tokens_budget) = metadata.max_tokens_budget {
         if max_tokens_budget > 0 {
             request = request.with_max_tokens(max_tokens_budget as u32);
@@ -9984,8 +10021,6 @@ async fn run_model_run_job_inner(
     }
 
     // INV-CONSENT-001: No cloud model call without valid ConsentReceipt bound to the target session.
-    let provider_is_cloud = matches!(state.llm_client.profile().model_tier, ModelTier::Cloud)
-        || metadata.backend.trim().eq_ignore_ascii_case("cloud");
     if provider_is_cloud {
         let inputs = model_run_inputs(job);
         let bundle_value = inputs
@@ -10302,8 +10337,45 @@ async fn run_model_run_job_inner(
         "timeout_ms": metadata.timeout_ms,
         "estimated_cost_usd": metadata.estimated_cost_usd,
     });
+    complete_model_run(state, job, trace_id, &metadata, output, Some(content_artifact_id), "completed").await
+}
 
-    persist_model_run_session_state(state, job, &metadata, ModelSessionState::Completed).await?;
+/// The reasons of the two ends of a model run that come before it needs a worktree.
+const MODEL_LOADED_WITHOUT_QUESTION: &str = "model_loaded_without_question";
+const LOCAL_MODEL_NOT_AVAILABLE: &str = "local_model_not_available";
+
+/// The loaded local model that `asked` means: its id of this start, or a name that only one loaded model has.
+/// The error is a sentence for a person.
+fn loaded_answer_model(
+    catalog: &crate::model_runtime::ModelCatalog,
+    asked: &str,
+) -> Result<crate::model_runtime::ModelCatalogEntry, String> {
+    let asked = asked.trim();
+    let mut loaded = catalog.list();
+    loaded.retain(|entry| entry.ready && entry.default_selectable);
+    let names = loaded.iter().map(|entry| entry.display_name.clone()).collect::<Vec<_>>().join(", ");
+    if let Some(entry) = loaded.iter().find(|entry| entry.model_id.eq_ignore_ascii_case(asked)) {
+        return Ok(entry.clone());
+    }
+    loaded.retain(|entry| entry.display_name == asked);
+    match loaded.len() {
+        1 => Ok(loaded.remove(0)),
+        0 if names.is_empty() => Err("No local model that can answer is loaded.".to_string()),
+        0 => Err(format!("No loaded local model is called \"{asked}\". Loaded: {names}.")),
+        same => Err(format!("{same} loaded local models are called \"{asked}\". Choose one of them from the list.")),
+    }
+}
+
+async fn complete_model_run(
+    state: &AppState,
+    job: &AiJob,
+    trace_id: Uuid,
+    metadata: &ModelRunMetadata,
+    output: Value,
+    content_artifact_id: Option<String>,
+    status_reason: &str,
+) -> Result<RunJobOutcome, WorkflowError> {
+    persist_model_run_session_state(state, job, metadata, ModelSessionState::Completed).await?;
     emit_session_state_change_event(
         state,
         trace_id,
@@ -10313,23 +10385,23 @@ async fn run_model_run_job_inner(
         "COMPLETED",
     )
     .await?;
-    emit_session_completed_observability_events(state, trace_id, job, &metadata, Some(&output))
+    emit_session_completed_observability_events(state, trace_id, job, metadata, Some(&output))
         .await?;
     if metadata.parent_session_id.is_some() {
         emit_session_spawn_announce_back_event(
             state,
             trace_id,
             job,
-            &metadata,
+            metadata,
             &JobState::Completed,
-            Some(content_artifact_id.clone()),
+            content_artifact_id,
         )
         .await?;
     }
 
     Ok(RunJobOutcome {
         state: JobState::Completed,
-        status_reason: "completed".to_string(),
+        status_reason: status_reason.to_string(),
         output: Some(output),
         error_message: None,
     })
@@ -10544,6 +10616,8 @@ async fn finalize_model_run_after_terminal_inner(
                 }
             }
         }
+    } else if matches!(status_reason, MODEL_LOADED_WITHOUT_QUESTION | LOCAL_MODEL_NOT_AVAILABLE) {
+        // The run ended before it needed a worktree. No model ran, so there is nothing to merge back or to refuse.
     } else if let Err((err, event)) =
         enforce_workspace_isolation(&worktree_registry, metadata.session_id.as_str(), trace_id)
     {
@@ -30316,11 +30390,31 @@ mod tests {
 
     static RUNTIME_ENV_LOCK: Mutex<()> = Mutex::new(());
 
-    #[tokio::test]
-    async fn model_run_timeout_ms_fails_before_simulated_runtime_finishes(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let (state, _store) = setup_state().await?;
+    /// A stored start from the window "Launch Model Session", with its session. `inputs` replace the usual ones.
+    async fn stored_native_launch(
+        state: &AppState,
+        inputs: Value,
+    ) -> Result<(AiJob, String), Box<dyn std::error::Error>> {
         let session_id = format!("sess-{}", Uuid::now_v7());
+        let mut job_inputs = json!({
+            "launch_surface": "handshake_native",
+            "launch_mode": "workspace_model_session",
+            "session_id": session_id,
+            "workspace_id": "default-project",
+            "workspace_folder": "D:/Projects/Handshake/repo",
+            "working_dir": "D:/Projects/Handshake/repo",
+            "wrapper": "repo-folder-wrapper-v1",
+            "model_provider": "local",
+            "model_id": "model-session-test",
+            "backend": "local",
+            "lane": "PRIMARY",
+            "priority": 10,
+        });
+        for (name, value) in inputs.as_object().expect("inputs are an object") {
+            job_inputs[name.as_str()] = value.clone();
+        }
+        let text = |name: &str| job_inputs[name].as_str().unwrap_or_default().to_string();
+        let (model_id, backend) = (text("model_id"), text("backend"));
         let job = state
             .storage
             .create_ai_job(crate::storage::NewAiJob {
@@ -30333,25 +30427,9 @@ mod tests {
                 safety_mode: SafetyMode::Normal,
                 entity_refs: Vec::new(),
                 planned_operations: Vec::new(),
-                status_reason: "timeout_probe".to_string(),
+                status_reason: "native_launch".to_string(),
                 metrics: JobMetrics::zero(),
-                job_inputs: Some(json!({
-                    "launch_surface": "handshake_native",
-                    "launch_mode": "workspace_model_session",
-                    "session_id": session_id,
-                    "workspace_id": "default-project",
-                    "workspace_folder": "D:/Projects/Handshake/repo",
-                    "working_dir": "D:/Projects/Handshake/repo",
-                    "wrapper": "repo-folder-wrapper-v1",
-                    "model_provider": "local",
-                    "model_id": "model-session-test",
-                    "backend": "local",
-                    "lane": "PRIMARY",
-                    "priority": 10,
-                    "prompt": "timeout-me",
-                    "timeout_ms": 50,
-                    "simulate_duration_ms": 2_000
-                })),
+                job_inputs: Some(job_inputs),
             })
             .await?;
         state
@@ -30362,8 +30440,8 @@ mod tests {
                 parent_session_id: None,
                 spawn_depth: 0,
                 state: ModelSessionState::Created,
-                model_id: "model-session-test".to_string(),
-                backend: "local".to_string(),
+                model_id,
+                backend,
                 parameter_class: "default".to_string(),
                 role: "assistant".to_string(),
                 wp_id: None,
@@ -30382,6 +30460,19 @@ mod tests {
                 purpose: None,
             })
             .await?;
+
+        Ok((job, session_id))
+    }
+
+    #[tokio::test]
+    async fn model_run_timeout_ms_fails_before_simulated_runtime_finishes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _store) = setup_state().await?;
+        let (job, session_id) = stored_native_launch(
+            &state,
+            json!({"prompt": "timeout-me", "timeout_ms": 50, "simulate_duration_ms": 2_000}),
+        )
+        .await?;
 
         let started = Instant::now();
         let outcome = run_model_run_job(&state, &job, Uuid::now_v7()).await?;
@@ -32035,6 +32126,111 @@ mod tests {
         profile: crate::llm::ModelProfile,
         selected: Mutex<String>,
         asked: Mutex<Vec<String>>,
+        catalog: Option<Arc<crate::model_runtime::ModelCatalog>>,
+    }
+
+    /// A client whose loaded local models have these names, and the ids of those models.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    fn client_with_local_models(names: &[&str]) -> (Arc<SelectingLlmClient>, Vec<String>) {
+        use crate::model_runtime::{
+            BaseModelTag, ModelCatalog, ModelId, ModelRegistration, ModelRegistry, OperatorId, ProviderKind,
+            RuntimeBinding,
+        };
+
+        let mut registry = ModelRegistry::default();
+        let mut ids = Vec::new();
+        for (index, name) in names.iter().enumerate() {
+            let model_id = ModelId::new_v7();
+            registry
+                .register(ModelRegistration {
+                    model_id,
+                    artifact_path: format!("fixtures/models/{index}.gguf").into(),
+                    sha256: [index as u8 + 1; 32],
+                    runtime_binding: RuntimeBinding::LlamaCpp,
+                    declared_capabilities: Default::default(),
+                    base_model_tag: BaseModelTag::new(*name),
+                    registered_at_utc: Utc::now(),
+                    registered_by: OperatorId::new("workflow-test"),
+                    provider: ProviderKind::Local,
+                })
+                .expect("register the local model");
+            registry.mark_loaded(model_id).expect("the local model is loaded");
+            ids.push(model_id.to_string());
+        }
+        let client = SelectingLlmClient {
+            profile: crate::llm::ModelProfile::new(ids[0].clone(), 4096),
+            selected: Mutex::new(ids[0].clone()),
+            asked: Mutex::new(Vec::new()),
+            catalog: Some(ModelCatalog::from_registry(Arc::new(registry))),
+        };
+        (Arc::new(client), ids)
+    }
+
+    /// Runs the job with everything that follows it, and gives the stored job and the state of its session.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    async fn run_whole_job(
+        state: &AppState,
+        inputs: Value,
+    ) -> Result<(AiJob, ModelSessionState), Box<dyn std::error::Error>> {
+        let (job, session_id) = stored_native_launch(state, inputs).await?;
+        let trace_id = Uuid::now_v7();
+        let run = ensure_model_run_workflow_run(state, &job, trace_id).await?;
+        let node = state
+            .storage
+            .create_workflow_node_execution(NewNodeExecution {
+                workflow_run_id: run.id,
+                node_id: job.job_id.to_string(),
+                node_type: job.job_kind.as_str().to_string(),
+                status: JobState::Running,
+                sequence: 1,
+                input_payload: job.job_inputs.clone(),
+                started_at: Utc::now(),
+            })
+            .await?;
+        let job_id = job.job_id.to_string();
+        run_and_finalize_workflow_job(state.clone(), job, run, node, trace_id, None, None).await?;
+        let session = state.storage.get_model_session(&session_id).await?;
+        Ok((state.storage.get_ai_job(&job_id).await?, session.state))
+    }
+
+    /// Red when the name of a loaded model is not understood, when the model is asked without a question, when a name
+    /// that two models have picks one of them, or when the session of such a run does not end.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn a_local_launch_finds_its_model_by_the_name_that_only_it_has() -> Result<(), Box<dyn std::error::Error>> {
+        let (mut state, _store) = setup_state().await?;
+        let (client, ids) = client_with_local_models(&["name-one", "twin", "twin"]);
+        state.llm_client = client.clone();
+
+        let (found, session) = run_whole_job(&state, json!({"model_id": "name-one"})).await?;
+        assert_eq!(found.state, JobState::Completed, "{:?}", found.error_message);
+        assert_eq!(found.status_reason, MODEL_LOADED_WITHOUT_QUESTION);
+        assert_eq!(found.job_outputs.expect("its output")["model_id"], json!(ids[0]));
+        assert_eq!(session, ModelSessionState::Completed);
+
+        let (twin, session) = run_whole_job(&state, json!({"model_id": "twin"})).await?;
+        assert_eq!(twin.state, JobState::Failed);
+        assert_eq!(session, ModelSessionState::Failed);
+        assert!(twin.error_message.is_some_and(|reason| reason.starts_with("2 loaded local models")));
+        assert!(client.asked.lock().unwrap().is_empty(), "no model was asked");
+        Ok(())
+    }
+
+    /// Red when a cloud launch reaches a local model by its name or its id.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn a_cloud_launch_never_reaches_a_local_model() -> Result<(), Box<dyn std::error::Error>> {
+        let (mut state, _store) = setup_state().await?;
+        let (client, ids) = client_with_local_models(&["name-one"]);
+        state.llm_client = client.clone();
+        for asked in ["name-one", ids[0].as_str()] {
+            let cloud = json!({"model_id": asked, "model_provider": "cloud", "backend": "cloud"});
+            let (refused, _) = run_whole_job(&state, cloud).await?;
+            assert_eq!(refused.state, JobState::Failed);
+            assert_eq!(refused.status_reason, LOCAL_MODEL_NOT_AVAILABLE);
+        }
+        assert!(client.asked.lock().unwrap().is_empty(), "no model was asked");
+        Ok(())
     }
 
     #[cfg(feature = "duckdb-flight-recorder")]
@@ -32064,6 +32260,10 @@ mod tests {
         fn selected_model_id(&self) -> String {
             self.selected.lock().unwrap().clone()
         }
+
+        fn model_catalog(&self) -> Option<Arc<crate::model_runtime::ModelCatalog>> {
+            self.catalog.clone()
+        }
     }
 
     #[cfg(feature = "duckdb-flight-recorder")]
@@ -32077,6 +32277,7 @@ mod tests {
             profile: crate::llm::ModelProfile::new("model-of-the-start".to_string(), 4096),
             selected: Mutex::new("model-of-the-start".to_string()),
             asked: Mutex::new(Vec::new()),
+            catalog: None,
         });
         state.llm_client = client.clone();
         let ctx = WriteContext::human(None);
