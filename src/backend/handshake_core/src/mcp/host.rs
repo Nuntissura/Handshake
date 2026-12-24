@@ -216,6 +216,9 @@ pub struct McpHost {
     scope: ReclaimResourceScope,
     servers: Mutex<HashMap<String, Arc<ServerSlot>>>,
     requests: Mutex<VecDeque<TrackedRequest>>,
+    /// The jobs a person stopped, so that a call tracked after the stop is stopped too. Locked only while
+    /// `requests` is held.
+    stopped_jobs: Mutex<HashSet<Uuid>>,
     closed: AtomicBool,
 }
 
@@ -245,6 +248,7 @@ impl McpHost {
             scope,
             servers: Mutex::new(HashMap::new()),
             requests: Mutex::new(VecDeque::new()),
+            stopped_jobs: Mutex::default(),
             closed: AtomicBool::new(false),
         }))
     }
@@ -613,6 +617,9 @@ impl McpHost {
     fn track(&self, record: McpRequestRecord) -> CancellationToken {
         let cancel = CancellationToken::new();
         let mut requests = lock(&self.requests);
+        if lock(&self.stopped_jobs).contains(&record.job_id) {
+            cancel.cancel();
+        }
         if requests.len() >= MAX_REQUEST_RECORDS {
             if let Some(oldest_finished) = requests
                 .iter()
@@ -642,17 +649,17 @@ impl McpHost {
         }
     }
 
-    /// Asks the open calls of the job `job_id` to stop. `None` when the host has no call of that job, else
-    /// whether an open one had been asked before.
+    /// Asks the open calls of the job `job_id` to stop, and every call of it tracked from now on. `None`
+    /// when no call of the job is open, else whether one had been asked before.
     pub(crate) fn cancel_job(&self, job_id: Uuid) -> Option<bool> {
         let requests = lock(&self.requests);
+        lock(&self.stopped_jobs).insert(job_id);
         let mut asked_before = None;
-        for tracked in requests.iter().filter(|tracked| tracked.record.job_id == job_id) {
-            let open = tracked.record.finished_at.is_none();
-            asked_before = Some(asked_before == Some(true) || (open && tracked.cancel.is_cancelled()));
-            if open {
-                tracked.cancel.cancel();
-            }
+        for tracked in requests.iter().filter(|tracked| {
+            tracked.record.job_id == job_id && tracked.record.finished_at.is_none()
+        }) {
+            asked_before = Some(asked_before == Some(true) || tracked.cancel.is_cancelled());
+            tracked.cancel.cancel();
         }
         asked_before
     }
@@ -1013,6 +1020,7 @@ pub(crate) mod tests {
             scope,
             servers: Mutex::default(),
             requests: Mutex::default(),
+            stopped_jobs: Mutex::default(),
             closed: AtomicBool::new(false),
         });
         (host, rows)
@@ -1170,6 +1178,23 @@ pub(crate) mod tests {
         let outcome = running.await.expect("the job ends");
         assert_eq!(outcome.state, JobState::Cancelled);
         assert_eq!(host.status().requests[0].state, McpRequestState::CancelRequested);
+        host.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mcp_stop_told_between_calls_reaches_the_next_call() {
+        let (host, _rows) = probe_host(true).await;
+        let mut job = job("answer");
+        let first = host.run_tool_call(&job, Uuid::now_v7(), owner(&host, true)).await;
+        assert_eq!(first.state, JobState::Completed, "{:?}", first.error_message);
+
+        // The job runs again and the stop lands before the host has the new call.
+        assert_eq!(host.cancel_job(job.job_id), None);
+        job.job_inputs = Some(json!({"server_id": "probe", "tool": "act", "arguments": {"act": "ignore"}}));
+        let outcome = host.run_tool_call(&job, Uuid::now_v7(), owner(&host, true)).await;
+
+        assert_eq!(outcome.state, JobState::Cancelled);
+        assert_eq!(host.status().requests[1].state, McpRequestState::CancelRequested);
         host.shutdown().await;
     }
 
