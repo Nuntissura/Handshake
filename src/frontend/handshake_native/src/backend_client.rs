@@ -17275,6 +17275,7 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         let client = self.client.clone();
         let account = self.authenticated_context.clone();
         let body = spec.body.unwrap_or_default();
+        let limits_url = format!("{}/operator-chat/swarm/budget", self.base_url);
         self.runtime.spawn(async move {
             let result = post_operator_chat_json(&client, account.clone(), &spec.url, &body, OPERATOR_CHAT_LAUNCH_REQUEST_TIMEOUT)
                 .await
@@ -17283,9 +17284,17 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
                         .map_err(|e| AppError::Parse(e.to_string()))
                 })
                 .map_err(|e| e.to_string());
+            let error = result.as_ref().err().cloned();
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some(result);
             }
+            // The person has the answer. Now note for internal diagnostics how the launch ended and under which
+            // limits.
+            let limits = get_json(&client, account, &limits_url, &[]).await.ok();
+            crate::internal_diagnostics::record_open(crate::internal_diagnostics::launch_outcome_event(
+                error.as_deref(),
+                limits.as_ref(),
+            ));
         });
     }
 

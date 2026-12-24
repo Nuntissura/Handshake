@@ -50,6 +50,38 @@ pub enum DiagnosticCode {
     ResourceLimitRefused,
 }
 
+/// The resource limits in force and their use when a launch was answered. Numbers only. `None` is a limit that
+/// is not set, or a use that was never reported and so is not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResourceLimitFacts {
+    pub max_concurrent: u64,
+    pub max_concurrent_cold_starts: u64,
+    pub max_concurrent_work_units: Option<u64>,
+    pub max_lifetime_spawns: u64,
+    pub max_total_tokens: Option<u64>,
+    pub max_total_cost_micros: Option<u64>,
+    pub max_committed_memory_bytes: Option<u64>,
+    pub live_sessions: u64,
+    pub lifetime_spawns_remaining: u64,
+    pub committed_memory_bytes_remaining: Option<u64>,
+    pub tokens_used: Option<u64>,
+    pub cost_micros_used: Option<u64>,
+    /// Sessions and launches whose clean-up has not finished.
+    pub pending_cleanups: u64,
+}
+
+/// How a launch ended, as far as the app was told. `Unknown`: no answer came, so it may still run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalOutcome {
+    Completed,
+    Stopped,
+    Refused,
+    Failed,
+    Unknown,
+}
+
 /// The open diagnostic-event API accepts only these mechanical fields. There
 /// is deliberately no free-form payload, project id, path, prompt, or content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +97,10 @@ pub struct InternalDiagnosticEvent {
     pub duration_micros: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counter: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limits: Option<ResourceLimitFacts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<TerminalOutcome>,
 }
 
 impl InternalDiagnosticEvent {
@@ -81,6 +117,8 @@ impl InternalDiagnosticEvent {
             code,
             duration_micros: None,
             counter: None,
+            limits: None,
+            outcome: None,
         }
     }
 }

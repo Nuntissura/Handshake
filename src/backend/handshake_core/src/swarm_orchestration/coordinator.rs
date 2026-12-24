@@ -3458,6 +3458,26 @@ impl SwarmCoordinator {
         acc.cost_micros_used = acc.cost_micros_used.saturating_add(cost_micros);
     }
 
+    /// Tokens and cost reported since the program started. `None`: nothing was reported, so it is not known.
+    pub fn reported_usage(&self) -> (Option<u64>, Option<u64>) {
+        let acc = self.inner.accounting.lock().expect("accounting poisoned");
+        let reported = |used: u64| (used > 0).then_some(used);
+        (reported(acc.tokens_used), reported(acc.cost_micros_used))
+    }
+
+    /// Sessions and launches whose clean-up has not finished and is still to be tried again.
+    pub fn pending_cleanup_count(&self) -> usize {
+        let sessions = self
+            .inner
+            .registry
+            .lock()
+            .expect("registry poisoned")
+            .values()
+            .filter(|handle| handle.cleanup.is_some())
+            .count();
+        sessions + self.inner.orphan_cleanups.lock().expect("orphan cleanups poisoned").len()
+    }
+
     /// Snapshot of remaining budget across every dimension.
     pub fn remaining(&self) -> BudgetRemaining {
         let budget = self.inner.budget();
