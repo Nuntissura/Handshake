@@ -17711,8 +17711,14 @@ async fn post_operator_chat_json(
             (1..=64).contains(&code.len())
                 && code.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
         });
+        // A stopped chat message names the run that holds it, so that the chat can go on from it.
+        let run = answer["run_id"].as_str().filter(|run| {
+            (1..=200).contains(&run.len())
+                && run.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        });
         return Err(AppError::Http(format!(
-            "operator-chat request failed with status {status}{}",
+            "operator-chat request failed with status {status}{}{}",
+            run.map(|run| format!(" for run {run}")).unwrap_or_default(),
             code.map(|code| format!(" ({code})")).unwrap_or_default()
         )));
     }

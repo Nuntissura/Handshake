@@ -149,6 +149,7 @@ impl CanvasBoardSurface {
 
         let mut event = None;
         let menu = ContextMenu::new("canvas").items(canvas_node_context_items(&placement.state));
+        crate::context_menu::offer_to_model(&resp);
         if let Some(confirmed_id) = menu.show_on(&resp) {
             if let Some(action) = canvas_node_action_for_id(confirmed_id, &placement.state) {
                 if let Some(e) = self.event_for(action, placement) {

@@ -145,6 +145,7 @@ impl DrawerSurface {
         let mut event = None;
         let menu = ContextMenu::new("drawer")
             .items(drawer_item_context_items(&card.state, &self.open_panes));
+        crate::context_menu::offer_to_model(&resp);
         if let Some(confirmed_id) = menu.show_on(&resp) {
             if let Some(action) = drawer_item_action_for_id(confirmed_id, &card.state) {
                 event = Some(self.event_for(action, card));

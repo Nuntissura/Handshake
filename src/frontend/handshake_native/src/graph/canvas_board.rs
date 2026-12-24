@@ -2538,11 +2538,12 @@ impl LoomCanvasBoard {
                 // A small text field + 'Place' button emit the SAME PlaceBlock event the drop path produces,
                 // so the place behavior is reachable on every backend (the contract's documented fallback).
                 ui.separator();
-                let field = ui.add(
+                let mut field = ui.add(
                     egui::TextEdit::singleline(&mut self.place_block_input)
                         .desired_width(120.0)
                         .hint_text("block id"),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut field, &mut self.place_block_input);
                 emit_text_field_node(
                     ui,
                     field.id,
@@ -2949,6 +2950,16 @@ impl LoomCanvasBoard {
                         .flatten()
                 })
                 .filter(|pos| rect.contains(*pos))
+            })
+            .or_else(|| {
+                // The same menu for a card a model names.
+                self.placements
+                    .iter()
+                    .find(|card| {
+                        let id = egui::Id::new(placement_author_id(&card.placement_id));
+                        crate::context_menu::model_asked(ui.ctx(), id)
+                    })
+                    .map(|card| self.canvas_to_screen(card.canvas_center(), origin))
             });
         if let Some(screen) = secondary_click_pos {
             crate::context_menu::request_open(ui.ctx(), canvas_resp.id, screen);
@@ -3841,11 +3852,12 @@ impl LoomCanvasBoard {
                 .max_rect(editor_rect)
                 .layout(*ui.layout()),
         );
-        let output = egui::TextEdit::multiline(&mut self.editing_buffer)
+        let mut output = egui::TextEdit::multiline(&mut self.editing_buffer)
             .id(editor_id)
             .desired_width(editor_rect.width())
             .frame(false)
             .show(&mut child);
+        crate::mcp::accesskit_text_field(ui, &mut output.response, &mut self.editing_buffer);
         let resp = output.response;
         // Focus the editor on the first frame it appears so typing lands without an extra click.
         if !resp.has_focus() && ui.memory(|m| m.focused().is_none()) {
@@ -4060,6 +4072,7 @@ fn emit_placement_node(
         node.set_author_id(author.clone());
         node.set_label(label.clone());
         node.set_value(group_value.clone());
+        node.add_action(accesskit::Action::ShowContextMenu);
         if let Some(chip) = &loom_chip {
             node.set_description(chip.clone());
         }

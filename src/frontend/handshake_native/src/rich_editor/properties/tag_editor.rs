@@ -94,11 +94,12 @@ pub fn tag_editor(ui: &mut egui::Ui, state: &mut PropertiesState, palette: &HsPa
         // The add affordance: a `+` button that opens an inline TextEdit; Enter/blur adds the tag.
         match state.new_tag_input.take() {
             Some(mut buf) => {
-                let resp = ui.add(
+                let mut resp = ui.add(
                     egui::TextEdit::singleline(&mut buf)
                         .desired_width(100.0)
                         .hint_text("new tag"),
                 );
+                let set = crate::mcp::accesskit_text_field(ui, &mut resp, &mut buf);
                 emit_node_author(
                     ui.ctx(),
                     resp.id,
@@ -110,7 +111,7 @@ pub fn tag_editor(ui: &mut egui::Ui, state: &mut PropertiesState, palette: &HsPa
                     state.new_tag_focus_pending = false;
                 }
                 let enter = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let commit = resp.lost_focus() || enter;
+                let commit = resp.lost_focus() || enter || set;
                 if commit {
                     // Add the typed tag (no-op for blank/duplicate) and close the input.
                     if !buf.trim().is_empty() {

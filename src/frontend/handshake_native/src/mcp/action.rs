@@ -925,6 +925,34 @@ pub fn accesskit_string_set_value(ui: &egui::Ui, widget_id: egui::Id) -> Option<
     replacement
 }
 
+/// Offer `SetValue` on a text field. A received value replaces `text` and marks the response changed,
+/// so the caller treats it like typing. True when the text was replaced, for a field that is only taken
+/// over when it loses the focus. Every field a person types into calls this, password fields aside.
+pub fn accesskit_text_field(ui: &egui::Ui, response: &mut egui::Response, text: &mut String) -> bool {
+    let node = response.id;
+    accesskit_text_field_at(ui, node, response, text)
+}
+
+/// [`accesskit_text_field`] for a field whose addressed node is not the edit widget's own.
+pub fn accesskit_text_field_at(
+    ui: &egui::Ui,
+    node: egui::Id,
+    response: &mut egui::Response,
+    text: &mut String,
+) -> bool {
+    if !response.enabled() {
+        return false;
+    }
+    ui.ctx().accesskit_node_builder(node, |builder| builder.add_action(accesskit::Action::SetValue));
+    let Some(value) = accesskit_string_set_value(ui, node) else {
+        return false;
+    };
+    *text = value;
+    response.mark_changed();
+    ui.ctx().request_repaint();
+    true
+}
+
 fn build_action_request_for_node(
     node: &crate::accessibility::UiTreeNode,
     author_id: &str,

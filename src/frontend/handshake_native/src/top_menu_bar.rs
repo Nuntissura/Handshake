@@ -2478,6 +2478,7 @@ impl EditorStatusSegments {
             EditorSegment::LanguageMode => {} // language change is the left-click picker
         }
 
+        crate::context_menu::offer_to_model(response);
         let confirmed = menu.show_on(response)?;
         // Segment-specific quick actions first; fall back to the shared status-bar mapping.
         match confirmed {

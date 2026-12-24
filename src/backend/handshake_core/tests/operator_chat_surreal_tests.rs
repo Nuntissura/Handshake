@@ -7676,12 +7676,12 @@ async fn operator_chat_answer_is_shown_while_it_is_written_and_stopped_between_t
         let stopping = send("POST", &stop, json!({})).await;
         assert_eq!(stopping, (StatusCode::OK, json!({"status": "stopping"})));
     });
-    assert_eq!(ended, (StatusCode::CONFLICT, json!({"error": "chat_stopped"})));
+    let run_id = harness.probe.run_id().expect("launched run");
+    assert_eq!(ended, (StatusCode::CONFLICT, json!({"error": "chat_stopped", "run_id": run_id})));
     assert_eq!(send("POST", &stop, json!({})).await, not_running);
     let written = send("GET", &answer, Value::Null).await;
     assert_eq!(written, (StatusCode::OK, json!({"text": "The first line.\n", "end": "cancelled"})));
 
-    let run_id = harness.probe.run_id().expect("launched run");
     let (_, transcript) =
         send("GET", &format!("/operator-chat/transcript/{run_id}"), Value::Null).await;
     let shown = transcript["rows"]

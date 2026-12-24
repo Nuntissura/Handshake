@@ -636,7 +636,7 @@ impl DrawerCard {
         // A card-body RIGHT-CLICK opens the SAME menu id as the overflow-button CLICK (AC-024-2). The
         // overflow click is handled by `Popup::menu`'s native toggle below (the overflow button is its own
         // foreground Area, so its `clicked()` reads reliably); the right-click opens the id explicitly.
-        if resp.secondary_clicked() {
+        if resp.secondary_clicked() || crate::context_menu::requested_by_model(ui.ctx(), resp.id) {
             egui::Popup::open_id(ui.ctx(), menu_popup_id);
         }
         let menu = self.action_menu();

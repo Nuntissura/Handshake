@@ -11,7 +11,7 @@ use crate::operator_chat_pane::{
     FolderCheck, FolderOffer, LaunchCell, MadeProfileCell, ModelsCell, OperatorChatBackend,
     OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell, CHOOSE_FOLDER_WIDTH,
     BEGINS_NEW_CHAT, CHAT_STOPPED, CONTINUES_CHAT, FOLDER_PURPOSE, NO_MODEL_HINT, OLDER_LEFT_OUT,
-    PREVIOUS_CHAT_UNAVAILABLE, PROFILE_NOT_MADE, STOPPED_ANSWER,
+    PREVIOUS_CHAT_UNAVAILABLE, PROFILE_NOT_MADE, STOPPED_ANSWER, STOPPED_UNSTORED, stopped_run,
 };
 use crate::theme::HsPalette;
 
@@ -306,7 +306,13 @@ impl ChatRoute {
                         "The backend did not say which run this was. {SEE_EARLIER}"
                     )),
                     Err(error) if error.contains(CHAT_STOPPED) => {
-                        self.note = Some(STOPPED_ANSWER.to_owned());
+                        self.note = Some(match stopped_run(&error) {
+                            Some(run_id) => {
+                                self.previous_run_id = Some(run_id.to_owned());
+                                STOPPED_ANSWER.to_owned()
+                            }
+                            None => STOPPED_UNSTORED.to_owned(),
+                        });
                         Ok(End::Stopped(pending.live.text().to_owned()))
                     }
                     Err(error) => {
@@ -549,11 +555,12 @@ impl ChatRoute {
                 ui.label(egui::RichText::new("Folder").color(palette.text));
                 // The field leaves room for the button beside it.
                 let width = if empty { (ui.available_width() - CHOOSE_FOLDER_WIDTH).max(80.0) } else { f32::INFINITY };
-                let folder = ui.add(
+                let mut folder = ui.add(
                     egui::TextEdit::singleline(&mut self.folder)
                         .id_salt(FOLDER_AUTHOR_ID)
                         .desired_width(width),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut folder, &mut self.folder);
                 if folder.changed() {
                     self.kept = crate::person_view::keep_chat_folder(ui.ctx(), KEPT_CHAT, &self.folder);
                 }

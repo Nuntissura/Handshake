@@ -248,7 +248,7 @@ fn two_workspaces_route_terminal_and_model_seed_to_their_own_canonical_roots() {
     assert!(app.dispatch_palette_action_for_test(CMD_MODEL_SESSION_LAUNCH_WORKSPACE));
     assert_eq!(
         app.model_session_workspace_folder_for_test(),
-        Some(expected_a.as_str())
+        Some(shown(&expected_a))
     );
     app.close_model_session_launch_dialog_for_test();
 
@@ -267,8 +267,13 @@ fn two_workspaces_route_terminal_and_model_seed_to_their_own_canonical_roots() {
     assert!(app.dispatch_palette_action_for_test(CMD_MODEL_SESSION_LAUNCH_WORKSPACE));
     assert_eq!(
         app.model_session_workspace_folder_for_test(),
-        Some(expected_b.as_str())
+        Some(shown(&expected_b))
     );
+}
+
+/// A folder as the person sees it: without the Windows prefix of a resolved path.
+fn shown(folder: &str) -> &str {
+    folder.strip_prefix(r"\\?\").unwrap_or(folder)
 }
 
 #[test]
@@ -294,7 +299,7 @@ fn model_launch_request_keeps_the_workspace_captured_when_dialog_opened() {
     assert_eq!(request.workspace_id, "workspace-a");
     assert_eq!(
         request.workspace_folder,
-        root_a.to_str().expect("Unicode root A")
+        shown(root_a.to_str().expect("Unicode root A"))
     );
     assert_ne!(
         request.workspace_folder,

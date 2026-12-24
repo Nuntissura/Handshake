@@ -207,12 +207,13 @@ pub fn show_find_panel(
             if state.with_replace {
                 ui.horizontal(|ui| {
                     let mut replacement = state.replacement.clone();
-                    let repl_resp = ui.add(
+                    let mut repl_resp = ui.add(
                         egui::TextEdit::singleline(&mut replacement)
                             .id(egui::Id::new("replace-input-field"))
                             .desired_width(180.0)
                             .hint_text("Replace"),
                     );
+                    crate::mcp::accesskit_text_field(ui, &mut repl_resp, &mut replacement);
                     emit_node(
                         ui,
                         repl_resp.id,

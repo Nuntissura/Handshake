@@ -646,6 +646,44 @@ fn live_frame_snapshot_contains_chrome_panes_and_toggle_in_stable_order() {
     );
 }
 
+/// A model fills in what a person types: every text field on screen, in the shell and in the dialogs
+/// opened over it, offers `SetValue`. Password fields are the exception and carry their own role.
+#[test]
+fn every_text_field_of_the_open_dialogs_offers_set_value() {
+    let dialogs: [(&str, fn(&mut HandshakeApp)); 3] = [
+        ("settings", HandshakeApp::open_settings),
+        ("quick switcher", HandshakeApp::open_quick_switcher),
+        ("command palette", HandshakeApp::open_command_palette),
+    ];
+    let mut without = Vec::new();
+    for (dialog, open) in dialogs {
+        let mut harness =
+            Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
+        harness.run();
+        open(harness.state_mut());
+        harness.run();
+        harness.run();
+        let root = harness.root();
+        let mut fields = 0;
+        for node in root.children_recursive() {
+            let ak = node.accesskit_node();
+            if !matches!(
+                format!("{:?}", ak.role()).as_str(),
+                "TextInput" | "MultilineTextInput" | "SearchInput"
+            ) || ak.is_disabled()
+            {
+                continue;
+            }
+            fields += 1;
+            if !ak.data().supports_action(egui::accesskit::Action::SetValue) {
+                without.push(format!("{dialog}: {:?}", ak.author_id()));
+            }
+        }
+        assert!(fields > 0, "the {dialog} shows a text field");
+    }
+    assert!(without.is_empty(), "text fields without SetValue: {without:#?}");
+}
+
 // ── FIX-B (MT-018 AC13): the settings dialog emits the CORRECT AccessKit ROLES on its controls ───────
 //
 // MT-025 proved chrome/pane/tab/lock roles live, but nothing proved the MT-018 settings dialog's own
@@ -778,7 +816,7 @@ fn settings_dialog_controls_carry_correct_accesskit_roles() {
 }
 
 #[test]
-fn settings_persistence_retry_is_enabled_and_recovers_through_accesskit() {
+fn settings_load_that_times_out_once_is_retried_by_itself_without_a_notice() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -806,35 +844,18 @@ fn settings_persistence_retry_is_enabled_and_recovers_through_accesskit() {
         Some("backend temporarily unavailable")
     );
 
-    let retry = harness
+    assert_eq!(
+        harness.state().settings_problem_line(),
+        None,
+        "one failed try is not worth a line"
+    );
+    assert!(harness
         .root()
         .children_recursive()
-        .find(|node| {
-            node.accesskit_node().author_id()
-                == Some(handshake_native::settings_dialog::SETTINGS_PERSIST_RETRY_AUTHOR_ID)
-        })
-        .expect("visible Settings failure exposes its stable retry control");
-    let retry_node = retry.accesskit_node();
-    assert!(
-        !retry_node.is_disabled(),
-        "the visible Settings retry button must remain steerable through canonical AccessKit"
-    );
-    assert!(
-        retry_node
-            .data()
-            .supports_action(egui::accesskit::Action::Click),
-        "the Settings retry button must advertise Click"
-    );
-    let retry_id = retry_node.id();
-    harness.event(egui::Event::AccessKitActionRequest(
-        egui::accesskit::ActionRequest {
-            action: egui::accesskit::Action::Click,
-            target: retry_id,
-            data: None,
-        },
-    ));
+        .all(|node| node.accesskit_node().author_id()
+            != Some(handshake_native::settings_dialog::SETTINGS_PERSIST_ERROR_AUTHOR_ID)));
 
-    for _ in 0..50 {
+    for _ in 0..500 {
         harness.run_steps(1);
         if harness.state().settings_persist_error().is_none()
             && load_calls.load(std::sync::atomic::Ordering::SeqCst) >= 2
@@ -845,11 +866,11 @@ fn settings_persistence_retry_is_enabled_and_recovers_through_accesskit() {
     }
     assert!(
         harness.state().settings_persist_error().is_none(),
-        "the AccessKit retry must dispatch the real Settings recovery path"
+        "the load is tried again without anybody asking"
     );
     assert_eq!(
         load_calls.load(std::sync::atomic::Ordering::SeqCst),
         2,
-        "one failed load plus one operator retry"
+        "one failed load plus one try by itself"
     );
 }

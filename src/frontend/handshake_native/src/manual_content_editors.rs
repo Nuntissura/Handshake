@@ -1070,8 +1070,9 @@ stored text takes its place; the app waits up to 330 seconds.\n\
 The model also gets the earlier messages of the chat, a cloud model too. When they no longer fit, the oldest stay \
 out and runtime-chat-note says so. \"New chat\" (runtime-chat-new-chat, in Operator Chat operator-chat.action.new-chat) \
 begins without them, and so does every new sign-in: older chats can then be read, but not continued. \"Stop\" beside Send (runtime-chat-cancel, in Operator Chat \
-operator-chat.action.stop) ends the running answer in the backend, and the run counts as cancelled. The stopped \
-message does not go along with later ones. When no answer comes, runtime-chat-note says why.\n\n\
+operator-chat.action.stop) ends the running answer in the backend, and the run counts as cancelled. The chat goes \
+on: the next message takes along the stopped message and what was written of its answer. When no answer comes, \
+runtime-chat-note says why.\n\n\
 Operator Chat (runtime-chat-open-operator-chat, or RUN > Open Operator Chat) does the same with more choices. \
 It reads the sessions and models by itself, and \"Your chat in this workspace\" is already chosen; that session \
 belongs to you and this workspace alone. Choose a model row, check the folder, write the prompt and choose \

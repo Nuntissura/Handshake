@@ -1548,6 +1548,16 @@ impl LoomGraphView {
                         .flatten()
                 })
                 .filter(|pos| rect.contains(*pos))
+            })
+            .or_else(|| {
+                // The same menu for a node a model names.
+                self.nodes
+                    .iter()
+                    .find(|node| {
+                        let id = egui::Id::new(node_author_id(&node.block_id));
+                        crate::context_menu::model_asked(ui.ctx(), id)
+                    })
+                    .map(|node| self.to_screen(node.pos(), center))
             });
         if let Some(pos) = secondary_click_pos {
             crate::context_menu::request_open(ui.ctx(), canvas_resp.id, pos);
@@ -2201,6 +2211,7 @@ fn emit_node_accesskit(
         n.set_label(label.clone());
         n.add_action(accesskit::Action::Click);
         n.add_action(accesskit::Action::Focus);
+        n.add_action(accesskit::Action::ShowContextMenu);
         n.set_bounds(accesskit::Rect {
             x0: f64::from(bounds.min.x),
             y0: f64::from(bounds.min.y),

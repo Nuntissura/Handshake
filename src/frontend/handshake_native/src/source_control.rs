@@ -197,6 +197,7 @@ impl SourceControlPanel {
 
         let mut event = None;
         let menu = ContextMenu::new("scm").items(source_control_context_items(&row.state()));
+        crate::context_menu::offer_to_model(&resp);
         if let Some(confirmed_id) = menu.show_on(&resp) {
             if let Some(action) = source_control_action_for_id(confirmed_id, &row.state()) {
                 event = Some(self.event_for(action, row));

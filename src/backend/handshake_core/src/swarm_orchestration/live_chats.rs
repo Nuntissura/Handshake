@@ -3,7 +3,7 @@
 //! in memory; what counts is the stored answer.
 
 use std::collections::hash_map::{Entry, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use uuid::Uuid;
@@ -33,6 +33,8 @@ struct LiveChat {
     scope: ExactResourceScopeAttribution,
     stop: CancellationToken,
     written: Mutex<Written>,
+    /// The run that holds the message, once it is stored.
+    run_id: OnceLock<String>,
 }
 
 impl LiveChat {
@@ -57,7 +59,7 @@ impl LiveChats {
         self: &Arc<Self>, launch_id: Uuid, scope: &ExactResourceScopeAttribution,
     ) -> Option<LiveAnswer> {
         let chat = Arc::new(LiveChat {
-            scope: scope.clone(), stop: CancellationToken::new(), written: Mutex::default(),
+            scope: scope.clone(), stop: CancellationToken::new(), written: Mutex::default(), run_id: OnceLock::new(),
         });
         match self.chats().entry(launch_id) {
             Entry::Occupied(_) => return None,
@@ -81,6 +83,11 @@ impl LiveChats {
         Some(written)
     }
 
+    /// The run of a launch of this login whose message is stored: a chat goes on from it, also after a stop.
+    pub(crate) fn run_id(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> Option<String> {
+        self.chat(launch_id, scope)?.run_id.get().cloned()
+    }
+
     fn chat(&self, launch_id: Uuid, scope: &ExactResourceScopeAttribution) -> Option<Arc<LiveChat>> {
         self.chats().get(&launch_id).filter(|chat| chat.scope == *scope).cloned()
     }
@@ -102,6 +109,9 @@ impl LiveAnswer {
 
     pub(crate) async fn until_stop_asked(&self) { self.chat.stop.cancelled().await }
 
+    /// The message of this launch is stored in the run `run_id`.
+    pub(crate) fn stored(&self, run_id: &str) { let _ = self.chat.run_id.set(run_id.to_owned()); }
+
     /// Adds the next part of the answer.
     pub(crate) fn write(&self, part: &str) { self.chat.write(part, None); }
 
@@ -112,6 +122,9 @@ impl LiveAnswer {
         let chat = Arc::clone(&self.chat);
         Arc::new(move |part: &str| chat.write(part, until))
     }
+
+    /// What is written so far.
+    pub(crate) fn written_text(&self) -> String { self.chat.written().text.clone() }
 
     /// Nothing more will come.
     pub(crate) fn end(&self, how: &'static str) { self.chat.written().end.get_or_insert(how); }

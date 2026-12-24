@@ -8177,7 +8177,8 @@ impl AtelierPanelRuntime {
 
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("Default landing tab").color(palette.text));
-                        let response = ui.text_edit_singleline(&mut state.settings_landing_tab);
+                        let mut response = ui.text_edit_singleline(&mut state.settings_landing_tab);
+                        crate::mcp::accesskit_text_field(ui, &mut response, &mut state.settings_landing_tab);
                         emit_value_node(
                             ui.ctx(),
                             response.id,
@@ -8188,7 +8189,8 @@ impl AtelierPanelRuntime {
                         );
 
                         ui.label(egui::RichText::new("CastKit book mode").color(palette.text));
-                        let response = ui.text_edit_singleline(&mut state.settings_ckc_book_mode);
+                        let mut response = ui.text_edit_singleline(&mut state.settings_ckc_book_mode);
+                        crate::mcp::accesskit_text_field(ui, &mut response, &mut state.settings_ckc_book_mode);
                         emit_value_node(
                             ui.ctx(),
                             response.id,
@@ -8201,8 +8203,9 @@ impl AtelierPanelRuntime {
 
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("PoseKit framing preset").color(palette.text));
-                        let response =
+                        let mut response =
                             ui.text_edit_singleline(&mut state.settings_pose_framing_preset);
+                        crate::mcp::accesskit_text_field(ui, &mut response, &mut state.settings_pose_framing_preset);
                         emit_value_node(
                             ui.ctx(),
                             response.id,
@@ -8213,7 +8216,8 @@ impl AtelierPanelRuntime {
                         );
 
                         ui.label(egui::RichText::new("PoseKit lens mm").color(palette.text));
-                        let response = ui.text_edit_singleline(&mut state.settings_pose_lens_mm);
+                        let mut response = ui.text_edit_singleline(&mut state.settings_pose_lens_mm);
+                        crate::mcp::accesskit_text_field(ui, &mut response, &mut state.settings_pose_lens_mm);
                         emit_value_node(
                             ui.ctx(),
                             response.id,
@@ -8229,7 +8233,8 @@ impl AtelierPanelRuntime {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("PoseKit padding px").color(palette.text));
                         ui.label(egui::RichText::new("Top").color(palette.text_subtle));
-                        let top = ui.text_edit_singleline(&mut state.settings_pose_padding_top);
+                        let mut top = ui.text_edit_singleline(&mut state.settings_pose_padding_top);
+                        crate::mcp::accesskit_text_field(ui, &mut top, &mut state.settings_pose_padding_top);
                         emit_value_node(
                             ui.ctx(),
                             top.id,
@@ -8239,7 +8244,8 @@ impl AtelierPanelRuntime {
                             &state.settings_pose_padding_top,
                         );
                         ui.label(egui::RichText::new("Right").color(palette.text_subtle));
-                        let right = ui.text_edit_singleline(&mut state.settings_pose_padding_right);
+                        let mut right = ui.text_edit_singleline(&mut state.settings_pose_padding_right);
+                        crate::mcp::accesskit_text_field(ui, &mut right, &mut state.settings_pose_padding_right);
                         emit_value_node(
                             ui.ctx(),
                             right.id,
@@ -8249,8 +8255,9 @@ impl AtelierPanelRuntime {
                             &state.settings_pose_padding_right,
                         );
                         ui.label(egui::RichText::new("Bottom").color(palette.text_subtle));
-                        let bottom =
+                        let mut bottom =
                             ui.text_edit_singleline(&mut state.settings_pose_padding_bottom);
+                        crate::mcp::accesskit_text_field(ui, &mut bottom, &mut state.settings_pose_padding_bottom);
                         emit_value_node(
                             ui.ctx(),
                             bottom.id,
@@ -8260,7 +8267,8 @@ impl AtelierPanelRuntime {
                             &state.settings_pose_padding_bottom,
                         );
                         ui.label(egui::RichText::new("Left").color(palette.text_subtle));
-                        let left = ui.text_edit_singleline(&mut state.settings_pose_padding_left);
+                        let mut left = ui.text_edit_singleline(&mut state.settings_pose_padding_left);
+                        crate::mcp::accesskit_text_field(ui, &mut left, &mut state.settings_pose_padding_left);
                         emit_value_node(
                             ui.ctx(),
                             left.id,
@@ -8304,8 +8312,9 @@ impl AtelierPanelRuntime {
 
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("Ingest batch tags").color(palette.text));
-                        let response =
+                        let mut response =
                             ui.text_edit_singleline(&mut state.settings_ingest_batch_tags);
+                        crate::mcp::accesskit_text_field(ui, &mut response, &mut state.settings_ingest_batch_tags);
                         emit_value_node(
                             ui.ctx(),
                             response.id,
@@ -8316,7 +8325,8 @@ impl AtelierPanelRuntime {
                         );
 
                         ui.label(egui::RichText::new("Ingest policy").color(palette.text));
-                        let response = ui.text_edit_singleline(&mut state.settings_ingest_policy);
+                        let mut response = ui.text_edit_singleline(&mut state.settings_ingest_policy);
+                        crate::mcp::accesskit_text_field(ui, &mut response, &mut state.settings_ingest_policy);
                         emit_value_node(
                             ui.ctx(),
                             response.id,
@@ -8681,10 +8691,11 @@ impl AtelierPanelRuntime {
                     );
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("Actor").color(palette.text));
-                        let actor = ui.add_enabled(
+                        let mut actor = ui.add_enabled(
                             !claim_pending,
                             egui::TextEdit::singleline(&mut state.model_ops_actor_id),
                         );
+                        crate::mcp::accesskit_text_field(ui, &mut actor, &mut state.model_ops_actor_id);
                         if actor.changed() && !claim_pending {
                             state.model_ops_claim = None;
                             state.model_ops_claim_observer = None;
@@ -8698,10 +8709,11 @@ impl AtelierPanelRuntime {
                             &state.model_ops_actor_id,
                         );
                         ui.label(egui::RichText::new("Session").color(palette.text));
-                        let session = ui.add_enabled(
+                        let mut session = ui.add_enabled(
                             !claim_pending,
                             egui::TextEdit::singleline(&mut state.model_ops_session_id),
                         );
+                        crate::mcp::accesskit_text_field(ui, &mut session, &mut state.model_ops_session_id);
                         if session.changed() && !claim_pending {
                             state.model_ops_claim = None;
                             state.model_ops_claim_observer = None;
@@ -8717,10 +8729,11 @@ impl AtelierPanelRuntime {
                     });
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("Thread").color(palette.text));
-                        let thread = ui.add_enabled(
+                        let mut thread = ui.add_enabled(
                             !claim_pending,
                             egui::TextEdit::singleline(&mut state.model_ops_thread_id),
                         );
+                        crate::mcp::accesskit_text_field(ui, &mut thread, &mut state.model_ops_thread_id);
                         if thread.changed() && !claim_pending {
                             state.model_ops_claim = None;
                             state.model_ops_claim_observer = None;
@@ -8734,7 +8747,8 @@ impl AtelierPanelRuntime {
                             &state.model_ops_thread_id,
                         );
                         ui.label(egui::RichText::new("Lease").color(palette.text));
-                        let lease = ui.text_edit_singleline(&mut state.model_ops_lease_id);
+                        let mut lease = ui.text_edit_singleline(&mut state.model_ops_lease_id);
+                        crate::mcp::accesskit_text_field(ui, &mut lease, &mut state.model_ops_lease_id);
                         emit_value_node(
                             ui.ctx(),
                             lease.id,
@@ -8746,10 +8760,11 @@ impl AtelierPanelRuntime {
                     });
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("TTL").color(palette.text));
-                        let ttl = ui.add_enabled(
+                        let mut ttl = ui.add_enabled(
                             !claim_pending,
                             egui::TextEdit::singleline(&mut state.model_ops_ttl_seconds),
                         );
+                        crate::mcp::accesskit_text_field(ui, &mut ttl, &mut state.model_ops_ttl_seconds);
                         if ttl.changed() && !claim_pending {
                             state.model_ops_claim = None;
                             state.model_ops_claim_observer = None;
@@ -8763,7 +8778,8 @@ impl AtelierPanelRuntime {
                             &state.model_ops_ttl_seconds,
                         );
                         ui.label(egui::RichText::new("Action").color(palette.text));
-                        let action = ui.text_edit_singleline(&mut state.model_ops_action_id);
+                        let mut action = ui.text_edit_singleline(&mut state.model_ops_action_id);
+                        crate::mcp::accesskit_text_field(ui, &mut action, &mut state.model_ops_action_id);
                         emit_value_node(
                             ui.ctx(),
                             action.id,
@@ -8773,8 +8789,9 @@ impl AtelierPanelRuntime {
                             &state.model_ops_action_id,
                         );
                         ui.label(egui::RichText::new("Receipt status").color(palette.text));
-                        let receipt_status =
+                        let mut receipt_status =
                             ui.text_edit_singleline(&mut state.model_ops_receipt_status);
+                        crate::mcp::accesskit_text_field(ui, &mut receipt_status, &mut state.model_ops_receipt_status);
                         emit_value_node(
                             ui.ctx(),
                             receipt_status.id,
@@ -8786,8 +8803,9 @@ impl AtelierPanelRuntime {
                     });
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("Error class").color(palette.text));
-                        let error_class =
+                        let mut error_class =
                             ui.text_edit_singleline(&mut state.model_ops_receipt_error_class);
+                        crate::mcp::accesskit_text_field(ui, &mut error_class, &mut state.model_ops_receipt_error_class);
                         emit_value_node(
                             ui.ctx(),
                             error_class.id,
@@ -8797,8 +8815,9 @@ impl AtelierPanelRuntime {
                             &state.model_ops_receipt_error_class,
                         );
                         ui.label(egui::RichText::new("Recovery hint").color(palette.text));
-                        let recovery_hint =
+                        let mut recovery_hint =
                             ui.text_edit_singleline(&mut state.model_ops_receipt_recovery_hint);
+                        crate::mcp::accesskit_text_field(ui, &mut recovery_hint, &mut state.model_ops_receipt_recovery_hint);
                         emit_value_node(
                             ui.ctx(),
                             recovery_hint.id,
@@ -11383,7 +11402,8 @@ impl AtelierPanelRuntime {
                 );
                 ui.separator();
                 ui.horizontal(|ui| {
-                    let create_name = ui.text_edit_singleline(&mut state.ckc_new_display_name);
+                    let mut create_name = ui.text_edit_singleline(&mut state.ckc_new_display_name);
+                    crate::mcp::accesskit_text_field(ui, &mut create_name, &mut state.ckc_new_display_name);
                     if create_name.changed() { state.ckc_create_request = None; }
                     emit_node(
                         ui.ctx(),
@@ -12119,8 +12139,9 @@ impl AtelierPanelRuntime {
             ui.add_space(8.0);
             let cursor_before = egui::TextEdit::load_state(ui.ctx(), ui.next_auto_id())
                 .and_then(|edit| edit.cursor.char_range());
-            let output = egui::TextEdit::multiline(&mut character.sheet_editor_text)
+            let mut output = egui::TextEdit::multiline(&mut character.sheet_editor_text)
                 .desired_rows(15).lock_focus(true).show(ui);
+            crate::mcp::accesskit_text_field(ui, &mut output.response, &mut character.sheet_editor_text);
             let cursor_changed = output.response.has_focus() && cursor_before.is_some()
                 && cursor_before != output.cursor_range;
             let editor = output.response;
@@ -12262,8 +12283,9 @@ impl AtelierPanelRuntime {
         );
         let cursor_before = egui::TextEdit::load_state(ui.ctx(), ui.next_auto_id())
             .and_then(|edit| edit.cursor.char_range());
-        let output = egui::TextEdit::multiline(notes_buffer)
+        let mut output = egui::TextEdit::multiline(notes_buffer)
             .desired_rows(8).lock_focus(true).show(ui);
+        crate::mcp::accesskit_text_field(ui, &mut output.response, notes_buffer);
         let cursor_changed = output.response.has_focus() && cursor_before.is_some()
             && cursor_before != output.cursor_range;
         let notes = output.response;
@@ -12517,11 +12539,12 @@ impl AtelierPanelRuntime {
                     &story_ref_label,
                     false,
                 );
-                let story_editor = ui.add(
+                let mut story_editor = ui.add(
                     egui::TextEdit::multiline(&mut story.body_raw_text)
                         .desired_rows(2)
                         .lock_focus(true),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut story_editor, &mut story.body_raw_text);
                 emit_node(
                     ui.ctx(),
                     story_editor.id,
@@ -12730,7 +12753,8 @@ impl AtelierPanelRuntime {
                 );
 
                 ui.horizontal_wrapped(|ui| {
-                    let title = ui.text_edit_singleline(story_card_title);
+                    let mut title = ui.text_edit_singleline(story_card_title);
+                    crate::mcp::accesskit_text_field(ui, &mut title, story_card_title);
                     emit_node(
                         ui.ctx(),
                         title.id,
@@ -12810,11 +12834,12 @@ impl AtelierPanelRuntime {
                         }
                     }
                 });
-                let card_body = ui.add(
+                let mut card_body = ui.add(
                     egui::TextEdit::multiline(story_card_body)
                         .desired_rows(3)
                         .lock_focus(true),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut card_body, story_card_body);
                 emit_node(
                     ui.ctx(),
                     card_body.id,
@@ -12823,11 +12848,12 @@ impl AtelierPanelRuntime {
                     "CastKit story card body",
                     false,
                 );
-                let beat_editor = ui.add(
+                let mut beat_editor = ui.add(
                     egui::TextEdit::multiline(story_beat_text)
                         .desired_rows(2)
                         .lock_focus(true),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut beat_editor, story_beat_text);
                 emit_node(
                     ui.ctx(),
                     beat_editor.id,
@@ -13038,11 +13064,12 @@ impl AtelierPanelRuntime {
                         .color(palette.text_subtle),
                     );
                 }
-                let moodboard_editor = ui.add(
+                let mut moodboard_editor = ui.add(
                     egui::TextEdit::multiline(&mut moodboard.body_raw_text)
                         .desired_rows(5)
                         .lock_focus(true),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut moodboard_editor, &mut moodboard.body_raw_text);
                 emit_node(
                     ui.ctx(),
                     moodboard_editor.id,
@@ -13352,8 +13379,9 @@ impl AtelierPanelRuntime {
         ui.label(egui::RichText::new("Import raw sheet text").color(palette.text_subtle));
         let cursor_before = egui::TextEdit::load_state(ui.ctx(), ui.next_auto_id())
             .and_then(|edit| edit.cursor.char_range());
-        let output = egui::TextEdit::multiline(&mut state.ckc_import_text)
+        let mut output = egui::TextEdit::multiline(&mut state.ckc_import_text)
             .desired_rows(3).lock_focus(true).show(ui);
+        crate::mcp::accesskit_text_field(ui, &mut output.response, &mut state.ckc_import_text);
         let cursor_changed = output.response.has_focus() && cursor_before.is_some()
             && cursor_before != output.cursor_range;
         let import_editor = output.response;
@@ -13532,7 +13560,8 @@ impl AtelierPanelRuntime {
 
         ui.horizontal_wrapped(|ui| {
             ui.label("Field ID");
-            let field = ui.text_edit_singleline(&mut state.ckc_field_suggestion_id);
+            let mut field = ui.text_edit_singleline(&mut state.ckc_field_suggestion_id);
+            crate::mcp::accesskit_text_field(ui, &mut field, &mut state.ckc_field_suggestion_id);
             emit_node(
                 ui.ctx(),
                 field.id,
@@ -13647,7 +13676,8 @@ impl AtelierPanelRuntime {
         state: &mut AtelierPanelState,
     ) {
         ui.heading(egui::RichText::new("Search").color(palette.text));
-        let query = ui.text_edit_singleline(&mut state.ckc_search_query);
+        let mut query = ui.text_edit_singleline(&mut state.ckc_search_query);
+        crate::mcp::accesskit_text_field(ui, &mut query, &mut state.ckc_search_query);
         emit_node(
             ui.ctx(),
             query.id,
@@ -13656,7 +13686,8 @@ impl AtelierPanelRuntime {
             "CastKit fuzzy vector combined search query",
             false,
         );
-        let tags = ui.text_edit_singleline(&mut state.ckc_search_tags);
+        let mut tags = ui.text_edit_singleline(&mut state.ckc_search_tags);
+        crate::mcp::accesskit_text_field(ui, &mut tags, &mut state.ckc_search_tags);
         emit_node(
             ui.ctx(),
             tags.id,
@@ -13880,7 +13911,8 @@ impl AtelierPanelRuntime {
         ui.add_space(4.0);
         ui.label(egui::RichText::new("Tag note").color(palette.text));
         ui.horizontal(|ui| {
-            let tag = ui.text_edit_singleline(&mut state.ckc_tag_note_tag);
+            let mut tag = ui.text_edit_singleline(&mut state.ckc_tag_note_tag);
+            crate::mcp::accesskit_text_field(ui, &mut tag, &mut state.ckc_tag_note_tag);
             emit_node(
                 ui.ctx(),
                 tag.id,
@@ -13889,7 +13921,8 @@ impl AtelierPanelRuntime {
                 "CastKit tag note tag",
                 false,
             );
-            let scope = ui.text_edit_singleline(&mut state.ckc_tag_note_scope_ref);
+            let mut scope = ui.text_edit_singleline(&mut state.ckc_tag_note_scope_ref);
+            crate::mcp::accesskit_text_field(ui, &mut scope, &mut state.ckc_tag_note_scope_ref);
             emit_node(
                 ui.ctx(),
                 scope.id,
@@ -13899,11 +13932,12 @@ impl AtelierPanelRuntime {
                 false,
             );
         });
-        let note = ui.add(
+        let mut note = ui.add(
             egui::TextEdit::multiline(&mut state.ckc_tag_note_editor)
                 .desired_rows(2)
                 .lock_focus(true),
         );
+        crate::mcp::accesskit_text_field(ui, &mut note, &mut state.ckc_tag_note_editor);
         emit_node(
             ui.ctx(),
             note.id,
@@ -14290,7 +14324,8 @@ impl AtelierPanelRuntime {
         );
 
         ui.horizontal_wrapped(|ui| {
-            let kind = ui.text_edit_singleline(artifact_kind);
+            let mut kind = ui.text_edit_singleline(artifact_kind);
+            crate::mcp::accesskit_text_field(ui, &mut kind, artifact_kind);
             emit_node(
                 ui.ctx(),
                 kind.id,
@@ -14299,7 +14334,8 @@ impl AtelierPanelRuntime {
                 "Sheet artifact kind",
                 false,
             );
-            let artifact = ui.text_edit_singleline(artifact_ref);
+            let mut artifact = ui.text_edit_singleline(artifact_ref);
+            crate::mcp::accesskit_text_field(ui, &mut artifact, artifact_ref);
             emit_node(
                 ui.ctx(),
                 artifact.id,
@@ -14310,7 +14346,8 @@ impl AtelierPanelRuntime {
             );
         });
         ui.horizontal_wrapped(|ui| {
-            let manifest = ui.text_edit_singleline(manifest_ref);
+            let mut manifest = ui.text_edit_singleline(manifest_ref);
+            crate::mcp::accesskit_text_field(ui, &mut manifest, manifest_ref);
             emit_node(
                 ui.ctx(),
                 manifest.id,
@@ -14319,7 +14356,8 @@ impl AtelierPanelRuntime {
                 "Optional manifest_ref or Comfy receipt_ref",
                 false,
             );
-            let label_response = ui.text_edit_singleline(label);
+            let mut label_response = ui.text_edit_singleline(label);
+            crate::mcp::accesskit_text_field(ui, &mut label_response, label);
             emit_node(
                 ui.ctx(),
                 label_response.id,
@@ -14328,7 +14366,8 @@ impl AtelierPanelRuntime {
                 "Human label for this reusable sheet artifact",
                 false,
             );
-            let role = ui.text_edit_singleline(reuse_role);
+            let mut role = ui.text_edit_singleline(reuse_role);
+            crate::mcp::accesskit_text_field(ui, &mut role, reuse_role);
             emit_node(
                 ui.ctx(),
                 role.id,
@@ -14337,7 +14376,8 @@ impl AtelierPanelRuntime {
                 "Reuse role for downstream tools",
                 false,
             );
-            let actor = ui.text_edit_singleline(actor_id);
+            let mut actor = ui.text_edit_singleline(actor_id);
+            crate::mcp::accesskit_text_field(ui, &mut actor, actor_id);
             emit_value_node(
                 ui.ctx(),
                 actor.id,
@@ -14624,7 +14664,8 @@ impl AtelierPanelRuntime {
                 backend_mode,
             );
             ui.label(egui::RichText::new("actor").color(palette.text_subtle));
-            let actor = ui.text_edit_singleline(media_actor_id);
+            let mut actor = ui.text_edit_singleline(media_actor_id);
+            crate::mcp::accesskit_text_field(ui, &mut actor, media_actor_id);
             emit_node(
                 ui.ctx(),
                 actor.id,
@@ -14636,7 +14677,8 @@ impl AtelierPanelRuntime {
         });
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("album name").color(palette.text_subtle));
-            let name = ui.text_edit_singleline(album_create_name);
+            let mut name = ui.text_edit_singleline(album_create_name);
+            crate::mcp::accesskit_text_field(ui, &mut name, album_create_name);
             emit_node(
                 ui.ctx(),
                 name.id,
@@ -14646,7 +14688,8 @@ impl AtelierPanelRuntime {
                 false,
             );
             ui.label(egui::RichText::new("album tags").color(palette.text_subtle));
-            let tags = ui.text_edit_singleline(album_create_tags);
+            let mut tags = ui.text_edit_singleline(album_create_tags);
+            crate::mcp::accesskit_text_field(ui, &mut tags, album_create_tags);
             emit_node(
                 ui.ctx(),
                 tags.id,
@@ -14706,11 +14749,12 @@ impl AtelierPanelRuntime {
             }
         });
         ui.label(egui::RichText::new("album notes").color(palette.text_subtle));
-        let notes = ui.add(
+        let mut notes = ui.add(
             egui::TextEdit::multiline(album_create_notes)
                 .desired_rows(2)
                 .lock_focus(true),
         );
+        crate::mcp::accesskit_text_field(ui, &mut notes, album_create_notes);
         emit_node(
             ui.ctx(),
             notes.id,
@@ -15409,7 +15453,8 @@ impl AtelierPanelRuntime {
 
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("media IDs").color(palette.text_subtle));
-            let asset_ids = ui.text_edit_singleline(album_link_asset_ids);
+            let mut asset_ids = ui.text_edit_singleline(album_link_asset_ids);
+            crate::mcp::accesskit_text_field(ui, &mut asset_ids, album_link_asset_ids);
             emit_node(
                 ui.ctx(),
                 asset_ids.id,
@@ -15419,7 +15464,8 @@ impl AtelierPanelRuntime {
                 false,
             );
             ui.label(egui::RichText::new("source path").color(palette.text_subtle));
-            let source_path = ui.text_edit_singleline(album_link_source_path_ref);
+            let mut source_path = ui.text_edit_singleline(album_link_source_path_ref);
+            crate::mcp::accesskit_text_field(ui, &mut source_path, album_link_source_path_ref);
             emit_node(
                 ui.ctx(),
                 source_path.id,
@@ -15429,7 +15475,8 @@ impl AtelierPanelRuntime {
                 false,
             );
             ui.label(egui::RichText::new("source URL").color(palette.text_subtle));
-            let source_url = ui.text_edit_singleline(album_link_source_url_ref);
+            let mut source_url = ui.text_edit_singleline(album_link_source_url_ref);
+            crate::mcp::accesskit_text_field(ui, &mut source_url, album_link_source_url_ref);
             emit_node(
                 ui.ctx(),
                 source_url.id,
@@ -15554,7 +15601,8 @@ impl AtelierPanelRuntime {
 
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("edit link source path").color(palette.text_subtle));
-            let path = ui.text_edit_singleline(album_link_edit_source_path_ref);
+            let mut path = ui.text_edit_singleline(album_link_edit_source_path_ref);
+            crate::mcp::accesskit_text_field(ui, &mut path, album_link_edit_source_path_ref);
             emit_node(
                 ui.ctx(),
                 path.id,
@@ -15564,7 +15612,8 @@ impl AtelierPanelRuntime {
                 false,
             );
             ui.label(egui::RichText::new("source URL").color(palette.text_subtle));
-            let url = ui.text_edit_singleline(album_link_edit_source_url_ref);
+            let mut url = ui.text_edit_singleline(album_link_edit_source_url_ref);
+            crate::mcp::accesskit_text_field(ui, &mut url, album_link_edit_source_url_ref);
             emit_node(
                 ui.ctx(),
                 url.id,
@@ -15819,11 +15868,12 @@ impl AtelierPanelRuntime {
         let member = &mut character.media_albums[album_idx].members[member_idx];
         ui.add_space(4.0);
         ui.label(egui::RichText::new("image notes").color(palette.text_subtle));
-        let notes = ui.add(
+        let mut notes = ui.add(
             egui::TextEdit::multiline(&mut member.notes)
                 .desired_rows(3)
                 .lock_focus(true),
         );
+        crate::mcp::accesskit_text_field(ui, &mut notes, &mut member.notes);
         emit_node(
             ui.ctx(),
             notes.id,
@@ -15833,7 +15883,8 @@ impl AtelierPanelRuntime {
             false,
         );
         ui.label(egui::RichText::new("image tags").color(palette.text_subtle));
-        let tags = ui.text_edit_singleline(&mut member.tags_buffer);
+        let mut tags = ui.text_edit_singleline(&mut member.tags_buffer);
+        crate::mcp::accesskit_text_field(ui, &mut tags, &mut member.tags_buffer);
         emit_node(
             ui.ctx(),
             tags.id,
@@ -16022,7 +16073,8 @@ impl AtelierPanelRuntime {
         };
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Source image").color(palette.text));
-            let source = ui.text_edit_singleline(&mut state.pose_source_ref);
+            let mut source = ui.text_edit_singleline(&mut state.pose_source_ref);
+            crate::mcp::accesskit_text_field(ui, &mut source, &mut state.pose_source_ref);
             emit_value_node(
                 ui.ctx(),
                 source.id,
@@ -16032,7 +16084,8 @@ impl AtelierPanelRuntime {
                 &state.pose_source_ref,
             );
             ui.label(egui::RichText::new("Rig id").color(palette.text));
-            let rig = ui.text_edit_singleline(&mut state.pose_rig_id);
+            let mut rig = ui.text_edit_singleline(&mut state.pose_rig_id);
+            crate::mcp::accesskit_text_field(ui, &mut rig, &mut state.pose_rig_id);
             emit_value_node(
                 ui.ctx(),
                 rig.id,
@@ -16273,7 +16326,8 @@ impl AtelierPanelRuntime {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("Marker").color(palette.text));
-            let family = ui.text_edit_singleline(&mut state.pose_marker_family);
+            let mut family = ui.text_edit_singleline(&mut state.pose_marker_family);
+            crate::mcp::accesskit_text_field(ui, &mut family, &mut state.pose_marker_family);
             emit_value_node(
                 ui.ctx(),
                 family.id,
@@ -16285,7 +16339,8 @@ impl AtelierPanelRuntime {
 
             ui.label(egui::RichText::new("Index").color(palette.text));
             let mut index_text = state.pose_marker_index.to_string();
-            let index = ui.text_edit_singleline(&mut index_text);
+            let mut index = ui.text_edit_singleline(&mut index_text);
+            crate::mcp::accesskit_text_field(ui, &mut index, &mut index_text);
             if index.changed() {
                 if let Ok(value) = index_text.trim().parse::<i32>() {
                     state.pose_marker_index = value;
@@ -16302,7 +16357,8 @@ impl AtelierPanelRuntime {
 
             ui.label(egui::RichText::new("X").color(palette.text));
             let mut x_text = format!("{:.1}", state.pose_marker_x);
-            let x = ui.text_edit_singleline(&mut x_text);
+            let mut x = ui.text_edit_singleline(&mut x_text);
+            crate::mcp::accesskit_text_field(ui, &mut x, &mut x_text);
             if x.changed() {
                 if let Ok(value) = x_text.trim().parse::<f32>() {
                     state.pose_marker_x = value;
@@ -16319,7 +16375,8 @@ impl AtelierPanelRuntime {
 
             ui.label(egui::RichText::new("Y").color(palette.text));
             let mut y_text = format!("{:.1}", state.pose_marker_y);
-            let y = ui.text_edit_singleline(&mut y_text);
+            let mut y = ui.text_edit_singleline(&mut y_text);
+            crate::mcp::accesskit_text_field(ui, &mut y, &mut y_text);
             if y.changed() {
                 if let Ok(value) = y_text.trim().parse::<f32>() {
                     state.pose_marker_y = value;
@@ -16336,7 +16393,8 @@ impl AtelierPanelRuntime {
 
             ui.label(egui::RichText::new("Conf").color(palette.text));
             let mut confidence_text = format!("{:.2}", state.pose_marker_confidence);
-            let confidence = ui.text_edit_singleline(&mut confidence_text);
+            let mut confidence = ui.text_edit_singleline(&mut confidence_text);
+            crate::mcp::accesskit_text_field(ui, &mut confidence, &mut confidence_text);
             if confidence.changed() {
                 if let Ok(value) = confidence_text.trim().parse::<f32>() {
                     state.pose_marker_confidence = value;
@@ -16470,9 +16528,10 @@ impl AtelierPanelRuntime {
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
                 ui.label(egui::RichText::new("Framing").color(palette.text));
-                let preset = ui.add(
+                let mut preset = ui.add(
                     egui::TextEdit::singleline(&mut state.pose_framing_preset).desired_width(110.0),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut preset, &mut state.pose_framing_preset);
                 emit_value_node(
                     ui.ctx(),
                     preset.id,
@@ -16484,7 +16543,8 @@ impl AtelierPanelRuntime {
 
                 ui.label(egui::RichText::new("Lens mm").color(palette.text));
                 let mut lens_text = state.pose_framing_lens_mm.to_string();
-                let lens = ui.add(egui::TextEdit::singleline(&mut lens_text).desired_width(48.0));
+                let mut lens = ui.add(egui::TextEdit::singleline(&mut lens_text).desired_width(48.0));
+                crate::mcp::accesskit_text_field(ui, &mut lens, &mut lens_text);
                 if lens.changed() {
                     if let Ok(value) = lens_text.trim().parse::<i32>() {
                         state.pose_framing_lens_mm = value.clamp(18, 120);
@@ -16502,7 +16562,8 @@ impl AtelierPanelRuntime {
 
                 ui.label(egui::RichText::new("Top").color(palette.text));
                 let mut top_text = state.pose_framing_padding_top_px.to_string();
-                let top = ui.add(egui::TextEdit::singleline(&mut top_text).desired_width(48.0));
+                let mut top = ui.add(egui::TextEdit::singleline(&mut top_text).desired_width(48.0));
+                crate::mcp::accesskit_text_field(ui, &mut top, &mut top_text);
                 if top.changed() {
                     if let Ok(value) = top_text.trim().parse::<i32>() {
                         state.pose_framing_padding_top_px = value.clamp(0, 256);
@@ -16519,7 +16580,8 @@ impl AtelierPanelRuntime {
 
                 ui.label(egui::RichText::new("Right").color(palette.text));
                 let mut right_text = state.pose_framing_padding_right_px.to_string();
-                let right = ui.add(egui::TextEdit::singleline(&mut right_text).desired_width(48.0));
+                let mut right = ui.add(egui::TextEdit::singleline(&mut right_text).desired_width(48.0));
+                crate::mcp::accesskit_text_field(ui, &mut right, &mut right_text);
                 if right.changed() {
                     if let Ok(value) = right_text.trim().parse::<i32>() {
                         state.pose_framing_padding_right_px = value.clamp(0, 256);
@@ -16540,8 +16602,9 @@ impl AtelierPanelRuntime {
 
                 ui.label(egui::RichText::new("Bottom").color(palette.text));
                 let mut bottom_text = state.pose_framing_padding_bottom_px.to_string();
-                let bottom =
+                let mut bottom =
                     ui.add(egui::TextEdit::singleline(&mut bottom_text).desired_width(48.0));
+                crate::mcp::accesskit_text_field(ui, &mut bottom, &mut bottom_text);
                 if bottom.changed() {
                     if let Ok(value) = bottom_text.trim().parse::<i32>() {
                         state.pose_framing_padding_bottom_px = value.clamp(0, 256);
@@ -16561,7 +16624,8 @@ impl AtelierPanelRuntime {
 
                 ui.label(egui::RichText::new("Left").color(palette.text));
                 let mut left_text = state.pose_framing_padding_left_px.to_string();
-                let left = ui.add(egui::TextEdit::singleline(&mut left_text).desired_width(48.0));
+                let mut left = ui.add(egui::TextEdit::singleline(&mut left_text).desired_width(48.0));
+                crate::mcp::accesskit_text_field(ui, &mut left, &mut left_text);
                 if left.changed() {
                     if let Ok(value) = left_text.trim().parse::<i32>() {
                         state.pose_framing_padding_left_px = value.clamp(0, 256);
@@ -16833,7 +16897,8 @@ impl AtelierPanelRuntime {
         // Import panel.
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Project").color(palette.text));
-            let project = ui.text_edit_singleline(&mut state.prompt_feedback_project);
+            let mut project = ui.text_edit_singleline(&mut state.prompt_feedback_project);
+            crate::mcp::accesskit_text_field(ui, &mut project, &mut state.prompt_feedback_project);
             emit_value_node(
                 ui.ctx(),
                 project.id,
@@ -16843,7 +16908,8 @@ impl AtelierPanelRuntime {
                 &state.prompt_feedback_project,
             );
             ui.label(egui::RichText::new("Adapter").color(palette.text));
-            let adapter = ui.text_edit_singleline(&mut state.prompt_feedback_adapter);
+            let mut adapter = ui.text_edit_singleline(&mut state.prompt_feedback_adapter);
+            crate::mcp::accesskit_text_field(ui, &mut adapter, &mut state.prompt_feedback_adapter);
             emit_value_node(
                 ui.ctx(),
                 adapter.id,
@@ -16853,7 +16919,8 @@ impl AtelierPanelRuntime {
                 &state.prompt_feedback_adapter,
             );
         });
-        let rows = ui.text_edit_multiline(&mut state.prompt_feedback_rows);
+        let mut rows = ui.text_edit_multiline(&mut state.prompt_feedback_rows);
+        crate::mcp::accesskit_text_field(ui, &mut rows, &mut state.prompt_feedback_rows);
         emit_value_node(
             ui.ctx(),
             rows.id,
@@ -16942,7 +17009,8 @@ impl AtelierPanelRuntime {
                 }
             }
             ui.label(egui::RichText::new("Rule pack").color(palette.text));
-            let pack = ui.text_edit_singleline(&mut state.prompt_feedback_rule_pack);
+            let mut pack = ui.text_edit_singleline(&mut state.prompt_feedback_rule_pack);
+            crate::mcp::accesskit_text_field(ui, &mut pack, &mut state.prompt_feedback_rule_pack);
             emit_value_node(
                 ui.ctx(),
                 pack.id,
@@ -17408,7 +17476,8 @@ impl AtelierPanelRuntime {
         }
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Dataset").color(palette.text));
-            let dataset = ui.text_edit_singleline(&mut state.ingest_dataset_ref);
+            let mut dataset = ui.text_edit_singleline(&mut state.ingest_dataset_ref);
+            crate::mcp::accesskit_text_field(ui, &mut dataset, &mut state.ingest_dataset_ref);
             emit_value_node(
                 ui.ctx(),
                 dataset.id,
@@ -17418,7 +17487,8 @@ impl AtelierPanelRuntime {
                 &state.ingest_dataset_ref,
             );
             ui.label(egui::RichText::new("Character").color(palette.text));
-            let character = ui.text_edit_singleline(&mut state.ingest_character_ref);
+            let mut character = ui.text_edit_singleline(&mut state.ingest_character_ref);
+            crate::mcp::accesskit_text_field(ui, &mut character, &mut state.ingest_character_ref);
             emit_value_node(
                 ui.ctx(),
                 character.id,
@@ -17430,7 +17500,8 @@ impl AtelierPanelRuntime {
         });
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Actor").color(palette.text));
-            let actor = ui.text_edit_singleline(&mut state.ingest_actor);
+            let mut actor = ui.text_edit_singleline(&mut state.ingest_actor);
+            crate::mcp::accesskit_text_field(ui, &mut actor, &mut state.ingest_actor);
             emit_value_node(
                 ui.ctx(),
                 actor.id,
@@ -17500,7 +17571,8 @@ impl AtelierPanelRuntime {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Batch tags").color(palette.text));
-            let tags = ui.text_edit_singleline(&mut state.ingest_tag_buffer);
+            let mut tags = ui.text_edit_singleline(&mut state.ingest_tag_buffer);
+            crate::mcp::accesskit_text_field(ui, &mut tags, &mut state.ingest_tag_buffer);
             emit_value_node(
                 ui.ctx(),
                 tags.id,
@@ -17510,7 +17582,8 @@ impl AtelierPanelRuntime {
                 &state.ingest_tag_buffer,
             );
             ui.label(egui::RichText::new("Facial").color(palette.text));
-            let facial = ui.text_edit_singleline(&mut state.ingest_facial_profile);
+            let mut facial = ui.text_edit_singleline(&mut state.ingest_facial_profile);
+            crate::mcp::accesskit_text_field(ui, &mut facial, &mut state.ingest_facial_profile);
             emit_value_node(
                 ui.ctx(),
                 facial.id,
@@ -17603,7 +17676,8 @@ impl AtelierPanelRuntime {
         });
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Note").color(palette.text));
-            let note = ui.text_edit_singleline(&mut state.ingest_batch_note);
+            let mut note = ui.text_edit_singleline(&mut state.ingest_batch_note);
+            crate::mcp::accesskit_text_field(ui, &mut note, &mut state.ingest_batch_note);
             emit_value_node(
                 ui.ctx(),
                 note.id,
@@ -17618,8 +17692,9 @@ impl AtelierPanelRuntime {
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
                 ui.label(egui::RichText::new("Event").color(palette.text));
-                let event = ui
+                let mut event = ui
                     .add(egui::TextEdit::singleline(&mut state.ingest_event).desired_width(140.0));
+                crate::mcp::accesskit_text_field(ui, &mut event, &mut state.ingest_event);
                 emit_value_node(
                     ui.ctx(),
                     event.id,
@@ -17629,8 +17704,9 @@ impl AtelierPanelRuntime {
                     &state.ingest_event,
                 );
                 ui.label(egui::RichText::new("Date").color(palette.text));
-                let date =
+                let mut date =
                     ui.add(egui::TextEdit::singleline(&mut state.ingest_date).desired_width(100.0));
+                crate::mcp::accesskit_text_field(ui, &mut date, &mut state.ingest_date);
                 emit_value_node(
                     ui.ctx(),
                     date.id,
@@ -17641,9 +17717,10 @@ impl AtelierPanelRuntime {
                 );
                 ui.end_row();
                 ui.label(egui::RichText::new("Location").color(palette.text));
-                let location = ui.add(
+                let mut location = ui.add(
                     egui::TextEdit::singleline(&mut state.ingest_location).desired_width(220.0),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut location, &mut state.ingest_location);
                 emit_value_node(
                     ui.ctx(),
                     location.id,
@@ -17757,9 +17834,10 @@ impl AtelierPanelRuntime {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Contact sheet").color(palette.text));
-            let rows = ui.add(
+            let mut rows = ui.add(
                 egui::TextEdit::singleline(&mut state.ingest_contact_rows).desired_width(42.0),
             );
+            crate::mcp::accesskit_text_field(ui, &mut rows, &mut state.ingest_contact_rows);
             emit_value_node(
                 ui.ctx(),
                 rows.id,
@@ -17769,9 +17847,10 @@ impl AtelierPanelRuntime {
                 &state.ingest_contact_rows,
             );
             ui.label("x");
-            let columns = ui.add(
+            let mut columns = ui.add(
                 egui::TextEdit::singleline(&mut state.ingest_contact_columns).desired_width(42.0),
             );
+            crate::mcp::accesskit_text_field(ui, &mut columns, &mut state.ingest_contact_columns);
             emit_value_node(
                 ui.ctx(),
                 columns.id,
@@ -17781,8 +17860,9 @@ impl AtelierPanelRuntime {
                 &state.ingest_contact_columns,
             );
             ui.label("@");
-            let dpi = ui
+            let mut dpi = ui
                 .add(egui::TextEdit::singleline(&mut state.ingest_contact_dpi).desired_width(58.0));
+            crate::mcp::accesskit_text_field(ui, &mut dpi, &mut state.ingest_contact_dpi);
             emit_value_node(
                 ui.ctx(),
                 dpi.id,
@@ -17802,10 +17882,11 @@ impl AtelierPanelRuntime {
                 state.ingest_contact_include_labels,
             );
             ui.label(egui::RichText::new("Fit").color(palette.text));
-            let fit = ui.add(
+            let mut fit = ui.add(
                 egui::TextEdit::singleline(&mut state.ingest_contact_thumbnail_fit)
                     .desired_width(72.0),
             );
+            crate::mcp::accesskit_text_field(ui, &mut fit, &mut state.ingest_contact_thumbnail_fit);
             emit_value_node(
                 ui.ctx(),
                 fit.id,
@@ -17818,7 +17899,8 @@ impl AtelierPanelRuntime {
         let (rows, columns, dpi, cells) = ingest_contact_sheet_shape(&state);
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Output").color(palette.text));
-            let output = ui.text_edit_singleline(&mut state.ingest_contact_output_path);
+            let mut output = ui.text_edit_singleline(&mut state.ingest_contact_output_path);
+            crate::mcp::accesskit_text_field(ui, &mut output, &mut state.ingest_contact_output_path);
             emit_value_node(
                 ui.ctx(),
                 output.id,
@@ -18294,7 +18376,8 @@ impl AtelierPanelRuntime {
                     |ui: &mut egui::Ui, label: &str, author_id: &str, value: &mut String| {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(label).color(palette.text));
-                            let resp = ui.text_edit_singleline(value);
+                            let mut resp = ui.text_edit_singleline(value);
+                            crate::mcp::accesskit_text_field(ui, &mut resp, value);
                             emit_value_node(
                                 ui.ctx(),
                                 resp.id,

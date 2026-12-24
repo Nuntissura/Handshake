@@ -348,7 +348,8 @@ pub fn render_slash_prompt(
                 .hint_text(hint)
                 .desired_width(320.0)
                 .id(egui::Id::new("slash-prompt.input"));
-            let edit_resp = ui.add(edit);
+            let mut edit_resp = ui.add(edit);
+            crate::mcp::accesskit_text_field(ui, &mut edit_resp, input);
             // Name the input field (egui derived Role::TextInput + actions; add the address).
             let input_author = crate::rich_editor::scoped_author_id(SLASH_PROMPT_INPUT_AUTHOR_ID);
             crate::accessibility::emit_interactive_node(ui.ctx(), edit_resp.id, &input_author);

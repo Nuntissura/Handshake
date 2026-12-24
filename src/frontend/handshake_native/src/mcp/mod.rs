@@ -58,7 +58,7 @@ pub mod tools;
 pub use argus::{ArgusWindowDescriptor, WindowSnapshotRegistry, MAIN_WINDOW_ID};
 
 pub use action::{
-    accesskit_string_set_value, build_action_request, resolve_target, ActionChannel, ActionError,
+    accesskit_string_set_value, accesskit_text_field, accesskit_text_field_at, build_action_request, resolve_target, ActionChannel, ActionError,
     ActionOutcome, ActionReceipt, ActionReceiptStatus, UiAction, DEFAULT_ACTION_CAPACITY,
     MAX_ACTIONS_PER_BURST,
 };

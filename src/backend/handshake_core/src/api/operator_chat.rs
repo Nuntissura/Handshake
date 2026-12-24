@@ -1024,10 +1024,19 @@ async fn scoped_launch_session(
             }
             None => None,
         };
+        // The chat goes on after a stopped message: the refusal says which run holds it.
+        let service = launch_id.and_then(|launch_id| Some((launch_id, routing_service(&state).ok()?)));
         launch_session_for_scope(
             state, Json(input), Some(scope.exact()),
             Some((bootstrap, authentication, caller.record_user_scope)), history, live,
-        ).await
+        ).await.map_err(|(status, Json(mut body))| {
+            if body["error"] == "chat_stopped" {
+                if let Some(run_id) = service.and_then(|(id, service)| service.stopped_run(id, scope.exact())) {
+                    body["run_id"] = json!(run_id);
+                }
+            }
+            (status, Json(body))
+        })
     }
     #[cfg(not(feature = "runtime-full"))]
     {

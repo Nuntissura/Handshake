@@ -707,7 +707,7 @@ fn render_tag_row(
     }
     // Secondary-click (context) opens the tag as a filter (the on_filter_tag slot). A plain
     // secondary-click is the least-intrusive filter affordance that needs no extra chrome.
-    if resp.secondary_clicked() {
+    if resp.secondary_clicked() || crate::context_menu::requested_by_model(ui.ctx(), resp.id) {
         event = Some(TagsPanelEvent::FilterTag {
             block_id: entry.block_id.clone(),
         });

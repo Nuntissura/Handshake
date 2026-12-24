@@ -189,11 +189,12 @@ impl PaneFactory for SwarmLaneDiagnosticsPaneFactory {
             });
             ui.horizontal(|ui| {
                 ui.label("Run");
-                let response = ui.add(
+                let mut response = ui.add(
                     egui::TextEdit::singleline(&mut state.run_filter)
                         .id_source(ctx.egui_id.with("swarm-lane-diagnostics-run-filter"))
                         .desired_width(260.0),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut response, &mut state.run_filter);
                 ui.ctx().accesskit_node_builder(response.id, |node| {
                     node.set_author_id(scoped_author_id(pane_id, RUN_FILTER_AUTHOR_ID));
                     node.set_label("Run filter".to_owned());
@@ -228,21 +229,23 @@ impl PaneFactory for SwarmLaneDiagnosticsPaneFactory {
             });
             ui.horizontal(|ui| {
                 ui.label("Lane");
-                let response = ui.add(
+                let mut response = ui.add(
                     egui::TextEdit::singleline(&mut state.lane_filter)
                         .id_source(ctx.egui_id.with("swarm-lane-diagnostics-lane-filter"))
                         .desired_width(220.0),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut response, &mut state.lane_filter);
                 ui.ctx().accesskit_node_builder(response.id, |node| {
                     node.set_author_id(scoped_author_id(pane_id, LANE_FILTER_AUTHOR_ID));
                     node.set_label("Lane filter".to_owned());
                 });
                 ui.label("Message");
-                let response = ui.add(
+                let mut response = ui.add(
                     egui::TextEdit::singleline(&mut state.message_filter)
                         .id_source(ctx.egui_id.with("swarm-lane-diagnostics-message-filter"))
                         .desired_width(220.0),
                 );
+                crate::mcp::accesskit_text_field(ui, &mut response, &mut state.message_filter);
                 ui.ctx().accesskit_node_builder(response.id, |node| {
                     node.set_author_id(scoped_author_id(pane_id, MESSAGE_FILTER_AUTHOR_ID));
                     node.set_label("Message filter".to_owned());

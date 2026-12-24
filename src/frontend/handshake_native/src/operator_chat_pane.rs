@@ -318,7 +318,14 @@ pub(crate) const PREVIOUS_CHAT_UNAVAILABLE: &str = "previous_chat_unavailable";
 /// How the backend says that the person stopped the answer.
 pub(crate) const CHAT_STOPPED: &str = "chat_stopped";
 pub(crate) const STOPPED_ANSWER: &str =
-    "You stopped the answer. The model does not get this message and its answer again later in the chat.";
+    "You stopped the answer. The chat goes on: the model gets your message and what it had written of the answer.";
+pub(crate) const STOPPED_UNSTORED: &str =
+    "You stopped the answer before your message was stored. Send it again if you still want it.";
+
+/// The run that holds a stopped message, from the words of the refusal.
+pub(crate) fn stopped_run(error: &str) -> Option<&str> {
+    error.split_once(" for run ")?.1.split_whitespace().next()
+}
 pub(crate) const BEGINS_NEW_CHAT: &str =
     "The next message begins a new chat. Chats of an earlier sign-in can be read, but not continued.";
 pub(crate) const CONTINUES_CHAT: &str = "The model also gets the earlier messages of this chat.";
@@ -330,12 +337,20 @@ pub(crate) struct UsableModel {
     pub author_id: String,
 }
 
+/// How a local model is named in Runtime Chat and in the list of Operator Chat.
+fn local_model_label(display_name: &str, profile_id: Option<&str>) -> String {
+    match profile_id {
+        Some(profile_id) => format!("Local: {display_name} (profile {profile_id})"),
+        None => format!("Local: {display_name}"),
+    }
+}
+
 /// The models of the inventory that can answer now. A subagent is not among them, because it only stores the prompt.
 pub(crate) fn usable_models(inventory: &OperatorChatModelInventory) -> Vec<UsableModel> {
     let local = inventory.local.iter().filter(|row| row.ready).filter_map(|row| {
         let profile = row.engine_profile.clone()?;
         Some(UsableModel {
-            label: format!("Local: {} (profile {})", row.display_name, profile.profile.id),
+            label: local_model_label(&row.display_name, Some(&profile.profile.id)),
             author_id: profile_selection_author_id(&profile),
             selection: OperatorChatLaunchSelection::local(profile),
         })
@@ -1428,7 +1443,7 @@ impl OperatorChatUiState {
     fn choose_local(&mut self, selection: OperatorChatLaunchSelection, display: String) {
         self.pending_selection = None;
         self.selected = None;
-        self.selected_model = format!("Pending profile: {display}");
+        self.selected_model = display.clone();
         self.local_candidate = Some((selection, display));
         self.choose_profile = None;
         self.error = None;
@@ -1913,8 +1928,16 @@ impl OperatorChatLaunchPaneFactory {
                                     }
                                 }
                                 Err(error) if error.contains(CHAT_STOPPED) => {
-                                    state.launch_status =
-                                        Some(format!("{STOPPED_ANSWER}\n\n{}", pending.live.text()).trim_end().to_owned());
+                                    let written = split_thinking(pending.live.text(), false).answer;
+                                    let said = match stopped_run(&error) {
+                                        Some(run_id) => {
+                                            state.continues =
+                                                Some((run_id.to_owned(), pending.owner_session_id.clone()));
+                                            STOPPED_ANSWER
+                                        }
+                                        None => STOPPED_UNSTORED,
+                                    };
+                                    state.launch_status = Some(format!("{said}\n\n{written}").trim_end().to_owned());
                                     state.error = None;
                                 }
                                 Err(error) => {
@@ -2193,20 +2216,21 @@ fn labelled_text_edit(
     multiline: bool,
     width: f32,
 ) {
-    let response = if multiline {
+    let mut response = if multiline {
         ui.add(
-            egui::TextEdit::multiline(buffer)
+            egui::TextEdit::multiline(&mut *buffer)
                 .id_source(egui_id.with(author_id))
                 .desired_width(width)
                 .desired_rows(3),
         )
     } else {
         ui.add(
-            egui::TextEdit::singleline(buffer)
+            egui::TextEdit::singleline(&mut *buffer)
                 .id_source(egui_id.with(author_id))
                 .desired_width(width),
         )
     };
+    crate::mcp::accesskit_text_field(ui, &mut response, buffer);
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_author_id(author_id.to_owned());
         node.set_label(label.to_owned());
@@ -2257,6 +2281,83 @@ fn labelled_line(ui: &mut egui::Ui, author_id: &str, text: &str) {
     });
 }
 
+const THINK_OPEN: &str = "<think>";
+const THINK_CLOSE: &str = "</think>";
+
+/// A model's text with what it thought set apart from what it answers.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelText<'a> {
+    pub thoughts: &'a str,
+    pub answer: &'a str,
+    /// The model has not closed its thoughts yet.
+    pub thinking: bool,
+}
+
+/// `finished`: nothing more is written. A finished text that never closed its thoughts is the answer, so that a
+/// model that leaves the closing tag out stays readable.
+pub fn split_thinking(text: &str, finished: bool) -> ModelText<'_> {
+    let plain = |answer| ModelText { thoughts: "", answer, thinking: false };
+    let start = text.trim_start();
+    if let Some(rest) = start.strip_prefix(THINK_OPEN) {
+        return match rest.split_once(THINK_CLOSE) {
+            Some((thoughts, answer)) => ModelText {
+                thoughts: thoughts.trim(),
+                answer: answer.trim_start(),
+                thinking: false,
+            },
+            None if !finished => ModelText { thoughts: rest.trim(), answer: "", thinking: true },
+            None => plain(rest.trim_start()),
+        };
+    }
+    // The opening tag itself is still being written.
+    if !finished && !start.is_empty() && THINK_OPEN.starts_with(start) {
+        return ModelText { thoughts: "", answer: "", thinking: true };
+    }
+    // A chat template can write the opening tag into the question; the answer then only closes it, on its own line.
+    match text.split_once(THINK_CLOSE) {
+        Some((thoughts, answer)) if thoughts.ends_with('\n') && !thoughts.contains(THINK_OPEN) => {
+            ModelText { thoughts: thoughts.trim(), answer: answer.trim_start(), thinking: false }
+        }
+        _ => plain(text),
+    }
+}
+
+/// A model's text: the answer, and the thoughts before it folded away. `prefix` stands before the answer.
+pub(crate) fn model_text(
+    ui: &mut egui::Ui,
+    author_id: &str,
+    prefix: &str,
+    text: &str,
+    finished: bool,
+    color: Option<egui::Color32>,
+) {
+    let parts = split_thinking(text, finished);
+    let shown = |text: String| match color {
+        Some(color) => egui::RichText::new(text).color(color),
+        None => egui::RichText::new(text),
+    };
+    let line = |ui: &mut egui::Ui, author_id: String, text: String| {
+        let response = ui.add(egui::Label::new(shown(text.clone())).wrap());
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_author_id(author_id);
+            node.set_label(text);
+        });
+    };
+    ui.vertical(|ui| {
+        if parts.thinking {
+            line(ui, format!("{author_id}.thinking"), "The model is thinking...".to_owned());
+        }
+        if !parts.thoughts.is_empty() {
+            fold(ui, &format!("{author_id}.thoughts"), "Thoughts", |ui| {
+                line(ui, format!("{author_id}.thoughts.text"), parts.thoughts.to_owned());
+            });
+        }
+        if !parts.answer.is_empty() {
+            line(ui, author_id.to_owned(), format!("{prefix}{}", parts.answer));
+        }
+    });
+}
+
 /// A closed fold with a stable author id on its header.
 fn fold(ui: &mut egui::Ui, author_id: &str, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     let header = egui::CollapsingHeader::new(title).id_salt(author_id).show(ui, body).header_response;
@@ -2267,6 +2368,15 @@ fn fold(ui: &mut egui::Ui, author_id: &str, title: &str, body: impl FnOnce(&mut 
 }
 
 fn transcript_row(ui: &mut egui::Ui, author_id: String, row: &TranscriptRow) {
+    if matches!(row.role.as_str(), "text" | "assistant") {
+        // The role stands before the answer, as for every other row.
+        let parts = split_thinking(&row.text, true);
+        if !parts.thoughts.is_empty() {
+            let prefix = format!("[{}] ", row.role);
+            model_text(ui, &author_id, &prefix, &row.text, true, None);
+            return;
+        }
+    }
     let resp = ui.label(format!("[{}] {}", row.role, row.text));
     ui.ctx().accesskit_node_builder(resp.id, |node| {
         node.set_author_id(author_id);
@@ -2716,14 +2826,6 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 ui.separator();
             }
 
-            ui.label(format!(
-                "Inventory authority: {}",
-                if state.inventory.inventory_source == "operator_chat_backend" {
-                    "operator_chat_backend"
-                } else {
-                    "not loaded"
-                }
-            ));
             ui.label("Governed owner session");
             for row in &state.inventory.sessions {
                 let author = session_selection_author_id(&row.session_id);
@@ -2743,11 +2845,6 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 if !state.pending_models {
                     ui.label("Engine profiles changed. Refresh models before another local launch.");
                 }
-            } else if let Some(active) = state.inventory.active_engine_profile.as_ref() {
-                ui.label(format!(
-                    "Workspace active profile: {} / revision {}",
-                    active.profile_id, active.revision,
-                ));
             }
             // Model picker: a local row is a candidate until ordinary launch succeeds.
             ui.horizontal_wrapped(|ui| {
@@ -2800,19 +2897,14 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 } else {
                     "runtime not ready"
                 };
-                let detail = row.engine_profile.as_ref().map(|snapshot| format!(
-                    "{} / revision {} / {:?} / {:?} / {}",
-                    snapshot.profile.id, snapshot.profile.revision,
-                    snapshot.profile.engine, snapshot.profile.device,
-                    snapshot.profile.preset.name,
-                )).unwrap_or_else(|| row.runtime_binding.clone());
                 let active = !state.profile_inventory_stale && row.engine_profile.as_ref().is_some_and(|snapshot|
                     state.inventory.active_engine_profile.as_ref().is_some_and(|active|
                         active.profile_id == snapshot.profile.id
                         && active.revision == snapshot.profile.revision
                         && active.fingerprint == snapshot.fingerprint));
-                let label = format!("LOCAL  {}  ({})  [{}]{}",
-                    row.display_name, detail, status, if active { " [active]" } else { "" });
+                let name = local_model_label(&row.display_name,
+                    row.engine_profile.as_ref().map(|snapshot| snapshot.profile.id.as_str()));
+                let label = format!("{name}  [{status}]{}", if active { " [active]" } else { "" });
                 if row_ready && !state.pending_launch && labelled_button(ui, &author, &label) {
                     // Acknowledge the candidate UI effect only. The ordinary launch owns local audit.
                     if state.pending_selection.is_none() {
@@ -2821,7 +2913,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     if let Some(profile) = row.engine_profile.clone() {
                         select_model = Some((
                             OperatorChatLaunchSelection::local(profile),
-                            detail,
+                            name,
                         ));
                     }
                 } else if !row_ready || state.pending_launch {
@@ -2982,14 +3074,11 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     }
                 });
             }
-            if state.local_candidate.is_some() && !state.pending_launch && !state.profile_inventory_stale {
-                ui.label("Pending profile. Complete owner, folder and prompt, then launch.");
-            }
             if state.pending_launch {
                 ui.label("Launching and recording the selection audit...");
             }
             if let Some(pending) = state.pending_launch_request.as_ref().filter(|pending| !pending.live.text().is_empty()) {
-                labelled_line(ui, WRITTEN_AUTHOR_ID, pending.live.text());
+                model_text(ui, WRITTEN_AUTHOR_ID, "", pending.live.text(), false, None);
             }
             if state.pending_selection.is_some() {
                 ui.label("Accepting the selection...");
@@ -3024,6 +3113,34 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             ui.separator();
             let scope_active = self.recovery_scope_is_active();
             fold(ui, DETAILS_AUTHOR_ID, "Details", |ui| {
+                ui.label(format!(
+                    "Inventory authority: {}",
+                    if state.inventory.inventory_source == "operator_chat_backend" {
+                        "operator_chat_backend"
+                    } else {
+                        "not loaded"
+                    }
+                ));
+                if state.local_candidate.is_some() && !state.pending_launch && !state.profile_inventory_stale {
+                    ui.label("Pending profile. Complete owner, folder and prompt, then launch.");
+                }
+                if let Some(active) = state.inventory.active_engine_profile.as_ref()
+                    .filter(|_| !state.profile_inventory_stale)
+                {
+                    ui.label(format!(
+                        "Workspace active profile: {} / revision {}",
+                        active.profile_id, active.revision,
+                    ));
+                }
+                for row in &state.inventory.local {
+                    let detail = row.engine_profile.as_ref().map(|snapshot| format!(
+                        "{} / revision {} / {:?} / {:?} / {}",
+                        snapshot.profile.id, snapshot.profile.revision,
+                        snapshot.profile.engine, snapshot.profile.device,
+                        snapshot.profile.preset.name,
+                    )).unwrap_or_else(|| row.runtime_binding.clone());
+                    ui.label(format!("{}: {detail}", row.display_name));
+                }
                 ui.label("Persisted routing lifecycle request (JSON)");
                 labelled_text_edit(
                     ui,
@@ -3674,5 +3791,24 @@ mod client_safety_tests {
             assert!(!available);
             assert!(!reason.contains(canary));
         }
+    }
+}
+
+#[cfg(test)]
+mod thinking_tests {
+    use super::{split_thinking, ModelText};
+
+    #[test]
+    fn thoughts_are_set_apart_and_a_missing_tag_hides_nothing() {
+        let said = |thoughts, answer, thinking| ModelText { thoughts, answer, thinking };
+        let closed = "<think>\nLet me see.\n</think>\n\nParis.";
+        assert_eq!(split_thinking(closed, true), said("Let me see.", "Paris.", false));
+        assert_eq!(split_thinking("<think>\nLet me", false), said("Let me", "", true));
+        assert_eq!(split_thinking("<thi", false), said("", "", true));
+        assert_eq!(split_thinking("<think>\nParis.", true), said("", "Paris.", false));
+        assert_eq!(split_thinking("Let me see.\n</think>\n\nParis.", true), said("Let me see.", "Paris.", false));
+        // An answer that talks about the tag is left as it is.
+        let about = "Close it with `</think>` at the end.";
+        assert_eq!(split_thinking(about, true), said("", about, false));
     }
 }

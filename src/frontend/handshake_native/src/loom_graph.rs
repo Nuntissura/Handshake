@@ -205,6 +205,7 @@ impl LoomGraphSurface {
 
         let mut event = None;
         let menu = ContextMenu::new("loom").items(loom_node_context_items(&node.state));
+        crate::context_menu::offer_to_model(&resp);
         if let Some(confirmed_id) = menu.show_on(&resp) {
             if let Some(action) = loom_node_action_for_id(confirmed_id, &node.state) {
                 event = Some(self.event_for(action, node));

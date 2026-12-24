@@ -707,7 +707,8 @@ fn render_cabinet_edit(ui: &egui::Ui, state: &mut cabinet_host::State) -> Option
     let mut submit = false;
     let mut cancel = false;
     crate::app::centred(ui.ctx(), egui::Window::new(title)).collapsible(false).resizable(false).show(ui.ctx(), |ui| {
-        let input = ui.add(egui::TextEdit::singleline(state.edit_text_mut()).hint_text("Folder name"));
+        let mut input = ui.add(egui::TextEdit::singleline(state.edit_text_mut()).hint_text("Folder name"));
+        crate::mcp::accesskit_text_field(ui, &mut input, state.edit_text_mut());
         set_accessible_text_input(ui, input.id, input_id, "Folder name");
         submit |= input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         cancel |= ui.input(|i| i.key_pressed(egui::Key::Escape));

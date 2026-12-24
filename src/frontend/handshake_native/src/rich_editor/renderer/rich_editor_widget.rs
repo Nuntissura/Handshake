@@ -2320,6 +2320,7 @@ impl RichEditorWidget {
                 );
 
                 if !read_only {
+                    crate::context_menu::offer_to_model(&surface);
                     surface.context_menu(|ui| {
                         let route_to_stage = ui.button("Route to Stage");
                         let route_author =

@@ -273,6 +273,7 @@ impl Explorer {
                 if response.secondary_clicked() {
                     actions.push(Action::Select(entry.path.clone()));
                 }
+                crate::context_menu::offer_to_model(&response);
                 response.context_menu(|ui| {
                     for (label, name, action) in [
                         ("New File", "new-file", Action::NewFile),
@@ -739,7 +740,8 @@ impl HandshakeApp {
             });
             ui.label(&message);
             if types_name {
-                let field = ui.text_edit_singleline(&mut dialog.name);
+                let mut field = ui.text_edit_singleline(&mut dialog.name);
+                crate::mcp::accesskit_text_field(ui, &mut field, &mut dialog.name);
                 ui.ctx().accesskit_node_builder(field.id, |node| {
                     node.set_author_id("code-explorer.name".to_owned());
                 });

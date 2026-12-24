@@ -152,6 +152,7 @@ impl DebugConsole {
 
         let mut action = None;
         let menu = ContextMenu::new("console").items(console_row_context_items());
+        crate::context_menu::offer_to_model(&resp);
         if let Some(confirmed_id) = menu.show_on(&resp) {
             action = console_row_action_for_id(confirmed_id);
         }
