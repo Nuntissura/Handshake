@@ -72157,5 +72157,28 @@
     },
     "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work on top and no part of its verdict.",
     "use": "trial copy MT-172/trial-777d80c5 and a test by hand; publication only after that"
+  },
+  "host_lead_20261224_release_backend_build_faf3d965": {
+    "recorded_at_utc": "2026-12-24T12:50:24.681584+00:00",
+    "build": {
+      "head": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+      "tree": "d97c4ad6203e1fe4977f51a44e262db5b075fd24"
+    },
+    "what": "handshake_core.exe alone, release build; palmistry.exe stays that of bcd095f4; handshake-native.exe follows in a separate build when app-front-2 is reviewed",
+    "clone": "r52/app-chat-1-release, made from r52/app-chat-1, same head and tree, detached",
+    "scripts": "Copy of r52/production-build-last with only names, paths, head and the choice of program changed. The builder writes the sha256 of every script into start.json before compiling and reports them.",
+    "slot": "disk D:",
+    "by": "a672583dc5aa3fd19",
+    "why": "A first chat in a new workspace: open-item-first-chat-and-manual-gaps.md, option C. Built now because app-front-2 changes only the native app.",
+    "review": "afe34c560918f0b95: GO by reading on six points; compiled or run by nobody yet",
+    "patches": {
+      "app-chat-1-1-a-first-chat-in-a-new-workspace.patch": "3c341712c52e34cc93c39bd90b69943e655a459569baef1857fae801d6d8906b"
+    },
+    "known_and_accepted": [
+      "The selection audit of cloud, command-line and helper runs is stored after the run; when that fails the person sees nothing, only selection_recorded=false and a log line.",
+      "The job row behind a chat session stays listed as queued."
+    ],
+    "hand_test_of_777d80c5": "MT-172/trial-777d80c5/GUI-TEST-FINDINGS-20261224.md: writing, saving, list, search, journal, backlinks and restart work; six visible faults go to app-front-2. Not published yet: real mouse and keyboard not tried.",
+    "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work."
   }
 }
