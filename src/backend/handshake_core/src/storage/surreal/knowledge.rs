@@ -6819,7 +6819,7 @@ mod knowledge_store_surface {
     /// Number of methods on the `KnowledgeStore` trait. Pinned so adding or
     /// removing a method is a deliberate, reviewable edit of this constant in
     /// the same change that touches both the trait and the Surreal impl.
-    const KNOWLEDGE_STORE_METHODS: usize = 82;
+    const KNOWLEDGE_STORE_METHODS: usize = 85;
 
     fn method_name(fragment: &str) -> Option<&str> {
         let signature = fragment.trim_start();
