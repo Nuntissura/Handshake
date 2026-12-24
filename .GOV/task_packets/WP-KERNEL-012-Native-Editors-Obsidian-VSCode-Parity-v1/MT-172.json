@@ -68853,5 +68853,25 @@
       "jailed-commands-through-cmd-after-mt172.md": "d0c8340084032591eeb6ab7d4a3c11832b3720b20f892bd8c81530484af830b5"
     },
     "after_mt172": "run one real tool in the container and see whether its own git or npm call through cmd.exe is refused; only then choose a repair; no wider rights"
+  },
+  "host_lead_20261224_release_builds_c5028af3_amendment_3": {
+    "date": "2026-12-24",
+    "by": "host lead",
+    "amends": "host_lead_20261224_release_builds_c5028af3",
+    "fact": "build-1 (05:22) and build-2 (05:46) of the core test programs in R/c8-core both ended with rustc 0xc0000005 in the library test program of handshake_core, no source error; the cause (memory fault PC-FAULT-001 or compiler) is not proven",
+    "released_on_slot_c": [
+      {
+        "step": 1,
+        "what": "the 21 other core test programs from R/c8-core at e8e7f84b, same target, features and -j 8, without --lib; then their tests"
+      },
+      {
+        "step": 2,
+        "what": "the library test program alone, once, after step 1 has built",
+        "source": "c5c85ef2aa1bed037de5c83154635fab0a219b78 = c5028af3 + jail-3 (one test only, GO), so that it is not built a further time for jail-3",
+        "setting": "cargo rustc --lib --profile test, same features, with -C debuginfo=0 for this crate only and -j 1 or 2; this changes debugging data, not the code that is tested"
+      }
+    ],
+    "counts_as": "step 2 is attempt 3 of CX-VERIFY-007; if it crashes no further attempt, the program is then changed or split and the host lead decides",
+    "for_the_validator": "both crashes, the changed debugging setting and the two source commits (core differs only in the jail-3 test)"
   }
 }
