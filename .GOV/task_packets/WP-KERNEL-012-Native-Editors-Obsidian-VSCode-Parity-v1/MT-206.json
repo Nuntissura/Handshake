@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-206",
   "created_at_utc": "2026-10-25T00:00:00Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-24T19:47:18.788222+00:00",
   "identity": {
     "mt_id": "MT-206",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Bind production resource policy to swarm admission",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "closure_unit": {
     "outcome": "Configured resource policy governs actual production swarm launches and releases resources only after proven lifecycle settlement.",
@@ -106,7 +106,16 @@
       "src/backend/handshake_core/src/user_manual/seed.rs",
       "src/backend/handshake_core/src/user_manual/registry.rs",
       "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs",
-      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs"
+      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs",
+      "src/backend/handshake_core/src/api/operator_chat.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/distillation/parallel_distill.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/swarm_orchestration/error.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/user_manual/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/frontend/handshake_native/src/app.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/frontend/handshake_native/src/operator_chat_pane.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/frontend/handshake_native/src/settings_dialog.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/frontend/handshake_native/src/workspace_settings.rs (#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_write_paths": [
       ".GOV/** during Product implementation",
@@ -269,7 +278,16 @@
       "src/backend/handshake_core/src/user_manual/seed.rs",
       "src/backend/handshake_core/src/user_manual/registry.rs",
       "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs",
-      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs"
+      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs",
+      "src/backend/handshake_core/src/api/operator_chat.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/distillation/parallel_distill.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/swarm_orchestration/error.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/user_manual/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/frontend/handshake_native/src/app.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/frontend/handshake_native/src/operator_chat_pane.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/frontend/handshake_native/src/settings_dialog.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/frontend/handshake_native/src/workspace_settings.rs (#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_paths": [
       ".GOV/** during Product implementation",
@@ -758,5 +776,25 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_decision_20261224_write_paths": {
+    "recorded_at_utc": "2026-12-24T19:47:18.788222+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
+    "decision": "The write paths that this work used outside the listed ones are allowed for it.",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-limits-1, commits 3e32573a0, e875271db, 65dc7d46f, a7987d7af, 3b18cc8ba; the changed files were compared with execution/allowed_write_paths.",
+    "paths_outside_the_list": [
+      "src/backend/handshake_core/src/api/operator_chat.rs",
+      "src/backend/handshake_core/src/distillation/parallel_distill.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/error.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/frontend/handshake_native/src/app.rs",
+      "src/frontend/handshake_native/src/operator_chat_pane.rs",
+      "src/frontend/handshake_native/src/settings_dialog.rs",
+      "src/frontend/handshake_native/src/workspace_settings.rs"
+    ],
+    "not_forbidden": "The forbidden list of this MT does not name these paths.",
+    "unchanged": "Status, acceptance criteria and forbidden lists."
   }
 }

@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-207",
   "created_at_utc": "2026-10-25T00:00:00Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-24T19:47:18.788222+00:00",
   "identity": {
     "mt_id": "MT-207",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Fence microtask state mutations with current claim authority",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "closure_unit": {
     "outcome": "Only the current authorized claimant/attempt can make a legal atomic microtask transition; stale and duplicate actors cannot corrupt successor or terminal state.",
@@ -111,7 +111,14 @@
       "src/backend/handshake_core/tests/mt_scheduler_tests.rs",
       "src/backend/handshake_core/src/user_manual/seed.rs",
       "src/backend/handshake_core/src/user_manual/registry.rs",
-      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs"
+      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs",
+      "src/backend/handshake_core/src/process_ledger/mt_loop_control.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/user_manual/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/micro_task_job_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/mt_cancellation_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/mt_loop_control_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/mt_outcome_tests.rs (#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_write_paths": [
       ".GOV/** during Product implementation",
@@ -300,7 +307,14 @@
       "src/backend/handshake_core/tests/mt_scheduler_tests.rs",
       "src/backend/handshake_core/src/user_manual/seed.rs",
       "src/backend/handshake_core/src/user_manual/registry.rs",
-      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs"
+      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs",
+      "src/backend/handshake_core/src/process_ledger/mt_loop_control.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/storage/tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/user_manual/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/micro_task_job_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/mt_cancellation_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/mt_loop_control_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/mt_outcome_tests.rs (#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_paths": [
       ".GOV/** during Product implementation",
@@ -803,5 +817,32 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "use_note_20261224": {
+    "recorded_at_utc": "2026-12-24T19:47:18.788222+00:00",
+    "noted_by": "host lead (coordinator session), 2026-12-24",
+    "note": "No product path uses the queue yet. A pass of this MT does not mean that running microtasks are protected by it.",
+    "read_in_source": "r52/app-limits-1 at 3b18cc8ba: MicroTaskQueue and SurrealMtExecutorIo are created only in tests.",
+    "status_changed": false
+  },
+  "host_lead_decision_20261224_write_paths": {
+    "recorded_at_utc": "2026-12-24T19:47:18.788222+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
+    "decision": "The write paths that this work used outside the listed ones are allowed for it.",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-limits-1, commits 8cf198e28, dca3cbd28; the changed files were compared with execution/allowed_write_paths.",
+    "paths_outside_the_list": [
+      "src/backend/handshake_core/src/process_ledger/mt_loop_control.rs",
+      "src/backend/handshake_core/src/storage/tests.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/backend/handshake_core/tests/micro_task_job_tests.rs",
+      "src/backend/handshake_core/tests/mt_cancellation_tests.rs",
+      "src/backend/handshake_core/tests/mt_loop_control_tests.rs",
+      "src/backend/handshake_core/tests/mt_outcome_tests.rs"
+    ],
+    "not_covered_by_the_decision": [
+      "59c4d7639 and a0b828c6f in r52/app-desktop-1 (schema revision 173: claim number and owner of a micro-task job) change src/storage/surreal/schema.rs, schema.surql, schema_revision171.rs and schema_revision172.rs. They are not in the commits named for this decision; #/execution/conditional_shared_binding asks for an allocation of its own."
+    ],
+    "unchanged": "Status, acceptance criteria and forbidden lists."
   }
 }

@@ -20,13 +20,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-204",
   "created_at_utc": "2026-10-25T16:19:52.993Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-24T19:47:18.788222+00:00",
   "identity": {
     "mt_id": "MT-204",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Bound MCP admission, request deadlines and reconnect recovery",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "closure_unit": {
     "outcome": "The existing MCP owner bounds admitted requests and buffered bytes, settles every local request path, and rejects expired or revoked work before reconnect dispatch while response/cancellation handling remains available.",
@@ -137,7 +137,21 @@
       "src/backend/handshake_core/src/mcp/errors.rs",
       "src/backend/handshake_core/src/mcp/fr_events.rs",
       "src/backend/handshake_core/tests/mcp_gate_tests.rs",
-      "src/backend/handshake_core/tests/mcp_e2e_tests.rs"
+      "src/backend/handshake_core/tests/mcp_e2e_tests.rs",
+      "src/backend/handshake_core/src/api/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/config.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/host.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/transport/framing.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/transport/queue.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/adapter.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/execution_policy.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/handshake_native.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/user_manual/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/user_manual/seed.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/workflows.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/transport/server_process.rs (#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_write_paths": [
       ".GOV/**",
@@ -331,7 +345,21 @@
       "src/backend/handshake_core/src/mcp/errors.rs",
       "src/backend/handshake_core/src/mcp/fr_events.rs",
       "src/backend/handshake_core/tests/mcp_gate_tests.rs",
-      "src/backend/handshake_core/tests/mcp_e2e_tests.rs"
+      "src/backend/handshake_core/tests/mcp_e2e_tests.rs",
+      "src/backend/handshake_core/src/api/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/config.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/host.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/transport/framing.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/transport/queue.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/adapter.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/execution_policy.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/sandbox/handshake_native.rs (piped stdin only) (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/user_manual/mod.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/user_manual/seed.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/workflows.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs (#/host_lead_decision_20261224_write_paths)",
+      "src/backend/handshake_core/src/mcp/transport/server_process.rs (#/host_lead_decision_20261224_write_paths)"
     ],
     "forbidden_paths": [
       ".GOV/**",
@@ -872,5 +900,37 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_decision_20261224_write_paths": {
+    "recorded_at_utc": "2026-12-24T19:47:18.788222+00:00",
+    "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
+    "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012.",
+    "decision": "The write paths that this work used outside the listed ones are allowed for it.",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-mcp-1, commits 30fb9ec5b, 81de7bc48, 8bc29f213, a7ba1a540, cbed319f2, 4fbb9e417; the changed files were compared with execution/allowed_write_paths.",
+    "paths_outside_the_list": [
+      "src/backend/handshake_core/src/api/mod.rs",
+      "src/backend/handshake_core/src/mcp/config.rs",
+      "src/backend/handshake_core/src/mcp/host.rs",
+      "src/backend/handshake_core/src/mcp/mod.rs",
+      "src/backend/handshake_core/src/mcp/transport/framing.rs",
+      "src/backend/handshake_core/src/mcp/transport/queue.rs",
+      "src/backend/handshake_core/src/sandbox/adapter.rs",
+      "src/backend/handshake_core/src/sandbox/execution_policy.rs",
+      "src/backend/handshake_core/src/sandbox/handshake_native.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/workflows.rs",
+      "src/backend/handshake_core/tests/process_reclaim_real_lifecycle_surreal_tests.rs",
+      "src/backend/handshake_core/src/mcp/transport/server_process.rs"
+    ],
+    "shared_with": "MT-205",
+    "note_on_the_list": "MT-204 and MT-205 share this work, so the list holds the files of both.",
+    "forbidden_paths_with_an_exception": "The forbidden list names sandbox/**, user_manual/** and src/frontend/**. The paths of this record are exceptions to it; the list itself stays.",
+    "native_file": "One native file that registers owned MCP server processes with Palmistry is allowed as well. No commit up to 4fbb9e417 changes a file below src/frontend, so its name is not known here; add it when it exists.",
+    "not_covered_by_the_decision": [
+      "src/sandbox/execution_policy.rs in 30fb9ec5b also adds an execution policy mcp_server (no network or outbound network); the decision says piped stdin only.",
+      "30fb9ec5b also changes src/sandbox/windows_native_jail/adapter.rs and restricted_appcontainer.rs; the decision does not name them."
+    ],
+    "unchanged": "Status, acceptance criteria and forbidden lists."
   }
 }
