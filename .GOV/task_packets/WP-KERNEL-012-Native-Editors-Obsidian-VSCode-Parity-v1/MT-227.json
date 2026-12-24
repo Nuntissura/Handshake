@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-227",
   "created_at_utc": "2026-12-24T14:45:45Z",
-  "updated_at_utc": "2026-12-24T14:45:45Z",
+  "updated_at_utc": "2026-12-24T14:46:21Z",
   "identity": {
     "mt_id": "MT-227",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Handshake starts and ends its own backend",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -58,8 +58,7 @@
       "AC227-1",
       "AC227-2",
       "AC227-3",
-      "AC227-4",
-      "AC227-5"
+      "AC227-4"
     ],
     "materialized_acceptance": [
       {
@@ -77,10 +76,6 @@
       {
         "id": "AC227-4",
         "text": "When the backend stops unexpectedly, the person sees it and can start it again."
-      },
-      {
-        "id": "AC227-5",
-        "text": "A second start does not open a second app."
       }
     ]
   },
@@ -109,9 +104,17 @@
     "foreground_or_interactive_tools_forbidden": true,
     "foreground_note": "The one try by hand (MT227-HAND) is the exception.",
     "depends_on": [],
-    "start_precondition": "The host lead allocates the write paths. Other MTs change app.rs and manual_content_editors.rs, so there is one writer per file at a time.",
-    "allowed_write_paths": [],
-    "allowed_write_paths_note": "No write grant yet. Candidates are in scope.allowed_paths.",
+    "start_precondition": "Met for the granted paths. Other MTs change app.rs and manual_content_editors.rs, so there is one writer per file at a time.",
+    "allowed_write_paths": [
+      "src/frontend/handshake_native/src/main.rs",
+      "src/frontend/handshake_native/src/ (one new module for starting and ending the backend)",
+      "src/frontend/handshake_native/src/app.rs (status line and Quit only)",
+      "src/frontend/handshake_native/src/manual_content_editors.rs",
+      "The Cargo files of src/frontend/handshake_native, if needed",
+      "src/backend/handshake_core/src/main.rs",
+      "The tests of this MT"
+    ],
+    "allowed_write_paths_note": "Granted by the host lead on 2026-12-24 to a1efb8a726a9fbda7. manual_content_editors.rs is granted in MT-226 and in MT-227: one writer at a time.",
     "forbidden_write_paths": [
       ".GOV/** from the product implementation lane",
       "Any path not allocated by the host lead"
@@ -146,11 +149,10 @@
         "check_id": "MT227-FOUND-RUNNING",
         "executor_role": "KERNEL_BUILDER",
         "claim_refs": [
-          "AC227-3",
-          "AC227-5"
+          "AC227-3"
         ],
-        "command_or_method": "One test: a backend already runs, the app part starts and quits; and a second start while the first app runs.",
-        "expected": "The running backend is used and still runs after Quit; the second start opens no second app.",
+        "command_or_method": "One test: a backend already runs, the app part starts and quits.",
+        "expected": "The running backend is used and still runs after Quit.",
         "timeout_seconds": null,
         "on_timeout": "record_timeout",
         "evidence_required": [
@@ -165,10 +167,9 @@
           "AC227-1",
           "AC227-2",
           "AC227-3",
-          "AC227-4",
-          "AC227-5"
+          "AC227-4"
         ],
-        "command_or_method": "One try by hand in the running app: start, Quit, start again, end the backend while the app is open, start it from the app, start the app twice.",
+        "command_or_method": "One try by hand in the running app: start, Quit, start again, end the backend while the app is open, start it from the app.",
         "expected": "Written down as seen, with the head commit.",
         "timeout_seconds": null,
         "on_timeout": "record_timeout",
@@ -204,19 +205,20 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Host lead: allocate the write paths to a1efb8a726a9fbda7."
+    "next_actor": "Builder a1efb8a726a9fbda7"
   },
   "scope": {
     "summary": "The app starts its own backend without a console window and ends it in the normal way at Quit. A backend that already runs is used and stays. Blocks no other MT.",
     "allowed_paths": [
       "src/frontend/handshake_native/src/main.rs",
-      "src/frontend/handshake_native/src/app.rs",
-      "src/frontend/handshake_native/src/backend/ (new file for starting and ending the backend; no name verified)",
+      "src/frontend/handshake_native/src/ (one new module for starting and ending the backend)",
+      "src/frontend/handshake_native/src/app.rs (status line and Quit only)",
       "src/frontend/handshake_native/src/manual_content_editors.rs",
-      "src/frontend/handshake_native/installer/windows/BUNDLED_DEPS_POLICY.md",
-      "src/backend/handshake_core/src/main.rs"
+      "The Cargo files of src/frontend/handshake_native, if needed",
+      "src/backend/handshake_core/src/main.rs",
+      "The tests of this MT"
     ],
-    "allowed_paths_status": "CANDIDATE_PATHS_FROM_READ_ONLY_INSPECTION_NOT_GRANTED",
+    "allowed_paths_status": "GRANTED_20261224; see execution.allowed_write_paths_note",
     "forbidden_paths": [
       ".GOV/** from the product implementation lane",
       "Any path not allocated by the host lead"
@@ -225,8 +227,7 @@
       "AC227-1: One start opens the app and its backend, without a second window.",
       "AC227-2: Quit ends the backend that the app started, after its drain.",
       "AC227-3: A backend that already ran is used and left running.",
-      "AC227-4: When the backend stops unexpectedly, the person sees it and can start it again.",
-      "AC227-5: A second start does not open a second app."
+      "AC227-4: When the backend stops unexpectedly, the person sees it and can start it again."
     ],
     "proof_targets": [
       "MT227-OWN-BACKEND",
@@ -272,8 +273,7 @@
       "AC227-1": "Module 07-6 line 277. The words 'without a second window' are the host lead's.",
       "AC227-2": "WF-15 and GUI-DESKTOP-055",
       "AC227-3": "WF-15",
-      "AC227-4": "Module 07-6 line 277 ('managed'), within the limit of GUI-DESKTOP-052. No text was found that names it literally.",
-      "AC227-5": "Decision of the host lead. No text of the Master Spec or WF-15 was found that names it."
+      "AC227-4": "Module 07-6 line 277 ('managed'), within the limit of GUI-DESKTOP-052. No text was found that names it literally."
     }
   },
   "refinement": {
@@ -404,12 +404,20 @@
     "risks": [
       "RT227-1 a killed backend: ending it by force skips the drain and can harm the store.",
       "RT227-2 a foreign backend: Quit ends a backend that the app did not start, while something else uses it.",
-      "RT227-3 the port: another program answers on the port of the backend and is taken for it."
+      "RT227-3 the port: another program answers on the port of the backend and is taken for it.",
+      "RT227-4 two apps: quitting one window ends the backend under another."
     ],
     "minimum_controls": [
       "RT227-1: Quit asks for the normal shutdown and waits for the drain (AC227-2).",
       "RT227-2: the app ends only the process that it started itself (AC227-3).",
       "RT227-3: an answer counts as a backend only when it is the health answer of Handshake."
+    ],
+    "design_notes": [
+      {
+        "for": "RT227-4",
+        "note": "A second start does not open a second app.",
+        "standing": "A design note of the host lead, not a criterion: no text of the Master Spec or WF-15 was found that asks it. It cannot fail this MT."
+      }
     ]
   },
   "open_items": [],

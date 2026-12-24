@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-226",
   "created_at_utc": "2026-12-24T14:26:03Z",
-  "updated_at_utc": "2026-12-24T14:26:54Z",
+  "updated_at_utc": "2026-12-24T14:46:21Z",
   "identity": {
     "mt_id": "MT-226",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Local and cloud chat: earlier turns, loaded model, Stop, answer while it is written",
     "version": 1,
-    "contract_revision": 2
+    "contract_revision": 3
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -103,16 +103,32 @@
     "foreground_or_interactive_tools_forbidden": true,
     "foreground_note": "The one try by hand (MT226-HAND) is the exception.",
     "depends_on": [],
-    "start_precondition": "The host lead allocates the write paths. MT-098 and MT-172 change the same files, so there is one writer per file at a time.",
-    "allowed_write_paths": [],
-    "allowed_write_paths_note": "No write grant yet. Candidates are in scope.allowed_paths.",
+    "start_precondition": "Met for the granted paths. MT-098 and MT-172 change the same files, so there is one writer per file at a time.",
+    "allowed_write_paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/production_factory.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/coordinator.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/src/api/operator_chat.rs",
+      "src/backend/handshake_core/src/api/own_chat_session.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+      "src/frontend/handshake_native/src/runtime_chat/route.rs",
+      "src/frontend/handshake_native/src/operator_chat_pane.rs",
+      "src/frontend/handshake_native/src/backend_client.rs",
+      "src/frontend/handshake_native/src/manual_content_editors.rs",
+      "The tests of this MT in src/backend/handshake_core and src/frontend/handshake_native"
+    ],
+    "allowed_write_paths_note": "Granted by the host lead on 2026-12-24 to a90349c6e7a4bf315. manual_content_editors.rs is granted in MT-226 and in MT-227: one writer at a time.",
     "forbidden_write_paths": [
       ".GOV/** from the product implementation lane",
       "Any path not allocated by the host lead at claim time"
     ],
     "stop_conditions": [
       "The work would continue a chat after a new login while OI226-1 is open"
-    ]
+    ],
+    "build_owner": "a90349c6e7a4bf315"
   },
   "proof": {
     "parent_proof_refs": [],
@@ -223,7 +239,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Host lead: allocate the write paths."
+    "next_actor": "Builder a90349c6e7a4bf315"
   },
   "scope": {
     "summary": "Four existing duties of the Master Spec for the local and the cloud chat. MT-098 and MT-172 stay as they are; this MT blocks no other MT.",
@@ -240,9 +256,10 @@
       "src/frontend/handshake_native/src/runtime_chat/route.rs",
       "src/frontend/handshake_native/src/operator_chat_pane.rs",
       "src/frontend/handshake_native/src/backend_client.rs",
-      "src/frontend/handshake_native/src/manual_content_editors.rs"
+      "src/frontend/handshake_native/src/manual_content_editors.rs",
+      "The tests of this MT in src/backend/handshake_core and src/frontend/handshake_native"
     ],
-    "allowed_paths_status": "CANDIDATE_PATHS_FROM_READ_ONLY_INSPECTION_NOT_GRANTED",
+    "allowed_paths_status": "GRANTED_20261224; see execution.allowed_write_paths_note",
     "forbidden_paths": [
       ".GOV/** from the product implementation lane",
       "Any path not allocated by the host lead at claim time"
