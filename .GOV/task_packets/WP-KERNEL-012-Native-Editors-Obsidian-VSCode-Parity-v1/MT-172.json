@@ -72196,5 +72196,42 @@
     "review": "afe34c560918f0b95: GO by reading for all three commits",
     "use": "trial copy MT-172/trial-4c5271d3 with its own empty data; test by hand",
     "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work."
+  },
+  "host_lead_20261224_release_backend_build_and_round_4e540a4b": {
+    "recorded_at_utc": "2026-12-24T13:29:40.744967+00:00",
+    "build": {
+      "head": "4e540a4b2381149adee98ae0af1d72086c842ac2",
+      "tree": "d65916a88c0e19954058f28b623692cc91cb6acc",
+      "what": "handshake_core.exe alone, release build; palmistry.exe stays that of bcd095f4; the native app follows from r52/app-line-1",
+      "clone": "r52/app-chat-2-release, made from r52/app-chat-2, detached",
+      "slot": "disk D:",
+      "by": "a672583dc5aa3fd19",
+      "scripts": "Same rule as host_lead_20261224_release_backend_build_faf3d965"
+    },
+    "test_round": {
+      "head": "4e540a4b2381149adee98ae0af1d72086c842ac2",
+      "tree": "d65916a88c0e19954058f28b623692cc91cb6acc",
+      "by": "a668e1b86ce6575e9",
+      "slot": "disk C:, team-b target, next to the build on D: when memory allows",
+      "what": "The backend entries of the two run lists that are not waiting on MT-199/202, each once; plus the existing backend tests that touch app-chat-1, app-state-1 and app-chat-2.",
+      "lists": {
+        "kernel-runs.json": "312ce66e3559069627d897b1bef3e5a57c714ce1dbb82e7a230f7fb86e72165d",
+        "editor-runs.json": "515c312b648d1acd740678590b10632a330420c1539a5c6c92d39cd834dc9893"
+      },
+      "left_out": "MT-142 extended run (50,000 operations, idle computer, about 3 hours) and every test that needs a provider account.",
+      "credentials": "Tests that make temporary entries in the Windows password storage run only when they are among the 195 the Operator approved (operator_approvals_20261224). Any other is listed and not run.",
+      "rule": "A row counts with exactly 1 passed. Red once: once more alone (CX-VERIFY-007). Nothing is repaired by the runner."
+    },
+    "serves": [
+      "MT-153",
+      "MT-157",
+      "MT-158",
+      "MT-159",
+      "MT-142 without the extended run",
+      "backend parts of the 13 editor MTs"
+    ],
+    "review": "afe34c560918f0b95: GO by reading for app-chat-1, app-state-1, app-chat-2",
+    "why_now": "Later work of this round (app-front-3, app-line-1, app-atelier-1) changes only the native app, so backend results stay valid for the final head.",
+    "relation_to_mt_172": "MT-172 stays PASS_V2 on bcd095f4. This is later work."
   }
 }
