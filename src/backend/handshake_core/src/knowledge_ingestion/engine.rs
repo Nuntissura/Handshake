@@ -50,6 +50,38 @@ use super::store::{KnowledgeIngestionStore, NewPolicyDecision, PolicyDecision, S
 use super::transcripts::parse_transcript_artifact;
 use super::{new_ingestion_id, IngestionError, IngestionResult};
 
+/// How often one index batch may run.
+const INDEX_BATCH_ATTEMPTS: u32 = 5;
+
+/// Whether a failed index batch runs again. Two people who index at the same moment write the same workspace and
+/// account rows and can both create the node of a new module: the later batch is refused, and it succeeds once it
+/// has read what the other one stored. Only for a signed-in person, whose batch is one transaction with its
+/// receipt; without one the receipt is already stored.
+pub(crate) fn index_batch_may_run_again(
+    attempt: u32,
+    error: &crate::storage::StorageError,
+) -> bool {
+    use crate::storage::surreal::retry::{
+        classify_storage_error, is_unique_index_violation, RetryClass,
+    };
+    let met_another_batch = classify_storage_error(error) == RetryClass::RetryableTransient
+        || matches!(error, crate::storage::StorageError::Database(message)
+        if is_unique_index_violation(message).is_some_and(|index| matches!(
+            index.as_str(),
+            "uq_knowledge_sources_root_path"
+                | "uq_knowledge_code_files_source"
+                | "uq_knowledge_entities_identity"
+                | "uq_knowledge_edges_relationship"
+        )));
+    met_another_batch
+        && attempt < INDEX_BATCH_ATTEMPTS
+        && crate::storage::surreal::current_record_user_scope().is_some()
+}
+
+pub(crate) async fn index_batch_pause(attempt: u32) {
+    tokio::time::sleep(std::time::Duration::from_millis(25 * u64::from(attempt))).await;
+}
+
 pub(crate) async fn index_write_fences(
     storage: &crate::storage::surreal::SurrealStorage, source_id: &str,
 ) -> Result<Vec<RecordId>, crate::storage::StorageError> {
@@ -528,6 +560,28 @@ impl IngestionEngine {
     }
 
     async fn persist_clean_code_nav_batch(
+        &self,
+        ctx: &IngestionContext,
+        root: &KnowledgeSourceRoot,
+        run_token: &str,
+        prepared: &[&PreparedCodeNavFile],
+    ) -> IngestionResult<Vec<(String, String)>> {
+        let mut attempt = 1;
+        loop {
+            match self
+                .persist_clean_code_nav_batch_once(ctx, root, run_token, prepared)
+                .await
+            {
+                Err(IngestionError::Storage(error))
+                    if index_batch_may_run_again(attempt, &error) => {}
+                result => return result,
+            }
+            index_batch_pause(attempt).await;
+            attempt += 1;
+        }
+    }
+
+    async fn persist_clean_code_nav_batch_once(
         &self,
         ctx: &IngestionContext,
         root: &KnowledgeSourceRoot,

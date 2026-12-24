@@ -52,7 +52,7 @@ use crate::storage::knowledge::{
 };
 use crate::storage::surreal::event_ledger::{append, prepare_event, LedgerWrite, LedgerBulkInsert};
 use crate::storage::surreal::resource_authority::{OwnedIndexResource, ResourceKind};
-use crate::knowledge_ingestion::engine::{owned_index_authority_sql, scoped_index_payload, index_write_fences};
+use crate::knowledge_ingestion::engine::{owned_index_authority_sql, scoped_index_payload, index_batch_may_run_again, index_batch_pause, index_write_fences};
 use crate::storage::surreal::SurrealDatabase;
 use crate::storage::{Database, StorageError};
 use crate::swarm_orchestration::state_recovery::{
@@ -1068,6 +1068,36 @@ impl CodeIndexEngine {
     /// complete relationship, test-mapping, config, and failure semantics. Such a
     /// file does not take its siblings out of the batch.
     pub(crate) async fn try_index_prepared_batch(
+        &self,
+        ctx: &CodeIndexContext,
+        workspace_id: &str,
+        prepared: &[PreparedCodeNavFile],
+        persisted_sources: &[(String, String)],
+        index_run_id: &str,
+
+    ) -> CodeIndexResult<PreparedBatchOutcome> {
+        let mut attempt = 1;
+        loop {
+            match self
+                .try_index_prepared_batch_once(
+                    ctx,
+                    workspace_id,
+                    prepared,
+                    persisted_sources,
+                    index_run_id,
+                )
+                .await
+            {
+                Err(CodeIndexError::Storage(error))
+                    if index_batch_may_run_again(attempt, &error) => {}
+                result => return result,
+            }
+            index_batch_pause(attempt).await;
+            attempt += 1;
+        }
+    }
+
+    async fn try_index_prepared_batch_once(
         &self,
         ctx: &CodeIndexContext,
         workspace_id: &str,
