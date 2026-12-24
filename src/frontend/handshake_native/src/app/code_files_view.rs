@@ -93,16 +93,16 @@ impl HandshakeApp {
         self.keep_unsaved_code(Some(ctx), false);
     }
 
-    /// Save As for the code tab in front. The Windows window asks for the file, and asks again before an
-    /// existing one is replaced. True when the window was opened.
-    pub(super) fn save_code_as(&mut self, ctx: &egui::Context) -> bool {
+    /// Save As for the code tab `pane_id` shows. The Windows window asks for the file, and asks again before
+    /// an existing one is replaced. True when the window was opened.
+    pub(super) fn save_code_as(&mut self, ctx: &egui::Context, pane_id: Option<PaneId>) -> bool {
         let asked = super::code_explorer_view::asked_now(ctx);
         if super::code_explorer_view::by_model(ctx) {
             self.quick_switcher_nav_status =
                 Some("Only the person at this computer picks where a file is saved.".to_owned());
             return false;
         }
-        let (content_id, panel) = self.active_code_panel_and_content_id();
+        let (content_id, panel) = self.code_panel_in(pane_id.as_ref());
         if self.rich_code_block_bindings.contains_key(&content_id) {
             self.quick_switcher_nav_status =
                 Some("This code belongs to a note: Save writes it into the note.".to_owned());

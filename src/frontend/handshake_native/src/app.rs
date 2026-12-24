@@ -16009,7 +16009,8 @@ impl HandshakeApp {
             // ── Save As -> the REAL export path's format picker (MT-069 REMEDIATION) ──────────────────
             cr::CMD_EDITOR_FILE_SAVE_AS => {
                 if self.active_editor_target(ctx) == Some(ActiveEditorTarget::Code) {
-                    return self.save_code_as(ctx);
+                    let pane = self.front_pane();
+                    return self.save_code_as(ctx, pane);
                 }
                 // Save As names a NEW destination: that is the MT-020 export surface (format picker ->
                 // `export_document` -> the NativeFileSaveSink rfd save dialog), NOT a silent same-id
@@ -25358,6 +25359,13 @@ impl HandshakeApp {
             self.pending_dirty_code_tab_close = None;
             return true;
         }
+        if active_panel.file_path().trim().is_empty() {
+            // Text without a file: Save As names one and the tab moves there. Nothing closes until then.
+            self.pending_dirty_code_tab_close = None;
+            self.pending_tab_close_batch.clear();
+            let (ctx, pane_id) = (self.frame_ctx.clone(), self.active_pane.clone());
+            return ctx.is_some_and(|ctx| self.save_code_as(&ctx, pane_id));
+        }
         let Some((key, _, version, incarnation, _)) = self.active_code_document_snapshot() else {
             return false;
         };
@@ -28773,7 +28781,9 @@ impl HandshakeApp {
                             .code_documents
                             .panel_for_content_id((!content_id.is_empty()).then_some(content_id))
                     })
-            });
+            })
+            // A change of workspace resets the tabs and keeps the documents: the save still counts for one.
+            .or_else(|| self.code_panel_for_key(&key).map(|(_, panel)| panel));
             let same_incarnation = current_panel
                 .as_ref()
                 .is_some_and(|panel| panel.host_incarnation() == saved_incarnation);
