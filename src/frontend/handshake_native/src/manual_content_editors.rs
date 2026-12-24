@@ -3128,6 +3128,13 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             description: "argus.set_value{target:'workspace-root.path', value:'<existing absolute folder>'} replaces the path for the workspace captured when the dialog opened.",
         },
         AgentToolRow {
+            author_id: crate::app::WORKSPACE_ROOT_BROWSE_AUTHOR_ID,
+            surface: ManualSurface::Interop,
+            action_label: "Browse for the workspace folder (for a person)",
+            mcp_tool: "argus.inspect",
+            description: "Browse... opens the Windows folder window for a person. A click by a model opens nothing and says so in workspace-root.status; a model sets workspace-root.path.",
+        },
+        AgentToolRow {
             author_id: crate::app::WORKSPACE_ROOT_APPLY_AUTHOR_ID,
             surface: ManualSurface::Interop,
             action_label: "Bind the captured workspace root",

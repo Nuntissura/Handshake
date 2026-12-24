@@ -4612,6 +4612,7 @@ pub const WORKSPACE_ROOT_PATH_AUTHOR_ID: &str = "workspace-root.path";
 pub const WORKSPACE_ROOT_APPLY_AUTHOR_ID: &str = "workspace-root.apply";
 pub const WORKSPACE_ROOT_CANCEL_AUTHOR_ID: &str = "workspace-root.cancel";
 pub const WORKSPACE_ROOT_STATUS_AUTHOR_ID: &str = "workspace-root.status";
+pub const WORKSPACE_ROOT_BROWSE_AUTHOR_ID: &str = "workspace-root.browse";
 
 /// WP-KERNEL-012 MT-101: compact model-session launch dialog and status author ids. These are stable so
 /// MT-102/MT-103 model-driven navigation can open the dialog, set values, submit, and read back status
@@ -7166,12 +7167,16 @@ impl ExplorerRenameTarget {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Default)]
 struct WorkspaceRootDialogState {
     workspace_id: String,
     path: String,
     error: Option<String>,
+    /// Set while the Windows folder window of "Browse..." is open; it answers with the folder, or with nothing.
+    browsing: Option<FolderAnswer>,
 }
+
+type FolderAnswer = Arc<Mutex<Option<Option<std::path::PathBuf>>>>;
 
 /// WP-KERNEL-012 MT-101: the compact model-session launch form. It stays in app state while the in-app
 /// dialog is open; no foreground OS window is spawned and no model session is claimed until the backend
@@ -14992,6 +14997,7 @@ impl HandshakeApp {
             workspace_id: self.active_project_id.clone(),
             path,
             error: error.map(|error| error.to_string()),
+            browsing: None,
         });
         true
     }
@@ -25375,6 +25381,33 @@ impl HandshakeApp {
         });
     }
 
+    /// The Windows folder window, on its own thread so that the app keeps drawing while it is open.
+    fn browse_for_folder(ctx: &egui::Context, start: &str) -> FolderAnswer {
+        let slot = FolderAnswer::default();
+        let answer = Arc::clone(&slot);
+        let ctx = ctx.clone();
+        let start = std::path::PathBuf::from(start.trim());
+        let spawned = std::thread::Builder::new()
+            .name("hs-workspace-folder-dialog".to_owned())
+            .spawn(move || {
+                let mut window = rfd::FileDialog::new().set_title("Open Workspace Folder");
+                if start.is_dir() {
+                    window = window.set_directory(&start);
+                }
+                let picked = window.pick_folder();
+                if let Ok(mut answer) = answer.lock() {
+                    *answer = Some(picked);
+                }
+                ctx.request_repaint();
+            });
+        if spawned.is_err() {
+            if let Ok(mut answer) = slot.lock() {
+                *answer = Some(None);
+            }
+        }
+        slot
+    }
+
     fn drive_workspace_root_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut dialog) = self.workspace_root_dialog.take() else {
             return;
@@ -25384,6 +25417,14 @@ impl HandshakeApp {
         let mut apply = false;
         let mut cancel = false;
         let target_workspace_id = dialog.workspace_id.clone();
+        let answer = dialog.browsing.as_ref().and_then(|slot| slot.lock().ok().and_then(|mut slot| slot.take()));
+        if let Some(picked) = answer {
+            dialog.browsing = None;
+            if let Some(folder) = picked {
+                dialog.path = folder.display().to_string();
+                dialog.error = None;
+            }
+        }
         let shown = centred(ctx, egui::Window::new("Open Workspace Folder"))
             .id(egui::Id::new(WORKSPACE_ROOT_DIALOG_AUTHOR_ID))
             .collapsible(false)
@@ -25394,28 +25435,51 @@ impl HandshakeApp {
                 ui.set_min_width(460.0);
                 ui.label(format!("Workspace: {target_workspace_id}"));
                 ui.label(
-                    "Enter an existing absolute folder. Handshake stores its canonical path on this open workspace for terminal cwd and model-session folder seeding.",
+                    "Enter an existing absolute folder, or choose one with Browse. Handshake stores its canonical path on this open workspace for terminal cwd and model-session folder seeding.",
                 );
                 ui.add_space(6.0);
-                let path = ui.add(
-                    egui::TextEdit::singleline(&mut dialog.path)
-                        .hint_text("Absolute workspace folder")
-                        .desired_width(440.0),
-                );
-                Self::name_launch_node(
-                    ui.ctx(),
-                    path.id,
-                    egui::accesskit::Role::TextInput,
-                    WORKSPACE_ROOT_PATH_AUTHOR_ID,
-                    "Workspace root path",
-                    true,
-                );
-                ui.ctx().accesskit_node_builder(path.id, |node| {
-                    node.add_action(egui::accesskit::Action::SetValue);
+                ui.horizontal(|ui| {
+                    let path = ui.add(
+                        egui::TextEdit::singleline(&mut dialog.path)
+                            .hint_text("Absolute workspace folder")
+                            .desired_width(350.0),
+                    );
+                    Self::name_launch_node(
+                        ui.ctx(),
+                        path.id,
+                        egui::accesskit::Role::TextInput,
+                        WORKSPACE_ROOT_PATH_AUTHOR_ID,
+                        "Workspace root path",
+                        true,
+                    );
+                    ui.ctx().accesskit_node_builder(path.id, |node| {
+                        node.add_action(egui::accesskit::Action::SetValue);
+                    });
+                    if let Some(value) = crate::mcp::accesskit_string_set_value(ui, path.id) {
+                        dialog.path = value;
+                    }
+                    let idle = dialog.browsing.is_none();
+                    let browse = ui.add_enabled(idle, egui::Button::new("Browse..."));
+                    Self::name_launch_node(
+                        ui.ctx(),
+                        browse.id,
+                        egui::accesskit::Role::Button,
+                        WORKSPACE_ROOT_BROWSE_AUTHOR_ID,
+                        "Browse for the workspace folder",
+                        idle,
+                    );
+                    if browse.clicked() {
+                        if ui.input(|input| input.has_accesskit_action_request(browse.id, egui::accesskit::Action::Click)) {
+                            // That window would take the person's focus, and a model cannot use it.
+                            dialog.error = Some(
+                                "Browse opens a Windows window for a person. Enter the path in the folder field instead."
+                                    .to_owned(),
+                            );
+                        } else {
+                            dialog.browsing = Some(Self::browse_for_folder(ui.ctx(), &dialog.path));
+                        }
+                    }
                 });
-                if let Some(value) = crate::mcp::accesskit_string_set_value(ui, path.id) {
-                    dialog.path = value;
-                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let ready = !dialog.path.trim().is_empty();
