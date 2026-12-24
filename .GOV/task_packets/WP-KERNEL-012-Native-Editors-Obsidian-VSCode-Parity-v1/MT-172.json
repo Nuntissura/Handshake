@@ -69283,5 +69283,35 @@
     "last_runs": "Only the tests that are red at their last run, once each on head 10 (0864 stays the open whole-WP condition the Operator accepted): 0800, 0801, 0815, 0822, 0830, 0852, 0920, 0938, 0949, 0951, 0953, 0955, 0962, 0973, 0984, the other red ones of the promotion, diagnostics and user manual programs, and 0816 in the library as the last one, beside the validator's reading. A failure that shows a real fault of the app is repaired with only its own program built again; a fault of the test alone is written down and does not hold the MT.",
     "honesty": "What was not run is listed as NOT_RUN, never as passed. Known faults and limits are told to the validator, who judges against the contract only.",
     "unchanged": "access, privacy and data protections, independence of the verdict, no force push, no edits to main"
+  },
+  "host_lead_20261224_last_points_of_the_verdict": {
+    "by": "host lead",
+    "at": "2026-12-24T09:28+local",
+    "basis": "r172_validator_verdict_20261213 B1 to B7 and the last-red rule of operator_direction_20261224_no_invented_criteria; nothing else is added",
+    "added_runs_on_head_b5da03e3": {
+      "B5": [
+        "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope"
+      ],
+      "B3": [
+        "the 14 storeless tests of user_manual_content_tests"
+      ],
+      "last_red_in_the_library": [
+        "0014 jail stop",
+        "mt138_full_schema_atelier_noop_matches_bounded_projection",
+        "a_profile_lane_is_captured_after_its_attachment_and_after_its_end",
+        "replace_if_version_receipt_carries_its_workspace",
+        "the three routing and recovery tests that are red on 5979c3aa"
+      ]
+    },
+    "B3_reading": "one reader without any context of this project answers how to use the app from the manual alone",
+    "B4": "the path and blob comparison is repeated on b5da03e3 for the changed source files",
+    "B6": {
+      "list": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/files-outside-allowed-paths-b5da03e3.tsv",
+      "sha256": "3fdf213df1e81e08c9f2da6b1140e9f9a88d91698ee44fc09d62bbbe3657192f",
+      "files": 53,
+      "decision": "accepted by the host lead under the delegation in operator_direction_20261224_sole_operator_and_short_proof ('resolve blockers, operator choices and unknowns by deliberating with your team'). The Operator has not seen this list; the list is shown to the validator and stays open for the Operator to object.",
+      "why": "repairs of faults found by MT-172's own tests, their test support, and tests; each patch had an independent GO"
+    },
+    "B7_and_AC2": "the independent validator runs the contract's compile command on b5da03e3 itself"
   }
 }
