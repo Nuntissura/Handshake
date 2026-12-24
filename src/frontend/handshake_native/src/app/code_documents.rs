@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
@@ -341,6 +341,9 @@ pub(super) struct Unsaved {
     /// The line ending the document is saved with. The text alone does not always tell it.
     pub(super) crlf: bool,
     pub(super) text: String,
+    /// The record file this was read from; it is removed once the text is written under this run's name.
+    #[serde(skip)]
+    pub(super) file: PathBuf,
 }
 
 /// Where the recovery copies of all accounts are: `unsaved-code` in Handshake's data folder, so that it is
@@ -374,9 +377,19 @@ pub(super) fn short_name(key: &str) -> String {
     hash(key.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// One file for each workspace and document, so a copy of one workspace never replaces that of another.
-fn record_file(dir: &Path, workspace_id: &str, key: &str) -> PathBuf {
-    dir.join(format!("{}.json", short_name(&format!("{workspace_id}\n{key}"))))
+/// Tells the record files of this run from those that earlier runs left.
+fn run() -> &'static str {
+    static RUN: OnceLock<String> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let started = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        format!("{}-{:x}", std::process::id(), started.map_or(0, |since| since.as_nanos()))
+    })
+}
+
+/// One file for each run, workspace and document: a copy of one workspace never replaces that of another,
+/// and nothing typed now replaces a record that an earlier run left, whether or not it was read yet.
+pub(super) fn record_file(dir: &Path, workspace_id: &str, key: &str) -> PathBuf {
+    dir.join(format!("{}-{}.json", short_name(&format!("{workspace_id}\n{key}")), run()))
 }
 
 /// Written beside and renamed, so a forced end leaves the old record or the new one, never half of one.
@@ -388,7 +401,12 @@ fn write_record(dir: &Path, record: &Unsaved) -> std::io::Result<()> {
     file.write_all(&serde_json::to_vec(record)?)?;
     file.sync_all()?;
     drop(file);
-    std::fs::rename(&temporary, &target)
+    std::fs::rename(&temporary, &target)?;
+    // Only now is the record this text was read from of no use.
+    if !record.file.as_os_str().is_empty() && record.file != target {
+        let _ = std::fs::remove_file(&record.file);
+    }
+    Ok(())
 }
 
 fn remove_record(dir: &Path, workspace_id: &str, key: &str) {
@@ -397,22 +415,24 @@ fn remove_record(dir: &Path, workspace_id: &str, key: &str) {
     let _ = std::fs::remove_file(target);
 }
 
-/// The records of a workspace that still differ from their files.
+/// The records of a workspace that still differ from their files, the newest first for each document.
 /// A record that says what its file says was saved; it is removed. An unreadable record stays on disk.
 pub(super) fn records_to_restore(dir: &Path, workspace_id: &str) -> Vec<Unsaved> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut found = Vec::new();
+    let mut found: Vec<(SystemTime, Unsaved)> = Vec::new();
     for file in entries.flatten().map(|entry| entry.path()) {
         if file.extension().and_then(|value| value.to_str()) != Some("json") {
             continue;
         }
-        let Some(record) = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Unsaved>(&bytes).ok())
+        let Some(mut record) = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Unsaved>(&bytes).ok())
         else {
             continue;
         };
         if !record.workspace_id.is_empty() && record.workspace_id != workspace_id {
             continue;
         }
+        let written = std::fs::metadata(&file).and_then(|meta| meta.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+        record.file = file;
         let disk = (!record.path.is_empty()).then(|| read_text_file(Path::new(&record.path)).ok()).flatten();
         // Equal text is not enough: a changed line ending is unsaved work too.
         let saved = disk.is_some_and(|disk| {
@@ -425,13 +445,13 @@ pub(super) fn records_to_restore(dir: &Path, workspace_id: &str) -> Vec<Unsaved>
             same_endings && disk.text.replace("\r\n", "\n") == record.text.replace("\r\n", "\n")
         });
         if saved {
-            remove_record(dir, &record.workspace_id, &record.key);
+            let _ = std::fs::remove_file(&record.file);
             continue;
         }
-        found.push(record);
+        found.push((written, record));
     }
-    found.sort_by(|a, b| a.key.cmp(&b.key));
-    found
+    found.sort_by(|(a_time, a), (b_time, b)| a.key.cmp(&b.key).then(b_time.cmp(a_time)));
+    found.into_iter().map(|(_, record)| record).collect()
 }
 
 /// The folder the person opened in each workspace, kept beside the unsaved code of the account.
@@ -611,6 +631,7 @@ mod tests {
             mixed_new_lines: false,
             crlf: false,
             text: String::new(),
+            file: PathBuf::new(),
         }
     }
 

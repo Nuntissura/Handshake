@@ -8,6 +8,8 @@ use std::collections::HashSet;
 
 const KEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// A version no buffer has: the record of this document has to be written again.
+const NOT_ON_DISK: u64 = u64::MAX;
 /// The base code pane when it has no file.
 const UNTITLED: &str = "untitled:base";
 
@@ -102,10 +104,8 @@ impl HandshakeApp {
     /// Write what is typed and not saved, at most once a second unless `now`.
     pub(super) fn keep_unsaved_code(&mut self, ctx: Option<&egui::Context>, now: bool) {
         let Some(dir) = self.unsaved_code_dir() else { return };
-        // Records of a crash are read before anything may be written over them.
-        if self.code_files.unsaved.reading {
-            return;
-        }
+        // Also while the records of earlier runs are read, which can take long when a file is on a slow
+        // drive: what is written now replaces none of them.
         let panels = self.editor_mounts.code_documents.document_panels();
         if self.code_files.unsaved.kept.is_empty() && !panels.iter().any(|(_, panel)| is_dirty(panel)) {
             return;
@@ -150,12 +150,16 @@ impl HandshakeApp {
                 mixed_new_lines: baseline.is_some_and(|baseline| baseline.mixed_new_lines),
                 crlf: panel.eol() == Eol::Crlf,
                 text: String::new(),
+                file: std::path::PathBuf::new(),
             };
             unsaved.keeper.write(&dir, record, panel.buffer());
             unsaved.kept.insert(key, (version, workspace_id));
         }
         if let Some(error) = self.code_files.unsaved.keeper.take_failure() {
-            self.code_files.unsaved.kept.clear();
+            // The documents stay known, so that a save or a discard still removes their older records.
+            for (version, _) in self.code_files.unsaved.kept.values_mut() {
+                *version = NOT_ON_DISK;
+            }
             self.quick_switcher_nav_status =
                 Some(format!("Could not keep a recovery copy of unsaved code: {error}"));
         }
@@ -236,9 +240,11 @@ impl HandshakeApp {
         let Some(dir) = self.code_files.unsaved.dir.clone() else { return };
         let mut restored = 0;
         for record in found {
-            // This run holds this very record already.
+            // This run wrote this very record and still holds its document.
             let kept = self.code_files.unsaved.kept.get(&record.key);
-            if kept.is_some_and(|(_, workspace)| *workspace == record.workspace_id) {
+            if kept.is_some_and(|(_, workspace)| *workspace == record.workspace_id)
+                && record.file == documents::record_file(&dir, &record.workspace_id, &record.key)
+            {
                 continue;
             }
             let mut path = record.path.clone();
@@ -288,11 +294,8 @@ impl HandshakeApp {
             if let Some((_, before)) = before.filter(|(_, before)| *before != record.workspace_id) {
                 unsaved.keeper.remove(&dir, &before, &content_id);
             }
-            if content_id != record.key {
-                let key = record.key.clone();
-                unsaved.keeper.write(&dir, Unsaved { key: content_id.clone(), path, ..record.clone() }, panel.buffer());
-                unsaved.keeper.remove(&dir, &record.workspace_id, &key);
-            }
+            // Written under this run's name; the record it came from goes once that is on disk.
+            unsaved.keeper.write(&dir, Unsaved { key: content_id.clone(), path, ..record.clone() }, panel.buffer());
             unsaved.tabs.push((tab_id, label, record.workspace_id.clone()));
             restored += 1;
         }
@@ -495,5 +498,62 @@ mod tests {
         super::super::code_explorer_view::note_model_acting(&ctx, false);
         frame(&mut app, &ctx, vec![click]);
         assert_eq!(app.code_files.unsaved.given_up.len(), 1);
+    }
+
+    fn written(app: &mut HandshakeApp) {
+        app.keep_unsaved_code(None, true);
+        assert!(app.code_files.unsaved.keeper.flush(EXIT_WAIT));
+    }
+
+    #[test]
+    fn after_a_failed_write_a_save_still_removes_the_older_record() {
+        let folder = tempfile::tempdir().unwrap();
+        let recovery = folder.path().join("recovery");
+        let mut app = shell(&recovery);
+        let (key, panel) = typed(&mut app, &folder.path().join("a.rs"), "one\n");
+        written(&mut app);
+        let record = documents::record_file(&recovery, &app.active_project_id, &key);
+        assert!(record.is_file());
+
+        // The next write fails: a folder is where its temporary file goes.
+        std::fs::create_dir(record.with_extension("tmp")).unwrap();
+        panel.set_text("two\n");
+        written(&mut app);
+        written(&mut app); // learns of the failure
+
+        panel.mark_buffer_version_saved(panel.buffer_version_for_test());
+        written(&mut app);
+        assert!(!record.exists(), "a saved text must not come back at the next start");
+    }
+
+    #[test]
+    fn closing_while_old_records_are_read_keeps_them_and_what_was_typed() {
+        let folder = tempfile::tempdir().unwrap();
+        let recovery = folder.path().join("recovery");
+        let mut app = shell(&recovery);
+        let file = folder.path().join("a.rs");
+        let (key, _) = typed(&mut app, &file, "new\n");
+        // An earlier run left a record of this file, and the read of it has not ended (slow drive).
+        let earlier = Unsaved {
+            key,
+            path: file.to_string_lossy().into_owned(),
+            workspace_id: app.active_project_id.clone(),
+            hash: None,
+            bom: false,
+            mixed_new_lines: false,
+            crlf: false,
+            text: "old\n".to_owned(),
+            file: std::path::PathBuf::new(),
+        };
+        std::fs::create_dir_all(&recovery).unwrap();
+        std::fs::write(recovery.join("earlier.json"), serde_json::to_vec(&earlier).unwrap()).unwrap();
+        app.code_files.unsaved.reading = true;
+
+        app.finish_unsaved_code();
+
+        let found = documents::records_to_restore(&recovery, &app.active_project_id);
+        let mut texts: Vec<String> = found.into_iter().map(|record| record.text).collect();
+        texts.sort();
+        assert_eq!(texts, ["new\n", "old\n"]);
     }
 }
