@@ -3545,7 +3545,7 @@ impl RichEditorWidget {
             let title = title.clone();
             let created = *created;
             ui.ctx().accesskit_node_builder(
-                egui::Id::new("editor.rich.created-document"),
+                ui.id().with("editor.rich.created-document"),
                 move |node| {
                     node.set_role(accesskit::Role::Label);
                     node.set_author_id(crate::rich_editor::scoped_author_id(
