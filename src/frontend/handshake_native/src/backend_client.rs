@@ -14107,7 +14107,7 @@ mod tests {
             }
             .with_model_operation_context(
                 lease
-                    .then(|| ModelOperationContext::new("model-session", "lease"))
+                    .then(|| ModelOperationContext::new_with_thread("model-session", "lease", "thread"))
                     .as_ref(),
             );
             let request = rt.spawn(async move {
@@ -17563,14 +17563,6 @@ pub struct ModelOperationContext {
 }
 
 impl ModelOperationContext {
-    pub fn new(session_id: impl Into<String>, lease_claim_id: impl Into<String>) -> Self {
-        Self {
-            session_id: session_id.into(),
-            lease_claim_id: lease_claim_id.into(),
-            thread_id: String::new(),
-        }
-    }
-
     pub fn new_with_thread(
         session_id: impl Into<String>,
         lease_claim_id: impl Into<String>,

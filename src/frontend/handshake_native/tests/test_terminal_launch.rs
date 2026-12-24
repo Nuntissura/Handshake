@@ -140,7 +140,7 @@ fn terminal_launch_command_is_addressable_and_runs_to_blocker_status() {
 fn run_menu_terminal_click_surfaces_endpoint_missing_status_node() {
     let mut harness: Harness<HandshakeApp> = Harness::builder()
         .with_size(egui::vec2(900.0, 760.0))
-        .build_eframe(|cc| HandshakeApp::new(cc));
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
     let expected_root = bind_default_root(harness.state_mut());
     harness.run_steps(4);
 
