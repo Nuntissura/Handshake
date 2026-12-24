@@ -278,11 +278,11 @@ pub async fn dcc_projection(
     }))
 }
 
-/// Dashboard source tables that grant record users no select (`PERMISSIONS NONE`, schema.surql):
-/// their rows carry no owner account, so they fail closed (Master Spec v02.230 2.3.13.12.2). Remove a
-/// table here when its rows gain owner metadata and a record-user select permission.
-const DASHBOARD_TABLES_WITHOUT_ACCOUNT_READ: [&str; 5] = [
-    "knowledge_agent_worktree_claims",
+/// Nothing writes these tables in this version. Tests call the functions of `ParallelSwarmStateRecoveryStore`. The old
+/// desktop app also has a path to the handoffs (`record_cloud_assistance_output`), but it refuses the model start
+/// first, and no product code makes the claim that path needs. The first real writer must store the account, person and
+/// workspace, get a read rule like the claims have, and leave this list.
+const DASHBOARD_TABLES_WITHOUT_ACCOUNT_READ: [&str; 4] = [
     "knowledge_agent_role_mailbox_handoffs",
     "knowledge_agent_state_recovery_checkpoints",
     "knowledge_agent_recovery_receipts",
@@ -347,12 +347,13 @@ async fn project_parallel_swarm_dashboard(
         })
         .await
         .map_err(map_state_recovery_error)?;
-    // An unreadable section projects as zero rows; say so, or it reads as "no activity".
+    // These sections project as zero rows; say why, or they read as "no activity".
     projection.warnings.push(SwarmDashboardWarningV1 {
         code: "sections_not_readable_by_account".to_string(),
         detail: format!(
-            "these source tables grant accounts no read yet; their rows and totals are unknown, \
-             not zero: {}",
+            "knowledge_agent_worktree_claims counts only your own Workspace claims with a linked \
+             receipt. Legacy and other scopes are hidden. This version does not write these tables \
+             yet: {}",
             DASHBOARD_TABLES_WITHOUT_ACCOUNT_READ.join(", ")
         ),
     });

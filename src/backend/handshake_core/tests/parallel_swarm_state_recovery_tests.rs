@@ -2170,18 +2170,91 @@ async fn swarm_dashboard_projection_api_exposes_embedded_eventledger_read_model(
     let db = SurrealDatabase::new(backend.storage.clone());
     let state = app_state_for(&db).await;
     let workspace = account.create_workspace(&state).await;
-    let claim = store
-        .claim_work_surface(claim_request(
-            &workspace,
-            ClaimScope::Workspace {
-                workspace_id: workspace.clone(),
-            },
-            local_lane("dashboard-api"),
-            "dashboard-api",
-        ))
+    use handshake_core::storage::surreal::resource_authority::{
+        AuthorizationRequest, ResourceAction, ResourceKind,
+    };
+    use sha2::{Digest, Sha256};
+
+    let headers = account.headers();
+    let mut request = claim_request(
+        &workspace,
+        ClaimScope::Workspace {
+            workspace_id: workspace.clone(),
+        },
+        AgentLaneIdentity::new(
+            "lane-dashboard-api",
+            account.actor_id.clone(),
+            AgentLaneKind::Operator,
+            LocalCloudAttribution::local("test-runtime", "test-model-dashboard-api"),
+        )
+        .expect("authenticated operator lane"),
+        "dashboard-api",
+    );
+    request.session_id = account.session_id.clone();
+    let mut forged_actor = request.clone();
+    forged_actor.lane.actor_id = "other-actor".into();
+    let mut forged_session = request.clone();
+    forged_session.session_id = Uuid::now_v7().to_string();
+    let mut wrong_workspace = request.clone();
+    wrong_workspace.scope = ClaimScope::Workspace {
+        workspace_id: Uuid::now_v7().to_string(),
+    };
+    let mut wrong_scope = request.clone();
+    wrong_scope.scope = ClaimScope::Worktree {
+        worktree_id: workspace.clone(),
+    };
+    for invalid in [forged_actor, forged_session, wrong_workspace, wrong_scope] {
+        assert_invalid_input_contains(
+            store
+                .claim_workspace_for_session(&state, &headers, invalid)
+                .await,
+            "HSK-403-PROTECTED-RESOURCE",
+        );
+    }
+    assert_invalid_input_contains(
+        store
+            .claim_workspace_for_session(&state, &Default::default(), request.clone())
+            .await,
+        "HSK-403-PROTECTED-RESOURCE",
+    );
+    store.arm_test_failpoint(StateRecoveryTestFailpoint::ClaimAfterEventBeforeAuthority);
+    let rollback = store
+        .claim_workspace_for_session(&state, &headers, request.clone())
+        .await;
+    assert!(
+        matches!(rollback, Err(StateRecoveryError::Kernel(ref message))
+        if message == "HSK-TEST-FAIL-AFTER-EVENT"),
+        "{rollback:?}"
+    );
+    assert!(inspect_workspace(&store, &workspace)
         .await
-        .expect("seed API projection claim");
-    let (base, server) = start_server(kernel_api::routes(state)).await;
+        .claims
+        .is_empty());
+    assert_eq!(
+        inspector_row_count(&backend.storage, "kernel_event_ledger", RowFilter::All).await,
+        0,
+        "denials and rollback must leave no receipt"
+    );
+
+    let (left, right) = tokio::join!(
+        store.claim_workspace_for_session(&state, &headers, request.clone()),
+        store.claim_workspace_for_session(&state, &headers, request.clone())
+    );
+    let (claim, conflict) = match (left, right) {
+        (Ok(claim), Err(error)) | (Err(error), Ok(claim)) => (claim, error),
+        result => panic!("expected exactly one signed-in workspace claim: {result:?}"),
+    };
+    let own_claim_holds = format!(
+        "one of your own earlier claims already holds this workspace: claim {}",
+        claim.claim_id
+    );
+    assert_invalid_input_contains(Err::<(), _>(conflict), &own_claim_holds);
+    assert_eq!(claim.status, ClaimStatus::Active);
+    let event_id = claim
+        .event_ledger_event_id
+        .as_deref()
+        .expect("paired claim receipt");
+    let (base, server) = start_server(kernel_api::routes(state.clone())).await;
     let response = account
         .client()
         .get(format!("{base}/kernel/parallel_swarm/dashboard_projection"))
@@ -2194,6 +2267,27 @@ async fn swarm_dashboard_projection_api_exposes_embedded_eventledger_read_model(
     assert_eq!(body["projection_contract"]["projection_only"], true);
     assert_eq!(body["totals"]["claims"].as_u64(), Some(1));
     assert_eq!(body["claims"][0]["claim_id"], claim.claim_id);
+    for section in [
+        "mailbox_handoffs",
+        "recovery_checkpoints",
+        "recovery_receipts",
+        "indexing_leases",
+    ] {
+        assert_eq!(body[section], json!([]));
+        assert_eq!(body["totals"][section], 0);
+    }
+    assert_eq!(body["claims"][0]["actor_id"], account.actor_id);
+    assert_eq!(body["claims"][0]["scope_id"], workspace);
+    assert_eq!(
+        body["claims"][0]["source_refs"][0]["event_ledger_event_id"],
+        event_id
+    );
+    assert_eq!(body["source_watermark"]["event_count"], 1);
+    let event = &body["source_watermark"]["events"][0];
+    assert_eq!(event["event_id"], event_id);
+    assert_eq!(event["aggregate_type"], "parallel_swarm_claim");
+    assert_eq!(event["aggregate_id"], claim.claim_id);
+    assert_eq!(event["source_component"], "parallel_swarm_state_recovery");
     // The durable record and the claim outcome are distinct types on the
     // embedded store; assert the recovered set is exactly this one claim by
     // the identity, status, and receipt the outcome reports.
@@ -2214,6 +2308,130 @@ async fn swarm_dashboard_projection_api_exposes_embedded_eventledger_read_model(
         1,
         "the projection API must not append authority events"
     );
+    // After a new login the same person sees the own claim and its linked event, cannot
+    // claim the workspace again, and reads which own claim holds it.
+    let channel_hash = hex::encode(Sha256::digest(account.binding_token().as_bytes()));
+    let issued = backend
+        .storage
+        .issue_authenticated_session(
+            &account.account_id,
+            &account.principal_id,
+            &account.access_space_id,
+            Some(&channel_hash),
+            std::time::Duration::from_secs(3600),
+        )
+        .await
+        .expect("second bound owner session");
+    let mut second = account.owner.clone();
+    second.session_id = issued.session_id;
+    second.session_token = issued.token;
+    assert_ne!(second.session_id, account.session_id);
+    let mut competing = request.clone();
+    competing.session_id = second.session_id.clone();
+    assert_invalid_input_contains(
+        store
+            .claim_workspace_for_session(&state, &second.headers(), competing)
+            .await,
+        &own_claim_holds,
+    );
+    assert_eq!(
+        inspector_row_count(&backend.storage, "kernel_event_ledger", RowFilter::All).await,
+        1
+    );
+    let url = format!("{base}/kernel/parallel_swarm/dashboard_projection");
+    let response = second
+        .client()
+        .get(&url)
+        .query(&[("workspace_id", &workspace)])
+        .send()
+        .await
+        .expect("other session projection");
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let seen: serde_json::Value = response.json().await.expect("other session JSON");
+    assert_eq!(seen["totals"]["claims"], 1);
+    assert_eq!(seen["claims"][0]["claim_id"], claim.claim_id);
+    assert_eq!(seen["source_watermark"]["events"][0]["event_id"], event_id);
+
+    // An unscoped legacy row with identical actor and session strings is
+    // neither adopted nor replaced through a new authenticated claim.
+    let legacy_workspace = account.create_workspace(&state).await;
+    let mut legacy_request = request.clone();
+    legacy_request.workspace_id = legacy_workspace.clone();
+    legacy_request.scope = ClaimScope::Workspace {
+        workspace_id: legacy_workspace.clone(),
+    };
+    let legacy = store
+        .claim_work_surface(legacy_request.clone())
+        .await
+        .expect("legacy workspace claim");
+    assert_eq!(legacy.status, ClaimStatus::Active);
+    assert_invalid_input_contains(
+        store
+            .claim_workspace_for_session(&state, &headers, legacy_request)
+            .await,
+        "HSK-403-PROTECTED-RESOURCE",
+    );
+    let response = account
+        .client()
+        .get(&url)
+        .query(&[("workspace_id", &legacy_workspace)])
+        .send()
+        .await
+        .expect("legacy workspace projection");
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let hidden: serde_json::Value = response.json().await.expect("legacy workspace JSON");
+    assert_eq!(hidden["claims"], json!([]));
+    assert_eq!(hidden["totals"]["claims"], 0);
+    assert_eq!(hidden["source_watermark"]["events"], json!([]));
+    assert!(!hidden.to_string().contains(&legacy.claim_id));
+    assert_eq!(
+        inspector_row_count(&backend.storage, "kernel_event_ledger", RowFilter::All).await,
+        2
+    );
+
+    let read = backend
+        .storage
+        .authorize_protected_resource(AuthorizationRequest {
+            session_token: account.session_token.clone(),
+            channel_binding_hash: Some(channel_hash),
+            capability_id: "fr.read".into(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: workspace.clone(),
+            action: ResourceAction::Read,
+        })
+        .await
+        .expect("existing workspace read grant");
+    backend
+        .storage
+        .revoke_grant(&read.grant_id)
+        .await
+        .expect("revoke workspace grant");
+    let response = account
+        .client()
+        .get(&url)
+        .query(&[("workspace_id", &workspace)])
+        .send()
+        .await
+        .expect("revoked projection");
+    assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+    assert_eq!(
+        response
+            .json::<serde_json::Value>()
+            .await
+            .expect("denial JSON"),
+        json!({"error":"HSK-403-PROTECTED-RESOURCE"})
+    );
+    assert_invalid_input_contains(
+        store
+            .claim_workspace_for_session(&state, &headers, request)
+            .await,
+        "HSK-403-PROTECTED-RESOURCE",
+    );
+    assert_eq!(
+        inspector_row_count(&backend.storage, "kernel_event_ledger", RowFilter::All).await,
+        2
+    );
+    drop(state);
     server.abort();
     finish_store(store, backend).await;
 }

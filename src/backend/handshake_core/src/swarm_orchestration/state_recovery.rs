@@ -1677,6 +1677,89 @@ fn scope_binding(scope: &ClaimScope) -> ScopeBinding {
     }
 }
 
+// The record user can receive an empty CREATE result despite a successful query.
+// Check both returned records before committing. A unique-index race cannot publish
+// the losing receipt or disclose the identity of the other claimant.
+const CREATE_WORKSPACE_CLAIM: &str = r#"
+    BEGIN TRANSACTION;
+    LET $events = (CREATE $event_record CONTENT $event_content RETURN AFTER);
+    IF array::len($events) != 1 OR $events[0].id != $event_record
+        OR $events[0].event_id != $event_content.event_id
+        OR $events[0].aggregate_id != $content.claim_id
+        OR $events[0].source_component != 'parallel_swarm_state_recovery'
+        OR $events[0].aggregate_type != 'parallel_swarm_claim'
+        OR $events[0].event_type != 'SESSION_CLAIMED'
+        OR $events[0].session_run_id != $content.session_id
+        OR $events[0].actor_id != $content.actor_id
+        OR $events[0].actor_kind != 'operator'
+        OR $events[0].payload_hash != $event_content.payload_hash
+        OR $events[0].payload != $event_content.payload
+        OR $events[0].owner_account_id != $content.owner_account_id
+        OR $events[0].actor_principal_id != $content.actor_principal_id
+        OR $events[0].authenticated_session_id != $content.authenticated_session_id
+        OR $events[0].access_space_id != $content.access_space_id
+        OR $events[0].authority_resource_id != $content.authority_resource_id
+        OR $events[0].authority_grant_id != $content.authority_grant_id
+        OR $events[0].authority_session_id != $auth.id
+        OR $events[0].authority_action != 'create'
+        OR $events[0].authority_capability_id != 'fs.write'
+        OR $events[0].wsids != [$content.workspace_id]
+        OR $events[0].workspace_id != $content.workspace_id {
+        THROW 'HSK-SWARM-CLAIM-RECEIPT';
+    } ELSE IF $fail_after_event {
+        THROW 'HSK-TEST-FAIL-AFTER-EVENT';
+    };
+    LET $claims = (CREATE $record CONTENT $content RETURN AFTER);
+    IF array::len($claims) != 1 OR $claims[0].id != $record
+        OR $claims[0].claim_id != $content.claim_id
+        OR $claims[0].event_ledger_event_id != $events[0].id
+        OR $claims[0].status != 'active'
+        OR $claims[0].scope_kind != 'workspace'
+        OR $claims[0].scope_id != $content.workspace_id
+        OR $claims[0].workspace_id != $content.workspace_id
+        OR $claims[0].wp_id != $content.wp_id
+        OR $claims[0].mt_id != $content.mt_id
+        OR $claims[0].reason != $content.reason
+        OR $claims[0].attribution_jsonb != $content.attribution_jsonb
+        OR $claims[0].lane_id != $content.lane_id
+        OR $claims[0].lane_kind != 'operator'
+        OR $claims[0].owner_account_id != $content.owner_account_id
+        OR $claims[0].actor_principal_id != $content.actor_principal_id
+        OR $claims[0].authenticated_session_id != $content.authenticated_session_id
+        OR $claims[0].access_space_id != $content.access_space_id
+        OR $claims[0].authority_resource_id != $content.authority_resource_id
+        OR $claims[0].actor_id != $events[0].actor_id
+        OR $claims[0].session_id != $content.session_id
+        OR $claims[0].authority_grant_id != $content.authority_grant_id
+        OR $claims[0].authority_session_id != $auth.id
+        OR $claims[0].authority_action != 'create'
+        OR $claims[0].authority_capability_id != 'fs.write' {
+        THROW 'HSK-SWARM-CLAIM-ROW';
+    } ELSE {
+        RETURN [{ claim_id: $claims[0].claim_id, event_id: $events[0].event_id }];
+    };
+    COMMIT TRANSACTION;
+"#;
+
+#[derive(Clone, SurrealValue)]
+struct WorkspaceClaimBindings {
+    event_record: RecordId,
+    event_content: surrealdb::types::Value,
+    record: RecordId,
+    content: surrealdb::types::Value,
+    fail_after_event: bool,
+}
+
+#[derive(SurrealValue)]
+struct WorkspaceClaimPair {
+    claim_id: String,
+    event_id: String,
+}
+
+fn claim_denied() -> StateRecoveryError {
+    StateRecoveryError::InvalidInput("HSK-403-PROTECTED-RESOURCE".into())
+}
+
 const CREATE_ROW_WITH_EVENT_QUERY: &str = "BEGIN TRANSACTION; \
      CREATE $event_record CONTENT $event_content; \
      CREATE $record CONTENT $content; \
@@ -1934,6 +2017,42 @@ impl ParallelSwarmStateRecoveryStore {
         (event_id, bindings)
     }
 
+    /// Authorize the native session against this workspace before dispatching
+    /// the ordinary claim producer. A caller-supplied session id is never authority.
+    pub async fn claim_workspace_for_session(
+        &self,
+        state: &crate::AppState,
+        headers: &axum::http::HeaderMap,
+        request: WorkClaimRequest,
+    ) -> StateRecoveryResult<WorkClaimOutcome> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        let store = self.storage.config();
+        let server = state.surreal.config();
+        if store.path() != server.path()
+            || store.namespace() != server.namespace()
+            || store.database() != server.database()
+            || crate::storage::surreal::current_record_user_scope().is_some()
+        {
+            return Err(claim_denied());
+        }
+        let authority = crate::api::authority::authorize_request(
+            state,
+            headers,
+            "fs.write",
+            ResourceKind::Workspace,
+            &request.workspace_id,
+            ResourceAction::Create,
+        )
+        .await
+        .map_err(|_| claim_denied())?;
+        self.storage
+            .with_record_user_scope(
+                authority.record_user_scope,
+                self.claim_work_surface(request),
+            )
+            .await
+    }
+
     pub async fn claim_work_surface(
         &self,
         request: WorkClaimRequest,
@@ -1941,21 +2060,57 @@ impl ParallelSwarmStateRecoveryStore {
         validate_ttl(request.ttl_seconds)?;
         validate_claim_scope(&request.workspace_id, &request.scope)?;
         require_capability(&request.lane, required_claim_capability(&request.scope))?;
-        let reclaimer = system_reclaimer_lane()?;
-        self.reclaim_expired_work_claims(
-            &reclaimer,
-            "system-expired-claim-reclaim",
-            "opportunistic expired claim sweep",
-        )
-        .await?;
-        if let Some(holder) = self.active_claim_for_scope(&request.scope).await? {
-            return Ok(WorkClaimOutcome {
-                status: ClaimStatus::Held,
-                claim_id: holder.claim_id,
-                active_holder: Some(holder.lane),
-                event_ledger_event_id: holder.event_ledger_event_id,
-            });
-        }
+        let origin = if let Some(scope) = crate::storage::surreal::current_record_user_scope() {
+            use crate::storage::surreal::resource_authority::ResourceAction;
+            if !matches!(&request.scope, ClaimScope::Workspace { workspace_id } if workspace_id == &request.workspace_id)
+                || scope.workspace_id.as_deref() != Some(request.workspace_id.as_str())
+                || scope.session_id != request.session_id
+                || scope.action != ResourceAction::Create
+                || scope.capability_id != "fs.write"
+                || request.lane.lane_kind != AgentLaneKind::Operator
+            {
+                return Err(claim_denied());
+            }
+            let grant = scope
+                .grant_id
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(claim_denied)?;
+            let session = self
+                .storage
+                .authenticate_local_session(
+                    &scope.session_token,
+                    scope
+                        .channel_binding_hash
+                        .as_deref()
+                        .ok_or_else(claim_denied)?,
+                )
+                .await
+                .map_err(|_| claim_denied())?;
+            if session.session_id != request.session_id
+                || session.actor_id != request.lane.actor_id
+                || session.actor_kind != "operator"
+            {
+                return Err(claim_denied());
+            }
+            Some((session.identity, scope.resource_id, grant))
+        } else {
+            let reclaimer = system_reclaimer_lane()?;
+            self.reclaim_expired_work_claims(
+                &reclaimer,
+                "system-expired-claim-reclaim",
+                "opportunistic expired claim sweep",
+            )
+            .await?;
+            if let Some(holder) = self.active_claim_for_scope(&request.scope).await? {
+                return Ok(WorkClaimOutcome {
+                    status: ClaimStatus::Held,
+                    claim_id: holder.claim_id,
+                    active_holder: Some(holder.lane),
+                    event_ledger_event_id: holder.event_ledger_event_id,
+                });
+            }
+            None
+        };
 
         let claim_id = format!("PSR-CLAIM-{}", Uuid::now_v7());
         let persistent_lane = request.lane.scrubbed_for_persistence();
@@ -2000,6 +2155,79 @@ impl ParallelSwarmStateRecoveryStore {
             release_event_ledger_event_id: None,
             reclaim_event_ledger_event_id: None,
         };
+        if let Some((identity, resource, grant)) = origin {
+            let mut receipt = event_ledger_write_row(&event, &kernel_event);
+            receipt.wsids.push(request.workspace_id.clone());
+            let mut event_content = receipt.into_value();
+            let mut content = claim_row.into_value();
+            for row in [&mut event_content, &mut content] {
+                let surrealdb::types::Value::Object(fields) = row else {
+                    return Err(claim_denied());
+                };
+                fields.insert("owner_account_id", identity.account_id.clone());
+                fields.insert("actor_principal_id", identity.principal_id.clone());
+                fields.insert("authenticated_session_id", request.session_id.clone());
+                fields.insert("access_space_id", identity.access_space_id.clone());
+                fields.insert("workspace_id", request.workspace_id.clone());
+                fields.insert(
+                    "authority_resource_id",
+                    RecordId::new("protected_resources", resource.clone()),
+                );
+                fields.insert(
+                    "authority_grant_id",
+                    RecordId::new("resource_grants", grant.clone()),
+                );
+                fields.insert(
+                    "authority_session_id",
+                    RecordId::new("authenticated_sessions", request.session_id.clone()),
+                );
+                fields.insert("authority_action", "create".to_owned());
+                fields.insert("authority_capability_id", "fs.write".to_owned());
+            }
+            #[cfg(feature = "test-utils")]
+            let fail_after_event = self
+                .take_test_failpoint(StateRecoveryTestFailpoint::ClaimAfterEventBeforeAuthority);
+            #[cfg(not(feature = "test-utils"))]
+            let fail_after_event = false;
+            let bindings = WorkspaceClaimBindings {
+                event_record: event_record(&event_id),
+                event_content,
+                record: RecordId::new(CLAIMS_TABLE, claim_id.clone()),
+                content,
+                fail_after_event,
+            };
+            let written = self
+                .query_first_at_replaying_conflicts::<WorkspaceClaimPair, _>(
+                    format!("psr-claim:{claim_id}"),
+                    CREATE_WORKSPACE_CLAIM,
+                    bindings,
+                    // BEGIN, LET receipt, IF guard, LET claim, IF ... RETURN.
+                    4,
+                )
+                .await;
+            let pair = match written {
+                Ok(Some(pair)) => pair,
+                #[cfg(feature = "test-utils")]
+                Err(error)
+                    if fail_after_event
+                        && error.to_string().contains("HSK-TEST-FAIL-AFTER-EVENT") =>
+                {
+                    return Err(StateRecoveryError::Kernel(
+                        "HSK-TEST-FAIL-AFTER-EVENT".into(),
+                    ));
+                }
+                _ => return Err(self.workspace_claim_refusal(&request.workspace_id).await),
+            };
+            if pair.claim_id != claim_id || pair.event_id != event_id {
+                return Err(claim_denied());
+            }
+            return Ok(WorkClaimOutcome {
+                status: ClaimStatus::Active,
+                claim_id: pair.claim_id,
+                active_holder: None,
+                event_ledger_event_id: Some(pair.event_id),
+            });
+        }
         let bindings = CreateRowWithEventBindings {
             event_record: event_record(&event_id),
             event_content: event_ledger_write_row(&event, &kernel_event).into_value(),
@@ -2042,6 +2270,29 @@ impl ParallelSwarmStateRecoveryStore {
                 })
             }
             Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Why the signed-in person's claim on a workspace was refused. It reads with that person's own rights, so
+    /// it names only an own earlier claim; for everything else the answer stays the constant denial.
+    async fn workspace_claim_refusal(&self, workspace_id: &str) -> StateRecoveryError {
+        let own: StateRecoveryResult<Option<ClaimRow>> = self
+            .query_first(
+                "SELECT * FROM knowledge_agent_worktree_claims \
+                 WHERE workspace_id = $workspace_id AND scope_kind = 'workspace' \
+                   AND status = 'active' LIMIT 1;",
+                WorkspaceBinding {
+                    workspace_id: workspace_id.to_owned(),
+                },
+            )
+            .await;
+        match own {
+            Ok(Some(claim)) => StateRecoveryError::InvalidInput(format!(
+                "one of your own earlier claims already holds this workspace: claim {}, made {}",
+                claim.claim_id,
+                claim.claimed_at_utc.to_rfc3339()
+            )),
+            _ => claim_denied(),
         }
     }
 

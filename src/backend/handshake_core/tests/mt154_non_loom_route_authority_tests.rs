@@ -2468,7 +2468,7 @@ async fn mt154_dcc_projection_shows_only_the_callers_sessions() {
 /// GET /kernel/parallel_swarm/dashboard_projection (Master Spec v02.230 2.3.13.12.3 rules 2, 6 and 7,
 /// 2.3.13.12.2): `workspace_id` is only a selector. Anonymous and other-account callers get the
 /// constant denial, the same one as for a workspace that does not exist. The owner reads the rows its
-/// record user may read, and unreadable sections are declared instead of looking empty.
+/// record user may read, and sections that nothing writes yet are declared.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mt154_swarm_dashboard_requires_the_workspace_grant() {
     let m = Matrix::start().await;
@@ -2547,9 +2547,13 @@ async fn mt154_swarm_dashboard_requires_the_workspace_grant() {
         .expect("warnings array")
         .iter()
         .find(|warning| warning["code"] == "sections_not_readable_by_account")
-        .unwrap_or_else(|| panic!("unreadable sections must be declared: {body}"));
+        .unwrap_or_else(|| panic!("empty sections must be declared: {body}"));
+    let detail = warning["detail"].as_str().expect("unreadable detail");
+    assert!(detail.contains("knowledge_agent_worktree_claims"));
+    assert!(detail.contains("only your own Workspace claims with a linked receipt"));
+    assert!(detail.contains("Legacy and other scopes are hidden"));
+    assert!(detail.contains("This version does not write these tables yet"));
     for table in [
-        "knowledge_agent_worktree_claims",
         "knowledge_agent_role_mailbox_handoffs",
         "knowledge_agent_state_recovery_checkpoints",
         "knowledge_agent_recovery_receipts",
@@ -2559,7 +2563,7 @@ async fn mt154_swarm_dashboard_requires_the_workspace_grant() {
             warning["detail"]
                 .as_str()
                 .is_some_and(|detail| detail.contains(table)),
-            "{table} must be declared unreadable: {warning}"
+            "{table} must be declared empty: {warning}"
         );
     }
 }
