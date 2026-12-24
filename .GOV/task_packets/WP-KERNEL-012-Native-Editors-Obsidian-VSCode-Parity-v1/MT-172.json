@@ -68745,5 +68745,20 @@
       "Open Workspace Folder and Launch Model Session open behind the panes",
       "a local model session ended at once with HSK-LOCAL-FALLBACK while the app kept saying waiting to start; cause under investigation, and if it is an MT-172 acceptance point it is repaired before the verdict"
     ]
+  },
+  "host_lead_20261224_release_builds_c5028af3_amendment_1": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "amends": "host_lead_20261224_release_builds_and_tests_c5028af3; everything it does not name stays",
+    "disk_c_programs": "all 22: the 21 programs of the short selection and swarm_lane_diagnostics_surreal_tests, one build from core head e8e7f84b5b84e2a05a56f1ea4f040129f79c811c, clone c7-core moved to that commit",
+    "why": "the tests to repeat for lanes-4 are spread over 8 programs, and the tests that have not run yet then run on the new head without a mix of old and new programs",
+    "old_results": "results of e049e08232acd4c3eeb90aa1bfd7fd91c8b0ce93 stay in their own folder and stay valid where no input of the test changed",
+    "production_build": "starts after disk D step 1 and only when the host lead has the answer of af7b957f013b5deab about the jail test: if a repair changes program source, it goes into the head first; if only a test changes or no repair is ready, the production build starts at once",
+    "jail_test": {
+      "test": "stop_is_acknowledged_only_after_the_whole_tree_has_ended",
+      "result": "red",
+      "seen": "every second program inside the jail is refused with Access is denied, so the tree ends before the stop; the jail is stricter than the test expects, no escape is shown",
+      "rule": "no permission of the jail is widened only to make this test green; a widening needs a stated requirement and a review"
+    }
   }
 }
