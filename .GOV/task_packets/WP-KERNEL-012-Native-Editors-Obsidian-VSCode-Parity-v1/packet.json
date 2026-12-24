@@ -4779,7 +4779,9 @@
     "flight_recorder_surrealdb_addition_ref": "packet.json#/operator_decisions_20261214_flight_recorder_surrealdb",
     "authored_count_note_20261214": "Numeric MT contract files: 217 before and 218 after the MT-225 addition; authored_count above is historical and unchanged.",
     "chat_turns_addition_ref": "packet.json#/host_lead_20261224_chat_turns_mt",
-    "authored_count_note_20261224": "Numeric MT contract files: 218 before and 219 after the MT-226 addition; authored_count above is historical and unchanged."
+    "authored_count_note_20261224": "Numeric MT contract files: 218 before and 219 after the MT-226 addition; authored_count above is historical and unchanged.",
+    "own_backend_addition_ref": "packet.json#/host_lead_20261224_own_backend_mt",
+    "authored_count_note_20261224_mt227": "Numeric MT contract files: 219 before and 220 after the MT-227 addition; authored_count above is historical and unchanged."
   },
   "packet_acceptance_matrix": {
     "schema": "PACKET_ACCEPTANCE_MATRIX_V1",
@@ -16531,6 +16533,33 @@
     "numbering": {
       "allocated": "MT-226",
       "next_unallocated_id": "MT-227"
+    }
+  },
+  "host_lead_20261224_own_backend_mt": {
+    "recorded_on": "2026-12-24",
+    "recorded_by": "papers agent on the order of the host lead (kernel JSON only; no product code)",
+    "decision": "The host lead opens MT-227 in this work packet. The Operator did not order it and can still decide otherwise.",
+    "basis_ref": "MT-227.json#/governance_basis",
+    "allocated_mt": "MT-227",
+    "contract_ref": "MT-227.json",
+    "purpose": "Handshake starts its own backend without a console window and ends it in the normal way at Quit; one that already runs is used and stays.",
+    "replaces_ref": "MT-227.json#/replaces",
+    "depends_on": [],
+    "dependency": "Blocks no other MT.",
+    "closure_refs": [
+      "AC227-1",
+      "AC227-2",
+      "AC227-3",
+      "AC227-4",
+      "AC227-5"
+    ],
+    "status": "PENDING",
+    "state": "CONTRACT_RECORDED_NOT_STARTED",
+    "open_items_ref": "MT-227.json#/open_items",
+    "historical_counts": "packet.json#/microtasks/contract_glob discovers MT-227.json. mt_plan and tracker arrays are historical and are not rewritten, matching the MT-222 to MT-226 additions.",
+    "numbering": {
+      "allocated": "MT-227",
+      "next_unallocated_id": "MT-228"
     }
   },
   "integration_closeout_obligations": {

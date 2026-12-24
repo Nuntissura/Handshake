@@ -1,0 +1,452 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "artifact_policy": {
+    "authority_surface": "MACHINE_CONTRACT",
+    "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",
+    "projection_creation": "ON_DEMAND_OR_CONTRACT_BOUND",
+    "operator_facing_authority": false,
+    "model_created_markdown_authority_allowed": false
+  },
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-227",
+  "created_at_utc": "2026-12-24T14:45:45Z",
+  "updated_at_utc": "2026-12-24T14:45:45Z",
+  "identity": {
+    "mt_id": "MT-227",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Handshake starts and ends its own backend",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "wp_pin": "896f4e15",
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "1.20.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "host lead",
+    "decision_ref": "packet.json#/host_lead_20261224_own_backend_mt",
+    "reason": "The Master Spec asks that the desktop shell starts and manages the backend. WP-KERNEL-011 MT-004 deferred it to \"a later MT\" that does not exist.",
+    "operator_basis": "Not an Operator order for this MT. The host lead acts under MT-172.json#/operator_direction_20261224_sole_operator_and_short_proof (\"resolve blockers, operator choices and unknowns by deliberating with your team. just make sure not to drop features described in the wp/mt/master spec\").",
+    "operator_can_decide_otherwise": true,
+    "signature": "No signature is asked: the work packet holds its activation signature, and no rule that asks for another signature per MT was found. KB-PREP-003 asks to record the Operator's approval: there is none for this MT, only the delegation in operator_basis."
+  },
+  "context_capsule": {
+    "owning_module": "src/frontend/handshake_native",
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md -> v02.232",
+      "MT-227.json#/spec_basis/anchors"
+    ],
+    "read_context": [
+      "MT-227.json#/source_evidence",
+      "MT-227.json#/refinement",
+      "MT-227.json#/replaces"
+    ],
+    "consumed_capability_refs": [
+      "The health probe of the app and the shutdown of handshake_core"
+    ],
+    "module_maintenance_refs": [
+      "MT-227.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person starts Handshake once and it works; Quit leaves nothing behind that the app started.",
+    "requirement_refs": [
+      "MT-227.json#/spec_basis"
+    ],
+    "acceptance_refs": [
+      "AC227-1",
+      "AC227-2",
+      "AC227-3",
+      "AC227-4",
+      "AC227-5"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC227-1",
+        "text": "One start opens the app and its backend, without a second window."
+      },
+      {
+        "id": "AC227-2",
+        "text": "Quit ends the backend that the app started, after its drain."
+      },
+      {
+        "id": "AC227-3",
+        "text": "A backend that already ran is used and left running."
+      },
+      {
+        "id": "AC227-4",
+        "text": "When the backend stops unexpectedly, the person sees it and can start it again."
+      },
+      {
+        "id": "AC227-5",
+        "text": "A second start does not open a second app."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Process start and end on Windows, and the drain of the store.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "attempts_counted_per_failing_check_not_per_hypothesis": true,
+    "written_diagnosis_required_before_further_attempts": true,
+    "post_diagnosis_runs": {
+      "probe": 1,
+      "confirm": 1
+    },
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_ref": "src/frontend/handshake_native",
+    "module_change_stage": "host_adaptation",
+    "baseline_commit": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+    "baseline_role": "Read for source_evidence only; read the files again at claim.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "foreground_note": "The one try by hand (MT227-HAND) is the exception.",
+    "depends_on": [],
+    "start_precondition": "The host lead allocates the write paths. Other MTs change app.rs and manual_content_editors.rs, so there is one writer per file at a time.",
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "No write grant yet. Candidates are in scope.allowed_paths.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path not allocated by the host lead"
+    ],
+    "stop_conditions": [],
+    "build_owner": "a1efb8a726a9fbda7",
+    "build_clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-start-backend-1",
+    "build_clone_note": "Named by the host lead; the folder did not exist when this was written."
+  },
+  "proof": {
+    "parent_proof_refs": [],
+    "rule": "At most two tests and one try by hand. No further test is asked for.",
+    "checks": [
+      {
+        "check_id": "MT227-OWN-BACKEND",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC227-1",
+          "AC227-2",
+          "AC227-4"
+        ],
+        "command_or_method": "One test with a real backend process and its own data folder and port: the app part starts it without a console window; it is ended from outside, the app state says so, and the start action starts it again; Quit ends it.",
+        "expected": "No console window; the stop is shown and the start works again; at Quit the backend ends itself after its drain and is not killed.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result"
+        ]
+      },
+      {
+        "check_id": "MT227-FOUND-RUNNING",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC227-3",
+          "AC227-5"
+        ],
+        "command_or_method": "One test: a backend already runs, the app part starts and quits; and a second start while the first app runs.",
+        "expected": "The running backend is used and still runs after Quit; the second start opens no second app.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result"
+        ]
+      },
+      {
+        "check_id": "MT227-HAND",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC227-1",
+          "AC227-2",
+          "AC227-3",
+          "AC227-4",
+          "AC227-5"
+        ],
+        "command_or_method": "One try by hand in the running app: start, Quit, start again, end the backend while the app is open, start it from the app, start the app twice.",
+        "expected": "Written down as seen, with the head commit.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout",
+        "evidence_required": [
+          "Head commit",
+          "Result"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-227.json",
+    "microtask_projection": null,
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "refinement_contract": "MT-227.json#/refinement",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "markdown_projection": {
+    "path": null,
+    "status": "NOT_REQUESTED",
+    "source_hash": null,
+    "generated_at_utc": null,
+    "generator": null
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Host lead: allocate the write paths to a1efb8a726a9fbda7."
+  },
+  "scope": {
+    "summary": "The app starts its own backend without a console window and ends it in the normal way at Quit. A backend that already runs is used and stays. Blocks no other MT.",
+    "allowed_paths": [
+      "src/frontend/handshake_native/src/main.rs",
+      "src/frontend/handshake_native/src/app.rs",
+      "src/frontend/handshake_native/src/backend/ (new file for starting and ending the backend; no name verified)",
+      "src/frontend/handshake_native/src/manual_content_editors.rs",
+      "src/frontend/handshake_native/installer/windows/BUNDLED_DEPS_POLICY.md",
+      "src/backend/handshake_core/src/main.rs"
+    ],
+    "allowed_paths_status": "CANDIDATE_PATHS_FROM_READ_ONLY_INSPECTION_NOT_GRANTED",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path not allocated by the host lead"
+    ],
+    "acceptance_criteria": [
+      "AC227-1: One start opens the app and its backend, without a second window.",
+      "AC227-2: Quit ends the backend that the app started, after its drain.",
+      "AC227-3: A backend that already ran is used and left running.",
+      "AC227-4: When the backend stops unexpectedly, the person sees it and can start it again.",
+      "AC227-5: A second start does not open a second app."
+    ],
+    "proof_targets": [
+      "MT227-OWN-BACKEND",
+      "MT227-FOUND-RUNNING",
+      "MT227-HAND"
+    ],
+    "non_goals": [
+      "An automatic restart of the backend",
+      "Changes to Palmistry"
+    ]
+  },
+  "spec_basis": {
+    "current_spec_entrypoint": ".GOV/spec/SPEC_CURRENT.md",
+    "spec_version": "v02.232",
+    "anchors": [
+      {
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/07-6-development-roadmap.md",
+        "section": "Phase 0, MUST deliver 1",
+        "line": 277,
+        "quote": "Backend orchestrator process started and managed by the desktop shell."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md",
+        "section": "15.7 [GUI-DESKTOP-055]",
+        "line": 148,
+        "quote": "Normal explicit shutdown MUST preserve required acknowledgements and actual owned drain under the original lifecycle contracts."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.232/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md",
+        "section": "15.7 [GUI-DESKTOP-052]",
+        "line": 142,
+        "quote": "automatic restart",
+        "note": "A limit: new GUI integration adds no automatic restart. So the person starts a stopped backend again."
+      }
+    ],
+    "design_anchor": {
+      "ref": "MT-197.json#/design_result/prototype_workflow_feedback/1/flows/14",
+      "id": "WF-15",
+      "status": "MT-197 PASS_V1",
+      "quote": "Quit ends the backend that this app started; a start that finds it running uses it"
+    },
+    "per_criterion": {
+      "AC227-1": "Module 07-6 line 277. The words 'without a second window' are the host lead's.",
+      "AC227-2": "WF-15 and GUI-DESKTOP-055",
+      "AC227-3": "WF-15",
+      "AC227-4": "Module 07-6 line 277 ('managed'), within the limit of GUI-DESKTOP-052. No text was found that names it literally.",
+      "AC227-5": "Decision of the host lead. No text of the Master Spec or WF-15 was found that names it."
+    }
+  },
+  "refinement": {
+    "status": "SHORT_REFINEMENT_RECORDED",
+    "request": "Host lead 2026-12-24: Handshake starts its own backend without a console window and ends it in the normal way at Quit; one that already runs is used and stays.",
+    "why": "Today a person starts two programs. The host lead saw in the hand test that the backend window stays open after Quit; WF-15 records that the running backend then blocks the next start.",
+    "research_basis": "The approach is the one of the Master Spec and WF-15. No outside research was done for this contract.",
+    "assumptions": [
+      "handshake_core.exe lies beside handshake-native.exe, as in BUNDLED_DEPS_POLICY.md"
+    ],
+    "risks_ref": "MT-227.json#/red_team"
+  },
+  "source_evidence": {
+    "read_only": true,
+    "commit": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+    "nothing_built_or_run": true,
+    "facts": [
+      {
+        "path": "src/backend/handshake_core/src/main.rs",
+        "lines": "16-33, 44-75",
+        "fact": "The drain runs after request_shutdown. On Windows only Ctrl-C leads there; a backend that is killed does not drain."
+      },
+      {
+        "path": "src/frontend/handshake_native/src/app.rs",
+        "lines": "25884-25887",
+        "fact": "Quit closes the window; it sends the backend nothing."
+      },
+      {
+        "path": "src/frontend/handshake_native/src/app.rs",
+        "lines": "4776, 38422-38470",
+        "fact": "The app asks the backend for its health every 2 seconds and records BackendUnreachable and BackendRecovered once per change."
+      },
+      {
+        "path": "src/frontend/handshake_native/src/manual_content_editors.rs",
+        "lines": "519-529",
+        "fact": "The guide says to start handshake_core.exe and then handshake-native.exe, and that the app does not start the backend by itself."
+      },
+      {
+        "path": "src/frontend/handshake_native/installer/windows/BUNDLED_DEPS_POLICY.md",
+        "lines": "38, 58",
+        "fact": "The installer puts handshake_core.exe beside handshake-native.exe."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "gui_creation_required": true,
+    "argus_required": true,
+    "trace_projection_required_when_non_ui": true,
+    "surfaces": [
+      "The place in the app that shows the state of the backend, with the action to start it again (no name verified)"
+    ],
+    "argus_targets": [],
+    "expected_evidence": [
+      "The states that MT227-OWN-BACKEND reads from the app"
+    ],
+    "not_applicable_reason": null
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true,
+    "manual_version_bump_required": "ONLY_IF_THE_CORPUS_CHANGES",
+    "target_entries": [
+      "src/frontend/handshake_native/src/manual_content_editors.rs (how to start the app, lines 519-529)",
+      "src/backend/handshake_core/src/user_manual/mod.rs::USER_MANUAL_VERSION, if the corpus changes"
+    ],
+    "expected_evidence": [
+      "user_manual_diff"
+    ],
+    "not_applicable_reason": null
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": false,
+    "resources_touched": [],
+    "expected_evidence": [],
+    "not_applicable_reason": "The MT starts and ends a process. It changes no access to a resource; sign-in stays as it is."
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT227-OWN-BACKEND",
+      "obligation_or_reason": "The app shows the state of the backend."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT227-OWN-BACKEND",
+      "obligation_or_reason": "No console window; automated tests run without a window in front."
+    },
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT227-OWN-BACKEND",
+      "obligation_or_reason": "Start, end and unexpected stop are observable behaviour."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT227-HAND",
+      "obligation_or_reason": "The guide describes the new start in the same change."
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not determined.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "WIRED",
+      "reason": "BackendUnreachable and BackendRecovered exist and stay.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not determined.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "profile": "OWNED_BACKEND_PROCESS",
+    "risks": [
+      "RT227-1 a killed backend: ending it by force skips the drain and can harm the store.",
+      "RT227-2 a foreign backend: Quit ends a backend that the app did not start, while something else uses it.",
+      "RT227-3 the port: another program answers on the port of the backend and is taken for it."
+    ],
+    "minimum_controls": [
+      "RT227-1: Quit asks for the normal shutdown and waits for the drain (AC227-2).",
+      "RT227-2: the app ends only the process that it started itself (AC227-3).",
+      "RT227-3: an answer counts as a backend only when it is the health answer of Handshake."
+    ]
+  },
+  "open_items": [],
+  "handoff": {
+    "coder_session": null,
+    "wp_validator_session": null,
+    "review_request_receipt_id": null,
+    "review_response_receipt_id": null,
+    "model_reports": [
+      "observations",
+      "blockers",
+      "attempt_diagnoses",
+      "operator_decision_requests",
+      "residual_risks",
+      "proposed_followups"
+    ],
+    "worker_final_status": null,
+    "next_actor": "Host lead"
+  },
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "replaces": {
+    "why_here": "The Codex was searched for a rule that allows a note in a closed packet; none was found. WP-KERNEL-011 is DONE and its MTs have PASS_V1, so the note stands here and that packet is unchanged.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-011-Native-WorkSurface-Shell-v1/MT-002.json#/scope/summary",
+        "quote": "The native app must NOT start the backend",
+        "replaced_by": "MT-227. It held for the time of that MT; its verdict stays."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-011-Native-WorkSurface-Shell-v1/MT-004.json#/scope/summary",
+        "quote": "which will call a sidecar launch of handshake_core.exe before opening the window in a later MT",
+        "replaced_by": "MT-227 is that later MT."
+      }
+    ]
+  }
+}
