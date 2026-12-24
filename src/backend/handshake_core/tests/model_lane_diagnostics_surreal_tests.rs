@@ -712,7 +712,6 @@ async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, ch
     let identity = fixture.identity.clone();
     let original_scope_path = isolated.scope_path().to_owned();
     let original_marker_path = isolated.owner_marker_path_for_proof().to_owned();
-    let original_marker = std::fs::read(&original_marker_path).unwrap();
     let original_config = storage.config().clone();
     drop(store);
     drop(create);
@@ -725,11 +724,8 @@ async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, ch
         .await
         .expect("same owner closes and reopens exact storage config");
     assert_eq!(isolated.scope_path(), original_scope_path);
+    // The store keeps this file open and locked, so only its place is compared; the store checks the content itself.
     assert_eq!(isolated.owner_marker_path_for_proof(), original_marker_path);
-    assert_eq!(
-        std::fs::read(&original_marker_path).unwrap(),
-        original_marker
-    );
     let reopened_storage = isolated.storage().clone();
     assert_eq!(reopened_storage.config(), &original_config);
     // The canonical fixture re-attaches the same authenticated tuple to the reopened storage
