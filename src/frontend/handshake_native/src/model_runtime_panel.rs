@@ -1511,6 +1511,7 @@ fn adapter_display_name(adapter: &str) -> &'static str {
     match adapter {
         "llama_cpp" => "LlamaCppRuntime",
         "candle" => "CandleRuntime",
+        "genie_x" => "GenieXRuntime",
         _ => "Unknown adapter",
     }
 }
@@ -1801,7 +1802,7 @@ pub fn validate_projection_for_native_surface(
                 row.artifact_sha256
             ));
         }
-        let expected_locator = format!("sha256:{}", row.artifact_sha256);
+        let expected_locator = format!("artifact://sha256/{}", row.artifact_sha256);
         if row.artifact_locator != expected_locator {
             return Err(format!(
                 "ModelRuntime registry artifact locator `{}` does not bind to {}",
@@ -1811,7 +1812,7 @@ pub fn validate_projection_for_native_surface(
         if row.display_label.trim().is_empty() {
             return Err("ModelRuntime registry display label is empty".to_owned());
         }
-        if !matches!(row.selected_adapter.as_str(), "llama_cpp" | "candle") {
+        if !matches!(row.selected_adapter.as_str(), "llama_cpp" | "candle" | "genie_x") {
             return Err(format!(
                 "ModelRuntime registry selected adapter is unsupported: `{}`",
                 row.selected_adapter

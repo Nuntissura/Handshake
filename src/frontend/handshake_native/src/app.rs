@@ -26263,7 +26263,7 @@ impl HandshakeApp {
     fn apply_left_rail_event(&mut self, ctx: &egui::Context, event: LeftRailEvent) -> bool {
         let changed = match event {
             LeftRailEvent::OpenDocument(doc_id) => {
-                self.open_content_on_active_pane(PaneType::Workspace, Some(doc_id))
+                self.open_content_on_active_pane(PaneType::LoomWikiPage, Some(doc_id))
             }
             LeftRailEvent::OpenCanvas(canvas_id) => {
                 // Canvases open on the Atelier editor surface (the canvas editor), carrying the id.
@@ -26273,11 +26273,11 @@ impl HandshakeApp {
                 document_id,
                 block_id,
             } => {
-                // Mirror React `handleOpenBookmark`: a document pin opens as that document on the
-                // Workspace surface; otherwise the pinned Loom block opens on the LoomBlock surface.
+                // Mirror React `handleOpenBookmark`: a document pin opens as that note; otherwise the pinned
+                // Loom block opens on the LoomBlock surface.
                 match document_id {
                     Some(doc_id) => {
-                        self.open_content_on_active_pane(PaneType::Workspace, Some(doc_id))
+                        self.open_content_on_active_pane(PaneType::LoomWikiPage, Some(doc_id))
                     }
                     None => self.open_content_on_active_pane(PaneType::LoomBlock, Some(block_id)),
                 }
@@ -39944,7 +39944,7 @@ impl HandshakeApp {
             .and_then(|pane| self.tab_bar_states.get(pane))
             .and_then(|bar| bar.tabs.get(bar.active_index))
             .and_then(|tab| tab.content_id.as_deref().and_then(|id| match &tab.pane_type {
-                PaneType::Workspace => Some((format!("rich-document:{id}"), None)),
+                PaneType::Workspace | PaneType::LoomWikiPage => Some((format!("rich-document:{id}"), None)),
                 PaneType::AtelierEditor => Some((format!("canvas:{id}"), None)),
                 PaneType::LoomBlock => Some((format!("loom-block:{id}"), Some(id.to_owned()))),
                 _ => None,

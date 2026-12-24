@@ -198,9 +198,9 @@ mod selection_intent {
             let artifact = digit.repeat(64);
             json!({
                 "artifact_sha256": artifact,
-                "artifact_locator": format!("sha256:{}", digit.repeat(64)),
+                "artifact_locator": format!("artifact://sha256/{}", digit.repeat(64)),
                 "display_label": model,
-                "selected_adapter": "candle",
+                "selected_adapter": if model == "current" { "genie_x" } else { "candle" },
                 "selection_revision": 11,
                 "selection_audit_event_ref": "eventledger://kernel/component-row",
                 "runtime_role": "completion",
