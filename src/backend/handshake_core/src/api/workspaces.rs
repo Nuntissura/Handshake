@@ -4015,6 +4015,7 @@ pub(crate) mod tests {
                     "fs.read",
                     &["fs.read"],
                 ),
+                (ResourceKind::LoomBlock, &block_id, "fs.read", &["fs.read"]),
                 (ResourceKind::MemoryProposal, &ws, "memory.read", &memory),
             ],
         )
@@ -4031,6 +4032,19 @@ pub(crate) mod tests {
             status,
             StatusCode::OK,
             "the colleague reads the note: {read}"
+        );
+        let (status, read) = owned_route_json(
+            crate::api::loom::routes(state.clone()),
+            "GET",
+            &format!("/workspaces/{ws}/loom/blocks/{block_id}"),
+            &colleague_headers,
+            None,
+        )
+        .await?;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "the colleague reads the block: {read}"
         );
         for uri in &proposals {
             let (status, read) = owned_route_json(
