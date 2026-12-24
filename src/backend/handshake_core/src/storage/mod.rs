@@ -3371,6 +3371,9 @@ pub async fn init_control_plane_storage_with_config(
             // operator-launched database, external service, or container
             // runtime is part of core operation [CX-503R/CX-503S].
             let surreal_config = config.surreal_config()?;
+            Box::pin(surreal::set_up_new_store(&surreal_config, |_| async {}))
+                .await
+                .map_err(|err| StorageError::Database(err.to_string()))?;
             let storage = surreal::SurrealStorage::open(surreal_config)
                 .await
                 .map_err(|err| StorageError::Database(err.to_string()))?;

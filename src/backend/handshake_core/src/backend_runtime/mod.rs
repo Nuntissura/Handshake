@@ -230,6 +230,20 @@ pub(crate) async fn end_model_runtime(
     runtime.store_queued_before_retention().await;
 }
 
+/// The builtin rows that every opening of a workspace checks and, where they are missing, writes again. So a failure
+/// here is only logged.
+async fn seed_new_store(storage: storage::surreal::SurrealStorage, recorder: Arc<DuckDbFlightRecorder>) {
+    let atelier = AtelierStore::with_observability(
+        storage.clone(), Arc::new(SurrealDatabase::new(storage.clone())), recorder,
+    );
+    if let Err(error) = atelier.bootstrap_builtin_command_corpus().await {
+        tracing::warn!(target: "handshake_core::atelier", %error, "command corpus not written during the set-up");
+    }
+    if let Err(error) = user_manual::seed::ensure_seeded(&SurrealDatabase::new(storage)).await {
+        tracing::warn!(target: "handshake_core::user_manual", %error, "UserManual not written during the set-up");
+    }
+}
+
 async fn run(
     options: RuntimeOptions,
     consumer: Option<Arc<dyn RuntimeConsumer>>,
@@ -276,6 +290,15 @@ async fn run(
         storage_mode = %storage_config.mode,
         "control-plane storage mode resolved"
     );
+    // The first start also writes the builtin rows here, where a commit does not wait for the disk. On a slow disk
+    // they took longer than the app waits for the first workspace to open.
+    let surreal_config = storage_config.surreal_config()?;
+    let mut recorder = None;
+    if recovery_only_scope.is_none() && storage::surreal::is_new_store(surreal_config.path())? {
+        let own = init_flight_recorder().await?;
+        recorder = Some(own.clone());
+        Box::pin(storage::surreal::set_up_new_store(&surreal_config, |storage| seed_new_store(storage, own))).await?;
+    }
     let control_plane = storage::init_control_plane_storage_with_config(&storage_config).await?;
     macro_rules! retain_on_error {
         ($result:expr) => {
@@ -317,7 +340,10 @@ async fn run(
         settled.store(true, std::sync::atomic::Ordering::Release);
         return report_result;
     }
-    let recorder = init_flight_recorder().await?;
+    let recorder = match recorder {
+        Some(recorder) => recorder,
+        None => init_flight_recorder().await?,
+    };
     let capability_registry = Arc::new(CapabilityRegistry::new());
     #[cfg(feature = "os-keychain")]
     let mut recipient_startup = member_recipient_startup::member_recipient_startup(control_plane.surreal.clone());

@@ -196,6 +196,99 @@ pub async fn bootstrap_production_schemas(
     Ok(report)
 }
 
+/// Sets up a store that does not exist yet without waiting for the disk at each of its about 13,700 commits; on a
+/// slow disk that wait passed [`schema::BOOTSTRAP_WATCHDOG`], and every later start began the indexes again.
+///
+/// It happens in a folder beside the store. The store gets its own name only after a clean close, a sync of every
+/// file and a check of the whole schema with the normal setting, so a set-up that was cut off never carries that
+/// name and starts again from nothing. A store folder that holds anything is left alone. `seed` writes the rows that
+/// the product can write again itself. Returns whether a store was set up.
+pub async fn set_up_new_store<F, Fut>(
+    config: &SurrealStorageConfig, seed: F,
+) -> Result<bool, SurrealStorageError>
+where
+    F: FnOnce(SurrealStorage) -> Fut,
+    Fut: Future<Output = ()>,
+{
+    let io_error = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| SurrealStorageError::Io { path, source }
+    };
+    if !is_new_store(config.path()).map_err(io_error(config.path()))? {
+        return Ok(false);
+    }
+    // An empty folder can be a link to another disk; the set-up belongs beside its target.
+    let store = match dunce::canonicalize(config.path()) {
+        Ok(target) => target,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => config.path().to_path_buf(),
+        Err(error) => return Err(io_error(config.path())(error)),
+    };
+    let Some(name) = store.file_name() else { return Ok(false) };
+    let mut name = name.to_os_string();
+    name.push("-setup");
+    let folder = store.with_file_name(name);
+    if folder.try_exists().map_err(io_error(&folder))? {
+        // Fails while another process still sets up here.
+        wait_for_engine_release(&folder, Duration::from_secs(5)).await?;
+        std::fs::remove_dir_all(&folder).map_err(io_error(&folder))?;
+    }
+    let mut checked = config.clone().with_shutdown_wait_timeout(Duration::from_secs(300))?;
+    checked.path = folder.clone();
+    let mut unsynced = checked.clone();
+    unsynced.test_datastore_sync_never = true;
+    tracing::info!(target: "handshake_core", folder = %folder.display(), "setting up a new store");
+
+    let storage = SurrealStorage::open(unsynced).await?;
+    let installed = bootstrap_production_schemas(&storage).await;
+    if installed.is_ok() {
+        seed(storage.clone()).await;
+    }
+    let closed = storage.shutdown().await;
+    installed?;
+    closed?;
+    // The engine only logs a flush that failed while it closes; here it is an error.
+    for entry in std::fs::read_dir(&folder).map_err(io_error(&folder))? {
+        let path = entry.map_err(io_error(&folder))?.path();
+        if path.is_file() {
+            std::fs::OpenOptions::new().write(true).open(&path)
+                .and_then(|file| file.sync_all())
+                .map_err(io_error(&path))?;
+        }
+    }
+    let storage = SurrealStorage::open(checked).await?;
+    let verified = bootstrap_production_schemas(&storage).await;
+    storage.shutdown().await?;
+    if verified?.outcome != SchemaBootstrapOutcome::ReusedExactCurrent {
+        return Err(SurrealStorageError::TransactionWorker("the new store did not keep its schema".to_owned()));
+    }
+
+    // Succeeds for an empty folder only.
+    match std::fs::remove_dir(&store) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(io_error(&store)(error)),
+        _ => {}
+    }
+    // A virus scanner can hold a new file open for a moment.
+    let mut attempt = 0;
+    while let Err(error) = std::fs::rename(&folder, &store) {
+        attempt += 1;
+        if attempt == 50 {
+            return Err(io_error(&store)(error));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tracing::info!(target: "handshake_core", store = %store.display(), "the new store is ready");
+    Ok(true)
+}
+
+/// Whether no store is at `path`: nothing, or an empty folder.
+pub fn is_new_store(path: &Path) -> io::Result<bool> {
+    match std::fs::read_dir(path) {
+        Ok(mut entries) => Ok(entries.next().transpose()?.is_none()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
 /// Completes the list of earlier runs. The product also starts without it; then `run_summary_filled` stays false and a
 /// route that reads the list must say so.
 async fn fill_run_summary(storage: &SurrealStorage) {
@@ -1098,8 +1191,8 @@ pub struct SurrealStorageConfig {
     statement_timeout: Duration,
     engine_query_timeout: Option<Duration>,
     engine_transaction_timeout: Option<Duration>,
-    /// TEST-ONLY (IV 2026-09-23): open RocksDB with `?sync=never`. Always false outside test
-    /// support; see [`Self::with_test_sync_from_env`].
+    /// Open RocksDB with `?sync=never` (IV 2026-09-23). Outside test support only
+    /// [`set_up_new_store`] sets it, for a store that nobody has used yet; see [`Self::with_test_sync_from_env`].
     test_datastore_sync_never: bool,
     /// TEST-ONLY: keep the engine default (`Every`) even when [`HANDSHAKE_TEST_SURREAL_SYNC_ENV`]
     /// is `never`; for crash/durability proofs. See [`Self::with_test_datastore_sync_durable`].
@@ -1218,7 +1311,7 @@ impl SurrealStorageConfig {
     /// Whether this store opens with `?sync=never`. Test-support builds apply
     /// [`HANDSHAKE_TEST_SURREAL_SYNC_ENV`]`=never` to EVERY opener (first open and reopen alike, so
     /// the endpoint form never differs between them), unless the config is pinned durable. Without
-    /// test support only the explicit flag counts, and nothing sets it.
+    /// test support only the explicit flag counts, and only [`set_up_new_store`] sets it.
     pub fn test_datastore_sync_never(&self) -> bool {
         #[cfg(any(test, feature = "surreal-test-support"))]
         if !self.test_datastore_sync_durable
@@ -3867,7 +3960,7 @@ impl SurrealStorage {
             engine_config
         };
         let client = if config.test_datastore_sync_never() {
-            // TEST-ONLY: the SDK keeps the query string (surrealdb-3.2.0 `opt/endpoint/mod.rs`
+            // The SDK keeps the query string (surrealdb-3.2.0 `opt/endpoint/mod.rs`
             // path_to_string) and the datastore maps `sync=never` to `datastore_sync`.
             let endpoint = format!("{}?sync=never", config.path().display());
             Surreal::new::<RocksDb>((endpoint, engine_config)).await?
