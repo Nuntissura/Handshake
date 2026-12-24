@@ -997,7 +997,11 @@ impl ModelLaneRoutingExecutionStore {
         let owner = self.clone(); let claim = claim.clone();
         self.model_lane_store.with_routing_transition(claim.execution_id.clone(), true, move || async move {
             owner.record_generated_output_source(&claim, state, instance_id, lane_id, output, detail).await.map_err(super::model_lane::ModelLaneError::InvalidInput)
-        }).await.map_err(|error| error.to_string())
+        }).await.map_err(|error| {
+            // An error of the step above is `InvalidInput`; a refused commit was logged there.
+            if !matches!(error, ModelLaneError::InvalidInput(_)) { log_output_not_stored(&error); }
+            error.to_string()
+        })
     }
 
     async fn record_generated_output_source(
@@ -1287,7 +1291,10 @@ impl ModelLaneRoutingExecutionStore {
                 events,
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                log_output_not_stored(&e);
+                e.to_string()
+            })?;
         if b.inner.artifact_ref != output_ref
             || m.as_ref().map(|v| v.message_id.as_str()) != output_message_id.as_deref()
         {
@@ -1530,6 +1537,20 @@ impl ModelLaneRoutingExecutionStore {
         }
         Ok(x)
     }
+}
+
+/// Logs why the output of a stage was not stored; the caller of the route learns only that the launch failed. An
+/// engine error can quote a stored value, so it gives only its kind here.
+fn log_output_not_stored(error: &ModelLaneError) {
+    use crate::storage::surreal::SurrealStorageError;
+    let reason = match error {
+        ModelLaneError::IntegrityViolation(text) | ModelLaneError::AuthorityDenied(text)
+        | ModelLaneError::InvalidInput(text) => text.as_str(),
+        ModelLaneError::Surreal(SurrealStorageError::InvalidModelLaneRecord { reason }) => *reason,
+        ModelLaneError::Surreal(SurrealStorageError::Database(error)) => error.kind_str(),
+        _ => "another storage error",
+    };
+    tracing::error!(target: "handshake_core::swarm_orchestration", reason, "the output of a routing stage was not stored");
 }
 
 /// Whether no stage may start any more: a failed execution has no successor for any policy, and a stage

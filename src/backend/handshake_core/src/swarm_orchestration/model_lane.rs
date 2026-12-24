@@ -12939,8 +12939,17 @@ pub(crate) fn surreal_message_record(
 fn surreal_context_bundle_artifact_record(
     stored: SurrealModelLaneRecord,
 ) -> ModelLaneResult<ModelLaneContextBundleArtifactBindingRecord> {
-    let record: ModelLaneContextBundleArtifactBindingRecord =
+    let mut record: ModelLaneContextBundleArtifactBindingRecord =
         serde_json::from_str(&stored.record_json)?;
+    // A payload stored together with its message (`surreal_binding_write`) is written before its event number is
+    // known, so its record names no event. As for a message, the row then names it.
+    if record.event_ledger_event_id.is_empty()
+        && (record.event_ledger_seq, record.event_stream_version, record.transaction_seq) == (0, 0, 0) {
+        record.event_ledger_event_id = stored.event_id.clone();
+        record.event_ledger_seq = stored.event_seq;
+        record.event_stream_version = stored.event_stream_version;
+        record.transaction_seq = stored.transaction_seq;
+    }
     if record.event_ledger_event_id != stored.event_id || record.event_ledger_seq != stored.event_seq
         || record.event_stream_version != stored.event_stream_version || record.transaction_seq != stored.transaction_seq {
         return Err(ModelLaneError::IntegrityViolation("ContextBundle record lacks matching finalized EventLedger metadata".into()));
