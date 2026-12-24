@@ -774,26 +774,18 @@ impl SurrealDatabase {
         workspace_id: &str,
         name: &str,
     ) -> StorageResult<Vec<String>> {
-        let workspace_id = workspace_id.to_owned();
-        let hubs = self
-            .storage
-            .with_storage_operation(move |database| {
-                Box::pin(async move {
-                    super::loom_store::tag_hub_titles(&database, &workspace_id).await
-                })
-            })
-            .await
-            .map_err(StorageError::from)??;
-        let (unused, used): (Vec<_>, Vec<_>) = hubs
-            .into_iter()
-            .filter(|(_, title, _)| {
-                crate::knowledge_document::backlink::normalize_tag_name(title) == name
-            })
-            .partition(|(block_id, _, incoming)| {
-                *incoming == 0 && block_id.starts_with(super::loom_store::CONTENT_TAG_HUB_PREFIX)
-            });
+        let hubs = super::loom_store::tag_hubs_named(&self.storage, workspace_id, |title| {
+            crate::knowledge_document::backlink::normalize_tag_name(title) == name
+        })
+        .await?;
+        let (unused, used): (Vec<_>, Vec<_>) = hubs.into_iter().partition(|hub| {
+            hub.derived.backlink_count == 0
+                && hub
+                    .block_id
+                    .starts_with(super::loom_store::CONTENT_TAG_HUB_PREFIX)
+        });
         let named = if used.is_empty() { unused } else { used };
-        let mut named: Vec<String> = named.into_iter().map(|(block_id, ..)| block_id).collect();
+        let mut named: Vec<String> = named.into_iter().map(|hub| hub.block_id).collect();
         named.sort();
         Ok(named)
     }
@@ -2299,24 +2291,14 @@ impl Database for SurrealDatabase {
         aliases: &[String],
         limit: u32,
     ) -> StorageResult<Vec<LoomUnlinkedMention>> {
-        let workspace_id = workspace_id.to_owned();
-        let block_id = block_id.to_owned();
-        let aliases = aliases.to_vec();
-        self.storage
-            .with_storage_operation(move |database| {
-                Box::pin(async move {
-                    super::loom_store::scan_unlinked_mentions(
-                        &database,
-                        &workspace_id,
-                        &block_id,
-                        &aliases,
-                        limit,
-                    )
-                    .await
-                })
-            })
-            .await
-            .map_err(StorageError::from)?
+        super::loom_store::scan_unlinked_mentions(
+            &self.storage,
+            workspace_id,
+            block_id,
+            aliases,
+            limit,
+        )
+        .await
     }
 
     async fn local_graph(
@@ -2380,15 +2362,7 @@ impl Database for SurrealDatabase {
         limit: u32,
         offset: u32,
     ) -> StorageResult<Vec<LoomBlock>> {
-        let workspace_id = workspace_id.to_owned();
-        self.storage
-            .with_storage_operation(move |database| {
-                Box::pin(async move {
-                    super::loom_store::list_tag_hubs(&database, &workspace_id, limit, offset).await
-                })
-            })
-            .await
-            .map_err(StorageError::from)?
+        super::loom_store::list_tag_hubs(&self.storage, workspace_id, limit, offset).await
     }
 
     async fn get_tag_hub(

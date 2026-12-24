@@ -3827,72 +3827,85 @@ pub(crate) async fn get_backlinks_with_context(
     Ok(result)
 }
 
+/// Blocks that name `block_id` by its title or an alias without a connection to it. The texts are looked through as in
+/// [`search_loom_blocks`].
 pub(crate) async fn scan_unlinked_mentions(
-    db: &SurrealDataContext<'_>,
+    storage: &SurrealStorage,
     workspace_id: &str,
     block_id: &str,
     aliases: &[String],
     limit: u32,
 ) -> StorageResult<Vec<LoomUnlinkedMention>> {
-    let target = get_loom_block(db, workspace_id, block_id).await?;
-    let mut terms = Vec::new();
-    if let Some(title) = target
+    let (workspace, block) = (workspace_id.to_owned(), block_id.to_owned());
+    let (target, linked) = storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move {
+                let target = get_loom_block(&db, &workspace, &block).await?;
+                let linked: HashSet<String> = get_backlinks(&db, &workspace, &block)
+                    .await?
+                    .into_iter()
+                    .filter(|edge| {
+                        matches!(
+                            edge.edge_type,
+                            LoomEdgeType::Mention | LoomEdgeType::Tag | LoomEdgeType::SubTag
+                        )
+                    })
+                    .map(|edge| edge.source_block_id)
+                    .collect();
+                Ok((target, linked))
+            })
+        })
+        .await
+        .map_err(StorageError::from)??;
+    let terms: Vec<String> = target
         .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        terms.push(title.to_owned());
-    }
-    terms.extend(
-        aliases
-            .iter()
-            .map(|alias| alias.trim())
-            .filter(|alias| !alias.is_empty())
-            .map(str::to_owned),
-    );
+        .iter()
+        .chain(aliases)
+        .map(|term| term.trim())
+        .filter(|term| !term.is_empty())
+        .map(str::to_owned)
+        .collect();
     if terms.is_empty() {
         return Ok(Vec::new());
     }
 
-    let linked: HashSet<String> = get_backlinks(db, workspace_id, block_id)
-        .await?
-        .into_iter()
-        .filter(|edge| {
-            matches!(
-                edge.edge_type,
-                LoomEdgeType::Mention | LoomEdgeType::Tag | LoomEdgeType::SubTag
-            )
-        })
-        .map(|edge| edge.source_block_id)
-        .collect();
-    let mut blocks = workspace_blocks(db, workspace_id).await?;
-    blocks.sort_by(|left, right| {
-        right
-            .updated_at
-            .cmp(&left.updated_at)
-            .then_with(|| left.block_id.cmp(&right.block_id))
-    });
-    let scan_limit = limit.clamp(1, 500) as usize;
+    let readable = readable_rows::readable_rows(storage, workspace_id)
+        .await
+        .map_err(map_err)?;
+    let rows = readable_rows::owner_blocks(
+        storage,
+        workspace_id,
+        readable.as_ref(),
+        |row: &BlockRow| row.block_id.as_str(),
+    )
+    .await
+    .map_err(map_err)?;
     let lowercase_terms: Vec<_> = terms.iter().map(|term| term.to_lowercase()).collect();
-    let candidates = blocks.into_iter().filter(|source_block| {
-        if source_block.block_id == block_id || linked.contains(&source_block.block_id) {
-            return false;
+    let mut naming = Vec::new();
+    for row in rows {
+        let block = block_to_domain(row)?;
+        if block.block_id == block_id || linked.contains(&block.block_id) {
+            continue;
         }
         let searchable = [
-            source_block.title.as_deref(),
-            source_block.original_filename.as_deref(),
-            source_block.derived.full_text_index.as_deref(),
+            block.title.as_deref(),
+            block.original_filename.as_deref(),
+            block.derived.full_text_index.as_deref(),
         ]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join("\n")
         .to_lowercase();
-        lowercase_terms.iter().any(|term| searchable.contains(term))
-    });
+        if lowercase_terms.iter().any(|term| searchable.contains(term)) {
+            naming.push((block.updated_at, block.block_id));
+        }
+    }
+    naming.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+    naming.truncate(limit.clamp(1, 500) as usize);
+    let naming = naming.into_iter().map(|(_, id)| id).collect();
     let mut mentions = Vec::new();
-    for source_block in candidates.take(scan_limit) {
+    for source_block in blocks_as_reader(storage, workspace_id, naming).await? {
         let scanned = loom_block_scan_text(&source_block);
         let best = terms
             .iter()
@@ -3911,6 +3924,27 @@ pub(crate) async fn scan_unlinked_mentions(
         }
     }
     Ok(mentions)
+}
+
+/// The blocks `ids` in this order, read as the reader. One that is gone by now is left out.
+async fn blocks_as_reader(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    ids: Vec<String>,
+) -> StorageResult<Vec<LoomBlock>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let workspace_id = workspace_id.to_owned();
+    storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move {
+                let mut blocks = blocks_by_id(&db, &workspace_id, &ids).await?;
+                Ok(ids.iter().filter_map(|id| blocks.remove(id)).collect())
+            })
+        })
+        .await
+        .map_err(StorageError::from)?
 }
 
 #[derive(SurrealValue)]
@@ -4136,7 +4170,7 @@ pub(crate) async fn global_graph(
 /// has it.
 pub(crate) const CONTENT_TAG_HUB_PREFIX: &str = "KTAGHUB-";
 
-/// True for a hub that was made for a tag that nothing uses any more, for example a tag that was saved half typed.
+/// True for a hub that was made for a tag and that nothing uses any more, for example a tag that was saved half typed.
 /// The lists leave it out; it is there again as soon as something is connected with it.
 fn is_unused_content_hub(block: &LoomBlock, connected: &HashSet<String>) -> bool {
     block.block_id.starts_with(CONTENT_TAG_HUB_PREFIX)
@@ -4145,70 +4179,85 @@ fn is_unused_content_hub(block: &LoomBlock, connected: &HashSet<String>) -> bool
         && !connected.contains(&block.block_id)
 }
 
-/// Id, title and number of incoming connections of every tag hub of the workspace, without reading the other blocks.
-pub(crate) async fn tag_hub_titles(
-    db: &SurrealDataContext<'_>,
+/// The tag hubs that the reader may read. The store owner reads them, see [`search_loom_blocks`].
+async fn readable_tag_hubs(
+    storage: &SurrealStorage,
     workspace_id: &str,
-) -> StorageResult<Vec<(String, String, i64)>> {
-    #[derive(SurrealValue)]
-    struct TagHubTitle {
-        block_id: String,
-        title: Option<String>,
-        backlink_count: i64,
-    }
-    Ok(db
-        .query_values::<TagHubTitle, _>(
-            "SELECT block_id, title, backlink_count FROM loom_blocks WHERE workspace_id = $workspace AND content_type = 'tag_hub';",
-            WorkspaceBinding {
-                workspace: thing("workspaces", workspace_id),
-            },
-        )
+) -> StorageResult<Vec<LoomBlock>> {
+    let readable = readable_rows::readable_rows(storage, workspace_id)
+        .await
+        .map_err(map_err)?;
+    readable_rows::owner_tag_hubs::<BlockRow>(storage, workspace_id, readable.as_ref())
         .await
         .map_err(map_err)?
         .into_iter()
-        .map(|hub| {
-            (
-                hub.block_id,
-                hub.title.unwrap_or_default(),
-                hub.backlink_count,
-            )
-        })
-        .collect())
+        .map(block_to_domain)
+        .collect()
+}
+
+/// The tag hubs whose title `is_named` accepts.
+pub(crate) async fn tag_hubs_named(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    is_named: impl Fn(&str) -> bool,
+) -> StorageResult<Vec<LoomBlock>> {
+    let named = readable_tag_hubs(storage, workspace_id)
+        .await?
+        .into_iter()
+        .filter(|hub| is_named(hub.title.as_deref().unwrap_or_default()))
+        .map(|hub| hub.block_id)
+        .collect();
+    blocks_as_reader(storage, workspace_id, named).await
 }
 
 pub(crate) async fn list_tag_hubs(
-    db: &SurrealDataContext<'_>,
+    storage: &SurrealStorage,
     workspace_id: &str,
     limit: u32,
     offset: u32,
 ) -> StorageResult<Vec<LoomBlock>> {
-    let mut blocks: Vec<_> = workspace_blocks(db, workspace_id)
-        .await?
-        .into_iter()
-        .filter(|block| block.content_type == LoomBlockContentType::TagHub)
-        .collect();
-    // The connections are read only when a hub has no tagged block and could be unused.
-    if blocks.iter().any(|block| {
-        block.derived.backlink_count == 0 && is_unused_content_hub(block, &HashSet::new())
-    }) {
-        let connected: HashSet<String> = workspace_edges(db, workspace_id)
-            .await?
-            .into_iter()
-            .flat_map(|edge| [edge.source_block_id, edge.target_block_id])
-            .collect();
-        blocks.retain(|block| !is_unused_content_hub(block, &connected));
-    }
-    blocks.sort_by(|left, right| {
+    let mut hubs = readable_tag_hubs(storage, workspace_id).await?;
+    hubs.sort_by(|left, right| {
         right
             .updated_at
             .cmp(&left.updated_at)
             .then_with(|| left.block_id.cmp(&right.block_id))
     });
-    Ok(blocks
-        .into_iter()
-        .skip(offset as usize)
-        .take(limit.clamp(1, 500) as usize)
-        .collect())
+    let workspace_id = workspace_id.to_owned();
+    storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move {
+                let wanted = limit.clamp(1, 500) as usize;
+                let mut left_out = 0;
+                let mut ids = Vec::new();
+                for hub in hubs {
+                    if ids.len() == wanted {
+                        break;
+                    }
+                    // The connections are read only for a hub that has no tagged block and could be unused.
+                    if hub.derived.backlink_count == 0
+                        && is_unused_content_hub(&hub, &HashSet::new())
+                        && get_backlinks(&db, &workspace_id, &hub.block_id)
+                            .await?
+                            .is_empty()
+                        && get_outgoing_edges(&db, &workspace_id, &hub.block_id)
+                            .await?
+                            .is_empty()
+                    {
+                        continue;
+                    }
+                    if left_out < offset {
+                        left_out += 1;
+                    } else {
+                        ids.push(hub.block_id);
+                    }
+                }
+                let mut blocks = blocks_by_id(&db, &workspace_id, &ids).await?;
+                Ok(ids.iter().filter_map(|id| blocks.remove(id)).collect())
+            })
+        })
+        .await
+        .map_err(StorageError::from)?
 }
 
 pub(crate) async fn get_tag_hub(

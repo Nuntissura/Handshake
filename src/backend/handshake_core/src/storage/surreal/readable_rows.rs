@@ -370,6 +370,35 @@ where
     Ok(found)
 }
 
+/// The tag hubs of the workspace that the reader may read. A tag hub is always a block without a document.
+pub(super) async fn owner_tag_hubs<R>(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    readable: Option<&ReadableRows>,
+) -> Result<Vec<R>, SurrealStorageError>
+where
+    R: SurrealValue + Send + 'static,
+{
+    if let Some(readable) = readable {
+        return owner_records(
+            storage,
+            "SELECT * FROM $records WHERE workspace_id = $workspace AND source_rich_document_id = NONE AND content_type = 'tag_hub';",
+            workspace_id,
+            "loom_blocks",
+            &readable.blocks,
+        )
+        .await;
+    }
+    owner_rows(
+        storage,
+        "SELECT * FROM loom_blocks WHERE workspace_id = $workspace AND content_type = 'tag_hub';",
+        WorkspaceBinding {
+            workspace: RecordId::new("workspaces", workspace_id.to_owned()),
+        },
+    )
+    .await
+}
+
 #[derive(SurrealValue)]
 struct EntityKindBinding {
     workspace: RecordId,
