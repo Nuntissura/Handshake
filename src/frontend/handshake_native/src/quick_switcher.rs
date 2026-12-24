@@ -723,12 +723,13 @@ impl std::fmt::Display for SearchTransportError {
 /// (no live server). The production [`LoomGraphSearchClient`] bridges this onto reqwest + the app's
 /// tokio runtime (HBR-QUIET: the egui thread never calls these directly — the app spawns them).
 pub trait LoomGraphSearchTransport: Send + Sync {
-    /// `GET /workspaces/{workspace_id}/loom/graph-search?q=...&source_kinds=...&limit=...`.
+    /// `GET /workspaces/{workspace_id}/loom/graph-search?q=...&source_kinds=...&limit=...`: the hits and the number of
+    /// damaged entries that are missing in them.
     fn search(
         &self,
         workspace_id: &str,
         query: &str,
-    ) -> Result<Vec<LoomGraphSearchHit>, SearchTransportError>;
+    ) -> Result<(Vec<LoomGraphSearchHit>, u64), SearchTransportError>;
 
     /// `GET /workspaces/{workspace_id}/loom/quick-switcher/recents?limit=...` → the `hit_key` list.
     fn list_recents(&self, workspace_id: &str) -> Result<Vec<String>, SearchTransportError>;
@@ -802,7 +803,7 @@ impl LoomGraphSearchClient {
         name: &'static str,
         request: reqwest::RequestBuilder,
         text: &RequestFailureText,
-    ) -> Result<T, SearchTransportError> {
+    ) -> Result<(T, reqwest::header::HeaderMap), SearchTransportError> {
         use crate::local_account::{AuthenticatedRequest, AuthenticatedRequestError};
 
         let request = AuthenticatedRequest::new(
@@ -832,11 +833,13 @@ impl LoomGraphSearchClient {
                 };
                 return Err(SearchTransportError(sentence.to_owned()));
             }
-            resp.json::<T>().await.map_err(|error| {
+            let headers = resp.headers().clone();
+            let body = resp.json::<T>().await.map_err(|error| {
                 let reason = error.without_url();
                 tracing::warn!(request = name, %reason, "quick switcher answer not readable");
                 SearchTransportError(text.failed.to_owned())
-            })
+            })?;
+            Ok((body, headers))
         })
     }
 
@@ -874,7 +877,7 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
         &self,
         workspace_id: &str,
         query: &str,
-    ) -> Result<Vec<LoomGraphSearchHit>, SearchTransportError> {
+    ) -> Result<(Vec<LoomGraphSearchHit>, u64), SearchTransportError> {
         let url = format!(
             "{}/workspaces/{}/loom/graph-search",
             self.base_url,
@@ -882,7 +885,7 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
         );
         let source_kinds = QUICK_SWITCHER_SOURCE_KINDS.join(",");
         // The backend returns a bare JSON ARRAY of LoomGraphSearchResult.
-        self.request_json(
+        let (hits, headers) = self.request_json(
             "graph-search",
             self.client.get(url).query(&[
                 ("q", query),
@@ -890,12 +893,13 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
                 ("limit", "25"),
             ]),
             &SEARCH_FAILURE,
-        )
+        )?;
+        Ok((hits, crate::backend_client::unreadable_entries(&headers)))
     }
 
     fn list_recents(&self, workspace_id: &str) -> Result<Vec<String>, SearchTransportError> {
         // The backend returns a bare JSON ARRAY of QuickSwitcherRecent; we only need the hit_key.
-        let recents: Vec<Value> = self.request_json(
+        let (recents, _): (Vec<Value>, _) = self.request_json(
             "recents list",
             self.client
                 .get(self.recents_url(workspace_id))
@@ -923,7 +927,7 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
             "excerpt": hit.excerpt,
             "metadata": if hit.metadata.is_null() { serde_json::json!({}) } else { hit.metadata.clone() },
         });
-        let recorded: Value = self.request_json(
+        let (recorded, _): (Value, _) = self.request_json(
             "recents record",
             self.client.post(self.recents_url(workspace_id)).json(&body),
             &RECENTS_FAILURE,
@@ -952,8 +956,8 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
 pub struct SearchDelivery {
     /// The dispatch sequence this delivery corresponds to.
     pub sequence: u64,
-    /// `Ok(hits)` on success, `Err(message)` on a transient transport failure.
-    pub outcome: Result<Vec<LoomGraphSearchHit>, String>,
+    /// `Ok((hits, unreadable))` on success, `Err(message)` on a transient transport failure.
+    pub outcome: Result<(Vec<LoomGraphSearchHit>, u64), String>,
 }
 
 /// What [`SearchManager::tick`] tells the app to do this frame. The manager never performs I/O itself;
@@ -981,6 +985,8 @@ pub struct SearchManager {
     sequence: u64,
     /// The latest results folded in from a delivery whose sequence matched the latest dispatch.
     results: Vec<LoomGraphSearchHit>,
+    /// How many damaged entries are missing in `results`.
+    unreadable: u64,
     /// True while a fired search has not yet been folded in (drives the "Searching graph..." status).
     loading: bool,
     /// The last transient search error message (cleared on a fresh successful fold-in).
@@ -1068,7 +1074,8 @@ impl SearchManager {
         self.completed_sequence = Some(delivery.sequence);
         self.loading = false;
         match delivery.outcome {
-            Ok(hits) => {
+            Ok((hits, unreadable)) => {
+                self.unreadable = unreadable;
                 self.results = hits.iter().filter(|hit| !is_doubled_note(hit, &hits)).cloned().collect();
                 self.error = None;
             }
@@ -1083,6 +1090,11 @@ impl SearchManager {
     /// The latest accepted results (unordered — the caller applies recents-first ordering).
     pub fn results(&self) -> &[LoomGraphSearchHit] {
         &self.results
+    }
+
+    /// How many damaged entries are missing in [`Self::results`].
+    pub fn unreadable(&self) -> u64 {
+        self.unreadable
     }
 
     /// True while a dispatched search has not yet been folded in.
@@ -1157,6 +1169,8 @@ pub struct SwitcherView<'a> {
     pub open_count: u64,
     /// The ordered, recents-first hits to render (already passed through [`ordered_results`]).
     pub results: &'a [LoomGraphSearchHit],
+    /// How many damaged entries are missing in the results.
+    pub unreadable: u64,
     /// Whether a workspace is selected (drives the "No workspace selected" status + disables search).
     pub has_workspace: bool,
     /// Whether a search request is in flight (drives "Searching graph...").
@@ -1395,6 +1409,9 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
             } else {
                 let n = rows.len();
                 let mut s = format!("{n} result{}", if n == 1 { "" } else { "s" });
+                if let Some(line) = crate::backend_client::unreadable_entries_line(view.unreadable) {
+                    s.push_str(&format!(". {line}"));
+                }
                 if let Some(re) = view.recents_error {
                     s.push_str(&format!(". {re}"));
                 }
@@ -2048,14 +2065,14 @@ mod tests {
         // A delivery for the STALE seq1 is dropped.
         let dropped = mgr.drain(SearchDelivery {
             sequence: seq1,
-            outcome: Ok(vec![hit("document", "KRD-old")]),
+            outcome: Ok((vec![hit("document", "KRD-old")], 0)),
         });
         assert!(!dropped, "stale delivery dropped");
         assert!(mgr.results().is_empty());
         // A delivery for the CURRENT seq2 is accepted.
         let accepted = mgr.drain(SearchDelivery {
             sequence: seq2,
-            outcome: Ok(vec![hit("document", "KRD-new")]),
+            outcome: Ok((vec![hit("document", "KRD-new")], 0)),
         });
         assert!(accepted, "current delivery accepted");
         assert_eq!(mgr.results().len(), 1);
@@ -2073,7 +2090,7 @@ mod tests {
         };
         assert!(manager.drain(SearchDelivery {
             sequence: first_sequence,
-            outcome: Ok(vec![hit("loom_block", "proof-1")]),
+            outcome: Ok((vec![hit("loom_block", "proof-1")], 0)),
         }));
 
         let second = manager.submit("proof", true);
@@ -2147,8 +2164,8 @@ mod tests {
             &self,
             _workspace_id: &str,
             _query: &str,
-        ) -> Result<Vec<LoomGraphSearchHit>, SearchTransportError> {
-            Ok(self.results.clone())
+        ) -> Result<(Vec<LoomGraphSearchHit>, u64), SearchTransportError> {
+            Ok((self.results.clone(), 0))
         }
         fn list_recents(&self, _workspace_id: &str) -> Result<Vec<String>, SearchTransportError> {
             Ok(self.recents.clone())
@@ -2170,7 +2187,7 @@ mod tests {
         };
         let transport: &dyn LoomGraphSearchTransport = &stub;
 
-        let results = transport.search("ws", "anything").expect("search ok");
+        let (results, _) = transport.search("ws", "anything").expect("search ok");
         let recents = transport.list_recents("ws").expect("recents ok");
 
         // recents-first ordering puts WP-2 ahead of KRD-1.

@@ -12,7 +12,7 @@ use std::time::Instant;
 use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde_json::{json, Value as JsonValue};
-use surrealdb::types::{Datetime, RecordId, RecordIdKey, SurrealValue};
+use surrealdb::types::{Datetime, RecordId, RecordIdKey, SurrealValue, Value as StoredValue};
 use uuid::Uuid;
 
 use super::readable_rows::{self, ReadableRows};
@@ -2967,6 +2967,53 @@ struct WikiPageSearchRow {
     rebuild_status: String,
 }
 
+/// What a search gives back.
+pub(crate) struct SearchAnswer<T> {
+    pub(crate) results: Vec<T>,
+    /// How many entries that the reader may read were left out because their stored form is damaged.
+    pub(crate) unreadable: usize,
+}
+
+impl<T> SearchAnswer<T> {
+    fn nothing() -> Self {
+        Self {
+            results: Vec::new(),
+            unreadable: 0,
+        }
+    }
+}
+
+/// The rows that can be read. The ids of the others go into `unreadable`; a note counts once, although the search looks
+/// at its block and at its document, because both have the same id.
+fn undamaged<R: SurrealValue, T>(
+    rows: Vec<StoredValue>,
+    id_field: &str,
+    unreadable: &mut HashSet<String>,
+    read: impl Fn(R) -> StorageResult<T>,
+) -> Vec<T> {
+    rows.into_iter()
+        .filter_map(|row| {
+            let id = stored_text(&row, id_field).to_owned();
+            let entry = R::from_value(row).ok().and_then(|row| read(row).ok());
+            if entry.is_none() {
+                tracing::warn!(target: "handshake_core", entry = %id, "loom_search_entry_not_readable");
+                unreadable.insert(id);
+            }
+            entry
+        })
+        .collect()
+}
+
+fn stored_text<'a>(row: &'a StoredValue, field: &str) -> &'a str {
+    match row {
+        StoredValue::Object(fields) => match fields.get(field) {
+            Some(StoredValue::String(text)) => text,
+            _ => "",
+        },
+        _ => "",
+    }
+}
+
 /// A block that a search finds by its text.
 struct BlockHit {
     score: f64,
@@ -3026,6 +3073,7 @@ async fn block_hits(
     readable: Option<&ReadableRows>,
     query: &str,
     filters: &LoomSearchFilters,
+    unreadable: &mut HashSet<String>,
 ) -> StorageResult<Vec<BlockHit>> {
     if ![
         LoomSearchSourceKind::LoomBlock,
@@ -3039,14 +3087,13 @@ async fn block_hits(
     }
     let matcher = text_matcher(query, filters)?;
     let fuzzy_query = loom_fuzzy_query(query, filters);
-    let rows = readable_rows::owner_blocks(storage, workspace_id, readable, |row: &BlockRow| {
-        row.block_id.as_str()
+    let rows = readable_rows::owner_blocks(storage, workspace_id, readable, |row: &StoredValue| {
+        stored_text(row, "block_id")
     })
     .await
     .map_err(map_err)?;
     let mut hits = Vec::new();
-    for row in rows {
-        let block = block_to_domain(row)?;
+    for block in undamaged(rows, "block_id", unreadable, block_to_domain) {
         if let Some(score) =
             loom_block_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &block)
         {
@@ -3097,15 +3144,24 @@ pub(crate) async fn search_loom_blocks(
     filters: LoomSearchFilters,
     limit: u32,
     offset: u32,
-) -> StorageResult<Vec<LoomBlockSearchResult>> {
+) -> StorageResult<SearchAnswer<LoomBlockSearchResult>> {
     let query = query.trim().to_owned();
     if query.is_empty() || limit == 0 {
-        return Ok(Vec::new());
+        return Ok(SearchAnswer::nothing());
     }
     let readable = readable_rows::readable_rows(storage, workspace_id)
         .await
         .map_err(map_err)?;
-    let mut hits = block_hits(storage, workspace_id, readable.as_ref(), &query, &filters).await?;
+    let mut unreadable = HashSet::new();
+    let mut hits = block_hits(
+        storage,
+        workspace_id,
+        readable.as_ref(),
+        &query,
+        &filters,
+        &mut unreadable,
+    )
+    .await?;
     hits.sort_by(|left, right| {
         right
             .score
@@ -3143,7 +3199,10 @@ pub(crate) async fn search_loom_blocks(
                         Some(LoomBlockSearchResult { block, score })
                     }));
                 }
-                Ok(results)
+                Ok(SearchAnswer {
+                    results,
+                    unreadable: unreadable.len(),
+                })
             })
         })
         .await
@@ -3351,6 +3410,7 @@ async fn entity_hits(
     readable: Option<&ReadableRows>,
     query: &str,
     filters: &LoomSearchFilters,
+    unreadable: &mut HashSet<String>,
 ) -> StorageResult<Vec<GraphHit>> {
     let matcher = text_matcher(query, filters)?;
     let fuzzy_query = loom_fuzzy_query(query, filters);
@@ -3363,7 +3423,7 @@ async fn entity_hits(
         let ids = readable_rows::readable_entities(storage, workspace_id, readable, kind.as_str())
             .await
             .map_err(map_err)?;
-        let rows: Vec<KnowledgeEntitySearchRow> = readable_rows::owner_records(
+        let rows: Vec<StoredValue> = readable_rows::owner_records(
             storage,
             ENTITY_ROWS,
             workspace_id,
@@ -3372,6 +3432,7 @@ async fn entity_hits(
         )
         .await
         .map_err(map_err)?;
+        let rows: Vec<KnowledgeEntitySearchRow> = undamaged(rows, "entity_id", unreadable, Ok);
         for row in rows {
             if let Some(score) =
                 loom_entity_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)
@@ -3395,13 +3456,14 @@ async fn document_hits(
     readable: Option<&ReadableRows>,
     query: &str,
     filters: &LoomSearchFilters,
+    unreadable: &mut HashSet<String>,
 ) -> StorageResult<Vec<GraphHit>> {
     if !loom_search_source_allowed(filters, LoomSearchSourceKind::Document) {
         return Ok(Vec::new());
     }
     let matcher = text_matcher(query, filters)?;
     let fuzzy_query = loom_fuzzy_query(query, filters);
-    let rows: Vec<RichDocumentSearchRow> = match readable {
+    let rows: Vec<StoredValue> = match readable {
         Some(readable) => {
             readable_rows::owner_records(
                 storage,
@@ -3424,20 +3486,27 @@ async fn document_hits(
         }
     }
     .map_err(map_err)?;
-    let mut hits = Vec::new();
-    for row in rows {
-        if let Some(score) =
-            loom_document_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)?
-        {
-            hits.push(GraphHit {
+    let scored = undamaged(
+        rows,
+        "rich_document_id",
+        unreadable,
+        |row: RichDocumentSearchRow| {
+            let score =
+                loom_document_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)?;
+            Ok((row.rich_document_id, score))
+        },
+    );
+    Ok(scored
+        .into_iter()
+        .filter_map(|(ref_id, score)| {
+            Some(GraphHit {
                 source_kind: LoomSearchSourceKind::Document,
-                score,
-                ref_id: row.rich_document_id,
+                score: score?,
+                ref_id,
                 result: None,
-            });
-        }
-    }
-    Ok(hits)
+            })
+        })
+        .collect())
 }
 
 fn manual_hits(
@@ -3518,12 +3587,13 @@ async fn wiki_hits(
     workspace_id: &str,
     query: &str,
     filters: &LoomSearchFilters,
+    unreadable: &mut HashSet<String>,
 ) -> StorageResult<Vec<GraphHit>> {
     let matcher = text_matcher(query, filters)?;
     let fuzzy_query = loom_fuzzy_query(query, filters);
     let mut results = Vec::new();
     let pages = db
-        .query_values::<WikiPageSearchRow, _>(
+        .query_values::<StoredValue, _>(
             "SELECT projection_id, title, rendered_content, page_type, rebuild_status FROM knowledge_wiki_projections WHERE workspace_id = $workspace AND projection_kind = 'wiki_page';",
             WorkspaceBinding {
                 workspace: thing("workspaces", workspace_id),
@@ -3531,6 +3601,7 @@ async fn wiki_hits(
         )
         .await
         .map_err(map_err)?;
+    let pages: Vec<WikiPageSearchRow> = undamaged(pages, "projection_id", unreadable, Ok);
     for row in pages {
         if !loom_search_path_matches(filters, &[&row.projection_id, &row.title]) {
             continue;
@@ -3571,22 +3642,50 @@ pub(crate) async fn search_loom_graph(
     filters: LoomSearchFilters,
     limit: u32,
     offset: u32,
-) -> StorageResult<Vec<LoomGraphSearchResult>> {
+) -> StorageResult<SearchAnswer<LoomGraphSearchResult>> {
     let query = query.trim().to_owned();
     if query.is_empty() || limit == 0 {
-        return Ok(Vec::new());
+        return Ok(SearchAnswer::nothing());
     }
     let manual = manual_search_rows(storage, &query, &filters, limit).await?;
     let readable = readable_rows::readable_rows(storage, workspace_id)
         .await
         .map_err(map_err)?;
-    let mut blocks = block_hits(storage, workspace_id, readable.as_ref(), &query, &filters).await?;
+    let readable = readable.as_ref();
+    let mut unreadable = HashSet::new();
+    let mut blocks = block_hits(
+        storage,
+        workspace_id,
+        readable,
+        &query,
+        &filters,
+        &mut unreadable,
+    )
+    .await?;
     let whole_workspace = !loom_search_has_block_scoped_filters(&filters);
     let mut hits = Vec::new();
     if whole_workspace {
-        hits.extend(entity_hits(storage, workspace_id, readable.as_ref(), &query, &filters).await?);
         hits.extend(
-            document_hits(storage, workspace_id, readable.as_ref(), &query, &filters).await?,
+            entity_hits(
+                storage,
+                workspace_id,
+                readable,
+                &query,
+                &filters,
+                &mut unreadable,
+            )
+            .await?,
+        );
+        hits.extend(
+            document_hits(
+                storage,
+                workspace_id,
+                readable,
+                &query,
+                &filters,
+                &mut unreadable,
+            )
+            .await?,
         );
         hits.extend(manual_hits(manual, &query, &filters)?);
     }
@@ -3604,7 +3703,9 @@ pub(crate) async fn search_loom_graph(
                 if whole_workspace
                     && loom_search_source_allowed(&filters, LoomSearchSourceKind::WikiPage)
                 {
-                    hits.extend(wiki_hits(&db, &workspace_id, &query, &filters).await?);
+                    hits.extend(
+                        wiki_hits(&db, &workspace_id, &query, &filters, &mut unreadable).await?,
+                    );
                 }
                 let wanted = limit.min(500) as usize;
                 let mut places = order_loom_graph_results(hits)
@@ -3619,7 +3720,10 @@ pub(crate) async fn search_loom_graph(
                     }
                     results.extend(read_graph_hits(&db, &workspace_id, page).await?);
                 }
-                Ok(results)
+                Ok(SearchAnswer {
+                    results,
+                    unreadable: unreadable.len(),
+                })
             })
         })
         .await
@@ -4195,19 +4299,50 @@ async fn readable_tag_hubs(
         .collect()
 }
 
+/// What the look for the hub of a tag needs. A hub that is damaged elsewhere must not stop a note from being saved.
+#[derive(SurrealValue)]
+pub(crate) struct NamedTagHub {
+    pub(crate) block_id: String,
+    title: Option<String>,
+    pub(crate) backlink_count: i64,
+}
+
 /// The tag hubs whose title `is_named` accepts.
 pub(crate) async fn tag_hubs_named(
     storage: &SurrealStorage,
     workspace_id: &str,
     is_named: impl Fn(&str) -> bool,
-) -> StorageResult<Vec<LoomBlock>> {
-    let named = readable_tag_hubs(storage, workspace_id)
-        .await?
-        .into_iter()
-        .filter(|hub| is_named(hub.title.as_deref().unwrap_or_default()))
-        .map(|hub| hub.block_id)
-        .collect();
-    blocks_as_reader(storage, workspace_id, named).await
+) -> StorageResult<Vec<NamedTagHub>> {
+    let readable = readable_rows::readable_rows(storage, workspace_id)
+        .await
+        .map_err(map_err)?;
+    let named: Vec<String> =
+        readable_rows::owner_tag_hubs::<NamedTagHub>(storage, workspace_id, readable.as_ref())
+            .await
+            .map_err(map_err)?
+            .into_iter()
+            .filter(|hub| is_named(hub.title.as_deref().unwrap_or_default()))
+            .map(|hub| hub.block_id)
+            .collect();
+    if named.is_empty() {
+        return Ok(Vec::new());
+    }
+    let workspace_id = workspace_id.to_owned();
+    storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move {
+                reader_records(
+                    &db,
+                    "SELECT block_id, title, backlink_count FROM $records WHERE workspace_id = $workspace;",
+                    &workspace_id,
+                    BLOCKS_TABLE,
+                    named,
+                )
+                .await
+            })
+        })
+        .await
+        .map_err(StorageError::from)?
 }
 
 pub(crate) async fn list_tag_hubs(
@@ -6172,7 +6307,8 @@ mod tests {
             0,
         )
         .await
-        .expect("search blocks");
+        .expect("search blocks")
+        .results;
         assert_eq!(search.len(), 3);
         assert_eq!(search[0].block.block_id, "block-b");
         store.shutdown().await.expect("close embedded store");
@@ -6321,7 +6457,8 @@ mod tests {
             0,
         )
         .await
-        .expect("search every source");
+        .expect("search every source")
+        .results;
         assert_eq!(results.len(), LOOM_GRAPH_SOURCE_ORDER.len());
         let actual: HashSet<&str> = results
             .iter()
@@ -6350,7 +6487,8 @@ mod tests {
             let filtered =
                 search_loom_graph(&store, &workspace, "cross-source-needle", filters, 20, 0)
                     .await
-                    .expect("filter graph-search source");
+                    .expect("filter graph-search source")
+                    .results;
             assert_eq!(filtered.len(), 1, "source kind {}", source_kind.as_str());
             assert_eq!(filtered[0].source_kind, source_kind);
         }
@@ -6368,7 +6506,8 @@ mod tests {
             0,
         )
         .await
-        .expect("fuzzy graph-search typo");
+        .expect("fuzzy graph-search typo")
+        .results;
         assert_eq!(fuzzy.len(), 1);
         assert_eq!(fuzzy[0].ref_id, "cross-symbol");
         assert!(fuzzy[0].score > 0.0);

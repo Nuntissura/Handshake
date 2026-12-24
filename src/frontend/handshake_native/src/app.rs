@@ -21692,6 +21692,7 @@ impl HandshakeApp {
             crate::quick_switcher::SwitcherView {
                 open_count: self.quick_switcher_open_count,
                 results: &ordered,
+                unreadable: self.quick_switcher_search.unreadable(),
                 has_workspace,
                 loading: self.quick_switcher_search.loading(),
                 error: self.quick_switcher_search.error(),

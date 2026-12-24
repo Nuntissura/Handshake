@@ -1827,6 +1827,8 @@ pub struct FindInFilesPanelState {
     pub preview_plan_key: Option<String>,
     /// The search-plan key the current `results` were fetched under (stale-preview guard).
     pub result_set_key: Option<String>,
+    /// How many damaged entries are missing in `results`.
+    unreadable_entries: u64,
     /// The saved-search bookmarks.
     pub bookmarks: Vec<SearchBookmark>,
     /// The last bookmark op status string, or `None`.
@@ -1927,6 +1929,7 @@ impl FindInFilesPanelState {
             expanded_preview_document_ids: HashSet::new(),
             preview_plan_key: None,
             result_set_key: None,
+            unreadable_entries: 0,
             bookmarks: Vec::new(),
             bookmark_status: None,
             bookmark_load_failed: false,
@@ -2454,17 +2457,19 @@ impl FindInFilesPanelState {
             if self.active_search.as_ref() == Some(&delivery.stamp) {
                 self.active_search = None;
                 let search_completion = match &delivery.outcome {
-                    Ok((hits, key)) => Ok(serde_json::json!({
+                    Ok((hits, key, unreadable)) => Ok(serde_json::json!({
                         "result_count": hits.len(),
                         "result_set_key": key,
+                        "unreadable_entries": unreadable,
                     })
                     .to_string()),
                     Err(message) => Err(message.clone()),
                 };
                 match delivery.outcome {
-                    Ok((hits, key)) => {
+                    Ok((hits, key, unreadable)) => {
                         self.results = hits;
                         self.result_set_key = Some(key);
+                        self.unreadable_entries = unreadable;
                         self.error = None;
                     }
                     Err(msg) => {
@@ -3905,6 +3910,13 @@ fn show_with_author_scope(
         node.set_value(status_text.clone());
         node.set_live(egui::accesskit::Live::Polite);
     });
+    if state.result_set_key.is_some() {
+        if let Some(line) =
+            crate::backend_client::unreadable_entries_line(state.unreadable_entries)
+        {
+            ui.label(line);
+        }
+    }
     if let Some(bm_status) = &state.bookmark_status {
         let bookmark_status = ui.label(egui::RichText::new(bm_status).weak());
         ui.ctx().accesskit_node_builder(bookmark_status.id, |node| {
@@ -5303,7 +5315,7 @@ mod tests {
             .unwrap()
             .push_back(FindInFilesDelivery {
                 stamp: stale,
-                outcome: Ok((vec![old_hit], "old-key".into())),
+                outcome: Ok((vec![old_hit], "old-key".into(), 0)),
             });
         state
             .search_cell
@@ -5311,7 +5323,7 @@ mod tests {
             .unwrap()
             .push_back(FindInFilesDelivery {
                 stamp: fresh,
-                outcome: Ok((vec![fresh_hit], "fresh-key".into())),
+                outcome: Ok((vec![fresh_hit], "fresh-key".into(), 0)),
             });
         assert!(state.poll());
         assert_eq!(state.results[0].ref_id, "KRD-fresh");
@@ -5335,7 +5347,7 @@ mod tests {
             .unwrap()
             .push_back(FindInFilesDelivery {
                 stamp: search,
-                outcome: Ok((Vec::new(), "key".into())),
+                outcome: Ok((Vec::new(), "key".into(), 0)),
             });
         state.poll();
         assert!(!state.search_in_flight());
@@ -5363,7 +5375,7 @@ mod tests {
             .unwrap()
             .push_back(FindInFilesDelivery {
                 stamp: stale,
-                outcome: Ok((Vec::new(), "stale".to_owned())),
+                outcome: Ok((Vec::new(), "stale".to_owned(), 0)),
             });
         state
             .search_cell
@@ -5371,7 +5383,7 @@ mod tests {
             .unwrap()
             .push_back(FindInFilesDelivery {
                 stamp: fresh,
-                outcome: Ok((Vec::new(), "fresh".to_owned())),
+                outcome: Ok((Vec::new(), "fresh".to_owned(), 0)),
             });
 
         assert!(state.poll());
@@ -5848,7 +5860,7 @@ mod tests {
             .unwrap()
             .push_back(FindInFilesDelivery {
                 stamp: search_stamp,
-                outcome: Ok((Vec::new(), "old-key".to_owned())),
+                outcome: Ok((Vec::new(), "old-key".to_owned(), 0)),
             });
         state
             .replace_cell

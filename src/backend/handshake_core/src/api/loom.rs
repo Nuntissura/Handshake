@@ -5751,6 +5751,11 @@ struct QuickSwitcherRecentsQueryParams {
     limit: Option<u32>,
 }
 
+/// How many entries a search left out because their stored form is damaged.
+const UNREADABLE_ENTRIES_HEADER: &str = "x-hsk-unreadable-entries";
+
+type LoomSearchResponse<T> = ([(&'static str, String); 1], Json<Vec<T>>);
+
 /// MT-109 C3: the account-scoped route for [`search_loom_blocks`] (ResourceBroker authorization, then the
 /// unchanged handler body as the account's record user).
 async fn search_loom_blocks_authenticated(
@@ -5758,7 +5763,7 @@ async fn search_loom_blocks_authenticated(
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
     headers: HeaderMap,
-) -> ApiResult<Json<Vec<crate::storage::LoomBlockSearchResult>>> {
+) -> ApiResult<LoomSearchResponse<crate::storage::LoomBlockSearchResult>> {
     let account = loom_workspace_account(
         &state,
         &headers,
@@ -5780,7 +5785,7 @@ async fn search_loom_blocks(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
-) -> ApiResult<Json<Vec<crate::storage::LoomBlockSearchResult>>> {
+) -> ApiResult<LoomSearchResponse<crate::storage::LoomBlockSearchResult>> {
     ensure_workspace_exists(&state, &workspace_id).await?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
@@ -5808,9 +5813,8 @@ async fn search_loom_blocks(
 
     // WAIVER [CX-573E]: timing-only instrumentation; no determinism impact
     let start = Instant::now();
-    let results = state
-        .storage
-        .search_loom_blocks(&workspace_id, &q, filters, limit, offset)
+    let answer = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone())
+        .search_loom_blocks_answer(&workspace_id, &q, filters, limit, offset)
         .await
         .map_err(map_storage_error)?;
     let duration_ms = start.elapsed().as_millis() as u64;
@@ -5829,14 +5833,17 @@ async fn search_loom_blocks(
             "workspace_id": workspace_id,
             "query_length": q.trim().chars().count(),
             "tier_used": tier_used,
-            "result_count": results.len(),
+            "result_count": answer.results.len(),
             "duration_ms": duration_ms,
         }),
     )
     .with_wsids(vec![workspace_id.clone()]);
     let _ = state.flight_recorder.record_event(event).await;
 
-    Ok(Json(results))
+    Ok((
+        [(UNREADABLE_ENTRIES_HEADER, answer.unreadable.to_string())],
+        Json(answer.results),
+    ))
 }
 
 async fn loom_visual_debug_snapshot(
@@ -5911,7 +5918,7 @@ async fn search_loom_graph_authenticated(
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
     headers: HeaderMap,
-) -> ApiResult<Json<Vec<LoomGraphSearchResult>>> {
+) -> ApiResult<LoomSearchResponse<LoomGraphSearchResult>> {
     let account = loom_workspace_account(
         &state,
         &headers,
@@ -5933,7 +5940,7 @@ async fn search_loom_graph(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
-) -> ApiResult<Json<Vec<LoomGraphSearchResult>>> {
+) -> ApiResult<LoomSearchResponse<LoomGraphSearchResult>> {
     ensure_workspace_exists(&state, &workspace_id).await?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
@@ -5964,9 +5971,8 @@ async fn search_loom_graph(
 
     // WAIVER [CX-573E]: timing-only instrumentation; no determinism impact
     let start = Instant::now();
-    let results = state
-        .storage
-        .search_loom_graph(&workspace_id, &q, filters, limit, offset)
+    let answer = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone())
+        .search_loom_graph_answer(&workspace_id, &q, filters, limit, offset)
         .await
         .map_err(map_storage_error)?;
     let duration_ms = start.elapsed().as_millis() as u64;
@@ -5985,14 +5991,17 @@ async fn search_loom_graph(
             "workspace_id": workspace_id,
             "query_length": q.trim().chars().count(),
             "tier_used": tier_used,
-            "result_count": results.len(),
+            "result_count": answer.results.len(),
             "duration_ms": duration_ms,
         }),
     )
     .with_wsids(vec![workspace_id.clone()]);
     let _ = state.flight_recorder.record_event(event).await;
 
-    Ok(Json(results))
+    Ok((
+        [(UNREADABLE_ENTRIES_HEADER, answer.unreadable.to_string())],
+        Json(answer.results),
+    ))
 }
 
 async fn list_quick_switcher_recents(
@@ -9266,6 +9275,7 @@ mod tests {
         })?;
 
         let hit_keys: Vec<_> = hits
+            .1
             .0
             .iter()
             .map(|hit| (hit.source_kind.as_str(), hit.ref_id.as_str()))
@@ -9377,9 +9387,9 @@ mod tests {
             status,
             code: body.error.to_string(),
         })?;
-        assert_eq!(search_results.0.len(), 1);
+        assert_eq!(search_results.1.0.len(), 1);
         assert_eq!(
-            search_results.0[0].block.title.as_deref(),
+            search_results.1.0[0].block.title.as_deref(),
             Some("Alpha"),
             "legacy /loom/search remains block-only"
         );
@@ -10093,7 +10103,7 @@ mod tests {
             status,
             code: body.error.to_string(),
         })?;
-        assert_eq!(clamped.0.len(), 1);
+        assert_eq!(clamped.1.0.len(), 1);
 
         Ok(())
     }

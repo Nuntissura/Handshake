@@ -766,6 +766,46 @@ impl SurrealDatabase {
         .await
     }
 
+    /// `search_loom_blocks` with the number of damaged entries that it left out.
+    pub(crate) async fn search_loom_blocks_answer(
+        &self,
+        workspace_id: &str,
+        query: &str,
+        filters: LoomSearchFilters,
+        limit: u32,
+        offset: u32,
+    ) -> StorageResult<super::loom_store::SearchAnswer<LoomBlockSearchResult>> {
+        super::loom_store::search_loom_blocks(
+            &self.storage,
+            workspace_id,
+            query,
+            filters,
+            limit,
+            offset,
+        )
+        .await
+    }
+
+    /// `search_loom_graph` with the number of damaged entries that it left out.
+    pub(crate) async fn search_loom_graph_answer(
+        &self,
+        workspace_id: &str,
+        query: &str,
+        filters: LoomSearchFilters,
+        limit: u32,
+        offset: u32,
+    ) -> StorageResult<super::loom_store::SearchAnswer<LoomGraphSearchResult>> {
+        super::loom_store::search_loom_graph(
+            &self.storage,
+            workspace_id,
+            query,
+            filters,
+            limit,
+            offset,
+        )
+        .await
+    }
+
     /// The tag hubs of the workspace with this name, in the order of their ids. Two titles are the same name when
     /// [`normalize_tag_name`](crate::knowledge_document::backlink::normalize_tag_name) writes them alike. An unused hub
     /// that was made for a tag in a note counts only when there is no other hub with the name.
@@ -779,7 +819,7 @@ impl SurrealDatabase {
         })
         .await?;
         let (unused, used): (Vec<_>, Vec<_>) = hubs.into_iter().partition(|hub| {
-            hub.derived.backlink_count == 0
+            hub.backlink_count == 0
                 && hub
                     .block_id
                     .starts_with(super::loom_store::CONTENT_TAG_HUB_PREFIX)
@@ -1736,15 +1776,9 @@ impl Database for SurrealDatabase {
         limit: u32,
         offset: u32,
     ) -> StorageResult<Vec<LoomBlockSearchResult>> {
-        super::loom_store::search_loom_blocks(
-            &self.storage,
-            workspace_id,
-            query,
-            filters,
-            limit,
-            offset,
-        )
-        .await
+        self.search_loom_blocks_answer(workspace_id, query, filters, limit, offset)
+            .await
+            .map(|answer| answer.results)
     }
 
     async fn search_loom_graph(
@@ -1755,15 +1789,9 @@ impl Database for SurrealDatabase {
         limit: u32,
         offset: u32,
     ) -> StorageResult<Vec<LoomGraphSearchResult>> {
-        super::loom_store::search_loom_graph(
-            &self.storage,
-            workspace_id,
-            query,
-            filters,
-            limit,
-            offset,
-        )
-        .await
+        self.search_loom_graph_answer(workspace_id, query, filters, limit, offset)
+            .await
+            .map(|answer| answer.results)
     }
 
     async fn reindex_loom_block_search(
