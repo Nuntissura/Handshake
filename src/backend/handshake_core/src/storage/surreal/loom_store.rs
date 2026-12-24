@@ -2541,32 +2541,37 @@ fn source_kind(block: &LoomBlock) -> LoomSearchSourceKind {
     }
 }
 
-fn reachable_target(
-    start: &str,
+/// The blocks from which one of `targets` is reached in at most `max_depth` links, the last of them of `kind`.
+/// Goes back from the targets, so only their links are read. `None` without targets.
+async fn blocks_linking_to(
+    db: &SurrealDataContext<'_>,
+    workspace_id: &str,
     targets: &[String],
     kind: LoomEdgeType,
     max_depth: u32,
-    edges: &[LoomEdge],
-) -> bool {
+) -> StorageResult<Option<HashSet<String>>> {
     if targets.is_empty() {
-        return true;
+        return Ok(None);
     }
-    let mut queue = VecDeque::from([(start.to_owned(), 0_u32)]);
-    let mut seen = HashSet::from([start.to_owned()]);
-    while let Some((current, depth)) = queue.pop_front() {
-        if depth >= max_depth.max(1) {
-            continue;
-        }
-        for edge in edges.iter().filter(|edge| edge.source_block_id == current) {
-            if edge.edge_type == kind && targets.contains(&edge.target_block_id) {
-                return true;
-            }
-            if seen.insert(edge.target_block_id.clone()) {
-                queue.push_back((edge.target_block_id.clone(), depth + 1));
+    let mut linking = HashSet::new();
+    let mut frontier = Vec::new();
+    for target in targets {
+        for edge in get_backlinks(db, workspace_id, target).await? {
+            if edge.edge_type == kind && linking.insert(edge.source_block_id.clone()) {
+                frontier.push(edge.source_block_id);
             }
         }
     }
-    false
+    for _ in 1..max_depth {
+        for block_id in std::mem::take(&mut frontier) {
+            for edge in get_backlinks(db, workspace_id, &block_id).await? {
+                if linking.insert(edge.source_block_id.clone()) {
+                    frontier.push(edge.source_block_id);
+                }
+            }
+        }
+    }
+    Ok(Some(linking))
 }
 
 fn text_matcher(
@@ -2898,6 +2903,12 @@ fn order_loom_graph_results_for_breadth(
 }
 
 #[derive(SurrealValue)]
+struct EntityKindBinding {
+    workspace: RecordId,
+    kind: String,
+}
+
+#[derive(SurrealValue)]
 struct KnowledgeEntitySearchRow {
     entity_id: String,
     entity_kind: String,
@@ -2957,11 +2968,42 @@ pub(crate) async fn search_loom_blocks(
     }
     let matcher = text_matcher(query.trim(), &filters)?;
     let fuzzy_query = loom_fuzzy_query(query.trim(), &filters);
-    let edges = workspace_edges(db, workspace_id).await?;
-    let mimes = asset_mimes(db, workspace_id).await?;
+    // The store asks the rights for every row it reads, so only what the filters need is read.
+    let mimes = if filters.mime.is_some() {
+        asset_mimes(db, workspace_id).await?
+    } else {
+        HashMap::new()
+    };
     let depth = filters.backlink_depth.unwrap_or(1);
+    let tagged = blocks_linking_to(
+        db,
+        workspace_id,
+        &filters.tag_ids,
+        LoomEdgeType::Tag,
+        depth,
+    )
+    .await?;
+    let mentioning = blocks_linking_to(
+        db,
+        workspace_id,
+        &filters.mention_ids,
+        LoomEdgeType::Mention,
+        depth,
+    )
+    .await?;
+    let linked = match (tagged, mentioning) {
+        (Some(tagged), Some(mentioning)) => {
+            Some(tagged.intersection(&mentioning).cloned().collect())
+        }
+        (Some(linked), None) | (None, Some(linked)) => Some(linked.into_iter().collect()),
+        (None, None) => None,
+    };
+    let blocks = match linked {
+        Some(ids) => read_blocks(db, workspace_id, ids).await?,
+        None => workspace_blocks(db, workspace_id).await?,
+    };
     let mut results = Vec::new();
-    for block in workspace_blocks(db, workspace_id).await? {
+    for block in blocks {
         if filters
             .content_type
             .as_ref()
@@ -2983,20 +3025,6 @@ pub(crate) async fn search_loom_blocks(
                     block.original_filename.as_deref().unwrap_or_default(),
                     block.title.as_deref().unwrap_or_default(),
                 ],
-            )
-            || !reachable_target(
-                &block.block_id,
-                &filters.tag_ids,
-                LoomEdgeType::Tag,
-                depth,
-                &edges,
-            )
-            || !reachable_target(
-                &block.block_id,
-                &filters.mention_ids,
-                LoomEdgeType::Mention,
-                depth,
-                &edges,
             )
         {
             continue;
@@ -3203,24 +3231,33 @@ pub(crate) async fn search_loom_graph(
     let candidate_limit = offset.saturating_add(source_limit).max(source_limit);
     let mut results = Vec::new();
 
-    for requested_kind in [
+    let block_kinds: Vec<_> = [
         LoomSearchSourceKind::LoomBlock,
         LoomSearchSourceKind::File,
         LoomSearchSourceKind::TagHub,
-    ] {
-        if !loom_search_source_allowed(&filters, requested_kind) {
-            continue;
-        }
+    ]
+    .into_iter()
+    .filter(|kind| loom_search_source_allowed(&filters, *kind))
+    .collect();
+    if !block_kinds.is_empty() {
+        // One read of the blocks for all kinds; each kind has its own limit.
         let mut block_filters = filters.clone();
-        block_filters.source_kinds = vec![requested_kind];
+        block_filters.source_kinds = block_kinds;
+        let mut found = [0_u32; 3];
         for row in
-            search_loom_blocks(db, workspace_id, query, block_filters, candidate_limit, 0).await?
+            search_loom_blocks(db, workspace_id, query, block_filters, u32::MAX, 0).await?
         {
             let block = row.block;
             let actual_kind = source_kind(&block);
-            if actual_kind != requested_kind {
+            let found = &mut found[match actual_kind {
+                LoomSearchSourceKind::File => 1,
+                LoomSearchSourceKind::TagHub => 2,
+                _ => 0,
+            }];
+            if *found == candidate_limit {
                 continue;
             }
+            *found += 1;
             results.push(LoomGraphSearchResult {
                 result_kind: LoomSearchResultKind::LoomBlock,
                 source_kind: actual_kind,
@@ -3244,24 +3281,33 @@ pub(crate) async fn search_loom_graph(
     }
 
     if !loom_search_has_block_scoped_filters(&filters) {
-        let workspace = WorkspaceBinding {
-            workspace: thing("workspaces", workspace_id),
-        };
-        let entities = db
-            .query_values::<KnowledgeEntitySearchRow, _>(
-                "SELECT entity_id, entity_kind, entity_key, display_name, detection_provenance FROM knowledge_entities WHERE workspace_id = $workspace AND lifecycle_state = 'active' AND entity_kind IN ['symbol', 'work_packet', 'micro_task'];",
-                workspace,
-            )
-            .await
-            .map_err(map_err)?;
+        // Every note has an entity of another kind, so each asked kind is read on its own over the index.
+        let mut entities = Vec::new();
+        for kind in [
+            LoomSearchSourceKind::Symbol,
+            LoomSearchSourceKind::WorkPacket,
+            LoomSearchSourceKind::MicroTask,
+        ] {
+            if loom_search_source_allowed(&filters, kind) {
+                entities.extend(
+                    db.query_values::<KnowledgeEntitySearchRow, _>(
+                        "SELECT entity_id, entity_kind, entity_key, display_name, detection_provenance FROM knowledge_entities WHERE workspace_id = $workspace AND entity_kind = $kind AND lifecycle_state = 'active';",
+                        EntityKindBinding {
+                            workspace: thing("workspaces", workspace_id),
+                            kind: kind.as_str().to_owned(),
+                        },
+                    )
+                    .await
+                    .map_err(map_err)?,
+                );
+            }
+        }
         for row in entities {
             let source_kind = LoomSearchSourceKind::from_str(&row.entity_kind)?;
-            if !loom_search_source_allowed(&filters, source_kind)
-                || !loom_search_path_matches(
-                    &filters,
-                    &[&row.entity_id, &row.entity_key, &row.display_name],
-                )
-            {
+            if !loom_search_path_matches(
+                &filters,
+                &[&row.entity_id, &row.entity_key, &row.display_name],
+            ) {
                 continue;
             }
             let provenance = row.detection_provenance.to_string();
