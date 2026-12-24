@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::flight_recorder::FlightRecorder;
 
+use super::client::McpLifecycleEvent;
 use super::errors::{McpError, McpResult};
 use super::gate::McpContext;
 
@@ -348,6 +349,34 @@ pub fn record_logging_message(
     }
 
     Ok(())
+}
+
+/// An admission refusal, timeout, cancellation request, connection loss, recovery or open
+/// circuit. No arguments, results or configuration values are recorded.
+pub fn record_lifecycle(
+    flight_recorder: Arc<dyn FlightRecorder>,
+    server_id: &str,
+    event: &McpLifecycleEvent,
+) -> McpResult<()> {
+    let payload = json!({
+        "server_id": server_id,
+        "outcome": event.kind,
+        "method": event.method,
+        "request_id": event.request_id.as_ref().map(|id| id.to_value()),
+        "connection_generation": event.generation,
+        "detail": event.detail,
+        "trace_id": event.ctx.as_ref().map(|ctx| ctx.trace_id.to_string()),
+        "job_id": event.ctx.as_ref().and_then(|ctx| ctx.job_id).map(|id| id.to_string()),
+    });
+    insert_fr_event(
+        flight_recorder.as_ref(),
+        event.ctx.as_ref(),
+        "mcp.lifecycle",
+        server_id,
+        "WARN",
+        "mcp request or connection outcome",
+        payload,
+    )
 }
 
 pub fn record_gate_decision(

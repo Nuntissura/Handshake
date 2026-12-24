@@ -1,12 +1,10 @@
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
-use super::{ConnectedTransport, McpTransport, TransportIo, TransportTasks};
+use super::framing::line_connection;
+use super::{ConnectedTransport, McpTransport, DEFAULT_MAX_MESSAGE_BYTES};
 use crate::mcp::errors::{McpError, McpResult};
 use crate::mcp::jsonrpc::JsonRpcMessage;
 
@@ -14,7 +12,8 @@ pub struct StdioTransport {
     cmd: String,
     args: Vec<String>,
     child: Option<Child>,
-    connection_alive: Option<Arc<AtomicBool>>,
+    /// Closed once the connection made for `child` has ended.
+    outgoing: Option<mpsc::WeakSender<JsonRpcMessage>>,
 }
 
 impl StdioTransport {
@@ -23,16 +22,8 @@ impl StdioTransport {
             cmd: cmd.into(),
             args,
             child: None,
-            connection_alive: None,
+            outgoing: None,
         }
-    }
-}
-
-struct ConnectionAliveDropGuard(Arc<AtomicBool>);
-
-impl Drop for ConnectionAliveDropGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -43,18 +34,20 @@ impl McpTransport for StdioTransport {
             match existing.try_wait() {
                 Ok(Some(_status)) => {
                     // child already exited; allow reconnect
-                    self.connection_alive = None;
                 }
                 Ok(None) => {
                     let connection_severed = self
-                        .connection_alive
+                        .outgoing
                         .as_ref()
-                        .map(|flag| !flag.load(Ordering::SeqCst))
-                        .unwrap_or(false);
+                        .is_some_and(|outgoing| {
+                            outgoing.upgrade().map_or(true, |sender| sender.is_closed())
+                        });
                     if connection_severed {
-                        // pipes may be broken; kill + clear to allow reconnect
-                        let _ = existing.start_kill();
-                        self.connection_alive = None;
+                        // The replacement waits until the old child is gone.
+                        existing
+                            .kill()
+                            .await
+                            .map_err(|e| McpError::Transport(e.to_string()))?;
                     } else {
                         self.child = Some(existing);
                         return Err(McpError::Transport(
@@ -94,58 +87,9 @@ impl McpTransport for StdioTransport {
             .take()
             .ok_or_else(|| McpError::Transport("child stdout missing".to_string()))?;
 
-        let (outgoing_tx, mut outgoing_rx) = mpsc::unbounded_channel::<JsonRpcMessage>();
-        let (incoming_tx, incoming_rx) = mpsc::unbounded_channel::<JsonRpcMessage>();
-
-        let connection_alive = Arc::new(AtomicBool::new(true));
-        self.connection_alive = Some(Arc::clone(&connection_alive));
-
-        let writer = tokio::spawn(async move {
-            let _alive_guard = ConnectionAliveDropGuard(connection_alive);
-            let mut writer = BufWriter::new(stdin);
-            while let Some(msg) = outgoing_rx.recv().await {
-                let line = match serde_json::to_string(&msg) {
-                    Ok(s) => s,
-                    Err(_) => continue,
-                };
-                if writer.write_all(line.as_bytes()).await.is_err() {
-                    break;
-                }
-                if writer.write_all(b"\n").await.is_err() {
-                    break;
-                }
-                if writer.flush().await.is_err() {
-                    break;
-                }
-            }
-        });
-
-        let connection_alive_reader = self
-            .connection_alive
-            .as_ref()
-            .map(Arc::clone)
-            .unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
-        let reader = tokio::spawn(async move {
-            let _alive_guard = ConnectionAliveDropGuard(connection_alive_reader);
-            let mut lines = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let msg = match serde_json::from_str::<JsonRpcMessage>(&line) {
-                    Ok(m) => m,
-                    Err(_) => continue,
-                };
-                if incoming_tx.send(msg).is_err() {
-                    break;
-                }
-            }
-        });
-
         self.child = Some(child);
-        Ok(ConnectedTransport {
-            io: TransportIo {
-                outgoing: outgoing_tx,
-                incoming: incoming_rx,
-            },
-            tasks: TransportTasks::new(vec![writer, reader]),
-        })
+        let connected = line_connection(stdout, stdin, DEFAULT_MAX_MESSAGE_BYTES);
+        self.outgoing = Some(connected.io.outgoing.downgrade());
+        Ok(connected)
     }
 }

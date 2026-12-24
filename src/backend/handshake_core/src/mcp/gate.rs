@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -21,14 +23,17 @@ use crate::flight_recorder::{
 };
 use crate::storage::{AccessMode, AiJobMcpUpdate, Database};
 
-use super::client::{JsonRpcMcpClient, McpDispatcher, PendingMeta};
+use super::client::{
+    JsonRpcMcpClient, McpClientConfig, McpClientHealth, McpDispatcher, McpLifecycleEvent,
+    McpLifecycleKind, PendingMeta,
+};
 use super::discovery::{McpResourceDescriptor, McpToolDescriptor, ResourcesListResult};
 use super::errors::{McpError, McpResult};
 use super::fr_events;
 use super::jsonrpc::{JsonRpcId, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use super::schema;
 use super::security;
-use super::transport::{AutoReconnectTransport, McpTransport, ReconnectConfig};
+use super::transport::{DispatchCheck, McpLimits, McpTransport, ReconnectConfig};
 
 #[derive(Clone, Debug)]
 pub struct McpContext {
@@ -141,6 +146,8 @@ pub struct GateConfig {
     pub request_timeout: Duration,
     pub consent_timeout: Duration,
     pub reconnect: ReconnectConfig,
+    /// Bounds on pending, queued and inbound work of the connection.
+    pub limits: McpLimits,
 }
 
 impl GateConfig {
@@ -152,6 +159,7 @@ impl GateConfig {
             request_timeout: Duration::from_secs(60),
             consent_timeout: Duration::from_secs(30),
             reconnect: ReconnectConfig::default(),
+            limits: McpLimits::default(),
         }
     }
 }
@@ -268,7 +276,18 @@ struct ProgressBinding {
 
 #[async_trait]
 impl McpDispatcher for GateDispatcher {
-    async fn handle_notification(&self, notification: JsonRpcNotification) {
+    fn handle_lifecycle(&self, event: &McpLifecycleEvent) {
+        // A late answer is only counted; it changes nothing a person has to act on.
+        if event.kind != McpLifecycleKind::LateResponse {
+            let _ = fr_events::record_lifecycle(
+                Arc::clone(&self.flight_recorder),
+                &self.server_id,
+                event,
+            );
+        }
+    }
+
+    fn handle_notification(&self, notification: JsonRpcNotification) {
         if notification.method == "logging/message" {
             if let Some(params) = &notification.params {
                 let _ = fr_events::record_logging_message(
@@ -336,7 +355,7 @@ impl McpDispatcher for GateDispatcher {
         }
     }
 
-    async fn handle_response(&self, meta: Option<PendingMeta>, response: &JsonRpcResponse) {
+    fn handle_response(&self, meta: Option<PendingMeta>, response: &JsonRpcResponse) {
         let Some(meta) = meta else {
             return;
         };
@@ -362,6 +381,23 @@ pub struct GatedMcpClient {
     db: Option<Arc<dyn Database>>,
     progress_bindings: Arc<Mutex<HashMap<String, ProgressBinding>>>,
 }
+
+/// Removes the progress binding of one call however the call ends.
+struct ProgressBindingGuard {
+    bindings: Arc<Mutex<HashMap<String, ProgressBinding>>>,
+    token: String,
+}
+
+impl Drop for ProgressBindingGuard {
+    fn drop(&mut self) {
+        self.bindings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&self.token);
+    }
+}
+
+type SessionGrants = (Vec<String>, Option<(String, Vec<String>)>);
 
 fn strip_ref_scheme(uri: &str) -> McpResult<&str> {
     if let Some(path) = uri.strip_prefix("ref://") {
@@ -508,6 +544,19 @@ fn is_simple_semver(value: &str) -> bool {
         .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// The HTC code and kind of a failed call, so overload, loss before sending, an open circuit and
+/// an unknown outcome stay distinct.
+fn call_failure(error: &McpError) -> (&'static str, &'static str) {
+    match error {
+        McpError::CapabilityDenied(_) => ("capability_denied", "capability"),
+        McpError::Overloaded(_) => ("overloaded", "transport"),
+        McpError::Disconnected(_) => ("disconnected", "transport"),
+        McpError::CircuitOpen(_) => ("circuit_open", "transport"),
+        McpError::OutcomeUnknown(_) => ("outcome_unknown", "transport"),
+        _ => ("mcp_error", "transport"),
+    }
+}
+
 fn default_htc_resources() -> Value {
     json!({
         "workspace_ids": [],
@@ -565,16 +614,56 @@ impl GatedMcpClient {
         grants
     }
 
-    async fn resolve_session_scoped_grants(
-        &self,
-        session_id: &str,
-    ) -> McpResult<(Vec<String>, Option<(String, Vec<String>)>)> {
+    async fn resolve_session_scoped_grants(&self, session_id: &str) -> McpResult<SessionGrants> {
         let db = self.db.as_ref().ok_or_else(|| {
             McpError::CapabilityDenied(
                 "session_id present but gate database unavailable (deny-by-default)".to_string(),
             )
         })?;
+        Self::load_session_grants(db.as_ref(), session_id).await
+    }
 
+    /// Reads the grants again right before a queued request is sent, so a grant that was revoked
+    /// while the request waited or while the server was reconnecting stops it.
+    fn dispatch_check(
+        &self,
+        session_id: Option<&str>,
+        required_caps: &[String],
+    ) -> Option<DispatchCheck> {
+        let (db, session_id) = (self.db.clone()?, session_id?.to_string());
+        let registry = Arc::clone(&self.capability_registry);
+        let required_caps = required_caps.to_vec();
+        type Verdict = Pin<Box<dyn Future<Output = McpResult<()>> + Send>>;
+        Some(Arc::new(move || -> Verdict {
+            let db = Arc::clone(&db);
+            let registry = Arc::clone(&registry);
+            let session_id = session_id.clone();
+            let required_caps = required_caps.clone();
+            Box::pin(async move {
+                let (grants, parent) = Self::load_session_grants(db.as_ref(), &session_id).await?;
+                for capability in &required_caps {
+                    let granted = |grants: &[String]| {
+                        registry
+                            .enforce_can_perform(capability, grants)
+                            .unwrap_or(false)
+                    };
+                    if !granted(&grants)
+                        || parent.as_ref().is_some_and(|(_, parent)| !granted(parent))
+                    {
+                        return Err(McpError::CapabilityDenied(format!(
+                            "capability no longer granted at dispatch: {capability}"
+                        )));
+                    }
+                }
+                Ok(())
+            })
+        }))
+    }
+
+    async fn load_session_grants(
+        db: &dyn Database,
+        session_id: &str,
+    ) -> McpResult<SessionGrants> {
         let session = db.get_model_session(session_id).await.map_err(|e| {
             McpError::CapabilityDenied(format!(
                 "session-scoped capabilities unavailable for session_id={}: {}",
@@ -619,7 +708,6 @@ impl GatedMcpClient {
         db: Option<Arc<dyn Database>>,
     ) -> McpResult<Self> {
         let server_id = server_id.into();
-        let mut transport = AutoReconnectTransport::new(transport, gate.reconnect.clone());
         let progress_bindings: Arc<Mutex<HashMap<String, ProgressBinding>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let dispatcher: Arc<dyn McpDispatcher> = Arc::new(GateDispatcher {
@@ -628,7 +716,12 @@ impl GatedMcpClient {
             agentic_mode_enabled,
             progress_bindings: Arc::clone(&progress_bindings),
         });
-        let inner = JsonRpcMcpClient::connect(&mut transport, dispatcher).await?;
+        let config = McpClientConfig {
+            limits: gate.limits.clone(),
+            reconnect: gate.reconnect.clone(),
+            request_timeout: gate.request_timeout,
+        };
+        let inner = JsonRpcMcpClient::connect(transport, dispatcher, config).await?;
 
         Ok(Self {
             server_id,
@@ -685,6 +778,20 @@ impl GatedMcpClient {
             Some(db),
         )
         .await
+    }
+
+    /// The MCP initialize exchange, which a real server requires before any other request.
+    pub async fn initialize(&self) -> McpResult<()> {
+        self.inner.initialize().await.map(|_| ())
+    }
+
+    pub fn health(&self) -> McpClientHealth {
+        self.inner.health()
+    }
+
+    /// Ends admission and waits until the connection and what it owns are retired.
+    pub async fn shutdown(self) {
+        self.inner.shutdown().await;
     }
 
     pub async fn refresh_tools(&self) -> McpResult<Vec<McpToolDescriptor>> {
@@ -1619,6 +1726,7 @@ impl GatedMcpClient {
         };
 
         let mut request_id: Option<JsonRpcId> = None;
+        let mut progress_binding: Option<ProgressBindingGuard> = None;
         let mut progress_token: Option<String> = None;
         let mut mcp_job_id: Option<String> = None;
 
@@ -1650,6 +1758,10 @@ impl GatedMcpClient {
                 }
             }
 
+            progress_binding = Some(ProgressBindingGuard {
+                bindings: Arc::clone(&self.progress_bindings),
+                token: token.clone(),
+            });
             request_id = Some(JsonRpcId::String(token.clone()));
             progress_token = Some(token);
             mcp_job_id = Some(job_id.to_string());
@@ -1691,19 +1803,23 @@ impl GatedMcpClient {
             );
         }
 
-        let call = match request_id {
-            Some(id) => {
-                self.inner
-                    .send_request_with_id(id, "tools/call", Some(params), Some(meta))?
-            }
-            None => self
-                .inner
-                .send_request("tools/call", Some(params), Some(meta))?,
+        let request_id = request_id.unwrap_or_else(|| self.inner.next_request_id());
+        let check = self.dispatch_check(session_id, &required_caps);
+        // A refused admission is recorded below like any other failed call.
+        let result = match self.inner.send_request_checked(
+            request_id,
+            "tools/call",
+            Some(params),
+            Some(meta),
+            check,
+        ) {
+            Ok(call) => call.await,
+            Err(error) => Err(error),
         };
+        drop(progress_binding);
 
-        let result = match tokio::time::timeout(self.gate.request_timeout, call).await {
-            Ok(result) => result,
-            Err(_) => {
+        match &result {
+            Err(McpError::Timeout(_)) => {
                 let timeout_payload = json!({"timeout_ms": self.gate.request_timeout.as_millis()});
                 let _ = fr_events::record_gate_decision(
                     Arc::clone(&self.flight_recorder),
@@ -1714,17 +1830,6 @@ impl GatedMcpClient {
                     "request_timeout",
                     timeout_payload,
                 );
-
-                if let Some(token) = progress_token.as_deref() {
-                    match self.progress_bindings.lock() {
-                        Ok(mut guard) => {
-                            guard.remove(token);
-                        }
-                        Err(poisoned) => {
-                            poisoned.into_inner().remove(token);
-                        }
-                    }
-                }
 
                 let ended_at_utc = Utc::now();
                 let duration_ms = started_at_instant.elapsed().as_millis();
@@ -1807,7 +1912,8 @@ impl GatedMcpClient {
                     self.gate.request_timeout
                 )));
             }
-        };
+            _ => {}
+        }
 
         let ended_at_utc = Utc::now();
         let duration_ms = started_at_instant.elapsed().as_millis();
@@ -1907,14 +2013,15 @@ impl GatedMcpClient {
                 Ok(result_redacted)
             }
             Err(err) => {
+                let (code, kind) = call_failure(&err);
                 let response_envelope = json!({
                     "schema_version": HTC_SCHEMA_VERSION,
                     "tool_call_id": tool_call_id.to_string(),
                     "trace_id": ctx.trace_id.to_string(),
                     "ok": false,
                     "error": htc_error_object(
-                        "mcp_error",
-                        "transport",
+                        code,
+                        kind,
                         Some(err.to_string()),
                         Some(false),
                         None,
@@ -1935,7 +2042,7 @@ impl GatedMcpClient {
                     required_caps.first().map(|s| s.as_str()),
                     "error",
                     Some(duration_ms),
-                    Some("mcp_error"),
+                    Some(code),
                     None,
                     None,
                 );
@@ -1955,8 +2062,8 @@ impl GatedMcpClient {
                     "args_ref": args_ref,
                     "args_hash": args_hash,
                     "error": {
-                        "code": "mcp_error",
-                        "kind": "transport",
+                        "code": code,
+                        "kind": kind,
                         "message": err.to_string(),
                         "retryable": false,
                     },
@@ -1993,10 +2100,11 @@ impl GatedMcpClient {
             ))
         })?;
 
-        self.inner.send_notification(
+        // Best effort: the bytes are read, and a server that is gone holds nothing to release.
+        let _ = self.inner.send_notification(
             "notifications/resource_released",
             Some(json!({ "uri": uri })),
-        )?;
+        );
 
         Ok(bytes)
     }

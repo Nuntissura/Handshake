@@ -8,9 +8,13 @@ pub mod schema;
 pub mod security;
 pub mod transport;
 
-pub use client::{JsonRpcMcpClient, PendingMeta};
+pub use client::{
+    JsonRpcMcpClient, McpCallObservation, McpClientConfig, McpClientHealth, McpLifecycleEvent,
+    McpLifecycleKind, PendingMeta,
+};
 pub use discovery::{McpResourceDescriptor, McpToolDescriptor};
 pub use errors::{McpError, McpResult};
 pub use gate::{
     ConsentDecision, ConsentProvider, GateConfig, GatedMcpClient, McpContext, ToolPolicy,
 };
+pub use transport::{McpConnectionState, McpLimits, McpQueueHealth};

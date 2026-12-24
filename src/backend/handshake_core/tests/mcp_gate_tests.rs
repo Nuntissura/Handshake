@@ -1,11 +1,13 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
 use handshake_core::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEventType};
+use handshake_core::mcp::client::{McpDispatcher, McpDispatchState, PendingMeta};
 use handshake_core::mcp::errors::McpError;
+use handshake_core::mcp::{JsonRpcMcpClient, McpClientConfig, McpConnectionState, McpLimits};
 use handshake_core::mcp::gate::{
     canonical_mcp_tool_id, ConsentDecision, ConsentProvider, GateConfig, GatedMcpClient,
     McpContext, ToolPolicy, ToolRegistryEntry, ToolTransportBindings,
@@ -17,7 +19,7 @@ use handshake_core::mcp::security::canonicalize_under_roots;
 use handshake_core::mcp::transport::duplex::DuplexTransport;
 use handshake_core::mcp::transport::stdio::StdioTransport;
 use handshake_core::mcp::transport::{
-    ConnectedTransport, McpTransport, TransportIo, TransportTasks,
+    ConnectedTransport, DispatchCheck, McpTransport, ReconnectConfig, TransportIo, TransportTasks,
 };
 use handshake_core::storage::{
     tests::embedded_test_backend, AccessMode, Database, ModelSessionState, NewModelSession,
@@ -585,8 +587,8 @@ impl McpTransport for FlakyTestTransport {
         let call_num = self.connect_calls.fetch_add(1, Ordering::SeqCst) + 1;
         let sever_immediately = call_num == 1;
 
-        let (outgoing_tx, mut outgoing_rx) = mpsc::unbounded_channel::<JsonRpcMessage>();
-        let (incoming_tx, incoming_rx) = mpsc::unbounded_channel::<JsonRpcMessage>();
+        let (outgoing_tx, mut outgoing_rx) = mpsc::channel::<JsonRpcMessage>(8);
+        let (incoming_tx, incoming_rx) = mpsc::channel::<JsonRpcMessage>(8);
 
         let server = tokio::spawn(async move {
             if sever_immediately {
@@ -611,13 +613,13 @@ impl McpTransport for FlakyTestTransport {
                             });
                             let _ = incoming_tx.send(JsonRpcMessage::Response(
                                 JsonRpcResponse::ok(req.id, result),
-                            ));
+                            )).await;
                         }
                         "resources/list" => {
                             let result = json!({ "resources": [] });
                             let _ = incoming_tx.send(JsonRpcMessage::Response(
                                 JsonRpcResponse::ok(req.id, result),
-                            ));
+                            )).await;
                         }
                         "tools/call" => {
                             let args = req
@@ -634,12 +636,12 @@ impl McpTransport for FlakyTestTransport {
                             let result = json!({ "echoed": echoed });
                             let _ = incoming_tx.send(JsonRpcMessage::Response(
                                 JsonRpcResponse::ok(req.id, result),
-                            ));
+                            )).await;
                         }
                         _ => {
                             let _ = incoming_tx.send(JsonRpcMessage::Response(
                                 JsonRpcResponse::err(req.id, -32601, "method not found", None),
-                            ));
+                            )).await;
                         }
                     },
                     JsonRpcMessage::Notification(_notif) => {}
@@ -1832,7 +1834,8 @@ async fn stdio_transport_roundtrips_jsonrpc_and_rejects_double_connect(
         .send(JsonRpcMessage::Notification(JsonRpcNotification::new(
             "ping",
             Some(json!({ "n": 1 })),
-        )))?;
+        )))
+        .await?;
 
     let echoed = tokio::time::timeout(Duration::from_secs(2), connected.io.incoming.recv())
         .await
@@ -1960,4 +1963,410 @@ fn canonicalize_under_roots_rejects_windows_drive_relative_prefix() {
     let err =
         canonicalize_under_roots("C:relative.txt", &[root_path]).expect_err("expected reject");
     assert!(matches!(err, McpError::SecurityViolation(_)));
+}
+
+// MCP204-REQUEST-LIFECYCLE: bounds, deadlines and settlement of one client, without a database.
+
+struct ServerEnd {
+    from_client: mpsc::Receiver<JsonRpcMessage>,
+    to_client: mpsc::Sender<JsonRpcMessage>,
+}
+
+/// Hands the test the server side of every connection; `up` decides whether one can be made.
+struct ScriptedTransport {
+    ends: mpsc::UnboundedSender<ServerEnd>,
+    up: Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl McpTransport for ScriptedTransport {
+    async fn connect(&mut self) -> handshake_core::mcp::errors::McpResult<ConnectedTransport> {
+        if !self.up.load(Ordering::SeqCst) {
+            return Err(McpError::Transport("server is down".to_string()));
+        }
+        let (outgoing, from_client) = mpsc::channel(1);
+        let (to_client, incoming) = mpsc::channel(16);
+        let _ = self.ends.send(ServerEnd {
+            from_client,
+            to_client,
+        });
+        Ok(ConnectedTransport {
+            io: TransportIo { outgoing, incoming },
+            tasks: TransportTasks::new(Vec::new()),
+        })
+    }
+}
+
+/// Answers nothing: a server request it is asked to handle never finishes.
+struct StalledDispatcher;
+
+#[async_trait::async_trait]
+impl McpDispatcher for StalledDispatcher {
+    fn handle_notification(&self, _: JsonRpcNotification) {}
+    async fn handle_request(&self, _: JsonRpcRequest) -> JsonRpcResponse {
+        std::future::pending().await
+    }
+    fn handle_response(&self, _: Option<PendingMeta>, _: &JsonRpcResponse) {}
+}
+
+async fn scripted_client(
+    limits: McpLimits,
+    reconnect: ReconnectConfig,
+    request_timeout: Duration,
+) -> (
+    JsonRpcMcpClient,
+    mpsc::UnboundedReceiver<ServerEnd>,
+    Arc<AtomicBool>,
+) {
+    let (ends, servers) = mpsc::unbounded_channel();
+    let up = Arc::new(AtomicBool::new(true));
+    let transport = ScriptedTransport {
+        ends,
+        up: Arc::clone(&up),
+    };
+    let client = JsonRpcMcpClient::connect(
+        transport,
+        Arc::new(StalledDispatcher),
+        McpClientConfig {
+            limits,
+            reconnect,
+            request_timeout,
+        },
+    )
+    .await
+    .expect("connect scripted server");
+    (client, servers, up)
+}
+
+fn quick_reconnect() -> ReconnectConfig {
+    ReconnectConfig {
+        base_delay: Duration::from_millis(5),
+        max_delay: Duration::from_millis(10),
+        max_attempts: Some(3),
+        cooldown: Duration::from_millis(100),
+        ..ReconnectConfig::default()
+    }
+}
+
+async fn next_request(server: &mut ServerEnd) -> JsonRpcRequest {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(5), server.from_client.recv())
+            .await
+            .expect("the client sends a request")
+            .expect("connection open");
+        if let JsonRpcMessage::Request(request) = message {
+            return request;
+        }
+    }
+}
+
+async fn answer(server: &ServerEnd, id: JsonRpcId, result: Value) {
+    server
+        .to_client
+        .send(JsonRpcMessage::Response(JsonRpcResponse::ok(id, result)))
+        .await
+        .expect("client reads");
+}
+
+async fn wait_until_not_ready(client: &JsonRpcMcpClient) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while client.connection_state() == McpConnectionState::Ready {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the loss of the connection is noticed");
+}
+
+#[tokio::test]
+async fn mcp_flood_is_refused_at_the_queue_and_pending_bounds() {
+    let limits = McpLimits {
+        max_pending_requests: 8,
+        max_queued_requests: 4,
+        ..McpLimits::default()
+    };
+    let (client, mut servers, _up) = scripted_client(
+        limits,
+        ReconnectConfig::default(),
+        Duration::from_millis(300),
+    )
+    .await;
+    // The server never reads.
+    let _server = servers.recv().await.expect("first connection");
+
+    let mut calls = Vec::new();
+    let mut refused = 0u64;
+    for _ in 0..200 {
+        match client.send_request("tools/call", None, None) {
+            Ok(call) => calls.push(call),
+            Err(McpError::Overloaded(_)) => refused += 1,
+            Err(other) => panic!("unexpected refusal: {other}"),
+        }
+        tokio::task::yield_now().await;
+    }
+    let health = client.health();
+    // At most one message inside the transport and four waiting in the queue.
+    assert!(calls.len() <= 5, "admitted {}", calls.len());
+    assert_eq!(refused + calls.len() as u64, 200);
+    assert!(health.queue.high_water_requests <= 4);
+    assert!(health.high_water_pending <= 8);
+    assert_eq!(health.queue.refused, refused);
+
+    for call in calls {
+        assert!(matches!(call.await, Err(McpError::Timeout(_))));
+    }
+    let health = client.health();
+    assert_eq!(health.pending, 0);
+    assert_eq!(health.queue.queued_requests, 0);
+    assert_eq!(health.queue.queued_request_bytes, 0);
+    // The one that was sent stays unsettled, and its cancellation had room beside a full queue.
+    assert_eq!(health.unsettled, 1);
+    assert_eq!(health.cancel_requests, 1);
+}
+
+#[tokio::test]
+async fn mcp_pending_bound_refuses_the_request_above_it() {
+    let limits = McpLimits {
+        max_pending_requests: 2,
+        ..McpLimits::default()
+    };
+    let (client, _servers, _up) = scripted_client(
+        limits,
+        ReconnectConfig::default(),
+        Duration::from_secs(5),
+    )
+    .await;
+    let first = client.send_request("tools/list", None, None).expect("first");
+    let _second = client.send_request("tools/list", None, None).expect("second");
+    assert!(matches!(
+        client.send_request("tools/list", None, None),
+        Err(McpError::Overloaded(_))
+    ));
+    assert_eq!(client.health().refused_pending, 1);
+    drop(first);
+    assert!(client.send_request("tools/list", None, None).is_ok());
+}
+
+#[tokio::test]
+async fn mcp_oversized_frames_are_rejected_in_both_directions() {
+    let (client_stream, server_stream) = tokio::io::duplex(64 * 1024);
+    let limits = McpLimits {
+        max_message_bytes: 256,
+        ..McpLimits::default()
+    };
+    let client = JsonRpcMcpClient::connect(
+        DuplexTransport::new(client_stream).with_max_message_bytes(256),
+        Arc::new(StalledDispatcher),
+        McpClientConfig {
+            limits,
+            reconnect: ReconnectConfig {
+                enabled: false,
+                ..ReconnectConfig::default()
+            },
+            request_timeout: Duration::from_secs(5),
+        },
+    )
+    .await
+    .expect("connect");
+
+    assert!(matches!(
+        client.send_request("tools/call", Some(json!({ "text": "a".repeat(1024) })), None),
+        Err(McpError::Overloaded(_))
+    ));
+    assert_eq!(client.health().pending, 0);
+
+    let call = client.send_request("tools/list", None, None).expect("admit");
+    let (read_half, mut write_half) = tokio::io::split(server_stream);
+    let mut lines = BufReader::new(read_half).lines();
+    assert!(lines.next_line().await.expect("read").is_some());
+    let mut oversized = vec![b'x'; 4096];
+    oversized.push(b'\n');
+    write_half.write_all(&oversized).await.expect("write");
+
+    assert!(matches!(call.await, Err(McpError::OutcomeUnknown(_))));
+    assert_eq!(
+        client.health().last_fault,
+        Some("the server sent a message above the size limit")
+    );
+}
+
+#[tokio::test]
+async fn mcp_request_expires_while_disconnected_without_being_sent() {
+    let reconnect = ReconnectConfig {
+        base_delay: Duration::from_secs(10),
+        max_delay: Duration::from_secs(10),
+        ..ReconnectConfig::default()
+    };
+    let (client, mut servers, _up) = scripted_client(
+        McpLimits::default(),
+        reconnect,
+        Duration::from_millis(100),
+    )
+    .await;
+    drop(servers.recv().await.expect("first connection"));
+    wait_until_not_ready(&client).await;
+
+    let call = client.send_request("tools/call", None, None).expect("admit");
+    let observation = call.observation_handle();
+    assert!(matches!(call.await, Err(McpError::Timeout(_))));
+    assert_eq!(
+        observation.snapshot().expect("snapshot").dispatch,
+        McpDispatchState::NotSent
+    );
+    let health = client.health();
+    assert_eq!(health.queue.queued_requests, 0);
+    assert_eq!(health.cancel_requests, 0);
+    assert_eq!(health.unsettled, 0);
+}
+
+#[tokio::test]
+async fn mcp_reconnect_gives_up_with_an_open_circuit_and_recovers_on_request() {
+    let (client, mut servers, up) = scripted_client(
+        McpLimits::default(),
+        quick_reconnect(),
+        Duration::from_secs(5),
+    )
+    .await;
+    up.store(false, Ordering::SeqCst);
+    drop(servers.recv().await.expect("first connection"));
+    wait_until_not_ready(&client).await;
+
+    let waiting = client.send_request("tools/call", None, None).expect("admit");
+    assert!(matches!(waiting.await, Err(McpError::CircuitOpen(_))));
+    assert_eq!(client.connection_state(), McpConnectionState::CircuitOpen);
+    assert!(matches!(
+        client.send_request("tools/call", None, None),
+        Err(McpError::CircuitOpen(_))
+    ));
+
+    up.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let call = client.send_request("tools/list", None, None).expect("admit");
+    let mut server = servers.recv().await.expect("replacement");
+    let request = next_request(&mut server).await;
+    answer(&server, request.id, json!({ "tools": [] })).await;
+    assert_eq!(call.await.expect("answered"), json!({ "tools": [] }));
+    assert_eq!(client.connection_state(), McpConnectionState::Ready);
+}
+
+#[tokio::test]
+async fn mcp_reconnect_never_replays_a_sent_request() {
+    let (client, mut servers, _up) = scripted_client(
+        McpLimits::default(),
+        quick_reconnect(),
+        Duration::from_secs(5),
+    )
+    .await;
+    let mut first = servers.recv().await.expect("first connection");
+    let call = client.send_request("tools/call", None, None).expect("admit");
+    let sent = next_request(&mut first).await;
+    drop(first);
+    assert!(matches!(call.await, Err(McpError::OutcomeUnknown(_))));
+
+    let mut second = servers.recv().await.expect("replacement");
+    let next = client.send_request("tools/list", None, None).expect("admit");
+    let request = next_request(&mut second).await;
+    assert_ne!(request.id, sent.id);
+    assert_eq!(request.method, "tools/list");
+    answer(&second, request.id, json!({ "tools": [] })).await;
+    assert!(next.await.is_ok());
+    let health = client.health();
+    assert_eq!(health.queue.generation, 1);
+    assert_eq!(health.unsettled, 1);
+}
+
+#[tokio::test]
+async fn mcp_slow_server_request_handlers_do_not_block_matching() {
+    let limits = McpLimits {
+        max_inbound_handlers: 2,
+        ..McpLimits::default()
+    };
+    let (client, mut servers, _up) = scripted_client(
+        limits,
+        ReconnectConfig::default(),
+        Duration::from_millis(500),
+    )
+    .await;
+    let mut server = servers.recv().await.expect("first connection");
+    for index in 0..6 {
+        server
+            .to_client
+            .send(JsonRpcMessage::Request(JsonRpcRequest::new(
+                JsonRpcId::Number(1000 + index),
+                "ping",
+                None,
+            )))
+            .await
+            .expect("client reads");
+    }
+    let call = client.send_request("tools/list", None, None).expect("admit");
+
+    let (mut busy, mut ours) = (0, None);
+    while busy < 4 || ours.is_none() {
+        match tokio::time::timeout(Duration::from_secs(5), server.from_client.recv())
+            .await
+            .expect("message")
+            .expect("connection open")
+        {
+            JsonRpcMessage::Response(response) => {
+                assert!(response.error.is_some());
+                busy += 1;
+            }
+            JsonRpcMessage::Request(request) => ours = Some(request),
+            JsonRpcMessage::Notification(_) => {}
+        }
+    }
+    answer(
+        &server,
+        ours.expect("request").id,
+        json!({ "tools": [] }),
+    )
+    .await;
+    assert!(call.await.is_ok(), "stalled handlers must not delay the answer");
+    assert_eq!(client.health().inbound_refused, 4);
+
+    // The two admitted handlers end at their deadline.
+    for _ in 0..2 {
+        let message = tokio::time::timeout(Duration::from_secs(5), server.from_client.recv())
+            .await
+            .expect("timed out handler answers")
+            .expect("connection open");
+        assert!(matches!(
+            message,
+            JsonRpcMessage::Response(response) if response.error.is_some()
+        ));
+    }
+}
+
+#[tokio::test]
+async fn mcp_refused_dispatch_check_keeps_the_request_from_the_server() {
+    let (client, mut servers, _up) = scripted_client(
+        McpLimits::default(),
+        ReconnectConfig::default(),
+        Duration::from_secs(5),
+    )
+    .await;
+    let mut server = servers.recv().await.expect("first connection");
+    type Verdict = std::pin::Pin<
+        Box<dyn std::future::Future<Output = handshake_core::mcp::errors::McpResult<()>> + Send>,
+    >;
+    let check: DispatchCheck = Arc::new(|| -> Verdict {
+        Box::pin(async { Err(McpError::CapabilityDenied("revoked".to_string())) })
+    });
+    let refused = client
+        .send_request_checked(
+            JsonRpcId::Number(500),
+            "tools/call",
+            None,
+            None,
+            Some(check),
+        )
+        .expect("admit");
+    assert!(matches!(refused.await, Err(McpError::CapabilityDenied(_))));
+
+    let call = client.send_request("tools/list", None, None).expect("admit");
+    let request = next_request(&mut server).await;
+    assert_eq!(request.method, "tools/list");
+    answer(&server, request.id, json!({ "tools": [] })).await;
+    assert!(call.await.is_ok());
 }
