@@ -1971,7 +1971,8 @@ impl AtelierStore {
             Box::pin(async move {
                 ctx.query_first(
                     "SELECT VALUE asset_id FROM atelier_media_asset \
-                     WHERE content_hash = $content_hash LIMIT 1;",
+                     WHERE content_hash = $content_hash \
+                       AND owner_account_id = $auth.account_id LIMIT 1;",
                     ContentHashBinding { content_hash },
                 )
                 .await

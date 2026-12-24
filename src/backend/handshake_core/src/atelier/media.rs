@@ -7,6 +7,7 @@ use crate::storage::artifacts::{
     resolve_workspace_root, validate_artifact_content_hash, ArtifactError, ArtifactLayer,
     ArtifactManifest, ArtifactPayloadKind,
 };
+use crate::storage::surreal::keyed_lock::LockKey;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -696,7 +697,7 @@ struct BulkReviewResultRow {
 }
 
 const MATERIALIZE_MEDIA_ASSET_STATEMENT: &str = concat!(
-    "RETURN { IF array::len((SELECT VALUE id FROM atelier_media_asset WHERE content_hash = $domain.content_hash LIMIT 1)) > 0 { RETURN NONE; }; ",
+    "RETURN { IF array::len((SELECT VALUE id FROM atelier_media_asset WHERE content_hash = $domain.content_hash AND owner_account_id = $auth.account_id LIMIT 1)) > 0 { RETURN NONE; }; ",
     atelier_event_sql!(),
     " CREATE $domain.asset_rid CONTENT { asset_id: $domain.asset_id, \
        content_hash: $domain.content_hash, mime: $domain.mime, byte_len: $domain.byte_len, \
@@ -704,7 +705,8 @@ const MATERIALIZE_MEDIA_ASSET_STATEMENT: &str = concat!(
        retention_class: $domain.retention_class, artifact_manifest: $domain.artifact_manifest }; \
      RETURN (SELECT ",
     media_asset_select!(),
-    " FROM atelier_media_asset WHERE content_hash = $domain.content_hash LIMIT 1); };"
+    " FROM atelier_media_asset WHERE content_hash = $domain.content_hash \
+       AND owner_account_id = $auth.account_id LIMIT 1); };"
 );
 
 const SET_PROVENANCE_STATEMENT: &str = concat!(
@@ -1423,9 +1425,9 @@ fn verify_derivative_artifact_binding(
 }
 
 impl AtelierStore {
-    /// Materialize a media asset, deduplicating on `content_hash`. Re-ingesting
-    /// identical bytes returns the existing asset (idempotent) rather than
-    /// creating a duplicate row.
+    /// Materialize a media asset, deduplicating on the caller's `content_hash`. Re-ingesting
+    /// identical bytes returns the caller's existing asset (idempotent) rather than creating a
+    /// duplicate row. Another account's asset with the same bytes stays separate and unmentioned.
     pub async fn materialize_media_asset(&self, new: &NewMediaAsset) -> AtelierResult<MediaAsset> {
         let content_hash = canonical_sha256_content_hash(&new.content_hash)?;
         if new.byte_len <= 0 {
@@ -1442,6 +1444,15 @@ impl AtelierStore {
         validate_artifact_ref(&new.artifact_ref)?;
         verify_artifact_store_binding(new)?;
         let source_provenance = validated_source_provenance(&new.source_provenance)?;
+        // The unique index does not hold for rows without an owner (a tuple with NONE is not compared).
+        let _hash_guard = self
+            .lock_registry()
+            .acquire(LockKey::natural_key(
+                content_hash.clone(),
+                "atelier_media_asset",
+                "materialize",
+            ))
+            .await;
 
         if let Some(existing) = self.get_media_asset_by_hash(&content_hash).await? {
             let existing_binding_valid = is_native_artifact_payload_ref(&existing.artifact_ref)
@@ -1791,7 +1802,8 @@ impl AtelierStore {
                         concat!(
                             "SELECT ",
                             media_asset_select!(),
-                            " FROM atelier_media_asset WHERE content_hash = $content_hash LIMIT 1;"
+                            " FROM atelier_media_asset WHERE content_hash = $content_hash \
+                               AND owner_account_id = $auth.account_id LIMIT 1;"
                         ),
                         bindings,
                     )

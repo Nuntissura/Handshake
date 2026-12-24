@@ -192,7 +192,7 @@ async fn fresh_asset(store: &AtelierStore) -> Uuid {
 
 /// A media asset whose payload (and therefore `content_hash`) is unique per call.
 /// `fresh_asset` hashes one fixed payload, and `materialize_media_asset` is idempotent on
-/// `uq_atelier_media_asset_1 (content_hash)`, so two `fresh_asset` calls in one test return the
+/// owner and `content_hash`, so two `fresh_asset` calls in one test return the
 /// SAME asset; tests that need distinct assets use this helper (MT-141 R10/R11).
 async fn fresh_asset_tagged(store: &AtelierStore, tag: &str) -> Uuid {
     let payload = format!("core-data-test-media-{tag}-{}", Uuid::now_v7());

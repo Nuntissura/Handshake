@@ -668,6 +668,67 @@ async fn atelier_deletion_controls_api_preview_archive_and_restore(
     Ok(())
 }
 
+/// Two people import the same picture: each gets an own asset and cannot open the other's.
+#[tokio::test]
+async fn mt171_the_same_picture_of_two_accounts_stays_two_private_assets(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _binding_guard = NATIVE_BINDING_ENV_LOCK.lock().await;
+    let binding = NativeSessionBinding::install();
+    let Some(state) = test_app_state_embedded().await else {
+        return Ok(());
+    };
+    let people = [
+        OwnerSession::provision(&state.surreal, &binding.token).await,
+        OwnerSession::provision(&state.surreal, &binding.token).await,
+    ];
+    let (base_url, server) = start_atelier_api_server(state).await?;
+    let picture = format!("mt-171 shared picture {}", Uuid::new_v4());
+
+    let mut assets = Vec::new();
+    for person in &people {
+        let artifact = atelier_surreal_support::write_native_media_artifact(picture.as_bytes());
+        let response = person
+            .client()
+            .post(format!("{base_url}/atelier/image-import/clipboard"))
+            .json(&serde_json::json!({
+                "idempotency_key": format!("mt171-shared-{}", Uuid::new_v4()),
+                "mime": "image/png",
+                "content_hash": artifact.content_hash,
+                "byte_len": artifact.byte_len,
+                "artifact_ref": artifact.artifact_ref,
+                "source_application": "system-clipboard",
+            }))
+            .send()
+            .await?;
+        let status = response.status();
+        let body: serde_json::Value = response.json().await?;
+        assert_eq!(status, reqwest::StatusCode::CREATED, "{body}");
+        assets.push(body["asset_id"].as_str().expect("asset id").to_owned());
+    }
+    assert_ne!(assets[0], assets[1]);
+
+    for (person, own, foreign) in [
+        (&people[0], &assets[0], &assets[1]),
+        (&people[1], &assets[1], &assets[0]),
+    ] {
+        let open = |asset: &str| {
+            person
+                .client()
+                .get(format!("{base_url}/atelier/media-assets/{asset}/bytes"))
+                .send()
+        };
+        let own = open(own).await?;
+        assert_eq!(own.status(), reqwest::StatusCode::OK);
+        assert_eq!(own.bytes().await?.as_ref(), picture.as_bytes());
+        assert_eq!(
+            open(foreign).await?.status(),
+            reqwest::StatusCode::NOT_FOUND
+        );
+    }
+    server.abort();
+    Ok(())
+}
+
 #[tokio::test]
 async fn atelier_image_import_api_records_clipboard_and_url_imports(
 ) -> Result<(), Box<dyn std::error::Error>> {

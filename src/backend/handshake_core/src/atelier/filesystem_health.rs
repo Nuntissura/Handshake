@@ -437,7 +437,8 @@ const UNTRACKED_ORIGINALS_STATEMENT: &str =
      FROM atelier_intake_item \
      WHERE content_hash = NONE \
         OR (SELECT VALUE id FROM atelier_media_asset \
-            WHERE content_hash = string::replace(string::lowercase($parent.content_hash ?? ''), 'sha256:', '')) = [];";
+            WHERE content_hash = string::replace(string::lowercase($parent.content_hash ?? ''), 'sha256:', '') \
+              AND owner_account_id = $parent.owner_account_id) = [];";
 
 #[derive(SurrealValue)]
 struct TrackedPayloadBindings {
