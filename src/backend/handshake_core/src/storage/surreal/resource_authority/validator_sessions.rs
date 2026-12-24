@@ -1229,8 +1229,6 @@ SELECT VALUE {
     }
 } FROM $child_session;"#;
 
-type ControlledValidatorClient = surrealdb::Surreal<surrealdb::engine::local::Db>;
-
 type ControlledValidatorBeginFuture = <surrealdb::method::Begin<
     surrealdb::engine::local::Db> as std::future::IntoFuture>::IntoFuture;
 
@@ -1257,7 +1255,7 @@ enum ControlledValidatorEngine {
     },
     Finished {
         kind: ControlledValidatorTerminalKind,
-        result: Result<ControlledValidatorClient, surrealdb::Error>,
+        result: Result<(), surrealdb::Error>,
     },
 }
 
@@ -1644,9 +1642,9 @@ impl OwnedValidatorAssociation {
                 _ => unreachable!("same original terminal phase"),
             };
             let observed = result.is_ok();
-            // SDK3.2 returns the actual Surreal client. Retain that client or
-            // the whole raw SDK error, without inventing a unit result ABI.
-            *engine = ControlledValidatorEngine::Finished { kind, result };
+            // The frame stays until the store closes, and the store releases its files only after the
+            // last client is gone: keep the outcome and the raw error, not the returned client.
+            *engine = ControlledValidatorEngine::Finished { kind, result: result.map(drop) };
             let settlement = if !observed {
                 ControlledValidatorSettlement::Unknown
             } else {
