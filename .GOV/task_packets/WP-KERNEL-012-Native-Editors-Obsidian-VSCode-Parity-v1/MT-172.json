@@ -68530,5 +68530,22 @@
     "on_disk": "one agent lists old results, logs, test databases, clones and unused compiler targets with exact paths; the host lead checks the list; then they are deleted, or moved to the Recycle Bin if a delete fails. Not touched: what the running builds use, the trial copy, work of other packets, the Operator's own files, anything holding the only copy of source or designs.",
     "in_the_app": "one agent cuts the test code in a clone of its own. A test stays only if it proves something the user notices, protects data or access, is in the short selection of MT-172, or is named by an open microtask and useful. The cut lands right after MT-172 has passed, because the build now running uses these files.",
     "rule_from_now": "a new test only when it proves something the user notices or protects data or access, and it runs at once; a test that only checks how code is built inside is deleted, not repaired; results of a round are removed when its microtask has its verdict"
+  },
+  "host_lead_20261224_release_desktop_builds_a4e2ec14": {
+    "date": "2026-12-24",
+    "status": "MT-172 has not passed",
+    "head": {
+      "core": "e049e08232acd4c3eeb90aa1bfd7fd91c8b0ce93, tree c3521056703f97225dae9631f89ed6223b388028",
+      "final": "a4e2ec141f0bca199a9e8513b1c2ea70ba45596e, tree 2ce73926a19712bb404949a6445ad62be3071039"
+    },
+    "compiled_so_far": "handshake_core of the first 13 patches with its tests: 0 errors (a90349c6e7a4bf315)",
+    "release_to": "a672583dc5aa3fd19",
+    "starts_when": "the handshake_native check of a90349c6e7a4bf315 on the final head has ended without errors and slot-disk-d is free",
+    "order_on_disk_d": [
+      "1. production build of the final head, as for 40d100f1, into MT-172/r52/production-build-a4e2ec14",
+      "2. build of the desktop tests, then native-run-2 with test_argus_production_socket_live in live mode, and desktop-tests-run-2, on the hidden desktop; the pair of backend file and native reader (PT013) and the real watcher run (PT012) belong to it"
+    ],
+    "limits": "steps that open a store count toward the three stores of a668e1b86ce6575e9 and are agreed with it one by one; -j 4 while a build runs on disk C:, else -j 8 at 60 GB or more free commit memory; nothing on the visible desktop; own vault entries only, counted before and after",
+    "second_production_build": "only for the head that goes to the validator, for the comparison of CX-VERIFY-007"
   }
 }
