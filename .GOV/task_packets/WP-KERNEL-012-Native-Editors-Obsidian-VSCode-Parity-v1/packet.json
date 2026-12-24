@@ -18418,5 +18418,20 @@
     ],
     "effect": "No acceptance criterion is changed or added.",
     "contract_ref": "MT-196.json#/operator_decision_20261224_engine_presets"
+  },
+  "operator_decision_20261224_merge_into_main": {
+    "date": "2026-12-24",
+    "by": "Operator",
+    "verbatim": "This is great news, make a commit and push of wp kernel 012, make no pranches for this wp exist and everything gets merged. No stashes,",
+    "done": {
+      "feat/WP-KERNEL-012": "bcd095f4 -> 4f02a6b89b5683064f99b4fe64d8abe1642356f0, fast-forward",
+      "main": "765913887 -> 161e7eb7f0fbcc21fa7a62da7efc1545bc13e518, merge commit, no force",
+      "conflicts": "one blank line in AGENTS.md and CLAUDE.md; rules of both sides kept",
+      "app_code": "identical to 4f02a6b8",
+      "stashes": "none in the kernel repository and in the clones of MT-172/r52"
+    },
+    "not_claimed": "No acceptance of WP-KERNEL-012. MT-172 has PASS_V2 on bcd095f4. 4f02a6b8 was built and tried by hand; its test round is not finished.",
+    "not_yet_in_main": "app-line-2, MT-226, MT-227, MT-196: not compiled or not finished; each goes into main after its build and test.",
+    "open": "Deletion of the branches of this WP waits for the Operator's yes to the exact list (HSK-START-013, CX-107)."
   }
 }
