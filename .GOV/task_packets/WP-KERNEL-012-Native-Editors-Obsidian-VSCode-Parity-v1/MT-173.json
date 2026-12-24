@@ -5184,9 +5184,10 @@
     "counts": {
       "paths": 132,
       "equal": 77,
-      "removed": 3,
       "changed": 50,
-      "replaced": 2
+      "replaced": 2,
+      "removed": 3,
+      "lost": 0
     },
     "equal_paths": [
       "src/backend/handshake_core/migrations/0338_user_manual_wp1_model_lane_origin.down.sql",
