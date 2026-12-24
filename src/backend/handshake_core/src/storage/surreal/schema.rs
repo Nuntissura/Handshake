@@ -5033,7 +5033,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "33f98f67df6a09e40c87a843246700934118b53309a062a7432e008571d80235";
+    "1773e2c062e22e09a2890bd6f13928ae663a51271d724a101f6aaa3f43e678ba";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5078,7 +5078,7 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // Revision 173 re-pin: catalog identities gained index:knowledge_sources:idx_knowledge_sources_rich_document and field:loom_canvas_placements:atelier_refs (previous
 // 723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267); derived in the same way.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "1a5f3215eacf65e5a4f5dc99b693cc2ad4e73db381a3c1d3dfa7e00d286c2f8d";
+    "1e3b9253144e295735c55fb5d0de207c0d556253208b46c74646eec79cda6f4a";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5558,7 +5558,7 @@ const TABLE_DEFINITION_COUNT: usize = 316;
 // applied_update_sha256); pin_order and the quick-switcher kind unions changed in place.
 // MT-158 re-pin: +2 fields (mt_iterations.owner_account_id, dependencies.owner_account_id; D-154-3
 // extension).
-const SOURCE_FIELD_DEFINITION_COUNT: usize = 3736;
+const SOURCE_FIELD_DEFINITION_COUNT: usize = 3741;
 const FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT: usize = 253;
 const FLEXIBLE_FIELD_DEFINITION_COUNT: usize = 194;
 const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 2] = [
@@ -5589,7 +5589,8 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-172 batch-07: +1 (fn::wp012_model_lane_crdt_reviewer_receipt_read); batch-08: -1 (reverted, host-lead batch-08 decision 1).
 // MT-172 round 52: +1 (fn::wp012_search_block_read), +6 for the registration of a running crash watcher,
 // +6 for the import of the report of an ended one.
-const FUNCTION_DEFINITION_COUNT: usize = 181;
+// Revision 173: +1 (fn::mt154_workflow_event).
+const FUNCTION_DEFINITION_COUNT: usize = 182;
 const SOURCE_TABLE_COUNT: usize = 313;
 const SOURCE_VIEW_COUNT: usize = 2;
 const SOURCE_NAMED_INDEX_COUNT: usize = 592;
@@ -13179,7 +13180,7 @@ mod tests {
         async fn rows(storage: &SurrealStorage) -> Result<SurrealValueData, SurrealStorageError> {
             storage.with_admin_operation(|database| Box::pin(async move {
                 let mut response = database.query(
-                    "RETURN [(SELECT * FROM protected_resources ORDER BY id), (SELECT * FROM knowledge_sources ORDER BY id), (SELECT * FROM loom_canvas_placements)];"
+                    "RETURN [(SELECT * FROM protected_resources ORDER BY id), (SELECT * FROM knowledge_sources ORDER BY id), (SELECT * FROM loom_canvas_placements), (SELECT * OMIT claim_generation FROM kernel_micro_task_job)];"
                 ).await?;
                 Ok(response.take::<SurrealValueData>(0)?)
             })).await
@@ -13261,7 +13262,12 @@ mod tests {
         let card = "OPTION IMPORT; CREATE loom_canvas_placements:card CONTENT { placement_id: 'card',
              canvas_block_id: loom_canvas_boards:b, workspace_id: workspaces:w, placed_block_id: loom_blocks:d, x: 0f, y: 0f,
              w: 1f, h: 1f, z_index: 0, is_text_card: false, created_at: time::now(), updated_at: time::now() };";
-        let create = create.chain(create_sources).chain([card.to_owned()]).collect::<Vec<_>>();
+        // A micro-task job from before the field `claim_generation`.
+        let job = "OPTION IMPORT; CREATE kernel_micro_task_job:u'0190a000-0000-7000-8000-000000000001' CONTENT {
+             job_id: u'0190a000-0000-7000-8000-000000000001', wp_id: 'w', mt_id: 'm', mt_contract_path: 'c', iteration_n: 0,
+             max_iterations: 1, escalation_tier: 't', escalation_history: [], task_tags: [], state: 'queued',
+             created_at_utc: time::now(), updated_at_utc: time::now() };";
+        let create = create.chain(create_sources).chain([card.to_owned(), job.to_owned()]).collect::<Vec<_>>();
         storage.with_admin_operation(move |database| Box::pin(async move {
             for statement in create {
                 database.query(statement).await?;
@@ -13283,6 +13289,10 @@ mod tests {
         let report = super::super::bootstrap_production_schemas(&storage).await?;
         assert_eq!(report.outcome, SchemaBootstrapOutcome::UpgradedSupportedPredecessor);
         assert_eq!(rows(&storage).await?, before);
+        let claims = storage.with_admin_operation(|database| Box::pin(async move {
+            Ok(database.query("SELECT VALUE claim_generation FROM kernel_micro_task_job;").await?.take::<Vec<i64>>(0)?)
+        })).await?;
+        assert_eq!(claims, [0]);
         let current = select(schema_function_definition(revision172::MEMBER_PARENT_FUNCTION));
         assert!(current.contains(" WITH INDEX protected_resources_external_unique"));
         assert_eq!(found(&storage, current).await?, expected);
@@ -15816,8 +15826,10 @@ mod tests {
         // (fn::wp012_profile_admission_current_head: the workspace is compared as a record).
         // MT-172: +3 shared declarations (fn::mt154_account_row, fn::mt154_account_catalog_read, fn::mt154_account_receipt)
         // and +1 production declaration (fn::wp012_validator_association_snapshot), which revision 171 had with another text.
-        // Revision 173: +2 shared declarations (the index idx_knowledge_sources_rich_document and the field atelier_refs).
-        assert_eq!(changed.len(), if production { 479 } else { 204 });
+        // Revision 173: +9 shared declarations (the index idx_knowledge_sources_rich_document, the field atelier_refs,
+        // the fields claim_generation, owner_account_id, actor_principal_id, access_space_id and workspace_id of
+        // kernel_micro_task_job, fn::mt154_workflow_event and fn::mt154_workspace_event).
+        assert_eq!(changed.len(), if production { 486 } else { 211 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

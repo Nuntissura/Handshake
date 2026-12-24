@@ -44,9 +44,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::kernel::KernelActor;
-use crate::knowledge_code_index::config_schema::detect_config_format;
 use crate::knowledge_code_index::engine::{read_and_index, CodeIndexContext, CodeIndexEngine};
-use crate::knowledge_code_index::parser::detect_code_language;
 use crate::knowledge_code_index::CodeIndexError;
 use crate::knowledge_ingestion::backpressure::IngestionLimits;
 use crate::knowledge_ingestion::engine::{
@@ -403,29 +401,12 @@ async fn index_workspace_code_authorized(
     code_index.bind_run_sources(&index_run_id, persisted_sources.iter().map(|(id, _)| id.clone()).collect())
         .await.map_err(|error| code_index_stage_error("bind_run_sources", error))?;
 
-    // The ingestion pass remains ordered so source lifecycle and stale-source
-    // detection retain their canonical semantics. Code indexing is independent
-    // per source, however, and each operation uses the shared embedded
-    // SurrealDB handle. Keep a small bounded fan-out so the route makes
-    // progress without opening an unbounded task/query storm.
-    let index_inputs: Vec<(String, String)> = persisted_sources
-        .clone()
-        .into_iter()
-        .filter_map(|(source_id, relative_path)| {
-            if detect_code_language(&relative_path).is_none()
-                && detect_config_format(&relative_path).is_none()
-            {
-                return None;
-            }
-            Some((source_id, relative_path))
-        })
-        .collect();
     tracing::info!(
         target: "handshake_core::code_nav_index",
         workspace_id = %workspace_id,
         stage = "persist_code_index_batch",
         index_run_id = %index_run_id,
-        files = index_inputs.len(),
+        files = persisted_sources.len(),
         "code_nav_index_stage_started"
     );
     let stage_started = Instant::now();
@@ -472,10 +453,13 @@ async fn index_workspace_code_authorized(
             }
             return Err(mapped);
         }
-        Ok(Some(outcomes)) => outcomes.into_iter().map(Ok).collect::<Vec<_>>(),
-        Ok(None) => {
+        Ok(batch) => {
+            // The files the batch leaves out are independent per source. Each
+            // operation uses the shared embedded SurrealDB handle, so a small
+            // bounded fan-out makes progress without an unbounded query storm.
             let index_engine = code_index.clone();
-            stream::iter(index_inputs)
+            let mut results = batch.written.into_iter().map(Ok).collect::<Vec<_>>();
+            let per_file_results = stream::iter(batch.per_file)
                 .map(|(source_id, relative_path)| {
                     let index_engine = index_engine.clone();
                     let code_ctx = code_ctx.clone();
@@ -501,7 +485,9 @@ async fn index_workspace_code_authorized(
                 })
                 .buffer_unordered(configured_surreal_operation_concurrency())
                 .collect::<Vec<_>>()
-                .await
+                .await;
+            results.extend(per_file_results);
+            results
         }
     };
 
