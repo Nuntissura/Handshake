@@ -15614,7 +15614,9 @@ mod tests {
         // MT-172: +1 shared declaration (fn::mt109_session_row_live).
         // MT-172: +1 production declaration that revision 171 had with another text
         // (fn::wp012_profile_admission_current_head: the workspace is compared as a record).
-        assert_eq!(changed.len(), if production { 473 } else { 199 });
+        // MT-172: +3 shared declarations (fn::mt154_account_row, fn::mt154_account_catalog_read, fn::mt154_account_receipt)
+        // and +1 production declaration (fn::wp012_validator_association_snapshot), which revision 171 had with another text.
+        assert_eq!(changed.len(), if production { 477 } else { 202 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {
