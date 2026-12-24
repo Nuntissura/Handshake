@@ -30431,7 +30431,7 @@ impl HandshakeApp {
                         }));
                     }
                 }
-                Ok(TagNameResolution::Missing) => {
+                Ok(TagNameResolution::Missing {}) => {
                     self.quick_switcher_nav_status = Some(format!(
                         "Tag '{}' was not found; the reference is unchanged", delivery.canonical_name));
                 }

@@ -7431,7 +7431,8 @@ pub type TagListCell = Arc<Mutex<VecDeque<TagListDelivery>>>;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TagNameResolution {
-    Missing,
+    /// With braces, because serde lets unknown fields of a unit variant through.
+    Missing {},
     Resolved { block_id: String },
     Ambiguous { block_ids: Vec<String> },
 }
@@ -7451,7 +7452,7 @@ fn parse_tag_name_resolution(value: serde_json::Value) -> Result<TagNameResoluti
     let result: TagNameResolution = serde_json::from_value(value)
         .map_err(|error| AppError::Parse(error.to_string()))?;
     let valid = match &result {
-        TagNameResolution::Missing => true,
+        TagNameResolution::Missing {} => true,
         TagNameResolution::Resolved { block_id } => !block_id.is_empty(),
         TagNameResolution::Ambiguous { block_ids } => block_ids.len() >= 2
             && block_ids.iter().all(|id| !id.is_empty())
@@ -15399,7 +15400,7 @@ mod tests {
     #[test]
     fn tag_name_resolution_parser_preserves_outcomes_and_rejects_malformed_identity() {
         assert_eq!(parse_tag_name_resolution(serde_json::json!({"status":"missing"})).unwrap(),
-            TagNameResolution::Missing);
+            TagNameResolution::Missing {});
         assert_eq!(parse_tag_name_resolution(serde_json::json!({"status":"resolved","block_id":"exact-id"})).unwrap(),
             TagNameResolution::Resolved { block_id: "exact-id".into() });
         assert_eq!(parse_tag_name_resolution(serde_json::json!({"status":"ambiguous","block_ids":["a","b"]})).unwrap(),
