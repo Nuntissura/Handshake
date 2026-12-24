@@ -5946,9 +5946,6 @@ async fn search_loom_graph(
     ensure_workspace_exists(&state, &workspace_id).await?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
-    if q.trim().is_empty() {
-        return Err(bad_request("HSK-400-LOOM-QUERY-REQUIRED"));
-    }
 
     let filters = LoomSearchFilters {
         content_type: query.content_type,
@@ -5967,6 +5964,11 @@ async fn search_loom_graph(
         is_regex: query.is_regex.unwrap_or(false),
         path: operators.path.or(query.path),
     };
+
+    // A tag alone is a search.
+    if q.trim().is_empty() && filters.tag_ids.is_empty() {
+        return Err(bad_request("HSK-400-LOOM-QUERY-REQUIRED"));
+    }
 
     let limit = query.limit.unwrap_or(50).min(500);
     let offset = query.offset.unwrap_or(0);
