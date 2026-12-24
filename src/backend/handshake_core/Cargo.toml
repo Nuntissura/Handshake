@@ -356,6 +356,7 @@ llama-cpp-vulkan = ["llama-cpp-runtime-engine", "llama-cpp-2/vulkan"]
 model-runtime-engines = ["llama-cpp-runtime-engine", "candle-runtime-engine"]
 facial-onnx-runtime = ["dep:tract-onnx"]
 # llama.cpp is built from its sources: a build needs CMake and LLVM (libclang).
+# MSBuild fails on a deep cargo target folder (FTK1011): keep CARGO_TARGET_DIR at about 90 characters or less.
 app-runtime = ["runtime-full", "duckdb-flight-recorder", "llama-cpp-runtime-engine"]
 duckdb-flight-recorder = ["dep:duckdb"]
 tokenization = ["dep:tiktoken-rs", "dep:tokenizers"]
