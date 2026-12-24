@@ -68766,7 +68766,8 @@
     "status": "MT-172 has not passed",
     "release_to": "a672583dc5aa3fd19",
     "belongs_to": "host_lead_20261224_release_builds_and_tests_c5028af3 and its amendment 1",
-    "clone": "MT-172/r52/c2 stays unchanged from the first build until all these steps have ended",
+    "clone": "MT-172/r52/app-c5028af3, a clone of its own, detached and clean, stays unchanged until all these steps have ended",
+    "corrected": "the three input_sha256 and the clone were corrected on 2026-12-24 before any step had used this record; the first values are in commit cd95825e2",
     "order": [
       "1. native-build, watcher-build, composition-build: may start as soon as slot-disk-d is free; no finished production build is needed",
       "2. production build: after the host lead's word on the jail test (amendment 1)",
@@ -68777,7 +68778,7 @@
     "build": {
       "head": "c5028af343f90e240c0465e6e874c94c4227e5dc",
       "tree": "73f0389d485247a9a31a1451a57d882e767a5fd5",
-      "input_sha256": "df8fd06940ee9f38d800b78a355bbe8d6e1df28efe4c72f11318322ea54935f0",
+      "input_sha256": "aa0b1918fbf999ae6eb8e74b1e38754eefda111b1760f7ce7c1b645b6397587f",
       "scripts": {
         "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
         "build.py": "7b945716c544c94391d24167cc789da949424f5414ccf4100daa06cb7c44dd56",
@@ -68789,7 +68790,7 @@
     "native": {
       "head": "c5028af343f90e240c0465e6e874c94c4227e5dc",
       "tree": "73f0389d485247a9a31a1451a57d882e767a5fd5",
-      "input_sha256": "56d68d364a3ecbe4d3d84fc970d95840268ff159d96b4fc276ee085fe737cd09",
+      "input_sha256": "52ac218ab66c633c7972fabfa6ad2e77d8b915625a35239b9ed2b22ad50b2d12",
       "scripts": {
         "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
         "run.py": "33b4f54d30c81fcbaa731cfe17f8743653646480df58522a4eb170b138228631",
@@ -68802,7 +68803,7 @@
     "desktop": {
       "head": "c5028af343f90e240c0465e6e874c94c4227e5dc",
       "tree": "73f0389d485247a9a31a1451a57d882e767a5fd5",
-      "input_sha256": "9e013b3f79685ca7721cab8ebe024851e4f8d5701c7ca0065e94a6bda5c91c24",
+      "input_sha256": "422278480d7abdea6682249df78ec1505c0bc23990e6c473d0c100e61b6484ca",
       "scripts": {
         "build.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
         "run.py": "89818b919ccdb71d7b1550ecbc0935c87e8a8f92258b26570d59f7bec2bd7f79",
