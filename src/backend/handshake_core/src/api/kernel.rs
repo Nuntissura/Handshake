@@ -38,7 +38,7 @@ use crate::storage::{ModelSession, ModelSessionState};
 use crate::swarm_orchestration::state_recovery::{
     validate_swarm_dashboard_projection, AgentLaneIdentity, AgentLaneKind, AttributionMode,
     LocalCloudAttribution, ParallelSwarmDashboardProjectionV1, ParallelSwarmStateRecoveryStore,
-    StateRecoveryError, SwarmDashboardProjectionRequest,
+    StateRecoveryError, SwarmDashboardProjectionRequest, SwarmDashboardWarningV1,
 };
 use crate::AppState;
 
@@ -230,9 +230,23 @@ pub async fn inspect_trace_projection(
     Ok(Json(projection))
 }
 
+/// MT-154 (Master Spec v02.230 2.3.13.12.3 rules 2 and 6, 2.3.13.12.4): the projection carries
+/// model-session runtime records and Flight Recorder refs, both protected. It requires the live
+/// account session (fr.read, as on [`inspect_trace_projection`]) before any read, and projects only
+/// sessions whose durable row that account may read.
 pub async fn dcc_projection(
     State(state): State<AppState>,
-) -> ApiResult<KernelDccProjectionApiSurface> {
+    headers: HeaderMap,
+) -> Result<Json<KernelDccProjectionApiSurface>, axum::response::Response> {
+    use axum::response::IntoResponse;
+    let account = crate::api::authority::authorize_account_session(
+        &state,
+        &headers,
+        "fr.read",
+        crate::storage::surreal::resource_authority::ResourceAction::Read,
+    )
+    .await
+    .map_err(IntoResponse::into_response)?;
     let surface = build_pre_use_dcc_mvp_runtime_surface();
     validate_dcc_mvp_runtime_surface(&surface).map_err(|errors| {
         api_error(
@@ -240,17 +254,73 @@ pub async fn dcc_projection(
             "kernel_dcc_projection_invalid",
             format!("backend DCC projection failed validation: {errors:?}"),
         )
+        .into_response()
     })?;
-    let session_spawn_runtime_records = session_spawn_runtime_records_from_state(&state).await;
+    let session_spawn_runtime_records = account
+        .run(&state, session_spawn_runtime_records_from_state(&state))
+        .await
+        .map_err(|error| {
+            tracing::error!(
+                target: "handshake_core::kernel_dcc_projection",
+                error = %error,
+                "session spawn record visibility read failed"
+            );
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "kernel_dcc_session_records_unavailable",
+                "session spawn records could not be read for this account",
+            )
+            .into_response()
+        })?;
     Ok(Json(KernelDccProjectionApiSurface {
         surface,
         session_spawn_runtime_records,
     }))
 }
 
+/// Dashboard source tables that grant record users no select (`PERMISSIONS NONE`, schema.surql):
+/// their rows carry no owner account, so they fail closed (Master Spec v02.230 2.3.13.12.2). Remove a
+/// table here when its rows gain owner metadata and a record-user select permission.
+const DASHBOARD_TABLES_WITHOUT_ACCOUNT_READ: [&str; 5] = [
+    "knowledge_agent_worktree_claims",
+    "knowledge_agent_role_mailbox_handoffs",
+    "knowledge_agent_state_recovery_checkpoints",
+    "knowledge_agent_recovery_receipts",
+    "knowledge_parallel_indexing_lease_queue",
+];
+
+/// MT-154 (Master Spec v02.230 2.3.13.12.3 rules 2 and 6, 2.3.13.12.4): `workspace_id` is a selector,
+/// never authority. The caller needs the live account session and that workspace's Read grant with
+/// fr.read before any read, and the rows are read as the account's record user.
 pub async fn parallel_swarm_dashboard_projection(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<ParallelSwarmDashboardProjectionQuery>,
+) -> Result<Json<ParallelSwarmDashboardProjectionV1>, axum::response::Response> {
+    use axum::response::IntoResponse;
+    let workspace = crate::api::authority::authorize_request(
+        &state,
+        &headers,
+        "fr.read",
+        crate::storage::surreal::resource_authority::ResourceKind::Workspace,
+        &query.workspace_id,
+        crate::storage::surreal::resource_authority::ResourceAction::Read,
+    )
+    .await
+    .map_err(IntoResponse::into_response)?;
+    state
+        .surreal
+        .with_record_user_scope(
+            workspace.record_user_scope,
+            project_parallel_swarm_dashboard(&state, query),
+        )
+        .await
+        .map_err(IntoResponse::into_response)
+}
+
+async fn project_parallel_swarm_dashboard(
+    state: &AppState,
+    query: ParallelSwarmDashboardProjectionQuery,
 ) -> ApiResult<ParallelSwarmDashboardProjectionV1> {
     let lane = AgentLaneIdentity::new(
         "lane-parallel-swarm-dashboard-api",
@@ -267,7 +337,7 @@ pub async fn parallel_swarm_dashboard_projection(
     )
     .map_err(map_state_recovery_error)?;
     let store = ParallelSwarmStateRecoveryStore::new(state.surreal.clone());
-    let projection = store
+    let mut projection = store
         .project_swarm_dashboard(SwarmDashboardProjectionRequest {
             lane,
             workspace_id: query.workspace_id,
@@ -277,6 +347,16 @@ pub async fn parallel_swarm_dashboard_projection(
         })
         .await
         .map_err(map_state_recovery_error)?;
+    // An unreadable section projects as zero rows; say so, or it reads as "no activity".
+    projection.warnings.push(SwarmDashboardWarningV1 {
+        code: "sections_not_readable_by_account".to_string(),
+        detail: format!(
+            "these source tables grant accounts no read yet; their rows and totals are unknown, \
+             not zero: {}",
+            DASHBOARD_TABLES_WITHOUT_ACCOUNT_READ.join(", ")
+        ),
+    });
+    projection.totals.warnings = projection.warnings.len() as i64;
     validate_swarm_dashboard_projection(&projection).map_err(|errors| {
         api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -287,8 +367,31 @@ pub async fn parallel_swarm_dashboard_projection(
     Ok(Json(projection))
 }
 
+/// MT-154 (Master Spec v02.230 2.3.13.12.3 rules 2 and 6, 2.3.13.12.4): triggering a governed action is
+/// a mutation request, so it needs the live account session with fs.write, the capability every
+/// account-owned write requires (`fn::mt154_account_event`). Denial comes before the body is parsed.
 pub async fn trigger_dcc_governed_action(
-    Json(request): Json<DccGovernedActionTriggerRequest>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: axum::extract::Request,
+) -> Result<Json<DccGovernedActionTriggerResponse>, axum::response::Response> {
+    use axum::{extract::FromRequest, response::IntoResponse};
+    crate::api::authority::authorize_account_session(
+        &state,
+        &headers,
+        "fs.write",
+        crate::storage::surreal::resource_authority::ResourceAction::Update,
+    )
+    .await
+    .map_err(IntoResponse::into_response)?;
+    let Json(request) = Json::<DccGovernedActionTriggerRequest>::from_request(request, &state)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    gate_dcc_governed_action(request).map_err(IntoResponse::into_response)
+}
+
+fn gate_dcc_governed_action(
+    request: DccGovernedActionTriggerRequest,
 ) -> ApiResult<DccGovernedActionTriggerResponse> {
     let work_id = request.work_id.trim();
     let action_id = request.action_id.trim();
@@ -364,8 +467,31 @@ pub async fn trigger_dcc_governed_action(
     }))
 }
 
+/// MT-154 (Master Spec v02.230 2.3.13.12.3 rule 6): a pure projection of the runtime records in the
+/// body; it reads no store. It requires the same live account session and fr.read as
+/// [`dcc_projection`], which supplies those records. Denial comes before the body is parsed.
 pub async fn session_spawn_tree_dcc_projection(
-    Json(tree): Json<SessionSpawnTreeDccV1>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: axum::extract::Request,
+) -> Result<Json<SessionSpawnTreeDccApiProjection>, axum::response::Response> {
+    use axum::{extract::FromRequest, response::IntoResponse};
+    crate::api::authority::authorize_account_session(
+        &state,
+        &headers,
+        "fr.read",
+        crate::storage::surreal::resource_authority::ResourceAction::Read,
+    )
+    .await
+    .map_err(IntoResponse::into_response)?;
+    let Json(tree) = Json::<SessionSpawnTreeDccV1>::from_request(request, &state)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    project_session_spawn_tree_api(tree).map_err(IntoResponse::into_response)
+}
+
+fn project_session_spawn_tree_api(
+    tree: SessionSpawnTreeDccV1,
 ) -> ApiResult<SessionSpawnTreeDccApiProjection> {
     let projection = project_session_spawn_tree_dcc(&tree).map_err(|errors| {
         api_error(
@@ -556,11 +682,22 @@ pub async fn execute_product_screenshot_capture_api(
     }))
 }
 
+/// The in-memory registry holds every account's sessions and carries no owner. The owner is on the
+/// durable `model_sessions` row (readable only through its job's workspace grant), so a session is
+/// projected only when the calling account's record user can read that row. Call it inside the
+/// account's record-user scope.
 async fn session_spawn_runtime_records_from_state(
     state: &AppState,
-) -> Vec<SessionSpawnRuntimeRecordV1> {
+) -> Result<Vec<SessionSpawnRuntimeRecordV1>, crate::storage::StorageError> {
     let snapshot = state.session_registry.snapshot().await;
-    let mut sessions: Vec<ModelSession> = snapshot.active_sessions.into_values().collect();
+    let mut sessions: Vec<ModelSession> = Vec::new();
+    for session in snapshot.active_sessions.into_values() {
+        match state.storage.get_model_session(&session.session_id).await {
+            Ok(_) => sessions.push(session),
+            Err(crate::storage::StorageError::NotFound(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
     sessions.sort_by(|left, right| {
         left.spawn_depth
             .cmp(&right.spawn_depth)
@@ -571,13 +708,15 @@ async fn session_spawn_runtime_records_from_state(
         .iter()
         .any(|session| session.parent_session_id.is_some())
     {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     let evidence = session_spawn_runtime_evidence_from_state(state, &sessions)
         .await
         .unwrap_or_default();
-    session_spawn_runtime_records_from_sessions(&sessions, &evidence)
+    Ok(session_spawn_runtime_records_from_sessions(
+        &sessions, &evidence,
+    ))
 }
 
 #[derive(Debug, Default)]
@@ -999,28 +1138,26 @@ mod tests {
         .expect("valid spawn tree")
     }
 
-    #[tokio::test]
-    async fn trigger_dcc_action_requires_catalog_preview_gate() {
-        let rejected = trigger_dcc_governed_action(Json(DccGovernedActionTriggerRequest {
+    #[test]
+    fn trigger_dcc_action_requires_catalog_preview_gate() {
+        let rejected = gate_dcc_governed_action(DccGovernedActionTriggerRequest {
             work_id: "work-kernel002-mt050-preuse".to_string(),
             action_id: "kernel.not_registered".to_string(),
             approval_preview_id: None,
             same_turn_approval: None,
-        }))
-        .await;
+        });
 
         assert!(rejected.is_err());
         let (status, Json(error)) = rejected.err().expect("catalog preview rejection");
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(error.code, "kernel_dcc_action_preview_rejected");
 
-        let Json(accepted) = trigger_dcc_governed_action(Json(DccGovernedActionTriggerRequest {
+        let Json(accepted) = gate_dcc_governed_action(DccGovernedActionTriggerRequest {
             work_id: "work-kernel002-mt050-preuse".to_string(),
             action_id: "kernel.write_box.promote".to_string(),
             approval_preview_id: Some("approval-preuse-promote".to_string()),
             same_turn_approval: Some(true),
-        }))
-        .await
+        })
         .expect("same-turn approval should pass");
 
         assert!(accepted.triggered);
@@ -1029,10 +1166,9 @@ mod tests {
         assert_eq!(accepted.action_id, "kernel.write_box.promote");
     }
 
-    #[tokio::test]
-    async fn projects_session_spawn_tree_runtime_records_for_dcc() {
-        let Json(projection) = session_spawn_tree_dcc_projection(Json(spawn_tree_request()))
-            .await
+    #[test]
+    fn projects_session_spawn_tree_runtime_records_for_dcc() {
+        let Json(projection) = project_session_spawn_tree_api(spawn_tree_request())
             .expect("spawn tree projection should pass");
 
         assert_eq!(

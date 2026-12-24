@@ -1945,7 +1945,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/usermanual/resync",
         "Re-seed the manual corpus from the compiled-in seed (idempotent; receipts per changed page). Write-gated.",
-        "x-hsk-actor-kind operator|system|local_model required; cloud_model and unauthenticated are DENIED (403).",
+        "Signed-in account session and x-hsk-actor-kind operator|system|local_model required; no session, cloud_model and unauthenticated are DENIED (403).",
         "JSON resync report (pages changed, version row) + receipt ids. 503 workspace_activation_required while no workspace is mounted."
     ),
     // -- atelier storage authority (api/atelier.rs; MT-138 readiness gate) ---

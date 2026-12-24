@@ -483,7 +483,17 @@ async fn kernel_dcc_projection_api_route_returns_backend_validated_surface() {
             .expect("kernel DCC projection API server");
     });
 
-    let surface = reqwest::get(format!("http://{addr}/kernel/dcc_projection"))
+    // MT-154 (Master Spec v02.230 2.3.13.12.3 rule 6): the route needs the live account session.
+    let url = format!("http://{addr}/kernel/dcc_projection");
+    let anonymous = reqwest::get(url.clone())
+        .await
+        .expect("anonymous DCC projection response");
+    assert_eq!(anonymous.status(), reqwest::StatusCode::FORBIDDEN);
+    let account = account_session_support::AccountFixture::install(&backend.storage).await;
+    let surface = account
+        .client()
+        .get(url)
+        .send()
         .await
         .expect("DCC projection response")
         .error_for_status()

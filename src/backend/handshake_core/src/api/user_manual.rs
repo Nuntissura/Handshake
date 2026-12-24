@@ -17,7 +17,8 @@
 //! handlers, names that source, and says that no receipt was written. What needs the store or a
 //! receipt (freshness, resync, the legacy bridge) stays refused, like every other route.
 //!
-//! Write stance: the ONLY write route is `POST /usermanual/resync`, gated on
+//! Write stance: the ONLY write route is `POST /usermanual/resync`. It needs a live account session
+//! (without one: the constant denial) and, after that, is gated on
 //! an explicitly asserted actor kind (`operator` | `system` | `local_model`).
 //! `cloud_model`, `validator`, and unauthenticated callers are DENIED (403,
 //! stable reason codes); unknown tokens are 400 (privilege is asserted and
@@ -676,6 +677,9 @@ async fn resync(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
+    // MT-154 (Master Spec v02.230 2.3.13.12.3 rule 6): this writes, and the actor kind below is only
+    // what the caller says. Without a live account session the constant denial comes first.
+    crate::api::authority::authenticated_session(&state, &headers).await?;
     // Fail-closed actor gate (mirrors the documents permission law): absent
     // kind = unauthenticated (deny), unknown token = 400, cloud_model and
     // validator = deny.

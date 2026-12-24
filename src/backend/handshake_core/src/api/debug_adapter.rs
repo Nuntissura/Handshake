@@ -165,6 +165,7 @@ pub fn routes(state: AppState) -> Router {
     // MT-109 C2: launching and driving a debuggee starts and controls a local process; every
     // `/debug/sessions*` route requires an authenticated account session (deny by default).
     let sessions = Router::new()
+        .route("/debug/adapters", get(list_adapters))
         .route("/debug/sessions", post(launch_session))
         .route(
             "/debug/sessions/:id",
@@ -193,7 +194,6 @@ pub fn routes(state: AppState) -> Router {
             crate::api::authority::require_authenticated_session,
         ));
     Router::new()
-        .route("/debug/adapters", get(list_adapters))
         .route(
             "/debug/documents/:rich_document_id/breakpoints",
             get(get_breakpoints).put(put_breakpoints),

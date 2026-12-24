@@ -1004,8 +1004,8 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  allowed for id` errors).\n\
                  - HTML import is sanitized fail-closed; unconvertible content becomes typed \
                  `ImportedRaw` blocks.\n\
-                 - The UserManual resync surface (`POST /usermanual/resync`) is write-gated: \
-                 `cloud_model` and `unauthenticated` are DENIED (403) — manual content comes \
+                 - The UserManual resync surface (`POST /usermanual/resync`) needs a signed-in account \
+                 and is write-gated: `cloud_model` and `unauthenticated` are DENIED (403) — manual content comes \
                  from the compiled-in seed, so manual text can never be injected at runtime by \
                  an unprivileged caller.\n\
                  - List reads are bounded (caps around 500 rows); pagination is explicit \
@@ -1122,7 +1122,8 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                 "Calendar, Stage, legacy Canvases, Preferences, Locus, Atelier, knowledge \
                  CRDT/ingestion/memory/retrieval, the kernel trace projection and runtime-chat \
                  ingestion run as the signed-in account (the account's record user), never as the \
-                 database root:\n\n\
+                 database root. The kernel DCC projection, spawn-tree projection, DCC action trigger \
+                 and parallel-swarm dashboard need the same session:\n\n\
                  - No account session + live native channel binding: the constant 403 \
                  `{\"error\":\"HSK-403-PROTECTED-RESOURCE\"}` before any table, file, DuckDB store or \
                  process is touched.\n\
@@ -1150,6 +1151,17 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  and names the EventLedger event ids.\n\
                  - Account-global surfaces (Atelier, Locus work packets/micro tasks, global and \
                  surface preferences) are private to the owning account.\n\
+                 - `GET /kernel/dcc_projection` (`fr.read`) lists in \
+                 `session_spawn_runtime_records` only sessions whose durable row the account may \
+                 read; `POST /kernel/session_spawn_tree_dcc_projection` (`fr.read`) projects only the \
+                 records sent to it.\n\
+                 - `POST /kernel/dcc_actions/trigger` needs `fs.write`; a read-only session is \
+                 refused before the action gate runs. The same-turn approval gate is unchanged.\n\
+                 - `GET /kernel/parallel_swarm/dashboard_projection` needs the Read grant with \
+                 `fr.read` on `workspace_id`. Claims, mailbox handoffs, recovery checkpoints, recovery \
+                 receipts and indexing leases have no owner account yet, so no account can read them: \
+                 the warning `sections_not_readable_by_account` names those tables, and their zero \
+                 totals mean unknown, not idle.\n\
                  - `POST/GET /workspaces/:workspace_id/documents` is retired; use \
                  `/knowledge/documents`.\n\
                  - Workspace delete (owner, Delete + `fs.write`) also removes the workspace's \
@@ -1187,6 +1199,14 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
                     "grants": {"read": ["Read", "fs.read"], "create": ["Create", "fs.write"], "update": ["Update", "fs.write"], "delete": ["Delete", "fs.write"], "flight_recorder_read": ["Read", "fr.read"]},
                     "retired_routes": ["POST /workspaces/:workspace_id/documents", "GET /workspaces/:workspace_id/documents"],
+                    "kernel_routes": {
+                        "GET /kernel/trace_projection": "fr.read",
+                        "GET /kernel/dcc_projection": "fr.read",
+                        "POST /kernel/session_spawn_tree_dcc_projection": "fr.read",
+                        "POST /kernel/dcc_actions/trigger": "fs.write",
+                        "GET /kernel/parallel_swarm/dashboard_projection": "fr.read on the workspace (Read grant)"
+                    },
+                    "dashboard_unreadable_warning": "sections_not_readable_by_account",
                     "receipt_read_route": "GET /kernel/events/aggregates/:aggregate_type/:aggregate_id",
                     "proof_tests": "tests/mt154_non_loom_route_authority_tests.rs"
                 }),
@@ -2305,6 +2325,7 @@ fn page_usermanual_surface() -> NewUserManualPage {
                  - 404 `not_found` — unknown slug/tool/area/alias.\n\
                  - 400 `bad_request` — empty search query, bad format/area token.\n\
                  - 403 `forbidden` — resync attempted by `cloud_model`/`unauthenticated`.\n\
+                 - 403 `HSK-403-PROTECTED-RESOURCE` — resync without a signed-in account.\n\
                  - `stale_content` freshness verdicts — the binary's seed changed but the DB \
                  was not resynced (or a page row was tampered), or the DB holds a page that the \
                  seed does not declare: run the gated resync. A page whose `source_kind` is \
@@ -2318,7 +2339,8 @@ fn page_usermanual_surface() -> NewUserManualPage {
             section(
                 "recovery",
                 "Recovery",
-                "`POST /usermanual/resync` (operator/system/local_model) re-seeds idempotently — \
+                "`POST /usermanual/resync` (signed-in account; actor kind operator/system/local_model) \
+                 re-seeds idempotently — \
                  changed pages, tool entries, feature entries, and legacy aliases are written and \
                  receipted. Built-in pages that the seed does not declare are removed, each with \
                  a receipt. The freshness route names exactly which page, anchor, surface, tool, \

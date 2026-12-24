@@ -2299,6 +2299,480 @@ async fn mt154_trace_projection_requires_session() {
     );
 }
 
+// ---------------------------------------------------------------------------------------------
+// MT154-FAMILY: kernel projections and DCC actions (api/kernel.rs)
+// ---------------------------------------------------------------------------------------------
+
+/// A Flight Recorder that returns a fixed event list: the DCC projection emits a session record only
+/// when a recorder event names the session.
+struct SpawnEventRecorder(Vec<FlightRecorderEvent>);
+
+#[async_trait]
+impl FlightRecorder for SpawnEventRecorder {
+    async fn record_event(&self, _event: FlightRecorderEvent) -> Result<(), RecorderError> {
+        Ok(())
+    }
+    async fn enforce_retention(&self) -> Result<u64, RecorderError> {
+        Ok(0)
+    }
+    async fn list_events(
+        &self,
+        _filter: EventFilter,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        Ok(self.0.clone())
+    }
+}
+
+/// Seeds (root; the model-run workflow owns these writes) an active parent/child model-session pair
+/// whose job is bound to `workspace_id`, durable and in the live registry. Returns both session ids.
+async fn mt154_seed_spawned_sessions(m: &Matrix, workspace_id: &str) -> [String; 2] {
+    use handshake_core::storage::{
+        AccessMode, EntityRef, JobKind, JobMetrics, ModelSessionState, NewAiJob, NewModelSession,
+        SafetyMode,
+    };
+    let ids = [(); 2].map(|_| uuid::Uuid::now_v7().to_string());
+    for (depth, id) in ids.iter().enumerate() {
+        let job = m
+            .state
+            .storage
+            .create_ai_job(NewAiJob {
+                trace_id: uuid::Uuid::now_v7(),
+                job_kind: JobKind::MicroTaskExecution,
+                protocol_id: "micro_task_executor_v1".to_owned(),
+                profile_id: "micro_task_executor_v1".to_owned(),
+                capability_profile_id: "Coder".to_owned(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: vec![EntityRef {
+                    entity_id: workspace_id.to_owned(),
+                    entity_kind: "workspace".to_owned(),
+                }],
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_owned(),
+                metrics: JobMetrics::zero(),
+                job_inputs: None,
+            })
+            .await
+            .expect("fixture: model-session job");
+        let session = m
+            .state
+            .storage
+            .upsert_model_session(NewModelSession {
+                engine_profile_binding: None,
+                session_id: id.clone(),
+                parent_session_id: (depth == 1).then(|| ids[0].clone()),
+                spawn_depth: depth as i32,
+                state: ModelSessionState::Active,
+                model_id: "mt154-model".to_owned(),
+                backend: "local-test".to_owned(),
+                parameter_class: "default".to_owned(),
+                role: "CODER".to_owned(),
+                wp_id: None,
+                mt_id: None,
+                work_profile_id: None,
+                execution_mode: "STANDARD".to_owned(),
+                memory_policy: "EPHEMERAL".to_owned(),
+                consent_receipt_id: None,
+                capability_grants: Vec::new(),
+                capability_token_ids: None,
+                job_id: Some(job.job_id),
+                checkpoint_artifact_id: None,
+                last_checkpoint_at: None,
+                checkpoint_count: 0,
+                agent: None,
+                purpose: None,
+            })
+            .await
+            .expect("fixture: durable model session");
+        m.state.session_registry.upsert_session(session).await;
+    }
+    ids
+}
+
+/// GET /kernel/dcc_projection (Master Spec v02.230 2.3.13.12.3 rules 1, 2 and 6): anonymous callers
+/// get the constant denial; each account gets only the session spawn records of its own sessions,
+/// although the live registry holds both accounts' sessions.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt154_dcc_projection_shows_only_the_callers_sessions() {
+    use handshake_core::flight_recorder::{FlightRecorderActor, FlightRecorderEventType};
+    let m = Matrix::start().await;
+    let other_ws = m.other.create_workspace(&m.state).await;
+    let owner_ids = mt154_seed_spawned_sessions(&m, &m.workspace_id).await;
+    let other_ids = mt154_seed_spawned_sessions(&m, &other_ws).await;
+    let events = owner_ids
+        .iter()
+        .chain(&other_ids)
+        .map(|id| {
+            FlightRecorderEvent::new(
+                FlightRecorderEventType::SessionCreated,
+                FlightRecorderActor::System,
+                uuid::Uuid::now_v7(),
+                json!({ "session_id": id }),
+            )
+        })
+        .collect();
+    let state = AppState {
+        flight_recorder: Arc::new(SpawnEventRecorder(events)),
+        ..m.state.clone()
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind DCC projection listener");
+    let url = format!(
+        "http://{}/kernel/dcc_projection",
+        listener.local_addr().expect("DCC projection listener addr")
+    );
+    let app = handshake_core::api::routes(state);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let (status, body) = status_and_json(
+        anonymous()
+            .get(&url)
+            .send()
+            .await
+            .expect("anonymous DCC projection"),
+    )
+    .await;
+    assert_constant_denial(status, &body, "anonymous DCC projection");
+
+    for (who, session, own, foreign) in [
+        ("owner", &m.owner, &owner_ids, &other_ids),
+        ("other account", &m.other, &other_ids, &owner_ids),
+    ] {
+        let (status, body) =
+            status_and_json(session.client().get(&url).send().await.expect(who)).await;
+        assert_eq!(status, StatusCode::OK, "{who} DCC projection: {body}");
+        assert_eq!(
+            body["schema_id"], "hsk.kernel.dcc_mvp_runtime_surface@1",
+            "{who} gets the DCC surface"
+        );
+        let mut shown: Vec<&str> = body["session_spawn_runtime_records"]
+            .as_array()
+            .expect("session_spawn_runtime_records array")
+            .iter()
+            .map(|record| record["session_id"].as_str().expect("record session_id"))
+            .collect();
+        shown.sort_unstable();
+        let mut expected: Vec<&str> = own.iter().map(String::as_str).collect();
+        expected.sort_unstable();
+        assert_eq!(shown, expected, "{who} sees exactly its own sessions");
+        let text = body.to_string();
+        assert!(
+            foreign.iter().all(|id| !text.contains(id.as_str())),
+            "{who} must see nothing of the other account's sessions: {text}"
+        );
+    }
+    server.abort();
+}
+
+/// GET /kernel/parallel_swarm/dashboard_projection (Master Spec v02.230 2.3.13.12.3 rules 2, 6 and 7,
+/// 2.3.13.12.2): `workspace_id` is only a selector. Anonymous and other-account callers get the
+/// constant denial, the same one as for a workspace that does not exist. The owner reads the rows its
+/// record user may read, and unreadable sections are declared instead of looking empty.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt154_swarm_dashboard_requires_the_workspace_grant() {
+    let m = Matrix::start().await;
+    let ws = m.workspace_id.as_str();
+    // A backend-navigation read records one quiet-work row as the owner's record user.
+    let (status, nav) = status_and_json(
+        knowledge_nav(
+            m.owner
+                .client()
+                .get(m.url("/knowledge/code/symbols"))
+                .query(&[("workspace_id", ws), ("name", "missing")]),
+            "dashboard",
+        )
+        .send()
+        .await
+        .expect("owner code navigation"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "owner code navigation: {nav}");
+    let quiet_id = body_str(&nav, "quiet_background_work_receipt_id");
+
+    let url = m.url("/kernel/parallel_swarm/dashboard_projection");
+    let unknown = uuid::Uuid::now_v7().to_string();
+    for (what, client, workspace) in [
+        ("anonymous dashboard", anonymous(), ws),
+        (
+            "other account's dashboard read of the owner's workspace",
+            m.other.client(),
+            ws,
+        ),
+        (
+            "owner dashboard read of an absent workspace",
+            m.owner.client(),
+            unknown.as_str(),
+        ),
+    ] {
+        let (status, body) = status_and_json(
+            client
+                .get(&url)
+                .query(&[("workspace_id", workspace)])
+                .send()
+                .await
+                .expect(what),
+        )
+        .await;
+        assert_constant_denial(status, &body, what);
+        assert_eq!(
+            body,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+            "{what}"
+        );
+    }
+
+    let (status, body) = status_and_json(
+        m.owner
+            .client()
+            .get(&url)
+            .query(&[("workspace_id", ws)])
+            .send()
+            .await
+            .expect("owner dashboard"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "owner dashboard: {body}");
+    assert_eq!(body["workspace_id"], ws);
+    assert!(
+        body["quiet_background_work"]
+            .as_array()
+            .expect("quiet_background_work array")
+            .iter()
+            .any(|row| row["receipt_id"] == quiet_id.as_str()),
+        "the owner reads its own quiet-work row: {body}"
+    );
+    let warning = body["warnings"]
+        .as_array()
+        .expect("warnings array")
+        .iter()
+        .find(|warning| warning["code"] == "sections_not_readable_by_account")
+        .unwrap_or_else(|| panic!("unreadable sections must be declared: {body}"));
+    for table in [
+        "knowledge_agent_worktree_claims",
+        "knowledge_agent_role_mailbox_handoffs",
+        "knowledge_agent_state_recovery_checkpoints",
+        "knowledge_agent_recovery_receipts",
+        "knowledge_parallel_indexing_lease_queue",
+    ] {
+        assert!(
+            warning["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.contains(table)),
+            "{table} must be declared unreadable: {warning}"
+        );
+    }
+}
+
+/// POST /kernel/dcc_actions/trigger (Master Spec v02.230 2.3.13.12.3 rules 2 and 6): anonymous callers
+/// and a read-only principal get the constant denial, before the body is judged and with no new
+/// ledger or job row; a session holding fs.write passes the gate. The response of another account
+/// carries only its own request.
+/// A claimed actor kind is no login: the manual resync writes, and the adapter list names what
+/// this computer can debug. Both refuse a caller without an account session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt154_manual_resync_and_adapter_list_require_session() {
+    let m = Matrix::start().await;
+    for (what, request) in [
+        (
+            "anonymous manual resync",
+            anonymous()
+                .post(m.url("/usermanual/resync"))
+                .header("x-hsk-actor-kind", "operator"),
+        ),
+        (
+            "anonymous debug adapter list",
+            anonymous().get(m.url("/debug/adapters")),
+        ),
+    ] {
+        let (status, body) = status_and_json(request.send().await.expect(what)).await;
+        assert_constant_denial(status, &body, what);
+    }
+    let adapters = m.owner.client().get(m.url("/debug/adapters")).send().await;
+    assert_eq!(
+        adapters.expect("owner adapter list").status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt154_dcc_action_trigger_requires_write_capability() {
+    let m = Matrix::start().await;
+    let viewer = m.viewer().await.expect("read-only principal fixture");
+    let url = m.url("/kernel/dcc_actions/trigger");
+    let trigger = json!({
+        "work_id": "work-kernel002-mt050-preuse",
+        "action_id": "kernel.write_box.promote",
+        "approval_preview_id": "approval-preuse-promote",
+        "same_turn_approval": true,
+    });
+    let ledger_before = mt154_ledger_rows(&m).await;
+    let jobs_before = mt158_ai_job_rows(&m).await;
+    for (what, client) in [
+        ("anonymous DCC action trigger", anonymous()),
+        ("viewer DCC action trigger", viewer.client()),
+    ] {
+        for body in [trigger.clone(), json!({ "malformed": true })] {
+            let (status, body) =
+                status_and_json(client.post(&url).json(&body).send().await.expect(what)).await;
+            assert_constant_denial(status, &body, what);
+        }
+    }
+    assert_eq!(
+        mt154_ledger_rows(&m).await,
+        ledger_before,
+        "a denied trigger must leave no EventLedger row"
+    );
+    assert_eq!(
+        mt158_ai_job_rows(&m).await,
+        jobs_before,
+        "a denied trigger must leave no ai_jobs row"
+    );
+
+    let mut accepted = Vec::new();
+    for (what, session) in [
+        ("owner trigger", &m.owner),
+        ("other-account trigger", &m.other),
+    ] {
+        let (status, body) = status_and_json(
+            session
+                .client()
+                .post(&url)
+                .json(&trigger)
+                .send()
+                .await
+                .expect(what),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{what}: {body}");
+        assert_eq!(body["triggered"], true, "{what}: {body}");
+        assert_eq!(body["gate_enforced"], true, "{what}: {body}");
+        accepted.push(body);
+    }
+    assert_eq!(
+        accepted[0], accepted[1],
+        "the response depends only on the request, never on another account"
+    );
+
+    // The gate itself is unchanged: without the same-turn approval the owner is refused.
+    let (status, body) = status_and_json(
+        m.owner
+            .client()
+            .post(&url)
+            .json(&json!({
+                "work_id": "work-kernel002-mt050-preuse",
+                "action_id": "kernel.write_box.promote",
+            }))
+            .send()
+            .await
+            .expect("owner trigger without approval"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "kernel_dcc_same_turn_approval_required");
+}
+
+async fn mt154_ledger_rows(m: &Matrix) -> u64 {
+    let inspector = m.store.storage.test_inspector();
+    let table = inspector
+        .table_selector("kernel_event_ledger")
+        .await
+        .expect("select kernel_event_ledger table");
+    inspector
+        .row_count(&table, handshake_core::storage::surreal::RowFilter::All)
+        .await
+        .expect("count kernel_event_ledger rows")
+}
+
+/// POST /kernel/session_spawn_tree_dcc_projection (Master Spec v02.230 2.3.13.12.3 rule 6): the route
+/// projects only the records in the request body, but still answers no caller without a live session,
+/// and denies before it judges the body.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt154_session_spawn_tree_projection_requires_session() {
+    let m = Matrix::start().await;
+    let url = m.url("/kernel/session_spawn_tree_dcc_projection");
+    let tree = json!({
+        "schema_id": "hsk.kernel.session_spawn_tree_dcc@1",
+        "tree_id": "tree-mt154",
+        "folded_stub_ids": ["WP-1-Session-Spawn-Tree-DCC-Visualization-v1"],
+        "panel_id": "session-spawn-tree",
+        "visible_fields": ["SpawnHierarchy", "ChildCounts", "SpawnDepth", "CascadeCancel",
+            "SpawnMode", "AnnounceBackBadges"],
+        "runtime_records": [
+            {
+                "session_id": "session-root", "parent_session_id": null,
+                "role_id": "orchestrator", "spawn_mode": "SessionPersistent",
+                "runtime_state": "Active", "cascade_cancel_supported": true,
+                "announce_back_badges": [{
+                    "badge_id": "badge-root", "session_id": "session-root",
+                    "label": "announce-back-ready",
+                    "mailbox_route": "role-mailbox://session-root",
+                }],
+                "runtime_record_ref": "runtime://session-spawn/session-root",
+                "flight_recorder_ref": "FR-EVT-SESSION-SPAWN-root",
+            },
+            {
+                "session_id": "session-child", "parent_session_id": "session-root",
+                "role_id": "coder", "spawn_mode": "OneShot",
+                "runtime_state": "Active", "cascade_cancel_supported": false,
+                "announce_back_badges": [],
+                "runtime_record_ref": "runtime://session-spawn/session-child",
+                "flight_recorder_ref": "FR-EVT-SESSION-SPAWN-child",
+            },
+        ],
+        "product_authority_refs": ["kernel.dcc_mvp_runtime_surface",
+            "kernel.role_mailbox_inbox_evidence_bridge", "kernel.session_anti_pattern_registry",
+            "flight_recorder.session_spawn"],
+        "folded_source_refs": [
+            ".GOV/task_packets/stubs/WP-1-Session-Spawn-Tree-DCC-Visualization-v1.contract.json"],
+    });
+    for body in [tree.clone(), json!({ "malformed": true })] {
+        let (status, body) = status_and_json(
+            anonymous()
+                .post(&url)
+                .json(&body)
+                .send()
+                .await
+                .expect("anonymous spawn-tree projection"),
+        )
+        .await;
+        assert_constant_denial(status, &body, "anonymous spawn-tree projection");
+    }
+    let (status, body) = status_and_json(
+        m.owner
+            .client()
+            .post(&url)
+            .json(&tree)
+            .send()
+            .await
+            .expect("owner spawn-tree projection"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "owner spawn-tree projection: {body}"
+    );
+    assert_eq!(body["tree_id"], "tree-mt154");
+    assert_eq!(body["nodes"].as_array().map(Vec::len), Some(2), "{body}");
+
+    // Another account holds no view of that projection: it sees only what it submits itself.
+    let mut own = tree;
+    own["tree_id"] = json!("tree-mt154-other");
+    let (status, body) = status_and_json(
+        m.other
+            .client()
+            .post(&url)
+            .json(&own)
+            .send()
+            .await
+            .expect("other-account spawn-tree projection"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["tree_id"], "tree-mt154-other");
+}
+
 fn runtime_chat_body(session_id: &str) -> Value {
     json!({
         "schema_version": "hsk.runtime_chat@0.1",
