@@ -2622,16 +2622,16 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V2",
     "blocked_on": null,
     "depends_on": [],
     "blocks": ["MT-224", "MT-225"],
-    "active": true,
-    "validator_verdict": "FAIL_V1 (r172_validator_verdict_20261213)",
+    "active": false,
+    "validator_verdict": "PASS_V2 (validation_v2_20261224); before: FAIL_V1 (r172_validator_verdict_20261213)",
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
-    "completed_by": null,
-    "next_actor": "WP_VALIDATOR focused R19, then host lead for remaining open rows, B4 reconciliation and independent B7."
+    "completed_by": "WP_VALIDATOR a815ebd936889700d",
+    "next_actor": "Host lead: publish bcd095f4, production build, test by hand; combined acceptance is separate."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -72088,5 +72088,45 @@
     "by": "a672583dc5aa3fd19",
     "why_before_the_verdict": "The Operator wants a working app now. If the verdict changes the code, this build is repeated.",
     "use": "trial copy for the Operator after a short look by hand; no publication"
+  },
+  "validation_v2_20261224": {
+    "verdict": "PASS_V2",
+    "at": "2026-12-24",
+    "validated_by": "WP_VALIDATOR independent subagent a815ebd936889700d; wrote no code, patch or record of this MT",
+    "candidate": {
+      "commit": "bcd095f45494203b78ff43922d3ea24768fffc8f",
+      "tree": "bfed364d5008716a47745ed5cf51c4a5946aab47"
+    },
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/validator-bcd095f4/verdict.json",
+      "sha256": "28cc3f2810bd66dc0665594a24d268e80b0d8e91fc62d0d5100851707f4768b7"
+    },
+    "yardstick": "Only the contract of this MT (#/operator_direction_20261224_contract_only_and_working_app): AC1, AC2, #/proof and the stated obligations. The findings of 13 December were pointers only.",
+    "meaning": "PASS of MT-172 on its own contract. Not combined acceptance of WP-KERNEL-012, no acceptance of a single picotask, no statement that the app works.",
+    "compile": "The contract's command with --offline and -j 4: exit 0, 0 errors, 12:24:41 to 12:47:07. A first run ended with exit 101 because the validator's target folder name was too long for cl.exe; handshake_core was not reached.",
+    "host_lead_check": "Re-read by the host lead: sha256 of the verdict file, blocking list empty, exit 0 in compile-2.json and compile-2.log, commit and tree of the clone, clean tree, 40d100f1 is an ancestor.",
+    "told_openly": [
+      "Starting work through a separate validator has no green run: test 0984 ended with HTTP 500 at its last counted run on b5da03e3; lanes-37 and lanes-38 were not run for it.",
+      "The Operator said no on 2026-12-23 to moving the crash watcher, the clean-up after a crash and the separate-validator runs out of this MT. They stay in the MT and in the app. The earlier host lead sentence that they block the PASS until proven is replaced by the Operator's later order that only the MT's own contract counts. Their missing runtime proof stays open for combined acceptance.",
+      "55 files outside the allowed paths since 40d100f1 were accepted by the host lead under delegation; the Operator has not seen the list and can object.",
+      "Open for the whole WP: registry publication, navigation Flight Recorder references (0864), HSKernelSDK binding.",
+      "About 19 tests are red at their last counted run and most green tests ran on older heads; listed in the verdict file."
+    ],
+    "corrections_of_earlier_records": {
+      "scope": "These replace details in the host_lead_20261224_close_* records of today.",
+      "candidate": "head and tree are bcd095f4 / bfed364d; schema checksum 45ade0987c... was measured by the engine",
+      "close_b3_manual": "test details: r52/closeout-drafts/picotask-results-bcd095f4.tsv (ff7c5e99...); all 17 user_manual_content_tests green (el5/0991 to 1007) on b5da03e3",
+      "close_b4_paths": "b4-source-paths-bcd095f4.tsv 3e0676d8538fb14346adb42a0150050e03fadcf6152dfc0458d4082b7b49cf4a, recomputed by the validator without a difference",
+      "close_b6_files": "files-outside-allowed-paths-bcd095f4.tsv (e61e3e8f...), 55 files",
+      "close_named_limits": "named-limits-bcd095f4.tsv (19d28762...); limit 104 is red for time (el5/0938b)",
+      "close_b1_rows": "rows 6 and 10 green (el5/0976c); row 12 proof 2 green (el5/1004); row 5 green on this head (el5/0973e)",
+      "close_b2_owners": "item 26 green on this head (el5/0974e); checks 1 and 2 green (el5/1007)",
+      "wording": "'last valid result' means 'last result'"
+    },
+    "next": [
+      "publish bcd095f4 to feat/WP-KERNEL-012 by a guarded fast-forward",
+      "production build of the same commit, then a test by hand on the desktop",
+      "front-end repairs found by hand go on top in a new commit"
+    ]
   }
 }
