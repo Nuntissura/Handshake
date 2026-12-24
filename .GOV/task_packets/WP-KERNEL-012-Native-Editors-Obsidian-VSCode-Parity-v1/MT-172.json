@@ -71955,5 +71955,14 @@
     "why": "0830 (PT010) stops with TransactionAuthorityRequired while the app stores the review and the verdict of the validator; the cause was not found by reading",
     "limits": "the trace patch goes into no head and is taken out afterwards, tree checked; it prints no login token, password or prompt text; the run is no proof for MT-172",
     "repair": "if the app is at fault: lanes-34, smallest change, nobody gains a right, independent GO, into head 11"
+  },
+  "host_lead_20261224_release_trace_build_0830_verdict_amendment_1": {
+    "by": "host lead",
+    "date": "2026-12-24",
+    "patch": "R/patches/trace-5-print-each-refusal-3.patch",
+    "sha256": "0c2f31f4bfee83abc4746a3159ecaa236d1c1d558c89521d09c3f4c9175efba7",
+    "difference": "it also holds the repair lanes-34 before its review, prints the result of the old check first and then goes on, so that one build shows the cause and the rest of the path",
+    "limits": "throwaway build, never in a head, no result of it counts for MT-172; lanes-34 needs its own independent GO and a run on head 11",
+    "likely_cause_by_reading": "publish_protected_role_evidence_consumption opens a transaction with the Owner's login and reads inside it with the validator's login, which the storage layer always refuses"
   }
 }
