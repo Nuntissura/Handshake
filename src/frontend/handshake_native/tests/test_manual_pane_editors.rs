@@ -978,19 +978,24 @@ fn id_audit_no_documented_author_id_missing_from_live_registry() {
             continue;
         }
         // A documented id containing a {placeholder} documents a PATTERN, not an address: the live id
-        // is prefix + a runtime value (a document id, a symbol entity id). Exact-matching such a row
-        // against the live set can NEVER succeed, so it was reported as an orphan forever while the
-        // product emitted the ids correctly. Check the PREFIX against the real prefix constant instead.
-        if let Some((prefix, _)) = row.author_id.split_once('{') {
-            let known_prefix = [
-                handshake_native::code_editor::note_refs_panel::ROW_AUTHOR_ID_PREFIX,
-                handshake_native::rich_editor::slash_commands::CODE_SYMBOL_RESULT_AUTHOR_ID_PREFIX,
-                "code-ref-chip-",
-            ]
-            .contains(&prefix);
+        // carries a runtime value (a document id, a symbol entity id). Fill in a sample value and
+        // require exactly the id one of the app's own functions returns for it.
+        if let Some((before, rest)) = row.author_id.split_once('{') {
+            let (_, after) = rest
+                .split_once('}')
+                .expect("a templated row closes its placeholder");
+            const SAMPLE: &str = "sample-id";
+            let documented = format!("{before}{SAMPLE}{after}");
+            let app_ids = [
+                handshake_native::code_editor::note_refs_panel::row_author_id(SAMPLE),
+                handshake_native::rich_editor::slash_commands::code_symbol_result_author_id(SAMPLE),
+                handshake_native::rich_editor::wikilinks::inline_view::code_ref_chip_author_id(
+                    SAMPLE,
+                ),
+            ];
             assert!(
-                known_prefix,
-                "AC-004: templated row {:?} has no matching live author_id prefix",
+                app_ids.contains(&documented),
+                "AC-004: templated row {:?} is not an id the app gives",
                 row.author_id
             );
             continue;

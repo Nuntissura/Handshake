@@ -1984,12 +1984,13 @@ fn no_todo_unimplemented_or_panic_on_wired_handlers() {
     // positives and zero signal. Top-level test modules are therefore skipped WHOLE.
     //
     // The skip is deliberately narrow so a real stub cannot hide behind it: it triggers only on a line that
-    // is EXACTLY `#[cfg(test)]` at column 0, and ends at the next line that is EXACTLY `}` at column 0 —
-    // the closing brace of that top-level module. Production code never sits inside a top-level
-    // `#[cfg(test)] mod`, so nothing reachable at runtime leaves the scan. An indented `#[cfg(test)]` (an
-    // inner item, or a single gated fn beside production code) is NOT matched and stays fully scanned.
+    // is EXACTLY `#[cfg(test)]` at column 0 whose item is a module that opens with a brace (`mod name {`),
+    // and ends at the next line that is EXACTLY `}` at column 0 — the closing brace of that module. Any
+    // other gated item (`mod name;`, `use ...;`, a gated fn) stays fully scanned, as does an indented
+    // `#[cfg(test)]`.
     for (name, src) in files {
         let mut in_test_module = false;
+        let mut after_cfg_test = false;
         for (lineno, line) in src.lines().enumerate() {
             if in_test_module {
                 if line == "}" {
@@ -1998,7 +1999,7 @@ fn no_todo_unimplemented_or_panic_on_wired_handlers() {
                 continue;
             }
             if line == "#[cfg(test)]" {
-                in_test_module = true;
+                after_cfg_test = true;
                 continue;
             }
             // Skip comment / doc lines — the forbidden macro NAMES legitimately appear in the AC-003
@@ -2006,6 +2007,13 @@ fn no_todo_unimplemented_or_panic_on_wired_handlers() {
             let trimmed = line.trim_start();
             if trimmed.starts_with("//") || trimmed.starts_with("///") {
                 continue;
+            }
+            if after_cfg_test && !line.starts_with("#[") {
+                after_cfg_test = false;
+                if line.starts_with("mod ") && line.ends_with('{') {
+                    in_test_module = true;
+                    continue;
+                }
             }
             for forbidden in ["todo!(", "unimplemented!(", "panic!("] {
                 assert!(

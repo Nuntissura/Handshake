@@ -290,11 +290,17 @@ fn assert_no_modal_contamination(tree: &serde_json::Value) {
     //
     // Matching author_id EXACTLY means a shell observer that merely names FEMS can no longer trip
     // this, while a genuinely mounted proposal dialog still does — it publishes this dialog id AND
-    // "role":"dialog", which the check below independently catches.
+    // "role":"dialog", which the check below independently catches. The "Propose to Memory" notice
+    // window is neither, so the ids of its status line and review buttons are listed too.
     for modal_author_id in [
         handshake_native::fems::memory_proposal::FEMS_PROPOSE_DIALOG_AUTHOR_ID,
         handshake_native::fems::memory_proposal::FEMS_PROPOSE_CONFIRM_AUTHOR_ID,
         handshake_native::fems::memory_proposal::FEMS_PROPOSE_CANCEL_AUTHOR_ID,
+        handshake_native::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID,
+        handshake_native::fems::memory_proposal::FEMS_REVIEW_STATUS_AUTHOR_ID,
+        handshake_native::fems::memory_proposal::FEMS_REVIEW_APPROVE_AUTHOR_ID,
+        handshake_native::fems::memory_proposal::FEMS_REVIEW_REJECT_AUTHOR_ID,
+        handshake_native::fems::memory_proposal::FEMS_REVIEW_REFRESH_RETRY_AUTHOR_ID,
     ] {
         assert!(
             !json_has_author_id(tree, modal_author_id),
