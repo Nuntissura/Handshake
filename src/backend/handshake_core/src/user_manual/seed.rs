@@ -4719,7 +4719,8 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
                  qwen35, not a llama model with a SentencePiece tokenizer, and not a llama GGUF with scaled \
                  positions (Llama 3.1 and later), which would answer differently under Candle. Where Candle \
                  does not open a file and llama.cpp does, the list offers `Use llama.cpp` \
-                 (settings.engine-profiles.model.<name>.llama-cpp).\n\
+                 (settings.engine-profiles.model.<name>.llama-cpp). Candle holds 4096 tokens of a llama GGUF, \
+                 prompt and answer together, and its profile is made for that.\n\
                  - GenieX: only the models of its own configuration (`Models of the GenieX provider`). Without it \
                  the page says why.\n\
                  - A model split over several files is listed once and no preset opens it. Projector files (mmproj) \

@@ -397,7 +397,10 @@ impl CandleQwen3GgufModel {
         };
         let layers = get("block_count")?;
         let hidden = get("embedding_length")?;
-        let context = get("context_length")? as usize;
+        let mut context = get("context_length")? as usize;
+        if llama {
+            context = context.min(crate::model_runtime::built_in_profile::CANDLE_LLAMA_GGUF_CONTEXT as usize);
+        }
         let heads = get("attention.head_count")?;
         let kv_heads = get("attention.head_count_kv")?;
         // A Llama file does not state the width of a head; it follows from the embedding.

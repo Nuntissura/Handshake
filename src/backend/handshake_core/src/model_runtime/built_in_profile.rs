@@ -9,6 +9,8 @@ use super::ModelCatalogEntry;
 
 const STANDARD_CONTEXT_LIMIT: u32 = 8_192;
 const STANDARD_MAX_TOKENS: u32 = 4_096;
+/// Candle's quantized Llama holds this many positions, however long the context of the file is.
+pub(crate) const CANDLE_LLAMA_GGUF_CONTEXT: u32 = 4_096;
 
 /// Why a loaded model can have no profile. The app has a sentence for each code.
 pub const CONTEXT_LENGTH_UNKNOWN: &str = "context_length_unknown";
@@ -46,8 +48,15 @@ pub(super) fn describe(entry: &ModelCatalogEntry) -> Option<Result<BuiltInModel,
     };
     let path = Path::new(&entry.artifact_path);
     let read = if engine == Engine::BuiltInLlamaCpp || starts_with_gguf(path) {
-        super::llama_cpp::gguf_loader::gguf_head(path)
-            .map(|head| (ModelFormat::Gguf, head.context_length, entry.artifact_sha256.clone()))
+        super::llama_cpp::gguf_loader::gguf_head(path).map(|head| {
+            let context = match head.architecture.as_deref() {
+                Some("llama") if engine == Engine::BuiltInCandle => {
+                    head.context_length.map(|length| length.min(CANDLE_LLAMA_GGUF_CONTEXT))
+                }
+                _ => head.context_length,
+            };
+            (ModelFormat::Gguf, context, entry.artifact_sha256.clone())
+        })
     } else {
         describe_safetensors(path, &entry.artifact_sha256)
             .map(|(context, digest)| (ModelFormat::Safetensors, context, digest))
