@@ -26,6 +26,9 @@ use crate::storage::knowledge::{
     NewKnowledgeSourceRoot,
 };
 use crate::storage::surreal::event_ledger::{append, prepare_event, LedgerBulkInsert};
+use crate::storage::surreal::owner_index_write::{
+    index_writer, stored_files, write_index_event, write_index_portion, IndexPortion, PortionSource,
+};
 use crate::storage::surreal::resource_authority::{OwnedIndexResource, ResourceKind};
 use crate::storage::surreal::SurrealDatabase;
 use crate::storage::Database;
@@ -52,6 +55,9 @@ use super::{new_ingestion_id, IngestionError, IngestionResult};
 
 /// How often one index batch may run.
 const INDEX_BATCH_ATTEMPTS: u32 = 5;
+
+/// How many files one transaction of a signed-in person writes.
+pub(crate) const INDEX_PORTION_FILES: usize = 20;
 
 /// Whether a failed index batch runs again. Two people who index at the same moment write the same workspace and
 /// account rows and can both create the node of a new module: the later batch is refused, and it succeeds once it
@@ -346,6 +352,27 @@ const PERSIST_CLEAN_INGESTION_BATCH: &str = persist_ingestion!("\
       last_index_receipt_event_id = $input.last_index_receipt_event_id, \
       updated_at = time::now() RETURN NONE; ");
 
+/// The same rows, written by the store owner after the rights were checked.
+const WRITE_INGESTED_PORTION: &str = "\
+    INSERT INTO knowledge_sources $new_sources RETURN NONE; \
+    FOR $source IN $stored_sources { UPDATE $source.id SET \
+      content_hash = $source.content_hash, size_bytes = $source.size_bytes, \
+      provenance = $source.provenance, permission_scope = $source.permission_scope, \
+      redaction_state = $source.redaction_state, parser_status = $source.parser_status, \
+      extraction_status = $source.extraction_status, stale = $source.stale, \
+      last_index_receipt_event_id = $source.last_index_receipt_event_id, \
+      updated_at = time::now() RETURN NONE; }; \
+    INSERT INTO knowledge_ingestion_receipts $receipts RETURN NONE; \
+    INSERT INTO knowledge_ingestion_spans $spans RETURN NONE;";
+
+#[derive(SurrealValue)]
+struct IngestedPortionBindings {
+    new_sources: Vec<CleanIngestionSourceRow>,
+    stored_sources: Vec<CleanIngestionSourceRow>,
+    receipts: Vec<CleanIngestionReceiptRow>,
+    spans: Vec<CleanIngestionSpanRow>,
+}
+
 pub(crate) fn prepare_code_nav_file(
     root_kind: KnowledgeRootKind,
     relative_path: &str,
@@ -548,14 +575,30 @@ impl IngestionEngine {
             .await?;
         }
 
-        self.append_receipt_event(
-            ctx,
-            KernelEventType::ValidationRecorded,
-            "knowledge_ingestion_run",
-            run_token,
-            json!({"kind":"ingestion_run_finished","workspace_id":root.workspace_id,"root_id":root.root_id,"run_token":run_token,"files_ingested":sources.len(),"source_ids":sources.iter().map(|(id, _)| id).collect::<Vec<_>>(),"stale_marked":stale_marked,"causation_id":start_event_id}),
-        )
-        .await?;
+        let source_ids = sources.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        let finished = self
+            .build_receipt_event(
+                ctx,
+                KernelEventType::ValidationRecorded,
+                "knowledge_ingestion_run",
+                run_token,
+                json!({"kind":"ingestion_run_finished","workspace_id":root.workspace_id,"root_id":root.root_id,"run_token":run_token,"files_ingested":sources.len(),"source_ids":source_ids,"stale_marked":stale_marked,"causation_id":start_event_id}),
+            )
+            .await?;
+        if let Some(writer) = index_writer() {
+            let mut attempt = 1;
+            loop {
+                let (_, event) = prepare_event(finished.clone())?;
+                match write_index_event(self.db.storage(), writer.clone(), source_ids.clone(), event).await {
+                    Err(error) if index_batch_may_run_again(attempt, &error) => {}
+                    result => break result?,
+                }
+                index_batch_pause(attempt).await;
+                attempt += 1;
+            }
+        } else {
+            self.db.append_kernel_event(finished).await?;
+        }
         Ok(sources)
     }
 
@@ -566,19 +609,28 @@ impl IngestionEngine {
         run_token: &str,
         prepared: &[&PreparedCodeNavFile],
     ) -> IngestionResult<Vec<(String, String)>> {
-        let mut attempt = 1;
-        loop {
-            match self
-                .persist_clean_code_nav_batch_once(ctx, root, run_token, prepared)
-                .await
-            {
-                Err(IngestionError::Storage(error))
-                    if index_batch_may_run_again(attempt, &error) => {}
-                result => return result,
-            }
-            index_batch_pause(attempt).await;
-            attempt += 1;
+        let size = if index_writer().is_some() {
+            INDEX_PORTION_FILES
+        } else {
+            prepared.len().max(1)
+        };
+        let mut sources = Vec::with_capacity(prepared.len());
+        for (number, portion) in prepared.chunks(size).enumerate() {
+            let mut attempt = 1;
+            sources.extend(loop {
+                match self
+                    .persist_clean_code_nav_batch_once(ctx, root, run_token, number, portion)
+                    .await
+                {
+                    Err(IngestionError::Storage(error))
+                        if index_batch_may_run_again(attempt, &error) => {}
+                    result => break result?,
+                }
+                index_batch_pause(attempt).await;
+                attempt += 1;
+            });
         }
+        Ok(sources)
     }
 
     async fn persist_clean_code_nav_batch_once(
@@ -586,20 +638,28 @@ impl IngestionEngine {
         ctx: &IngestionContext,
         root: &KnowledgeSourceRoot,
         run_token: &str,
+        portion_number: usize,
         prepared: &[&PreparedCodeNavFile],
     ) -> IngestionResult<Vec<(String, String)>> {
-        let existing_sources = self
-            .db
-            .list_knowledge_sources_for_root(&root.root_id)
-            .await?;
-        let existing_by_path = existing_sources
-            .into_iter()
-            .filter_map(|source| {
-                source
-                    .relative_path
-                    .map(|relative_path| (relative_path, source.source_id))
-            })
-            .collect::<std::collections::HashMap<_, _>>();
+        let writer = index_writer();
+        let existing_by_path = if writer.is_some() {
+            let paths = prepared
+                .iter()
+                .map(|file| file.relative_path.clone())
+                .collect();
+            stored_files(self.db.storage(), &root.root_id, paths).await?
+        } else {
+            self.db
+                .list_knowledge_sources_for_root(&root.root_id)
+                .await?
+                .into_iter()
+                .filter_map(|source| {
+                    source
+                        .relative_path
+                        .map(|relative_path| (relative_path, source.source_id))
+                })
+                .collect()
+        };
 
         let scope = crate::storage::surreal::current_record_user_scope();
         let mut owned_resources = Vec::new();
@@ -612,10 +672,10 @@ impl IngestionEngine {
                 .get(&file.relative_path)
                 .cloned()
                 .unwrap_or_else(|| new_knowledge_id("KSRC"));
-            if existing_by_path.contains_key(&file.relative_path) {
+            if writer.is_none() && existing_by_path.contains_key(&file.relative_path) {
                 write_fences.extend(index_write_fences(self.db.storage(), &source_id).await?);
             }
-            if !existing_by_path.contains_key(&file.relative_path) {
+            if writer.is_none() && !existing_by_path.contains_key(&file.relative_path) {
                 if let Some(resource) = self.db.storage().prepare_owned_index_resource(
                     ResourceKind::KnowledgeSource, &source_id, &root.workspace_id,
                 ).await.map_err(|_| IngestionError::Validation("HSK-403-PROTECTED-RESOURCE".into()))? {
@@ -722,7 +782,7 @@ impl IngestionEngine {
         )
         .aggregate("knowledge_ingestion_batch", run_token)
         .idempotency_key(format!(
-            "knowledge-ingestion-batch:{}:{run_token}",
+            "knowledge-ingestion-batch:{}:{run_token}:{portion_number}",
             root.root_id
         ))
         .source_component("knowledge_ingestion")
@@ -741,11 +801,11 @@ impl IngestionEngine {
             .build()
             .map_err(|error| IngestionError::Kernel(error.to_string()))?;
         let ledger_started = Instant::now();
-        let (stored_event, events) = if scope.is_some() {
+        let (stored_event, mut event) = if scope.is_some() {
             let (stored, write) = prepare_event(batch_event).map_err(IngestionError::from)?;
-            (stored, vec![LedgerBulkInsert::from(write)])
+            (stored, Some(write))
         } else {
-            (append(self.db.storage(), batch_event).await.map_err(IngestionError::from)?, Vec::new())
+            (append(self.db.storage(), batch_event).await.map_err(IngestionError::from)?, None)
         };
         tracing::info!(
             target: "handshake_core::code_nav_index",
@@ -806,7 +866,7 @@ impl IngestionEngine {
                 parser_status: "parsed".to_owned(),
                 extraction_status: "extracted".to_owned(),
                 stale: false,
-                last_index_receipt_event_id: if scope.is_some() { None } else { Some(event_receipt.clone()) },
+                last_index_receipt_event_id: if scope.is_some() && writer.is_none() { None } else { Some(event_receipt.clone()) },
             });
             receipt_rows.push(CleanIngestionReceiptRow {
                 id: receipt.clone(),
@@ -845,25 +905,61 @@ impl IngestionEngine {
                 });
             }
         }
-        let bindings = CleanIngestionBatchBindings {
-            owned_resources, events, write_fences, receipt_event: stored_event.clone(),
-            sources: source_rows,
-            receipts: receipt_rows,
-            spans: span_rows,
-        };
         let projection_started = Instant::now();
-        let _ = self
-            .db
-            .storage()
-            .with_data_operation(move |database| {
-                Box::pin(async move {
-                    database
-                        .query_values::<surrealdb::types::Value, _>(PERSIST_CLEAN_INGESTION_BATCH, bindings)
-                        .await
+        if let Some(writer) = writer {
+            let portion = IndexPortion {
+                workspace_id: Some(root.workspace_id.clone()),
+                sources: source_rows
+                    .iter()
+                    .map(|row| PortionSource {
+                        id: row.id.clone(),
+                        file: Some((row.root_id.clone(), row.relative_path.clone())),
+                        stored: existing_by_path.contains_key(&row.relative_path),
+                    })
+                    .collect(),
+                event: event.take(),
+                ..IndexPortion::default()
+            };
+            let (stored_sources, new_sources) = source_rows
+                .into_iter()
+                .partition(|row| existing_by_path.contains_key(&row.relative_path));
+            let bindings = IngestedPortionBindings {
+                new_sources,
+                stored_sources,
+                receipts: receipt_rows,
+                spans: span_rows,
+            };
+            write_index_portion(
+                self.db.storage(),
+                writer,
+                portion,
+                WRITE_INGESTED_PORTION,
+                bindings,
+            )
+            .await?;
+        } else {
+            let bindings = CleanIngestionBatchBindings {
+                owned_resources,
+                events: event.into_iter().map(LedgerBulkInsert::from).collect(),
+                write_fences,
+                receipt_event: stored_event.clone(),
+                sources: source_rows,
+                receipts: receipt_rows,
+                spans: span_rows,
+            };
+            let _ = self
+                .db
+                .storage()
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<surrealdb::types::Value, _>(PERSIST_CLEAN_INGESTION_BATCH, bindings)
+                            .await
+                    })
                 })
-            })
-            .await
-            .map_err(crate::storage::StorageError::from)?;
+                .await
+                .map_err(crate::storage::StorageError::from)?;
+        }
         tracing::info!(
             target: "handshake_core::code_nav_index",
             stage = "persist_clean_ingestion_batch.projection",
@@ -884,6 +980,21 @@ impl IngestionEngine {
         aggregate_id: &str,
         payload: serde_json::Value,
     ) -> IngestionResult<String> {
+        let event = self
+            .build_receipt_event(ctx, event_type, aggregate_type, aggregate_id, payload)
+            .await?;
+        let stored = self.db.append_kernel_event(event).await?;
+        Ok(stored.event_id)
+    }
+
+    async fn build_receipt_event(
+        &self,
+        ctx: &IngestionContext,
+        event_type: KernelEventType,
+        aggregate_type: &str,
+        aggregate_id: &str,
+        payload: serde_json::Value,
+    ) -> IngestionResult<NewKernelEvent> {
         let payload = scoped_index_payload(self.db.storage(), payload).await?;
         let mut builder = NewKernelEvent::builder(
             ctx.kernel_task_run_id.clone(),
@@ -897,11 +1008,9 @@ impl IngestionEngine {
         if let Some(correlation_id) = &ctx.correlation_id {
             builder = builder.correlation_id(correlation_id.clone());
         }
-        let event = builder
+        builder
             .build()
-            .map_err(|err| IngestionError::Kernel(err.to_string()))?;
-        let stored = self.db.append_kernel_event(event).await?;
-        Ok(stored.event_id)
+            .map_err(|err| IngestionError::Kernel(err.to_string()))
     }
 
     /// Close an ingestion pass with a durable terminal failure receipt. This
