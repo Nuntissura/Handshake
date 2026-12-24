@@ -73,12 +73,12 @@ legacy PostgreSQL utilities, SQLite utilities, a standalone `surreal.exe`, and `
 Windows installer: **WiX 4/5** (`handshake_native.wxs`). WiX is the field-standard MSI authoring toolkit,
 ships a built-in `HarvestDirectory` that pulls the whole staging tree into the MSI (no per-file edits
 when assets change), and produces a signed-installable `.msi`. NSIS is a documented alternative; the
-`build_installer.ps1` zip fallback is always available so the smoke can complete on any host.
+`build_installer.ps1 -ForceZip` produces a development zip so the smoke can complete on any host.
 
 ## Toolchain gating
 
 The real MSI build step in `build_installer.ps1` is gated on `wix` being available. When it is absent,
-the script produces `handshake-setup.zip` (a single self-contained artifact) instead of faking an `.msi`.
+the script fails. Only `-ForceZip` produces a zip, named `handshake-development-unsigned.zip`.
 
 ## Build the MSI on a WiX-equipped host
 
@@ -124,7 +124,8 @@ font is caught:
 - Repo-pinned Rust toolchain, `cargo` on PATH.
 - PowerShell 7 (`pwsh`) for `build_installer.ps1`.
 - A writable project-allocated `Handshake_Artifacts` root; the script derives the release target.
-- OPTIONAL: WiX 4/5 (`dotnet tool install --global wix`) for the `.msi`. Absent it, the script emits a zip.
+- WiX 4/5 (`dotnet tool install --global wix`) for the `.msi`. Absent it, the script fails unless
+  `-ForceZip` asks for the unsigned development zip.
 - No database server toolchain is a prerequisite. SurrealDB compiles into `handshake_core.exe`.
 
 </topic>
