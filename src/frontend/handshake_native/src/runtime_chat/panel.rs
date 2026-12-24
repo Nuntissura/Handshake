@@ -371,9 +371,13 @@ impl RuntimeChatPanel {
         route.wants_folder()
     }
 
-    pub(crate) fn offer_folder(&mut self, folder: String, stands_in: bool) {
+    pub(crate) fn take_folder_choice(&mut self) -> bool {
+        self.route.as_mut().is_some_and(ChatRoute::take_folder_choice)
+    }
+
+    pub(crate) fn offer_folder(&mut self, folder: String) {
         if let Some(route) = &mut self.route {
-            route.offer_folder(folder, stands_in);
+            route.offer_folder(folder);
         }
     }
 

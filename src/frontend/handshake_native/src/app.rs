@@ -39735,31 +39735,30 @@ impl HandshakeApp {
                 shared.active_pane_id = self.active_pane.clone();
                 shared.result_open_completion = find_result_open_completion;
             }
+            // Both chats begin in the folder of the workspace, when it has one. Without one the person chooses it
+            // in the dialog of FILE > Open Workspace.
+            let chosen_in_chat = self.runtime_chat_panel.lock().is_ok_and(|mut panel| panel.take_folder_choice());
+            let chosen_in_operator_chat =
+                self.operator_chat_inventory_refresh.as_ref().is_some_and(|chat| chat.take_folder_choice());
+            if chosen_in_chat || chosen_in_operator_chat {
+                self.open_workspace_root_dialog();
+            }
             // MT-098: keep Runtime Chat visually aligned with the live app theme and with the open workspace.
             let open_workspace = self.workspace_activation_is_admitted().then_some(self.active_project_id.as_str());
             let chat_wants_folder = self.runtime_chat_panel.lock().is_ok_and(|mut panel| {
                 panel.set_palette(palette.clone());
                 panel.set_workspace(open_workspace)
             });
-            // Both chats begin in the folder of the workspace. Without one they show the person's Documents
-            // folder, which is there already and can be changed.
             let operator_chat = self.operator_chat_inventory_refresh.as_ref().filter(|chat| {
                 open_workspace.is_some_and(|workspace| chat.wants_folder(workspace))
             });
             if chat_wants_folder || operator_chat.is_some() {
-                let folder = match self.active_workspace_root_text() {
-                    Ok(folder) => Some((folder, false)),
-                    Err(WorkspaceRootError::Missing { .. }) => dirs::document_dir()
-                        .filter(|folder| folder.is_dir())
-                        .and_then(|folder| Some((folder.to_str()?.to_owned(), true))),
-                    Err(_) => None,
-                };
-                if let Some((folder, stands_in)) = folder {
+                if let Ok(folder) = self.active_workspace_root_text() {
                     if let (Some(chat), Some(workspace)) = (operator_chat, open_workspace) {
-                        chat.offer_folder(workspace, folder.clone(), stands_in);
+                        chat.offer_folder(workspace, folder.clone());
                     }
                     if let Ok(mut panel) = self.runtime_chat_panel.lock() {
-                        panel.offer_folder(folder, stands_in);
+                        panel.offer_folder(folder);
                     }
                 }
             }

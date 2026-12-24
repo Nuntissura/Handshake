@@ -29,6 +29,10 @@ pub const MODEL_PICKER_AUTHOR_ID: &str = "operator-chat.picker.model";
 pub const WORKTREE_SELECTION_AUTHOR_ID: &str = "operator-chat.picker.folder";
 /// Compatibility alias for existing in-process proofs and external clients.
 pub const FOLDER_PICKER_AUTHOR_ID: &str = WORKTREE_SELECTION_AUTHOR_ID;
+const CHOOSE_FOLDER_AUTHOR_ID: &str = "operator-chat.picker.choose-folder";
+/// What an empty folder field of a chat is for.
+pub(crate) const FOLDER_PURPOSE: &str = "The folder a model may work in.";
+pub(crate) const CHOOSE_FOLDER_WIDTH: f32 = 120.0;
 pub const PROMPT_INPUT_AUTHOR_ID: &str = "operator-chat.input.prompt";
 pub const LAUNCH_AUTHOR_ID: &str = "operator-chat.action.launch";
 pub const REFRESH_MODELS_AUTHOR_ID: &str = "operator-chat.action.refresh-models";
@@ -351,19 +355,19 @@ impl FolderCheck {
     }
 }
 
-/// The folder of the workspace, offered once to a chat whose folder field is still empty. While the
-/// workspace has none, another folder stands in; the workspace's own replaces it unless it was changed.
+/// The folder of the workspace, offered once to a chat whose folder field is still empty.
 #[derive(Default)]
 pub(crate) struct FolderOffer {
     given: bool,
     asked: Option<Instant>,
-    stand_in: Option<String>,
+    /// "Choose folder" was pressed and the shell has not opened the folder dialog yet.
+    choosing: bool,
 }
 
 impl FolderOffer {
     /// Whether the shell should look for the folder now; at most once in two seconds.
     pub(crate) fn wanted(&mut self, folder: &str) -> bool {
-        if self.given || !self.untouched(folder)
+        if self.given || !folder.is_empty()
             || self.asked.is_some_and(|asked| asked.elapsed() < Duration::from_secs(2))
         {
             return false;
@@ -372,17 +376,20 @@ impl FolderOffer {
         true
     }
 
-    pub(crate) fn give(&mut self, field: &mut String, folder: String, stands_in: bool) {
-        if !self.given && self.untouched(field) {
-            self.stand_in = stands_in.then(|| folder.clone());
-            self.given = !stands_in;
+    pub(crate) fn give(&mut self, field: &mut String, folder: String) {
+        if !self.given && field.is_empty() {
             *field = folder;
+            self.given = true;
         }
     }
 
-    /// Nobody has written into the field.
-    fn untouched(&self, folder: &str) -> bool {
-        self.stand_in.as_deref().map_or(folder.is_empty(), |stand_in| folder == stand_in)
+    /// The person wants to choose the folder of an empty field: the workspace gets it, and it is offered again.
+    pub(crate) fn choose(&mut self) {
+        *self = Self { choosing: true, ..Self::default() };
+    }
+
+    pub(crate) fn take_choice(&mut self) -> bool {
+        std::mem::take(&mut self.choosing)
     }
 }
 
@@ -1472,11 +1479,15 @@ impl EngineProfileInventoryRefresh {
         })
     }
 
-    pub(crate) fn offer_folder(&self, workspace_id: &str, folder: String, stands_in: bool) {
+    pub(crate) fn take_folder_choice(&self) -> bool {
+        self.state.lock().is_ok_and(|mut state| state.folder_offer.take_choice())
+    }
+
+    pub(crate) fn offer_folder(&self, workspace_id: &str, folder: String) {
         if let Ok(mut state) = self.state.lock() {
             let state = &mut *state;
             if state.workspace_id == workspace_id && !state.pending_launch {
-                state.folder_offer.give(&mut state.folder, folder, stands_in);
+                state.folder_offer.give(&mut state.folder, folder);
             }
         }
     }
@@ -2636,8 +2647,11 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             ui.add_enabled_ui(!state.pending_launch, |ui| {
             // Focus-safe folder/worktree injection; this is an ordinary text
             // field and never invokes a native foreground picker.
-            ui.horizontal(|ui| {
+            let empty = state.folder.is_empty();
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Folder / worktree");
+                // The field leaves room for the button beside it.
+                let width = if empty { (ui.available_width() - CHOOSE_FOLDER_WIDTH).clamp(80.0, 360.0) } else { 360.0 };
                 labelled_text_edit(
                     ui,
                     ctx.egui_id,
@@ -2645,9 +2659,17 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     "Working directory",
                     &mut state.folder,
                     false,
-                    360.0,
+                    width,
                 );
+                if empty && labelled_button(ui, CHOOSE_FOLDER_AUTHOR_ID, "Choose folder") {
+                    crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), CHOOSE_FOLDER_AUTHOR_ID);
+                    state.folder_offer.choose();
+                    ui.ctx().request_repaint();
+                }
             });
+            if empty {
+                ui.label(FOLDER_PURPOSE);
+            }
 
             let state = &mut *state;
             if state.folder_check.is_missing(&state.folder) {

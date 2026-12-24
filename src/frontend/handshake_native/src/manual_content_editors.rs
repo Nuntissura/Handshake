@@ -570,7 +570,8 @@ backend client. Nothing the editors emit bypasses handshake_core."
         + " A message in Runtime Chat starts one chat run in the chosen folder (POST /operator-chat/launch), and the \
 answer is the stored text of that run. Without a sign-in a send only probes POST /chat, which does not exist, \
 and returns EndpointMissing. The folder field of both chats starts with the folder of the workspace (FILE > \
-Open Workspace); a workspace without one shows the Documents folder. The model works in the folder the field names."
+Open Workspace). A workspace without one leaves the field empty; \"Choose folder\" beside it (runtime-chat-choose-folder, \
+operator-chat.picker.choose-folder) opens the same dialog. The model works in the folder the field names."
 }
 
 fn navigation_paths_body() -> String {

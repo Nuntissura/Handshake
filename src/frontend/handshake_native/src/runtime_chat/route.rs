@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 use crate::operator_chat_pane::{
     launch_refusal_reason, usable_models, FolderCheck, FolderOffer, LaunchCell, ModelsCell,
     OperatorChatBackend, OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell,
-    NO_MODEL_HINT,
+    CHOOSE_FOLDER_WIDTH, FOLDER_PURPOSE, NO_MODEL_HINT,
 };
 use crate::theme::HsPalette;
 
 const CHOOSE_MODEL_AUTHOR_ID: &str = "runtime-chat-choose-model";
 const FOLDER_AUTHOR_ID: &str = "runtime-chat-folder";
+const CHOOSE_FOLDER_AUTHOR_ID: &str = "runtime-chat-choose-folder";
 const NOTE_AUTHOR_ID: &str = "runtime-chat-note";
 /// The answer is stored with the end of the turn. A read that comes too early is repeated.
 const READS: u8 = 4;
@@ -106,8 +107,12 @@ impl ChatRoute {
         self.open && self.folder_offer.wanted(&self.folder)
     }
 
-    pub(super) fn offer_folder(&mut self, folder: String, stands_in: bool) {
-        self.folder_offer.give(&mut self.folder, folder, stands_in);
+    pub(super) fn take_folder_choice(&mut self) -> bool {
+        self.folder_offer.take_choice()
+    }
+
+    pub(super) fn offer_folder(&mut self, folder: String) {
+        self.folder_offer.give(&mut self.folder, folder);
     }
 
     pub(super) fn active_generation(&self) -> Option<u64> {
@@ -356,18 +361,36 @@ impl ChatRoute {
                     }
                 }
             }
-            ui.horizontal(|ui| {
+            let empty = self.folder.is_empty();
+            ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new("Folder").color(palette.text));
+                // The field leaves room for the button beside it.
+                let width = if empty { (ui.available_width() - CHOOSE_FOLDER_WIDTH).max(80.0) } else { f32::INFINITY };
                 let folder = ui.add(
                     egui::TextEdit::singleline(&mut self.folder)
                         .id_salt(FOLDER_AUTHOR_ID)
-                        .desired_width(f32::INFINITY),
+                        .desired_width(width),
                 );
                 ui.ctx().accesskit_node_builder(folder.id, |node| {
                     node.set_author_id(FOLDER_AUTHOR_ID.to_owned());
                     node.set_label("Folder in which the model works".to_owned());
                 });
+                if empty {
+                    let choose = ui.button("Choose folder");
+                    crate::accessibility::emit_interactive_node(ui.ctx(), choose.id, CHOOSE_FOLDER_AUTHOR_ID);
+                    if choose.clicked() {
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                            ui.ctx(),
+                            CHOOSE_FOLDER_AUTHOR_ID,
+                        );
+                        self.folder_offer.choose();
+                        ui.ctx().request_repaint();
+                    }
+                }
             });
+            if empty {
+                ui.label(egui::RichText::new(FOLDER_PURPOSE).color(palette.text));
+            }
         });
         if read {
             crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
