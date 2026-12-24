@@ -25,7 +25,7 @@
     {
       "id": "P1",
       "name": "Manage notes and working shortcuts",
-      "state": "ASSIGNED",
+      "state": "WRITTEN_AND_REVIEWED_NOT_BUILT",
       "done_when": [
         "a note and a canvas can be made, deleted with a way back, and put into a folder by click and by drag",
         "every shortcut that a menu shows works, and a changed shortcut applies"
@@ -44,7 +44,7 @@
     {
       "id": "P3",
       "name": "Open and manage code files without losing work",
-      "state": "ASSIGNED",
+      "state": "WRITTEN_AND_REVIEWED_NOT_BUILT",
       "done_when": [
         "folder tree, Open File, new, rename and delete to the Recycle Bin",
         "quitting or a crash never loses unsaved code",
@@ -55,37 +55,50 @@
     {
       "id": "P4",
       "name": "Code typing and colours",
-      "state": "NEXT"
+      "state": "ASSIGNED"
     },
     {
       "id": "P5",
       "name": "Vault import and export",
-      "state": "NEXT"
+      "state": "WRITTEN_AND_REVIEWED_NOT_BUILT"
     },
     {
       "id": "P6",
       "name": "Terminal; MT-100 is marked passed although the command always fails",
-      "state": "NEXT"
+      "state": "ASSIGNED"
     },
     {
       "id": "P7",
       "name": "Source control and Problems",
-      "state": "NEXT"
+      "state": "ASSIGNED"
     },
     {
       "id": "P8",
       "name": "Split panes, with MT-200 and MT-212",
-      "state": "NEXT"
+      "state": "ASSIGNED"
     },
     {
       "id": "P9",
       "name": "Search and switcher",
-      "state": "NEXT"
+      "state": "ASSIGNED"
     },
     {
       "id": "P10",
       "name": "Later list of the study: debugger, tasks, version history, spell check, page preview, callouts and others",
       "state": "KEPT_NOT_DROPPED"
+    },
+    {
+      "id": "P11",
+      "name": "Live board of running AI sessions in the native app",
+      "state": "NEXT",
+      "owner": "WP-KERNEL-004 MT-205 (its own contract still says verdict PENDING)",
+      "why": "built only in the old web app; the native page Open Swarm Board is an empty placeholder",
+      "done_when": [
+        "one card per live session with its state and provider, grouped by run, and a session can be stopped",
+        "handoffs, recovery checkpoints and leases are really recorded and shown"
+      ],
+      "until_then": "the page shows latest and earlier runs from the existing routes and says that live control is not there yet",
+      "before": "the old web app is retired"
     }
   ],
   "note_autosave": "with a4e028173df4e211f (after-172-10), because that agent holds the note save code"
