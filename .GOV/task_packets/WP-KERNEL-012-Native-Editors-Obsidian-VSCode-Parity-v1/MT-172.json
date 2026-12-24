@@ -68126,5 +68126,23 @@
     "final_compile_40d100f1": "Clean, 742 s, r51/b7-40d100f1/b7.json sha256 94e8f9ebe13d6825ff0290b5489e3f4848140d60fcb237442c6eceecf9a11077. Not a validator verdict.",
     "consequence": "No new build, test round, publication or verdict on this computer until the memory is tested or runs at its standard speed. Programs built before that serve no proof and are not given to the Operator; the production build of 40d100f1 is made again. Whether the clean compile is repeated is decided after the test.",
     "evidence_to_keep": "C:/.temp/WP-KERNEL-012/team-b/target/debug/deps handshake_core-d1331680a39271c2 cgu.02 and cgu.10; r52/el3/build-lib.log, build-lib-crash-1.*"
+  },
+  "host_lead_20261224_memory_fault_confirmed_continue": {
+    "recorded_by": "host lead",
+    "measured": "Own check program, WP-KERNEL-012/memory-check. 85 GiB, 17 threads, 26 passes: 19 wrong places. 80 GiB, 2 threads, 12 passes: 15. 84 GiB, 6 threads, 25 passes: 26. Always the same bit of a 64-bit word (0x0000000800000000), never the same place twice in the first run, wrong until written again. About one wrong bit per 50 to 120 GiB written, no better under light load. The flipped bit of the test build is the same bit of its byte.",
+    "operator_quotes": [
+      "i feel this is just another test to solve nothing; if you suspect the memory then work arround it",
+      "memory is expensive i will not remove it, i can not afford new unless you pay for it"
+    ],
+    "decision": "The hold of host_lead_20261224_suspected_memory_fault ends. No further memory test. Work goes on on this computer.",
+    "rules": [
+      "A build that ends with a rustc crash (0xc0000005) or a missing linker symbol without a compile error may be repeated unchanged, at most three times per step, each time recorded.",
+      "A test that is red runs once more; both results are reported. Red twice counts as red. No red is explained by the memory without that.",
+      "The production build of 40d100f1 runs again under host_lead_20261224_production_build_40d100f1_release into the same target folder. It serves the screen checks. Before the final verdict a second production build is compared with it, or it is made again after the memory runs at its standard speed.",
+      "The test build of tree 75a65228 runs again under host_lead_20261224_backend_test_build_75a65228_release; its tests follow as selected.",
+      "The clean final compile of 40d100f1 stands and is not repeated: a flipped bit does not turn a faulty program into zero reported errors except by an unlikely coincidence.",
+      "Used one-time folders and logs are renamed, not deleted."
+    ],
+    "validator": "The independent validator is told of this fault and decides what it means for the evidence."
   }
 }
