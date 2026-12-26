@@ -3354,6 +3354,15 @@
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
   "host_lead_20261226_native_adapter_static": {
+    "source_result": {
+      "commit": "c5a80d6224f9ac45b2038ef8d2255a60ce594419",
+      "tree": "cde2f96ec3c29cdea59ba8c86270a3bb0ce712d7",
+      "review": "Approved and verified pushed. All 24 source postimages match the reviewed ee09d720 patch after reinserting only the five permitted attributes in memory. Two generated locks complete the 26 paths. No test or compiler result inferred.",
+      "native": "Resolver PID 108332 exit 0. 635 to 640, blob 6a52ad8d098c24df494d8e4509716b7c02cd05ae SHA256 94025136c9197879684aa181353b93a6e794db4e5c0f36090f76ff45bd836ed6.",
+      "composition": "Resolver PID 104464 exit 0. 1045 to 1050, blob 20ace6fe59473aca83a200a8f197fb75dd349a70 SHA256 c15f02adfd5baa318ecd1bcf2cd49e7e66de88e653f1996c21f3a6d1c66556ee.",
+      "verification": "Independent inverse recovered both entire prior graphs after removing the four Native edges and five local packages. Added nodes match the port graph excluding dev-only Kumihimo and qualifying composition base64 0.22.1. D slot released 05:50:02Z.",
+      "impact": "All 20 PT039 predecessor paths from MT-172 PT002 to PT006 remain unchanged from dcbc0ff83 and 81bf55af4. UserManual 2.0.65 adds the Argus workflow to the seed and Native manual. Core source and MT013 inputs changed. Preserve separate stable Core admission, independent manual, migration and runtime proof."
+    },
     "prepublication_delta": "Before publication /root/settings alone may remove exactly the five newly introduced #![allow(unused_imports)] attributes in src/frontend/handshake_native/src/mcp/{action,argus,server,session,tools}.rs relative to the reviewed ee09d720af6774be68590dc6de98954c376b399d8b4f800829127c84b6c1c16e patch. Require independent recheck against that patch and both lock deltas. No other change, test edits or warning suppressions under this allowance.",
     "authority": "Conditional HP215-STATIC compiler release only under packet.json#/operator_delegation_20261221. Separate lead GO required after independent review of applied adapter and both lock inverses, scoped product commit, push and exact remote SHA and tree readback. Freeze the verified clean candidate from #/host_lead_20261226_native_adapter_handover through postchecks.",
     "owner": "/root/settings alone on physical D via slot.sh, owner root-settings-mt215-native-check. Use only warm WP t. Preserve fresh evidence under MT-215/root-settings-mt215-native-check. No competing compiler, proof job or target walk.",
