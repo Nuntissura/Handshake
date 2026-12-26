@@ -1017,6 +1017,12 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261227_shared_native_7645a75cd": {
+    "review": "Independent IV PASS limited to locked Native graph and compiler on 7645a75cd164168b5dcaec3e489c4e7a48514380 tree c4b620af494fe72eeeb2847ba0255ab657c852c9. MT-217/root-tooling-native-editors/7645a75cd/closure.json SHA256 d4f2e910048dca99e68d9e5206434ab6bcdab238a9cb5802d699ab3519c68e88, 18/18 digests verified, 21 input hashes unchanged. GP 7fc78c708, retain unfiltered residuals.",
+    "graph": "Tree PID32392 exit 0. Graph 1097 to 1100 lines, exact inverse. No preexisting edge, feature or pin changes.",
+    "compiler": "Check PID22036 exit 0 in 1m54s. Explicitly checked handshake_app_state_document_lifecycle, handshake_code_editor_panels_model and handshake_rich_editor_embed_model. 36 unchanged diagnostics and nine summaries. Scheduling 32/5/2 for all 2 + 135 observed children. D released 00:20:16 local.",
+    "limits": "No test execution, Core compile, manual validation, runtime, MT013 or whole verdict. Preserve all remaining gates and prior evidence."
+  },
   "host_lead_20261227_editors_host_publication": {
     "publication": "Lead verified GitHub 08bc9e8eeb56e19d6a4de4ac500890fb5e8ca98e tree 7b3f5267a4b94b5befcd99428f2509ae25fbda70 on 2ed3eca7b. Six exact paths +47/-98 under 22e4a3d5b. GP 0c8d8238b.",
     "review": "IV source and lock review CLEAR. MT-217/root-tooling-native-editors/2ed3eca7b/closure.json SHA256 4b85c952f7c050725a34330a620ff33a3d672ac7a1ba84fc6479236618db0e6a, 22/22 digests and byte-exact inverses for Native 641 to 643 and composition 1051 to 1053. D released 00:02:24 local. Preexisting MT088 tracked separately under 2774d0546. Shared compiler pending. No runtime or verdict."

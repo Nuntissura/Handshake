@@ -2622,6 +2622,7 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261227_shared_native_7645a75cd": "Shared Native graph and compiler only per MT-217.json#/host_lead_20261227_shared_native_7645a75cd. All remaining proof obligations preserved.",
   "host_lead_20261227_notes_save_conflict_publication": {
     "publication": "Lead verified GitHub f0d7308702df2be4dfc45f365f8b8204c384c409 tree 03c0acdc7178ad62c5930e81d5ae71c8e5642fdc on e5f78b71a under d023b44c5. GP d402b2137.",
     "review": "Independent IV CLEAR for four postimages, Native 643 to 644 and composition 1053 to 1054 exact inverses, and manual MT088 audit 290 + 6. MT-218/root-settings-notes-save/e5f78b71a/closure.json SHA256 eddb0d4786b2a0148b8480b6550f91626626efe2867015811b4cfec2d059030f. Shared compiler pending separate manual correction and authorization. No runtime or MT verdict."

@@ -2091,6 +2091,7 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261227_shared_native_7645a75cd": "Shared Native graph and compiler only per MT-217.json#/host_lead_20261227_shared_native_7645a75cd. All remaining proof obligations preserved.",
   "host_lead_20261227_editors_host_publication": "Source and lock review only per MT-217.json#/host_lead_20261227_editors_host_publication. Shared compiler pending. Preserve MT088 and all existing obligations.",
   "host_lead_20261226_s5a_editors_host_draft": "Shared writer renewal for /root/tooling only per MT-217.json#/host_lead_20261226_s5a_editors_host_draft. One combined artifact draft only. No application or proof transfer.",
   "host_lead_20261226_s5a_panels_model_result": {
