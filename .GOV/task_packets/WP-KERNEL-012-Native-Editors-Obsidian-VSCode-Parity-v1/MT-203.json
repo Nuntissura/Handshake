@@ -1552,6 +1552,16 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_extent_preparation": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Prepare isolated non-GPU evidence only after verified push and safe disk window. No active batch interruption.",
+    "owner": "/root/backend",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-203/root-backend-extent",
+    "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
+    "export": "Exclusive new files only. Export the exact 65 tracked files in src/frontend/handshake_native/vulkan-renderer subtree b851f931766fb367abf8730c282a46adcb40bf81 to handshake_native/vulkan-renderer under the owner root. Preserve parent handshake_native/.cargo/config.toml 057e6d90990ddd600ab080b14179d54e244733ed and unchanged leaf config, profile and lock. Record hashes and provenance under the same root.",
+    "test": "In the isolated copy only, preserve every original line and insert exactly the 15 missing donor lines after swapchain.rs:477. Resulting method at lines 446-507 must equal the external 1902-byte method under #/host_lead_20261226_fixed_extent/detached_test. Verify removal of just the inserted lines restores the candidate blob. No product edits or replaced tests.",
+    "preserve": "Before possible warm reuse, read only C:/.temp/WP-KERNEL-012/team-a/target/debug and preserve copies under retained/ with relative names. Only deps/handshake_vulkan_renderer-0f143c2c39c35f88.{exe,pdb,d} and four existing ordinary files of .fingerprint/handshake-vulkan-renderer-0f143c2c39c35f88. Require source and copy hash/size equality and unchanged originals. No hardlinks. Prior exe SHA256 d3147ede33faa8e8dad6e882e632ba43e04cac5bf21d427d18ff7cd3f3f2b547 is not candidate proof.",
+    "limits": "WPV independently reconciles exact prepared inputs. No C writes, slot acquisition, build, launch, runtime, GPU, cleanup, status or verdict. Separate authority required for any execution."
+  },
   "host_lead_20261226_fixed_extent": {
     "closed_at_commit": "81bf55af406707520c44950c94d54a0beedc3394",
     "tree": "ab08dbd046286642e0edbd2fcbf26975fe10fa69",
