@@ -11,7 +11,7 @@ precedence: 'on conflict CODEX, role profile, WP contract, WP-STATE, MT win; cor
 scope: wp
 assignment: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 parent: null
-generation: 791
+generation: 792
 confirm_binding:
   ref: product_worktree_dir
 refs:
@@ -600,7 +600,7 @@ steps:
 - {id: GP-579, role: builder, at: before_dispatch, do: verify actual supervisor and child settlement separately; preserve unknown exits and no automatic Cargo repeat, check: {type: confirm}, source: 'infra: scheduled host exited0xC000013A; Cargo0 all485 survived; wrapper numeric and finalization absent', state: active}
 - {id: GP-580, role: builder, at: before_round, do: confirm ten schema lib-test compile errors repaired and causal authority assertions preserved, check: {type: confirm}, source: 'schema99684 exit101: stale cfgtest adapters, authority callers, resource variants and proof control', state: retired}
 - {id: GP-581, role: builder, at: before_round, do: confirm selected Native inputs exclude Core; require ten repaired cfgtest errors before Core schema rerun, check: {type: confirm}, source: 'schema99684 exit101: Core-specific errors; disjoint Native graph must remain separately verifiable', state: active}
-- {id: GP-582, role: builder, at: before_round, do: verify Native cfgtest helper qualifies the actual crate MCP action constant, check: {type: file, path: ../wtc-WP-KERNEL-012/src/frontend/handshake_native/src/mcp/server.rs, contains: 'receipt_slots: Arc::new(tokio::sync::Semaphore::new(crate::mcp::action::DEFAULT_ACTION_CAPACITY))'}, source: 'Native93535 exit101 E0433: test_state super resolves server instead of mcp', state: active}
+- {id: GP-582, role: builder, at: before_round, do: verify Native cfgtest helper qualifies the actual crate MCP action constant, check: {type: file, path: ../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1/src/frontend/handshake_native/src/mcp/server.rs, contains: 'receipt_slots: Arc::new(tokio::sync::Semaphore::new(crate::mcp::action::DEFAULT_ACTION_CAPACITY))'}, source: 'Native93535 exit101 E0433: test_state super resolves server instead of mcp', state: active}
 - {id: GP-583, role: builder, at: before_round, do: verify source inspection paths from actual tracked inventory before reads, check: {type: confirm}, source: 'infra: Core02 snapshot succeeded but postcapture inspection guessed producer test directory', state: active}
 - {id: GP-584, role: builder, at: before_round, do: verify changed host admission after Core02 allocation failure before another compiler attempt, check: {type: confirm}, source: 'Core02 rustc allocation76176 failed os1453 quota; no schema test executed, source7582 drift0', state: active}
 - {id: GP-585, role: builder, at: before_round, do: verify session UUID conversion and existing candidate run argument before canonical Core rerun, check: {type: confirm}, source: Core03 actual101 E0599 session as_str and E0061 missing fifth candidate_run; no schema test ran, state: active}
