@@ -2091,6 +2091,13 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261226_s5a_panels_model_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/storage may create one exclusive unpublished unapplied draft Handshake_Artifacts/WP-KERNEL-012/MT-216/panels-model-12aa9adfa.patch, verified absent. Base 12aa9adfa99a67f0009e1663fdfae2a2140bba62.",
+    "paths": "Under src/frontend/handshake_code_editor only Cargo.toml e3731c8e4d4c40d1c33a38e94fe2aa13751b1539 add member and absent panels_model/Cargo.toml and panels_model/src/lib.rs for std-only handshake_code_editor_panels_model.",
+    "completion": "Source src/frontend/handshake_native/src/code_editor/editor_view.rs 3f7d73ffe9acc092d838d7b3542908cceabd605b lines 69-114. CompletionState<Item, Anchor> preserves items, selected_index, anchor and wrap, empty and clamp behavior. Default requires only Anchor: Default, no Item bound.",
+    "identity": "Source src/frontend/handshake_native/src/code_editor/panel.rs f7fdf49a8e9252420eede83175be5530c9064d73 lines 1613-1621 CodeIntelligenceRequestIdentity and request freshness and delivery generation predicates. Preserve lazy short-circuit order generation, revision, cursor, URI, workspace. Query is payload only. Allow equal delivery generation.",
+    "limits": "Independent review and separate release before application. No asset logic, checkout or host edits, tests, Gameplan, locks, commands, builds, application or verdict. S4 KG03 hold, remaining S5 scope and proof obligations unchanged."
+  },
   "host_lead_20261226_s3_release": {
     "closed_at_commit": "99add2e8aa7b091b42e0caa42597a3698b91a4b8",
     "tree": "c4d828338a059831b1d45282db1861acbbc484c7",
