@@ -1018,6 +1018,13 @@
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
   "host_lead_20261226_s2_selection_release": {
+    "closed_at_commit": "903bc730e6d098de7648150e73bae5f08c74a4ab",
+    "precise_correction": {
+      "cargo_exit": 0,
+      "lock_blob": "205b2c4a4ab96f2c6009fd6ce6cd41d4c48bff41",
+      "lock_sha256": "19008c1f1f40a3b0d88d77dc3cebdeae1fd2f8e798d961724930fb4f2fc9b9ad",
+      "result": "Verified four scoped paths, clean GitHub readback. Lead reports WPV source and lock review clear. All 28 packages accounted for, both prior records exact, 26 reachable additions. unicode-segmentation is 1.13.3 and both pinned assets match. No host handover, compiler, runtime or MT verdict."
+    },
     "rebound_candidate": "ddca2c6ae203ebaeea5a91a309442a578120c9ab",
     "first_resolution": {
       "candidate": "99add2e8aa7b091b42e0caa42597a3698b91a4b8",

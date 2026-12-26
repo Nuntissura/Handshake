@@ -4080,8 +4080,9 @@
         "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
-    "pushed_candidate": "ddca2c6ae203ebaeea5a91a309442a578120c9ab",
-    "tree": "bd9922b892361a27286538362a3f51b06f89252a",
+    "pushed_candidate": "903bc730e6d098de7648150e73bae5f08c74a4ab",
+    "tree": "d06e7695bbcdce66032751c8a601c0486c193544",
+    "mt217_s2": "MT-217.json#/host_lead_20261226_s2_selection_release. Standalone source and precise lock review only. Host handover pending.",
     "mt215_s6": "MT-215.json#/host_lead_20261226_mcp_wire_release. Standalone source and lock review only. Native adapter patch remains unapplied.",
     "mt216_s3": "MT-216.json#/host_lead_20261226_s3_release. Source review only. Changed Native and MT-013 inputs.",
     "mt215_action": {
