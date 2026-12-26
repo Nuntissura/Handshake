@@ -1,9 +1,9 @@
 # MT-215 supplemental private binding comparison. Unarmed until independent admission.
-candidate = ""
-owner = ""
-reserve_bytes = 0
-io_reserve_bytes = 0
-jobs = 0
+candidate = "81bf55af406707520c44950c94d54a0beedc3394"
+owner = "team-b"
+reserve_bytes = 1000000000
+io_reserve_bytes = 2000000000
+jobs = 4
 # A previous run directory name and the digest of its completed receipt authorize
 # reuse of verified greens only. A partial failure automatically selects its gaps.
 previous = ""
