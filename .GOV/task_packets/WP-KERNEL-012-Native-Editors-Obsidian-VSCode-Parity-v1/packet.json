@@ -4135,6 +4135,17 @@
       "check_log_sha256": "4820576b76daf66b1a82556e7681687b7d2142e13ab17340c4a43d4573172bbe",
       "result": "HP215-STATIC affected slice only. Three locked normal trees (semantic_snapshot, frame_capture, action_port) exited 0 with no forbidden hits. Nine source files scanned with no API findings. One shared locked workspace check --tests -j 4 exited 0 on t with unchanged inputs. No native adoption, runtime execution, independent verdict or MT closure."
     },
+    "core_attempts_dcbc0ff83": [
+      {
+        "log_relative_to_wp_artifacts": "MT-172/r52/app-next-1-check-logs/check-core-dcbc0ff83.log",
+        "sha256": "de1827a122bb58c6c2852f03258bfe7031f4ba94b1ed5526016743074497d664",
+        "started_at_utc": "2026-12-26T03:02:03.611697+00:00",
+        "finished_at_utc": "2026-12-26T03:14:00.656506+00:00",
+        "exit": 101,
+        "mt013": "d1a3c71f34d8cc0dfa62fff6fac44a94105e3fbd073ec075d38b57d4ffc430f9",
+        "result": "Initial affected Core check under core_release_dcbc0ff83. Lines 6185\u20136217 show one rustc internal compiler error, unmarked API in handshake_core lib test at src/kernel/pre_use_kernel_acceptance_run.rs:71 during Eq derive. No source compiler errors reported. Clean and unchanged including 7947-member manifest. Cause unassigned. CX-VERIFY-007 first unchanged repeat after fresh admission, retain completed work and original evidence. Native held."
+      }
+    ],
     "core_release_dcbc0ff83": {
       "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
       "tree": "044b51ed0da292b4495749804359a592c2657149",
