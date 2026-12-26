@@ -4080,8 +4080,13 @@
         "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
-    "pushed_candidate": "3404408219922181cf14fbbab51ca382ce1d9b05",
-    "tree": "bcb2331da522ef7baa8b35ed8344ace5837a8dee",
+    "pushed_candidate": "684d94bb231803c344f731e24cf7fa6078d05645",
+    "tree": "c527ab644d88e915d78b851fc99b589956dc01d1",
+    "mt215_types": {
+      "release": "MT-215.json#/host_lead_20261226_standalone_types_release",
+      "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",
+      "readback": "GitHub verified, ten scoped paths clean. Offline resolution exited 0 per writer. All 262 prior package records preserved, 12 additions consistent with the reviewed graph. No compile, runtime or verdict. MT-175.json#/validation_ac1_problems_20261226 records WPV AC1 source PASS on 340440821 only."
+    },
     "mt175_problems": {
       "release": "MT-175.json#/host_lead_20261226_ac1_problems_release",
       "closed_at_commit": "3404408219922181cf14fbbab51ca382ce1d9b05",

@@ -3350,6 +3350,27 @@
     },
     "scope": "Only these ten paths. Restore standalone S3 semantic snapshot and S5 capture types. Copy production only. For semantic_snapshot/src/tree.rs take lines 1-613 only. Lines 614-839 match native accessibility/snapshot.rs tests retained in place. Add only the two members to the existing host ports workspace, preserve existing members and profiles.",
     "lock": "After fresh applicable Gameplan checks, use existing D WP artifact target t with a single D slot for any scoped Cargo. Permit offline Cargo lock resolution only against the reviewed dependency graph for these two members. Inspect and reject unrelated changes. Do not copy the other workspace lock or add tests. No builds until coordinated.",
+    "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
+  },
+  "host_lead_20261226_action_port_release": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 and MT-215 S4 standalone source. Prior ten-path window closed at this candidate.",
+    "writer": "/root/settings",
+    "window": "Serial in MT-172/r52/app-next-1 after lead release and unchanged preimages and absences. Ends at scoped S4 commit.",
+    "candidate": "684d94bb231803c344f731e24cf7fa6078d05645",
+    "source": "MT-213/vulkan-lane/h 640636778aef4f39d2dc96b6f28b85aceac39c7b",
+    "preimages": {
+      "src/frontend/handshake_host_ports/Cargo.toml": "699383cbdba7130b2992a47b8e665dd26ee587eb",
+      "src/frontend/handshake_host_ports/Cargo.lock": "d6e5ef916ca84d285103e7dcba4a964b7d16f04a"
+    },
+    "absent_source_blobs": {
+      "src/frontend/handshake_host_ports/action_port/Cargo.toml": "aee5e4f46933c5911a5464ae71d77d85b5c6b6ce",
+      "src/frontend/handshake_host_ports/action_port/src/channel.rs": "2a5b80f9f160ba3ec679ba710883883a0dd37c98",
+      "src/frontend/handshake_host_ports/action_port/src/host.rs": "077b7a19cfea9a9c8bfec6bcc4131cc237bb32d6",
+      "src/frontend/handshake_host_ports/action_port/src/lib.rs": "3ff720d70f3343f15a73590b227fb735171a7090"
+    },
+    "scope": "Six paths only. Add standalone action_port and its workspace entry. Preserve MT-175 C in channel.rs using native mcp/action.rs blob a7a62b3dc22171a445204b285bb5d2cac9d4cd03 as reference for clamped burst limits 1 through 16, default 16, settings options 1/4/8/16 and both bounded drains. Keep identity, lease, permission, receipt and Operator precedence unchanged. No native adoption, tests, other members or other source edits.",
+    "lock": "Fresh applicable Gameplan and D slot before offline resolution only on existing target t. Preserve all 274 records, only add the reviewed action_port dependency graph. No copied lock.",
+    "affected_check": "Only after S4 push and readback, renewed applicable Gameplan, disk, memory and ownership admission. One D slot, shared WP t, MT-215 owner evidence, line-tables-only, incremental off. For each of semantic_snapshot, frame_capture and action_port run HP215-STATIC exact locked normal tree and public API inspection. Run execution/implementer_compile once on shared workspace with -j 4 per CX-VERIFY-006 if memory bounded. Preserve 3600s timeout, digests, logs, failure aggregation, attempt budgets and incremental retest. No native host edit or check in this slice. No runtime, verdict, acceptance change or release of other gates."
   }
 }
