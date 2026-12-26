@@ -3373,5 +3373,21 @@
     "lock": "Fresh applicable Gameplan and D slot before offline resolution only on existing target t. Preserve all 274 records, only add the reviewed action_port dependency graph. No copied lock.",
     "closed_at_commit": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
     "affected_check": "Only after S4 push and readback, renewed applicable Gameplan, disk, memory and ownership admission. One D slot, shared WP t, MT-215 owner evidence, line-tables-only, incremental off. For each of semantic_snapshot, frame_capture and action_port run HP215-STATIC exact locked normal tree and public API inspection. Run execution/implementer_compile once on shared workspace with -j 4 per CX-VERIFY-006 if memory bounded. Preserve 3600s timeout, digests, logs, failure aggregation, attempt budgets and incremental retest. No native host edit or check in this slice. No runtime, verdict, acceptance change or release of other gates."
+  },
+  "wp_validator_hp215_static_three_ports_20261226": {
+    "at": "2026-12-26T02:59:50Z",
+    "reviewer": "WP_VALIDATOR /root/wpv",
+    "scope": "HP215-STATIC inspection for semantic_snapshot, frame_capture and action_port only under #/host_lead_20261226_action_port_release/affected_check.",
+    "result": "No blocking finding in this source slice. Implementer execution retained for triage under VPX-002. No independent execution or MT verdict.",
+    "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+    "tree": "044b51ed0da292b4495749804359a592c2657149",
+    "evidence": "packet.json#/host_lead_20261226_resume/mt215_static_dcbc0ff83 and MT-215/root-settings-dcbc0ff83 under WP artifacts",
+    "observations": [
+      "Clean app-next-1 and GitHub heads matched. Checked both releases against 340440821 and 684d94bb2. Only the released workspace and three port paths changed. All preimages and absences matched. S4 appended only the action_port package to the 274 existing lock entries.",
+      "Ten of twelve restored blobs match 640636778 in MT-213/vulkan-lane/h. semantic_snapshot/src/tree.rs matches lines 1-612, omits blank 613 and leaves the exact 614-839 test block in native accessibility/snapshot.rs. No test edits or test execution.",
+      "action_port/src/channel.rs differs only in the MT-175 C budget change. Compared native mcp/action.rs a7a62b3dc22171a445204b285bb5d2cac9d4cd03. Options 1/4/8/16, clamp 1 through 16, default 16, bounded drains at 1357 and 1416. Identity, lease, permission and receipt handling unchanged.",
+      "Inspected all three locked x64 normal trees and the nine source files including reexports. No excluded dependencies or exposed toolkit, ash or winit types. Legacy toolkit names occur in comments. Reconciled aggregate and public API digests, all 37 input hashes, both source snapshots and four log hashes. Rust 1.97.1, WP t, incremental off, line tables, one workspace check --locked --tests -j 4. All four exits 0 within 3600 seconds. Two handshake_runtime_instance warnings.",
+      "No native host edit in this slice. Keep AC215-1 wire, remaining crates and adapters, host check on host edits, independent execution, conformance, runtime, MT-214 S2 and MT-203 readback obligations."
+    ]
   }
 }
