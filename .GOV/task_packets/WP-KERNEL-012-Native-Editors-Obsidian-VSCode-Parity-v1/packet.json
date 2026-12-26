@@ -3986,7 +3986,26 @@
     "receipts_file": "../gov_runtime/roles_shared/WP_COMMUNICATIONS/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/RECEIPTS.jsonl",
     "notifications_file": "../gov_runtime/roles_shared/WP_COMMUNICATIONS/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/NOTIFICATIONS.jsonl"
   },
+  "operator_decision_20261226_single_wp_branch": {
+    "operator_verbatim": "branch got deleted how? what is left on disk? i want a single branch for wp 012. no siblings, if siblings exist they must be merged and removed.",
+    "approval": "approved",
+    "creating_session": "Codex WP-012 host lead 20261226, kernel 5edce1da7",
+    "recorded_at_utc": "2026-12-26T01:01:56Z",
+    "branch": "feat/WP-KERNEL-012",
+    "base_commit": "df9c4e515bcd3e73dad40092058e8ca2ea383835",
+    "purpose": "Single persistent canonical WP-012 branch in r52/app-next-1 and on GitHub for reviewed consolidation and independent validation. No main access.",
+    "exception": "Supersedes the no-branch order and CX-GIT-001C session-end removal for this branch only. Preserve every unique tip. Sibling removal requires a separate exact list and approval."
+  },
   "source_control": {
+    "canonical_branch": "feat/WP-KERNEL-012",
+    "work_branch": "feat/WP-KERNEL-012",
+    "base_commit": "df9c4e515bcd3e73dad40092058e8ca2ea383835",
+    "worktree_dir": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+    "remote_backup_branch": "feat/WP-KERNEL-012",
+    "worktree_status": "APPROVED",
+    "worktree_notes": "Preserve this active source checkout and its object providers. Use the live kernel directly. GitHub destination is the kernel's origin, not the clone's local origin."
+  },
+  "source_control_before_20261226": {
     "canonical_branch": "main",
     "work_branch": "feat/WP-KERNEL-012",
     "base_commit": "97a223104f4dad807a8d5e7d9da56829fcca1a1b",

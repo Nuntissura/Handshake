@@ -1656,7 +1656,12 @@
     },
     {
       "id": "OI225-13",
-      "status": "OPEN, not decided. Operator approval is needed before PASS (AC225-4).",
+      "status": "DECIDED",
+      "operator_decision": {
+        "date": "2026-12-26",
+        "verbatim": "Approve original event names for those 14 types",
+        "scope": "AC225-4 readback of the 14 event_types listed here only. All other equivalence checks remain required. Independent proof pending."
+      },
       "recorded_at_utc": "2026-12-24T20:05:44.543498+00:00",
       "item": "Difference between the old and the new event store. The old store wrote 14 event types under their own names but gave them back as \"system\" when they were read. The new store gives them back under their own names. Does the Operator approve this difference?",
       "event_types": [
