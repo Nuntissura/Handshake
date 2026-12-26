@@ -508,9 +508,17 @@ async fn scoped_get_swarm_budget(
 async fn scoped_set_swarm_max_concurrent(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
     body: Json<SetMaxConcurrentBody>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
+    // A run limit: every login reads it, only the person at this computer changes it.
+    if caller.actor_kind != "operator" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "Only the person at this computer changes the run limits."})),
+        ));
+    }
     set_swarm_max_concurrent(state, body).await
 }
 

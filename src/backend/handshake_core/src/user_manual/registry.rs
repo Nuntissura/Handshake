@@ -1654,7 +1654,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "PUT",
         "/operator-chat/swarm/max-concurrent",
         "Change the live model-session concurrency cap without rebuilding the coordinator or killing running sessions.",
-        "JSON {max_concurrent: <usize>}; values below 1 are clamped to 1. Requires the signed-in session that the workspace is mounted for.",
+        "JSON {max_concurrent: <usize>}; values below 1 are clamped to 1. Requires the signed-in session that the workspace is mounted for. Only the person: a login that is not the person's gets 403 and the cap stays.",
         "JSON {requested, max_concurrent, fully_applied, live_sessions}; lowering is cooperative, so max_concurrent may stay above requested and fully_applied is then false."
     ),
     surface!(

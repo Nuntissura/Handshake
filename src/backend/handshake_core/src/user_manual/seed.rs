@@ -4726,7 +4726,13 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  returns the budget in force.\n\n\
                  In the app these limits are set under Settings > Swarm; the two on starting at \
                  the same time and on microtasks are under Advanced there. An empty field sets no \
-                 limit, and a save keeps the settings that the app does not edit. Token, cost and \
+                 limit, and a save keeps the settings that the app does not edit. All these limits, \
+                 the session cap's list included, are changed by the person only: a model reads them, \
+                 its change is answered with a refusal, and the routes that write them \
+                 (`PUT /workspaces/:workspace_id/settings` and \
+                 `PUT /operator-chat/swarm/max-concurrent`) answer 403 to a login that is not the \
+                 person's. The list Model actions per screen frame there, the most actions of models \
+                 the app takes at once, is changed by the person only in the same way. Token, cost and \
                  session counts are kept by the running app only: after a restart they start again \
                  at 0, while the limits stay. The stored limits are read again before every \
                  generation, and a generation starts only when its longest allowed answer still \
@@ -6392,7 +6398,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  can never show a limit the runtime is not honouring. \
                  `PUT /operator-chat/swarm/max-concurrent` changes that cap through \
                  `SwarmCoordinator::set_max_concurrent` WITHOUT rebuilding the coordinator and \
-                 WITHOUT disturbing sessions that are already running.\n\n\
+                 WITHOUT disturbing sessions that are already running. ONLY THE PERSON changes \
+                 it: a model reads it, a `PUT` with a login that is not the person's answers 403, \
+                 and a model's click on a value in Settings is refused with a plain line.\n\n\
                  INPUTS. `PUT` body: `{\"max_concurrent\": <integer>}`. A value below 1 is clamped \
                  to 1 — there is no 'zero concurrency' setting, because that would be a stop \
                  button disguised as a slider. `GET` takes no body.\n\n\
@@ -6454,8 +6462,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `mt021_lowering_max_concurrent_is_cooperative_and_converges_to_the_request`, \
                  `mt021_raising_max_concurrent_admits_at_once_and_cancels_a_pending_lowering`, and \
                  `mt021_max_concurrent_of_zero_is_clamped_to_one_not_wedged`. The native Settings proof \
-                 drives the model-session control through its live AccessKit node and verifies the \
-                 exact GET/PUT request shape plus project-settings persistence.",
+                 checks that a model's click on a value changes nothing, sets the value through Windows \
+                 accessibility as a person can, and verifies the exact GET/PUT request shape plus \
+                 project-settings persistence.",
                 json!({
                     "read_route": "GET /operator-chat/swarm/max-concurrent",
                     "write_route": "PUT /operator-chat/swarm/max-concurrent",
@@ -6466,6 +6475,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                     "partial_application_signal": "fully_applied == false with max_concurrent above requested",
                     "session_headers": ["x-hsk-session-token", "x-hsk-channel-binding-token"],
                     "refused_caller": "403 HSK-403-PROTECTED-RESOURCE, before the limit is read or changed",
+                    "not_the_person": "403 on PUT: Only the person at this computer changes the run limits.",
                     "no_workspace_mounted": {"status": 503, "code": "workspace_activation_required"},
                     "unavailable": "503 routing_not_wired"
                 }),
