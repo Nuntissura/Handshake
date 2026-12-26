@@ -2622,6 +2622,14 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261226_s4_document_lifecycle_notes_draft": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-218/document-lifecycle-8a0c254f2.patch, verified absent. Standalone Notes subset only.",
+    "candidate": "8a0c254f222c7032a6103dde9ab2d619e5872a28",
+    "scope": "Only src/frontend/handshake_app_state/Cargo.toml fc4f11b6fd3bf94392d0de4322bbadf2343c75b3 membership and new document_lifecycle/Cargo.toml, document_lifecycle/src/lib.rs and document_lifecycle/src/notes.rs. Standard library only. AC218-7 explicit update(now, inputs) with events, effects and wake or damage reasons. No polling.",
+    "reference": "Read-only Native app.rs ccb5ee21ddf763decf567365eba698c89be9618a lines 4854-4877, 6274, 16562-16577, 17205-17223, 17317-17754. Preserve workspace, view, document, generation, token and version guards, terminal failure, ready state and explicit retry with at most one dispatch. Save readiness 16266-16418 and conflict 17155 decisions only. Preserve MT-217 DocumentEditOwner as sole edit owner. Authentication and I/O remain host responsibilities.",
+    "basis": "Lead cites VS Code textFileEditorModel.ts 955-981 and Obsidian Vault.process for version guards. Preserve existing Notes behavior.",
+    "limits": "No checkout, app.rs, V/h, lock or test writes, builds, launches or adoption. Code-save and replace remain open. No S4 closure, host line reduction or proof transfer. Separate independent review and release before any application."
+  },
   "host_lead_20261226_s3_standalone_conditional": {
     "publication": "Four approved paths only, pushed and verified 836f464bac6cfcbc70ee8cbd9c42658d4417d75e tree 8a6f3a442569102d7a2826ae5d8c3adb7bc23ac1. Lock 75f52c79590fd7f6d14601396a100139f94eb29f adds one local package with exact inverse.",
     "proof_result": "Lead reports /root/pico_validator independent standalone technical PASS, streams and inputs verified. MT-218/root-tooling-mt218-navigation/aggregate.json SHA256 1dc34a6d4f1b5fa4ce28a213c167844f51f425642435e52093b8d3f55961b3e5. Tree and workspace check exited 0, no excluded API hits. D released 07:12:51Z.",
