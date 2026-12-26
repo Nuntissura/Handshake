@@ -9668,3 +9668,4 @@ confirmations:
 - {id: GP-010, at: '2026-12-26T23:49:01Z', head: c3f8b48f24f64931acddc98a91f53e46e77226b3, by: builder, note: c3f8b48f2 clean GitHub MT212 PENDING MT172 PASS_V2 approval 1968 196 201 checked no unfinished records}
 - {id: GP-011, at: '2026-12-26T23:49:01Z', head: c3f8b48f24f64931acddc98a91f53e46e77226b3, by: builder, note: c3f8b48f2 clean GitHub MT212 PENDING MT172 PASS_V2 approval 1968 196 201 checked no unfinished records}
 - {id: GP-012, at: '2026-12-26T23:49:01Z', head: c3f8b48f24f64931acddc98a91f53e46e77226b3, by: builder, note: c3f8b48f2 clean GitHub MT212 PENDING MT172 PASS_V2 approval 1968 196 201 checked no unfinished records}
+- {id: GP-575, at: '2026-12-26T23:50:16Z', head: c3f8b48f24f64931acddc98a91f53e46e77226b3, by: builder, note: 'Approved 3-file cleanup verified with external copies, zero selector loss and six retained recovery fixtures'}
