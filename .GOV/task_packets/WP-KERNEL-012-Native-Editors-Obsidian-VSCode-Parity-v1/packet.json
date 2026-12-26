@@ -4034,10 +4034,34 @@
     "maintenance": {
       "owner": "/root/test_cut",
       "artifact_scope": "Handshake_Artifacts/WP-KERNEL-012 only. No siblings.",
-      "product_removal": "Inventory in progress. No exact list approved. Preserve MT-221 legacy inputs and required behavior pending disposition."
+      "product_removal": {
+        "operator_reply": "approved",
+        "question_without_links": "Approve deleting the 1,236 whole files marked `REVIEW_DELETE` or `DELETE_FILE` in the backend, frontend and other lists? CX-107 requires exact approval. This includes the five Candle tests and removes 34.62 MB from the checkout. Their old test commands will need external harnesses. Preserve each required check under WP-012 artifacts and verify equivalent coverage before its deletion. Hold any runtime dependency or unmet MT-213/220/221 gate. Recover original files from GitHub commit `02ed1c2ee`. Inline edits, build scripts and mixed-use files excluded.",
+        "root_relative_to_wp_artifacts": "cleanup-20261224",
+        "scope": "whole",
+        "lists": [
+          {"file": "backend-test-removal-20261226.tsv", "sha256": "4d73d3e4e7bafe7eb15f8daff81996436485ce3dc251c463699ab68244e24c8a", "action": "REVIEW_DELETE", "rows": 649},
+          {"file": "frontend-test-removal-20261226.tsv", "sha256": "89f4f786796af64fd73d9a2806db44b59874056be127121254f943b4935cae40", "action": "DELETE_FILE", "rows": 368},
+          {"file": "other-test-removal-20261226.tsv", "sha256": "8af9c3fdcc7f0ffa943f7394251ee657d8be32268f4450c08dead8ec97a8dbc0", "action": "REVIEW_DELETE", "rows": 219}
+        ],
+        "verified": "1,236 unique paths, 34,624,466 bytes. Every listed whole-file blob matches 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Conditional approval only. No deletion or coverage verdict recorded."
+      },
+      "duplicate_removal": {
+        "operator_reply": "approved",
+        "question_without_links": "Approve removing only the 15 duplicate executables from MT-172/r07/batch-15 after fresh checks? CX-107 covers these inherited files. This frees 3.54 GB. Each has a byte-identical retained original. Historical batch scripts would need the listed copy restored and hash verified. Keep all logs, indexes and five mismatched files.",
+        "list_relative_to_wp_artifacts": "cleanup-20261224/batch-15-duplicates-20261226.tsv",
+        "sha256": "8f2cadec13f06d5f627e0e823f06b5f332295842d2de9bc310ef0b85e9b65005",
+        "scope": "All 15 PROPOSED_ONLY_REMOVE_DUPLICATE rows, 3,540,557,824 logical bytes. Only historical consumers expanded from 9abad2807101bf1aabb986ca55af7b576181ba0b55f608aeb91b8333efcd76a3. Retain every original. Pending disk release and fresh checks."
+      }
     },
-    "pushed_candidate": "02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af",
-    "tree": "bd017a2cdbc47f3f73e37ca044e161fd9dce3d5d",
+    "pushed_candidate": "66e26128a378fcfa554348682978b661c6b1d5e0",
+    "tree": "a377995fb12300c1a60cf102820e55cf46955a04",
+    "note_chip": {
+      "release": "MT-033.json#/host_lead_20261226_note_chip_release",
+      "closed_at_commit": "66e26128a378fcfa554348682978b661c6b1d5e0",
+      "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the scoped commit",
+      "result": "Five production files match R/app-mt033-chip-1 df5f7d184..7c15a6cb4 by stable patch ID c18282bcbea1ba9cfc942a4e806ce98833547599. Test changes remain detached. AC-003 unchanged. No runtime or independent verdict claimed."
+    },
     "settings_save": {
       "release": "MT-212.json#/host_lead_20261226_settings_save_release",
       "closed_at_commit": "02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af",
@@ -4061,7 +4085,12 @@
       "failures": 0,
       "unique_bytes_before": 395865212329,
       "unique_bytes_after": 213947020727,
-      "retained": "Trial and el10 executable hashes matched. Slot marker unchanged."
+      "retained": "Trial and el10 executable hashes matched. Slot marker unchanged.",
+      "mt074_replay": {
+        "first_result": "MT-074.json#/validation_v8_20261224 remains INCONCLUSIVE. Preserve OP-01 through OP-04 first run on 4f02a6b89b5683064f99b4fe64d8abe1642356f0.",
+        "lost": "MT-172/r52/el7/build.json lists test_other_pillar_interop_proofs-0916fde6f37605d1.exe, SHA256 4752bc0bdcb4e475a233f4e0473534ed3a092afbda1b92f91e0a20791319a9f0. Removed under the approved SSD list, row 281. No identical copy found in inspected inventories. The retained el10 executable differs.",
+        "required": "After MT-068 clears, prove PC-074-01 twice on one eligible retained build with identical results and no rows left. Reuse a first result only if verified for that exact build."
+      }
     },
     "vulkan": {
       "host": "222e6d3bd85fd3c464ca61cea4fbadca165c7a14",
