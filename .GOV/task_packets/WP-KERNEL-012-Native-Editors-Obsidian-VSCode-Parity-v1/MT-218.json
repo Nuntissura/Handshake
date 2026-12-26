@@ -2622,6 +2622,11 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261226_s4_document_lifecycle_notes_draft_r2": {
+    "review": "Independent /root/wpv HOLD on #/host_lead_20261226_s4_document_lifecycle_notes_draft SHA256 ff9e4f2dd90802f587b05bb46fe90b9995f9c8594e4c5c5c8daa13566244d41b. Event::Visible selects the first eligible view without scheduling remaining work if that load hangs, NoRuntime occurs or a same-frame retry follows last_attempt. Preserve original draft.",
+    "authority": "Lead under packet.json#/operator_delegation_20261221. /root/storage alone may create only Handshake_Artifacts/WP-KERNEL-012/MT-218/document-lifecycle-8a0c254f2-r2.patch, verified absent. Same base and scope. Only notes.rs delta to signal one next visible pass for outstanding eligible work including same-frame retry and no-runtime. Preserve exact guards, at most one dispatch per frame, no idle polling. Independent review before further release.",
+    "hold": "Retain future host prerequisites in app.rs including Clone Load at 10244, exact view retirement at 21967 and 25452, test rebinding and injection at 17793 and 21276. No checkout changes, host edits, lock, launches, adoption or verdict."
+  },
   "host_lead_20261226_s4_document_lifecycle_notes_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-218/document-lifecycle-8a0c254f2.patch, verified absent. Standalone Notes subset only.",
     "candidate": "8a0c254f222c7032a6103dde9ab2d619e5872a28",

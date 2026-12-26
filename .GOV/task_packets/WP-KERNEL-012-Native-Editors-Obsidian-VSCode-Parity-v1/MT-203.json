@@ -1552,6 +1552,12 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_loss_settlement_r3_locked_result": {
+    "reference": "f958ad216 #/host_lead_20261226_loss_settlement_r3_locked",
+    "scope": "Independent /root/backend CLEAR for isolated supplemental assessment only. Preserve prior prune HOLD and all original requirements. No gate, adoption, runtime, test or verdict transfer.",
+    "evidence": "MT-203/loss-settlement-r3-locked/aggregate.json SHA256 8f48baf2a5797a591cc3f744b273ff8a692c5688aa8415b156c7002cc4a1db5e. Verified eight stream and process records. Independent review 309/309 retained, exact 327 lock records, filtered metadata 227 nodes and 556 edges.",
+    "result": "Normal tree and compiler exits 0, no warnings. Actual normal tree 21 names. Broader metadata projection 31 includes workspace feature union."
+  },
   "host_lead_20261226_loss_settlement_r3_locked": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Independent /root/backend HOLD confirmed on #/host_lead_20261226_loss_settlement_r3_assessment_prune. Preserve original loss-settlement-r3 unchanged. MT-214.json#/host_lead_20261226_loss_settlement_r3_locked governs surface. Separate conditional assessment only. After direct lead GO /root/settings alone may export to fresh Handshake_Artifacts/WP-KERNEL-012/MT-203/loss-settlement-r3-locked, verified absent.",
     "export": "From V/h 222e6d3bd85fd3c464ca61cea4fbadca165c7a14 only tracked src/frontend/handshake_shell, root .cargo/config.toml 4afa8ff51b1311497740450c5eb42153997a3114 and the 14 additional package roots listed below. Preserve current shell Cargo.toml 778f16bf969699a5f707956438dcbef9a85dcc59 and Cargo.lock bdf0bbc35a11e421b10b6dfd119869766c8e398a byte-for-byte. 11 members and 14 extra locked path packages verified. Exclude ui_heartbeat nonmember dev-only palmistry absent from lock. No caches, gate, untracked or unrelated sources.",
