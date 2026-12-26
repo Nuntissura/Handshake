@@ -4006,6 +4006,12 @@
     "worktree_notes": "Preserve this active source checkout and its object providers. Use the live kernel directly. Push the WP branch to github, the checkout's scoped upstream. Its origin is a local object source."
   },
   "host_lead_20261226_resume": {
+    "native_computer_use_20261226": {
+      "authority": "Operator authorization relayed by lead. Native computer use for GUI testing only, WP-KERNEL-012.",
+      "start_local": "2026-12-26T19:30:30",
+      "expires_local": "2026-12-26T20:30:30",
+      "limits": "One hour only. No stored username or password. Preserve all original proof, independent review, execution, account and scope gates. No other access or verdict authority."
+    },
     "mt186_runtime_custody_7c698e2ce": {
       "decision": "Lead confirms runtime custody released for subsequent serial work. Keep 7c698e2cec5d1a9d236c6dbda9314f057352806c tree e4e889ebe4cdbdedb791f975c218ffd3821083b4 pinned with all original evidence. Normal deployment and runtime remain on capacity HOLD. No proof transfer to changed candidates or new attempt authority.",
       "capacity": "MT-172/r52/root-wpv-pt041/after.json records 214055321563 unique SSD bytes, leaving 5944678437 under 220000000000. Lead relays /root/settings comparable size 7103667414 bytes, exceeding that headroom by 1158988977 before any margin. This is a comparator, not a measured new allocation.",
