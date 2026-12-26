@@ -1553,6 +1553,7 @@
     "proof_ref": "#/proof/checks"
   },
   "host_lead_20261226_renderer_loss_conditional": {
+    "checkpoint_6c1d1a276": "Lead verified clean GitHub 6c1d1a276526de8296ee7bb5e39db8dc57dde814 tree 6db385bb595c1dbdf8ca65d3ffed68a5cb902de3 on 7645a75cd. GP575 cb06cb145. Independent /root/backend replay matched all 12 postimages under e436c41e2, +215/-13, lock and extent fix unchanged. Source checkpoint only. No compiler, runtime or MT verdict.",
     "authority": "Host lead under packet.json#/operator_delegation_20261221 after /root/backend source review and independent IV eligibility review. Only after full editor batch handback, clean verified local and GitHub canonical successor of 56b4dc8c9 with no renderer drift and fresh direct lead GO. /root/settings sole writer through scoped commit.",
     "scope": "Only MT-203/loss-settlement-renderer-56b4dc8c9.patch SHA256 b03eb6324a995e61a932f08da493e6f2e59ed623662c2d203e752327e8ac1b22 per e7c4b72b6 and #/host_lead_20261226_renderer_loss_draft root and preimages. Keep feature disabled by default, counters gated and R3 settlement guard intact. Require independent verification of all twelve postimages, unchanged Cargo.lock 137bed8ffaadeb76ae991d7496cb646e148bf25b and extent fix swapchain.rs 3b595deb8f83a55430194e9632fc98ffaef64a06 before scoped publication. No other changes.",
     "postimages": {
