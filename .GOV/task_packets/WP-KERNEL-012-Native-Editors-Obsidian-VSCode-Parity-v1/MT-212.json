@@ -38411,6 +38411,7 @@
     "remaining": "Preserve MT-198 adoption, MT-199/202/209 genuine quiet Vulkan and pinned Kumihimo runtime with two labeled clients plus Operator, stable IDs, stale lease/request/context rejection, child budgets and no foreground or OS input injection. No acceptance or status change."
   },
   "host_lead_20261227_chat_owner_local_draft": {
+    "pt028_extension": "Draft only under 513f984d2. Allow one frame-local Option<String> initialized to None beside select_model at 2779. Set it only to the author ID of an eligible local click at 2908 and consume it only after guarded choose_local at 3235. Never acknowledge restored preselection or issue a local acknowledgement when a later nonlocal selection wins.",
     "authority": "Host lead under packet.json#/operator_delegation_20261221. GUI-WP012-172-CHAT and GUI-WP012-172-SCOPE, WP012-MT172-PT028. Sole /root/backend may create exclusively Handshake_Artifacts/WP-KERNEL-012/MT-212/chat-owner-local-bd460cbc1.patch, verified absent. Unapplied draft only.",
     "base": "bd460cbc19251440754a7d486956740ffa13e7b3 src/frontend/handshake_native/src/operator_chat_pane.rs 5d08daab80fa0dc10156322a1d4857b54bb06e77 only.",
     "scope": "2834-40 keep the available owner session visible with the same label and author ID, disabled during pending_launch without acknowledgement. 2908-19, 3235 and 1443 preserve the distinct local override. choose_local clears pending selection. Acknowledge exactly once for an applied local row including during pending selection, never otherwise.",
