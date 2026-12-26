@@ -3354,6 +3354,11 @@
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
   "host_lead_20261226_binding_admission": {
+    "passive_observation": {
+      "authority": "Lead authorizes /root/wpv to prepare fresh supplemental passive observation only under A/MT-215/root-wpv-binding outside the clean export. No replacement entrypoint, injected settings, authority edits or concurrent walker. No process launch before separate lead GO.",
+      "method": "ReadDirectoryChangesW on the exclusive C WP subtree, held Windows process handle and verified job/process identity. One complete live sample before child launch and observations growing beyond one record. One extended-path unique inventory before and after the runner, none during its scans. Reject overflow or identity loss.",
+      "limit": "Events alone do not measure vanished files. Enforce exclusive writer, conservative phase reserve before each phase, continuous free-space and commit guards, positive growth and the unused margin below. If a safe bound cannot be maintained, fail closed. No unrelated process control."
+    },
     "authority": "Conditional supplemental binding comparison only under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. The historic HBR test_entrypoint field is unfilled. Bind this WP-specific checked-in command and configuration under CX-VAL-007 without changing HBR, the actual Native or conformance proof floor, MT-129 or any verdict.",
     "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
     "tree": "ab08dbd046286642e0edbd2fcbf26975fe10fa69",
