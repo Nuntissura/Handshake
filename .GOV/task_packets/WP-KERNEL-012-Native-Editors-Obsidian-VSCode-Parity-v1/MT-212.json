@@ -38402,6 +38402,14 @@
     "reader_rule": "For the 94 pins, a mismatch with the working file is this addition when git show a70adf38^:<path>, hashed with the pinned line ending, equals the pin. Any other mismatch, including the four above, is drift to be resolved by its owner.",
     "other_hashes": "The 204 WP012 rows' source_snapshot_refs (400 source_sha256 values) were already historical before the commit: 2 match the pre-commit WP012 text and 398 match neither the text before nor after it."
   },
+  "wp_validator_argus_actions_review_20261226": {
+    "reviewer": "WP_VALIDATOR /root/pico_validator",
+    "candidate": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
+    "scope": "GUI-WP012-argus-actions at #/picotask_plan/items/80, #/picotask_plan/dependency_matrix/55 and #/vulkan_direct_routing_20261125/rows/80.",
+    "result": "OPEN. Reuse unchanged HP215-STATIC compiler evidence only. Under src/frontend, handshake_host_ports/action_port/src/host.rs:103-126 requires live acknowledged receipt, exact context and viewport, registered surface epoch where applicable and a strictly later frame. handshake_native/src/mcp/host.rs:35-55 supplies viewport, frame and exact AccessKit request matching. No new regression established. No runtime transfer to Vulkan.",
+    "retained": "Preserve every original proof and dependency including MT-042 validation_v6 mounted graph edge persist/refetch timeout and MT-043 validation_v5 mounted slash-note create timeout with their later dispositions. Preserve MT-128 forced-stall RED and cleanup and concurrent build-load 25/0. MT-129 validation_v8 was blocked by MT-027 live block collection, not a new long-path diagnosis. Preserve long-path RED and real binding publication/read/remove with HANDSHAKE_ARGUS_BINDING_ROOT unset.",
+    "remaining": "Preserve MT-198 adoption, MT-199/202/209 genuine quiet Vulkan and pinned Kumihimo runtime with two labeled clients plus Operator, stable IDs, stale lease/request/context rejection, child budgets and no foreground or OS input injection. No acceptance or status change."
+  },
   "host_lead_20261226_mt215_warning_handover": {
     "closed_at_commit": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
     "authority": "Lead renews only MT-212 row 80 and corresponding MCP extraction custody under packet.json#/operator_delegation_20261221 for MT-215.json#/host_lead_20261226_native_adapter_static/warning_repair. Prior reservation ended at c5a80d622.",
