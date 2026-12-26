@@ -117,6 +117,10 @@ impl PresentHost {
 }
 
 pub(crate) struct Core {
+    #[cfg(feature = "fault-seam")]
+    loss_proof: RefCell<Option<LossProof>>,
+    #[cfg(feature = "fault-seam")]
+    loss_failed: Cell<bool>,
     owner: GpuOwner,
     config: PresentConfig,
     /// The owner proves the end of old swapchains by their own present fences; otherwise later presents prove it.
@@ -147,6 +151,13 @@ pub(crate) struct Core {
     device_events: RefCell<Vec<DeviceEvent>>,
 }
 
+#[cfg(feature = "fault-seam")]
+struct LossProof {
+    generation: u64,
+    deadline: Instant,
+    begun: BTreeSet<WindowKey>,
+}
+
 impl Core {
     fn new(owner: GpuOwner, config: PresentConfig) -> Self {
         let present_fences = owner
@@ -156,6 +167,10 @@ impl Core {
         Self {
             owner,
             config,
+            #[cfg(feature = "fault-seam")]
+            loss_proof: RefCell::new(None),
+            #[cfg(feature = "fault-seam")]
+            loss_failed: Cell::new(false),
             present_fences,
             deadline_ends: Cell::new(0),
             lane: RefCell::new(None),
@@ -358,6 +373,12 @@ impl Core {
             }
             return;
         };
+        #[cfg(feature = "fault-seam")]
+        if self.loss_active() {
+            self.count(|report| report.frames_due += 1);
+            let _ = control.frame_done(key, ticket, FrameOutcome::Unchanged);
+            return;
+        }
         let mut slot = slot.borrow_mut();
         self.count(|report| report.frames_due += 1);
         if slot.closing || !slot.has_surface() {
@@ -482,7 +503,13 @@ impl Core {
                     self.count(|report| report.timed_frames += 1);
                     let _ = control.request_frame(key);
                 }
-                Need::Poll => self.look(control),
+                Need::Poll => {
+                    self.look(control);
+                    #[cfg(feature = "fault-seam")]
+                    if self.loss_active() && self.device_state() == crate::recovery::DeviceState::Healthy {
+                        self.loss_step(control);
+                    }
+                }
                 Need::Finish => self.try_finish(control),
                 Need::Rebind => self.rebind_step(control),
             }
@@ -495,8 +522,14 @@ impl Core {
     /// Let the owner end what ended, then do what that allows: frames that end old swapchains, captures, closing windows.
     fn look(&self, control: &Control) {
         self.count(|report| report.polls += 1);
-        if let Err(DeviceFault::Lost { generation }) = self.owner.poll() {
-            self.device_lost(Some(generation));
+        match self.owner.poll() {
+            Err(DeviceFault::Lost { generation }) => self.device_lost(Some(generation)),
+            #[cfg(feature = "fault-seam")]
+            Err(e) if self.loss_active() && self.device_state() == crate::recovery::DeviceState::Healthy => {
+                self.loss_unavailable(PresentError::Frame(PresentRefusal::Device(e)));
+                self.resume_frames(control);
+            }
+            _ => {}
         }
         let slots = self.all_slots();
         let existing = self.owner.memory_use().map_or(0, |usage| usage.swapchains);
@@ -513,6 +546,10 @@ impl Core {
                 again = true;
                 continue;
             };
+            #[cfg(feature = "fault-seam")]
+            if self.loss_active() {
+                slot.retire_frames = 0;
+            }
             if !ending {
                 slot.retire_frames = 0;
             } else if slot.retire_frames > 0 && slot.swap == Swap::Ready && !slot.closing {
@@ -614,6 +651,14 @@ impl Core {
 
     /// Ask the lane for the earliest need, when that is not what it was asked for already.
     fn rearm(&self) {
+        #[cfg(feature = "fault-seam")]
+        if !handshake_vulkan_renderer::loss_requested() {
+            let _ = self.loss_proof.take();
+            self.loss_failed.set(false);
+        } else if self.loss_active() && self.device_state() == crate::recovery::DeviceState::Healthy {
+            // Owned wake, independent of the frame ticket, even after a close or partial rebind.
+            self.schedule.borrow_mut().arm(Need::Poll, Instant::now() + decide::PROVE_STEP);
+        }
         let next = self.schedule.borrow().next();
         if next == self.armed.get() {
             return;
@@ -636,6 +681,163 @@ impl Core {
                 self.armed.set(None);
             }
         }
+    }
+}
+
+#[cfg(feature = "fault-seam")]
+impl Core {
+    fn loss_active(&self) -> bool {
+        !self.torn_down.get() && handshake_vulkan_renderer::loss_requested()
+            && !self.loss_failed.get()
+    }
+
+    fn prove_slot(&self, control: &Control, slot: &mut Slot, proof: &mut LossProof) -> Result<bool, PresentError> {
+        use handshake_vulkan_renderer::PresentsProof;
+        if Instant::now() >= proof.deadline {
+            return Err(PresentError::Failing);
+        }
+        if proof.begun.insert(slot.key) && !self.present_fences && slot.presented_on_current() {
+            let size = control.window_state(slot.key).map(|w| w.inner).unwrap_or_default();
+            self.configure(slot, size).map_err(PresentError::Configure)?;
+            if slot.swap != Swap::Ready {
+                return Err(PresentError::Frame(PresentRefusal::Suspended));
+            }
+        }
+        if Instant::now() >= proof.deadline {
+            return Err(PresentError::Failing);
+        }
+        match slot.prove() {
+            Ok(PresentsProof::Proven) => return Ok(true),
+            Ok(PresentsProof::Waiting) | Err(PresentRefusal::NotReady) => {}
+            Err(e) => return Err(PresentError::Frame(e)),
+            Ok(PresentsProof::NeedsPresent) => {
+                if Instant::now() >= proof.deadline {
+                    return Err(PresentError::Failing);
+                }
+                match slot.draw(&self.config.frame) {
+                    Tried::Shown(PresentResult::Presented | PresentResult::Suboptimal) => {
+                        self.count(|r| r.retire_frames += 1);
+                    }
+                    Tried::Shown(PresentResult::OutOfDate) => return Err(PresentError::Frame(PresentRefusal::OutOfDate)),
+                    Tried::Shown(PresentResult::SurfaceLost) => return Err(PresentError::Frame(PresentRefusal::SurfaceLost)),
+                    Tried::Refused(PresentRefusal::NotReady) => {}
+                    Tried::Refused(e) => return Err(PresentError::Frame(e)),
+                    Tried::NotClearable => return Err(PresentError::NotClearable),
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn loss_refused(&self, slot: &mut Slot, error: PresentError) -> Option<u64> {
+        // configure already charged the refusal to this window.
+        if !matches!(error, PresentError::Configure(_)) {
+            self.error(slot, error);
+        }
+        match error {
+            PresentError::Frame(e) | PresentError::Configure(e) => loss_generation(Tried::Refused(e)),
+            _ => None,
+        }
+    }
+
+    fn loss_step(&self, control: &Control) {
+        use handshake_vulkan_renderer::SubmitRefusal;
+        let Some(device) = self.owner.device() else {
+            self.loss_unavailable(PresentError::Frame(PresentRefusal::Device(DeviceFault::NoDevice)));
+            self.resume_frames(control);
+            return;
+        };
+        if device.lost {
+            self.device_lost(Some(device.generation));
+            return;
+        }
+        let mut failed = false;
+        let mut proof = self.loss_proof.take().filter(|p| p.generation == device.generation)
+            .unwrap_or_else(|| LossProof {
+                generation: device.generation,
+                deadline: decide::proof_deadline(Instant::now(), decide::PROVE_WINDOW),
+                begun: BTreeSet::new(),
+            });
+        let mut waiting = false;
+        let mut target = None;
+        let mut lost = None;
+        let slots = self.all_slots();
+        for entry in &slots {
+            let Ok(mut slot) = entry.try_borrow_mut() else {
+                waiting = true;
+                continue;
+            };
+            if slot.closing || !slot.has_surface() {
+                continue;
+            }
+            match self.prove_slot(control, &mut slot, &mut proof) {
+                Ok(true) => target = Some(entry),
+                Ok(false) => waiting = true,
+                Err(error) => {
+                    lost = self.loss_refused(&mut slot, error);
+                    failed = true;
+                    if lost.is_some() {
+                        break;
+                    }
+                }
+            }
+        }
+        if !failed && !waiting && Instant::now() < proof.deadline {
+            if let Some(entry) = target {
+                if let Ok(mut slot) = entry.try_borrow_mut() {
+                    let error = match slot.try_loss(proof.deadline) {
+                        Ok(()) => None,
+                        Err(SubmitRefusal::Device(e)) => Some(PresentRefusal::Device(e)),
+                        Err(SubmitRefusal::NotAuthorized(e)) => Some(PresentRefusal::NotAuthorized(e)),
+                        Err(SubmitRefusal::RecordAborted) => {
+                            self.error(&mut slot, PresentError::Failing);
+                            failed = true;
+                            None
+                        }
+                    };
+                    if let Some(e) = error {
+                        lost = loss_generation(Tried::Refused(e));
+                        if lost.is_none() {
+                            self.error(&mut slot, PresentError::Frame(e));
+                            failed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(generation) = lost {
+            self.device_lost(Some(generation));
+            return;
+        }
+        if !failed && (Instant::now() >= proof.deadline || (!waiting && target.is_none())) {
+            failed = true;
+            self.loss_unavailable(if target.is_none() && !waiting { PresentError::NoToken } else { PresentError::Failing });
+        }
+        if failed {
+            self.resume_frames(control);
+        } else {
+            let _ = self.loss_proof.replace(Some(proof));
+        }
+    }
+
+    fn resume_frames(&self, control: &Control) {
+        // Proof acquires can leave a swapchain stale. Resume normal redraw without spending the request.
+        self.loss_failed.set(true);
+        for entry in self.all_slots() {
+            if let Ok(mut slot) = entry.try_borrow_mut() {
+                if !slot.closing && slot.has_surface() {
+                    slot.swap = Swap::Stale;
+                    let _ = control.request_frame(slot.key);
+                }
+            }
+        }
+    }
+
+    fn loss_unavailable(&self, error: PresentError) {
+        self.count(|r| {
+            r.errors += 1;
+            r.last_error = Some(error);
+        });
     }
 }
 

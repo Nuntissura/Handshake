@@ -13,6 +13,9 @@ edition = "2021"
 publish = false
 description = "Shell windows presenting Vulkan frames through the central GPU owner: a surface and a swapchain per window under an admitted claim, damage-driven frames, recreation on resize, minimise, restore and scale changes, and a headless readback of the same frame."
 
+[features]
+fault-seam = ["handshake-vulkan-renderer/fault-seam"]
+
 [dependencies]
 handshake_shell_window = { path = "../window" }
 handshake-vulkan-renderer = { path = "../../handshake_native/vulkan-renderer" }
