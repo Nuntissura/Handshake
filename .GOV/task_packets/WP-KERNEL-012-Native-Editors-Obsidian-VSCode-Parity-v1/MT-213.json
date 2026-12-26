@@ -1730,6 +1730,12 @@
     "next": "S5 waits for KG-03 and KG-04",
     "asset_note": "kumihimo-vulkan still brings its own device owner into the dependency closure (AC213-1); ask the asset for a feature switch"
   },
+  "host_lead_20261226_loss_settlement_r3_gate_result": {
+    "scope": "Independent /root/backend verified SG213-STATIC RED for the isolated historical 222e6d3bd R3 export only, separate from active cac56b564. MT-213/loss-settlement-r3-gate/aggregate.json SHA256 1dcbfd9ee416f8bc7ec2e26781ebe65cc34533e2f09bd9873e8693c3db060254. All hashes, 335 pre/post inputs and both locks unchanged.",
+    "execution": "Gameplan 2d5d3a346. GP111/535/581 at 19:03:51Z. Scheduling 32/5/2. Tree PID 23360 exit 0 without banned dependency, check PID 23732 exit 101. Both closed, D released 20:05:18 local.",
+    "errors": "21 errors. Nine mcp_wire clone, default and type diagnostics. Nine missing Native font assets in isolated export. Panels E0499 state.rs:466 and two E0502 lib.rs:202 for text and icons. Five warnings excluding summaries and scheduler notice. Public API HOLD for kumihimo_frame and hand, retain api.json including Kumihimo Vulkan and AccessKit classification.",
+    "recovery": "Independent review traced the nine mcp_wire issues to exact argus.rs and server.rs donor preimages repaired in canonical 0e571c07c009b7103be2a87497dce908b0b4f062. No evidence transfer, new attempt, adoption or verdict authorization. Retain prior prune HOLD, metadata and surface evidence."
+  },
   "host_lead_20261226_loss_settlement_r3_gate_metadata": {
     "review": "Independent /root/backend CLEAR for isolated locked metadata only. MT-213/loss-settlement-r3-gate/metadata-exit.json SHA256 ca53071e30d9c95b952e5a7a777b4d7ed4646af27c0661a7178a700288d5d5f1 PID 19096 exit 0 closed, stderr empty. D released 20:00:15 local. Gameplan 9e9643512, 29 scoped confirmations plus 3 resume and GP004/582 machine.",
     "graph": "metadata.json SHA256 eeab5ebe8db89befeac88f0be61ff0abe52de50de41267254f5804ac7a69615c. 335 unchanged (a1fc3921 JSON, 91bc1d02 canonical). Gate c2a74768 271 and shell bdf0bbc3 327 byte exact. Filtered graph 159 reachable nodes and 346 locked edges, 23 local paths isolated. Renderer and surface fault-seam only.",
