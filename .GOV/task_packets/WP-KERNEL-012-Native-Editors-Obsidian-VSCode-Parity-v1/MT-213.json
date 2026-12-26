@@ -1730,6 +1730,16 @@
     "next": "S5 waits for KG-03 and KG-04",
     "asset_note": "kumihimo-vulkan still brings its own device owner into the dependency closure (AC213-1); ask the asset for a feature switch"
   },
+  "host_lead_20261226_uia_focus_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/pico_validator as researcher, excluded from final validation. One exclusive absent MT-213/uia-focus-222e6d3bd.patch only, unpublished and unapplied against loss-settlement-r3-gate donor 222e6d3bd under src/frontend/handshake_shell_gate/src.",
+    "preimages": {
+      "checks/uia.rs": "d9e43d0fbf4b1934e90e902220cc1d9a212990c5",
+      "checks/uia_client.ps1": "9af4121b2092b5ba8eb6b5953545f5a40c1d5f7b",
+      "desk.rs": "c71a0ca4f6a931f8bde5452d86aae14bee1ef9ac"
+    },
+    "basis": "Lead cites Microsoft GetGUIThreadInfo, AutomationElement.GetCurrentPropertyValue and IRawElementProviderFragment::SetFocus research. Preserve AC213-4 and AC214-7. Require supported HasKeyboardFocus reads excluding default fallback and prove distinct internal focus movement. No focusability substitution, fake focus or activation. Check external hwndFocus, foreground and Z-order and retain every existing control.",
+    "limits": "Preserve PARTIAL and outstanding original proof pending independently reviewed evidence and decision. No credential use, criterion change, new scripts, product or export edits, application, R4 changes, Gameplan writes, launches, tests or verdict."
+  },
   "host_lead_20261226_loss_settlement_r4_drafts": {
     "conditional_r4": {
       "panels": {
