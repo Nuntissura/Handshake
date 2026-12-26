@@ -2,6 +2,13 @@
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "host_lead_20261226_code_format_application": {
+    "authority": "MT-212.json#/host_lead_20261226_code_format_application. /root/storage adapter portion only after direct GO and verified panel handback, exact R2 captured capability scope. Retain MT-213 dependency and all holds.",
+    "serial_postimages": [
+      "top_menu_bar.rs 5f2aa7041bc31dd1f46a8c04aa9b1cef8ff1b6cb",
+      "app.rs ccb5ee21ddf763decf567365eba698c89be9618a"
+    ]
+  },
   "host_lead_20261226_code_format_adapters_draft_r2": {
     "authority": "MT-212.json#/host_lead_20261226_code_format_adapters_draft_r2. R1 HOLD. Only app.rs 711a5f45ada7232ca66297472322db3959bd2f32 may change from adapter R1. Preserve all prior limits.",
     "repair": "At 6963 and 40931-40946 capture document formatter availability alongside mcp_open_top_menu_state. Initialize and clear together, including both constructors and menu reset. Use matching captured capability for snapshot rendering, live capability for live state and fresh dispatch recheck. Keep public MenuBarState and tests intact."

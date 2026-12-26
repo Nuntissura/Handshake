@@ -2112,6 +2112,19 @@
     "scope": "Extract toolkit-free minimap geometry and line data (minimap.rs:131-151), diff row map, sync and hunk layout data (diff_editor_panel.rs:103-202) through existing asset output range adapters. Preserve public APIs, painting, focus, behavior and tests. Retain before/after line counts and parity baseline.",
     "limits": "No panel.rs, manifests, locks, tests, asset, Cargo or runtime release. Keep shared KG-03 composition, MT-198 gap routing, CE216-STATIC including host, independent parity counts and both host runtime proofs. No status or acceptance change."
   },
+  "host_lead_20261226_code_format_application": {
+    "authority": "MT-212.json#/host_lead_20261226_code_format_application. Separate direct lead GO per writer. Exact reviewed state R2 then adapter R2 only, retaining all guards. Postimages reconstructed independently in memory.",
+    "state_sha256": "d83ac8791910a7a46d23a25975dfe6a0b8941cc62ce992d863614cc15d0a89e4",
+    "backend_postimages": [
+      "formatting.rs e6c1d4b3ef486f61d6feabfd832078365bb96376",
+      "panel.rs 83cf85fb3f0adcbfb12441a6541162d847333774"
+    ],
+    "storage_after_context": [
+      "lsp_client.rs da34921fef9d0abc5a22be4bc9e31a0c04d893fc",
+      "panel.rs f7fdf49a8e9252420eede83175be5530c9064d73"
+    ],
+    "conditional_check": "After independent review, verified publication and separate direct lead GO only, /root/tooling sole Primary. One shared Native compiler check for alias and formatter using the exact command, D slot, warm t profile, fresh Gameplan and live device controls, timeout and evidence in #/host_lead_20261226_code_find_application/conditional_shared_check at 82f853fcd. Bind final candidate and tree, retain prior evidence and aggregate independent failures. Reuse 51815dba2 dependency preparation only if inputs unchanged. No new tree, link, tests, runtime or verdict authorized."
+  },
   "host_lead_20261226_code_format_adapters_draft_r2": {
     "review": "Lead reports independent source review clear for formatting.rs R2 d83ac8791910a7a46d23a25975dfe6a0b8941cc62ce992d863614cc15d0a89e4. Panel hunk SHA256 35311a52cf9ff6779202ff9db0799fac524f6206ae555bb87a706c6eb640b68a unchanged. No combined clearance.",
     "limits": "MT-212.json#/host_lead_20261226_code_format_adapters_draft_r2. Adapter R1 held. Preserve both the state R2 panel and the adapter panel portion exactly. No new MT-216 code delta. Independent review before any application."
