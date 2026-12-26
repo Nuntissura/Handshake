@@ -1082,6 +1082,17 @@
     "dependencies": "handshake_rich_editor_selection uses handshake_rich_document_model e75e34ff69ef799c805b8c3f65fbc103953318aa, handshake_text_mechanics cd2acf846766b3af8ab36b2538369c269047ea28 with default features disabled, and unicode-segmentation 1.13 locked at 1.13.3. Preserve existing two lock records and only add the reviewed dependency closure.",
     "limits": "Fresh scoped Gameplan and sole D t slot before offline resolution. Defer competing work under saturation. No host handover, test files, asset changes, KG-03 composition, build, runtime or verdict. Preserve RE217-STATIC, parity and independent proof."
   },
+  "host_lead_20261226_rich_links_alias_draft": {
+    "authority": "MT-212.json#/host_lead_20261226_rich_links_alias_draft. Only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-217/rich-links-alias-6bab7e4ce.patch, verified absent. One file at a time in listed order under src/frontend/handshake_native/src/rich_editor.",
+    "candidate": "6bab7e4ceacd971cc6dfede4194760a08d50f75f",
+    "serial_preimages": [
+      "wikilinks/autocomplete.rs 48f402fe62284cef0af02826bae1470efa51a119",
+      "renderer/rich_editor_widget.rs e766a4976692731eca63456f9f56b30316062c8c"
+    ],
+    "scope": "MT-015 selectable list and MT-057 AC-005. Widget 4403\u20134429 omits clickable alias rows at 6818\u20136929. Use one backend-first, deduplicated list for painting, arrows, Enter/Tab and click. Preserve default selection, query semantics, candidate ordering, canonical titles, resolved note identity and backend kind and block identity. Track selection by identity across resolver and search delivery including reorder and duplicates. Never silently confirm a replacement target.",
+    "guards": "Preserve generation and workspace rejection, reset, Escape, clamping, empty and denied edits, undo, focus, AccessKit identities, R3 geometry and manual scroll with actual arrow-change reveal only. Keep 70 plus two fields, KG-03 custody, formats, tests, other files and all prior proof. No product edits, Gameplan writes, launches or builds.",
+    "hold": "Independent review of alias-only, mixed, duplicate, reordered, removed and stale results and keyboard/click equivalence required. No application until current proof handback, independent clearance and separate lead release. No runtime verdict."
+  },
   "host_lead_20261226_rich_links_draft_r3_publication": {
     "authority": "Application under #/host_lead_20261226_rich_links_draft_r3 at 51815dba2. Lead reports independent /root/pico_validator scoped clearance. R3 SHA256 a54143592e9a5de7b4bc99ce500f20e11b21e8782c6a65391b21523aecfe59dd.",
     "commit": "6bab7e4ceacd971cc6dfede4194760a08d50f75f",
