@@ -3354,6 +3354,12 @@
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
   "host_lead_20261226_mcp_wire_fix1": {
+    "closed_at_commit": "0e571c07c009b7103be2a87497dce908b0b4f062",
+    "tree": "8b4a1b748d7725e4934ff7e11b8168b3c5fc01b1",
+    "result": "Verified scoped two-file delta and GitHub readback by lead. Lead reports independent WPV PASS for targeted standalone scope only. All 11 API files clear, 49/49 inputs unchanged pre/post, HP workspace check exit 0 in 1.50s with two handshake_runtime_instance warnings. Nine diagnostics resolved. Retain original 101 and reuse all unchanged locked trees and CE/RE checks. No host adoption, runtime or full verdict.",
+    "aggregate": "MT-215/root-settings-mcp-wire-fix1/aggregate.json",
+    "aggregate_sha256": "15ec30f43108036c653bf3f1649a15b68f41638f52d49adcedf9d147477e9b18",
+    "check_log_sha256": "7cdd5df214168f1e7ce736f6b7cc614f8a5895f94193be57394ec88f168ae26b",
     "authority": "Host lead under packet.json#/operator_delegation_20261221 following independent scope review. Prior S6 limits retained.",
     "candidate": "903bc730e6d098de7648150e73bae5f08c74a4ab",
     "writer": "/root/settings",

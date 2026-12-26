@@ -1018,7 +1018,15 @@
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
   "host_lead_20261226_s2_host_readiness": {
-    "state": "HELD through MT-215 targeted retest. No write release. Require separate named writer and MT-212 handover including composition lock per S1 precedent.",
+    "initial_hold": "Held through MT-215 targeted retest. No write release at 903bc730e.",
+    "handover": {
+      "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. MT-212 handover for S2 only, including composition lock per #/host_lead_decision_20261217_host_file_release.",
+      "candidate": "0e571c07c009b7103be2a87497dce908b0b4f062",
+      "writer": "/root/settings",
+      "scope": "Sole writer including Native manifest. Only the four preimages below through scoped commit. MT-215 targeted standalone retest cleared. Two disjoint wire files changed. All four preimages unchanged and git apply --check --whitespace=error clear. Lead reports WPV verified the patch. Recheck candidate, preimages and patch identity before adoption. Preserve host mutations, controls and tests.",
+      "locks": "Generate only the projected local package entries and Native edge, serial offline workspace updates under fresh applicable Gameplan and live resource admission, one physical D slot and shared WP t. Mandatory inverse graph comparison for each lock, retain all existing identities, versions, checksums and unrelated edges. Stop on drift.",
+      "limits": "No compile, tests, other source, profiles, additional launch or verdict. Separate compiler authorization required. Preserve independent review, MT-186 hold and host proof requirements."
+    },
     "candidate": "903bc730e6d098de7648150e73bae5f08c74a4ab",
     "patch": "MT-217/root-tooling/mt217-s2-native-selection-903bc730e.patch",
     "patch_sha256": "885e7ed1bdc7f1a5f5ad9d445ced9a0d7bb429cb81755f25ffde5ffabaef45d9",
