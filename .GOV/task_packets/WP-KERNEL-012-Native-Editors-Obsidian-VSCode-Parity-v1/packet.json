@@ -18336,6 +18336,39 @@
     ],
     "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
     "decisions_by_host_lead": {
+      "mt186_current_host_20261226": {
+        "status": "PREPARATION_ONLY_INVOCATION_HELD",
+        "authority": [
+          "#/operator_delegation_20261221/application",
+          "#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016",
+          "MT-186.json#/swarm_changed_source_compile_admission_20261014/native_caller_preparation_repair_20261014",
+          "MT-186.json#/original_native_compiler_preflight_readback_20261201",
+          "MT-186.json#/original_native_gameplan_pointer_capture_static_review_20261201",
+          "MT-175.json#/proof/checks/0",
+          "CX-GP-003, CX-GP-006, CX-VERIFY-006, CX-VAL-002"
+        ],
+        "reason": "The original three launcher files, MT-174/kb-phase02/target, pointer patch and profile 916767bb are absent at the declared locations. The active source, manifest, lock, configuration and toolchain file differ from the 20261201 bindings. The original host and its evidence are not recovered by this record.",
+        "roles": {
+          "primary": "/root/settings",
+          "diagnostics": "/root/backend",
+          "independent_validator": "/root/iv",
+          "custody": "Lead assigns the sole diagnostics writer when free. Primary retains sole physical compiler ownership. The same independent validator reviews final preflight and postflight without authoring the launcher."
+        },
+        "preparation_only_relative_to_wp_artifacts": [
+          "MT-174/kb-phase02/mt186-native-original7-filehost01/native-check-owner.py",
+          "MT-174/kb-phase02/mt186-native-original7-filehost01/launch-config.json",
+          "MT-174/kb-phase02/mt186-native-original7-filehost01/launch-bindings.json"
+        ],
+        "boundary": "Rebind the original caller at those three paths only. No replacement public runner, probe, metadata execution, source edits, lock changes, runtime, cleanup or compiler invocation under this preparation.",
+        "candidate": "Bind the final clean pushed candidate and tree in MT-172/r52/app-next-1, all actual source, dependencies, root config, locks, tools and kernel authority. Preserve the active Gameplan binding. Freeze affected inputs through postcapture and process closure.",
+        "core_predecessor": "Resolve MT-172.json#/proof/checks/0 for the exact affected inputs first. MT-172.json#/integration_validator_pt_review_20261226/ac2 rejects transfer of check-core-5 alone. The MT-173 deletion, MT-206 settings and manual changes and any tracked or nonignored source change affect the MT013 worktree manifest. Preserve MT-206 independent production admission separately.",
+        "native_argv": ["check", "--locked", "--manifest-path", "src/frontend/handshake_native/Cargo.toml", "--tests", "-j", "4"],
+        "configuration": "Use the product root and default features. CX-VERIFY-006 changes job count only. No extra flags. The previous native subdirectory check used +crt-static and integration,integration_tests and is not equivalent. Continue independent checks and aggregate all failures before remediation. Repeat only failed or invalidated checks within existing limits.",
+        "target": "Consider only the existing WP target t after explicit input and profile comparison and independent review. No automatic transfer of the prior host profile, debug settings, flags or slot. No new cache. Require current resource and Gameplan admission, one compiler per physical disk, 32/5/2 normal scheduling, memory observation only, 180000000000 byte cap, 175000000000 byte stop and 50 GiB free floor.",
+        "cargo_actual_sha256": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+        "evidence": "Direct pinned Rust 1.97.1 Cargo only. Verify executable hash at launch. Retain native handle, 100 ns birth, scheduling, actual wait and exclusive durable numeric exit before postcapture. Separately retain caller identity and exit, logs, binding comparison and attributed descendant closure on every path. Preserve missing numeric or unobserved target coverage as unproven.",
+        "release": "No invocation before affected source, dependency, lock and Core reconciliation, reviewed resource and slot release, and one independent review of the final caller lineage, configuration, reuse and frozen payload. No new allowance. Preserve the 13 historical failures, stage 04 count of 1 consumed out of 3, spent resolver actions and all later history. Preserve genuine Owner setup, authenticated context, grants, policy, reviewer and five-ID proof under MT-186, independent runtime and original acceptance."
+      },
       "cleanup": {
         "scope": "C:/.temp/WP-KERNEL-012/MT-172/r08/val/target/debug/deps",
         "paths": [
