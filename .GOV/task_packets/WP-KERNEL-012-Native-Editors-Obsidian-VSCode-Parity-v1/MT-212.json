@@ -38410,6 +38410,12 @@
     "retained": "Preserve every original proof and dependency including MT-042 validation_v6 mounted graph edge persist/refetch timeout and MT-043 validation_v5 mounted slash-note create timeout with their later dispositions. Preserve MT-128 forced-stall RED and cleanup and concurrent build-load 25/0. MT-129 validation_v8 was blocked by MT-027 live block collection, not a new long-path diagnosis. Preserve long-path RED and real binding publication/read/remove with HANDSHAKE_ARGUS_BINDING_ROOT unset.",
     "remaining": "Preserve MT-198 adoption, MT-199/202/209 genuine quiet Vulkan and pinned Kumihimo runtime with two labeled clients plus Operator, stable IDs, stale lease/request/context rejection, child budgets and no foreground or OS input injection. No acceptance or status change."
   },
+  "wp_validator_rich_links_review_20261226": {
+    "reviewer": "WP_VALIDATOR /root/pico_validator",
+    "scope": "GUI-WP012-rich-links item 48, matrix 23, routing row 48 to MT-217. Candidate 9d41ae2155db89bc3b748524422418dcb0ab0db3 src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs blob e0a8670fa089c7d87eba59fd26069af92e5805dd.",
+    "result": "OPEN. Static review found popup at 6734-6861 lacks reading-column clipping, chip interaction at 5591 uses the union despite per-row paint, and Create at 5670 can spill right. Keyboard path at 4376-4405 uses selected_result and omits click-only alias candidates. No runtime finding.",
+    "holds": "Preserve MT-015, MT-057, MT-068 hit testing and stable activation identity, MT-124 PARTIAL_V2 and RED/GREEN obligations, MT-116 403, MT-170 and all original proofs. Retain canonical link/block identity, cancel and denial handling, and KG-03 composition custody. No author, draft, product edit or execution granted."
+  },
   "host_lead_20261226_code_find_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Existing egui host fix only for GUI-WP012-code-find item 37 matrix 12, preserving GUI-WP012-code-text item 35 matrix 10. Toolkit portion remains MT-216. No direct Vulkan shell implementation or MT-213 exemption for shell work.",
     "handoff": "Prior holder 01a1738d-2b8e-7151-9e9e-3972429af70c ended. Preserve its claim history. Only /root/tooling after lead handoff may prepare the single unapplied artifact under MT-216.json#/host_lead_20261226_code_find_draft. Independent review and distinct lead GO required before any application. No current product custody.",
