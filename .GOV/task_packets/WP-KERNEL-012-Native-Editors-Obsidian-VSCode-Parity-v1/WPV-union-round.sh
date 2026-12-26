@@ -764,6 +764,28 @@ if action == 'finish':
 PY_CANDLE
 }
 
+if [[ "$MODE" = binding-external ]]; then
+  installer_root="$(printenv 'ProgramFiles(x86)')"
+  [[ -n "$installer_root" ]] || { echo "[binding] missing installer root" >&2; exit 2; }
+  vswhere="$(cygpath -u "$installer_root")/Microsoft Visual Studio/Installer/vswhere.exe"
+  linker="$("$vswhere" -utf8 -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
+    -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\link.exe')"
+  linker="${linker%$'\r'}"
+  [[ -n "$linker" && "$linker" != *$'\n'* && "$linker" != *$'\r'* ]] || {
+    echo "[binding] expected exactly one MSVC x64 linker" >&2; exit 2;
+  }
+  linker="$(cygpath -u "$linker")"
+  [[ -x "$linker" && "$linker" == */VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe ]] || {
+    echo "[binding] invalid MSVC x64 linker" >&2; exit 2;
+  }
+  export PATH="${linker%/*}:$PATH"
+  type -a link find sort
+  [[ "$(command -v link)" -ef "$linker" && "$(command -v find)" -ef /usr/bin/find &&
+     "$(command -v sort)" -ef /usr/bin/sort ]] || {
+    echo "[binding] GP-345 requires MSVC link and Git Unix find and sort first" >&2; exit 2;
+  }
+fi
+
 REMOTE=origin
 if [[ "$MODE" = candle-external-check ]]; then
   candle_config check
