@@ -1552,6 +1552,27 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_renderer_loss_conditional": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 after /root/backend source review and independent IV eligibility review. Only after full editor batch handback, clean verified local and GitHub canonical successor of 56b4dc8c9 with no renderer drift and fresh direct lead GO. /root/settings sole writer through scoped commit.",
+    "scope": "Only MT-203/loss-settlement-renderer-56b4dc8c9.patch SHA256 b03eb6324a995e61a932f08da493e6f2e59ed623662c2d203e752327e8ac1b22 per e7c4b72b6 and #/host_lead_20261226_renderer_loss_draft root and preimages. Keep feature disabled by default, counters gated and R3 settlement guard intact. Require independent verification of all twelve postimages, unchanged Cargo.lock 137bed8ffaadeb76ae991d7496cb646e148bf25b and extent fix swapchain.rs 3b595deb8f83a55430194e9632fc98ffaef64a06 before scoped publication. No other changes.",
+    "postimages": {
+      "Cargo.toml": "6b326c1dffafbacfb9040ab0c7211e5681d30514",
+      "src/lib.rs": "fa0a401cc756c769ee3727d26b4937bf69dddcd5",
+      "src/owner/client.rs": "aa7fefe8bd262d0c12652ffe2ac4769da620e373",
+      "src/owner/present.rs": "5a38c54d4b225b2d9bc2a2bdd9edc273f456e815",
+      "src/owner/queue.rs": "b6801f2c82bb81c9e62c6a4d4b163cf93bc3e519",
+      "src/vulkan.rs": "80bed2b32029a9d3e666da69a59c7a09dd93e24b",
+      "src/vulkan/fault.rs": "ffd38cfff7f5c1020d9663dabdabd44508777e08",
+      "src/vulkan/open.rs": "524e017deffeafdbd47263ec6f953c13ffff8048",
+      "src/vulkan/present.rs": "a89e31c8b41277c6dc79434cc40f52048aa293c8",
+      "src/vulkan/present/frames.rs": "6a5ea6a5f063253f0ff5f9fc98024bc3d625ea50",
+      "src/vulkan/present/retire.rs": "dc564a4ae0b15ee2eb38fa280a4f6b29c9a998ea",
+      "src/vulkan/queue.rs": "be05bb057328c556f82235b6283f5c57425a9bce"
+    },
+    "admission": "After verified clean commit, tree, push and GitHub readback require separate direct lead GO on frozen candidate. /root/settings sole primary. Renew applicable kernel_builder Gameplan on_resume, before_dispatch, before_round including GP111/535/581/582. Exclusive D via teams/slot.sh owner root-settings-renderer. No competing jobs or inventory walks. Existing WP t and t/tmp only, Cargo 1.97.1 x64 MSVC offline dev/test line-tables-only incremental off, inherited renderer configuration, 32/5/2, memory bounded, live free at least 50 GiB, unique target below 175000000000 bytes, stop at 175000000000 and cap 180000000000.",
+    "checks": "From committed src/frontend/handshake_native/vulkan-renderer only. UI203-SLICE1-IMPLEMENTER-COMPILE unchanged: cargo tree --locked --offline without wgpu, egui, eframe or winit and cargo check --locked --offline --tests -j 2 with exit 0 and no warning. Separate supplemental configuration cargo check --locked --offline --features fault-seam --lib -j 2. Preserve distinct feature evidence. Original timeout_seconds null and record_timeout_follow_current_scoped_authority_no_automatic_retry.",
+    "controls": "Preserve renderer controls from packet.json#/operator_delegation_20261221/decisions_by_host_lead/renderer_editor_checks_20261226. Record exact commit and tree, pre/post counts and digests, configuration, commands, process identities, result lines, numeric exits, warnings and hashed logs. Collect independent failures before remediation, retest only failed or invalidated checks within existing limits. Release after verified closure and require independent review. Preserve MT213 exclusion. No host, surface, gate, asset or lock changes, test execution, GPU, runtime, historical proof transfer or verdict."
+  },
   "host_lead_20261226_renderer_loss_draft": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/settings as MT203 author may create one exclusive unpublished unapplied MT-203/loss-settlement-renderer-56b4dc8c9.patch in WP artifacts, verified absent. MT-213.json#/execution/forbidden_write_paths/1 unchanged.",
     "base": "56b4dc8c917ccf696ecdcc0776bdbfcf3d2c08e0",
