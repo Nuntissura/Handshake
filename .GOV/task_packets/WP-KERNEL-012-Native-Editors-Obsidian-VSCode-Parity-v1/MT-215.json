@@ -3354,6 +3354,15 @@
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
   "host_lead_20261226_native_adapter_handover": {
+    "conditional_lock_generation": {
+      "authority": "Separate resolver admission only for /root/settings after WPV acceptance and slot release, lead GO and verified scoped application. Follow the MT-217 serial offline workspace resolver precedent. No compiler or tests. Any compiler admission requires pushed verified source and separate release.",
+      "guards": "Renew applicable Gameplan including GP-111, GP-438, GP-601 and GP-618. No competing owner. Acquire exclusive D slot root-settings-mt215-native-lock. Require live free space at least 50 GiB and unique WP t below 175 GB. Use scheduling 32/5/2, R/app-next-1 cwd, CARGO_TARGET_DIR=A/t, TMP TEMP TMPDIR=A/t/tmp, CARGO_INCREMENTAL=0, CARGO_NET_OFFLINE=true, GAMEPLAN_ROLE=kernel_builder, CARGO_TERM_COLOR=never.",
+      "serial": [
+        "cargo +1.97.1-x86_64-pc-windows-msvc update --workspace --offline --manifest-path src/frontend/handshake_native/Cargo.toml",
+        "cargo +1.97.1-x86_64-pc-windows-msvc update --workspace --offline --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml"
+      ],
+      "evidence": "Capture numeric exits and normalized path deltas. Verify each inverse against its own preimage and projection below. Aggregate independent failures, retain completed results, release slot on closure. No unrelated updates or automatic reruns. Hold drift for review."
+    },
     "preparation": "Before product release, /root/settings alone may prepare the exact candidate changes as an unapplied patch in MT-215/root-settings-adapter under the existing WP artifact root. Preserve other artifacts. No product edits before WPV acceptance, handback and separate lead GO. No Cargo commands before separate admission.",
     "authority": "Conditional under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003, #/host_lead_decision_20261224_paths and #/host_lead_decision_20261224_geometry_and_duplicates, MT-212 execution/path_authority and row 80. Preserve claims and independent gates.",
     "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
