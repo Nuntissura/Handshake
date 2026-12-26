@@ -35,6 +35,7 @@ use crate::accessibility::editor_action_registry::{
 };
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 use crate::rich_editor::document_model::history::UndoManager;
+use crate::rich_editor::wikilinks::autocomplete::{AutocompleteChoice, ChoiceTarget};
 use crate::rich_editor::document_model::node::{BlockNode, Child, NodeKind};
 use crate::rich_editor::document_model::position::DocPosition;
 use crate::rich_editor::document_model::selection::Selection;
@@ -224,8 +225,8 @@ struct SurfacePointer {
 #[derive(Default)]
 struct BlockFrameInput {
     pointer: SurfacePointer,
-    /// One-shot popup scroll target (query generation, selected backend row).
-    wikilink_reveal: Option<(u64, usize)>,
+    /// One-shot popup scroll target (popup epoch, query generation, canonical link identity).
+    wikilink_reveal: Option<(u64, u64, ChoiceTarget)>,
 }
 
 /// Blocks shown as one card (media, transclusion) have no place for a caret.
@@ -2751,7 +2752,7 @@ impl RichEditorWidget {
         bus: &Arc<Mutex<crate::interop::interaction_bus::InteractionBus>>,
         state_arc: &Arc<Mutex<RichEditorState>>,
         pending_undo_chord: &mut Option<UndoChord>,
-        wikilink_reveal: &mut Option<(u64, usize)>,
+        wikilink_reveal: &mut Option<(u64, u64, ChoiceTarget)>,
     ) {
         let mut events: Vec<egui::Event> = ui.input(|i| i.events.clone());
 
@@ -2762,15 +2763,7 @@ impl RichEditorWidget {
         // so gating the popup's Escape on `has_focus` would swallow it and leave the popup stuck open.
         // The claimed key events are removed from the event list before the normal editing path runs.
         if !state.handpick_inline_open && state.wikilink_autocomplete.is_some() {
-            let before = state.wikilink_autocomplete.as_ref().map(|ac| ac.selected);
-            events = Self::handle_autocomplete_keys(state, events);
-            // Only Up/Down move the selection in this handler. Ignore clamped keys,
-            // query resets and async result changes so manual scrolling stays put.
-            if let Some(ac) = &state.wikilink_autocomplete {
-                if before != Some(ac.selected) {
-                    *wikilink_reveal = Some((ac.generation, ac.selected));
-                }
-            }
+            events = Self::handle_autocomplete_keys(state, events, wikilink_reveal);
         }
 
         // MT-016: when the slash menu is OPEN (and no autocomplete is active, and no prompt modal is
@@ -4386,8 +4379,26 @@ impl RichEditorWidget {
     fn handle_autocomplete_keys(
         state: &mut RichEditorState,
         events: Vec<egui::Event>,
+        reveal: &mut Option<(u64, u64, ChoiceTarget)>,
     ) -> Vec<egui::Event> {
         use crate::rich_editor::wikilinks::confirm;
+
+        // Input precedes workspace reset and result delivery in render_blocks. Do not
+        // confirm a previous workspace's selection or reveal a row on refresh alone.
+        let resetting = state.wikilinks.autocomplete.reset_pending();
+        let choosing = events.iter().any(|ev| matches!(ev, egui::Event::Key {
+            key: egui::Key::ArrowDown | egui::Key::ArrowUp | egui::Key::Enter | egui::Key::Tab,
+            pressed: true, ..
+        }));
+        let rows = if choosing && !resetting {
+            state.wikilink_autocomplete.as_mut()
+                .map(|ac| state.wikilinks.autocomplete.choices(ac, &state.wikilinks.resolver_index))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let before = state.wikilinks.autocomplete.selected_choice(&rows)
+            .map(|row| &row.target);
 
         let mut remaining = Vec::with_capacity(events.len());
         for ev in events {
@@ -4399,33 +4410,19 @@ impl RichEditorWidget {
                 continue;
             };
             match key {
-                egui::Key::ArrowDown => {
+                egui::Key::ArrowDown | egui::Key::ArrowUp => {
                     if let Some(ac) = state.wikilink_autocomplete.as_mut() {
-                        ac.select_next();
-                    }
-                }
-                egui::Key::ArrowUp => {
-                    if let Some(ac) = state.wikilink_autocomplete.as_mut() {
-                        ac.select_prev();
+                        state.wikilinks.autocomplete.move_choice(ac, &rows, *key == egui::Key::ArrowDown);
                     }
                 }
                 egui::Key::Enter | egui::Key::Tab => {
-                    // Confirm the selected result as an inserted hsLink atom (NOT a mark).
                     let confirmed = state.wikilink_autocomplete.as_ref().and_then(|ac| {
-                        let result = ac.selected_result()?;
-                        // The chosen result's content type maps to a backend ref kind; default to a
-                        // `note` link for a document/note hit (the common autocomplete target).
-                        let ref_kind = result_ref_kind(&result.content_type);
-                        Some((
-                            ac.leaf_path.clone(),
-                            ac.trigger_start_char,
-                            crate::rich_editor::document_model::node::HsLinkNode::new(
-                                ref_kind,
-                                result.block_id.clone(),
-                                result.title.clone(),
-                            ),
-                        ))
+                        let row = state.wikilinks.autocomplete.selected_choice(&rows)?;
+                        Some((ac.leaf_path.clone(), ac.trigger_start_char, choice_link(row)))
                     });
+                    if resetting || (confirmed.is_none() && !rows.is_empty()) {
+                        continue;
+                    }
                     let mut close_popup = true;
                     if let Some((leaf_path, trigger_start, link)) = confirmed {
                         let caret_char = Self::caret_char_offset(state);
@@ -4494,6 +4491,15 @@ impl RichEditorWidget {
                 _ => remaining.push(ev),
             }
         }
+        if let Some(ac) = &state.wikilink_autocomplete {
+            if let Some(row) = state.wikilinks.autocomplete.selected_choice(&rows) {
+                if Some(&row.target) != before {
+                    *reveal = Some((
+                        state.wikilinks.autocomplete.popup_epoch(), ac.generation, row.target.clone(),
+                    ));
+                }
+            }
+        }
         remaining
     }
 
@@ -4522,6 +4528,7 @@ impl RichEditorWidget {
                     // A new/relocated trigger -> open a fresh popup.
                     _ if !state.menus_may_open => state.wikilink_autocomplete = None,
                     _ => {
+                        state.wikilinks.autocomplete.begin_popup();
                         state.wikilink_autocomplete = Some(AutocompleteState::open(
                             trigger_start_char,
                             leaf_path,
@@ -6785,16 +6792,22 @@ impl RichEditorWidget {
         palette: &HsPalette,
         caret_pixel: Option<egui::Pos2>,
         column: egui::Rect,
-        wikilink_reveal: Option<(u64, usize)>,
+        wikilink_reveal: Option<(u64, u64, ChoiceTarget)>,
     ) {
-        use crate::rich_editor::wikilinks::autocomplete::{candidates_for_query, SearchPhase};
+        use crate::rich_editor::wikilinks::autocomplete::SearchPhase;
         use crate::rich_editor::wikilinks::confirm;
         use crate::rich_editor::wikilinks::inline_view::candidate_author_id;
 
-        let Some(ac) = state.wikilink_autocomplete.clone() else {
+        let Some(ac) = state.wikilink_autocomplete.as_mut() else {
             return;
         };
-        let reveal = wikilink_reveal == Some((ac.generation, ac.selected));
+        let runtime = &mut state.wikilinks.autocomplete;
+        let choices = runtime.choices(ac, &state.wikilinks.resolver_index);
+        let selected_target = runtime.selected_choice(&choices).map(|row| &row.target);
+        let epoch = runtime.popup_epoch();
+        let reveal = wikilink_reveal.as_ref().is_some_and(|(popup, generation, target)| {
+            epoch == *popup && ac.generation == *generation && selected_target == Some(target)
+        });
         // Edit mode uses the full scroll viewport. Account for the frame before
         // laying out rows, including when a previously wider popup is resized.
         let frame = egui::Frame::popup(ui.style());
@@ -6809,19 +6822,6 @@ impl RichEditorWidget {
             caret.x.min(column.right() - width - margin.x).max(column.left()),
             caret.y + 4.0,
         );
-
-        // WP-KERNEL-012 MT-057 (WIRE 1): the ALIAS-aware candidate list for the live query, computed
-        // from the resolver index BEFORE the render closure (it borrows `state.wikilinks` immutably; the
-        // closure borrows `confirmed` mutably). These are MERGED into the dropdown alongside the backend
-        // `search()` rows so an ALIAS-matched document actually appears in the `[[query` dropdown (the
-        // pre-fix defect: `candidates_for_query` had zero production callers). Backend rows that already
-        // cover a document_id are not duplicated by a candidate row (dedupe-by-id — the MT-015 dropdown
-        // contract: one row per target).
-        let alias_candidates = candidates_for_query(&state.wikilinks.resolver_index, &ac.query);
-        let backend_ids: std::collections::HashSet<String> = match &ac.phase {
-            SearchPhase::Ready(rows) => rows.iter().map(|r| r.block_id.clone()).collect(),
-            _ => std::collections::HashSet::new(),
-        };
 
         // Confirmation can come from EITHER a backend row OR an alias candidate row (both insert an
         // hsLink atom at the trigger span); a single slot carries whichever fired this frame.
@@ -6842,9 +6842,6 @@ impl RichEditorWidget {
                         .max_height(size.y)
                         .min_scrolled_height(0.0);
                     results.show(ui, |ui| {
-                        // Whether the backend section rendered ANY selectable/status content; drives the
-                        // "No results" line only when BOTH backend rows AND alias candidates are empty.
-                        let mut backend_rows_shown = 0usize;
                         match &ac.phase {
                             SearchPhase::Idle | SearchPhase::Loading => {
                                 ui.horizontal(|ui| {
@@ -6855,83 +6852,46 @@ impl RichEditorWidget {
                             SearchPhase::Err(e) => {
                                 ui.colored_label(palette.error_text, format!("Search failed ({}): {e}", e.kind_str()));
                             }
-                            SearchPhase::Ready(rows) if rows.is_empty() => {
-                                // Only show "No results" when there are ALSO no alias candidates below;
-                                // otherwise the alias rows ARE the results.
-                                if alias_candidates.is_empty() {
-                                    ui.colored_label(palette.text_subtle, "No results");
-                                }
+                            SearchPhase::Ready(_) if choices.is_empty() => {
+                                ui.colored_label(palette.text_subtle, "No results");
                             }
-                            SearchPhase::Ready(rows) => {
-                                for (i, row) in rows.iter().enumerate() {
-                                    let selected = i == ac.selected;
-                                    let label = format!("{}  ({})", row.title, row.content_type);
-                                    let item = ui.add(egui::Button::selectable(selected, label));
-                                    if selected && reveal {
-                                        item.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-                                    }
-                                    // AccessKit: each backend result row is `wikilink-result-{i}`.
-                                    let author = crate::rich_editor::scoped_author_id(format!(
-                                        "wikilink-result-{i}"
-                                    ));
-                                    let row_id = item.id;
-                                    let author_for_node = author.clone();
-                                    ui.ctx().accesskit_node_builder(row_id, move |node| {
-                                        node.set_author_id(author_for_node.clone());
-                                    });
-                                    if item.clicked() {
-                                        let ref_kind = result_ref_kind(&row.content_type);
-                                        confirmed = Some((
-                                            ac.leaf_path.clone(),
-                                            ac.trigger_start_char,
-                                            crate::rich_editor::document_model::node::HsLinkNode::new(
-                                                ref_kind,
-                                                row.block_id.clone(),
-                                                row.title.clone(),
-                                            ),
-                                        ));
-                                    }
-                                    backend_rows_shown += 1;
-                                }
-                            }
+                            SearchPhase::Ready(_) => {}
                         }
-                        let _ = backend_rows_shown;
-
-                        // WP-KERNEL-012 MT-057 (WIRE 1): the ALIAS candidate rows, blended below the
-                        // backend rows. Each renders the canonical title as the primary label and, when
-                        // the match came from an alias, the `— alias: "…"` secondary label (AC-005), and
-                        // carries the stable `editor.rich.wikilink.candidate.{document_id}` AccessKit author_id so a
-                        // swarm agent / kittest targets it by the document it resolves to. A candidate
-                        // whose document a backend row already lists is skipped (dedupe-by-id).
-                        for cand in &alias_candidates {
-                            if backend_ids.contains(&cand.document_id) {
-                                continue; // a backend row already covers this target.
-                            }
-                            let label = match &cand.matched_alias {
-                                Some(alias) => format!("{}  — alias: \"{}\"", cand.display_title, alias),
-                                None => cand.display_title.clone(),
+                        for row in &choices {
+                            let selected = selected_target == Some(&row.target);
+                            let (mut label, author) = match &row.backend {
+                                Some((i, kind)) => (
+                                    format!("{}  ({kind})", row.title),
+                                    format!("wikilink-result-{i}"),
+                                ),
+                                None => (row.title.clone(), candidate_author_id(&row.target.1)),
                             };
-                            let item = ui.add(egui::Button::selectable(false, label.clone()));
-                            let author = crate::rich_editor::scoped_author_id(candidate_author_id(
-                                &cand.document_id,
+                            if let Some(alias) = &row.matched_alias {
+                                label.push_str(&format!("  — alias: \"{alias}\""));
+                            }
+                            // Bind the live click target to the document, not its changing slot.
+                            let id = ui.id().with((
+                                epoch, &ac.leaf_path, ac.trigger_start_char, ac.generation, &ac.query, &row.target,
                             ));
-                            let row_id = item.id;
-                            let label_for_node = label.clone();
-                            let author_for_node = author.clone();
-                            ui.ctx().accesskit_node_builder(row_id, move |node| {
-                                node.set_author_id(author_for_node.clone());
-                                node.set_label(label_for_node.clone());
+                            let item = ui.scope_builder(egui::UiBuilder::new().id(id), |ui| {
+                                ui.add(egui::Button::selectable(selected, label.clone()))
+                            }).inner;
+                            if selected && reveal {
+                                item.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+                            }
+                            let author = crate::rich_editor::scoped_author_id(author);
+                            ui.ctx().accesskit_node_builder(item.id, move |node| {
+                                node.set_author_id(author.clone());
+                                node.set_label(label.clone());
                             });
                             if item.clicked() {
-                                // An alias/title candidate inserts a resolved `note` link targeting the
-                                // document id, labeled with the canonical title.
-                                let mut link = crate::rich_editor::document_model::node::HsLinkNode::new(
-                                    "note",
-                                    cand.document_id.clone(),
-                                    cand.display_title.clone(),
-                                );
-                                link.resolved = true;
-                                confirmed = Some((ac.leaf_path.clone(), ac.trigger_start_char, link));
+                                // If the edit is denied, Enter must retry the clicked target.
+                                runtime.pick_choice(ac, row);
+                                confirmed = Some((
+                                    ac.leaf_path.clone(),
+                                    ac.trigger_start_char,
+                                    choice_link(row),
+                                ));
                             }
                         }
                     });
@@ -7197,16 +7157,17 @@ struct ChipPaintOutcome {
     swarm_node_id: Option<egui::Id>,
 }
 
-/// Map an autocomplete result's backend content type to the wikilink `ref_kind` an inserted hsLink
-/// atom carries. A `note`/`document` block becomes a `note` link (the knowledge-document ref kind);
-/// any other content type maps to that type verbatim (so a forward-compatible backend type still
-/// produces a sensible link). This is the single place the autocomplete-result -> wikilink-kind
-/// mapping lives.
-fn result_ref_kind(content_type: &str) -> String {
-    match content_type {
-        "document" | "note" => "note".to_owned(),
-        other => other.to_owned(),
+/// Navigation and click confirmation insert the same routing identity and canonical title.
+fn choice_link(row: &AutocompleteChoice) -> crate::rich_editor::document_model::node::HsLinkNode {
+    let mut link = crate::rich_editor::document_model::node::HsLinkNode::new(
+        row.target.0.clone(),
+        row.target.1.clone(),
+        row.title.clone(),
+    );
+    if row.resolved_note {
+        link.resolved = true;
     }
+    link
 }
 
 /// One wikilink chip to paint: the local glyph-span rect (galley-local, top=0), the link node, and

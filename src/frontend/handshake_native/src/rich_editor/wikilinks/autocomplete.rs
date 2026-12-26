@@ -159,6 +159,30 @@ impl AutocompleteState {
 type SearchDeliveryCell =
     Arc<Mutex<VecDeque<(u64, String, u64, Result<Vec<WikilinkResult>, WikilinkError>)>>>;
 
+/// The canonical link kind and id. Labels and row positions can change independently.
+pub(crate) type ChoiceTarget = (String, String);
+
+pub(crate) struct AutocompleteChoice {
+    pub target: ChoiceTarget,
+    pub title: String,
+    pub backend: Option<(usize, String)>,
+    pub matched_alias: Option<String>,
+    pub resolved_note: bool,
+}
+
+fn backend_kind(content_type: &str) -> &str {
+    match content_type {
+        "document" | "note" => "note",
+        other => other,
+    }
+}
+
+struct ChoicePin {
+    generation: u64,
+    backend_index: usize,
+    target: ChoiceTarget,
+}
+
 /// The async runtime bridge for autocomplete searches. Owns the backend transport, the tokio handle,
 /// the workspace id, and the delivery cell. The editor calls [`Self::maybe_search`] each frame (which
 /// debounces) and [`Self::drain`] at frame top (which applies a non-stale result).
@@ -176,6 +200,7 @@ pub struct AutocompleteRuntime {
     context_generation: u64,
     /// True after a workspace switch until the popup is reset for a fresh debounced search.
     reset_popup: bool,
+    choice: Option<ChoicePin>,
 }
 
 impl AutocompleteRuntime {
@@ -193,7 +218,116 @@ impl AutocompleteRuntime {
             cell: Arc::new(Mutex::new(VecDeque::new())),
             context_generation: 0,
             reset_popup: false,
+            choice: None,
         }
+    }
+
+    /// A reopened or relocated trigger can have the same query generation as its
+    /// predecessor. Reject both queued and in-flight work stamped with the old epoch.
+    pub(crate) fn begin_popup(&mut self) {
+        self.context_generation = self.context_generation.wrapping_add(1);
+        self.choice = None;
+    }
+
+    pub(crate) fn popup_epoch(&self) -> u64 {
+        self.context_generation
+    }
+
+    pub(crate) fn reset_pending(&self) -> bool {
+        self.reset_popup
+    }
+
+    fn reconcile_index(choice: &mut Option<ChoicePin>, ac: &AutocompleteState) {
+        // An explicit backend selection or a new query supersedes the merged highlight.
+        if choice.as_ref().is_some_and(|pin| {
+            pin.generation != ac.generation || pin.backend_index != ac.selected
+        }) {
+            *choice = None;
+        }
+    }
+
+    /// Backend order wins. Merge alias evidence without changing the backend routing key.
+    pub(crate) fn choices(&mut self, ac: &mut AutocompleteState, index: &ResolverIndex) -> Vec<AutocompleteChoice> {
+        let mut rows = Vec::new();
+        let mut positions = HashMap::new();
+        if let SearchPhase::Ready(results) = &ac.phase {
+            for (i, result) in results.iter().enumerate() {
+                if positions.contains_key(&result.block_id) {
+                    continue;
+                }
+                positions.insert(result.block_id.clone(), rows.len());
+                rows.push(AutocompleteChoice {
+                    target: (backend_kind(&result.content_type).to_owned(), result.block_id.clone()),
+                    title: result.title.clone(),
+                    backend: Some((i, result.content_type.clone())),
+                    matched_alias: None,
+                    resolved_note: false,
+                });
+            }
+        }
+        for candidate in candidates_for_query(index, &ac.query) {
+            if let Some(&i) = positions.get(&candidate.document_id) {
+                let row = &mut rows[i];
+                if row.target.0 == "note" {
+                    row.title = candidate.display_title;
+                    row.matched_alias = candidate.matched_alias;
+                    row.resolved_note = true;
+                }
+                continue;
+            }
+            rows.push(AutocompleteChoice {
+                target: ("note".to_owned(), candidate.document_id),
+                title: candidate.display_title,
+                backend: None,
+                matched_alias: candidate.matched_alias,
+                resolved_note: true,
+            });
+        }
+        Self::reconcile_index(&mut self.choice, ac);
+        if self.choice.is_none() {
+            let initial = ac.selected_result()
+                .and_then(|result| positions.get(&result.block_id))
+                .and_then(|&i| rows.get(i))
+                .or_else(|| rows.first());
+            if let Some(row) = initial {
+                self.pick_choice(ac, row);
+            }
+        } else if let Some(row) = self.selected_choice(&rows) {
+            self.pick_choice(ac, row);
+        }
+        // A missing target has no highlight. Keep its identity until it returns or
+        // the operator explicitly picks another row.
+        rows
+    }
+
+    pub(crate) fn selected_choice<'a>(&self, rows: &'a [AutocompleteChoice]) -> Option<&'a AutocompleteChoice> {
+        let pin = self.choice.as_ref()?;
+        rows.iter().find(|row| row.target == pin.target)
+    }
+
+    pub(crate) fn move_choice(&mut self, ac: &mut AutocompleteState, rows: &[AutocompleteChoice], down: bool) {
+        let Some(last) = rows.len().checked_sub(1) else { return };
+        let current = self.choice.as_ref()
+            .and_then(|pin| rows.iter().position(|row| row.target == pin.target));
+        let index = match (current, down) {
+            (None, true) => 0,
+            (None, false) => last,
+            (Some(i), true) => (i + 1).min(last),
+            (Some(i), false) => i.saturating_sub(1),
+        };
+        self.pick_choice(ac, &rows[index]);
+    }
+
+    pub(crate) fn pick_choice(&mut self, ac: &mut AutocompleteState, row: &AutocompleteChoice) {
+        // Never put a projected alias ordinal into the public backend index.
+        if let Some((i, _)) = &row.backend {
+            ac.selected = *i;
+        }
+        self.choice = Some(ChoicePin {
+            generation: ac.generation,
+            backend_index: ac.selected,
+            target: row.target.clone(),
+        });
     }
 
     /// Atomically switch autocomplete workspace. Old deliveries are rejected by the context stamp;
@@ -212,7 +346,7 @@ impl AutocompleteRuntime {
     pub fn reset_context(&mut self, workspace_id: impl Into<String>) {
         let workspace_id = workspace_id.into();
         self.workspace_id = workspace_id;
-        self.context_generation = self.context_generation.wrapping_add(1);
+        self.begin_popup();
         self.reset_popup = true;
     }
 
@@ -281,6 +415,8 @@ impl AutocompleteRuntime {
             if generation != st.generation {
                 continue; // superseded query -> drop.
             }
+            // The delivery's own clamp is not an explicit selection change.
+            Self::reconcile_index(&mut self.choice, st);
             st.phase = match result {
                 Ok(rows) => SearchPhase::Ready(rows),
                 Err(e) => SearchPhase::Err(e),
@@ -288,6 +424,9 @@ impl AutocompleteRuntime {
             if let SearchPhase::Ready(rows) = &st.phase {
                 if st.selected >= rows.len() {
                     st.selected = rows.len().saturating_sub(1);
+                    if let Some(pin) = &mut self.choice {
+                        pin.backend_index = st.selected;
+                    }
                 }
             }
             applied = true;
