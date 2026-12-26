@@ -1017,6 +1017,11 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261226_s4_layout_requests_result": {
+    "publication": "GitHub verified 81830a7c3e38908d1f7210151af08fe1474ab782 tree 48890e39dff4f0fe7134dfe806829145b60b0b0a from 8a0c254f2. Only four released paths +53/-1 per #/host_lead_20261226_s4_layout_requests_conditional. GP575 f6dc9af07.",
+    "custody": "Local 2026-12-26. Preboot resolver PID 26736 exit 0 at 10:14:36 (79f0224f3). After reboot PID absent, retained receipt and 28 to 29 inverse exact, all prior records unchanged. Handback 19:10:49. Fresh admission 19:12:51 through release 19:18:20 (59b292ece).",
+    "evidence": "MT-217/root-tooling-mt217-layout/closure.json SHA256 2df19dea16c7406be464fef9b71f857e152ac068b27b0ad11fa8d732244874a0. Independent /root/pico_validator CLEAR standalone partial S4 only. Normal tree and workspace check exits 0/0 without warnings. Dependency-free, API exclusions clear, 42 library lines, five records, 15 fields. Zero host lines moved. All host, KG-03, geometry and proof holds retained. No test execution, adoption, runtime or full verdict."
+  },
   "host_lead_20261226_s4_layout_requests_conditional": {
     "authority": "Lead under packet.json#/operator_delegation_20261221 after /root/pico_validator independent source clearance. Only after Vulkan slot handback, direct lead GO and renewed clean local and GitHub 8a0c254f222c7032a6103dde9ab2d619e5872a28 readback.",
     "scope": "Only /root/tooling may apply the three paths and five unchanged records in #/host_lead_20261226_s4_layout_requests_draft from MT-217/layout-requests-8a0c254f2.patch SHA256 5f08c1f06437daef5fef127e5fc872cb75facf9f4c3acb80a516dbe7852c2428 plus Cargo-generated src/frontend/handshake_rich_editor/Cargo.lock from 205b2c4a4ab96f2c6009fd6ce6cd41d4c48bff41.",
