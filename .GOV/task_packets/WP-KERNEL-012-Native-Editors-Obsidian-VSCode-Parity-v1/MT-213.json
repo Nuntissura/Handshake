@@ -1731,6 +1731,29 @@
     "asset_note": "kumihimo-vulkan still brings its own device owner into the dependency closure (AC213-1); ask the asset for a feature switch"
   },
   "host_lead_20261226_loss_settlement_r4_drafts": {
+    "conditional_r4": {
+      "panels": {
+        "independent_source_clear": "/root/backend",
+        "sha256": "cebe2fc251f23b07315fe66fd985828239a3fa5c27711dcd6cb5f63192778977",
+        "postimages_by_preimage": {
+          "7d0210c5743fdced31b97a2e76bbd891fc702f75": "68c7d6e5a15d6777bb492db8424045abf390f31a",
+          "920a703987b533f709f77237607cea8dea2e9991": "f9a800cca1cff9c6d4694b680f480ed76ed295f9",
+          "aabbec9b0fab7d0af0b7f19da3c266a7dc58255c": "568350ca8e7eca8c2cc1e94fd6a656d86b527449"
+        }
+      },
+      "api": {
+        "independent_source_clear": "/root/iv",
+        "sha256": "50fd1d7b565f8e6d82771587fd5bbd116b50b7a1c42a95967288d3121734ece9",
+        "postimages_by_preimage": {
+          "0da891b3a0abe337c74b95d87eece125eba3e47f": "b2eb0c95fd4819de0609f05381f425e844d22043",
+          "9c82362cd994441a69d762ea3c7010988c0348d2": "fcd4af77a04baeebd72e38a5d60180665ff10f51",
+          "2d6c9030aaef5fb789dc9c0f1b5625e41d4cb44b": "ba47db05d4a00b342624f476008ebc2e1739540e"
+        },
+        "scope": "Lead reports IV checked actual pinned 3316051123 types and preserved all assertions."
+      },
+      "export": "Under packet.json#/operator_delegation_20261221 only after Native shared check handback and direct lead GO, /root/settings alone may create fresh MT-213/loss-settlement-r4-gate (verified absent). Limited release of future_export_only below. Exact 335 R3 input paths plus nine pinned donor Native fonts per eeefab51c. Only six reviewed postimages above and both 0e571c07c MCP postimages below. Verify all 344, inverse to originals, relative paths, identical manifests, config, both locks, dependency identities and features. Preserve R3 unchanged.",
+      "retest": "Require independent export verification and confirmed metadata and tree applicability before separate direct lead GO. Reuse unchanged evidence. Only focused SG213-STATIC public API and failed check_once under exact #/host_lead_20261226_loss_settlement_r3_gate e54bcd3ea controls with fresh Gameplan and exclusive resource admission. Aggregate failures, preserve prior RED and counters. No other changes, launches, adoption or verdict."
+    },
     "authority": "Host lead under packet.json#/operator_delegation_20261221 after 61748f9e1 independent RED. Only two exclusive unpublished unapplied drafts in WP-KERNEL-012/MT-213, both destinations verified absent. Base the unchanged 335-file loss-settlement-r3-gate export on 222e6d3bd with the reviewed R3 patch. Preserve all earlier evidence, independent review and separate release before application. No product, donor or export edits, builds, tests, retries, stage changes or verdicts.",
     "panels": {
       "writer": "/root/settings only loss-panels-r4.patch",
