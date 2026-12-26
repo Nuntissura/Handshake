@@ -2920,15 +2920,16 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     labelled_disabled_button(ui, &author, &label);
                 }
             }
+            let selection_busy = state.pending_launch || state.pending_selection.is_some();
             for row in &state.inventory.cloud_byok {
                 let author =
                     model_selection_author_id("cloud", Some(&row.provider), &row.model_id);
                 let (available, status) = byok_row_state(row);
                 let label = format!("CLOUD  {}  [{}]", row.label, status);
-                if available && !state.pending_launch && labelled_button(ui, &author, &label) {
-                    if state.pending_selection.is_none() {
-                        crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
-                    }
+                if !available || selection_busy {
+                    labelled_disabled_button(ui, &author, &label);
+                } else if labelled_button(ui, &author, &label) {
+                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
                     select_model = Some((
                         OperatorChatLaunchSelection::cloud(
                             row.model_id.clone(),
@@ -2936,18 +2937,16 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                         ),
                         format!("{} / {}", row.provider, row.model_id),
                     ));
-                } else if !available {
-                    labelled_disabled_button(ui, &author, &label);
                 }
             }
             for row in &state.inventory.cloud_cli_bridge {
                 let author = model_selection_author_id("cli", Some(&row.provider), &row.model_id);
                 let (available, status) = cli_row_state(row);
                 let label = format!("CLI  {}  [{}]", row.label, status);
-                if available && !state.pending_launch && labelled_button(ui, &author, &label) {
-                    if state.pending_selection.is_none() {
-                        crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
-                    }
+                if !available || selection_busy {
+                    labelled_disabled_button(ui, &author, &label);
+                } else if labelled_button(ui, &author, &label) {
+                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
                     select_model = Some((
                         OperatorChatLaunchSelection::cli(
                             row.model_id.clone(),
@@ -2955,24 +2954,20 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                         ),
                         format!("{} / {}", row.provider, row.model_id),
                     ));
-                } else if !available {
-                    labelled_disabled_button(ui, &author, &label);
                 }
             }
             for row in &state.inventory.subagents {
                 let author = model_selection_author_id("subagent", Some(&row.role), &row.model_id);
                 let (available, status) = subagent_row_state(row);
                 let label = format!("SUBAGENT  {}  [{}]", row.label, status);
-                if available && !state.pending_launch && labelled_button(ui, &author, &label) {
-                    if state.pending_selection.is_none() {
-                        crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
-                    }
+                if !available || selection_busy {
+                    labelled_disabled_button(ui, &author, &label);
+                } else if labelled_button(ui, &author, &label) {
+                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
                     select_model = Some((
                         OperatorChatLaunchSelection::subagent(row.model_id.clone()),
                         format!("{} / {}", row.role, row.model_id),
                     ));
-                } else if !available {
-                    labelled_disabled_button(ui, &author, &label);
                 }
             }
 
