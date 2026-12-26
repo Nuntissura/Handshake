@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["motion", "layout_state", "navigation"]
+members = ["motion", "layout_state", "navigation", "document_lifecycle"]
 
 [profile.dev]
 debug = "line-tables-only"
