@@ -1552,6 +1552,11 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_loss_settlement_r3": {
+    "authority": "Lead under #/host_lead_20261226_loss_settlement_r2. Preserve R1 and R2. Only /root/settings may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-203/loss-settlement-222e6d3bd-r3.patch, verified absent. Same 13 paths, preimages, serial scopes and holds on 222e6d3bd85fd3c464ca61cea4fbadca165c7a14. No checkout edits, builds, tests or adoption.",
+    "review": "Independent /root/backend HOLD on R2 4818995c7c421d466a854ceae43ff38bd42a7e5c19ea33db048ec38f5f562594. Surface host ending.rs 155\u2013185 treats every Err as terminal. In renderer vulkan/present/frames.rs prove_presents only, return Ok(PresentsProof::Waiting) on transient proof admission or slot contention. Preserve typed loss and all other errors.",
+    "limits": "Only this correction from R2. Gate clears after its stage. Preserve failure suppression until observed clear, no automatic retry. Independent review before further release."
+  },
   "host_lead_20261226_loss_settlement_r2": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. After handoff only /root/settings may draft the MT-203 portion per #/host_lead_20261226_loss_settlement_draft_extension in the single unpublished r2 patch. Preserve its exact preimages, exclusions, holds and obligations. No checkout edits, adoption, builds or tests.",
     "review": "HOLD. Preserve original 8bf711cccdbc6f12b9471fed03197d6da8d4aced60acaa0148fdadc6be5c1b4c. Lead review requires progress independent of frame ticket availability and explicit failure reporting.",
