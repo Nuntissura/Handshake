@@ -669,6 +669,36 @@ pub fn window_item_author_id(pane_id: &str) -> String {
 }
 
 impl MenuBar {
+    /// Account runs before the workspace gates. Keep the left side in this
+    /// frame only, so no protected menu is built before workspace admission.
+    pub(crate) fn account_row(ctx: &egui::Context, account: impl FnOnce(&mut egui::Ui, &mut egui::Ui)) -> egui::Ui {
+        egui::TopBottomPanel::top("handshake_menu_bar")
+            .show(ctx, |ui| {
+                ui.set_min_height(24.0);
+                let mut left = ui.available_rect_before_wrap();
+                let mut right = left;
+                right.min.x = (right.max.x - 112.0).max(left.min.x);
+                right.max.y = right.min.y + 24.0;
+                left.max.x = (right.min.x - ui.spacing().item_spacing.x).max(left.min.x);
+                left.max.y = right.max.y;
+                ui.allocate_space(egui::vec2(ui.available_width(), 24.0));
+                let mut button = ui.new_child(egui::UiBuilder::new().max_rect(right));
+                account(&mut button, ui);
+                let mut menus = ui.new_child(egui::UiBuilder::new().max_rect(left));
+                menus.set_clip_rect(menus.clip_rect().intersect(left));
+                menus
+            })
+            .inner
+    }
+
+    pub(crate) fn show_beside_account(&self, ui: &mut egui::Ui) -> Option<MenuBarAction> {
+        egui::ScrollArea::horizontal()
+            .id_salt("handshake_menu_bar.menus")
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.show(ui))
+            .inner
+    }
+
     /// Build the per-frame menu bar from the live shell state.
     pub fn new(state: MenuBarState) -> Self {
         Self {

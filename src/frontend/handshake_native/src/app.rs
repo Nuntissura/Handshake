@@ -13624,6 +13624,12 @@ impl HandshakeApp {
         });
         if let Some(live_ctx) = layout_source {
             crate::accessibility::project_live_layout_memory(live_ctx, &ctx);
+            // The first production update runs inside a pass, before its counter advances.
+            // A headless context may have a viewport but no fonts before its first pass.
+            if production_ctx == Some(live_ctx) || live_ctx.cumulative_pass_nr() > 0 {
+                let definitions = live_ctx.fonts(|fonts| fonts.definitions().clone());
+                ctx.set_fonts(definitions);
+            }
         }
         // MT-121: `RawInput::default()` leaves `screen_rect: None`, which makes egui lay the whole
         // capture pass out in a synthetic 10000x10000 viewport. Declare the real one instead, with the
@@ -37836,9 +37842,9 @@ impl HandshakeApp {
         }
         let Some(account) = self.local_account.context.as_ref().filter(|account| account.is_active()) else {
             let text = if self.local_account.needs_first_account() {
-                "Create the first account at the top of the window."
+                "First-time setup"
             } else {
-                "Log in at the top of the window first."
+                "Signed out"
             };
             return (text.to_owned(), technical);
         };
@@ -37872,26 +37878,48 @@ impl HandshakeApp {
         ("Choose a workspace above.".to_owned(), None)
     }
 
+    fn show_account_controls(&mut self, ui: &mut egui::Ui, frame: crate::local_account::AccountFrame) {
+        self.local_account.show_frame(
+            ui,
+            &self.rich_doc_base_url,
+            self.mcp_token.as_hex().to_owned(),
+            self.runtime_handle.as_ref(),
+            !self.capturing_snapshot,
+            frame,
+        );
+    }
+
     /// The middle of the window while no workspace is open.
-    fn show_workspace_choice(&mut self, ctx: &egui::Context) {
+    fn show_workspace_choice(&mut self, ctx: &egui::Context, login: Option<crate::local_account::AccountFrame>) {
         let (text, technical) = self.workspace_choice_text();
         let allow_actions = !self.capturing_snapshot;
         let mut refetch = false;
         egui::CentralPanel::default().show(ctx, |ui| {
-            let line = ui.label(text);
-            crate::accessibility::emit_interactive_node(ctx, line.id, "workspace-choice.line");
             let loaded = matches!(self.project_tabs.fetch_state(), FetchState::Idle);
             let signed_in = self.local_account.context.as_ref().is_some_and(|account| account.is_active());
-            if signed_in && loaded && self.project_tabs.projects().is_empty() {
-                self.local_account.show_first_workspace(ui, allow_actions);
-            }
-            if signed_in && matches!(self.project_tabs.fetch_state(), FetchState::Error(_)) {
-                let again = ui.button("Try again");
-                crate::accessibility::emit_interactive_node(ctx, again.id, "workspace-choice.try-again");
-                refetch = allow_actions && again.clicked();
-            }
-            if let Some(technical) = technical {
-                crate::waiting_items::details_fold(ui, "workspace-choice.details", |ui| { ui.label(technical); });
+            let first = signed_in && loaded && self.project_tabs.projects().is_empty();
+            let height = if login.is_some() { Some(256.0) } else if first { Some(132.0) } else { None };
+            let content = |ui: &mut egui::Ui| {
+                let line = ui.label(text);
+                crate::accessibility::emit_interactive_node(ctx, line.id, "workspace-choice.line");
+                if let Some(frame) = login {
+                    self.show_account_controls(ui, frame);
+                } else if first {
+                    self.local_account.show_first_workspace(ui, allow_actions);
+                }
+                if signed_in && matches!(self.project_tabs.fetch_state(), FetchState::Error(_)) {
+                    let again = ui.button("Try again");
+                    crate::accessibility::emit_interactive_node(ctx, again.id, "workspace-choice.try-again");
+                    refetch = allow_actions && again.clicked();
+                }
+                if let Some(technical) = technical {
+                    crate::waiting_items::details_fold(ui, "workspace-choice.details", |ui| { ui.label(technical); });
+                }
+            };
+            if let Some(height) = height {
+                crate::local_account::account_form(ui, height, content);
+            } else {
+                content(ui);
             }
         });
         if refetch {
@@ -40401,13 +40429,21 @@ impl HandshakeApp {
             self.workspace_activation.required() && !self.account_has_private_state;
         self.local_account.backend_unanswered =
             self.runtime_handle.is_some() && !matches!(self.health_status, HealthDisplayState::Ok(_));
-        self.local_account.show(
-            ctx,
-            &self.rich_doc_base_url,
-            self.mcp_token.as_hex().to_owned(),
-            self.runtime_handle.as_ref(),
-            !self.capturing_snapshot,
-        );
+        let account_frame = self.local_account.prepare_frame(self.runtime_handle.as_ref(), !self.capturing_snapshot);
+        let mut menu_row = None;
+        let mut login = None;
+        if self.local_account.context.is_some() {
+            menu_row = Some(MenuBar::account_row(ctx, |button, row| {
+                self.show_account_controls(button, account_frame);
+                self.local_account.show_menu_error(row);
+            }));
+        } else if self.workspace_activation.required() || self.account_has_private_state {
+            login = Some(account_frame);
+        } else {
+            egui::TopBottomPanel::top("local-account").show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| self.show_account_controls(ui, account_frame));
+            });
+        }
         // Before everything below, so that it is there with and without a login and a workspace.
         self.show_own_backend_line(ctx);
         if !self.capturing_snapshot {
@@ -40461,9 +40497,14 @@ impl HandshakeApp {
                 queue.clear();
             }
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("Your session has ended. Log in again at the top of the window. Unsaved edits are lost when you log in.");
-                crate::waiting_items::details_fold(ui, "session-ended.details", |ui| {
-                    ui.label("Session unavailable. Workspace edits remain locked until you log in or confirm discard.");
+                crate::local_account::account_form(ui, 308.0, |ui| {
+                    ui.label("Your session has ended. Log in again. Unsaved edits are lost when you log in.");
+                    if let Some(frame) = login {
+                        self.show_account_controls(ui, frame);
+                    }
+                    crate::waiting_items::details_fold(ui, "session-ended.details", |ui| {
+                        ui.label("Session unavailable. Workspace edits remain locked until you log in or confirm discard.");
+                    });
                 });
             });
             return;
@@ -40481,7 +40522,7 @@ impl HandshakeApp {
             if !self.capturing_snapshot {
                 if let Some(workspace) = selection { self.request_workspace_activation(&workspace); }
             }
-            self.show_workspace_choice(ctx);
+            self.show_workspace_choice(ctx, login);
             if !self.capturing_snapshot && self.workspace_activation.requests().iter().any(|request| request.handle.is_some()) {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
@@ -40948,14 +40989,14 @@ impl HandshakeApp {
                 && self.active_mounted_code_panel().format_menu_descriptors()[0].enabled;
             (state, available)
         };
-        let menu_action = egui::TopBottomPanel::top("handshake_menu_bar")
-            .show(ctx, |ui| {
-                MenuBar::new(menu_state)
-                    .with_document_formatter(document_formatter)
-                    .with_windows(self.menu_windows())
-                    .show(ui)
-            })
-            .inner;
+        let bar = MenuBar::new(menu_state)
+            .with_document_formatter(document_formatter)
+            .with_windows(self.menu_windows());
+        let menu_action = if let Some(mut ui) = menu_row {
+            bar.show_beside_account(&mut ui)
+        } else {
+            egui::TopBottomPanel::top("handshake_menu_bar").show(ctx, |ui| bar.show(ui)).inner
+        };
         if !self.capturing_snapshot {
             let previous_open_menu = self.mcp_open_top_menu;
             self.mcp_open_top_menu = crate::top_menu_bar::open_menu(ctx);

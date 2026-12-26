@@ -483,7 +483,7 @@ fn account_text_edit(
     let replacement = (allow_actions && editable).then(|| crate::mcp::accesskit_string_set_value(ui, id)).flatten();
     let label = ui.label(label);
     let response = ui.add_enabled(editable, egui::TextEdit::singleline(value)
-        .id(id).desired_width(150.0)).labelled_by(label.id);
+        .id(id).desired_width(account_field_width(ui))).labelled_by(label.id);
     if let Some(replacement) = replacement {
         *value = replacement;
         completion.record_application(value);
@@ -519,7 +519,7 @@ fn account_password_edit(ui: &mut egui::Ui, password: &mut String, allow_actions
     }
     let label = ui.label("Password");
     let response = ui.add_enabled(editable, egui::TextEdit::singleline(password)
-        .id(id).desired_width(150.0).password(true)).labelled_by(label.id);
+        .id(id).desired_width(account_field_width(ui)).password(true)).labelled_by(label.id);
     crate::accessibility::emit_interactive_node(ui.ctx(), response.id, "account.password");
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.add_action(egui::accesskit::Action::SetValue);
@@ -568,6 +568,35 @@ enum AccountResult {
     Logout,
     Current(bool),
     WorkspaceCreated,
+}
+
+fn account_field_width(ui: &egui::Ui) -> f32 {
+    if ui.layout().is_horizontal() {
+        150.0
+    } else {
+        (ui.available_width() - 8.0).clamp(0.0, 352.0)
+    }
+}
+
+/// Automatic work selected before any account control is drawn, consumed once this frame.
+pub(crate) struct AccountFrame(Option<u8>);
+
+/// Use the available width on small windows. Keep errors and confirmation controls
+/// reachable even when the frame is shorter than the form.
+pub(crate) fn account_form(ui: &mut egui::Ui, height: f32, content: impl FnOnce(&mut egui::Ui)) {
+    let offset = ((ui.available_height() - height) * 0.5).max(0.0);
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.add_space(offset);
+        let width = ui.available_width().min(360.0);
+        ui.vertical_centered(|ui| {
+            ui.allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.spacing_mut().interact_size.y = 28.0;
+                content(ui);
+            });
+        });
+    });
 }
 
 impl AccountUi {
@@ -623,7 +652,7 @@ impl AccountUi {
 
     /// The name field and the button for the first workspace, shown where no workspace exists yet.
     pub fn show_first_workspace(&mut self, ui: &mut egui::Ui, allow_actions: bool) {
-        ui.horizontal_wrapped(|ui| {
+        ui.vertical(|ui| {
             account_text_edit(ui, "Workspace name", "account.first-workspace-name",
                 &mut self.workspace_name, &mut self.workspace_name_completion, allow_actions, true);
             let create = ui.add_enabled(
@@ -648,6 +677,26 @@ impl AccountUi {
         runtime: Option<&tokio::runtime::Handle>,
         allow_actions: bool,
     ) {
+        let frame = self.prepare_frame(runtime, allow_actions);
+        egui::TopBottomPanel::top("local-account").show(ctx, |ui| {
+            self.show_frame(ui, backend, channel, runtime, allow_actions, frame);
+            self.show_menu_error(ui);
+        });
+    }
+
+    pub(crate) fn show_menu_error(&self, ui: &mut egui::Ui) {
+        if let (Some(_), Some(error)) = (&self.context, &self.error) {
+            let text = egui::RichText::new(error.as_str()).color(ui.visuals().error_fg_color);
+            let line = ui.add(egui::Label::new(text).wrap());
+            crate::accessibility::emit_interactive_node(ui.ctx(), line.id, "account.menu-error");
+        }
+    }
+
+    pub(crate) fn prepare_frame(
+        &mut self,
+        runtime: Option<&tokio::runtime::Handle>,
+        allow_actions: bool,
+    ) -> AccountFrame {
         self.refresh_text_completions();
         if allow_actions {
             if let Some(receiver) = &self.pending {
@@ -693,7 +742,7 @@ impl AccountUi {
         self.session_seen |= self.context.is_some();
         self.refresh_text_completions();
         let first_workspace = allow_actions && std::mem::take(&mut self.first_workspace_requested);
-        let mut action = if allow_actions
+        let action = if allow_actions
             && self.pending.is_none()
             && self.context.as_ref().is_some_and(|context| {
                 context
@@ -714,6 +763,20 @@ impl AccountUi {
         } else {
             None
         };
+        AccountFrame(action)
+    }
+
+    pub(crate) fn show_frame(
+        &mut self,
+        ui: &mut egui::Ui,
+        backend: &str,
+        channel: String,
+        runtime: Option<&tokio::runtime::Handle>,
+        allow_actions: bool,
+        AccountFrame(mut action): AccountFrame,
+    ) {
+        let context = ui.ctx().clone();
+        let ctx = &context;
         let mut action_author = None;
         let authenticated = self.context.is_some();
         let account_error = self.error.clone();
@@ -721,8 +784,8 @@ impl AccountUi {
         // What a held press will send must not change under it, so the fields are closed until it is sent or cancelled.
         let waiting = self.waiting_sign_in.is_some();
         let can_press = !pending && !waiting;
-        egui::TopBottomPanel::top("local-account").show(ctx, |ui| {
-            let mut controls = |ui: &mut egui::Ui| { ui.horizontal_wrapped(|ui| {
+        let mut controls = |ui: &mut egui::Ui| {
+            ui.scope(|ui| {
                 if let Some(context) = &self.context {
                     let current = ui.label("Signed in").on_hover_text(format!(
                         "Account {} · Space {}",
@@ -768,7 +831,7 @@ impl AccountUi {
                         Some(true) => "No account exists yet. Create the first account. Password: at least 12 characters.",
                         Some(false) if self.account_created => "The account was created. Log in now.",
                         Some(false) => "Log in to your account.",
-                        None => "Log in to your account. If there is none yet, choose \"Check setup\".",
+                        None => "Log in or choose \"Check setup\" if you have no account.",
                     };
                     let line = ui.label(text);
                     crate::accessibility::emit_interactive_node(ctx, line.id, "account.sign-in-line");
@@ -856,33 +919,40 @@ impl AccountUi {
                     let label = ui.label(error);
                     crate::accessibility::emit_interactive_node(ctx, label.id, "account.error");
                 }
-            }); };
-            if authenticated {
-                ui.horizontal_wrapped(|ui| {
-                    let label = if account_error.is_some() {
-                        egui::RichText::new("Account").color(ui.visuals().error_fg_color)
-                    } else { egui::RichText::new("Account") };
-                    let (response, menu) = egui::containers::menu::MenuButton::new(label)
-                        .config(egui::containers::menu::MenuConfig::new()
-                            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside))
-                        .ui(ui, |ui| {
-                            ui.set_min_width(240.0);
-                            ui.set_max_width(360.0);
-                            controls(ui);
-                        });
-                    crate::accessibility::emit_interactive_node(ctx, response.id, "account.menu");
-                    if allow_actions && response.clicked() {
-                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "account.menu");
-                    }
-                    if let Some(error) = &account_error {
-                        ctx.accesskit_node_builder(response.id, |node| node.set_description(error.clone()));
-                        let line = ui.colored_label(ui.visuals().error_fg_color, error);
-                        crate::accessibility::emit_interactive_node(ctx, line.id, "account.menu-error");
-                    }
-                    if pending && menu.is_none() { ui.spinner(); }
-                });
-            } else { controls(ui); }
-        });
+            });
+        };
+        if authenticated {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().interact_size.y = 24.0;
+                let label = if account_error.is_some() {
+                    egui::RichText::new("Account").color(ui.visuals().error_fg_color)
+                } else { egui::RichText::new("Account") };
+                let (response, menu) = egui::containers::menu::MenuButton::new(label)
+                    .config(egui::containers::menu::MenuConfig::new()
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside))
+                    .ui(ui, |ui| {
+                        let width = (ctx.content_rect().width() - 32.0).clamp(0.0, 360.0);
+                        ui.set_width(width);
+                        let height = (ctx.content_rect().bottom() - ui.cursor().top() - 16.0).max(0.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("account-menu-scroll")
+                            .max_height(height)
+                            .min_scrolled_height(height.min(32.0))
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| controls(ui));
+                    });
+                crate::accessibility::emit_interactive_node(ctx, response.id, "account.menu");
+                if allow_actions && response.clicked() {
+                    crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "account.menu");
+                }
+                if pending && menu.is_none() { ui.spinner(); }
+                if let Some(error) = &account_error {
+                    ctx.accesskit_node_builder(response.id, |node| node.set_description(error.clone()));
+                }
+            });
+        } else {
+            controls(ui);
+        }
         if !allow_actions {
             return;
         }
