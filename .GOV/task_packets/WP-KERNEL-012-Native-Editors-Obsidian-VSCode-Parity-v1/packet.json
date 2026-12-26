@@ -18430,6 +18430,21 @@
     ],
     "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
     "decisions_by_host_lead": {
+      "el10_slot_handback_20261226": {
+        "authority": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003 and operator_delegation_20261221. Lead accepts custody of the completed el10 reservation only. /root/test_cut executes the single non-destructive handback after verified decision push, explicit safe window and fresh checks.",
+        "blocker": "The original A/slot-disk-c reservation prevents the next legitimate queued acquisition. A is the verified Handshake_Artifacts/WP-KERNEL-012. Both el10 round.py files identify cmd=test round el10 as their own. Retain the original attribution to a668e1b86ce6575e9 MT-172 native build.",
+        "evidence_under_MT_172_r52_el10": {
+          "build-attempts.jsonl": "17e12afe3fd3800bb78434b054eae1d1e14bc99a81a1e20e1dfc67decf65acfa",
+          "native/round-2.out": "5574e9fd9617081cf9a14cca4bdc082fd3a1c663621007a62b4929a80e4bbd5a",
+          "core/round-2.out": "8917cb053003eb91253e0be85dedae9b9b283b87a1c762a636b64abd7606553f",
+          "result": "Tests build 101 then 0, lib and native builds 0. Both rounds reached END and exit 0. Preserve red rows, open items and all original results."
+        },
+        "from": "slot-disk-c",
+        "to": "MT-172/r52/el10/slot-disk-c",
+        "identity": "Sole ordinary child owner.txt, 96 bytes, SHA256 2b49cd98533c526601915097ae12f02f7a517963c82e2dad7823991ca1556546. Directory and file UTF-8 SDDL SHA256 respectively 83fe2b128607a6eba3598e64f5f28bd4f12e8a597c2190316424d5ffec93bd6e and 53a752c743eb4374eda67134e25b3de0f78f3109aedb342ca33cb4c6b1db46b3.",
+        "controls": "Check exact paths under A, no aliases, links, extra children, changed evidence, active owner, process, conflicting handles, refreshed tickets or active freeze. Same-volume intact directory relocation only, fail on existing destination. Verify file and directory identities, ACLs and content after. No deletion, overwrite, impersonation, target or queue changes, C writes or launches.",
+        "queue": "A/teams/slot.sh skips waiting tickets older than 90 seconds. Preserve abandoned slot-queue-c/1797514765800719900-193127.ticket for team-k2 baseline-build in place. Subsequent independent acquisition must use the queue and own release. This decision grants no slot or proof."
+      },
       "renderer_editor_checks_20261226": {
         "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
         "tree": "ab08dbd046286642e0edbd2fcbf26975fe10fa69",
