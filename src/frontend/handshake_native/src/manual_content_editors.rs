@@ -1289,7 +1289,19 @@ a pane through ActionChannel. The driver composes the real MCP click_widget/set_
 AccessKit/Text events; it never calls SendInput, mouse_event, keybd_event, SetForegroundWindow, or similar \
 Win32 APIs. Use a fresh snapshot between steps and read back the live tree after each action, especially \
 runtime-chat-input values and focused pane author_ids. Unknown, disabled, unauthorized, and queue-full paths \
-return typed NavigationError values instead of panicking, so a parallel model can recover without guessing."
+return typed NavigationError values instead of panicking, so a parallel model can recover without guessing.\n\n\
+Use the local MCP binding and keep its session token private. Call argus.list_windows and wait for \
+snapshot_available. For argus.inspect, actions and screenshots on an explicit window_id, send the \
+current revision as expected_revision. An optional window_epoch must match the current window. \
+If either value is stale, list the windows again and inspect the target before retrying. \
+Read window_epoch, revision, internal_diagnostics and snapshot (root, captured_at_utc, widget_count, \
+viewport). When present, window_geometry gives physical dimensions and scale. Use the node author_id \
+as target for argus.click, argus.show_context_menu or argus.set_value. Read the receipt and inspect \
+again before acting on the new state. \
+argus.screenshot returns png_base64, width, height, captured_at_utc, sha256, viewport_id, title, pid, \
+admitted_revision and publication_revision. captured_revision is null because the image cannot be tied \
+to an exact tree revision. The native UI heartbeat advances at the start of an update, so a fresh beat \
+confirms UI thread activity. Check the image or snapshot separately to verify a visible effect."
         .to_owned()
 }
 

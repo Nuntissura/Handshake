@@ -122,6 +122,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "action_port"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "semantic_snapshot",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "addr"
 version = "0.15.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -654,6 +667,10 @@ dependencies = [
  "serde",
  "zbus 5.19.0",
 ]
+
+[[package]]
+name = "author_ids"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"
@@ -2731,6 +2748,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "frame_capture"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "png",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "fs2"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3222,6 +3249,7 @@ dependencies = [
 name = "handshake-native"
 version = "0.1.0"
 dependencies = [
+ "action_port",
  "base64 0.22.1",
  "cabinet",
  "cabinet_host",
@@ -3236,6 +3264,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_tiles",
+ "frame_capture",
  "handpick",
  "handshake-account-activation",
  "handshake-diag-ring",
@@ -3275,6 +3304,7 @@ dependencies = [
  "kumihimo-egui",
  "kumihimo-layout-json",
  "lsp-types",
+ "mcp_wire",
  "memmap2",
  "minidumper",
  "motion_preference",
@@ -3286,6 +3316,7 @@ dependencies = [
  "reqwest 0.12.28",
  "rfd",
  "ropey",
+ "semantic_snapshot",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5141,6 +5172,26 @@ checksum = "3f607c237553f086e7043417a51df26b2eb899d3caff94e6a67592ff992fedc7"
 dependencies = [
  "autocfg",
  "rawpointer",
+]
+
+[[package]]
+name = "mcp_wire"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "action_port",
+ "frame_capture",
+ "hmac",
+ "rand 0.9.4",
+ "semantic_snapshot",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -7673,6 +7724,16 @@ checksum = "5b55fb86dfd3a2f5f76ea78310a88f96c4ea21a3031f8d212443d56123fd0521"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "semantic_snapshot"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "author_ids",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

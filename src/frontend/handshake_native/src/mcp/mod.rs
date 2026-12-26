@@ -47,6 +47,7 @@ pub mod action;
 pub mod argus;
 pub mod attribution;
 pub mod binding;
+pub mod host;
 pub mod layout_guard;
 pub mod leases;
 pub mod screenshot;
@@ -76,6 +77,7 @@ pub use binding::{
     binding_path, remove_binding, restore_binding_if_current, write_binding, BindingError,
     McpBinding, BINDING_FILE_NAME,
 };
+pub use host::EguiHost;
 pub use layout_guard::LayoutGuard;
 pub use leases::{LeaseError, LeaseGuard, LeaseKind, LeaseRegistry, DEFAULT_LEASE_TIMEOUT};
 pub use screenshot::{

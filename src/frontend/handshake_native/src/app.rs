@@ -13708,6 +13708,9 @@ impl HandshakeApp {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .clone();
+            windows
+                .divider_witness
+                .report_duplicate_author_ids(crate::mcp::argus::MAIN_WINDOW_ID, &snapshot);
             let mut slot = self
                 .mcp_snapshot
                 .lock()

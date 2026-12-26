@@ -136,23 +136,5 @@ pub(crate) fn shutdown_server(server: &mut SwarmMcpServer) {
 /// real live tree. A single `Window` root with `widget_count` 1, so `list_widgets` over the wire before
 /// the first frame returns a well-formed (if empty) snapshot rather than a lock on uninitialized state.
 pub(crate) fn empty_snapshot() -> crate::accessibility::UiTreeSnapshot {
-    crate::accessibility::UiTreeSnapshot {
-        root: crate::accessibility::UiTreeNode {
-            id: "node:root".to_owned(),
-            author_id: None,
-            node_id: 0,
-            role: "Window".to_owned(),
-            label: None,
-            value: None,
-            disabled: false,
-            actions: Vec::new(),
-            bounds: None,
-            children: Vec::new(),
-        },
-        captured_at_utc: "0.000000000Z".to_owned(),
-        widget_count: 1,
-        // Nothing has been laid out yet, so there is no coordinate space to declare. A reader must not
-        // treat the placeholder as window-relative geometry.
-        viewport: None,
-    }
+    semantic_snapshot::empty_snapshot()
 }

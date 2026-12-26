@@ -10,6 +10,10 @@ use handshake_diag_ring::{DiagEventCode, DiagPhase, DiagSeverity};
 pub enum GuiDiagnosticOperation {
     NoteEmbedPreview = 0x4755_4900_0000_0011,
     NoteEmbedAction = 0x4755_4900_0000_0012,
+    ArgusAction = 0x4755_4900_0000_0013,
+    ArgusSnapshot = 0x4755_4900_0000_0014,
+    ArgusCapture = 0x4755_4900_0000_0015,
+    ArgusDuplicateAuthorIds = 0x4755_4900_0000_0016,
     SettingsTab = 0x4755_4900_0000_0001,
     SettingsOutcome = 0x4755_4900_0000_0002,
     EngineProfileRefresh = 0x4755_4900_0000_0003,

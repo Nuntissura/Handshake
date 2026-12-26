@@ -1086,6 +1086,34 @@ const MT088_INTEGRATED_PROOF_PATHS: &[&str] = &[
     "src/mcp/tools.rs",
     "src/mcp/session.rs",
     "src/mcp/attribution.rs",
+    "src/mcp/host.rs",
+    "src/mcp/startup.rs",
+    "src/mcp/leases.rs",
+    "src/mcp/screenshot.rs",
+    "src/diagnostics/gui_events.rs",
+    "src/accessibility/snapshot.rs",
+    "../handshake_host_ports/action_port/src/channel.rs",
+    "../handshake_host_ports/action_port/src/host.rs",
+    "../handshake_host_ports/action_port/src/lib.rs",
+    "../handshake_host_ports/author_ids/src/lib.rs",
+    "../handshake_host_ports/frame_capture/src/lib.rs",
+    "../handshake_host_ports/frame_capture/src/record.rs",
+    "../handshake_host_ports/frame_capture/src/slot.rs",
+    "../handshake_host_ports/mcp_wire/src/argus.rs",
+    "../handshake_host_ports/mcp_wire/src/attribution.rs",
+    "../handshake_host_ports/mcp_wire/src/binding.rs",
+    "../handshake_host_ports/mcp_wire/src/diagnostics.rs",
+    "../handshake_host_ports/mcp_wire/src/host.rs",
+    "../handshake_host_ports/mcp_wire/src/leases.rs",
+    "../handshake_host_ports/mcp_wire/src/lib.rs",
+    "../handshake_host_ports/mcp_wire/src/plain.rs",
+    "../handshake_host_ports/mcp_wire/src/server.rs",
+    "../handshake_host_ports/mcp_wire/src/session.rs",
+    "../handshake_host_ports/mcp_wire/src/tools.rs",
+    "../handshake_host_ports/semantic_snapshot/src/lib.rs",
+    "../handshake_host_ports/semantic_snapshot/src/presented.rs",
+    "../handshake_host_ports/semantic_snapshot/src/tree.rs",
+    "../handshake_host_ports/mcp_wire/src/binding_private.rs",
     "src/top_menu_bar.rs",
     "src/pane_registry.rs",
     "src/tab_bar.rs",
@@ -2074,7 +2102,7 @@ fn frame_path_has_no_ui_thread_block_on() {
     );
     // What that start waits for is local: a loopback listener and the discovery file.
     let mcp_startup_src = strip_line_comments(include_str!("../src/mcp/startup.rs"));
-    let mcp_server_src = strip_line_comments(include_str!("../src/mcp/server.rs"));
+    let mcp_server_src = strip_line_comments(include_str!("../../handshake_host_ports/mcp_wire/src/server.rs"));
     let mcp_bind = extract_fn_body(&mcp_server_src, "async fn bind_with_safety_and_durability(")
         .expect("mcp/server.rs declares bind_with_safety_and_durability");
     assert!(
@@ -2094,7 +2122,7 @@ fn frame_path_has_no_ui_thread_block_on() {
             && mcp_bind.contains("binding::write_binding("),
         "the MCP bind is a loopback listener plus local discovery publication"
     );
-    let mcp_binding_src = strip_line_comments(include_str!("../src/mcp/binding.rs"));
+    let mcp_binding_src = strip_line_comments(include_str!("../../handshake_host_ports/mcp_wire/src/binding_private.rs"));
     let binding_lock = extract_fn_body(&mcp_binding_src, "fn acquire_binding_lock(")
         .expect("mcp/binding.rs declares acquire_binding_lock");
     assert!(
@@ -4486,6 +4514,26 @@ fn read_frontend_rust_sources() -> std::collections::BTreeMap<String, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut sources = std::collections::BTreeMap::new();
     visit(&root, &root, &mut sources);
+
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut moved = std::collections::BTreeMap::new();
+    for port in ["action_port", "author_ids", "frame_capture", "mcp_wire", "semantic_snapshot"] {
+        let directory = manifest.join("../handshake_host_ports").join(port).join("src");
+        visit(manifest, &directory, &mut moved);
+    }
+    for &path in MT088_INTEGRATED_PROOF_PATHS {
+        if path.starts_with("../handshake_host_ports/") && path.ends_with(".rs") {
+            let source = moved
+                .remove(path)
+                .unwrap_or_else(|| panic!("missing or duplicate host port source: {path}"));
+            if sources.insert(path.to_owned(), source).is_some() {
+                panic!("frontend source path collision: {path}");
+            }
+        }
+    }
+    if let Some(path) = moved.keys().next() {
+        panic!("host port source missing from MT088_INTEGRATED_PROOF_PATHS: {path}");
+    }
     sources
 }
 

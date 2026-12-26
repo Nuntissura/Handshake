@@ -17,79 +17,11 @@
 //! [`encode_base64`] uses `base64::engine::general_purpose::STANDARD` (already in the locked graph) so
 //! `png_base64` decodes with any standard base64 reader an agent already has.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
-/// A captured screenshot, ready to serialize to the `VisualCaptureResult`-compatible JSON shape.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScreenshotResult {
-    /// The PNG bytes, base64-encoded (RFC 4648 STANDARD alphabet, with `=` padding).
-    pub png_base64: String,
-    /// Image width in pixels (> 0 for a real frame).
-    pub width: u32,
-    /// Image height in pixels (> 0 for a real frame).
-    pub height: u32,
-    /// RFC3339-ish UTC capture timestamp (`<unix_seconds>.<nanos>Z`), matching the snapshot's clock
-    /// format (no chrono dependency).
-    pub captured_at_utc: String,
-    /// SHA-256 of the decoded PNG bytes, to match the reply with stored evidence.
-    pub sha256: String,
-    /// The egui viewport, the window title and the owning process of a live capture.
-    pub viewport_id: Option<String>,
-    pub title: Option<String>,
-    pub pid: Option<u32>,
-}
-
-impl ScreenshotResult {
-    /// Project to the `VisualCaptureResult`-compatible JSON value (`{png_base64, width, height,
-    /// captured_at_utc}`) the MCP `screenshot` tool returns.
-    pub fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "png_base64": self.png_base64,
-            "width": self.width,
-            "height": self.height,
-            "captured_at_utc": self.captured_at_utc,
-            "sha256": self.sha256,
-            "viewport_id": self.viewport_id,
-            "title": self.title,
-            "pid": self.pid,
-        })
-    }
-}
-
-/// A screenshot failure (the render path returned an error). Surfaced (never panicked) so the tool
-/// layer returns a well-formed JSON-RPC error instead of bringing down the caller (red-team: never
-/// panic on the model-vision path).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScreenshotError(pub String);
-
-impl std::fmt::Display for ScreenshotError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "screenshot capture failed: {}", self.0)
-    }
-}
-
-impl std::error::Error for ScreenshotError {}
-
-/// Encode raw PNG bytes into a [`ScreenshotResult`] with the given dimensions and a fresh timestamp.
-/// The render/encoding of the frame to PNG bytes is the caller's job (the live test uses
-/// `Harness::render()` + the `image` PNG encoder, both already available); this builds the
-/// transport-ready result so the tool layer and a future socket transport share one shape.
-pub fn screenshot_from_png(png_bytes: &[u8], width: u32, height: u32) -> ScreenshotResult {
-    use sha2::{Digest, Sha256};
-    ScreenshotResult {
-        sha256: format!("{:x}", Sha256::digest(png_bytes)),
-        viewport_id: None,
-        title: None,
-        pid: None,
-        png_base64: encode_base64(png_bytes),
-        width,
-        height,
-        captured_at_utc: now_utc_string(),
-    }
-}
+// The wire result, its error and the encoders are the MT-215 capture port, shared with the Vulkan shell.
+pub use frame_capture::{encode_base64, screenshot_from_png, ScreenshotError, ScreenshotResult};
 
 /// The window title the production capture matches (the live shell sets this title in `main.rs`).
-pub const HANDSHAKE_WINDOW_TITLE: &str = "Handshake";
+pub const HANDSHAKE_WINDOW_TITLE: &str = mcp_wire::argus::HANDSHAKE_WINDOW_TITLE;
 
 /// Capture the registered main window's next actual renderer frame from a blocking worker.
 /// A missing renderer, closed window, concurrent capture, or timeout returns a typed error.
@@ -145,7 +77,7 @@ use std::sync::{mpsc, Arc, Weak};
 
     impl Drop for DividerWitness {
         fn drop(&mut self) {
-            self.privacy.cancel_divider_witness(&Arc::downgrade(&self.privacy));
+            self.privacy.window_state().witness.cancel(&Arc::downgrade(&self.privacy));
         }
     }
 
@@ -1195,22 +1127,6 @@ mod windows_capture {
             Ok(screenshot_from_png(&png_bytes, width as u32, height as u32))
         }
     }
-}
-
-/// RFC3339-ish UTC timestamp without a chrono dependency: `<unix_seconds>.<9-digit-nanos>Z`. Same
-/// format the MT-026 snapshot uses, so a reader can correlate a screenshot with a tree snapshot by time.
-fn now_utc_string() -> String {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => format!("{}.{:09}Z", d.as_secs(), d.subsec_nanos()),
-        Err(_) => "0.000000000Z".to_owned(),
-    }
-}
-
-/// Standard (RFC 4648) base64 encode with `=` padding via the `base64` crate's STANDARD engine, so
-/// `png_base64` decodes with any standard base64 reader.
-pub fn encode_base64(bytes: &[u8]) -> String {
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 #[cfg(test)]
