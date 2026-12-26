@@ -38457,6 +38457,23 @@
     "guards": "Preserve pre-admission gates, manual Check setup, automatic check once, full account lifecycle, input, privacy, Argus and AccessKit identities, eleven menus and their behavior. No feature or new UI, backend, projection correction, test changes, builds, application or proof transfer.",
     "remaining": "Carry the same layout, account placement, lifecycle and accessibility obligations into Vulkan under MT199/200/212. Preserve MT213 prerequisite and all independent and runtime gates. Independent draft review and separate direct lead GO required before any application."
   },
+  "host_lead_20261226_historical_prelogin_inspection_viewports_1024_result": {
+    "scope": "Historical bf58c9ae exploratory only under #/host_lead_20261226_historical_prelogin_inspection_viewports_1024. MT-172/gui-bf58c9ae-20261226/w1024-h768. Gameplan 1155ffd23 (25 confirmations plus GP004 machine as reported).",
+    "sha256": {
+      "receipt.json": "58143e8ed604412824a5a53b5366833312a221fd5440a7a9cf96904aea9bd4cd",
+      "action.json": "0a9244e622f0691d47c0b837c9a29ceacb42dd0bb5166c6733f60ed52575d2e1",
+      "baseline-before.json": "1472045cc9f0346363f06f3b92012c2cc4b1221d53f69ba7f02a190198a866d7",
+      "baseline-after.json": "3aea0ac11cc449608a07428cf3abab617d23cd64184e0aba9f70b370fb05928b",
+      "baseline-screenshot.json": "55311cf24e73045a67ea9c10e473c07b47e06830fa1c1e112e41aef1805da795",
+      "baseline.png": "a025c4fa5b51a3625c782f7fa1e74af9c70d197eef87e9c452fc344489203db6",
+      "result-before.json": "73e14bd3e706f976bb7d3e55bb8bf47d5e1508cfcd33c88dcef188231588847c",
+      "result-after.json": "8826a8633bff6ebe66bd6f6122d5b63f68e416ef8ad3cdaef543f20b5380d282",
+      "result-screenshot.json": "df50e2b6041c15ed7320a925093a335fd2f2ff83b8f7fc88b2140f55d6f2cd5f",
+      "result.png": "2af5ee88180777bb28811f30c7980a12d6eab54d76ccaf3db95e4172c0a74a10"
+    },
+    "review": "Independent IV reviewed both PNGs and four inspections. Single applied Argus account.name SetValue WP012-demo, revision 2 to 3, generation 0 to 1 per IV. Dummy value visible. No login or submission. Both PNGs show Check setup wrapped near (8,26), versus (929,2.5) in the trees. captured_revision null for both despite inspection brackets 2/2 and 3/3. No exact screenshot pairing. Authenticated durable receipt persistence unbound.",
+    "closure": "Owned PID 6424 exit 0. Binding removed and private desktop closed. Owned foreground 0/374 sampled. Child 32336 unidentified in receipt, both PIDs absent on IV review. D released 19:54:28 local per settings. No full focus or Z-order proof, runtime acceptance, current candidate or verdict transfer. All original holds remain."
+  },
   "host_lead_20261226_historical_prelogin_inspection_viewports_1024": {
     "observation": "Historical bf58c9ae w800-h600. Password label at right of first row, empty password field wraps to far left on second row beside Log in and Check setup. Default Project below. Inspections both revision 2. captured_revision null, no exact pairing or focus proof. PID 23952 exit 0 and binding removed.",
     "sha256": {
