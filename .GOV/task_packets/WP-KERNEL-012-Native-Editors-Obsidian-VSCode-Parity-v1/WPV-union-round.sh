@@ -56,7 +56,7 @@ art = Path(os.environ.get('HANDSHAKE_ARTIFACTS_ROOT', gov.parent / 'Handshake_Ar
 root = art / 'WP-KERNEL-012'
 cut = root / ('MT-215' if binding else 'test-cut')
 lane = cut / ('binding' if binding else 'candle')
-pilot = lane / 'harness'
+pilot = lane / ('harness-2' if binding else 'harness')
 core = lane / 'export-current/src/backend/handshake_core'
 profile = root / 'teams/.local/host-profile.yaml'
 config = packet / ('WPV-binding-external.toml' if binding else 'WPV-candle-external.toml')
@@ -435,19 +435,34 @@ def binding_round():
         require(set(host['features']) == {'default','bundled-fonts',*features.split(',')},
                 'unexpected Native features')
         deps = {'serde':'1.0.229', 'serde_json':'1.0.151', 'windows_sys':'0.61.2'}
+        # Native metadata also includes features from unrelated units. Match the compiled
+        # Native fingerprints for these three dependencies, then check the full closure.
+        metadata_only = {'serde_json': {'indexmap', 'preserve_order'},
+                         'windows_sys': {'Win32_NetworkManagement', 'Win32_NetworkManagement_IpHelper'}}
         direct = {}
         manifest = '\n[dependencies]\n'
         for name, version in deps.items():
             pkg, = {d['pkg'] for d in host['deps'] if d['name'] == name}
             desc = packages[pkg]
             require(desc['version'] == version, 'changed Native dependency ' + name)
-            direct[name] = pkg
-            manifest += desc['name'] + ' = { version = "=' + version + '", default-features = false, features = ' + json.dumps(nodes[pkg]['features']) + ' }\n'
+            direct[name] = (pkg, None)
+            active = sorted(set(nodes[pkg]['features']) - metadata_only.get(name, set()))
+            manifest += desc['name'] + ' = { version = "=' + version + '", default-features = false, features = ' + json.dumps(active) + ' }\n'
         # serde_json disables memchr defaults. Native enables them through other consumers.
-        memchr, = {d['pkg'] for d in nodes[direct['serde_json']]['deps'] if d['name'] == 'memchr'}
+        memchr, = {d['pkg'] for d in nodes[direct['serde_json'][0]]['deps'] if d['name'] == 'memchr'}
         require(packages[memchr]['version'] == '2.8.2', 'Native memchr pin drift')
-        direct['memchr'] = memchr
+        direct['memchr'] = (memchr, 'dev')
         manifest += '\n[dev-dependencies]\nmemchr = "=2.8.2"\n'
+        # Resolver 2 unifies proc-macro dependencies with build dependencies on the host.
+        derive, = {d['pkg'] for d in nodes[direct['serde'][0]]['deps'] if d['name'] == 'serde_derive'}
+        manifest += '\n[build-dependencies]\n'
+        for name, version in (('syn','3.0.6'), ('quote','1.0.45'), ('proc_macro2','1.0.106')):
+            pkg, = {d['pkg'] for d in nodes[derive]['deps'] if d['name'] == name}
+            desc = packages[pkg]
+            require(desc['version'] == version and 'default' in nodes[pkg]['features'],
+                    'Native host dependency drift ' + name)
+            direct[name] = (pkg, 'build')
+            manifest += desc['name'] + ' = "=' + version + '"\n'
         files = {'Cargo.toml': b'[workspace]\nresolver = "2"\nmembers = ["baseline", "owner"]\n'}
         for key in variants:
             files[key + '/Cargo.toml'] = (f'[package]\nname = "wp012-binding-{key}"\n'
@@ -487,7 +502,8 @@ def binding_round():
         closure = {}
         for node in aux['resolve']['nodes']:
             if node['id'] in ids.values():
-                require({d['name']:d['pkg'] for d in node['deps']} == direct, 'binding edge drift')
+                require(edges(node) == {(name, pkg, kind, None) for name, (pkg, kind) in direct.items()},
+                        'binding edge drift')
             else:
                 ref = nodes[node['id']]
                 # Native metadata can unify unrelated host and target features. Require the exact
@@ -1151,7 +1167,7 @@ if [[ "$MODE" = binding-external ]]; then
     check_target_cap
     candle_config producer "$META_INSTANCE" "$variant"
     rc=0
-    ( cd "$LANE/harness" && compile_cargo cargo nextest list --list-type binaries-only --message-format json \
+    ( cd "$LANE/harness-2" && compile_cargo cargo nextest list --list-type binaries-only --message-format json \
         --locked --offline --lib -p "wp012-binding-$variant" \
         --config-file "$BINDING_LOG/$variant.toml" ) \
         > "$BINDING_LOG/$variant.json" 2> "$BINDING_LOG/$variant.log" || rc=$?
