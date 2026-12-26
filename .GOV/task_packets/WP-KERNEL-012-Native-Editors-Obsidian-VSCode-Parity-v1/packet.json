@@ -4044,7 +4044,19 @@
           {"file": "frontend-test-removal-20261226.tsv", "sha256": "89f4f786796af64fd73d9a2806db44b59874056be127121254f943b4935cae40", "action": "DELETE_FILE", "rows": 368},
           {"file": "other-test-removal-20261226.tsv", "sha256": "8af9c3fdcc7f0ffa943f7394251ee657d8be32268f4450c08dead8ec97a8dbc0", "action": "REVIEW_DELETE", "rows": 219}
         ],
-        "verified": "1,236 unique paths, 34,624,466 bytes. Every listed whole-file blob matches 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Conditional approval only. No deletion or coverage verdict recorded.",
+        "verified": "1,236 unique paths, 34,624,466 bytes. Every listed whole-file blob matches 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Conditional approval only.",
+        "mt173_orphan": {
+          "review": "MT-173.json#/integration_validator_substrate_smoke_source_20261226",
+          "pushed_candidate": "5f0830f6af06e2e7f7f86cc1662d346f3ae237fb",
+          "tree": "1ac81a20b6c4ef31779f933e52e3402c88095e20",
+          "deleted": "src/backend/handshake_core/src/storage/surreal/substrate_smoke.rs",
+          "result": "Only backend row 1396 removed. No executable selector removed. Retain the imported blob, AC1 evidence and replacement coverage cited in the review. The change invalidates the prior generated MT013 worktree manifest under handshake_core/build.rs. No runtime verdict."
+        },
+        "external_runner": {
+          "operator_question": "Approve a WP-012-only change to the checked-in validation runner so it can run tests from `Handshake_Artifacts/WP-KERNEL-012`? The current runner only accepts tests inside the product, and the pinned validator protocols forbid validators from changing it. I recommend authorizing a separate tooling agent to update `WPV-union-round.sh` and its checked-in configuration in the live WP packet. Start with the five Candle targets, verify the same 33 selectors and dependencies, keep the product export untouched, and require independent equivalence before removal. No change to acceptance criteria or branch topology.",
+          "operator_reply": "approved",
+          "scope": "Only a separate tooling agent may change the runner and its configuration. Validators remain read-only on those files. Preserve product export and require independent equivalence before removal."
+        },
         "external_preservation": {
           "root_relative_to_wp_artifacts": "test-cut/02ed1c2ee",
           "verified_blobs_by_relative_path": {"backend": 649, "frontend": 368, "other": 219},
@@ -4067,8 +4079,14 @@
         "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
-    "pushed_candidate": "66e26128a378fcfa554348682978b661c6b1d5e0",
-    "tree": "a377995fb12300c1a60cf102820e55cf46955a04",
+    "pushed_candidate": "d8146e1e9bbf1610a7f9008ea95bb076c9a5159e",
+    "tree": "8fbe7d74fdf34dc2508c9c4abbef8fddd935a4fa",
+    "run_limits": {
+      "release": "MT-206.json#/host_lead_20261226_run_limits_release",
+      "closed_at_commit": "d8146e1e9bbf1610a7f9008ea95bb076c9a5159e",
+      "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched 5f0830f6a and then d8146e1e9.",
+      "result": "Only the four released backend files changed after the orphan deletion. Source includes person-only run limit writes, session cap and swarm_max_actions_per_frame, and generation checks. No compile, live proof or independent verdict claimed."
+    },
     "note_chip": {
       "release": "MT-033.json#/host_lead_20261226_note_chip_release",
       "closed_at_commit": "66e26128a378fcfa554348682978b661c6b1d5e0",
