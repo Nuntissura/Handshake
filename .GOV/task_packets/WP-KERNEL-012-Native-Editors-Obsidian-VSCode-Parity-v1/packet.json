@@ -16133,6 +16133,12 @@
       },
       {
         "id": "OD-3",
+        "decision_20261226": {
+          "operator_verbatim": "i will be the human reviewer for mt-219. show me the actual diff when its ready. in the meantime keep the teams working on the other mt and pt in parallel.",
+          "reviewer": "Operator (current requesting human)",
+          "order": "Lead decision under #/operator_delegation_20261221. MT-174 retains registry custody. MT-185 publishes 37 to 39 first with authentic Flight Recorder evidence, then MT-219 follows the governed handover and extraction process.",
+          "approval": "Pending. Show the Operator the actual extracted MT-219 diff against the verified published baseline and exact draft SHA256 before approval. No substitute diff or inferred approval. Preserve all remaining gates."
+        },
         "text": "Name the human reviewer for the actual registry diff and the order with MT-174 and MT-185 (MT-219)."
       },
       {
