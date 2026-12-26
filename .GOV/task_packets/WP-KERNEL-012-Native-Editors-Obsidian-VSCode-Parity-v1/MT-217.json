@@ -1059,6 +1059,12 @@
     "controls": "CX-VERIFY-006 memory bounded job count only. Keep 3600s per check, record_timeout, aggregate all independent eligible failures before remediation, reuse valid evidence, retest only invalidated or failed checks under existing limits. Retain MT-217/root-tooling-mt217-layout evidence, digests, exact commands, identities, numeric exits, logs, counts, before and after comparisons and independent review. Commit only scoped files and push once compiled and verified per CX-EXEC-007. Verify clean remote readback.",
     "limits": "Partial S4 records only. Report crate counts and zero host lines moved. Preserve draft TextBox, geometry, KG-03 and AC217-5 holds, all acceptance and proof obligations, MT013 inventory refresh on stable batch. No Native, composition or host changes, adoption, test execution, runtime, MT186 allowance, proof transfer or whole verdict."
   },
+  "host_lead_20261226_s5a_embed_model_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/tooling may create one exclusive unpublished unapplied draft Handshake_Artifacts/WP-KERNEL-012/MT-217/embed-model-12aa9adfa.patch, verified absent. Base 12aa9adfa99a67f0009e1663fdfae2a2140bba62.",
+    "paths": "Under src/frontend/handshake_rich_editor only Cargo.toml df72e8810ec720521f6be490471822e0a9406713 add member and absent embed_model/Cargo.toml and embed_model/src/lib.rs for dependency-free handshake_rich_editor_embed_model.",
+    "scope": "Lift only Key and Status from src/frontend/handshake_native/src/rich_editor/hs_embeds/mod.rs 6833fbe4face436dcf32afe7afffb6a0f91cb8ea lines 11-17 and 72-80. Preserve fields, variants, types and derives exactly with public visibility for host use.",
+    "limits": "Independent review and separate release before application. CKC held separately. No checkout or host edits, locks, GUI, Gameplan, builds, tests, adoption or verdict. Remaining S5 and all proof obligations preserved."
+  },
   "host_lead_20261226_s4_layout_requests_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Only /root/tooling may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-217/layout-requests-8a0c254f2.patch, verified absent. No checkout writes.",
     "candidate": "8a0c254f222c7032a6103dde9ab2d619e5872a28",
