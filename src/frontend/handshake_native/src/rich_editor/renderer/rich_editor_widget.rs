@@ -221,6 +221,13 @@ struct SurfacePointer {
     triple_clicked: bool,
 }
 
+#[derive(Default)]
+struct BlockFrameInput {
+    pointer: SurfacePointer,
+    /// One-shot popup scroll target (query generation, selected backend row).
+    wikilink_reveal: Option<(u64, usize)>,
+}
+
 /// Blocks shown as one card (media, transclusion) have no place for a caret.
 fn takes_caret(block: &BlockNode) -> bool {
     block_media_embed(block).is_none() && super::block_renderer::block_transclusion(block).is_none()
@@ -2232,6 +2239,7 @@ impl RichEditorWidget {
         // invocation. The pane id is read from the state inside the scope.
         let bus_for_undo = crate::interop::interaction_bus::InteractionBus::get_or_init(ui.ctx());
         let mut pending_undo_chord: Option<UndoChord> = None;
+        let mut wikilink_reveal = None;
         let mut undo_pane_id: Option<crate::pane_registry::PaneId> = None;
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -2421,6 +2429,7 @@ impl RichEditorWidget {
                         &bus,
                         &state_arc,
                         &mut pending_undo_chord,
+                        &mut wikilink_reveal,
                     );
 
                     // Without this the shell moves the focus to another control on every arrow key, and
@@ -2577,7 +2586,14 @@ impl RichEditorWidget {
                         Self::render_toolbar(ui, &mut state);
                         ui.separator();
                     }
-                    Self::render_blocks(ui, &mut state, &palette, has_focus, read_only, pointer);
+                    Self::render_blocks(
+                        ui,
+                        &mut state,
+                        &palette,
+                        has_focus,
+                        read_only,
+                        BlockFrameInput { pointer, wikilink_reveal },
+                    );
                 });
 
                 // WP-KERNEL-012 MT-055: the find/replace, save/draft, conflict, and export chrome are
@@ -2735,6 +2751,7 @@ impl RichEditorWidget {
         bus: &Arc<Mutex<crate::interop::interaction_bus::InteractionBus>>,
         state_arc: &Arc<Mutex<RichEditorState>>,
         pending_undo_chord: &mut Option<UndoChord>,
+        wikilink_reveal: &mut Option<(u64, usize)>,
     ) {
         let mut events: Vec<egui::Event> = ui.input(|i| i.events.clone());
 
@@ -2745,7 +2762,15 @@ impl RichEditorWidget {
         // so gating the popup's Escape on `has_focus` would swallow it and leave the popup stuck open.
         // The claimed key events are removed from the event list before the normal editing path runs.
         if !state.handpick_inline_open && state.wikilink_autocomplete.is_some() {
+            let before = state.wikilink_autocomplete.as_ref().map(|ac| ac.selected);
             events = Self::handle_autocomplete_keys(state, events);
+            // Only Up/Down move the selection in this handler. Ignore clamped keys,
+            // query resets and async result changes so manual scrolling stays put.
+            if let Some(ac) = &state.wikilink_autocomplete {
+                if before != Some(ac.selected) {
+                    *wikilink_reveal = Some((ac.generation, ac.selected));
+                }
+            }
         }
 
         // MT-016: when the slash menu is OPEN (and no autocomplete is active, and no prompt modal is
@@ -5481,6 +5506,9 @@ impl RichEditorWidget {
         instance_key: (usize, usize),
         locus_occurrence_index: usize,
         origin: egui::Pos2,
+        column_width: f32,
+        last_leaf: bool,
+        next_block_y: &mut f32,
         palette: &HsPalette,
         creating: bool,
         allow_swarm_edit: bool,
@@ -5504,10 +5532,7 @@ impl RichEditorWidget {
             .iter()
             .map(|span| span.local_rect.translate(origin.to_vec2()))
             .collect();
-        // The interaction / AccessKit activation rect still encloses the WHOLE atom — the union of
-        // every row it occupies. That is a SUPERSET of the old collapsed rect, so pointer activation,
-        // swarm targeting, and the MT-068 hit-test contract widen with the atom and can never narrow.
-        // An empty span list (an empty galley — defensive) falls back to the collapsed rect.
+        // Keep one aggregate AccessKit bound even when pointer targets occupy separate rows.
         let rect = chip_rect_for_row_spans(&spec.row_spans, origin)
             .unwrap_or_else(|| chip_rect_for_span(spec.local_start, spec.local_end, origin));
         // Paint the chip background (rounded) then the label text in the chip text color. MT-068:
@@ -5588,15 +5613,29 @@ impl RichEditorWidget {
         let chip_id = ui
             .id()
             .with(("editor.rich.wikilink.chip", &author, instance_key));
-        let resp = ui.interact(
-            rect,
-            chip_id,
-            if spec.ambiguity_matches.is_some() {
-                egui::Sense::hover()
-            } else {
-                egui::Sense::click()
-            },
-        );
+        // Only the first segment participates in focus and AccessKit. The other segments
+        // accept pointer clicks only, leaving the gaps available to neighboring links.
+        let sense = if spec.ambiguity_matches.is_some() {
+            egui::Sense::hover()
+        } else {
+            egui::Sense::click()
+        };
+        let first = row_rects.first().copied().unwrap_or(rect);
+        let resp = ui.interact(first, chip_id, sense);
+        // Keyboard and AccessKit activation have no pointer. Reject proximity clicks
+        // outside the actual painted segments even when egui selects the nearest widget.
+        let clicked = |response: &egui::Response| {
+            response.clicked()
+                && (!response.clicked_by(egui::PointerButton::Primary)
+                    || response
+                        .interact_pointer_pos()
+                        .is_some_and(|p| response.interact_rect.contains(p)))
+        };
+        let mut activated = clicked(&resp);
+        for (index, row) in row_rects.iter().enumerate().skip(1) {
+            let segment = ui.interact(*row, chip_id.with(index), sense & egui::Sense::CLICK);
+            activated |= clicked(&segment);
+        }
         // MT-034 and MT-068 name code-ref and Locus chips as executable controls, so their stable
         // `code-ref-chip-*` / `locus-ref-chip-*` nodes are Buttons. Generic wikilinks and tags retain
         // the shared Link role.
@@ -5624,6 +5663,12 @@ impl RichEditorWidget {
             && !is_code_reference
             && !is_locus_ref(&spec.link);
         ui.ctx().accesskit_node_builder(chip_id, move |node| {
+            node.set_bounds(accesskit::Rect {
+                x0: rect.left().into(),
+                y0: rect.top().into(),
+                x1: rect.right().into(),
+                y1: rect.bottom().into(),
+            });
             node.set_role(role);
             node.set_author_id(author_for_node.clone());
             node.set_label(label_for_node.clone());
@@ -5671,17 +5716,26 @@ impl RichEditorWidget {
             let create_author =
                 crate::rich_editor::scoped_author_id(create_affordance_author_id(&title));
             let create_id = ui.id().with(("wikilink-create", &create_author));
-            // Place the button just right of the chip, same row height.
-            let btn_rect = egui::Rect::from_min_size(
-                egui::pos2(rect.max.x + 4.0, rect.min.y),
-                egui::vec2(96.0, rect.height().max(super::line_layout::BASE_FONT_SIZE)),
-            );
+            // Use the last painted segment, never the height of the whole wrapped chip.
+            // Reserve space below the block if inline placement would cover other text.
+            let tail = row_rects.last().copied().unwrap_or(rect);
+            let width = column_width.min(96.0);
+            let height = tail.height().max(super::line_layout::BASE_FONT_SIZE);
+            let right = origin.x + column_width;
+            let position = if last_leaf && tail.right() + 4.0 + width <= right {
+                egui::pos2(tail.right() + 4.0, tail.top())
+            } else {
+                let y = (*next_block_y).max(tail.bottom() + 4.0);
+                *next_block_y = y + height + 4.0;
+                egui::pos2(tail.left().min(right - width).max(origin.x), y)
+            };
+            let btn_rect = egui::Rect::from_min_size(position, egui::vec2(width, height));
             let (label_text, label_color, sense) = if creating {
                 ("Creating…", palette.text_subtle, egui::Sense::hover())
             } else {
                 ("＋ Create note", palette.accent, egui::Sense::click())
             };
-            let painter = ui.painter();
+            let painter = ui.painter().with_clip_rect(btn_rect);
             painter.rect_filled(btn_rect, 4.0, palette.surface);
             painter.rect_stroke(
                 btn_rect,
@@ -5707,7 +5761,7 @@ impl RichEditorWidget {
             // The chip itself, when unresolved, also activates the create (clicking the broken link is
             // the Obsidian gesture); the dedicated button is the discoverable affordance + the stable
             // swarm/kittest target.
-            if !creating && (create_resp.clicked() || resp.clicked()) {
+            if !creating && (clicked(&create_resp) || activated) {
                 create_event = Some(EditorEvent::CreateNote { title });
             }
             return ChipPaintOutcome {
@@ -5716,7 +5770,7 @@ impl RichEditorWidget {
             };
         }
 
-        let event = if resp.clicked() {
+        let event = if activated {
             // WP-KERNEL-012 MT-058: a TAG chip emits a TagActivated navigation event (NOT
             // WikilinkActivated) so the host routes it onto the WP-011 bus to open the MT-023 tag hub —
             // the chip never opens the hub directly (RISK-005 / MC-005). Carries the canonical identity
@@ -5948,8 +6002,9 @@ impl RichEditorWidget {
         palette: &HsPalette,
         has_focus: bool,
         read_only: bool,
-        pointer: SurfacePointer,
+        frame: BlockFrameInput,
     ) {
+        let BlockFrameInput { pointer, wikilink_reveal } = frame;
         // WP-KERNEL-012 MT-055: in reading mode NO caret/selection is resolved (RISK-005 / MC-005 —
         // the read-only branch allocates no caret state and paints no caret). `caret_block = None`
         // means `paint_block` is called with `caret_offset = None` for every block (the same value a
@@ -6065,7 +6120,7 @@ impl RichEditorWidget {
             state.authenticated_context.clone(), &state.owner_backend_url, &embed_document,
             ui.spacing().interact_size.y);
         let mut embed_actions = Vec::new();
-        let caret_area_out = egui::ScrollArea::vertical()
+        let editor_scroll = egui::ScrollArea::vertical()
             .id_salt("rich-editor-scroll")
             .auto_shrink([false, false])
             // In Edit mode dragging selects text; the wheel and the scroll bar still scroll.
@@ -6362,6 +6417,7 @@ impl RichEditorWidget {
                         &painter,
                         &state.wikilinks.resolver_index,
                     );
+                    let mut next_block_y = top.y + bp.height;
                     for spec in chip_specs {
                         let locus_occurrence_index = if crate::rich_editor::wikilinks::inline_view::is_locus_ref(&spec.link) {
                             let base = crate::rich_editor::wikilinks::inline_view::locus_ref_chip_author_id(
@@ -6390,6 +6446,9 @@ impl RichEditorWidget {
                             (idx, spec.leaf_index),
                             locus_occurrence_index,
                             top,
+                            content_width,
+                            spec.leaf_index + 1 == block.children.len(),
+                            &mut next_block_y,
                             palette,
                             creating,
                             !read_only,
@@ -6469,7 +6528,7 @@ impl RichEditorWidget {
                         });
                     }
 
-                    top.y += bp.height + extra_block_gap;
+                    top.y = next_block_y + extra_block_gap;
                 }
 
                 embed_actions = embed_frame.interact(ui, read_only || state.preedit.is_active());
@@ -6521,8 +6580,9 @@ impl RichEditorWidget {
                 // Return the caret area so the popup (rendered OUTSIDE this scroll closure) can anchor
                 // at the caret pixel.
                 caret_area
-            })
-            .inner;
+            });
+        let caret_area_out = editor_scroll.inner;
+        let edit_column = editor_scroll.inner_rect.intersect(ui.clip_rect());
 
         state.hs_embed_cache.dispatch_visible(&embed_frame, state.wikilinks.runtime.as_ref(), ui.ctx());
         for action in embed_actions {
@@ -6552,7 +6612,9 @@ impl RichEditorWidget {
             // mouse, so keyboard-only typing positions it). Resolved from the caret block's galley.
             if !state.handpick_inline_open && state.wikilink_autocomplete.is_some() {
                 let caret_pixel = caret_area_out.map(|at| egui::pos2(at.left, at.bottom));
-                Self::render_autocomplete_popup(ui, state, palette, caret_pixel);
+                Self::render_autocomplete_popup(
+                    ui, state, palette, caret_pixel, edit_column, wikilink_reveal,
+                );
             }
 
             // MT-016: the slash-command menu popup (list) or its active prompt modal, anchored at the caret
@@ -6722,6 +6784,8 @@ impl RichEditorWidget {
         state: &mut RichEditorState,
         palette: &HsPalette,
         caret_pixel: Option<egui::Pos2>,
+        column: egui::Rect,
+        wikilink_reveal: Option<(u64, usize)>,
     ) {
         use crate::rich_editor::wikilinks::autocomplete::{candidates_for_query, SearchPhase};
         use crate::rich_editor::wikilinks::confirm;
@@ -6730,9 +6794,21 @@ impl RichEditorWidget {
         let Some(ac) = state.wikilink_autocomplete.clone() else {
             return;
         };
-        // Anchor the popup at the caret pixel (impl note), defaulting to just below the editor when the
-        // caret pixel is not resolvable (e.g. an empty doc).
-        let anchor = caret_pixel.unwrap_or_else(|| ui.max_rect().left_bottom());
+        let reveal = wikilink_reveal == Some((ac.generation, ac.selected));
+        // Edit mode uses the full scroll viewport. Account for the frame before
+        // laying out rows, including when a previously wider popup is resized.
+        let frame = egui::Frame::popup(ui.style());
+        let margin = frame.total_margin().sum();
+        let size = column.size() - margin;
+        if size.x <= 0.0 || size.y <= 0.0 {
+            return;
+        }
+        let width = size.x.min(320.0);
+        let caret = caret_pixel.unwrap_or_else(|| column.left_top());
+        let anchor = egui::pos2(
+            caret.x.min(column.right() - width - margin.x).max(column.left()),
+            caret.y + 4.0,
+        );
 
         // WP-KERNEL-012 MT-057 (WIRE 1): the ALIAS-aware candidate list for the live query, computed
         // from the resolver index BEFORE the render closure (it borrows `state.wikilinks` immutably; the
@@ -6756,12 +6832,16 @@ impl RichEditorWidget {
         )> = None;
         egui::Area::new(ui.id().with("wikilink-autocomplete-area"))
             .order(egui::Order::Foreground)
-            .fixed_pos(anchor + egui::vec2(0.0, 4.0))
+            .constrain_to(column)
+            .fixed_pos(anchor)
             .show(ui.ctx(), |ui| {
-                let frame = egui::Frame::popup(ui.style());
-                let resp = frame
-                    .show(ui, |ui| {
-                        ui.set_max_width(320.0);
+                let resp = frame.show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.set_max_height(size.y);
+                    let results = egui::ScrollArea::vertical()
+                        .max_height(size.y)
+                        .min_scrolled_height(0.0);
+                    results.show(ui, |ui| {
                         // Whether the backend section rendered ANY selectable/status content; drives the
                         // "No results" line only when BOTH backend rows AND alias candidates are empty.
                         let mut backend_rows_shown = 0usize;
@@ -6787,6 +6867,9 @@ impl RichEditorWidget {
                                     let selected = i == ac.selected;
                                     let label = format!("{}  ({})", row.title, row.content_type);
                                     let item = ui.add(egui::Button::selectable(selected, label));
+                                    if selected && reveal {
+                                        item.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+                                    }
                                     // AccessKit: each backend result row is `wikilink-result-{i}`.
                                     let author = crate::rich_editor::scoped_author_id(format!(
                                         "wikilink-result-{i}"
@@ -6851,8 +6934,8 @@ impl RichEditorWidget {
                                 confirmed = Some((ac.leaf_path.clone(), ac.trigger_start_char, link));
                             }
                         }
-                    })
-                    .response;
+                    });
+                }).response;
                 // AccessKit: the popup container is `wikilink-autocomplete` (the AC-9 id).
                 let popup_id = resp.id;
                 ui.ctx().accesskit_node_builder(popup_id, |node| {
