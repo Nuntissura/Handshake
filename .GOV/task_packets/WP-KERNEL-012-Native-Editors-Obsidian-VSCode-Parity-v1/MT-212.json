@@ -38445,6 +38445,18 @@
     "chat": "First /root/backend only. Lead reports IV reviewed MT-212/operator-chat-pending-81830a7c3.patch SHA256 01debcf8c6a94aa8342e58b97672970b75dd5b271a2f18c3dc47f14a6dd02da1. Apply only src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 to 5d08daab80fa0dc10156322a1d4857b54bb06e77 under #/host_lead_20261226_operator_chat_pending_draft behavior limits. Retain all delayed selection, launch, permission, scope and real runtime proof.",
     "layout": "Then release only the four MT217 paths including shared manifest and composition lock to /root/tooling under MT-217.json#/host_lead_20261226_layout_and_chat_serial_release. Share the later compiler check. No other changes or verdict."
   },
+  "host_lead_20261226_historical_prelogin_inspection": {
+    "scope": "Historical bf58c9ae only under packet.json#/host_lead_20261226_resume/native_computer_use_20261226/historical_native_only. MT-172/gui-bf58c9ae-20261226 under WP artifacts.",
+    "attempts": "Retain early Argus inspection refusal -32602, PID 27004. Lead approved readiness retry in same scope, PID 24368. Both processes exited normally with code 0 and bindings removed. No credentials entered or logged per lead.",
+    "sha256": {
+      "receipt.json": "da28a4c7d92190d1101ace639fa66351452a24cc26e076df07142e3fe9f4c11b",
+      "retry1/receipt.json": "cc094f03133e7bbb3e8d8a8e48327720be4aa8a0120597a06a08f3e20395f7d1",
+      "retry1/prelogin-inspect.json": "d4289e89d47aadb194a0be777673fe2653f55a0a3fcdb09a96c11db629a47c24",
+      "retry1/prelogin.png": "92e0927872fa673b686ebf05b4cc8b19b2fd71b0b0c49c9bd73fe078c4faed85"
+    },
+    "observation": "Lead opened retry1/prelogin.png. At 1280x800 the empty Account name and Password fields, Log in and Check setup occupy one 24px top strip above Default Project without visible overlap. Expected unreachable backend message below.",
+    "limits": "No focus audit. Exploratory observation only. No current candidate, runtime, authenticated GUI or acceptance credit. Preserve all independent proof obligations."
+  },
   "host_lead_20261226_operator_chat_pending_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. GUI-WP012-172-CHAT and GUI-WP012-172-SCOPE corrective draft only. Only /root/backend may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-212/operator-chat-pending-81830a7c3.patch, verified absent.",
     "finding": "IV and lead source finding at 81830a7c3e38908d1f7210151af08fe1474ab782 src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 lines 2923-2976 and dispatch 3239-3258. Available cloud, CLI and subagent rows disappear during pending_launch and appear enabled during pending_selection even though dispatch ignores them.",
