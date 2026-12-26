@@ -4006,6 +4006,11 @@
     "worktree_notes": "Preserve this active source checkout and its object providers. Use the live kernel directly. Push the WP branch to github, the checkout's scoped upstream. Its origin is a local object source."
   },
   "host_lead_20261226_resume": {
+    "mt186_runtime_custody_7c698e2ce": {
+      "decision": "Lead confirms runtime custody released for subsequent serial work. Keep 7c698e2cec5d1a9d236c6dbda9314f057352806c tree e4e889ebe4cdbdedb791f975c218ffd3821083b4 pinned with all original evidence. Normal deployment and runtime remain on capacity HOLD. No proof transfer to changed candidates or new attempt authority.",
+      "capacity": "MT-172/r52/root-wpv-pt041/after.json records 214055321563 unique SSD bytes, leaving 5944678437 under 220000000000. Lead relays /root/settings comparable size 7103667414 bytes, exceeding that headroom by 1158988977 before any margin. This is a comparator, not a measured new allocation.",
+      "retention": "Previous approved SSD removal completed. No further eligible material reclamation established. Keep MT-203, MT-215, PT041, el10 and warm reuse evidence. Existing host profile reserves D for checks and test IO. No cleanup, relocation, link or runtime launch. Reassess actual inputs, live unique bytes, ownership and reserves before any later admission."
+    },
     "mt186_attempt3_terminal_7c698e2ce": {
       "candidate": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
       "tree": "e4e889ebe4cdbdedb791f975c218ffd3821083b4",
