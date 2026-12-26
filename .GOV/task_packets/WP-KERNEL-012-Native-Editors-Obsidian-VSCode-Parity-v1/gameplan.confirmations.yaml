@@ -8694,3 +8694,4 @@ confirmations:
 - {id: GP-012, at: '2026-12-26T07:16:19Z', head: 836f464bac6cfcbc70ee8cbd9c42658d4417d75e, by: builder, note: MT172 wrapper 836f464ba reread 5f69b9374 lifecycle recount 32 BLOCKED 97 PASS_V1 no partial records}
 - {id: GP-575, at: '2026-12-26T07:17:09Z', head: 836f464bac6cfcbc70ee8cbd9c42658d4417d75e, by: builder, note: MT172 f369eda70 duplicate deletion only 3906c4c8c retained 54 selectors reviewed}
 - {id: GP-575, at: '2026-12-26T07:29:34Z', head: 9d41ae2155db89bc3b748524422418dcb0ab0db3, by: builder, note: MT216 panel.rs d136c206b to 8946c3993 only Find ordering validated exact}
+- {id: GP-575, at: '2026-12-26T07:43:15Z', head: dd2e390ada04b278afb61d0e9d772c486495a82a, by: builder, note: MT217 widget e0a8670f to e766a4976 only reviewed R3 geometry}
