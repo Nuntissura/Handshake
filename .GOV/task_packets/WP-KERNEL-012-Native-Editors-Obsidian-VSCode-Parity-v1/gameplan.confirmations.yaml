@@ -9049,3 +9049,4 @@ confirmations:
 - {id: GP-590, at: '2026-12-26T19:10:37Z', head: cac56b564078c5fe711c97c4acb2edf59071db9b, by: builder, note: cac56b564 526e3bd9 MT217 98ecd017 Native640 no Core composition1050 offline lock only D/t20166031068 32/5/2 1.97.1}
 - {id: GP-591, at: '2026-12-26T19:10:37Z', head: cac56b564078c5fe711c97c4acb2edf59071db9b, by: builder, note: cac56b564 526e3bd9 MT217 98ecd017 Native640 no Core composition1050 offline lock only D/t20166031068 32/5/2 1.97.1}
 - {id: GP-606, at: '2026-12-26T19:10:37Z', head: cac56b564078c5fe711c97c4acb2edf59071db9b, by: builder, note: cac56b564 526e3bd9 MT217 98ecd017 Native640 no Core composition1050 offline lock only D/t20166031068 32/5/2 1.97.1}
+- {id: GP-575, at: '2026-12-26T19:15:03Z', head: cac56b564078c5fe711c97c4acb2edf59071db9b, by: builder, note: MT217 four paths verified canonical GitHub locks exact inverse no unrelated staged files}
