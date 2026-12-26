@@ -38431,6 +38431,12 @@
   "host_lead_20261226_rich_links_draft_r2": {
     "authority": "Lead renews item 48 matrix 23 under #/host_lead_20261226_rich_links_draft solely for /root/storage per MT-217.json#/host_lead_20261226_rich_links_draft_r2. Keep GUI-WP012-rich-links OPEN. No application or verdict change."
   },
+  "host_lead_20261226_operator_chat_pending_draft": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. GUI-WP012-172-CHAT and GUI-WP012-172-SCOPE corrective draft only. Only /root/backend may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-212/operator-chat-pending-81830a7c3.patch, verified absent.",
+    "finding": "IV and lead source finding at 81830a7c3e38908d1f7210151af08fe1474ab782 src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 lines 2923-2976 and dispatch 3239-3258. Available cloud, CLI and subagent rows disappear during pending_launch and appear enabled during pending_selection even though dispatch ignores them.",
+    "scope": "Only those three row renderers. Use existing labelled_disabled_button during either busy state. Preserve labels, author IDs, eligibility and disabled semantics without selection or Argus acknowledgement. Keep distinct local selection behavior, dispatch and all permission, prompt and scope guards unchanged.",
+    "limits": "Retain all existing obligations including delayed selection and launch proof, authenticated real runtime and Vulkan proof. No checkout or other edits, test changes, builds, launches, application or verdict change."
+  },
   "host_lead_20261226_rich_links_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. /root/tooling explicitly returned unused MT-217 S1 widget custody with no outstanding edits or processes. Preserve prior inventory, claim history and extraction obligations.",
     "scope": "GUI-WP012-rich-links item 48, matrix 23, routing row 48. Only /root/storage under MT-217.json#/host_lead_20261226_rich_links_draft for one unapplied corrective artifact. No product release. Keep #/wp_validator_rich_links_review_20261226 OPEN, including unresolved keyboard alias parity and all original proof obligations."
