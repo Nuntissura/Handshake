@@ -8066,6 +8066,40 @@
     "decision": "Reject overlapping capture requests on the same live surface and preserve the original result. Schedule a frame before marking a new capture wanted. Keep existing surface-loss handling and public entry points. The existing signed standalone Palmistry shutdown event is already covered by MT-214 S7/P8b.",
     "scope": "Source candidate for the next compatible one-writer GUI window after the mounted MT-212 proof. Check the original preimages before application. The original presented-frame test with two refusal assertions requires a separately admitted runtime. S5 identity, permission binding and two-host parity are still open."
   },
+  "host_lead_20261227_surface_static_conditional": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Conditional on 305140647, independent review and clean verified three-path local and GitHub surface publication, handback and additional direct lead GO. /root/asset_owner sole Primary. No present launch or edit grant.",
+    "controls": "MT-215.json#/host_lead_20261226_native_adapter_static/warning_repair result_7c698e2ce profile. /root/asset_owner sole Primary at product root with Rust/Cargo 1.97.1 x64 MSVC, offline, incremental disabled, dev/test line-tables-only, existing WP t and t/tmp only. Fresh kernel_builder Gameplan on_resume, before_dispatch and before_round including applicable GP111/535/581/582. Exclusive D via teams/slot.sh owner root-asset-owner-surface. No competing jobs or inventory walks. CX-VERIFY-006 memory bounded, 32/5/2, free at least 50 GiB, unique target below 175000000000 bytes, stop at 175000000000 and cap 180000000000. Apply fresh live disk and CPU checks before each launch. CARGO_NET_OFFLINE=true throughout.",
+    "trees": [
+      "cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell/window/Cargo.toml",
+      "cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell/surface/Cargo.toml",
+      "cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell/input/Cargo.toml",
+      "cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell/accessibility/Cargo.toml",
+      "cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell/shell/Cargo.toml"
+    ],
+    "exclude_each": [
+      "egui",
+      "eframe",
+      "egui-winit",
+      "egui-wgpu",
+      "egui_tiles",
+      "epaint",
+      "ecolor",
+      "emath",
+      "egui_kittest",
+      "kumihimo-egui",
+      "cabinet-egui",
+      "cabinet-peak-egui",
+      "handshake_context_menu_egui",
+      "wgpu",
+      "wgpu-core",
+      "wgpu-hal",
+      "glow"
+    ],
+    "inspection": "Apply SH214-STATIC, AC214-1 and AC214-12 in full. Scan each public API and signature for winit, ash, accesskit-platform and toolkit types. Only AccessKit core node types in accessibility are excepted. Report line counts and ownership per crate. Verify shell composition only with no widget, pane or domain logic.",
+    "workspace": "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --tests --manifest-path src/frontend/handshake_shell/Cargo.toml -j 4 --keep-going",
+    "supplemental": "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --offline --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell_surface --lib --features fault-seam --keep-going -j 4",
+    "evidence": "Fresh MT-214/root-asset-owner-surface/<shortHEAD> only. Retain all tree outputs, scan and count findings, compile logs, commands, profiles, exact source and lock digests before and after, scheduling, process identities and numeric exits. 3600s each, record_timeout. Aggregate independent failures before remediation, reuse only valid unchanged evidence and retest only failed or invalidated checks within counters. Preserve independent review and verify closure before releasing D. No runtime, test execution, host feature adoption, proof transfer or verdict."
+  },
   "host_lead_20261227_surface_loss_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221. Require verified MT203 renderer publication per e436c41e2 and independent clearance of both default and fault-seam checks. Only after clean local and GitHub readback, unchanged scope and preimages, writer handback and separate direct lead GO may /root/asset_owner alone apply the three reviewed paths.",
     "scope": "Independent /root/backend source review clear for MT-214/loss-settlement-surface-2ed3eca7b.patch SHA256 9f98b84d8ecfcb6af30e80d4bdfddf945a8d3ac7adfcfab173505fc7d7833685 per eaa8ea79b and #/host_lead_20261227_surface_loss_draft. Preserve default-off fault-seam, all locks unchanged and no host feature adoption. No edits to renderer, gate, assets or other paths.",
