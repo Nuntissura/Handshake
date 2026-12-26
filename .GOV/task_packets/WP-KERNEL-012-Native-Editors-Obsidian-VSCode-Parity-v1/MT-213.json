@@ -1732,6 +1732,7 @@
   },
   "host_lead_20261226_uia_focus_draft": {
     "r2": {
+      "source_review": "Independent IV source-only clearance for uia-focus-222e6d3bd-r2.patch SHA256 631a114230bc46a7d1a59c3b2c24f4e90b87bd676b5210ac7efb1ce0bf625a15. Supported nondefault boolean or null. Shared 60s allowance for distinct stable semantic focus IDs. Original PARTIAL preserved. No application, launch, runtime credit or verdict.",
       "review": "Independent IV HOLD on R1 SHA256 0b7fd4b89b79e9d555dd6fc0ea976e8d0a0c181df6565f37e5c428a4cdc2e5ac. Retain original draft and PARTIAL.",
       "release": "Lead authorizes only /root/pico_validator as researcher to create exclusive absent MT-213/uia-focus-222e6d3bd-r2.patch. Same three preimages and all limits per b99fd06fa. No application, launch or verdict.",
       "correction": "Serialize the original nondefault HasKeyboardFocus read as supported boolean, otherwise null. No second defaulting read or substitution. Preserve 60s startup allowance and all deadlines. Poll semantic focus on both distinct stable IDs account.password and account.name without relying on 300ms sleep. Consume each request once and acknowledge only after actual matching focus. Require independent review."
