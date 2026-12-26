@@ -2623,6 +2623,7 @@
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
   "host_lead_20261226_s3_navigation_draft_r2": {
+    "review_r2": "Lead reports independent review clear for static behavior and MT-088 input coverage only. Unapplied navigation-7c698e2ce-r2.patch SHA256 1070c3236e3a9cb353962bef090baa1e944ced5877c4bdc0c351ec8a51fa4447 passed git apply --check. Projected navigation/src/lib.rs 123 lines, app.rs +33/-96 (net -63), MT-088 proof inputs 65 to 66. Explicit damage present. AC218-7 timed input and further navigation including CodeRefNavigationOperation remain open. No adoption, runtime or closure. Retain the full MT-088 retest.",
     "review": "Lead reports independent static behavior and preimage review clear for the original unapplied draft. Preserve navigation-7c698e2ce.patch SHA256 f05c5958826df8cf851200af8ca941ce22056eecbd680098d547aba5af38f8cc. Verified git apply --check and projected app.rs +25/-89 (net -64), navigation/src/lib.rs 113 lines. No applied progress or S3 verdict.",
     "authority": "Under #/host_lead_20261226_s3_navigation_draft retain candidate, preimages, locks, semantics and limits. Only /root/tooling after separate lead GO may create one exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-218/root-tooling-navigation/navigation-7c698e2ce-r2.patch. Destination verified absent. No product edits, application, resolver, tests, Gameplan mutation or launch.",
     "findings": [
