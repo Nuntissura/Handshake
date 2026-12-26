@@ -4002,8 +4002,60 @@
     "base_commit": "df9c4e515bcd3e73dad40092058e8ca2ea383835",
     "worktree_dir": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
     "remote_backup_branch": "feat/WP-KERNEL-012",
-    "worktree_status": "APPROVED",
-    "worktree_notes": "Preserve this active source checkout and its object providers. Use the live kernel directly. GitHub destination is the kernel's origin, not the clone's local origin."
+    "worktree_status": "ACTIVE",
+    "worktree_notes": "Preserve this active source checkout and its object providers. Use the live kernel directly. Push the WP branch to github, the checkout's scoped upstream. Its origin is a local object source."
+  },
+  "host_lead_20261226_resume": {
+    "operator_parallel_decision": {
+      "verbatim": "Authorize parallel product work and backend split",
+      "scope": "Notes, VS Code and Vulkan may proceed on disjoint files alongside the post-172 backend split. Keep all acceptance checks. Leave the five Candle files unchanged."
+    },
+    "branch_cleanup": {
+      "operator_reply": "approved",
+      "remote_preservation": "Operator approved GitHub feat/WP-KERNEL-012 as the matching backup for these seven contained refs. Verified at 86e4a49c66981db622c96f3d37066d94ee109553.",
+      "removed_local_refs_by_checkout": {
+        "MT-172/r52/app-drawer-test": ["r52/app-drawer-test"],
+        "MT-172/r52/app-login-entry-1": ["r52/app-login-entry-1"],
+        "MT-172/r52/app-settings-1": ["r52/app-settings-1"],
+        "MT-172/r52/app-start-backend-1": ["r52/app-start-backend-1"],
+        "MT-172/r52/app-engine-profiles-1": ["r52/app-engine-profiles-1", "r52/app-start-backend-1"],
+        "MT-213/vulkan-lane/h": ["feat/WP-KERNEL-012"]
+      },
+      "snapshot_relative_to_nas_backup_root": "20261226-010830Z-wp012-seven-refs/manifests/restore.json",
+      "snapshot_manifest_sha256": "eabd2e5a1b8821acad2b967e011cc8e75c10dc6d061a438edd282d7532ab6c2b",
+      "recovery": "Use h-buffered.bundle first. Exclude h.bundle after failed checksum. Six clean detached checkouts preserved. No unmerged tip removed."
+    },
+    "decision_ref": "#/operator_decision_20261226_single_wp_branch",
+    "pushed_candidate": "86e4a49c66981db622c96f3d37066d94ee109553",
+    "tree": "062948d678643fe7e129fefd824cc974e2c44705",
+    "helper_move": {
+      "operator_reply": "approved",
+      "change": "src/backend/handshake_core/tests/model_lane_cloud_support.rs to model_lane_cloud_support/mod.rs in the same tests directory, R100",
+      "review": "MT-172.json#/integration_validator_pt_review_20261226",
+      "runtime_proof": "NOT_RUN"
+    },
+    "ssd": {
+      "operator_reply": "approved",
+      "action": "Direct deletion only, Recycle Bin on failure. Supersedes the proposal's move action.",
+      "list_relative_to_wp_artifacts": "cleanup-20261224/team-b-proposed-20261226.tsv",
+      "sha256": "de6c49c8f43ee254a0a1877e99226be716336efa325564e90c98a48489c46a4d",
+      "files_deleted": 341,
+      "failures": 0,
+      "unique_bytes_before": 395865212329,
+      "unique_bytes_after": 213947020727,
+      "retained": "Trial and el10 executable hashes matched. Slot marker unchanged."
+    },
+    "vulkan": {
+      "host": "222e6d3bd85fd3c464ca61cea4fbadca165c7a14",
+      "host_pin": "33160511232f77be80ac66441fe6319418a1ce82",
+      "host_version": "0.3.0",
+      "library_entry": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+      "published_revision": 6,
+      "published_source": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+      "published_version": "0.2.0",
+      "development_generation": 30,
+      "status": "MT-213 AC213-1 open. Vulkan owner feature in unpublished development work. Production issuer returns NoDeviceAuthority."
+    }
   },
   "source_control_before_20261226": {
     "canonical_branch": "main",

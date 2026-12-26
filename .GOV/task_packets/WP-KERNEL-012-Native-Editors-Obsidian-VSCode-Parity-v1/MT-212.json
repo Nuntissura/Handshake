@@ -42647,5 +42647,15 @@
       }
     ],
     "unchanged": "Status, claim, acceptance criteria and the state texts of the items. Each item still owes the independent proof that this contract names."
+  },
+  "host_lead_20261226_settings_save_release": {
+    "authority": "packet.json#/host_lead_20261226_resume/operator_parallel_decision and WP012-LEAD-009/011/025",
+    "recorded_holder": "01a1738d-2b8e-7151-9e9e-3972429af70c",
+    "writer": "/root/settings",
+    "scope": "GUI-WP012-settings-hierarchy item 75, app.rs SAVE delivery E0502 only. End the immutable borrow before settings_went_through. Preserve queue, retries, error handling and repaint. No feature or state extraction.",
+    "path": "src/frontend/handshake_native/src/app.rs",
+    "preimage": "0b001ab14349c8a6b32d41a733f5418449d8789d",
+    "evidence": "MT-172/r52/app-next-1-check-logs/check-native-4.log",
+    "routing": "MT-218 owns the new shell counterpart. Existing proof obligations remain. Release ends at scoped commit."
   }
 }
