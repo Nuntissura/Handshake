@@ -18431,6 +18431,7 @@
     "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
     "decisions_by_host_lead": {
       "el10_slot_handback_20261226": {
+        "result": "Completed 2026-12-26T04:42:55Z after D release. No active claimant or refreshed ticket. Directory and file exclusive reads succeeded. Verified no reparse or link aliases, destination absent before, former location absent after. Same volume, pre/post directory ID 1407374895865925 and file ID 1407374895865932, ACL and digest unchanged. Queue ticket retained untouched. No C write or slot grant.",
         "authority": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003 and operator_delegation_20261221. Lead accepts custody of the completed el10 reservation only. /root/test_cut executes the single non-destructive handback after verified decision push, explicit safe window and fresh checks.",
         "blocker": "The original A/slot-disk-c reservation prevents the next legitimate queued acquisition. A is the verified Handshake_Artifacts/WP-KERNEL-012. Both el10 round.py files identify cmd=test round el10 as their own. Retain the original attribution to a668e1b86ce6575e9 MT-172 native build.",
         "evidence_under_MT_172_r52_el10": {
@@ -18446,6 +18447,11 @@
         "queue": "A/teams/slot.sh skips waiting tickets older than 90 seconds. Preserve abandoned slot-queue-c/1797514765800719900-193127.ticket for team-k2 baseline-build in place. Subsequent independent acquisition must use the queue and own release. This decision grants no slot or proof."
       },
       "renderer_editor_checks_20261226": {
+        "result": {
+          "renderer_aggregate_sha256": "5563667b80455fbc2b12c7abbe2719347534ffb254d941b6e45bf5bde954bd2b",
+          "shared_host_aggregate_sha256": "0dbab5e30f3b31e8b0ef120ebb3b258dd75cfa0689d86becaf33a2ff39678a70",
+          "review": "Lead reports independent WPV scoped PASS for MT-203 renderer static checks and MT-216 and MT-217 shared host compile. Renderer tree and compile exit 0, no warnings, 66 inputs, compile 14.49s. Shared host exit 0 in 2m06s, 7963 tracked inputs unchanged and 15 direct files reviewed. 46 warning lines including summaries, none on edited paths. Both aggregate and all three log hashes verified. D released 04:42:23Z. No test execution, GPU, Core, MT-186, runtime or full verdict."
+        },
         "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
         "tree": "ab08dbd046286642e0edbd2fcbf26975fe10fa69",
         "owner": "/root/settings only, root-settings-renderer-host on sole physical D slot, shared WP t only.",
