@@ -1017,6 +1017,23 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261226_s5a_editors_host_conditional": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 following ad40344ad. Require verified standalone success, handback and clean local and GitHub base differing from 56b4dc8c917ccf696ecdcc0776bdbfcf3d2c08e0 only by MT216 S5a four-path publication. Recheck all six preimages. Fresh direct lead GO before application and resolution.",
+    "scope": "Only /root/tooling may apply four exact Native paths per #/host_lead_20261226_s5a_editors_host_draft from MT-217/editors-host-56b4dc8c9.patch SHA256 d3f68247df1e719c3ce3f973d381c4106efdc620851f57b03c5b3c46e2a53927 plus two generated locks below. IV cleared draft and manual MT088 audit only.",
+    "native_postimages": {
+      "src/rich_editor/hs_embeds/mod.rs": "232406bd6fb70c9f48bfaebc69d405905eea8457",
+      "src/code_editor/editor_view.rs": "7b3070834c569e47ca9fb1335954bc710d48daa1",
+      "src/code_editor/panel.rs": "6762596f3281d1cf2a3be6e324881f15e677b711",
+      "Cargo.toml": "61a8a49694536bbbb31ea50b7e7b6e7ccb182938"
+    },
+    "resolver": "Under compiler resource and Gameplan controls below, one serial pair from product root. Run cargo +1.97.1-x86_64-pc-windows-msvc update --workspace --offline --manifest-path src/frontend/handshake_native/Cargo.toml then same for src/frontend/handshake_native_composition_tests/Cargo.toml.",
+    "inverse": "Native Cargo.lock 37a14e5ffe82d36156e0c4c4aaa3b9af66a3cbe0 641 to 643. Composition Cargo.lock bce227e6f6c57287522df13e23faea49bb6a15fe 1051 to 1053. Each adds only local handshake_rich_editor_embed_model and handshake_code_editor_panels_model 0.1.0 and one handshake-native edge per new package. Require independent in-memory inverse restoring every prior package and edge. No manual edits or unrelated changes.",
+    "publication": "Require independent MT088 pre/post audit including moved sources, both inverse checks and all six postimages before scoped commit, push and clean local and GitHub readback. Preserve all original assertions, tests and validation requirements. Writer reservation ends at scoped commit.",
+    "compiler": "After verified six-path publication and another direct lead GO, one shared check of the final clean candidate at product root: cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --tests -j 4 --keep-going. Also refresh changed graph once from Native crate cwd only: cargo tree --locked --offline -p handshake-native --edges normal,dev,build --prefix depth --format '{p}|{lib}|{f}'. No RUSTFLAGS override. Compare dependencies, features, Git and reverse edges.",
+    "controls": "MT-215.json#/host_lead_20261226_native_adapter_static/warning_repair result_7c698e2ce profile. /root/tooling sole Primary at product root with Rust/Cargo 1.97.1 x64 MSVC, offline, incremental disabled, dev/test line-tables-only, existing WP t and t/tmp only. Fresh kernel_builder Gameplan on_resume, before_dispatch and before_round including applicable GP111/535/581/582. Exclusive D via teams/slot.sh owner root-tooling-native-editors. No competing jobs or inventory walks. CX-VERIFY-006 memory bounded, 32/5/2, free at least 50 GiB, unique target below 175000000000 bytes, stop at 175000000000 and cap 180000000000.",
+    "evidence": "Fresh MT-217/root-tooling-native-editors/<base-shortSHA> evidence for the MT216 successor, separate from prior runs. Renew applicable gates and live admission for each phase. Preserve source, lock and profile digests, before/after counts, exact command and process identities, numeric exit, warnings and hashed logs. 3600s timeout, record_timeout on expiry. Aggregate independent failures and retest only invalidated checks within existing counters. Release after verified closure.",
+    "limits": "No tests, link, runtime, Core, MT186, new trials or verdict. Preserve manual, KG-03, geometry, AC217-5, MT013 inventory and independent runtime obligations. Preserve CKC and MT216 parity and runtime obligations."
+  },
   "host_lead_20261226_s5a_editors_host_draft": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 renews shared writer limits with MT-216 and MT-212 for one exclusive unpublished unapplied draft only. /root/tooling alone may create MT-217/editors-host-56b4dc8c9.patch, verified absent. Base 56b4dc8c917ccf696ecdcc0776bdbfcf3d2c08e0. Require these four src/frontend/handshake_native inputs unchanged after MT216.",
     "paths": {
