@@ -38435,6 +38435,10 @@
     "authority": "Lead under packet.json#/operator_delegation_20261221 following independent /root/pico_validator feasibility review. Draft only. No product release.",
     "scope": "Only /root/tooling under MT-217.json#/host_lead_20261226_s4_layout_host_draft for the unpublished two-path layout record adapter. Preserve all existing host holds and proof obligations."
   },
+  "host_lead_20261226_layout_and_chat_serial_release_chat_publication": {
+    "publication": "GitHub verified 613d7a8a54e60fcc6ac6236c8fc93d5213bcbe76 to cac56b564078c5fe711c97c4acb2edf59071db9b tree 526e3bd92df83079843fee2994f9e936a7108fce. Only src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 to 5d08daab80fa0dc10156322a1d4857b54bb06e77 matches independent IV reviewed patch. GP575 2a6673f20.",
+    "limits": "Chat writer window closed. Shared compiler pending. Preserve separate layout release conditions, delayed selection and launch proof, authenticated runtime and all original obligations. No verdict."
+  },
   "host_lead_20261226_layout_and_chat_serial_release": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Conditional serial handoffs only. Require clean matching GitHub candidate, previous writer handback, exact unchanged preimages and patch identity, independent review and separate direct lead GO for each. Each exclusive write window ends at its own scoped commit. Verify independent postimages, scoped push and clean remote readback before next handoff.",
     "base": "After 81830a7c3e38908d1f7210151af08fe1474ab782 plus only verified five-path MT218 publication per MT-218.json#/host_lead_20261226_s4_document_lifecycle_notes_conditional.",
