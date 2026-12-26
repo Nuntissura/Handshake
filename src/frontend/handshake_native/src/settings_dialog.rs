@@ -2445,7 +2445,7 @@ fn render_sections(
                     ),
                     (
                         "Open Problems",
-                        "The Problems tab has no content in this version.",
+                        "See language server reports and jump to a reported line.",
                         OPEN_PROBLEMS_AUTHOR_ID,
                         PaneType::Problems,
                     ),

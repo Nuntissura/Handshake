@@ -13,6 +13,7 @@ mod journal_editor;
 mod layout_restore;
 mod new_note;
 mod note_reference_navigation;
+mod problems_view;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Write as _;
@@ -6304,6 +6305,7 @@ pub struct HandshakeApp {
     /// Notes without a document on the server: their first saves and their closing.
     new_notes: new_note::NewNotes,
     code_files: code_files_view::CodeFiles,
+    problems: problems_view::Problems,
     /// What the tabs of a restored layout show, while it is fetched.
     layout_restore: layout_restore::LayoutRestore,
     stored_layout: layout_restore::StoredLayoutWait,
@@ -7690,10 +7692,12 @@ fn async_sequence_is_latest(
 /// out each frame). `runtime` bridges the search/save HTTP off the UI thread (HBR-QUIET); `palette`
 /// seeds the shared cell (overwritten every frame from the live theme).
 fn build_factories_with_loom_search_v2(
+    problems: &problems_view::Problems,
     runtime: tokio::runtime::Handle,
     palette: theme::HsPalette,
 ) -> FactoriesWithSharedCells {
     let mut map = build_default_factories();
+    map.insert(PaneType::Problems, Box::new(problems.pane.clone()));
     let shared = Arc::new(Mutex::new(
         crate::loom_search_v2::LoomSearchV2PaneShared::new(palette.clone()),
     ));
@@ -8680,6 +8684,7 @@ impl HandshakeApp {
         // MT-028 + MT-029: install the CONCRETE LoomSearchV2 + FindInFiles pane factories over their
         // placeholders so opening the "Loom Search" / "Find in Files" panes renders the REAL panels,
         // wired to the verified search/save/bookmark routes.
+        let problems = problems_view::Problems::default();
         let (
             factories,
             loom_search_v2_shared,
@@ -8687,7 +8692,7 @@ impl HandshakeApp {
             find_in_files_state,
             runtime_chat_panel,
             editor_mounts,
-        ) = build_factories_with_loom_search_v2(rt_handle.clone(), HsTheme::Dark.palette());
+        ) = build_factories_with_loom_search_v2(&problems, rt_handle.clone(), HsTheme::Dark.palette());
         // MT-066 REMEDIATION: the bottom Stage panel and the dockable Stage pane share ONE StagePane.
         let stage_pane_shared = Arc::clone(&editor_mounts.secondary.stage);
         let atelier_side_panel_shared = Arc::clone(&editor_mounts.secondary.atelier_side_panel);
@@ -8754,6 +8759,7 @@ impl HandshakeApp {
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
             code_files: Default::default(),
+            problems,
             layout_restore: Default::default(),
             stored_layout: Default::default(),
             layout_save_failed: false,
@@ -13765,6 +13771,7 @@ impl HandshakeApp {
         // headless/test shell opens the REAL panel via the registry-dispatched pane (AC-9). The
         // owned background runtime handle bridges bounded pane work without requiring a test to drive the
         // runtime manually. No pane starts network work until an operator/test action requests it.
+        let problems = problems_view::Problems::default();
         let (
             factories,
             loom_search_v2_shared,
@@ -13772,7 +13779,7 @@ impl HandshakeApp {
             find_in_files_state,
             runtime_chat_panel,
             editor_mounts,
-        ) = build_factories_with_loom_search_v2(rt.handle().clone(), HsTheme::Dark.palette());
+        ) = build_factories_with_loom_search_v2(&problems, rt.handle().clone(), HsTheme::Dark.palette());
         // Headless proofs write in a note with sample text; the product starts with an empty one.
         editor_mounts.rich_documents.set_start_note(RichEditorState::demo);
         // MT-066 REMEDIATION: the bottom Stage panel and the dockable Stage pane share ONE StagePane.
@@ -13850,6 +13857,7 @@ impl HandshakeApp {
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
             code_files: Default::default(),
+            problems,
             layout_restore: Default::default(),
             stored_layout: Default::default(),
             layout_save_failed: false,
@@ -41063,6 +41071,7 @@ impl HandshakeApp {
                         let undo_ctx = self.frame_ctx.as_ref().unwrap_or(ctx);
                         self.mt035_undo_status_segment(ui, undo_ctx);
                         self.lsp_status_segment(ui);
+                        self.problems_segment(ui);
                         self.terminal_launch_status_segment(ui);
                         self.model_session_launch_status_segment(ui);
                         // WP-KERNEL-012 MT-071: mount the five editor file-metadata segments (LanguageMode
@@ -41251,6 +41260,7 @@ impl HandshakeApp {
         self.drive_dirty_code_tab_close_dialog(ctx);
         self.drive_new_note_close_dialog(ctx);
         self.drive_code_files(ctx);
+        self.drive_problems(ctx);
         // MT-125 canonical workspace-root recovery: FILE > Open Workspace and launch-time no-root
         // blockers open this in-app, AccessKit-addressable binding dialog.
         self.drive_workspace_root_dialog(ctx);
@@ -41613,6 +41623,7 @@ impl HandshakeApp {
         let mut descriptors: HashMap<PaneId, crate::mcp::ArgusWindowDescriptor> = HashMap::new();
         // Ctrl+Shift+S pressed in a popped-out window: the pane, and whether a model pressed it.
         let mut save_as_asked: Option<(PaneId, bool)> = None;
+        let mut problems_main_input = None;
         let settings_open = self.settings_open;
         let _merged_back = self
             .popout_manager
@@ -41665,6 +41676,12 @@ impl HandshakeApp {
                             ctx.request_repaint();
                         }
                         let model = ctx.input(|input| input.events.len()) > own_events;
+                        if registry.lock().is_ok_and(|panes| {
+                            panes.get(pane_id).is_some_and(|record| record.pane_type == PaneType::Problems)
+                        }) {
+                            problems_main_input = Some(code_explorer_view::by_model(ctx));
+                            code_explorer_view::note_model_acting(ctx, model);
+                        }
                         // Taken before the editor reads it as Save: it means here what it means in the main window.
                         if open && !close_requested && !settings_open
                             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S))
@@ -41674,6 +41691,9 @@ impl HandshakeApp {
                         true
                     }
                     PopOutLifecycle::AfterRender { pane_id, ctx, title } => {
+                        if let Some(main_input) = problems_main_input.take() {
+                            code_explorer_view::note_model_acting(ctx, main_input);
+                        }
                         if let Some(epoch) = epochs.get(pane_id) {
                             let window_id = crate::popout_window::argus_window_id(pane_id);
                             let rect = ctx.input(|input| input.viewport().outer_rect).map(|rect| {

@@ -244,6 +244,13 @@ pub fn scm_row_author_id(path: &str) -> String {
     format!("scm_row_{}", crate::project_tree::stable_part(path))
 }
 
+/// The same file has the same key, however its path is written. Windows does not look at capitals.
+pub fn same_file_key(path: &std::path::Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let path = path.trim_start_matches("//?/").trim_end_matches('/');
+    if cfg!(windows) { path.to_lowercase() } else { path.to_owned() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

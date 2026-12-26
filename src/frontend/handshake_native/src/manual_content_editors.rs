@@ -1238,8 +1238,8 @@ Under Swarm, set Model actions per screen frame to 1, 4, 8 or 16. The limit appl
 Only the person at this computer can change run limits, including the session cap. Models can read them.\n\n\
 Under Diagnostics, turn off Background resource sampling to stop the once-per-second CPU and memory samples. \
 Frame timing and crash recording continue.\n\n\
-The Model Runtime section opens Model Runtime, Operator Chat and Problems. The Problems tab has no content in \
-this version.\n\n\
+The Model Runtime section opens Model Runtime, Operator Chat and Problems. Problems lists language server reports \
+for open files and other files. Filter by message or path and select a report to open its line.\n\n\
 Choose UserManual: Search from the command palette to type directly in the manual search field."
         .to_owned()
 }

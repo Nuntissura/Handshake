@@ -106,6 +106,7 @@ pub mod pane_header;
 pub mod pane_registry;
 pub mod person_view;
 pub mod popout_window;
+pub mod problems;
 pub mod project_tabs;
 pub mod project_tree;
 pub mod quick_links;

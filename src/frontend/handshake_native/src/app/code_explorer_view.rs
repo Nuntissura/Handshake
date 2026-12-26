@@ -443,6 +443,18 @@ impl HandshakeApp {
         })
     }
 
+    /// Bring the tab of an open code document to the front. `false`: no tab shows it.
+    pub(super) fn show_code_tab(&mut self, content_id: &str) -> bool {
+        let Some((pane_id, index)) = self.code_tab(content_id) else { return false };
+        if let Some(bar) = self.tab_bar_states.get_mut(&pane_id) {
+            bar.activate(index);
+        }
+        if !self.popout_manager.is_popped_out(&pane_id) {
+            self.active_pane = Some(pane_id);
+        }
+        true
+    }
+
     fn show_opened_file(
         &mut self,
         ctx: &egui::Context,
@@ -480,22 +492,11 @@ impl HandshakeApp {
             .as_ref()
             .and_then(|pane| self.tab_bar_states.get(pane))
             .map(|bar| bar.active_index);
-        match self.code_tab(&content_id) {
-            Some((pane_id, index)) => {
-                if let Some(bar) = self.tab_bar_states.get_mut(&pane_id) {
-                    bar.activate(index);
-                }
-                if !self.popout_manager.is_popped_out(&pane_id) {
-                    self.active_pane = Some(pane_id);
-                }
-            }
-            None => {
-                if !self.open_code_document_tab_on_origin(None, content_id, &code_document_label(&path)) {
-                    self.quick_switcher_nav_status =
-                        Some(format!("No pane is there to show {}.", file_name(&path)));
-                    return;
-                }
-            }
+        if !self.show_code_tab(&content_id)
+            && !self.open_code_document_tab_on_origin(None, content_id, &code_document_label(&path))
+        {
+            self.quick_switcher_nav_status = Some(format!("No pane is there to show {}.", file_name(&path)));
+            return;
         }
         if moved_on {
             // Where they are typing, the tab in front stays in front.

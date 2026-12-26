@@ -1325,6 +1325,12 @@ impl CodeEditorDocumentStore {
         documents
     }
 
+    /// The language servers that run for the open documents.
+    pub fn lsp_clients(&self) -> Vec<Arc<crate::code_editor::lsp_client::LspClient>> {
+        let clients = self.lsp_clients_by_language.lock().unwrap_or_else(|error| error.into_inner());
+        clients.values().cloned().collect()
+    }
+
     /// Deterministic collision-free AccessKit namespace for a document identity (test/diagnostic
     /// seam used to prove the same files receive the same identities regardless of open order).
     pub fn instance_namespace_for_content_id(content_id: &str) -> String {
