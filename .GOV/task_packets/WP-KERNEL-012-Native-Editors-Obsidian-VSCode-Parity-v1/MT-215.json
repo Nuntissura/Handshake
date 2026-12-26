@@ -3327,5 +3327,29 @@
     },
     "unchanged": "Status, acceptance criteria, the expected result of HP215-CONFORMANCE and the forbidden paths.",
     "authority": "packet.json#/operator_words_20261224_decide_with_the_team and #/operator_order_20261224_finish_wp012."
+  },
+  "host_lead_20261226_standalone_types_release": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 and MT-215 execution, module maintenance WP012-HOST-PORTS-MAINT-01 and host_lead_decision_20261224_paths/manifest_release.",
+    "writer": "/root/settings",
+    "window": "Serial in MT-172/r52/app-next-1 only after WPV clean inspection of the MT-175 repair, lead release and unchanged preimages and absences. Ends at scoped commit.",
+    "candidate": "3404408219922181cf14fbbab51ca382ce1d9b05",
+    "source": "MT-213/vulkan-lane/h 640636778aef4f39d2dc96b6f28b85aceac39c7b",
+    "preimages": {
+      "src/frontend/handshake_host_ports/Cargo.toml": "88fa756e7fcade71847709ee6ee14e97994215b2",
+      "src/frontend/handshake_host_ports/Cargo.lock": "9cad47e5dd7ca0bf895b08926cea33753e6659bc"
+    },
+    "absent_source_blobs": {
+      "src/frontend/handshake_host_ports/frame_capture/Cargo.toml": "5726a4bc0981ec3e5c4c623ebc20a785d21e1334",
+      "src/frontend/handshake_host_ports/frame_capture/src/lib.rs": "65833d6e04eaa79bd70961db2efe78f5cc92e698",
+      "src/frontend/handshake_host_ports/frame_capture/src/record.rs": "7c578c0e838245ac21da35aaa5cba82814877faf",
+      "src/frontend/handshake_host_ports/frame_capture/src/slot.rs": "60029e6c5ad9851a8958df0662be192448f0965a",
+      "src/frontend/handshake_host_ports/semantic_snapshot/Cargo.toml": "9f789e380f956d7b467029ef796ce63026d88e2e",
+      "src/frontend/handshake_host_ports/semantic_snapshot/src/lib.rs": "ccc9f9c9e892af0614cdbb7261d2f8ddbe41819c",
+      "src/frontend/handshake_host_ports/semantic_snapshot/src/presented.rs": "8fe09cef03e43965669cd9a4ccfea36f1f65676f",
+      "src/frontend/handshake_host_ports/semantic_snapshot/src/tree.rs": "f58e8a7f2bf16a246957be747595ab33983f3fd2"
+    },
+    "scope": "Only these ten paths. Restore standalone S3 semantic snapshot and S5 capture types. Copy production only. For semantic_snapshot/src/tree.rs take lines 1-613 only. Lines 614-839 match native accessibility/snapshot.rs tests retained in place. Add only the two members to the existing host ports workspace, preserve existing members and profiles.",
+    "lock": "After fresh applicable Gameplan checks, use existing D WP artifact target t with a single D slot for any scoped Cargo. Permit offline Cargo lock resolution only against the reviewed dependency graph for these two members. Inspect and reject unrelated changes. Do not copy the other workspace lock or add tests. No builds until coordinated.",
+    "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   }
 }

@@ -4080,8 +4080,13 @@
         "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
-    "pushed_candidate": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
-    "tree": "1082341152397c29a25e3c8d8f349e67aac3ba73",
+    "pushed_candidate": "3404408219922181cf14fbbab51ca382ce1d9b05",
+    "tree": "bcb2331da522ef7baa8b35ed8344ace5837a8dee",
+    "mt175_problems": {
+      "release": "MT-175.json#/host_lead_20261226_ac1_problems_release",
+      "closed_at_commit": "3404408219922181cf14fbbab51ca382ce1d9b05",
+      "readback": "GitHub verified, clean tree. Nine released paths only (+519/-21). Editor Problems factory and LSP clients restored in source. Writer reports nine rustfmt parses and static routing checks. Scoped diff --check clean. Native compilation and independent AC1 recheck pending. MT-013 manifest changed, so the 58a09856f Core check cannot prove the whole new candidate."
+    },
     "mt175_c": {
       "releases": ["MT-175.json#/host_lead_20261226_ac1_c_release", "MT-206.json#/host_lead_20261226_manual_version_release"],
       "closed_at_commit": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
