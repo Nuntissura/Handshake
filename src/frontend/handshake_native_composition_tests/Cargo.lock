@@ -3258,6 +3258,7 @@ dependencies = [
  "handshake_rename",
  "handshake_rich_document_model",
  "handshake_rich_editor_document_state",
+ "handshake_rich_editor_selection",
  "handshake_rich_formatting",
  "handshake_runtime_instance",
  "handshake_signature_help",
@@ -3529,6 +3530,7 @@ dependencies = [
  "jsonschema",
  "keyring",
  "lopdf",
+ "minijinja",
  "model-manager-core",
  "once_cell",
  "portable-pty",
@@ -3788,6 +3790,15 @@ name = "handshake_rich_editor_document_state"
 version = "0.1.0"
 dependencies = [
  "uuid",
+]
+
+[[package]]
+name = "handshake_rich_editor_selection"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+ "handshake_text_mechanics",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -5245,6 +5256,12 @@ dependencies = [
  "thiserror 2.0.21",
  "uds",
 ]
+
+[[package]]
+name = "minijinja"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4"
 
 [[package]]
 name = "minimal-lexical"

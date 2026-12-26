@@ -1831,6 +1831,7 @@ dependencies = [
  "handshake_rename",
  "handshake_rich_document_model",
  "handshake_rich_editor_document_state",
+ "handshake_rich_editor_selection",
  "handshake_rich_formatting",
  "handshake_runtime_instance",
  "handshake_signature_help",
@@ -2065,6 +2066,15 @@ name = "handshake_rich_editor_document_state"
 version = "0.1.0"
 dependencies = [
  "uuid",
+]
+
+[[package]]
+name = "handshake_rich_editor_selection"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+ "handshake_text_mechanics",
+ "unicode-segmentation",
 ]
 
 [[package]]
