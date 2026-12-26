@@ -38445,6 +38445,18 @@
     "chat": "First /root/backend only. Lead reports IV reviewed MT-212/operator-chat-pending-81830a7c3.patch SHA256 01debcf8c6a94aa8342e58b97672970b75dd5b271a2f18c3dc47f14a6dd02da1. Apply only src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 to 5d08daab80fa0dc10156322a1d4857b54bb06e77 under #/host_lead_20261226_operator_chat_pending_draft behavior limits. Retain all delayed selection, launch, permission, scope and real runtime proof.",
     "layout": "Then release only the four MT217 paths including shared manifest and composition lock to /root/tooling under MT-217.json#/host_lead_20261226_layout_and_chat_serial_release. Share the later compiler check. No other changes or verdict."
   },
+  "host_lead_20261226_login_layout_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-LEAD-025/033. Existing-host corrective draft only for GUI-WP012-172-SCOPE, GUI-WP012-layout-materials and GUI-WP012-navigation-menus. No checkout release.",
+    "writer": "Only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-212/login-layout-cac56b564.patch, verified absent. Base cac56b564078c5fe711c97c4acb2edf59071db9b.",
+    "native_src": {
+      "app.rs": "ccb5ee21ddf763decf567365eba698c89be9618a",
+      "top_menu_bar.rs": "5f2aa7041bc31dd1f46a8c04aa9b1cef8ff1b6cb",
+      "local_account.rs": "e285a60d2ec54bc2c2064f6ae2a00400115d168e"
+    },
+    "scope": "Only src/frontend/handshake_native/src files above. MT-200.json#/host_lead_20261226_login_layout_draft governs menu and placement. Explicit presentation-only exception for local_account.rs with MT172 b7 unchanged. Correct measured crowding and password label wrap in #/host_lead_20261226_historical_prelogin_inspection_viewports_1024 and historical 1280x800 strip. Apply MT197 layout rules to centered bounded sign-in and first workspace controls and Account placement in the existing top bar.",
+    "guards": "Preserve pre-admission gates, manual Check setup, automatic check once, full account lifecycle, input, privacy, Argus and AccessKit identities, eleven menus and their behavior. No feature or new UI, backend, projection correction, test changes, builds, application or proof transfer.",
+    "remaining": "Carry the same layout, account placement, lifecycle and accessibility obligations into Vulkan under MT199/200/212. Preserve MT213 prerequisite and all independent and runtime gates. Independent draft review and separate direct lead GO required before any application."
+  },
   "host_lead_20261226_historical_prelogin_inspection_viewports_1024": {
     "observation": "Historical bf58c9ae w800-h600. Password label at right of first row, empty password field wraps to far left on second row beside Log in and Check setup. Default Project below. Inspections both revision 2. captured_revision null, no exact pairing or focus proof. PID 23952 exit 0 and binding removed.",
     "sha256": {
