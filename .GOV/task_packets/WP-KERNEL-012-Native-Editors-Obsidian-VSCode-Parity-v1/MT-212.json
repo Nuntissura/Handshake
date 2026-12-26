@@ -38445,6 +38445,19 @@
     "chat": "First /root/backend only. Lead reports IV reviewed MT-212/operator-chat-pending-81830a7c3.patch SHA256 01debcf8c6a94aa8342e58b97672970b75dd5b271a2f18c3dc47f14a6dd02da1. Apply only src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 to 5d08daab80fa0dc10156322a1d4857b54bb06e77 under #/host_lead_20261226_operator_chat_pending_draft behavior limits. Retain all delayed selection, launch, permission, scope and real runtime proof.",
     "layout": "Then release only the four MT217 paths including shared manifest and composition lock to /root/tooling under MT-217.json#/host_lead_20261226_layout_and_chat_serial_release. Share the later compiler check. No other changes or verdict."
   },
+  "host_lead_20261226_historical_prelogin_inspection_viewports_1024": {
+    "observation": "Historical bf58c9ae w800-h600. Password label at right of first row, empty password field wraps to far left on second row beside Log in and Check setup. Default Project below. Inspections both revision 2. captured_revision null, no exact pairing or focus proof. PID 23952 exit 0 and binding removed.",
+    "sha256": {
+      "receipt.json": "8dc392eb647c9e54f60fdf880b2a960a02de6700ecd2a2297d85913c0d7e5bfb",
+      "before.json": "4bf2a2563bad890ecc4f8b8b85fe170aa65c1136729c1e2e595c14b8acea6854",
+      "after.json": "74824d73528419d06a426a898652b437c901a777c59848f5a493f9c1fbc97c53",
+      "screenshot.json": "8aae2c72cfcd4b27c5a4f4525b25799bf7d0ff3348b9b1a4b2e3f5d03e6eace1",
+      "prelogin.png": "c7ce085168d5bed5ef16171a6ba050e3524b94da8642fef94fadd2c40f84832f"
+    },
+    "authority": "Lead GO for GUI-WP012-172-SCOPE exploratory layout materials. Only /root/settings in fresh MT-172/gui-bf58c9ae-20261226/w1024-h768, verified absent. Inherit all controls from #/host_lead_20261226_historical_prelogin_inspection_viewports and packet historical_native_only except single action below. Same isolated Native, no Core, nonlistening port, quiet, no credentials, private data, browser or OS input. Close before 20:30:30 local 2026-12-26.",
+    "lifecycle": "Private desktop only per bf58c9ae test_three_tier_end_to_end.rs:1345-1389,1653,1770-1850. No SwitchDesktop or ordinary desktop fallback. Sample foreground throughout, verify owned PID, birth and window. Normal WM_CLOSE on that exact window, observe exit, release handles and retain receipt. Fail closed on ownership or isolation gap.",
+    "action": "Bracket owned screenshots with Argus inspections. Only if the exact account.name field advertises SetValue on this live owned window, allow one Argus SetValue of WP012-demo, a noncredential dummy. No other fields or actions, submission, authentication or login. Retain inspection revisions, dimensions, receipts and limitations. No runtime, current candidate or acceptance credit. Preserve all holds."
+  },
   "host_lead_20261226_historical_prelogin_inspection_viewports": {
     "authority": "Lead extends #/host_lead_20261226_historical_prelogin_inspection only for /root/settings under packet.json#/host_lead_20261226_resume/native_computer_use_20261226/historical_native_only. Two additional serial quiet exploratory pre-login viewports only, each in a fresh isolated subdirectory under MT-172/gui-bf58c9ae-20261226: w800-h600 and w1024-h768, both verified absent. All previous controls including Gameplan, isolated Native only, exclusive nonlistening port, no Core, login, credentials, private data, OS input or UI actions, verified closure before 20:30:30 local remain.",
     "source": "Preserve retry1/state.ron SHA256 01c1dc5b406c05fb5f98d595e287a75d987a16ebde7d4dae9472bfeafbe87cc5. Exclusive copies only, replace exactly one inner_size_points tuple with respective size. MT-172/r52/pictures/pictures.py:531-536,562 is size precedent only. Never invoke that draft.",
