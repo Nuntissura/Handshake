@@ -3356,6 +3356,7 @@
   "host_lead_20261226_binding_admission": {
     "passive_observation": {
       "authority": "Lead authorizes /root/wpv to prepare fresh supplemental passive observation only under A/MT-215/root-wpv-binding outside the clean export. No replacement entrypoint, injected settings, authority edits or concurrent walker. No process launch before separate lead GO.",
+      "accounting": "For this MT-215 supplement only, /root/wpv may use one unnamed Windows job solely for read-only I/O accounting on its own newly detached observer. Apply zero limits, verify inherited membership and assign no external process. No job termination or control changes. Total I/O includes D export and pipe traffic. Measure C storage growth separately with the event, inventory and reserve controls below.",
       "method": "ReadDirectoryChangesW on the exclusive C WP subtree, held Windows process handle and verified job/process identity. One complete live sample before child launch and observations growing beyond one record. One extended-path unique inventory before and after the runner, none during its scans. Reject overflow or identity loss.",
       "limit": "Events alone do not measure vanished files. Enforce exclusive writer, conservative phase reserve before each phase, continuous free-space and commit guards, positive growth and the unused margin below. If a safe bound cannot be maintained, fail closed. No unrelated process control."
     },
