@@ -1553,6 +1553,13 @@
     "proof_ref": "#/proof/checks"
   },
   "host_lead_20261226_extent_check": {
+    "assignment": {
+      "authority": "Host lead separation before execution under VPX-001, VPX-004, VPX-008 and VPX-009. No added invocation. Preserve independent review and VPX-011 clean round separately. Modified test export evidence is supplemental only.",
+      "builder": "/root/backend only for the existing --no-run, GP and provenance under MT-203/root-backend-extent/proof. No test or list execution. Confirm new executable path, SHA256, timestamp, exact compilation, numeric closure and sole C slot released before handoff.",
+      "validator": "/root/wpv alone executes --list and both --exact selectors below after verifying handoff, hashes, unchanged export, clean candidate, applicable preparation and release. Read the bound executable without a rebuild. Use only MT-203/root-wpv-extent under the verified WP artifact root on D for validator evidence, CWD and temporary files.",
+      "per_test": "Supplemental runner configuration follows WPV-nextest-shell.toml and WPV-nextest-native.toml default 60s x 5. Each separate exact selector subprocess timeout_seconds=300, test threads 1. No timeout on list or whole run. Record expiry as TIMEOUT, never pass or fail from forced termination. Continue independent cases, no automatic repeat.",
+      "records": "Retain typed JSON with candidate, tree, source and binary digests, runner, actual times, process and numeric outcomes, hashed list and logs, per-case count and status, failure classes, aggregate, pre/post inputs. No proof substitution, GPU or whole MT verdict."
+    },
     "authority": "Host lead under packet.json#/operator_delegation_20261221. One initial focused S2 plan regression proof only on the prepared export. Preserve prior counters and original independent proof. No GPU runtime, other selectors, full verdict or retry.",
     "primary": "/root/backend",
     "inputs": "As #/host_lead_20261226_extent_preparation, independently checked by WPV. provenance.json SHA256 377d720c400004d2ffd81e5003c69cf1e4cfecbf37f5e5cb154c3b2d95fc299d, prepared swapchain.rs blob e1ec89cf03c75751bdf0272dd3fc025d35846129. Verify exact export, 65 files and parent config, retained seven original files and unchanged hashes before and after. Keep evidence separate under MT-203/root-backend-extent.",
