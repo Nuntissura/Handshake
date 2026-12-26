@@ -1018,6 +1018,16 @@
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
   "host_lead_20261226_s2_selection_release": {
+    "rebound_candidate": "ddca2c6ae203ebaeea5a91a309442a578120c9ab",
+    "first_resolution": {
+      "candidate": "99add2e8aa7b091b42e0caa42597a3698b91a4b8",
+      "cargo_exit": 0,
+      "guard_exit": 1,
+      "lock_blob": "009a663400204a3d46082e54fbf88a8ebd037c68",
+      "lock_sha256": "905069a0b9576ca8493934df0a9b169424f964c7034f6efccc81881cdd226c79",
+      "finding": "The 1.13 caret constraint selected unicode-segmentation 1.14.0 instead of the reviewed 1.13.3. Writer reports 28 package names and both original records retained.",
+      "correction": "The S6 commit changed only host ports. Host lead authorizes /root/settings one targeted cargo update -p unicode-segmentation --precise 1.13.3 --offline on the same S2 lock after fresh Gameplan and admission. Recheck the complete graph and preimages. No widened source scope or verdict."
+    },
     "authority": "Host lead under packet.json#/operator_delegation_20261221 for S2 standalone source only. The five MT-216 changes are disjoint from all S1 inventory inputs and S2 paths.",
     "candidate": "99add2e8aa7b091b42e0caa42597a3698b91a4b8",
     "writer": "/root/settings",
