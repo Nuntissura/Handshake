@@ -9315,3 +9315,4 @@ confirmations:
 - {id: GP-534, at: '2026-12-26T22:41:46Z', head: 2ed3eca7b0645d6c2485da6177bb3b3a9ce264f7, by: builder, note: 2ed3eca7b D inputs slash paths explicit utf8 PID readback bounded current GP111 held 31692}
 - {id: GP-111, at: '2026-12-26T22:47:32Z', head: 2ed3eca7b0645d6c2485da6177bb3b3a9ce264f7, by: builder, note: 2ed3eca7b D sole after 31692 and children settled; fresh preflight before each lock}
 - {id: GP-575, at: '2026-12-26T23:03:01Z', head: 2ed3eca7b0645d6c2485da6177bb3b3a9ce264f7, by: builder, note: 'MT216 MT217 verified editor integration and two lock inverses, separate MT088 repair before compiler'}
+- {id: GP-575, at: '2026-12-26T23:05:09Z', head: 08bc9e8eeb56e19d6a4de4ac500890fb5e8ca98e, by: builder, note: 'Index client independent source audit and scope verified, compiler shared with Notes and editor batch'}
