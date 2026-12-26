@@ -4073,6 +4073,11 @@
           {"file": "other-test-removal-20261226.tsv", "sha256": "8af9c3fdcc7f0ffa943f7394251ee657d8be32268f4450c08dead8ec97a8dbc0", "action": "REVIEW_DELETE", "rows": 219}
         ],
         "verified": "1,236 unique paths, 34,624,466 bytes. Every listed whole-file blob matches 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Conditional approval only.",
+        "conditional_other_196_201": {
+          "scope": "Only other-test-removal-20261226.tsv REVIEW_DELETE whole lines 196 docker-compose.test.yml d764d0c2ea2fc8dce506ee827cee611f124d9cc7 458 bytes and 201 tests/README.md 1801ec79396e9f7f274ea810be5d5ff4f2e9c0f3 141 bytes. Independent /root/pico_validator matched canonical 12aa9adfa and preserved test-cut/02ed1c2ee/<same relative path> bytes. Retain both external originals and Git recovery.",
+          "proof": "README placeholder has no selectors. Compose 2.40.3-desktop.1, canonical cwd, COMPOSE_DISABLE_ENV_FILE=1, identical fixed environment. docker-compose --project-name app-next-1 --project-directory <canonical root> -f <absolute file> config --format json. Both no-daemon outputs independently matched, exit 0, 1120 bytes SHA256 caccbc49ce00f8ca01c2ec2710653edbf9109c52ce000ee5c108f974b895cbed. Preserve explicit project and directory for external use. No runtime proof.",
+          "hold": "Eligible only after editor work, confirmed unchanged inputs and direct lead GO. No product edits now. Preserve MT013 inventory refresh on next stable batch, MT213/220/221 gates and all proof obligations. No verdict."
+        },
         "mt173_orphan": {
           "review": "MT-173.json#/integration_validator_substrate_smoke_source_20261226",
           "pushed_candidate": "5f0830f6af06e2e7f7f86cc1662d346f3ae237fb",
