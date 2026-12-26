@@ -4044,14 +4044,27 @@
           {"file": "frontend-test-removal-20261226.tsv", "sha256": "89f4f786796af64fd73d9a2806db44b59874056be127121254f943b4935cae40", "action": "DELETE_FILE", "rows": 368},
           {"file": "other-test-removal-20261226.tsv", "sha256": "8af9c3fdcc7f0ffa943f7394251ee657d8be32268f4450c08dead8ec97a8dbc0", "action": "REVIEW_DELETE", "rows": 219}
         ],
-        "verified": "1,236 unique paths, 34,624,466 bytes. Every listed whole-file blob matches 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Conditional approval only. No deletion or coverage verdict recorded."
+        "verified": "1,236 unique paths, 34,624,466 bytes. Every listed whole-file blob matches 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Conditional approval only. No deletion or coverage verdict recorded.",
+        "external_preservation": {
+          "root_relative_to_wp_artifacts": "test-cut/02ed1c2ee",
+          "verified_blobs_by_relative_path": {"backend": 649, "other": 219},
+          "source": "Lead verified the preserved Git blobs. The other list contains 149 app files, 69 tests files and docker-compose.test.yml.",
+          "hold": "Preservation does not establish equivalent coverage. Hold legacy changes under MT-221. Its pinned app tree 4a721a58049c79a994fc2e4c38360ed6d6d5737a matches 02ed1c2ee. WP-KERNEL-012-MT-221-legacy-app-census-1074f2baf.json names 47 distinct other-list paths across e2e_specs and outside_references. app/package.json and app/vite.config.ts still consume listed paths. Runtime and MT-213/220/221 conditions remain in force."
+        }
       },
       "duplicate_removal": {
         "operator_reply": "approved",
         "question_without_links": "Approve removing only the 15 duplicate executables from MT-172/r07/batch-15 after fresh checks? CX-107 covers these inherited files. This frees 3.54 GB. Each has a byte-identical retained original. Historical batch scripts would need the listed copy restored and hash verified. Keep all logs, indexes and five mismatched files.",
         "list_relative_to_wp_artifacts": "cleanup-20261224/batch-15-duplicates-20261226.tsv",
         "sha256": "8f2cadec13f06d5f627e0e823f06b5f332295842d2de9bc310ef0b85e9b65005",
-        "scope": "All 15 PROPOSED_ONLY_REMOVE_DUPLICATE rows, 3,540,557,824 logical bytes. Only historical consumers expanded from 9abad2807101bf1aabb986ca55af7b576181ba0b55f608aeb91b8333efcd76a3. Retain every original. Pending disk release and fresh checks."
+        "scope": "All 15 PROPOSED_ONLY_REMOVE_DUPLICATE rows, 3,540,557,824 logical bytes. Only historical consumers expanded from 9abad2807101bf1aabb986ca55af7b576181ba0b55f608aeb91b8333efcd76a3. Retain every original.",
+        "preparation": "Gameplan CLI rejected before_cleanup as an unsupported moment. Plan inspection found no applicable cleanup checks. Lead released this operation. Verified no active owner or contention, exact paths, 30 exclusive handles, single links, sizes and SHA256 matches.",
+        "deleted": 15,
+        "failures": 0,
+        "recycled": 0,
+        "ntfs_allocated_bytes_released": 3540590592,
+        "observed_free_space_delta": 3540590592,
+        "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
     "pushed_candidate": "66e26128a378fcfa554348682978b661c6b1d5e0",
