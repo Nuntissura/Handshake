@@ -2,6 +2,9 @@
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "host_lead_20261226_native_editors_8a0c254f": {
+    "scope": "MT-216.json#/host_lead_20261226_native_editors_8a0c254f. Shared Native compiler PASS only on 8a0c254f2. Preserve all open parity, runtime and independent proofs. No MT verdict."
+  },
   "host_lead_20261226_code_format_application_publication": {
     "scope": "Scoped writer handover closed at 8a0c254f222c7032a6103dde9ab2d619e5872a28. See MT-212.json#/host_lead_20261226_code_format_application_publication. Source verification only. No compiler or runtime credit."
   },

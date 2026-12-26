@@ -2112,6 +2112,14 @@
     "scope": "Extract toolkit-free minimap geometry and line data (minimap.rs:131-151), diff row map, sync and hunk layout data (diff_editor_panel.rs:103-202) through existing asset output range adapters. Preserve public APIs, painting, focus, behavior and tests. Retain before/after line counts and parity baseline.",
     "limits": "No panel.rs, manifests, locks, tests, asset, Cargo or runtime release. Keep shared KG-03 composition, MT-198 gap routing, CE216-STATIC including host, independent parity counts and both host runtime proofs. No status or acceptance change."
   },
+  "host_lead_20261226_native_editors_8a0c254f": {
+    "review": "Lead reports independent /root/pico_validator PASS for the affected Native compiler check under e007feb19. Alias and formatter only. No link, test execution, runtime or MT verdict.",
+    "candidate": "8a0c254f222c7032a6103dde9ab2d619e5872a28",
+    "tree": "bfef049b5cd323742a8d632d15f9773d586c5567",
+    "evidence": "MT-216/root-tooling-native-editors/8a0c254f/closure.json SHA256 d1743dee9c10c98df0a53a814241fd3a60ac12ad68ca9a19996b9d3414539195. Clean identical pre/post source with eight exact changed files since 6bab7e4ce and five unchanged controls. Reused verified tree receipt aa8433f49f0280fbd2deb2fe09061f70513b16874a90cb4941b8599faf4a38cb, no tree rerun. D released 2026-12-26T10:00:03+01:00.",
+    "check": "Locked Native --tests -j 4 --keep-going, 1.97.1 x64 MSVC, PID 7564 exit 0 in 62.15s. Verified stream hashes and diagnostics.json 03c8ea83762dfd5cc58907f4fadebbbad9d6bba12bfda0c5b04d8e1b7a2a3f0f. All 36 diagnostic file/message pairs including multiplicities matched both previous Native checks allowing line shifts, 45 warning lines with summaries.",
+    "preparation": "84 confirmation IDs matched 1f1e614a5. Resume PASS 3/3. Unfiltered dispatch FAIL 21/93 and round FAIL 64/152 retained with identical residual IDs to 6bab7e4ce."
+  },
   "host_lead_20261226_code_format_application_publication": {
     "scope": "Scoped writer handover closed at 8a0c254f222c7032a6103dde9ab2d619e5872a28. See MT-212.json#/host_lead_20261226_code_format_application_publication. Source verification only. No compiler or runtime credit."
   },
