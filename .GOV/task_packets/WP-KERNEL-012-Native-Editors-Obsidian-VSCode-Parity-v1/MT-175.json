@@ -16089,5 +16089,25 @@
     "scope": "Reconcile MT-206 UI guards from d8c8eaa2e and 596c6f503 before the MT-175 ee8d0fbef clamped per-frame option and matching manual text. Preserve detached settings pump ownership and restore the prior marker. Refuse model changes without acknowledging an effect. Keep screen-reader input distinct.",
     "limits": "No new product tests or shell feature. Preserve existing independent proof, routing, AC1 verdict and open Problems route.",
     "closed_at_commit": "58a09856fa623c4f7c7297447ec9f25f648dd1c9"
+  },
+  "validation_ac1_20261226": {
+    "at": "2026-12-26T02:24:30Z",
+    "validated_by": "WP_VALIDATOR /root/wpv",
+    "scope": "#/validation_ac1_20261224/open_gap only. Independent source review. No execution, whole verdict or lifecycle change.",
+    "candidate": {
+      "commit": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
+      "tree": "1082341152397c29a25e3c8d8f349e67aac3ba73",
+      "clone": "MT-172/r52/app-next-1",
+      "clean_and_matched_github": true
+    },
+    "result": "INCOMPLETE",
+    "findings": [
+      "Manual focus restored. app.rs:15270-76 requests focus after navigation on the same manual_state mounted at 8011-16. manual_pane.rs:334-35 consumes it on the text field.",
+      "Sampling control restored for the live sampler. settings_dialog.rs:2387-96, app.rs:24286-89 and workspace_settings.rs:930,1196-99 persist the setting and app.rs:44989-91 gates CPU and RSS sampling independently of frame timing. InternalDiagnostics::start from 98efa4d01 is not the active producer. MT-087.json:131 places the live projection in Settings > Diagnostics.",
+      "Per-frame limit restored. settings_dialog.rs:2057-2103 refuses model choices, app.rs:24279-84,44761,44835,44847 applies the clamped limit to root and detached channels, mcp/action.rs:43-53,1346,1407 caps both drains. api/workspaces.rs:1256-74,1315-55 checks changed limits against stored state and binds generation for non-operator writes.",
+      "Startup pages and all three shortcut controls restored. app.rs:24269-78,24577-87,39396-39410 applies saved lane diagnostics and chat startup options. settings_dialog.rs:2432-61 and app.rs:24121-31 dispatch the three shortcuts. Model Runtime and Operator Chat have factories at app.rs:21097,21134."
+    ],
+    "open_gap": "Problems has only PlaceholderPaneFactory at app.rs:7382,7396-99. settings_dialog.rs:2448-50 states the tab has no content. The shortcut cannot yet reach the restored destination required by #/host_lead_20261226_ac1_release/problems_route.",
+    "next": "Recheck the missing Problems destination on the repaired candidate. R/app-mt175-1 8a79d3666 has the editor Problems factory. Preserve the health Open Problems path in test_context_menu_surfaces_part2.rs:538-566 and the separate Settings diagnostics projection under MT-087. No standalone diagnostics mount. Keep MT-197 placement, MT-199 AC199-10 and runtime proof separate."
   }
 }

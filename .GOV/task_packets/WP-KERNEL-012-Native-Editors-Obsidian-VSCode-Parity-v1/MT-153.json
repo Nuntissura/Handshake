@@ -9928,5 +9928,46 @@
       }
     },
     "scope": "Four exact cases passed with the R06 binary. Confirm workspace pair, saved view, MT027 outbox. Stores empty, protected baseline restored. No MT157-specific breakpoint verdict. No MT-wide verdict."
+  },
+  "validation_v17_native_reuse_review_20261226": {
+    "at": "2026-12-26T02:24:30Z",
+    "validated_by": "WP_VALIDATOR /root/wpv",
+    "scope": "#/validation_v17_20261224/open_gap only. VPX-004 comparison for AC-153-5 native. No new run, verdict number or lifecycle change.",
+    "candidate": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52",
+    "observations": [
+      {
+        "commit": "4f02a6b89b5683064f99b4fe64d8abe1642356f0",
+        "rows": "el7/rows.jsonl",
+        "selector": "block_collection_views_live_surrealdb_self_seed_full_round_trip",
+        "log": "el7/0764/test.log",
+        "sha256": "23a5a7eab5b4e3d20ea647243ea87c1f57d31eae2439200ca6a955553255bf88",
+        "exit": 0,
+        "passed": 1,
+        "sign_in": "Listed in el7/held-for-the-operator.json. SHA256 matches MT-172.json#/operator_approvals_20261224_sign_in_tests_2."
+      },
+      {
+        "commit": "bf58c9ae74fd453e840ab566e7b9959be405413b",
+        "rows": "el10/attach/rows.jsonl",
+        "selector": "canvas_board_live_surrealdb_self_seeds_mounted_round_trip",
+        "first": {
+          "log": "el10/attach/06/test.log",
+          "sha256": "37e0e4d7182ed631149278c68c0508f104871e8a6b6d103fb6cc7e310c41e4d4",
+          "exit": 101,
+          "failed": 1,
+          "reason": "Timed out waiting for second host undo targets replacement placement identity."
+        },
+        "retry": {
+          "log": "el10/attach/08/test.log",
+          "sha256": "ed729bd1592f46e548fdf0943c496e3f69aeee6d2fd2c9ab826d82ea6e434615",
+          "exit": 0,
+          "passed": 1
+        },
+        "sign_in": "el7/sign-native.json classifies this case. No matching entry found in el7/held-for-the-operator.json or el5/sign-196.json. Both attached runs report unchanged 77 entries. el10/attach/run.py excludes HSK_TEST_BACKEND_BIN and uses the running trial instead of starting the owned backend."
+      }
+    ],
+    "result": "INCONCLUSIVE",
+    "reason": "Unchanged test source does not establish input equivalence. Both backend and native locks changed. The new api/loom.rs:3041 confirms block-view event storage before publication completes. Canvas placement, card creation and placement update changed at 6303-06,6542,6698. Neither historical result proves the current native path. PC-FAULT-001 remains open. No hardware attribution.",
+    "next": "Include both MT-153-NATIVE-LOOM selectors in the compatible independent native batch with the required owned backend and native environment. Preserve the approved sign-in boundary. No rerun of unrelated cases on account of these findings."
   }
 }
