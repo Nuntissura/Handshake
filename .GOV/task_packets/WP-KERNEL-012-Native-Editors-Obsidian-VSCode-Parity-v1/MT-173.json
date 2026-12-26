@@ -5576,5 +5576,24 @@
       "The verdict holds for df9c4e515. The desktop line 1074f2baf carries the same repairs (lines compared) but was not judged."
     ],
     "next": null
+  },
+  "integration_validator_substrate_smoke_source_20261226": {
+    "role": "INTEGRATION_VALIDATOR",
+    "candidate": "66e26128a378fcfa554348682978b661c6b1d5e0",
+    "source": "02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af",
+    "path": "src/backend/handshake_core/src/storage/surreal/substrate_smoke.rs",
+    "blob": "834d39dcf66adc60ddd2bde052f941b066d29d8c",
+    "prior": "#/path_account_bf58c9ae_20261224",
+    "approval": "packet.json#/host_lead_20261226_resume/maintenance/product_removal",
+    "list": "cleanup-20261224/backend-test-removal-20261226.tsv",
+    "list_sha256": "4d73d3e4e7bafe7eb15f8daff81996436485ce3dc251c463699ab68244e24c8a",
+    "observed": "Approved REVIEW_DELETE whole row 1396. Original imported blob matches the candidate and the preserved copy at test-cut/02ed1c2ee under WP-KERNEL-012 artifacts. No module declaration or caller found. Removing this file removes no executable selector.",
+    "coverage_relative_to_handshake_core": [
+      "tests/surreal_workspace_crud_tests.rs:40-90 opens a store, bootstraps the schema and checks created and reloaded workspace fields via src/storage/surreal/workspaces.rs:632-661 with_data_operation. Preserve this replacement when considering its own removal.",
+      "src/storage/surreal/schema.rs:13011 mt139_current_schema_info_pin_matches_fresh_mem_catalog inspects the fresh catalog.",
+      "src/storage/tests.rs:3272-3292 only_a_missing_store_is_set_up_and_a_cut_off_set_up_starts_again checks fresh initialization, recovery and shutdown.",
+      "src/storage/surreal.rs:6743,7162 assert is_closed after shutdown."
+    ],
+    "disposition": "Source coverage confirmed for this orphan only. Physical deletion pending the native check. No build, test, deletion, lifecycle or verdict change in this review."
   }
 }
