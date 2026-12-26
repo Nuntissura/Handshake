@@ -4080,8 +4080,13 @@
         "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
-    "pushed_candidate": "684d94bb231803c344f731e24cf7fa6078d05645",
-    "tree": "c527ab644d88e915d78b851fc99b589956dc01d1",
+    "pushed_candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+    "tree": "044b51ed0da292b4495749804359a592c2657149",
+    "mt215_action": {
+      "release": "MT-215.json#/host_lead_20261226_action_port_release",
+      "closed_at_commit": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+      "readback": "GitHub verified, six scoped paths clean. All 274 prior lock package records preserved, only action_port 0.1.0 added. channel.rs blob c2e1a0bbf15c24dba6a17099a0e96dccaffc7751 preserves the MT-175 C clamp and both bounded drains. No host adoption, runtime or MT verdict."
+    },
     "mt215_types": {
       "release": "MT-215.json#/host_lead_20261226_standalone_types_release",
       "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",

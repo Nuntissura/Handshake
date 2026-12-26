@@ -3371,6 +3371,7 @@
     },
     "scope": "Six paths only. Add standalone action_port and its workspace entry. Preserve MT-175 C in channel.rs using native mcp/action.rs blob a7a62b3dc22171a445204b285bb5d2cac9d4cd03 as reference for clamped burst limits 1 through 16, default 16, settings options 1/4/8/16 and both bounded drains. Keep identity, lease, permission, receipt and Operator precedence unchanged. No native adoption, tests, other members or other source edits.",
     "lock": "Fresh applicable Gameplan and D slot before offline resolution only on existing target t. Preserve all 274 records, only add the reviewed action_port dependency graph. No copied lock.",
+    "closed_at_commit": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
     "affected_check": "Only after S4 push and readback, renewed applicable Gameplan, disk, memory and ownership admission. One D slot, shared WP t, MT-215 owner evidence, line-tables-only, incremental off. For each of semantic_snapshot, frame_capture and action_port run HP215-STATIC exact locked normal tree and public API inspection. Run execution/implementer_compile once on shared workspace with -j 4 per CX-VERIFY-006 if memory bounded. Preserve 3600s timeout, digests, logs, failure aggregation, attempt budgets and incremental retest. No native host edit or check in this slice. No runtime, verdict, acceptance change or release of other gates."
   }
 }
