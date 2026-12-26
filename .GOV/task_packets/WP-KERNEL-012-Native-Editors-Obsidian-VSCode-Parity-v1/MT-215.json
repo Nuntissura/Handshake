@@ -3353,6 +3353,17 @@
     "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
+  "host_lead_20261226_mcp_wire_fix1": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 following independent scope review. Prior S6 limits retained.",
+    "candidate": "903bc730e6d098de7648150e73bae5f08c74a4ab",
+    "writer": "/root/settings",
+    "preimages": {
+      "src/frontend/handshake_host_ports/mcp_wire/src/argus.rs": "e62751ae0a2a27e53cac6b05de805c86dbdb4124",
+      "src/frontend/handshake_host_ports/mcp_wire/src/server.rs": "85292196423f1ebcfff6571b7dc93a7994048764"
+    },
+    "scope": "Only resolve nine source diagnostics in MT-215/root-settings-mcp-wire/check.log (SHA256 6619bf590c49a2770ec66203c7caa9ddcf84ac5acacbff5631bb97c204166288), excess generic Clone/Default bounds and observed window reference shape. Preserve host contracts and behavior. No tests, manifest, lock, other source or adoption changes. Recheck preimages. Ends at scoped fix commit.",
+    "retest": "After scoped commit, push and verified clean readback, /root/settings only under MT-215/root-settings-mcp-wire-fix1. Refresh applicable Gameplan and live resources. Repeat affected public API inspection and HP workspace execution/implementer_compile once under identical #/host_lead_20261226_mcp_wire_release/affected_check conditions. Carry unchanged locked trees and CE/RE results on verified unchanged inputs. Preserve first failure, logs and limits. No batch restart, new profile, Native, runtime or verdict."
+  },
   "host_lead_20261226_mcp_wire_release": {
     "closed_at_commit": "ddca2c6ae203ebaeea5a91a309442a578120c9ab",
     "readback": "GitHub verified. Lead reports independent WPV source and lock review clear for the 14 scoped paths. Offline resolution exited 0. Lock 50837c0f9ee4e6ae56b4da7914e40ddfb0d02106 contains 279 packages, four scoped additions and three added edges on prior nodes. Git whitespace check identified one intentional trailing blank line retained in donor tools.rs blob d3e8a52b5565d33d0073c25d3dc08d70da00cc24. Adapter patch unapplied. No compile, runtime or MT verdict.",

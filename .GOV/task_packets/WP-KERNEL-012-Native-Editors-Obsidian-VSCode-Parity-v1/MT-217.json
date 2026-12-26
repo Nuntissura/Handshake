@@ -1017,6 +1017,19 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261226_s2_host_readiness": {
+    "state": "HELD through MT-215 targeted retest. No write release. Require separate named writer and MT-212 handover including composition lock per S1 precedent.",
+    "candidate": "903bc730e6d098de7648150e73bae5f08c74a4ab",
+    "patch": "MT-217/root-tooling/mt217-s2-native-selection-903bc730e.patch",
+    "patch_sha256": "885e7ed1bdc7f1a5f5ad9d445ced9a0d7bb429cb81755f25ffde5ffabaef45d9",
+    "preimages": {
+      "src/frontend/handshake_native/Cargo.toml": "1001d475cfbbfda06357858bc35f8f539b78a4b8",
+      "src/frontend/handshake_native/src/rich_editor/selection.rs": "a84cd345945196a18357e8aec3ea211011dcd9cc",
+      "src/frontend/handshake_native/Cargo.lock": "c292e7120b3fe8593c2dc2bc95cbe0a9f44025cb",
+      "src/frontend/handshake_native_composition_tests/Cargo.lock": "0dcb0abe48d657d46c953857c538a45250486320"
+    },
+    "projection": "Unapplied two-file adapter passed git apply --check --whitespace=error. Both locks separately require handshake-native to depend on handshake_rich_editor_selection 0.1.0 with existing rich document model, text mechanics and unicode-segmentation 1.13.3. Expected 634 to 635 and 1043 to 1044 with no ambient changes. Reconcile preimages and verify actual generated graph before adoption. No compile transfer or change to MT-186 hold."
+  },
   "host_lead_20261226_s2_selection_release": {
     "closed_at_commit": "903bc730e6d098de7648150e73bae5f08c74a4ab",
     "precise_correction": {

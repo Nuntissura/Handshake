@@ -18431,6 +18431,14 @@
     "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
     "decisions_by_host_lead": {
       "standalone_editor_checks_20261226": {
+        "result_903bc730e": {
+          "candidate": "903bc730e6d098de7648150e73bae5f08c74a4ab",
+          "tree": "d06e7695bbcdce66032751c8a601c0486c193544",
+          "evidence": "Each scopes row points to its retained aggregate.json and adjacent source/API, tree and workspace records. Lead reports WPV verified hashes, pre/post, API, trees and checks. All six log SHA256 values match. Continued through the HP failure. CE and RE standalone affected checks only, no host, runtime, MT or PT verdict.",
+          "HP215-STATIC": {"aggregate_sha256": "cb6dee2cea9f3e84bb0d3658276f15b1769466600f286af1f57c74584f6017eb", "api_files": 11, "tree_exit": 0, "check_exit": 101, "diagnostics": "mcp_wire lib test, E0599 x2, E0308 x3, E0277 x4. Source remediation per MT-215.json#/host_lead_20261226_mcp_wire_fix1."},
+          "CE216-STATIC": {"aggregate_sha256": "372a91976fc02f90cfc2cffa79847dcef57223fc4a6d26d30cf108a91469ad28", "api_files": 6, "tree_exit": 0, "check_exit": 0},
+          "RE217-STATIC": {"aggregate_sha256": "f1fc40473eab6a8d8e4705b4627d0a23c32669e42411bff5b40b6b19f3b169e0", "api_files": 1, "tree_exit": 0, "check_exit": 0}
+        },
         "primary": "/root/settings",
         "admission": "One serialized batch after both offline lock updates, source and lock review, scoped commits, clean push readbacks and reconciliation on one frozen candidate. Fresh applicable Gameplan and live resources before dispatch. One physical D slot, shared WP t only. Retain caps, stop thresholds and prior attempt accounting. No additional HP215 launch.",
         "method": "Each row binds its own proof/checks/0 tree and public API inspection for the affected crate and execution/implementer_compile once for that workspace. Preserve exact Rust 1.97.1 x64 MSVC commands except -j 4 if memory bounded per CX-VERIFY-006. Explicit dev/test debug line-tables-only and incremental off. Retain candidate, pre/post input digests, before/after line counts, hashed logs, numeric exits and 3600s timeout per check. Preserve valid proof under CX-VAL-002. Continue independent checks after ordinary failures, aggregate results and repeat only failed or invalidated checks within existing limits.",
