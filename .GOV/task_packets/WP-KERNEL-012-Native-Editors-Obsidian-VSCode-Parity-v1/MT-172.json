@@ -72647,6 +72647,17 @@
       }
     ]
   },
+  "wp_validator_pt041_review_20261226": {
+    "at": "2026-12-26T05:36:45Z",
+    "reviewer": "WP_VALIDATOR /root/pico_validator",
+    "scope": "DIRECT_REVIEW_V1 existing evidence for #/picotask_plan/items/40, dependency_matrix/40, original contract indices 3 and 11. Preserve #/validation_v2_20261224 PASS_V2 at bcd095f4 and prior IV dispositions.",
+    "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
+    "result": "OPEN. No independent execution of the three leaf selectors established. Two prior bridge passes cannot establish the changed Core inputs. No build, test, source change, execution grant or parent status change.",
+    "selectors_ref": "#/proof/moved_component_unit_selectors_20261015",
+    "leaf": "src/backend/handshake_swarm_event_ids tree 9bdfe150b8fd3f18326ea5ef931c4858009c4809 unchanged from e049e082. Cargo.toml declares no features or dependencies. src/lib.rs:84,91,104 owns round trip, canonical kebab and unique worktree/scheduled lifecycle assertions. Core reexports the owner at events.rs:44. The mapping declares NOT_RUN. The prior 9 green and 12 not run rows in r52/closeout-drafts/picotask-results-bcd095f4.tsv cover Core only.",
+    "core": "MT-172/r52/el4/build.json at e049e08232acd4c3eeb90aa1bfd7fd91c8b0ce93. rows.jsonl and 0552/test.log, 0558/test.log show one match and exit 0 each for persistence fencing and durable retry ID respectively. Current events.rs blob 42507d3900afe22f0a3ed8ab9e9122dbc5576c37 retains both assertions at 1472 and 1224. Bridge guards and outbox persistence changed at 637-723 and 971, with changed recorder backend and Core manifest and lock. No transfer under CX-VAL-002 and VPX-004. The el10/core/build-tests.json list has no Core lib target.",
+    "remaining": "Independent proof on eligible inputs of all three exact moved_unit_owner selectors in their own lib and both retained_core_selectors in the next compatible Core lib batch. Require nonzero individual matches, complete outcomes and exact provenance. Neither Core case requires an account, model or live store. Keep all other owning obligations. WPV-union-round.sh extracted loops presently require --locked and surreal-test-support, while this leaf has no tracked Cargo.lock or such feature. Bind a compatible checked-in entrypoint before execution."
+  },
   "host_lead_20261226_index_146": {
     "source": "MT-172/r52/el10/core at bf58c9ae74fd453e840ab566e7b9959be405413b. rows.jsonl operator_chat_capture_surreal_tests::scoped_production_factory_retains_actual_scope_and_paired_durable_drain.",
     "first": {"log": "0057/test.log", "sha256": "21857a28f80a1d8faa74b395ce4a7c0fab057874bd3e03ae243b86c4f7d08daa", "exit": 101},
