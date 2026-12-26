@@ -1552,6 +1552,12 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_loss_settlement_draft": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221 and #/host_lead_decisions_20261224/renderer_edits_in_the_vulkan_lane. MT-203 renderer scope alone. Only /root/settings may author one unpublished, unapplied draft Handshake_Artifacts/WP-KERNEL-012/MT-203/loss-settlement-222e6d3bd.patch after handoff. Destination verified absent.",
+    "reference": "Read-only MT-213/vulkan-lane/h clean detached 222e6d3bd85fd3c464ca61cea4fbadca165c7a14. Recheck preimages under src/frontend/handshake_native/vulkan-renderer/src/vulkan. Only fault.rs 34d122916f53c7dba55d2c7c8dd887c2464a9f72 and queue.rs 8d70eac3fd415d129183a1b353a4b78c12642002.",
+    "limits": "Address only #/host_lead_20261226_loss_injection_hold. Preserve real Vulkan and existing typed ownership, settlement and diagnostics. Require real outstanding work, fence, acquire and presentation safety before synthetic loss. If two files cannot establish this, report the exact gap before any extension.",
+    "hold": "No product or donor edits, claims on host files, tests, builds, launches, publication or adoption. Preserve every AC, original dependency, counter, physical custody and independent proof. MT-213 renderer exclusion and all prior holds remain."
+  },
   "host_lead_20261226_loss_injection_hold": {
     "scope": "MT-203 and MT-213 donor only. HOLD adoption. Backend and lead source review of MT-213/vulkan-lane/h at 222e6d3bd85fd3c464ca61cea4fbadca165c7a14. No runtime finding or authorization.",
     "finding": "Under src/frontend/handshake_native/vulkan-renderer/src/vulkan, fault.rs:222-246 can return simulated fence loss. queue.rs:502-510 counts Lost as drained. resources.rs:420-435 and present/retire.rs:140-160 can then retire resources and swapchains early, before final disposal.",
