@@ -3359,6 +3359,12 @@
       "scope": "WPV independently confirmed semantic_snapshot, frame_capture and action_port normal trees byte-identical to prior outputs, retained mcp_wire tree inputs clear, 12 wire API files including reexports clean and both compiler checks successful. Native warning lines including summaries increased from 46 to 100 (+54), including unused imports. Six shadows hide no previously public types. No runtime or whole MT verdict."
     },
     "warning_repair": {
+      "result_7c698e2ce": {
+        "scope": "WPV independently cleared only the incremental HP215-STATIC Native check. Exact five-file source delta, clean 7965 inputs identical pre/post. Prior eligible trees, wire API and standalone check reused. No suppression, runtime or full MT verdict.",
+        "execution": "2026-12-26 06:03:29 to 06:04:41 UTC, PID 106836, 32/5/2, exit 0. D released 06:04:43 UTC.",
+        "evidence": "MT-215/root-settings-mt215-native-fix1/aggregate.json SHA256 bca92832c710b35957774155a5dec95a5a0ca0c5d51f111e98d6e1bd010cac7f and host.log SHA256 88073f6437c639ae594f9745d2de98fa14b00ce17761a2b4c3233b55568024e1.",
+        "warnings": "81bf55af4, c5a80d622, 7c698e2ce respectively had 46, 100, 45 warning lines including nine Cargo summary lines each. Diagnostic occurrences grouped by file and message with repeats were 37, 91, 36. No excess over baseline remains. Only the prior arm_divider_witness warning is absent. Removing matching file/message occurrences from the migration log leaves 55 resolved diagnostics at 54 distinct message and location pairs because the unused VecDeque import at action.rs:8:5 occurred twice."
+      },
       "closed_at_commit": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
       "tree": "e4e889ebe4cdbdedb791f975c218ffd3821083b4",
       "source_review": "Clean matching GitHub readback. WPV verified five scoped preimages and postimages, explicit 81bf55af4 public items, EguiHost retained, unintended exposures removed and unchanged tests. Source review only. Native compiler result pending.",
