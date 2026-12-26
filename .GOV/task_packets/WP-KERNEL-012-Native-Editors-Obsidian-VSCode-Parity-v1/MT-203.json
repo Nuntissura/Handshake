@@ -1552,6 +1552,27 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_renderer_loss_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/settings as MT203 author may create one exclusive unpublished unapplied MT-203/loss-settlement-renderer-56b4dc8c9.patch in WP artifacts, verified absent. MT-213.json#/execution/forbidden_write_paths/1 unchanged.",
+    "base": "56b4dc8c917ccf696ecdcc0776bdbfcf3d2c08e0",
+    "root": "src/frontend/handshake_native/vulkan-renderer/",
+    "preimages": {
+      "Cargo.toml": "d7920118411dd83cf34eb05430b5502e1bb3dc41",
+      "src/lib.rs": "a657823d9ced394d9fc85c1c972614fb9b36d940",
+      "src/owner/client.rs": "7e2748d321fd857eb45f25c699aea21b96136e36",
+      "src/owner/present.rs": "89b2e46ce068440b260f125218ba4bf43e9977ea",
+      "src/owner/queue.rs": "f54c7eac49b42355746b5d1c4a1197d248e8e248",
+      "src/vulkan.rs": "ef8c78dbe5340d1a8d438b001ea5752f88e19bbd",
+      "src/vulkan/fault.rs": "84d4507001ce84cef17ba1aed7e768c066459550",
+      "src/vulkan/open.rs": "548521f9943138fe1b74ae56498250b6ddac225c",
+      "src/vulkan/present.rs": "02ad2749b8e2f065902c117866bb4578bf25c8a8",
+      "src/vulkan/present/frames.rs": "7f3a66c7aa564743c624df801d0884016661daef",
+      "src/vulkan/present/retire.rs": "e43e497dfe6df39ec96835be7a086402e59cad35",
+      "src/vulkan/queue.rs": "35c1e9cb31ed88c49e193b293f732849f213f1c7"
+    },
+    "scope": "Only renderer nine paths from MT-203/loss-settlement-222e6d3bd-r3.patch SHA256 7397203472ba27e368ed64475612dda83ab2551644a7e62e0e3979ed84178271 plus Cargo.toml, src/vulkan.rs and src/vulkan/open.rs for existing V/h 222e6d3bd seam and counters. Keep fault-seam disabled by default, both counters feature-gated and R3 settlement guard intact. Preserve original typed loss and real settlement obligations.",
+    "limits": "Keep canonical swapchain.rs extent fix 3b595deb8f83a55430194e9632fc98ffaef64a06 and Cargo.lock 137bed8ffaadeb76ae991d7496cb646e148bf25b unchanged. No checkout, donor, host, surface, gate, asset or export edits. No application, adoption, builds, tests, runtime, proof transfer or verdict. Independent review and separate release required."
+  },
   "host_lead_20261226_loss_settlement_r3_locked_result": {
     "reference": "f958ad216 #/host_lead_20261226_loss_settlement_r3_locked",
     "scope": "Independent /root/backend CLEAR for isolated supplemental assessment only. Preserve prior prune HOLD and all original requirements. No gate, adoption, runtime, test or verdict transfer.",
