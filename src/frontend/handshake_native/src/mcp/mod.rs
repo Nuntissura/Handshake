@@ -60,7 +60,7 @@ pub use argus::{ArgusWindowDescriptor, WindowSnapshotRegistry, MAIN_WINDOW_ID};
 pub use action::{
     accesskit_string_set_value, accesskit_text_field, accesskit_text_field_at, build_action_request, resolve_target, ActionChannel, ActionError,
     ActionOutcome, ActionReceipt, ActionReceiptStatus, UiAction, DEFAULT_ACTION_CAPACITY,
-    MAX_ACTIONS_PER_BURST,
+    MAX_ACTIONS_PER_BURST, MIN_ACTIONS_PER_BURST, SWARM_ADMISSION_BUDGET_OPTIONS, clamp_admission_budget,
 };
 pub use argus::{
     ACTION_RECEIPT_TIMEOUT, ACTION_RECEIPT_DURABILITY_TIMEOUT,

@@ -630,6 +630,8 @@ pub struct WorkspaceSettingsState {
     pub operator_chat_default_open: bool,
     /// Whether the app samples its own CPU and memory use once a second.
     pub resource_sampling_enabled: bool,
+    /// How many actions of models one screen frame takes; `None` is the built-in most. A run limit.
+    pub swarm_max_actions_per_frame: Option<usize>,
     /// Desired model-session cap; `None` leaves the live coordinator cap unchanged.
     /// A persisted choice is not proof of the cap currently in force.
     pub swarm_model_sessions_max_concurrent: Option<usize>,
@@ -927,6 +929,7 @@ impl WorkspaceSettingsState {
                 "operator_chat_default_open": self.operator_chat_default_open,
                 "resource_sampling_enabled": self.resource_sampling_enabled,
                 "swarm_model_sessions_max_concurrent": self.swarm_model_sessions_max_concurrent,
+                "swarm_max_actions_per_frame": self.swarm_max_actions_per_frame,
                 "calendar_view_tzid": self.calendar_view_tzid,
             },
             // MT-072 NEW top-level keys (the backend stores settings_state as an opaque JSON object and
@@ -959,6 +962,7 @@ pub fn default_workspace_settings_state() -> WorkspaceSettingsState {
         operator_chat_default_open: false,
         resource_sampling_enabled: true,
         swarm_model_sessions_max_concurrent: None,
+        swarm_max_actions_per_frame: None,
         calendar_view_tzid: default_calendar_view_tzid(),
         // MT-072 editor settings default to the built-in editor prefs + Standard syntax palette + no
         // editor keybinding overrides (every editor action keeps its built-in default chord).
@@ -1193,6 +1197,11 @@ fn parse_settings_state(
         .and_then(|m| m.get("resource_sampling_enabled"))
         .and_then(Value::as_bool)
         .unwrap_or(fallback.resource_sampling_enabled);
+    let swarm_max_actions_per_frame = raw_settings
+        .and_then(|m| m.get("swarm_max_actions_per_frame"))
+        .and_then(Value::as_u64)
+        .map(|value| crate::mcp::clamp_admission_budget(usize::try_from(value).unwrap_or(usize::MAX)))
+        .or(fallback.swarm_max_actions_per_frame);
     let swarm_model_sessions_max_concurrent = raw_settings
         .and_then(|m| m.get("swarm_model_sessions_max_concurrent"))
         .and_then(Value::as_u64)
@@ -1239,6 +1248,7 @@ fn parse_settings_state(
         operator_chat_default_open,
         resource_sampling_enabled,
         swarm_model_sessions_max_concurrent,
+        swarm_max_actions_per_frame,
         calendar_view_tzid,
         editor_prefs,
         syntax_palette,

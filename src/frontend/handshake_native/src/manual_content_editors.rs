@@ -1234,6 +1234,8 @@ ask for permission; model-session-launch.cloud-note says so before the start."
 fn settings_start_and_models_body() -> String {
     "Open Settings to choose which pages appear when Handshake starts. Under Swarm, select the Swarm Board, \
 Lane Diagnostics or Operator Chat. Handshake saves these choices for each workspace.\n\n\
+Under Swarm, set Model actions per screen frame to 1, 4, 8 or 16. The limit applies to each window. \
+Only the person at this computer can change run limits, including the session cap. Models can read them.\n\n\
 Under Diagnostics, turn off Background resource sampling to stop the once-per-second CPU and memory samples. \
 Frame timing and crash recording continue.\n\n\
 The Model Runtime section opens Model Runtime, Operator Chat and Problems. The Problems tab has no content in \

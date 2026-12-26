@@ -42,6 +42,17 @@ pub const DEFAULT_ACTION_CAPACITY: usize = 64;
 /// many actions into a single egui frame, so one frame's input is always bounded.
 pub const MAX_ACTIONS_PER_BURST: usize = 16;
 
+/// The lowest number Settings > Swarm can set; zero would stop every agent.
+pub const MIN_ACTIONS_PER_BURST: usize = 1;
+
+/// The numbers Settings > Swarm offers.
+pub const SWARM_ADMISSION_BUDGET_OPTIONS: [usize; 4] = [1, 4, 8, MAX_ACTIONS_PER_BURST];
+
+/// A stored number can only lower the compiled-in ceiling, never raise it.
+pub fn clamp_admission_budget(value: usize) -> usize {
+    value.clamp(MIN_ACTIONS_PER_BURST, MAX_ACTIONS_PER_BURST)
+}
+
 /// Maximum ownership interval for a queued/dispatched target mutation. A lost frame acknowledgement
 /// must not leave that target permanently busy.
 pub(crate) const ACTION_LEASE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -989,6 +1000,8 @@ pub struct ActionChannel {
     capacity: usize,
     next_receipt_id: u64,
     handler_tickets: std::collections::HashMap<u64, std::sync::Arc<super::argus::ActionEffectTicket>>,
+    /// The person's number of actions per frame; `None` is [`MAX_ACTIONS_PER_BURST`].
+    burst_limit: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -1113,7 +1126,18 @@ impl ActionChannel {
             capacity: capacity.max(1),
             next_receipt_id: 1,
             handler_tickets: std::collections::HashMap::new(),
+            burst_limit: None,
         }
+    }
+
+    /// Set how many actions one frame takes (Settings > Swarm).
+    pub fn set_burst_limit(&mut self, limit: usize) {
+        self.burst_limit = Some(clamp_admission_budget(limit));
+    }
+
+    /// How many actions one frame takes.
+    pub fn burst_limit(&self) -> usize {
+        self.burst_limit.unwrap_or(MAX_ACTIONS_PER_BURST)
     }
 
     /// Number of pending (not-yet-drained) actions.
@@ -1319,7 +1343,7 @@ impl ActionChannel {
     ) -> Vec<egui::Event> {
         self.expire_stale_actions();
         let mut events = Vec::new();
-        let take = self.queue.len().min(MAX_ACTIONS_PER_BURST);
+        let take = self.queue.len().min(self.burst_limit());
         for _ in 0..take {
             let Some(mut pending) = self.queue.pop_front() else {
                 break;
@@ -1380,7 +1404,7 @@ impl ActionChannel {
     #[doc(hidden)]
     pub fn drain_into_events(&mut self) -> Vec<egui::Event> {
         let mut events = Vec::new();
-        let take = self.queue.len().min(MAX_ACTIONS_PER_BURST);
+        let take = self.queue.len().min(self.burst_limit());
         for _ in 0..take {
             let Some(pending) = self.queue.pop_front() else {
                 break;

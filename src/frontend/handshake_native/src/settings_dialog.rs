@@ -112,6 +112,19 @@ pub const OPEN_OPERATOR_CHAT_AUTHOR_ID: &str = "settings.model-runtime.open-oper
 pub const OPEN_PROBLEMS_AUTHOR_ID: &str = "settings.model-runtime.open-problems";
 pub const RESOURCE_SAMPLING_CHECKBOX_AUTHOR_ID: &str =
     "settings.diagnostics.resource-sampling-enabled";
+pub const SWARM_MAX_ACTIONS_COMBO_AUTHOR_ID: &str = "settings.swarm-max-actions-per-frame";
+pub fn swarm_action_budget_option_author_id(value: usize) -> String {
+    format!("{SWARM_MAX_ACTIONS_COMBO_AUTHOR_ID}.option.{value}")
+}
+fn admission_budget_label(budget: usize) -> String {
+    if budget == crate::mcp::MIN_ACTIONS_PER_BURST {
+        format!("{budget} (one at a time)")
+    } else if budget == crate::mcp::MAX_ACTIONS_PER_BURST {
+        format!("{budget} (most)")
+    } else {
+        budget.to_string()
+    }
+}
 /// Stable author_id for the Reset panes & drawers button.
 pub const RESET_LAYOUT_AUTHOR_ID: &str = "settings.reset-layout";
 /// Stable author_id for the Settings -> Model Session action that opens the real launch dialog.
@@ -703,6 +716,8 @@ pub enum SettingsOutcome {
     /// Diagnostics > Background resource sampling was switched.
     ResourceSamplingEnabledChanged(bool),
     SwarmModelSessionsMaxConcurrentChanged(usize),
+    /// The person chose how many actions of models one screen frame takes.
+    SwarmMaxActionsPerFrameChanged(usize),
     /// A run limit was set, or with `None` taken away. `key` is one of [`crate::workspace_settings::SWARM_LIMITS`].
     SwarmLimitChanged { key: &'static str, value: Option<u64> },
     /// The Reset panes & drawers button was clicked (same action as VIEW > Reset Layout). WIRED.
@@ -815,6 +830,8 @@ struct DialogState {
     focus_requested: bool,
     /// In-progress IANA timezone text, committed only through the adjacent Apply action.
     calendar_tzid_draft: String,
+    /// The run limit a model tried to change since this opening: its row says that only the person may.
+    limit_refused: Option<&'static str>,
 }
 
 impl DialogState {
@@ -865,6 +882,7 @@ impl DialogState {
             operator_chat_default_open: live.operator_chat_default_open,
             resource_sampling_enabled: live.resource_sampling_enabled,
             swarm_model_sessions_max_concurrent: live.swarm_model_sessions_max_concurrent,
+            swarm_max_actions_per_frame: live.swarm_max_actions_per_frame,
             calendar_view_tzid: live.calendar_view_tzid.clone(),
             // MT-072: this snapshot is used ONLY for APP-level keybinding conflict detection; the
             // editor settings ride along unchanged from the live state so the snapshot stays a faithful
@@ -877,7 +895,13 @@ impl DialogState {
     }
 }
 
+const LIMITS_PERSON_ONLY: &str = "Only the person at this computer changes the run limits.";
+/// The session cap, a run limit chosen from a list instead of typed.
+const SWARM_CAP_KEY: &str = "swarm_model_sessions_max_concurrent";
+const SWARM_ACTIONS_KEY: &str = "swarm_max_actions_per_frame";
+
 /// One run limit: its field, the button that sets it, and one line that says what is in force or what is wrong.
+/// Run limits hold models back, so a model reads them and only the person changes them.
 fn swarm_limit_row(
     ui: &mut egui::Ui,
     limit: &SwarmLimit,
@@ -891,32 +915,48 @@ fn swarm_limit_row(
         .map(str::to_owned)
         .unwrap_or_else(|| limit.shown(stored));
     let author_id = format!("settings.swarm.limit.{}", limit.key);
+    let by_model = crate::app::model_is_acting(ui.ctx());
     ui.horizontal(|ui| {
         ui.label(limit.label);
-        let input = ui.add(
+        let mut input = ui.add(
             egui::TextEdit::singleline(&mut draft)
                 .desired_width(120.0)
                 .hint_text("no limit"),
         );
+        // A model's SetValue is taken and answered, not kept.
+        crate::mcp::accesskit_text_field(ui, &mut input, &mut draft);
         set_author_id_and_label(ui, input.id, &author_id, limit.label);
         if input.changed() {
-            state.set_draft(limit.key, draft.clone());
+            if by_model {
+                state.limit_refused = Some(limit.key);
+            } else {
+                state.set_draft(limit.key, draft.clone());
+                state.limit_refused = None;
+            }
         }
         let parsed = limit.parse(&draft);
         let changed = matches!(parsed, Ok(value) if value.map(serde_json::Value::from).as_ref() != stored);
         let set = ui.add_enabled(changed, egui::Button::new("Set"));
         set_author_id(ui, set.id, &format!("{author_id}.set"));
-        if let (true, Ok(value)) = (set.clicked() && *outcome == SettingsOutcome::None, parsed) {
+        if set.clicked() && by_model {
+            state.limit_refused = Some(limit.key);
+        } else if let (true, Ok(value)) = (set.clicked() && *outcome == SettingsOutcome::None, parsed) {
             *outcome = SettingsOutcome::SwarmLimitChanged {
                 key: limit.key,
                 value,
             };
         }
     });
-    let (line, wrong) = match limit.parse(&draft) {
-        Err(message) => (message.to_owned(), true),
-        Ok(None) => (format!("No limit set, works as now. {}", limit.help), false),
-        Ok(Some(_)) => (limit.help.to_owned(), false),
+    let (line, wrong) = if state.limit_refused == Some(limit.key) {
+        (LIMITS_PERSON_ONLY.to_owned(), true)
+    } else {
+        match limit.parse(&draft) {
+            Err(message) => (message.to_owned(), true),
+            // Said on every row, so a model reads it too: its view of the window is drawn without the
+            // memory that holds a refused try.
+            Ok(None) => (format!("No limit set, works as now. {} {LIMITS_PERSON_ONLY}", limit.help), false),
+            Ok(Some(_)) => (format!("{} {LIMITS_PERSON_ONLY}", limit.help), false),
+        }
     };
     let text = egui::RichText::new(&line).small();
     let text = if wrong {
@@ -1011,6 +1051,7 @@ fn show_host(
                 .collect(),
             focus_requested: false,
             calendar_tzid_draft: view.settings.calendar_view_tzid.clone(),
+            limit_refused: None,
         };
     }
 
@@ -1843,6 +1884,7 @@ fn render_sections(
             "swarm", "board", "reconcile", "resource", "poll", "model", "sessions",
             "concurrency", "concurrent", "limit", "limits", "memory", "tokens", "cost", "advanced", "microtasks",
             "lane", "operator", "chat", "launch",
+            "actions", "frame", "budget",
         ],
     );
     if section_visible(selected_section, "swarm") && show_swarm {
@@ -1911,9 +1953,9 @@ fn render_sections(
                         ui.label("Model sessions max concurrent");
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(
-                                    "Coordinator budget for running model sessions. Lowering applies cooperatively as live sessions finish.",
-                                )
+                                egui::RichText::new(format!(
+                                    "Coordinator budget for running model sessions. Lowering applies cooperatively as live sessions finish. {LIMITS_PERSON_ONLY}",
+                                ))
                                 .small()
                                 .weak(),
                             )
@@ -1938,6 +1980,11 @@ fn render_sections(
                             }
                             (None, None) => "Coordinator status: loading…".to_owned(),
                         };
+                        let status_text = if state.limit_refused == Some(SWARM_CAP_KEY) {
+                            format!("{status_text} · {LIMITS_PERSON_ONLY}")
+                        } else {
+                            status_text
+                        };
                         let status = ui.label(egui::RichText::new(&status_text).small().weak());
                         set_author_id_and_label(
                             ui,
@@ -1951,6 +1998,7 @@ fn render_sections(
                         .or_else(|| swarm.snapshot.as_ref().map(|snapshot| snapshot.requested))
                         .unwrap_or(1)
                         .max(1);
+                    let by_model = crate::app::model_is_acting(ui.ctx());
                     let mut selected = current;
                     let mut options = vec![1usize, 2, 4, 8, 16, 32, 64, current];
                     options.sort_unstable();
@@ -1969,11 +2017,18 @@ fn render_sections(
                                 );
                                 let author_id = swarm_model_session_option_author_id(option);
                                 set_author_id(ui, response.id, &author_id);
+                                // A model's choice is refused and left unacknowledged: it did not apply.
                                 if response.clicked() {
-                                    crate::mcp::argus::acknowledge_action_effect(
-                                        ui.ctx(),
-                                        &author_id,
-                                    );
+                                    if by_model {
+                                        state.limit_refused = Some(SWARM_CAP_KEY);
+                                        ui.ctx().request_repaint();
+                                    } else {
+                                        state.limit_refused = None;
+                                        crate::mcp::argus::acknowledge_action_effect(
+                                            ui.ctx(),
+                                            &author_id,
+                                        );
+                                    }
                                 }
                             }
                         });
@@ -1989,8 +2044,62 @@ fn render_sections(
                             );
                         }
                     });
-                    if selected != current && outcome == SettingsOutcome::None {
+                    if selected != current && !by_model && outcome == SettingsOutcome::None {
                         outcome = SettingsOutcome::SwarmModelSessionsMaxConcurrentChanged(selected);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label("Model actions per screen frame");
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(format!(
+                                    "The most actions of models the app takes at once, between two screen updates. A lower number takes them more slowly. {LIMITS_PERSON_ONLY}",
+                                ))
+                                .small()
+                                .weak(),
+                            )
+                            .wrap(),
+                        );
+                        if state.limit_refused == Some(SWARM_ACTIONS_KEY) {
+                            ui.colored_label(ui.visuals().error_fg_color, LIMITS_PERSON_ONLY);
+                        }
+                    });
+                    let current = settings
+                        .swarm_max_actions_per_frame
+                        .unwrap_or(crate::mcp::MAX_ACTIONS_PER_BURST);
+                    let by_model = crate::app::model_is_acting(ui.ctx());
+                    let mut selected = current;
+                    let combo = egui::ComboBox::from_id_salt("settings.swarm-max-actions-per-frame.combo")
+                        .selected_text(admission_budget_label(current))
+                        .show_ui(ui, |ui| {
+                            for option in crate::mcp::SWARM_ADMISSION_BUDGET_OPTIONS {
+                                let response = ui.selectable_value(
+                                    &mut selected,
+                                    option,
+                                    admission_budget_label(option),
+                                );
+                                let author_id = swarm_action_budget_option_author_id(option);
+                                set_author_id(ui, response.id, &author_id);
+                                // As with the session cap: a model's choice is refused and not acknowledged.
+                                if response.clicked() {
+                                    ui.close();
+                                    if by_model {
+                                        state.limit_refused = Some(SWARM_ACTIONS_KEY);
+                                        ui.ctx().request_repaint();
+                                    } else {
+                                        state.limit_refused = None;
+                                        crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author_id);
+                                    }
+                                }
+                            }
+                        });
+                    set_author_id(ui, combo.response.id, SWARM_MAX_ACTIONS_COMBO_AUTHOR_ID);
+                    if combo.response.clicked() {
+                        crate::mcp::argus::acknowledge_action_effect(ui.ctx(), SWARM_MAX_ACTIONS_COMBO_AUTHOR_ID);
+                    }
+                    if selected != current && !by_model && outcome == SettingsOutcome::None {
+                        outcome = SettingsOutcome::SwarmMaxActionsPerFrameChanged(selected);
                     }
                 });
                 ui.separator();

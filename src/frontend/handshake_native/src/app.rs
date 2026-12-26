@@ -24089,6 +24089,7 @@ impl HandshakeApp {
                 | O::SwarmBoardDefaultOpenChanged(_) | O::SwarmModelSessionsMaxConcurrentChanged(_)
                 | O::SwarmLaneDiagnosticsDefaultOpenChanged(_) | O::OperatorChatDefaultOpenChanged(_)
                 | O::ResourceSamplingEnabledChanged(_)
+                | O::SwarmMaxActionsPerFrameChanged(_)
                 | O::SwarmLimitChanged { .. }
                 | O::ResetLayout
                 | O::EditorPrefsChanged(_) | O::SyntaxPaletteChanged(_)
@@ -24272,6 +24273,13 @@ impl HandshakeApp {
             }
             O::OperatorChatDefaultOpenChanged(value) => {
                 self.workspace_settings.operator_chat_default_open = value;
+                self.schedule_settings_save();
+                true
+            }
+            O::SwarmMaxActionsPerFrameChanged(value) => {
+                let limit = crate::mcp::clamp_admission_budget(value);
+                self.workspace_settings.swarm_max_actions_per_frame = Some(limit);
+                self.mcp_action_channel.lock().unwrap_or_else(|e| e.into_inner()).set_burst_limit(limit);
                 self.schedule_settings_save();
                 true
             }
@@ -24806,6 +24814,10 @@ impl HandshakeApp {
         }
     }
 
+    fn action_limit(&self) -> usize {
+        self.workspace_settings.swarm_max_actions_per_frame.unwrap_or(crate::mcp::MAX_ACTIONS_PER_BURST)
+    }
+
     fn drive_settings_detached_window(&mut self, ctx: &egui::Context) {
         if self.capturing_snapshot {
             return;
@@ -24837,16 +24849,24 @@ impl HandshakeApp {
                 .with_title(title.clone())
                 .with_inner_size([560.0, 700.0])
                 .with_active(false),
-            |ctx, _| {
+            |ctx, class| {
                 let closing = ctx.input(|i| i.viewport().close_requested());
                 let admit = !closing && self.settings_detached_exit_pending.is_none();
+                set_window_action_limit(&windows, &window_id, self.action_limit());
+                let own_events = ctx.input(|input| input.events.len());
                 if windows
                     .pump_viewport_input(ctx, &window_id, admit)
                     .unwrap_or(false)
                 {
                     ctx.request_repaint();
                 }
+                // What the pump added here is a model's, as in the popped-out panes.
+                let model = ctx.input(|input| input.events.len()) > own_events;
+                let main_window = code_explorer_view::by_model(ctx);
+                let inherited = class == egui::ViewportClass::Embedded && main_window;
+                code_explorer_view::note_model_acting(ctx, model || inherited);
                 self.render_settings_surface(ctx, true);
+                code_explorer_view::note_model_acting(ctx, main_window);
                 let outer_rect_px = ctx.input(|input| input.viewport().outer_rect).map(|rect| {
                     let scale = ctx.pixels_per_point();
                     (
@@ -41542,6 +41562,7 @@ impl HandshakeApp {
         // so we render it through the SAME factory + tab-bar path the main split uses (one source of
         // truth). `show_all` drains entries that requested close (Merge Back button or OS close
         // button) after showing, returning the merged-back pane ids.
+        let action_limit = self.action_limit();
         let registry = self.pane_registry.clone();
         let factories = &self.factories;
         let tab_bar_states = &mut self.tab_bar_states;
@@ -41639,6 +41660,7 @@ impl HandshakeApp {
                             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                         }
                         let own_events = ctx.input(|input| input.events.len());
+                        set_window_action_limit(&windows, &window_id, action_limit);
                         if windows.pump_viewport_input(ctx, &window_id, open && !close_requested).unwrap_or(false) {
                             ctx.request_repaint();
                         }
@@ -44730,6 +44752,16 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
     }
 }
 
+pub(crate) fn model_is_acting(ctx: &egui::Context) -> bool {
+    code_explorer_view::by_model(ctx)
+}
+
+fn set_window_action_limit(windows: &crate::mcp::WindowSnapshotRegistry, id: &str, budget: usize) {
+    if let Ok(window) = windows.get(id) {
+        window.channel.lock().unwrap_or_else(|e| e.into_inner()).set_burst_limit(budget);
+    }
+}
+
 fn raw_input_contains_operator_mutation(raw_input: &egui::RawInput) -> bool {
     raw_input.events.iter().any(|event| {
         matches!(
@@ -44792,6 +44824,7 @@ impl eframe::App for HandshakeApp {
             || self.mcp_server.is_none()
             || self.mcp_window_registry().take_previous_frame_published();
         let operator_mutation_in_frame = raw_input_contains_operator_mutation(raw_input);
+        let action_limit = self.action_limit();
         code_explorer_view::note_person_input(ctx, &raw_input.events);
         let fresh_snapshot = match self.mcp_snapshot.lock() {
             Ok(snapshot) => snapshot.clone(),
@@ -44799,6 +44832,7 @@ impl eframe::App for HandshakeApp {
         };
         let events = match self.mcp_action_channel.lock() {
             Ok(mut chan) => {
+                chan.set_burst_limit(action_limit);
                 if operator_mutation_in_frame {
                     chan.reject_queued_for_operator_input();
                     Vec::new()
@@ -44810,6 +44844,7 @@ impl eframe::App for HandshakeApp {
             }
             Err(poisoned) => {
                 let mut chan = poisoned.into_inner();
+                chan.set_burst_limit(action_limit);
                 if operator_mutation_in_frame {
                     chan.reject_queued_for_operator_input();
                     Vec::new()
