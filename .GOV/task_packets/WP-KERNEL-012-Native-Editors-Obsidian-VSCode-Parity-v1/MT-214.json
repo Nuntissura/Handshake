@@ -8066,6 +8066,9 @@
     "decision": "Reject overlapping capture requests on the same live surface and preserve the original result. Schedule a frame before marking a new capture wanted. Keep existing surface-loss handling and public entry points. The existing signed standalone Palmistry shutdown event is already covered by MT-214 S7/P8b.",
     "scope": "Source candidate for the next compatible one-writer GUI window after the mounted MT-212 proof. Check the original preimages before application. The original presented-frame test with two refusal assertions requires a separately admitted runtime. S5 identity, permission binding and two-host parity are still open."
   },
+  "host_lead_20261226_loss_settlement_r3_assessment": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Authorize only the MT-214 window and surface portion of MT-203.json#/host_lead_20261226_loss_settlement_r3_assessment. Preserve #/host_lead_20261226_loss_settlement_r3 for all other work. No checkout writes, adoption, whole shell proof or SH214-STATIC verdict."
+  },
   "host_lead_20261226_loss_settlement_r3": {
     "authority": "Lead under #/host_lead_20261226_loss_settlement_r2. Only /root/settings may carry forward the unchanged MT-214 portion into the single unpublished R3 artifact under MT-203.json#/host_lead_20261226_loss_settlement_r3. No additional edits, adoption or launch."
   },
