@@ -29,13 +29,362 @@ MODE="${2:-}"
 # names the run): same build/run path as full, but reads WPV-round-selection-targeted.sh (ROUND_SELECTION_MODE=targeted)
 # and writes every JUnit/build log with a -targeted suffix so the following union round on the same SHA keeps its own
 # files. Evidence only; verdicts come from the union round.
-[[ -z "$MODE" || "$MODE" = core-only || "$MODE" = mt164-capture || "$MODE" = backend-opt-diag || "$MODE" = targeted ]] || { echo "[run-round] FATAL: unknown mode $MODE"; exit 2; }
+# candle-external-check reads only the pinned test sources. candle-external
+# uses the normal verified export and a separate, owner-admitted Cargo root.
+[[ -z "$MODE" || "$MODE" = core-only || "$MODE" = mt164-capture || "$MODE" = backend-opt-diag || "$MODE" = targeted || "$MODE" = candle-external || "$MODE" = candle-external-check ]] || { echo "[run-round] FATAL: unknown mode $MODE"; exit 2; }
 OUT_SUFFIX=""; [[ "$MODE" = targeted ]] && OUT_SUFFIX="-targeted"
 NATIVE_SKIP=0; [[ "$MODE" = core-only || "$MODE" = mt164-capture ]] && NATIVE_SKIP=1
 echo "[run-round] mode=${MODE:-full}"
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 GOV_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd -P)"
 PROJECT_ROOT="$(dirname "$GOV_ROOT")"
+
+candle_config() {
+  python -B - "$SCRIPT_DIR" "$SHA" "$@" <<'PY_CANDLE'
+import collections, hashlib, json, os, re, shlex, shutil, subprocess, sys, tomllib
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+packet, sha, action, *args = sys.argv[1:]
+packet = Path(packet).resolve()
+gov = packet.parents[2]
+wp = json.loads((packet / 'packet.json').read_text(encoding='utf-8-sig'))
+repo = (gov / wp['source_control']['worktree_dir']).resolve(strict=True)
+art = Path(os.environ.get('HANDSHAKE_ARTIFACTS_ROOT', gov.parent / 'Handshake_Artifacts')).resolve(strict=True)
+root = art / 'WP-KERNEL-012'
+cut = root / 'test-cut'
+lane = cut / 'candle'
+pilot = lane / 'harness'
+core = lane / 'export-current/src/backend/handshake_core'
+profile = root / 'teams/.local/host-profile.yaml'
+config = packet / 'WPV-candle-external.toml'
+cfg = tomllib.loads(config.read_text(encoding='utf-8'))
+targets = cfg['targets']
+tests = cut / cfg['source'][:9] / 'src/backend/handshake_core/tests'
+
+def require(ok, message):
+    if not ok:
+        sys.exit('[candle] ' + message)
+
+def digest(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+def emit(**values):
+    for name, value in values.items():
+        print(name + '=' + shlex.quote(str(value)))
+
+def git(*cmd):
+    return subprocess.check_output(['git', '-C', repo, *cmd])
+
+def selection():
+    cases, bad = {}, []
+    for name, pin in targets.items():
+        path = tests / (name + '.rs')
+        if not path.is_file() or digest(path) != pin or path.read_bytes() != git(
+                'show', cfg['source'] + ':src/backend/handshake_core/tests/' + path.name):
+            bad.append(name)
+            continue
+        for case in re.findall(r'^#\[(?:tokio::)?test[^\]]*\]\s*(?:async )?fn (\w+)\(', path.read_text(encoding='utf-8'), re.M):
+            require(case not in cases, 'duplicate selector ' + case)
+            cases[case] = name
+    require(not bad, 'missing or changed test sources ' + str(bad))
+    require(len(cases) == 33 and set(cases.values()) == set(targets) and len(targets) == 5, 'selector drift')
+    require(len(cfg['optional']) == 6 and cfg['optional'].keys() <= cases.keys(), 'model gate drift')
+    return cases
+
+def admit():
+    require(cfg['candidate'] == sha and re.fullmatch(r'[\w-]+', cfg['owner'])
+            and cfg['reserve_bytes'] > 0 and cfg['io_reserve_bytes'] > 0 and cfg['jobs'] > 1,
+            'unarmed candidate, warm owner or resource budget')
+    import yaml
+    host = yaml.safe_load(profile.read_text())
+    schedule = host['scheduling']
+    require(host['assignment'] == root.name and host['toolchain']['cargo'] == '1.97.1'
+            and schedule['heavy_builds_per_physical_device'] == 1
+            and schedule['priority'] == dict(cpu=32, memory=5, io=2)
+            and (profile.parent / schedule['slots']).resolve(strict=True) == root / 'teams/slot.sh',
+            'host profile drift')
+    devices = {d['usage']: d for d in host['devices']}
+    fast, io = devices['link_and_build_temp'], devices['check_only_builds_and_test_io']
+    ssd = Path(fast['root']).resolve(strict=True)
+    cap = fast['wp_cap_bytes']
+    require(ssd == Path(wp['operator_decision_20261217_c_drive_build_grant']['location'])
+            and cap == wp['operator_decision_20261221_ssd']['size_cap_gb'] * 10**9
+            and (profile.parent / io['root_relative_to_profile']).resolve(strict=True) == root
+            and ssd.drive == fast['volume'] and root.drive == io['volume'] and fast['disk'] != io['disk'],
+            'device admission drift')
+    for device in (fast, io):
+        slot = root / ('slot-disk-' + device['volume'][0].lower()) / 'owner.txt'
+        require('owner=' + cfg['owner'] in slot.read_text().splitlines(), 'slot not held ' + str(slot))
+    owner = ssd / cfg['owner']
+    for path in (owner / 'target', owner / 'tmp', cut):
+        require(path.is_dir() and path.resolve() == path, 'missing or redirected ' + str(path))
+    require((owner / 'target/debug/deps').is_dir() and lane.resolve() == lane
+            and pilot.resolve() == pilot, 'warm target or lane missing or redirected')
+    seen = set()
+    used = 0
+    def fail(error):
+        raise error
+    for folder, dirs, files in os.walk(ssd, onerror=fail):
+        for name in files:
+            stat = (Path(folder) / name).stat()
+            key = stat.st_dev, stat.st_ino
+            if key not in seen:
+                used += stat.st_size
+                seen.add(key)
+    free = shutil.disk_usage(ssd).free
+    print(f'[candle] unique_bytes={used} cap={cap} free={free}', file=sys.stderr)
+    reserve = 0 if action == 'finish' else cfg['reserve_bytes']
+    io_reserve = cfg['io_reserve_bytes'] if action == 'host' else 0
+    require(used + reserve <= cap and free - reserve >= 50 * 2**30
+            and shutil.disk_usage(root).free - io_reserve >= 50 * 2**30, 'insufficient device budget')
+    return owner
+
+def render(core, tests, targets):
+    manifest = (core / 'Cargo.toml').read_text(encoding='utf-8')
+    data = tomllib.loads(manifest)
+    if data['package']['name'] != 'handshake_core' or data['package']['edition'] != '2021':
+        raise ValueError('unsupported core package')
+    # Preserve the same root dev dependencies and all path, platform and feature rules.
+    deps = manifest[manifest.index('[dependencies]'):manifest.index('[[test]]')]
+    deps = re.sub(r'\bpath\s*=\s*"([^"]+)"', lambda m: 'path = ' + json.dumps((core / m[1]).resolve().as_posix()), deps)
+    body = '[package]\nname = "wp012-candle"\nversion = "0.1.0"\nedition = "2021"\nautotests = false\npublish = false\n[workspace]\n'
+    deps = deps.replace('[dependencies]', '[dependencies]\nhandshake_core = { path = ' + json.dumps(core.as_posix()) +
+        ', features = ["app-runtime", "surreal-test-support", "test-utils"] }', 1)
+    body += deps + manifest[manifest.index('[profile.'):]
+    for name in targets:
+        body += f'\n[[test]]\nname = "{name}"\npath = {json.dumps((tests / (name+".rs")).as_posix())}\n'
+    return body
+
+def metadata(path, locked=True):
+    args = ['cargo','+1.97.1','metadata','--manifest-path',str(path/'Cargo.toml'),'--offline','--format-version','1','--filter-platform','x86_64-pc-windows-msvc','--features','app-runtime,surreal-test-support,test-utils']
+    if locked:
+        args += ['--locked']
+    output = subprocess.check_output(args, cwd=path)
+    if locked and path == pilot:
+        Path(stem + '-cargo.json').write_bytes(output)
+    raw = json.loads(output)
+    nodes = {n['id']:n for n in raw['resolve']['nodes']}
+    root = raw['resolve']['root']
+    binaries = {t['name']:t for p in raw['packages'] if p['id']==root for t in p['targets'] if t['name'] in targets}
+    return root,nodes,binaries
+def package_pins(path):
+    packages = tomllib.loads((path/'Cargo.lock').read_text(encoding='utf-8'))['package']
+    return {(p['name'],p['version'],p.get('source')):p.get('checksum') for p in packages}
+
+def edges(node):
+    return {(d['name'], d['pkg'], k['kind'], k['target'])
+            for d in node['deps'] for k in d['dep_kinds']}
+
+def contract_hash():
+    config_files = ['WPV-union-round.sh', 'WPV-nextest-core.toml', 'WPV-backend-profile.toml',
+                    'WPV-export-refresh.sh', 'WPV-export-metadata.py', 'WPV-export-verify.py']
+    contract = dict(source=cfg['source'], targets=targets, optional=cfg['optional'], cases=cases,
+                    config={file: digest(packet / file) for file in config_files})
+    return hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
+
+def validate_removal():
+    def verdict(data):
+        return data['host_lead_20261226_resume']['maintenance']['product_removal']['external_runner'].get('equivalence')
+    approval = verdict(wp)
+    require(approval and approval['verdict'] == 'PASS' and approval['session']
+            and approval['role'] in ('INTEGRATION_VALIDATOR', 'WP_VALIDATOR')
+            and approval['contract_sha256'] == contract_hash(), 'independent equivalence required')
+    # The validator owns the packet verdict. Refuse an unpublished approval or a
+    # verdict for a different candidate, source set, runner or proof instance.
+    remote = subprocess.check_output(['git', '-C', gov, 'ls-remote', 'origin', 'refs/heads/gov_kernel']).split()[0].decode()
+    backed = subprocess.check_output(['git', '-C', gov, 'show', remote + ':' + (packet / 'packet.json').relative_to(gov).as_posix()])
+    require(verdict(json.loads(backed)) == approval, 'unbacked equivalence')
+    baseline = approval['candidate_sha']
+    require(re.fullmatch('[a-f0-9]{40}', baseline), 'baseline identity')
+    git('merge-base', '--is-ancestor', baseline, sha)
+    for name in targets:
+        require(git('show', baseline + ':src/backend/handshake_core/tests/' + name + '.rs') ==
+                (tests / (name + '.rs')).read_bytes(), 'baseline drift ' + name)
+    covered, gated = set(), set()
+    for run in approval['runs']:
+        require(re.fullmatch('[a-f0-9]{32}', run['instance']), 'proof instance')
+        stem = lane / 'logs' / ('candle-' + baseline + '-' + run['instance'])
+        result = Path(str(stem) + '-result.json')
+        require(digest(result) == run['result_sha256'], 'changed reviewed result')
+        data = json.loads(result.read_text())
+        require(data['candidate'] == baseline and data['contract_sha256'] == contract_hash()
+                and data['exit'] in (0, 100) and (data['build_exit'] == 0 or data['failed_builds'])
+                and not any(data[k] for k in ('missing', 'unexpected', 'skipped'))
+                and data['junit_sha256'] == digest(stem.with_suffix('.xml')), 'incomplete reviewed proof')
+        for suffix, pin in data['evidence'].items():
+            require(digest(Path(str(stem) + suffix)) == pin, 'reviewed evidence changed ' + suffix)
+        # Reuse only independently accepted individual results on this baseline.
+        accepted = set(run['accepted'])
+        require(not covered.intersection(accepted) and not accepted.intersection(data['failures'])
+                and all(case in cases and data['selected'].get(case) == cases[case]
+                        and cases[case] not in data['failed_builds'] for case in accepted),
+                'invalid or overlapping accepted selectors')
+        covered.update(accepted)
+        gated.update(accepted.intersection(data['not_run']))
+    require(covered == cases.keys() and sorted(gated) == approval['not_run'], 'reviewed coverage mismatch')
+
+def prepare():
+    settings = tomllib.loads((lane / 'export-current/.cargo/config.toml').read_text(encoding='utf-8'))
+    require(settings.get('env') == {'AWS_LC_SYS_PREBUILT_NASM': {'value': '1', 'force': False}},
+            'candidate Cargo environment changed')
+    require(not any(k in os.environ for k in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS',
+            'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')), 'undeclared compiler flags')
+    original, graph, binaries = metadata(core)
+    originals = {name for name in targets if (core / 'tests' / (name + '.rs')).exists()}
+    require(originals == binaries.keys() and (not originals or originals == targets.keys()),
+            'candidate has partial or conflicting original targets')
+    if not originals:
+        validate_removal()
+    for name in originals:
+        require(digest(core / 'tests' / (name + '.rs')) == targets[name], 'candidate test changed ' + name)
+    pilot.mkdir(exist_ok=True)
+    (pilot / 'Cargo.toml').write_text(render(core, tests, targets), encoding='utf-8')
+    # Cargo alone derives the extra local root. Never unlock the candidate.
+    shutil.copyfile(core / 'Cargo.lock', pilot / 'Cargo.lock')
+    metadata(pilot, locked=False)
+    frozen = digest(pilot / 'Cargo.lock')
+    aux, adjusted, moved = metadata(pilot)
+    pins = package_pins(core)
+    require(digest(pilot / 'Cargo.lock') == frozen
+            and package_pins(pilot) == pins | {('wp012-candle', '0.1.0', None): None}, 'lock drift')
+    require(adjusted.keys() == graph.keys() | {aux}
+            and all(graph[k] == adjusted[k] for k in graph if k != original), 'dependency graph drift')
+    base = graph[original]
+    require('candle-runtime-engine' in base['features']
+            and base['features'] == adjusted[original]['features'] == adjusted[aux]['features']
+            and edges(adjusted[original]) == {e for e in edges(base) if e[2] != 'dev'}
+            and edges(adjusted[aux]) == edges(base) | {('handshake_core', original, None, None)},
+            'feature or dependency edge drift')
+    require(moved.keys() == targets.keys() and all(
+        (not binaries or moved[name] == dict(binaries[name], src_path=moved[name]['src_path']))
+        and moved[name]['kind'] == ['test'] and Path(moved[name]['src_path']) == tests / (name + '.rs')
+        for name in targets), 'test target drift')
+    Path(stem + '-graph.json').write_text(json.dumps(dict(original=graph, pilot=adjusted,
+        binaries=binaries, moved=moved, pins=list(package_pins(core).items())), sort_keys=True))
+    print(f'[candle] pins={len(pins)} nodes={len(graph)} features={base["features"]}', file=sys.stderr)
+
+def identity():
+    files = [config, profile, lane / 'export-current.identity', pilot / 'Cargo.toml', pilot / 'Cargo.lock',
+             core / 'Cargo.toml', core / 'Cargo.lock', packet / 'WPV-union-round.sh',
+             packet / 'WPV-backend-profile.toml', packet / 'WPV-nextest-core.toml']
+    models = {}
+    for case, (var, *required) in cfg['optional'].items():
+        if case in selected:
+            folder = os.environ.get(var)
+            require(folder is None or Path(folder).is_absolute(), 'relative model path ' + var)
+            models[case] = 'NOT_RUN'
+            if folder and all((Path(folder) / f).is_file() for f in required):
+                models[case] = {str(f): digest(f) if f.is_file() else None for f in
+                                (Path(folder) / n for n in ('model.safetensors', 'config.json', 'tokenizer.json'))}
+    files += [Path(stem + '-graph.json'), lane / 'export-current/.cargo/config.toml']
+    tools = {tool: subprocess.check_output([*tool.split(), '--version'], text=True).strip()
+             for tool in ('cargo', 'rustc', 'cargo nextest')}
+    tools.update({k: os.environ.get(k) for k in ('AWS_LC_SYS_PREBUILT_NASM', 'RUSTUP_TOOLCHAIN',
+                  'CARGO_PROFILE_DEV_DEBUG', 'CARGO_PROFILE_TEST_DEBUG', 'CARGO_INCREMENTAL', 'RUSTC_WRAPPER')})
+    return dict(candidate=sha, tree=git('rev-parse', sha + '^{tree}').decode().strip(),
+                contract_sha256=contract_hash(), source=cfg['source'], targets=targets,
+                selected=selected, models=models, tools=tools, target=os.environ['CARGO_TARGET_DIR'],
+                hashes={str(f): digest(f) for f in files})
+
+def compiled():
+    built = {}
+    for line in Path(stem + '-build.jsonl').read_text(encoding='utf-8').splitlines():
+        item = json.loads(line)
+        if item['reason'] != 'compiler-artifact' or not item.get('executable'):
+            continue
+        target = item['target']
+        name = target['name']
+        if name in selected.values() and target['kind'] == ['test']:
+            exe = Path(item['executable']).resolve(strict=True)
+            require(exe.is_relative_to(Path(os.environ['CARGO_TARGET_DIR']))
+                    and Path(target['src_path']) == tests / (name + '.rs'), 'unbound executable')
+            built[name] = dict(path=str(exe), sha256=digest(exe), features=item['features'])
+    return built
+
+def reconcile(rc, built):
+    report = pilot / 'target/nextest/default/junit.xml'
+    require(report.stat().st_mtime_ns > Path(stem + '.marker').stat().st_mtime_ns, 'stale JUnit')
+    archive = Path(stem + '.xml')
+    shutil.copyfile(report, archive)
+    rows = [(suite.get('name'), t) for suite in ET.parse(archive).iter('testsuite')
+            for t in suite.findall('testcase')]
+    expected = collections.Counter(('wp012-candle::' + name, case) for case, name in selected.items() if name in built)
+    actual = collections.Counter((suite, t.get('name')) for suite, t in rows)
+    failures = [t.get('name') for _, t in rows if t.findall('failure') or t.findall('error')]
+    skips = [t.get('name') for _, t in rows if t.findall('skipped')]
+    gated = sorted(k for k, v in snapshot['models'].items() if v == 'NOT_RUN' and selected[k] in built)
+    result = dict(exit=rc, build_exit=int(args[2]), junit_sha256=digest(archive),
+                  failures=failures, skipped=skips, not_run=gated,
+                  selected=selected, candidate=sha, contract_sha256=contract_hash(),
+                  failed_builds=sorted(set(selected.values()) - built.keys()),
+                  missing=list((expected - actual).elements()), unexpected=list((actual - expected).elements()))
+    print(json.dumps(result))
+    require(expected == actual and not skips and rc == (100 if failures else 0), 'invalid round')
+    result['evidence'] = {s: digest(Path(stem + s)) for s in (
+        '-prepare.json', '-finish.json', '-graph.json', '-build.jsonl', '-binaries.json', '-build.log',
+        '-cargo.json', '-nextest.json', '-list.log', '-run.log', '-session.log')}
+    Path(stem + '-result.json').write_text(json.dumps(result, indent=2))
+
+cases = selection()
+chosen = cfg['cases'] or sorted(cases)
+require(set(chosen) <= cases.keys() and len(set(chosen)) == len(chosen), 'unknown or duplicate selection')
+selected = {case: cases[case] for case in chosen}
+if action == 'check':
+    print(json.dumps(dict(candidate=sha, selected=selected, pins=targets, contract_sha256=contract_hash())))
+    sys.exit(0)
+if action in ('host', 'capacity'):
+    owner = admit()
+    if action == 'host':
+        emit(HOST_PROFILE=profile.as_posix(), WORKTREE=repo.as_posix(), LANE=lane.as_posix(),
+             ARTIFACT_ROOT=art.as_posix(), TARGET=(owner / 'target').as_posix(),
+             BUILD_TEMP=(owner / 'tmp').as_posix(), CARGO_BUILD_JOBS=cfg['jobs'])
+    sys.exit(0)
+
+stem = args[0]
+if action == 'prepare':
+    prepare()
+    emit(CANDLE_BINS=' '.join(sorted(set(selected.values()))))
+if action == 'list':
+    built = json.loads(Path(stem + '-binaries.json').read_text())
+    listed = json.loads(Path(stem + '-nextest.json').read_text())['rust-binaries']
+    require(set(listed) == {'wp012-candle::' + name for name in built}
+            and all(Path(listed['wp012-candle::' + name]['binary-path']) == Path(item['path'])
+                    and digest(Path(item['path'])) == item['sha256'] for name, item in built.items()),
+            'nextest binary selection drift')
+    sys.exit(0)
+if action == 'compiled':
+    built = compiled()
+    Path(stem + '-binaries.json').write_text(json.dumps(built))
+    emit(CANDLE_FILTER=' | '.join('test(=' + case + ')' for case in selected if selected[case] in built),
+         READY_BINS=' '.join(sorted(built)))
+    sys.exit(0)
+snapshot = identity()
+Path(stem + '-' + action + '.json').write_text(json.dumps(snapshot, indent=2))
+print('[candle] models=' + json.dumps(snapshot['models']), file=sys.stderr)
+if action == 'finish':
+    require(snapshot == json.loads(Path(stem + '-prepare.json').read_text()), 'proof inputs changed')
+    admit()
+    if args[1] != 'build':
+        built = compiled()
+        require(built == json.loads(Path(stem + '-binaries.json').read_text()), 'executables changed')
+        reconcile(int(args[1]), built)
+PY_CANDLE
+}
+
+REMOTE=origin
+if [[ "$MODE" = candle-external-check ]]; then
+  candle_config check
+  exit 0
+elif [[ "$MODE" = candle-external ]]; then
+  SETTINGS="$(candle_config host)"
+  eval "$SETTINGS"
+  EXPORT_ROOT="$LANE"
+  REMOTE=github
+  ROUND_OUTPUT_SUFFIX=""
+  MT168_RESOURCE_OVERRIDE=0
+else
 HOST_PROFILE="$PROJECT_ROOT/gov-runtime/host-profile-wp012.json"
 [[ -f "$HOST_PROFILE" ]] || { echo "[run-round] FATAL: declared host profile missing: $HOST_PROFILE"; exit 2; }
 eval "$(python - "$HOST_PROFILE" <<'PY'
@@ -68,6 +417,7 @@ enabled = (decision.get('state') == 'APPROVED' and decision.get('mt_id') == 'MT-
 print('1' if enabled else '0')
 PY_OVERRIDE
 )"
+fi
 
 # Own child only: compilation scheduling preserves this shell and test launch.
 compile_cargo() {
@@ -75,11 +425,19 @@ compile_cargo() {
 import ctypes as c
 from ctypes import wintypes as w
 import datetime, json, os, pathlib, shutil, subprocess, sys
+if '--message-format' in sys.argv:
+    sys.stdout = sys.stderr
 
 if os.name != 'nt':
     raise RuntimeError('Declared Windows compiler scheduling requires Windows Python')
 with open(os.environ['HANDSHAKE_COMPILER_HOST_PROFILE'], encoding='utf-8') as profile_file:
-    scheduling = json.load(profile_file)['compilation_scheduling']
+    if profile_file.name.endswith('.yaml'):
+        import yaml
+        priority = yaml.safe_load(profile_file)['scheduling']['priority']
+        scheduling = dict(cpu_class=priority['cpu'], memory_priority=priority['memory'],
+                          effective_io_priority=priority['io'])
+    else:
+        scheduling = json.load(profile_file)['compilation_scheduling']
 if (scheduling['cpu_class'], scheduling['memory_priority'], scheduling['effective_io_priority']) != (32, 5, 2):
     raise RuntimeError('Declared compilation scheduling must match Normal policy')
 print('[run-round] compiler_scheduling_declared ' + json.dumps(scheduling), flush=True)
@@ -215,6 +573,7 @@ PY_COMPILER_PRIORITY
 }
 
 check_target_cap() {
+  if [[ "$MODE" = candle-external ]]; then candle_config capacity; return; fi
   local bytes free_kib
   bytes="$(python - "$ARTIFACT_ROOT/WP-KERNEL-012" <<'PY_CAP'
 import os, stat, sys
@@ -247,9 +606,14 @@ PY_CAP
   }
 }
 
+if [[ "$MODE" = candle-external ]]; then
+  mkdir -p "$LANE"
+  [[ ! -e "$LANE/export-current/.git" ]] || { echo "[candle] prior session pointer needs review"; exit 2; }
+  [[ "$(git -C "$WORKTREE" branch --show-current)" = feat/WP-KERNEL-012 ]] || exit 2
+fi
 [ -d "$LANE" ] && [ -d "$TARGET" ] || { echo "[run-round] FATAL: assigned lane or warm target missing"; exit 2; }
 [ -z "$(git -C "$WORKTREE" status --porcelain)" ] || { echo "[run-round] FATAL: builder worktree is dirty"; exit 2; }
-REMOTE_SHA="$(git -C "$WORKTREE" ls-remote origin refs/heads/feat/WP-KERNEL-012 | cut -f1)"
+REMOTE_SHA="$(git -C "$WORKTREE" ls-remote "$REMOTE" refs/heads/feat/WP-KERNEL-012 | cut -f1)"
 if [[ "$MODE" = backend-opt-diag ]]; then
   git -C "$WORKTREE" merge-base --is-ancestor "$SHA" "$REMOTE_SHA" || { echo "[run-round] FATAL: diagnostic candidate is not an ancestor of the pushed branch tip ($REMOTE_SHA)"; exit 2; }
   [[ -f "$LANE/junit-$SHA-native.xml" ]] || { echo "[run-round] FATAL: backend-opt-diag requires the completed union round (dev reference) for $SHA"; exit 2; }
@@ -378,7 +742,9 @@ export HANDSHAKE_TEST_SURREAL_SYNC=never
 export SURREAL_DATASTORE_SYNC=never
 export HANDSHAKE_SURREAL_TEST_STORE_ROOT="$LANE/runtime"
 # GPU selection is explicit in the machine-local profile; selected MT-170 proof uses headless egui/AccessKit.
-export HANDSHAKE_GPU_SCREENSHOT="${HANDSHAKE_GPU_SCREENSHOT:?host profile must select screenshot mode}"
+if [[ "$MODE" != candle-external ]]; then
+  export HANDSHAKE_GPU_SCREENSHOT="${HANDSHAKE_GPU_SCREENSHOT:?host profile must select screenshot mode}"
+fi
 # atelier_surreal_support/mod.rs:39 requires an isolated HANDSHAKE_WORKSPACE_ROOT
 # ("native artifact fixtures require an isolated HANDSHAKE_WORKSPACE_ROOT");
 # run50 (2026-09-24) failed 3 atelier_stealth_window_tests without this set.
@@ -394,7 +760,7 @@ if [[ -z "$MODE" || "$MODE" = targeted ]]; then
   [[ "${ROUND_SELECTION_SHA:-}" = "$SHA" ]] || { echo "[run-round] FATAL: selection candidate mismatch"; exit 2; }
   [[ "${ROUND_SELECTION_OUTPUT_SUFFIX:-}" = "$ROUND_OUTPUT_SUFFIX" ]] || { echo "[run-round] FATAL: selection output suffix mismatch"; exit 2; }
 fi
-if [[ " ${CORE_TESTS[*]} " == *" model_session_scheduler_tests "* ]]; then
+if [[ "$MODE" = candle-external || " ${CORE_TESTS[*]} " == *" model_session_scheduler_tests "* ]]; then
 # MT-165 disposable session-worktree repo (Operator decision WP012-MT165-DISPOSABLE-GIT-REPO-20260930).
 # Session-worktree code runs `git -C <repo> worktree add|remove` where <repo> is fixed at compile time:
 # CARGO_MANIFEST_DIR/../../.. (workflows.rs repo_root_from_manifest_dir; api/jobs.rs and
@@ -411,6 +777,10 @@ if [[ " ${CORE_TESTS[*]} " == *" model_session_scheduler_tests "* ]]; then
 SESSION_GIT_DIR="$LANE/sg/${SHA:0:8}.git"
 export HANDSHAKE_SESSION_WORKTREE_ROOT="$LANE/sg/${SHA:0:8}-wt"
 SESSION_GIT_LOG="$LANE/logs/session-git-$SHA$OUT_SUFFIX.log"
+if [[ "$MODE" = candle-external ]]; then
+  STEM="$LANE/logs/candle-$SHA-$META_INSTANCE"
+  SESSION_GIT_LOG="$STEM-session.log"
+fi
 RECYCLE_HELPER="$(dirname "$(readlink -f "$0")")/WPV-recycle.ps1"
 [ -f "$RECYCLE_HELPER" ] || { echo "[run-round] FATAL: recycle helper missing: $RECYCLE_HELPER"; exit 2; }
 [[ "$SESSION_GIT_DIR" == "$HANDSHAKE_ARTIFACTS_ROOT/WP-KERNEL-012/"* ]] || { echo "[run-round] FATAL: session git dir outside WP artifact root"; exit 2; }
@@ -444,10 +814,19 @@ session_git_cleanup() {
       pwsh -NoProfile -NonInteractive -File "$RECYCLE_HELPER" -Path "$p" -AllowedRoot "$root" >> "$SESSION_GIT_LOG" 2>&1 \
         || echo "SESSION_GIT_RECYCLE_FAILED $p" >> "$SESSION_GIT_LOG"
     done
-    echo "[run-round] SESSION_GIT_REMOVED (recycle bin); log $SESSION_GIT_LOG"
+    if [[ -e "$SESSION_GIT_DIR" || -e "$EXPORT/.git" || -e "$HANDSHAKE_SESSION_WORKTREE_ROOT" ]]; then
+      echo "[run-round] SESSION_GIT_RECYCLE_FAILED log $SESSION_GIT_LOG"
+      [[ "$MODE" != candle-external ]] || rc=4
+    else
+      echo "[run-round] SESSION_GIT_REMOVED (recycle bin); log $SESSION_GIT_LOG"
+    fi
   else
     echo "SESSION_GIT_LEFTOVERS registered_worktrees=$registered session_root_entries=$leftover_dirs scheduler_roots=$scheduler_roots" >> "$SESSION_GIT_LOG"
     echo "[run-round] SESSION_GIT_LEFTOVERS kept for MT-165 review; log $SESSION_GIT_LOG"
+    [[ "$MODE" != candle-external ]] || rc=4
+  fi
+  if [[ "$MODE" = candle-external && "${CANDLE_RECONCILE:-0}" = 1 && "$rc" != 4 ]]; then
+    candle_config finish "$STEM" "$PHASE" "$BUILD_RC" || rc=4
   fi
   exit "$rc"
 }
@@ -460,6 +839,55 @@ git -C "$EXPORT" -c core.longpaths=true fetch -q --depth=1 --no-tags \
 git -C "$EXPORT" update-ref --no-deref HEAD "$SHA"
 [ "$(git -C "$EXPORT" rev-parse HEAD)" = "$SHA" ] || { echo "[run-round] FATAL: session repo HEAD is not the candidate"; exit 2; }
 echo "[run-round] session git repo $SESSION_GIT_DIR HEAD=$SHA; HANDSHAKE_SESSION_WORKTREE_ROOT=$HANDSHAKE_SESSION_WORKTREE_ROOT" | tee -a "$SESSION_GIT_LOG"
+fi
+
+if [[ "$MODE" = candle-external ]]; then
+  # The existing MT-165 detached Git pointer supplies build.rs with a real
+  # candidate index. No files are checked out over the verified archive.
+  git -C "$EXPORT" read-tree "$SHA"
+  [[ "$(git -C "$EXPORT" write-tree)" = "$(git -C "$WORKTREE" rev-parse "$SHA^{tree}")" ]] || exit 4
+  export CARGO_BUILD_JOBS CARGO_NET_OFFLINE=true TMP="$BUILD_TEMP" TEMP="$BUILD_TEMP" TMPDIR="$BUILD_TEMP"
+  export RUSTUP_TOOLCHAIN=1.97.1 AWS_LC_SYS_PREBUILT_NASM="${AWS_LC_SYS_PREBUILT_NASM-1}"
+  SETTINGS="$(candle_config prepare "$STEM")"
+  eval "$SETTINGS"
+  read -ra BINS <<< "$CANDLE_BINS"
+  COMMON=(--locked --offline --config "$BACKEND_PROFILE_CONFIG" --features app-runtime,surreal-test-support,test-utils)
+  ARGS=()
+  for bin in "${BINS[@]}"; do ARGS+=(--test "$bin"); done
+  check_target_cap
+  BUILD_RC=0
+  ( cd "$LANE/harness" && compile_cargo cargo build --profile test --keep-going -v \
+      --message-format json-render-diagnostics "${COMMON[@]}" "${ARGS[@]}" ) \
+      > "$STEM-build.jsonl" 2> "$STEM-build.log" || BUILD_RC=$?
+  [[ "$BUILD_RC" = 0 ]] || tail -60 "$STEM-build.log"
+  SETTINGS="$(candle_config compiled "$STEM")"
+  eval "$SETTINGS"
+  PHASE=build
+  INVALID=0
+  if [[ -n "$READY_BINS" ]]; then
+    ( check_test_profile candle "$STEM-build.log" 1 ) || INVALID=1
+    read -ra BINS <<< "$READY_BINS"
+    ARGS=()
+    for bin in "${BINS[@]}"; do ARGS+=(--test "$bin"); done
+    ( cd "$LANE/harness" && compile_cargo cargo nextest list --list-type binaries-only --message-format json \
+      --config-file "$SCRIPT_DIR/WPV-nextest-core.toml" "${COMMON[@]}" "${ARGS[@]}" ) \
+      > "$STEM-nextest.json" 2> "$STEM-list.log" || { tail -60 "$STEM-list.log"; exit 4; }
+    candle_config list "$STEM"
+    export TMP="$LANE/tmp" TEMP="$LANE/tmp" TMPDIR="$LANE/tmp" RUST_MIN_STACK=10485760
+    touch "$STEM.marker"
+    PHASE=0
+    ( cd "$LANE/harness" && cargo nextest run --no-fail-fast --config-file "$SCRIPT_DIR/WPV-nextest-core.toml" \
+      --cargo-metadata "$STEM-cargo.json" --binaries-metadata "$STEM-nextest.json" -E "$CANDLE_FILTER" ) \
+      2>&1 | tee "$STEM-run.log" || PHASE=$?
+  fi
+  wpv_export_verify "$SHA" "$WORKTREE" "$EXPORT" || INVALID=1
+  [[ "$(git -C "$EXPORT" rev-parse HEAD)" = "$SHA" && "$(git -C "$EXPORT" write-tree)" = "$(git -C "$WORKTREE" rev-parse "$SHA^{tree}")" ]] || INVALID=1
+  [[ "$INVALID" = 0 ]] && CANDLE_RECONCILE=1
+  echo "[candle] evidence=$STEM build=$BUILD_RC nextest=$PHASE invalid=$INVALID independent equivalence required"
+  [[ "$INVALID" = 0 ]] || exit 4
+  [[ "$BUILD_RC" = 0 ]] || exit "$BUILD_RC"
+  [[ "$READY_BINS" = "$CANDLE_BINS" ]] || exit 4
+  exit "$PHASE"
 fi
 
 # 2. Build core union (--no-run), native union (--no-run), and the backend
@@ -773,3 +1201,6 @@ if [[ "${CORE_INVALID:-0}" == 1 || "${NATIVE_INVALID:-0}" == 1 || "$EXTRACTED_IN
   exit 4
 fi
 echo "[run-round] done. junit: $LANE/$CORE_JUNIT_NAME , $LANE/$NATIVE_JUNIT_NAME , $LANE/junit-$SHA-handshake_document$OUT_SUFFIX.xml , $LANE/junit-$SHA-handshake_storage_support$OUT_SUFFIX.xml (core_exit=$CORE_NEXTEST_EXIT native_exit=$NATIVE_NEXTEST_EXIT extracted=${EXTRACTED_RESULTS[*]})"
+if [[ "$CORE_NEXTEST_EXIT" = 100 || "$NATIVE_NEXTEST_EXIT" = 100 || " ${EXTRACTED_RESULTS[*]} " = *":exit=100 "* ]]; then
+  exit 100
+fi

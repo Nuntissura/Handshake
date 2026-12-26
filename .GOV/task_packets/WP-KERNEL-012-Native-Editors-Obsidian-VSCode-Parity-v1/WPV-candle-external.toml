@@ -1,0 +1,26 @@
+# Evidence only. The lead supplies an existing warm owner, its SSD admission
+# and a pushed candidate before a run. The validator holds both device slots.
+candidate = ""
+owner = ""
+reserve_bytes = 0
+io_reserve_bytes = 0
+jobs = 0
+# Empty selects all 33. A focused rerun names exact test functions.
+cases = []
+source = "02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af"
+
+[targets]
+candle_lora_tests = "8629600ffd485bed264849071d367c2baeb712ad6202ab008a4b7a9034d67e40"
+candle_mamba2_tests = "6016faa9acfa90c81040193f18825d94bd9825d35a8a9aa35c4e1771b4916364"
+candle_rwkv_tests = "3bf76fab7708b44509016779182bb80de9aea5fd2b7c7ec5289f8c0d43225fa5"
+candle_rwkv_v7_tests = "ed7eecb341d641410993eb57adf85e88ab753ae08381796f7a3842ccfc129fb9"
+candle_transformer_tests = "6fcf92dfed4287b943e2204c390915742b49a7a23d1d4bbc24f75f0f941afe1f"
+
+# The six environment-gated tests return early when any required file is absent.
+[optional]
+candle_mamba2_env_model_loads_and_can_generate_when_available = ["HANDSHAKE_TEST_MAMBA2_MODEL_DIR","model.safetensors"]
+candle_rwkv_v5_env_model_loads_and_can_generate_when_available = ["HANDSHAKE_TEST_RWKV_V5_MODEL_DIR","model.safetensors","tokenizer.json"]
+candle_rwkv_v6_env_model_loads_and_can_generate_when_available = ["HANDSHAKE_TEST_RWKV_V6_MODEL_DIR","model.safetensors","tokenizer.json"]
+candle_rwkv_v7_env_model_loads_and_can_generate_when_available = ["HANDSHAKE_TEST_RWKV_V7_MODEL_DIR","model.safetensors","tokenizer.json"]
+candle_llama_load_from_env_model_dir_when_present = ["HANDSHAKE_TEST_CANDLE_MODEL_DIR","model.safetensors"]
+candle_runtime_load_env_model_generates_when_present = ["HANDSHAKE_TEST_CANDLE_MODEL_DIR","model.safetensors","tokenizer.json"]
