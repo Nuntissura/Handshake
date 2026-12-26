@@ -1,0 +1,21 @@
+# WP-KERNEL-012 MT-215 S4 — the action port: a model's click, context menu and set_value as typed AccessKit requests,
+# revalidated against the live tree when they are sent, with a receipt of the observed effect (AC215-4).
+#
+# Moved out of handshake_native/src/mcp. A host supplies what only its toolkit knows through `ActionHost`. No GUI
+# toolkit, window library or GPU API in its closure.
+[package]
+name = "action_port"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free model actions: bounded queue, live-tree revalidation, effect tickets and receipts."
+
+[dependencies]
+semantic_snapshot = { path = "../semantic_snapshot" }
+# The request types of the interface. The version both hosts lock.
+accesskit = "=0.21.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.151"
+sha2 = "0.10"
+uuid = { version = ">=1.23.3, <=1.24.1", features = ["v4"] }
+zeroize = "1"
