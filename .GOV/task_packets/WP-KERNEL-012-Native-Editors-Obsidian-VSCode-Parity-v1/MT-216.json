@@ -2092,6 +2092,11 @@
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
   "host_lead_20261226_s5a_editors_host_draft": "Shared writer renewal for /root/tooling only per MT-217.json#/host_lead_20261226_s5a_editors_host_draft. One combined artifact draft only. No application or proof transfer.",
+  "host_lead_20261226_s5a_panels_model_result": {
+    "publication": "Lead verified clean GitHub 2ed3eca7b0645d6c2485da6177bb3b3a9ce264f7 tree efb6b74c5cb8cf5e1195969971fb0461c0e60a93 on 56b4dc8c9. Four scoped files +98/-1 per 1cf69318c, 37 to 38 packages, 87 source lines, zero host lines moved.",
+    "evidence": "Independent IV CLEAR for standalone slice only. MT-216/root-storage-mt216-panels/closure.json SHA256 c4731bf3bf6b2935ca0e9d96b1c30a496bf46f62ac5ee0a4549edc56add1d52e, 45/45 digests verified. Tree PID35000 and workspace check PID34944 each exit 0 without warnings. GP c384d2dde.",
+    "preflight": "Preserve interruption and contention before invocation, including outer guard exit 1 at 23:31:42 local before tree. Reacquired at 23:34:56 on unchanged inputs for single tree and check, D released 23:35:56. Resume 3/3, unfiltered dispatch 23/93 and round 63/152 retained. Broader MT088 manual builder hold remains separate. No host, runtime, test execution or MT verdict."
+  },
   "host_lead_20261226_s5a_panels_model_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 after independent IV draft CLEAR. Require handback and clean local and GitHub successor differing from 12aa9adfa99a67f0009e1663fdfae2a2140bba62 only by verified MT217 S5a four-path publication. Recheck unchanged preimages and absences. Direct lead GO before application and resolution.",
     "scope": "Only /root/storage may apply three paths per #/host_lead_20261226_s5a_panels_model_draft from MT-216/panels-model-12aa9adfa.patch SHA256 46de35b7ebb800cf207ccb9864cf694fc3fd6da8599207c60481ae81c8f19b8f plus Cargo-generated src/frontend/handshake_code_editor/Cargo.lock from e8f8399ba1b02ead5a5d4d6a43d75de032a7ebd1.",
