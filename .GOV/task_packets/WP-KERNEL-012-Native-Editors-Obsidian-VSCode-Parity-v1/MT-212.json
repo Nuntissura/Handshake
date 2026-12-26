@@ -38435,6 +38435,12 @@
     "authority": "Lead under packet.json#/operator_delegation_20261221 following independent /root/pico_validator feasibility review. Draft only. No product release.",
     "scope": "Only /root/tooling under MT-217.json#/host_lead_20261226_s4_layout_host_draft for the unpublished two-path layout record adapter. Preserve all existing host holds and proof obligations."
   },
+  "host_lead_20261226_layout_and_chat_serial_release": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Conditional serial handoffs only. Require clean matching GitHub candidate, previous writer handback, exact unchanged preimages and patch identity, independent review and separate direct lead GO for each. Each exclusive write window ends at its own scoped commit. Verify independent postimages, scoped push and clean remote readback before next handoff.",
+    "base": "After 81830a7c3e38908d1f7210151af08fe1474ab782 plus only verified five-path MT218 publication per MT-218.json#/host_lead_20261226_s4_document_lifecycle_notes_conditional.",
+    "chat": "First /root/backend only. Lead reports IV reviewed MT-212/operator-chat-pending-81830a7c3.patch SHA256 01debcf8c6a94aa8342e58b97672970b75dd5b271a2f18c3dc47f14a6dd02da1. Apply only src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 to 5d08daab80fa0dc10156322a1d4857b54bb06e77 under #/host_lead_20261226_operator_chat_pending_draft behavior limits. Retain all delayed selection, launch, permission, scope and real runtime proof.",
+    "layout": "Then release only the four MT217 paths including shared manifest and composition lock to /root/tooling under MT-217.json#/host_lead_20261226_layout_and_chat_serial_release. Share the later compiler check. No other changes or verdict."
+  },
   "host_lead_20261226_operator_chat_pending_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. GUI-WP012-172-CHAT and GUI-WP012-172-SCOPE corrective draft only. Only /root/backend may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-212/operator-chat-pending-81830a7c3.patch, verified absent.",
     "finding": "IV and lead source finding at 81830a7c3e38908d1f7210151af08fe1474ab782 src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 lines 2923-2976 and dispatch 3239-3258. Available cloud, CLI and subagent rows disappear during pending_launch and appear enabled during pending_selection even though dispatch ignores them.",
