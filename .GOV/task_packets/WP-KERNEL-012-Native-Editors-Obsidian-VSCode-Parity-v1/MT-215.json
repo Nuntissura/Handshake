@@ -3353,6 +3353,20 @@
     "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
+  "host_lead_20261226_native_adapter_static": {
+    "prepublication_delta": "Before publication /root/settings alone may remove exactly the five newly introduced #![allow(unused_imports)] attributes in src/frontend/handshake_native/src/mcp/{action,argus,server,session,tools}.rs relative to the reviewed ee09d720af6774be68590dc6de98954c376b399d8b4f800829127c84b6c1c16e patch. Require independent recheck against that patch and both lock deltas. No other change, test edits or warning suppressions under this allowance.",
+    "authority": "Conditional HP215-STATIC compiler release only under packet.json#/operator_delegation_20261221. Separate lead GO required after independent review of applied adapter and both lock inverses, scoped product commit, push and exact remote SHA and tree readback. Freeze the verified clean candidate from #/host_lead_20261226_native_adapter_handover through postchecks.",
+    "owner": "/root/settings alone on physical D via slot.sh, owner root-settings-mt215-native-check. Use only warm WP t. Preserve fresh evidence under MT-215/root-settings-mt215-native-check. No competing compiler, proof job or target walk.",
+    "preparation": "Run the assigned kernel_builder Gameplan controller for applicable on_resume, before_dispatch and before_round. Include GP-111 fresh admission, GP-535 path lock reconciliation, GP-581 selected graphs excluding Core and GP-582 actual Native MCP cfg(test) helper. Verify live host profile, memory, scheduling 32/5/2, free space at least 50 GiB and unique target below 175000000000 bytes. Keep 175000000000 stop and 180000000000 cap throughout.",
+    "inputs": "Product root R/app-next-1, Rust and Cargo 1.97.1 x86_64-pc-windows-msvc, offline, incremental off, dev/test debug line-tables-only, CARGO_TARGET_DIR=A/t, TMP TEMP TMPDIR=A/t/tmp. No injected crate-local CRT flags or feature changes. CX-VERIFY-006 memory-bounded -j 4.",
+    "inspection": "Reconcile every retained HP215-STATIC normal tree against the exact manifests, graph, lock, toolchain, configuration and prior evidence. Reuse unchanged trees per CX-VAL-002. For invalidated trees only use proof/checks/0 exact command and exclusions. Rescan the changed wire public API including binding_private.rs and reexports for forbidden toolkit, ash and winit types.",
+    "serial_once": [
+      "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --tests --manifest-path src/frontend/handshake_host_ports/Cargo.toml -j 4",
+      "cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --tests -j 4 --keep-going"
+    ],
+    "evidence": "3600 seconds per check, record_timeout on expiry. Retain source and lock digests, prior tree references, before/after counts, commands and configuration, process identity, numeric exits, hashed logs and postchecks. Continue all independent eligible checks after ordinary failures, aggregate failures and rerun only failed or invalidated checks within existing authority and CX-VERIFY-007 counters. Release slot after verified closure.",
+    "limits": "No Core, MT-186, test execution, conformance, runtime, additional trials or verdict. All independent proof obligations retained."
+  },
   "host_lead_20261226_native_adapter_handover": {
     "mt088_scan": "Under the same lead delegation and conditional release, extend the 20261224 test_backend_down_responsive.rs allowance solely for the inputs to read_frontend_rust_sources. Follow MT-088.json#/mt215_scan_20261226. Preserve all earlier paths, counts, filters, assertions and full rerun. No other test edits beyond previously approved paths.",
     "conditional_lock_generation": {
