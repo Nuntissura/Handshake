@@ -2622,6 +2622,24 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261226_s3_navigation_draft": {
+    "authority": "Conditional under packet.json#/operator_delegation_20261221. Only /root/tooling after separate lead GO may create one exclusive unapplied draft at Handshake_Artifacts/WP-KERNEL-012/MT-218/root-tooling-navigation/navigation-7c698e2ce.patch. Destination verified absent. No product release, application, Cargo, tests, Gameplan mutation or other writes.",
+    "candidate": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
+    "tree": "e4e889ebe4cdbdedb791f975c218ffd3821083b4",
+    "preimages_under_src_frontend": {
+      "handshake_app_state/Cargo.toml": "dc7e50aab13bc7c29687aeda9c492a39f16a06a2",
+      "handshake_app_state/Cargo.lock": "946772b9b27c1f286d2fc9b022bef9f8af88f08d",
+      "handshake_app_state/navigation/Cargo.toml": null,
+      "handshake_app_state/navigation/src/lib.rs": null,
+      "handshake_native/src/app.rs": "711a5f45ada7232ca66297472322db3959bd2f32",
+      "handshake_native/Cargo.toml": "421d6094d7427c2f1097258f247ea144a6af2768",
+      "handshake_native/Cargo.lock": "6a52ad8d098c24df494d8e4509716b7c02cd05ae",
+      "handshake_native_composition_tests/Cargo.lock": "20ace6fe59473aca83a200a8f197fb75dd349a70"
+    },
+    "scope": "Null means absent. All three locks reserved for later authorized resolver only, no hand edits or patch hunks. Dependency-free extraction of existing semantics only. Map app.rs:4643-4663 ViewMode, 4903-4908 PendingTabCloseTarget, 25345-25380 target matching, 26880-26938 active pane else lexical fallback and 37553-37608 content opening. Preserve exact identity matching, dirty close, no-op behavior and explicitly triggered effects without polling or global guessing.",
+    "basis": "Prior motion and layout work. Lead reports inspection of VS Code src/vs/workbench/common/editor/editorGroupModel.ts findEditor and Obsidian obsidian-api obsidian.d.ts getMostRecentLeaf. Existing app behavior controls.",
+    "limits": "Keep AC218-2 baseline 44066 and actual preimage 46493 lines distinct. Report moved lines and crate counts, with zero movement counting as no progress. Preserve all prior test counts, proof and runtime requirements. No product tests added. Require separate standalone owner proof, MT-212 release and composition scope before adoption. No verdict."
+  },
   "hbr_delta_20261221": {
     "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
     "areas": [
