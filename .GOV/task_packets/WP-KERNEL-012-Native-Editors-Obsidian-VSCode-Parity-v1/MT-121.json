@@ -47,6 +47,12 @@
     "precedent": "gov f5e324e9 (MT-157 BLOCKED -> READY_FOR_VALIDATION after its blocker passed)",
     "state_effect": "BLOCKED -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
   },
+  "host_lead_20261226_argus_fonts_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. PT-121-3 corrective draft only. Separate from login presentation draft. No source lease or verdict change.",
+    "scope": "Only /root/backend may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-212/argus-fonts-cac56b564.patch, verified absent. Base cac56b564078c5fe711c97c4acb2edf59071db9b, only src/frontend/handshake_native/src/app.rs ccb5ee21ddf763decf567365eba698c89be9618a live projection at 13622-13626 before ctx.run at 13668.",
+    "correction": "Copy only existing initialized live typography definitions into the isolated snapshot without nesting locks. Preserve unsized and declared fallback. Do not copy atlas, focus, interaction or shared handles. No popup, identity, login, test or gate changes.",
+    "proof": "See MT-212.json#/host_lead_20261226_historical_prelogin_inspection_viewports_1024_result. Preserve historical PASS_V6, PC-121-01 through PC-121-04 including MT032, visual installed-font verification, performance and Vulkan obligations. Independent review required. No checkout writes, builds, tests, application or proof transfer."
+  },
   "lifecycle": {
     "status": "BLOCKED_ON_DEPENDENCY",
     "active": false,
