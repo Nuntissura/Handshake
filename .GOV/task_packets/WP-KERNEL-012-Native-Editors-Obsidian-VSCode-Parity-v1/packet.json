@@ -4127,6 +4127,21 @@
       "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the scoped commit",
       "result": "SAVE lock released before applying delivery. Native compile check passed on 66e26128a. No new MT or PT verdict."
     },
+    "core_release_dcbc0ff83": {
+      "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+      "tree": "044b51ed0da292b4495749804359a592c2657149",
+      "owner": "/root/settings",
+      "proof": "MT-172.json#/proof/checks/0 affected compiler check only. Frontend and port changes invalidate the MT-013 inventory despite unchanged Core inputs.",
+      "cwd_relative_to_wp_artifacts": "MT-172/r52/app-next-1",
+      "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 4",
+      "target_relative_to_wp_artifacts": "t",
+      "debug": 0,
+      "incremental": 0,
+      "offline": true,
+      "cargo_lock_sha256": "18a5bf41b0c080bc5ebe3edea21c114d99947291c43cb648aee1401f0a3ce1a7",
+      "admission": "Only after the scoped MT-215 HP215-STATIC affected_check succeeds, postchecks finish and slot releases. Fresh applicable Gameplan including GP111, stable clean candidate, unchanged tools and profile, exclusive D disk slot on WP target t. Same Cargo 1.97.1 and dev/test debug 0 as core_check_58a09856f, -j 4 per CX-VERIFY-006. Preserve resource guards and CX-VERIFY-007 counters.",
+      "evidence": "Reconcile candidate and paths, refs, input and MT-013 digests before and after. Capture hashed log and numeric exit, aggregate independent failures and retest only invalidated work. No product edits during check. No --bins, MT225-COMPILE, runtime, exact7 or independent verdict. Native stays held for final preparation and same-IV review."
+    },
     "core_check_58a09856f": {
       "candidate": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
       "tree": "1082341152397c29a25e3c8d8f349e67aac3ba73",
