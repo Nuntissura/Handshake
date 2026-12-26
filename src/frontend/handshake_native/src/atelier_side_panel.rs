@@ -358,7 +358,7 @@ impl AtelierSidePanel {
             }
             None => {
                 self.reveal_error = Some(
-                    "The item of that canvas card is in no intake batch that could be loaded; \
+                    "The linked item is in no intake batch that could be loaded; \
                      refresh the panel and open it again."
                         .to_owned(),
                 );
@@ -669,7 +669,7 @@ impl AtelierSidePanel {
                     item.source_path
                 );
                 if scroll.is_some() {
-                    detail.insert_str(0, "Opened from its canvas card · ");
+                    detail.insert_str(0, "Opened from its link · ");
                 }
                 if let Some(action) = draw_item_row(ui, &item_reference(item), &detail, palette) {
                     self.pending_actions.push_back(action);

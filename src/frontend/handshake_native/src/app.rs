@@ -26871,8 +26871,8 @@ impl HandshakeApp {
         true
     }
 
-    /// MT-033: shows the Atelier item a canvas card stands for: an intake item in its batch, every
-    /// other one in CastKit.
+    /// MT-033: shows the Atelier item that a canvas card or a note chip stands for: an intake item in
+    /// its batch, every other one in CastKit.
     fn open_atelier_item(&mut self, item: &crate::interop::AtelierRef) {
         let intake = item.item_kind == crate::interop::AtelierItemKind::Media
             && !item.item_id.starts_with("atelier://");
@@ -29306,6 +29306,13 @@ impl HandshakeApp {
                     // other ref kind opens as a Loom block reference (the same routing the search panes
                     // use). The editor enqueues even an unresolved link so the shell can surface a
                     // status rather than silently no-op (the `pending_events` contract).
+                    // MT-033: the chip of an Atelier item opens that item, as its canvas card does.
+                    if let Some(item) = crate::interop::AtelierRef::from_link(&ref_kind, &ref_value) {
+                        self.quick_switcher_nav_status = None;
+                        self.open_atelier_item(&item);
+                        ctx.request_repaint();
+                        continue;
+                    }
                     self.nav_pending_label = Some(ref_value.clone());
                     let outcome = match ref_kind.as_str() {
                         "note" | "file" | "doc" | "document" => {

@@ -217,6 +217,18 @@ impl AtelierRef {
         Some(Self::new(item_id, AtelierItemKind::from_ref_kind(kind)?, label))
     }
 
+    /// The item that the chip of an `hsLink` atom in a note opens, the same one a canvas card opens for it, or
+    /// `None` for a link that is not an Atelier one. `[[folder:...]]` is also a note link prefix; an Atelier
+    /// folder ref always carries a scheme.
+    pub fn from_link(ref_kind: &str, ref_value: &str) -> Option<Self> {
+        let plain_folder = ref_kind == "folder" && !ref_value.contains("://");
+        if !ATELIER_EMBED_REF_KINDS.contains(&ref_kind) || plain_folder {
+            return None;
+        }
+        let target = atelier_open_targets(&[format!("{ref_kind}:{ref_value}")]).pop()?;
+        Self::from_stored_ref(&target, ref_value)
+    }
+
     /// The `hsLink` `refKind` this reference's embed atom carries (the `item_kind` mapping).
     pub fn ref_kind(&self) -> &'static str {
         self.item_kind.ref_kind()

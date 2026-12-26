@@ -727,7 +727,10 @@ named after it. The card stores which Atelier items it stands for, so it still s
 reopening: the canvas.placement.* node value lists them as atelier_refs=, and right-clicking the card \
 offers Open in Atelier (ctxmenu-node-open-in-atelier; -2 to -4 when files with identical bytes share one \
 card), which selects the character, moodboard or album member in CastKit or shows an intake item in its \
-batch. Route to Stage sends that Atelier item, or a note card's document. A second placement finds the same \
+batch. Clicking the chip of an Atelier item in a note (editor.rich.wikilink.chip.*) opens it the same way; \
+an album, folder or source-URL chip selects that album, or the album member that carries it, and a \
+character-sheet chip shows the character's current sheet. A [[folder:...]] link without a scheme stays a \
+note link. Route to Stage sends that Atelier item, or a note card's document. A second placement finds the same \
 card. A file larger than 64 MiB is refused \
 and the canvas status names that limit. \
 In CastKit, album, folder and source-URL rows drag into notes, and atelier-ckc-insert--{row id} does the \

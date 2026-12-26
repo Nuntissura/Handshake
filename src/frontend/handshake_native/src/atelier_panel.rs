@@ -3725,7 +3725,7 @@ fn apply_ckc_moodboard_snapshot_row(
     Ok((None, projection, snapshot_ref))
 }
 
-/// MT-033: selects the item a canvas card stands for among the loaded characters.
+/// MT-033: selects the item that a canvas card or a note chip stands for among the loaded characters.
 fn apply_pending_ckc_open(state: &mut AtelierPanelState) {
     let Some(item) = state.ckc_pending_open.take() else {
         return;
@@ -3748,12 +3748,23 @@ fn apply_pending_ckc_open(state: &mut AtelierPanelState) {
                     let document = Some(moodboard.document_id.clone());
                     (index, CkcBookMode::Moodboard, document, None)
                 }),
-            _ => character.media_albums.iter().find_map(|album| {
-                let member = album.members.iter().find(|member| {
-                    member.media_ref == id
-                        || id.strip_prefix("atelier://media/") == Some(member.asset_id.as_str())
-                })?;
-                let key = ckc_media_occurrence_key(&album.collection_id, &member.asset_id);
+            // An album is selected itself; a media file, folder or source URL selects the member that has it.
+            kind => character.media_albums.iter().find_map(|album| {
+                let member = album.members.iter().find(|member| match kind {
+                    AtelierItemKind::Folder => member.source_path_ref.as_deref() == Some(id),
+                    AtelierItemKind::SourceUrl => member.source_url_ref.as_deref() == Some(id),
+                    _ => {
+                        member.media_ref == id
+                            || id.strip_prefix("atelier://media/") == Some(member.asset_id.as_str())
+                    }
+                });
+                if member.is_none() && !(kind == AtelierItemKind::MediaAlbum && album.collection_ref == id) {
+                    return None;
+                }
+                // An album's own chip previews that album's first image, not another album's.
+                let key = member
+                    .or_else(|| album.members.first())
+                    .map(|member| ckc_media_occurrence_key(&album.collection_id, &member.asset_id));
                 let selection = Some((album.collection_id.clone(), key));
                 Some((index, state.ckc_book_mode, None, selection))
             }),
@@ -3781,16 +3792,16 @@ fn apply_pending_ckc_open(state: &mut AtelierPanelState) {
     }
     if let Some((collection_id, media_key)) = media {
         state.ckc_selected_album_collection_id = Some(collection_id);
-        state.ckc_selected_media_key = Some(media_key);
+        state.ckc_selected_media_key = media_key;
     }
 }
 
 #[derive(Debug)]
 struct AtelierPanelState {
     active_tab: AtelierPanelTab,
-    /// The item a canvas card asked to open, until the characters are loaded.
+    /// The item a canvas card or a note chip asked to open, until the characters are loaded.
     ckc_pending_open: Option<AtelierRef>,
-    /// A card was opened here, so stored start-up settings no longer move the view.
+    /// A card or chip was opened here, so stored start-up settings no longer move the view.
     ckc_opened_item: bool,
     ckc_book_mode: CkcBookMode,
     ckc_characters: Vec<CkcCharacterRecord>,
