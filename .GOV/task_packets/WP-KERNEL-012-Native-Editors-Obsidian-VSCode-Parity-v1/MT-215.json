@@ -3353,6 +3353,30 @@
     "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
+  "host_lead_20261226_binding_admission": {
+    "authority": "Conditional supplemental binding comparison only under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. The historic HBR test_entrypoint field is unfilled. Bind this WP-specific checked-in command and configuration under CX-VAL-007 without changing HBR, the actual Native or conformance proof floor, MT-129 or any verdict.",
+    "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
+    "tree": "ab08dbd046286642e0edbd2fcbf26975fe10fa69",
+    "command_from_live_kernel": "bash .GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WPV-union-round.sh 81bf55af406707520c44950c94d54a0beedc3394 binding-external",
+    "config": {
+      "file": "WPV-binding-external.toml",
+      "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
+      "owner": "team-b",
+      "reserve_bytes": 1000000000,
+      "io_reserve_bytes": 2000000000,
+      "jobs": 4,
+      "previous": "",
+      "previous_sha256": ""
+    },
+    "arming": "Only /root/tooling may set the listed values after the reviewed unarmed commit and push. Preserve source, case and audit pins. Require independent staged and armed diff review, pinned runner and config identities and fresh verified remote readback. No execution before explicit lead GO and WPV preflight confirmation.",
+    "executor": "/root/wpv sole independent proof owner. Git Bash from wt-gov-kernel, one unchanged invocation only. A is verified Handshake_Artifacts/WP-KERNEL-012. Evidence, runtime and isolated temporary output under A/MT-215/binding, no concurrent writers or product edits.",
+    "profile": "A/teams/.local/host-profile.yaml SHA256 30c8ef5cce4cd1680d35723ff903b970ce670c2a604489a0e20dcec44de0da3c, 1.97.1 x64 MSVC, CPU/memory/IO 32/5/2, locked offline production-equivalent dependency features, incremental off and dev/test line-tables-only. WPV-nextest-native.toml SHA256 d828376108c1d72836b94677f1612378095310dee2ed96e2ed12acb3929706a8. Only C:/.temp/WP-KERNEL-012/team-b/target and sibling tmp for build. No new target, other profile or manual removal.",
+    "slots": "A/teams/slot.sh SHA256 1b29e37e2078407cca8b6e08d144cac57d0a9c4b2fb6977e99b9f9afab91cab4. Exclusive take c team-b MT215-binding then take d team-b MT215-binding. Verify attribution, birth, both marker hashes and continuity, retain queue order. Release own d then c only after numeric closure and drain. Never take over another writer.",
+    "export": "WPV-export-refresh.sh with WPV-export-metadata.py pre/post/compare and WPV-export-verify.py under VPX-011. One fixed export-current. Require 7963 exact tracked files, 313429392 tracked bytes, sorted manifest SHA256 f5a7a93220dfa7abe16e7715a3ac20cf6da0b7819d510b84d63bb9dd1ca8ebbb. Check long path support (79 above 259, maximum 282), path normalization, aliases and UNC cases, identity last and logged, candidate binding, no overlays or untracked inputs.",
+    "resources": "Renew scoped Gameplan on_resume, before_dispatch and before_round with actual WPV role and live admission including GP111. No overlapping inventory walks. At most 214000000000 unique C bytes before start, maximum 1000000000 growth and 5000000000 unused inside aggregate 220000000000 ceiling. Both disks must retain 50 GiB free after respective reserves. Inspect warm dependencies, competing owners, free space and commit headroom. No stale evidence cleanup.",
+    "observer": "Require WPV confirmation of detached observation before GO. GP098/153/157/164/304/308/321 as applicable. Fresh exclusive evidence names. Require candidate and a complete live sample before supervisor starts and continued log growth. Reuse MT-203 numeric process handle and identity checks, native birth, CPU, I/O, commit/free, descendant tracking and actual exit. Read-only file events for C growth between verified pre/post inventories, runner alone walks during execution. Guard positive growth, dropped events, overflow, redirect, ownership change and loss of observations. Fail closed, preserve evidence and no forced control outside granted scope. No legacy observer profile or whole-run timeout.",
+    "limits": "Reconcile every one of 11 cases per variant with independent processes, exact binary identity, timeout, JUnit and hashed records. Preserve all failures without early exit or automatic repeat. Supplemental only. No new trial, production edits, selector removal, acceptance change or host verdict."
+  },
   "host_lead_20261226_binding_tooling": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. The existing runner has no paired private binding module comparison. Preserve checked-in entrypoint control CX-VAL-007.",
     "writer": "/root/tooling only until scoped reviewed commit. No validator edits.",
