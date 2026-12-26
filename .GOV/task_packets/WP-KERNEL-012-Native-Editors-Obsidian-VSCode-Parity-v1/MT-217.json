@@ -1017,6 +1017,19 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261226_s1_widget_release": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221, WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003, #/execution/start_precondition and #/host_lead_decision_20261217_host_file_release precedent. Release only this widget from the prior MT-212 holder for S1 extraction. Preserve MT-212 status and all other custody.",
+    "writer": "/root/tooling",
+    "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+    "window": "MT-172/r52/app-next-1, unchanged preimages, ends at scoped S1 commit. Serialize commits with MT-215.",
+    "preimages": {
+      "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs": "e0a8670fa089c7d87eba59fd26069af92e5805dd",
+      "src/frontend/handshake_rich_editor/document_state/src/lib.rs": "d807127cfb69edec863c204dbdd3d45a88f55189"
+    },
+    "inventory_relative_to_wp_artifacts": "MT-217/s1-widget-field-inventory-dcbc0ff83.json",
+    "scope": "Current 70 state and two widget fields supersede the historical 60 plus two for this source only. Inventory each field, its owner and toolkit type before extraction. Use the existing standalone document_state for toolkit-free S1 document handle, revision, history and draft identity only. Preserve the existing authoritative owner lock, save floor, rollback, mutation fencing, draft recovery, chip behavior and widget compilation.",
+    "limits": "No document_owner.rs, manifest, lock, other host, test, asset, KG-03 composition, build or runtime release. Keep one shared composition type with MT-216 S4. Preserve independent proof, all acceptance and existing holds."
+  },
   "hbr_delta_20261221": {
     "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
     "areas": [

@@ -3353,6 +3353,23 @@
     "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
+  "host_lead_20261226_mcp_wire_release": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 and #/host_lead_decision_20261224_paths for S6 standalone production source only.",
+    "writer": "/root/settings",
+    "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+    "window": "MT-172/r52/app-next-1, unchanged preimages and absences, ends at scoped S6 commit. Serialize commits with MT-217. No shared path edits.",
+    "preimages": {
+      "src/frontend/handshake_host_ports/Cargo.toml": "26a3b24c66d61edd0e0fcccab74d2dacebacf965",
+      "src/frontend/handshake_host_ports/Cargo.lock": "b6363871a3f0ec48cbe5be91c2b485b141e90e0f"
+    },
+    "source": "MT-213/vulkan-lane/h 640636778aef4f39d2dc96b6f28b85aceac39c7b tree 723cce7a6f8359098223b2eb47da03b5285b4172 at src/frontend/handshake_host_ports/mcp_wire, unchanged at 222e6d3bd.",
+    "absent_under_src_frontend_handshake_host_ports_mcp_wire": [
+      "Cargo.toml", "src/argus.rs", "src/attribution.rs", "src/binding.rs", "src/diagnostics.rs", "src/host.rs", "src/leases.rs", "src/lib.rs", "src/plain.rs", "src/server.rs", "src/session.rs", "src/tools.rs"
+    ],
+    "production_only": "Exclude conformance feature and test stanza, conformance.rs, lib.rs:18-19, tests and trailing test modules attribution.rs:187, binding.rs:839 and leases.rs:329. Retain the original external source and both hosts' conformance checks for independent proof at adoption. Preserve AC215-2, wire JSON, permissions, attribution, leases and MT-175 limits.",
+    "lock": "Only add the workspace member and generated closure mcp_wire, hmac 0.12.1, signal-hook-registry 1.4.8 and tokio-macros 2.7.2, digest 0.10.7 adds subtle, tokio 1.52.3 adds signal-hook-registry and tokio-macros. No other updates. Any offline Cargo operation requires fresh applicable Gameplan and sole D t slot admission.",
+    "limits": "No host adoption, Native, other crates, tests or additional compiler release. Preserve independent static, conformance, runtime and host acceptance."
+  },
   "host_lead_20261226_action_port_release": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 and MT-215 S4 standalone source. Prior ten-path window closed at this candidate.",
     "writer": "/root/settings",
