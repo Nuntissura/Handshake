@@ -4029,7 +4029,8 @@
     "operator_steering_verbatim": [
       "we have a folder for cargo builds and tests files it's the handshake artifacts worktree, it should have a folder per wp and sub folders if needed. this folder should be maintained and cleaned reguraly to save diskspace. no sibling folders can be created. i want all the testsfiles and scripts out of the product code. delete it, we can always write them again.",
       "continue with the dev in parallel",
-      "commit and push after each passiing validation and make sure a sub agents updates and maintains the bookkeeping and handshake artifacts folder in parallel"
+      "commit and push after each passiing validation and make sure a sub agents updates and maintains the bookkeeping and handshake artifacts folder in parallel",
+      "i am off to bed so dont ask me anything from now on and decide for me instead using your teams."
     ],
     "maintenance": {
       "owner": "/root/test_cut",
@@ -4079,13 +4080,19 @@
         "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
-    "pushed_candidate": "d8146e1e9bbf1610a7f9008ea95bb076c9a5159e",
-    "tree": "8fbe7d74fdf34dc2508c9c4abbef8fddd935a4fa",
+    "pushed_candidate": "068235c9ea3bba626ad2908869b04fa7c506bede",
+    "tree": "abb2a075502617696d348d045b5bb750aaec6ccd",
+    "mt175_ab": {
+      "release": "MT-175.json#/host_lead_20261226_ac1_release",
+      "closed_at_commit": "068235c9ea3bba626ad2908869b04fa7c506bede",
+      "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the six-file commit. Problems route incomplete. No compile, runtime or AC1 verdict claimed."
+    },
     "run_limits": {
       "release": "MT-206.json#/host_lead_20261226_run_limits_release",
       "closed_at_commit": "d8146e1e9bbf1610a7f9008ea95bb076c9a5159e",
       "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched 5f0830f6a and then d8146e1e9.",
-      "result": "Only the four released backend files changed after the orphan deletion. Source includes person-only run limit writes, session cap and swarm_max_actions_per_frame, and generation checks. No compile, live proof or independent verdict claimed."
+      "tree": "8fbe7d74fdf34dc2508c9c4abbef8fddd935a4fa",
+      "result": "Only the four released backend files changed after the orphan deletion. Source includes person-only run limit writes, session cap and swarm_max_actions_per_frame, and generation checks. Lead reports no blocker in independent integration validator source review. No compile, live proof or independent verdict claimed."
     },
     "note_chip": {
       "release": "MT-033.json#/host_lead_20261226_note_chip_release",
