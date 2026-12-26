@@ -1552,6 +1552,11 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_loss_settlement_r3_assessment_prune": {
+    "scope": "HOLD. MT-203/loss-settlement-r3/metadata-inverse.json SHA256 eded7f74ba7651896295d73f5e08ebad2150ec463e1d41f51433514580953444. Metadata PID 6404 exit 0 only, metadata-exit.json acf109bb55c897a12d40c77ce5e1e20916ca502dde2a3499482f54a402832949. Lead reports D released. No tree or compile. Independent review pending, no further GO.",
+    "inverse": "327 to 146 vs projected 147. No new identities or changed retained pins. Missing reachable tracing-attributes 0.1.31. Five removed edges: getrandom 0.3.4 to js-sys and wasm-bindgen, serde to serde_derive, tracing to tracing-attributes and tracing-core to once_cell. Preserve original comparison and hold.",
+    "preparation": "29 R3 confirmations on 6bab7e4ce including 27 refreshed. Prior Native confirmations retained at 9cdaa63c9 blob 1cd3278beff92ef47de9e5e6048985de937eb383. Projected count refers to preparation only."
+  },
   "host_lead_20261226_loss_settlement_r3_assessment": {
     "authority": "Lead under packet.json#/operator_delegation_20261221 after independent /root/backend R3 review clear for isolated assessment only. MT-214.json#/host_lead_20261226_loss_settlement_r3_assessment governs surface and window. Preserve #/host_lead_20261226_loss_settlement_r3 beyond this supplemental scope. /root/settings sole writer in fresh Handshake_Artifacts/WP-KERNEL-012/MT-203/loss-settlement-r3 only, apart from conditional shared target and slot below. Export first, no slot or Cargo before direct lead GO.",
     "export": "Read-only V/h 222e6d3bd85fd3c464ca61cea4fbadca165c7a14. Preserve relative paths, verify original blobs for src/frontend/handshake_native/vulkan-renderer (65), handshake_shell/window (54), handshake_shell/surface (23), root .cargo/config.toml 4afa8ff51b1311497740450c5eb42153997a3114 and handshake_shell/Cargo.lock bdf0bbc35a11e421b10b6dfd119869766c8e398a. Use only handshake_shell/Cargo.toml blob 810bd48bf2e567cbdd6e7884fa3ef9d409797087 from 6f71cac07 (resolver 2 window and surface). No historical lock. Apply only R3 7397203472ba27e368ed64475612dda83ab2551644a7e62e0e3979ed84178271 nine renderer and three surface changes to export. Exclude gate. Verify exact inverse and retain hashes.",

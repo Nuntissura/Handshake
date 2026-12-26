@@ -1082,6 +1082,11 @@
     "dependencies": "handshake_rich_editor_selection uses handshake_rich_document_model e75e34ff69ef799c805b8c3f65fbc103953318aa, handshake_text_mechanics cd2acf846766b3af8ab36b2538369c269047ea28 with default features disabled, and unicode-segmentation 1.13 locked at 1.13.3. Preserve existing two lock records and only add the reviewed dependency closure.",
     "limits": "Fresh scoped Gameplan and sole D t slot before offline resolution. Defer competing work under saturation. No host handover, test files, asset changes, KG-03 composition, build, runtime or verdict. Preserve RE217-STATIC, parity and independent proof."
   },
+  "host_lead_20261226_rich_links_alias_application_publication": {
+    "commit": "6afd61b0a9eb2b0cb34e1336bea145b240c45c6e",
+    "tree": "e95be55acffd89ab98e4f4400c4ff51d9b577de1",
+    "scope": "Lead reports independent /root/pico_validator source clearance only. Verified GitHub, exact parent and both reviewed R2 postimages per #/host_lead_20261226_rich_links_alias_application. Correct numstat autocomplete.rs +140/-1, rich_editor_widget.rs +94/-133. GP575 bound to parent. No compiler, test or runtime transfer."
+  },
   "host_lead_20261226_rich_links_alias_application": {
     "authority": "MT-212.json#/host_lead_20261226_rich_links_alias_application. Independent /root/pico_validator static CLEAR on R2 only, resolving public AutocompleteState compatibility and popup epoch isolation at source. Preserve R1 hold. No proof transfer to alias behavior.",
     "artifact": "MT-217/rich-links-alias-6bab7e4ce-r2.patch",
