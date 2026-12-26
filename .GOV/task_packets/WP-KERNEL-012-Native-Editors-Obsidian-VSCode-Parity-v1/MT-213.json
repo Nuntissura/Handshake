@@ -1730,6 +1730,52 @@
     "next": "S5 waits for KG-03 and KG-04",
     "asset_note": "kumihimo-vulkan still brings its own device owner into the dependency closure (AC213-1); ask the asset for a feature switch"
   },
+  "host_lead_20261226_loss_settlement_r4_drafts": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 after 61748f9e1 independent RED. Only two exclusive unpublished unapplied drafts in WP-KERNEL-012/MT-213, both destinations verified absent. Base the unchanged 335-file loss-settlement-r3-gate export on 222e6d3bd with the reviewed R3 patch. Preserve all earlier evidence, independent review and separate release before application. No product, donor or export edits, builds, tests, retries, stage changes or verdicts.",
+    "panels": {
+      "writer": "/root/settings only loss-panels-r4.patch",
+      "preimages": {
+        "src/frontend/handshake_shell/panels/src/state.rs": "7d0210c5743fdced31b97a2e76bbd891fc702f75",
+        "src/frontend/handshake_shell/panels/src/lib.rs": "920a703987b533f709f77237607cea8dea2e9991",
+        "src/frontend/handshake_shell/panels/src/state/writing.rs": "aabbec9b0fab7d0af0b7f19da3c266a7dc58255c"
+      },
+      "scope": "Defer model notices in state.rs to end conflicting borrow, preserving order and count. In lib.rs and state/writing.rs split borrowed display lists from mutable text and icons, preserving list order and semantics without cloning."
+    },
+    "api": {
+      "writer": "/root/backend only loss-api-r4.patch",
+      "preimages": {
+        "src/frontend/handshake_shell_gate/src/lib.rs": "0da891b3a0abe337c74b95d87eece125eba3e47f",
+        "src/frontend/handshake_shell_gate/src/kumihimo_frame.rs": "9c82362cd994441a69d762ea3c7010988c0348d2",
+        "src/frontend/handshake_shell_gate/tests/kumihimo_display_list.rs": "2d6c9030aaef5fb789dc9c0f1b5625e41d4cb44b"
+      },
+      "scope": "Make hand crate-private. Keep production draw_offscreen with opaque gate-owned wrappers and private internals exposing only plain data. No cross-crate toolkit types. Only adapt corresponding test calls. Preserve all assertions, selectors, scene coverage and GPU proof. No hiding production code behind test configuration, added tests or target changes."
+    },
+    "future_export_only": {
+      "hold": "Reference only. No application or new export authorized.",
+      "mcp_wire_commit": "0e571c07c009b7103be2a87497dce908b0b4f062",
+      "mcp_wire_src_before_after": {
+        "argus.rs": [
+          "e62751ae0a2a27e53cac6b05de805c86dbdb4124",
+          "568727a56cc878b56bd618384fe3428e09287094"
+        ],
+        "server.rs": [
+          "85292196423f1ebcfff6571b7dc93a7994048764",
+          "b918a16868fc3eacf34b6b7db234c5b9056036a1"
+        ]
+      },
+      "donor_native_assets_fonts": {
+        "Inter-Regular.ttf": "012d1b470d92db48d6f45478f9711f088a6c7359",
+        "Inter-Bold.ttf": "7e1deec31e267585a6c085c3c548c9c226efb9c1",
+        "NotoSansArabic-Regular.ttf": "72c9228c330febcd1488b9d5ad7aac91e28a2380",
+        "NotoSansHebrew-Regular.ttf": "ef33d06cc08ab08a3796de26aa3825fc2529e8c9",
+        "NotoSansDevanagari-Regular.ttf": "8dd3ec4ac9e8eab0b425d04e74045ae2b335d848",
+        "NotoSansKR-Regular.otf": "b8c11425a25c74dac1b51b28341ff1ef379f2ffa",
+        "NotoSansSC-Regular.otf": "fc0fda9394367c16c1af7555a2ae4d5e2e6a6f02",
+        "NotoSansMath-Regular.ttf": "a59e95c7ee68b3ad6ee14106f00ecec1346fdb51",
+        "NotoSansSymbols2-Regular.ttf": "a0a8cfe09d1b8bc0a0c2b43f8279fa392e9eb411"
+      }
+    }
+  },
   "host_lead_20261226_loss_settlement_r3_gate_result": {
     "scope": "Independent /root/backend verified SG213-STATIC RED for the isolated historical 222e6d3bd R3 export only, separate from active cac56b564. MT-213/loss-settlement-r3-gate/aggregate.json SHA256 1dcbfd9ee416f8bc7ec2e26781ebe65cc34533e2f09bd9873e8693c3db060254. All hashes, 335 pre/post inputs and both locks unchanged.",
     "execution": "Gameplan 2d5d3a346. GP111/535/581 at 19:03:51Z. Scheduling 32/5/2. Tree PID 23360 exit 0 without banned dependency, check PID 23732 exit 101. Both closed, D released 20:05:18 local.",
