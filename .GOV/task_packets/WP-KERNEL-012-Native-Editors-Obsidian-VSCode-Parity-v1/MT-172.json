@@ -72316,5 +72316,335 @@
     "scope": "All launches that start no program may share a folder, not only separate chat turns: also a routed model stage and a validator runner with an own key.",
     "why": "None of them has a tool or starts a program. That none of them writes to the folder rests on reading and text search by the author and the reviewer, not on a full call trace.",
     "stays": "Every launch that may start a program holds the folder alone, in both directions."
+  },
+  "integration_validator_pt_review_20261226": {
+    "recorded_at_utc": "2026-12-26T01:14:09.827032+00:00",
+    "role": "INTEGRATION_VALIDATOR",
+    "route": "KB-HANDOFF-002 DIRECT_REVIEW_V1",
+    "scope": "Existing evidence only under #/operator_direction_20261224_contract_only_and_working_app and #/picotask_plan/reuse_and_execution. No new verdict, status, test requirement or execution grant. No build or test run. PC-FAULT-001 open.",
+    "parent": "#/validation_v2_20261224",
+    "candidate": {
+      "branch": "feat/WP-KERNEL-012",
+      "checkout": "app-next-1",
+      "commit": "86e4a49c66981db622c96f3d37066d94ee109553",
+      "tree": "062948d678643fe7e129fefd824cc974e2c44705",
+      "remote": "github/feat/WP-KERNEL-012",
+      "clean_at_review": true
+    },
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52",
+    "sha256": {
+      "validator-bcd095f4/verdict.json": "28cc3f2810bd66dc0665594a24d268e80b0d8e91fc62d0d5100851707f4768b7",
+      "validator-bcd095f4/compile-2.json": "ec4530c1c7e8db39d0e9a800940a25b0f28bd9079e0a811c1f02816f2d3968d3",
+      "validator-bcd095f4/compile-2.log": "72c56b223530e7baf238d17561a38f2542fd03b3e0598ac26337bd687e25e6e2",
+      "closeout-drafts/b4-source-paths-bcd095f4.tsv": "3e0676d8538fb14346adb42a0150050e03fadcf6152dfc0458d4082b7b49cf4a",
+      "closeout-drafts/picotask-results-bcd095f4.tsv": "ff7c5e995264cb0292420218cb34f1a11781ce875e15753bd9cccc981725a0b8",
+      "closeout-drafts/validator-brief.md": "918d7c155516e0b7bda0bcd5e023c6e221d4a4d453a7a128f1865e333e0dc73c"
+    },
+    "prior": {
+      "commit": "bcd095f45494203b78ff43922d3ea24768fffc8f",
+      "tree": "bfed364d5008716a47745ed5cf51c4a5946aab47",
+      "limit": "PASS_V2 applies to the parent contract on this candidate only. No individual PT or combined acceptance follows from it."
+    },
+    "move": {
+      "parent": "df9c4e515bcd3e73dad40092058e8ca2ea383835",
+      "change": "R100",
+      "source": "src/backend/handshake_core/tests/model_lane_cloud_support.rs",
+      "destination": "src/backend/handshake_core/tests/model_lane_cloud_support/mod.rs",
+      "blob": "23c44b35bfa656fb1f200739a3bb568e9b8c0ce3",
+      "consumers": "model_lane_context_bundle_surreal_tests.rs and model_lane_schema_surreal_tests.rs still declare mod model_lane_cloud_support. Both changed separately since bcd095f4."
+    },
+    "ac1": "301 prior path/blob rows matched. At the reviewed candidate 214 dispositions unchanged, one helper relocated intact and 86 others changed. Separately 12 of 13 additional_allocated_paths changed, all except swarm_outbox. Mechanical comparison does not establish changed protections.",
+    "ac2": "Independent compile-2 exited 0 on the prior clean tree with #/proof/checks/0, offline, four jobs, Cargo and Rust 1.97.1. Changed handshake_core Cargo.toml, Cargo.lock, source and test inputs prevent transfer under VPX-004. app-next-1-check-logs/check-core-5.log alone lacks independent input provenance.",
+    "coverage": "Historical mapped results only. Compared 1053 executed mappings with el2 through el5 rows.jsonl and test logs. Replaced 0973b and 0974b results with 0973e and 0974e on bcd095f4 using a stand-in reviewer. 1035 green, 18 red, 1137 NOT_RUN. Shared evidence is listed separately in dispositions. Unrun mappings are neither green nor added conditions. No cancelled batch reinstated.",
+    "outside_table": "el5/0987b schema bootstrap stalled at 900000 ms before the scoped production factory assertion. Registry publication, navigation Flight Recorder references and HSKernelSDK binding remain whole-WP conditions under #/operator_decision_20261222_pass_scope.",
+    "items": [
+      {
+        "pt": "PT001",
+        "green": 28,
+        "red": 0,
+        "not_run": 87,
+        "disposition": "Reconcile changed AC1 paths and protections only. The R100 helper blob is preserved."
+      },
+      {
+        "pt": "PT002",
+        "green": 56,
+        "red": 2,
+        "not_run": 50,
+        "disposition": "el2/0805 denied a lane transition and 0284b failed preimage decoding. Authenticated routing remains partial."
+      },
+      {
+        "pt": "PT003",
+        "green": 40,
+        "red": 1,
+        "not_run": 29,
+        "disposition": "el4/0519b exceeded five minutes for full-schema Atelier parity."
+      },
+      {
+        "pt": "PT004",
+        "green": 6,
+        "red": 0,
+        "not_run": 4,
+        "disposition": "Configured authenticated public lifecycle and corrupt outbox handling remain partial."
+      },
+      {
+        "pt": "PT005",
+        "green": 11,
+        "red": 0,
+        "not_run": 59,
+        "disposition": "Current authenticated recovery, temporal fencing and bounded replay remain partial."
+      },
+      {
+        "pt": "PT006",
+        "green": 1,
+        "red": 0,
+        "not_run": 13,
+        "disposition": "Ordered durable delivery, committed duplicate acknowledgement and live retry remain partial."
+      },
+      {
+        "pt": "PT007",
+        "green": 21,
+        "red": 0,
+        "not_run": 23,
+        "disposition": "Same-store shutdown, leases and real process ownership remain partial."
+      },
+      {
+        "pt": "PT008",
+        "green": 6,
+        "red": 0,
+        "not_run": 23,
+        "disposition": "Default, missing and selected model recovery remain partial."
+      },
+      {
+        "pt": "PT009",
+        "green": 5,
+        "red": 2,
+        "not_run": 27,
+        "disposition": "el5/0971c stalled in schema bootstrap and 0816b lacked a selected database. Neither proves replacement or CRDT behavior."
+      },
+      {
+        "pt": "PT010",
+        "green": 23,
+        "red": 5,
+        "not_run": 48,
+        "disposition": "el5/0830e transaction authority, 0949b START acknowledgement timeout, 0822c exhausted budget, 0953b CRDT authority unavailable, 0972b malformed validator response. 0948 green in a different program. 0973e asserted InputRefMismatch for stale base."
+      },
+      {
+        "pt": "PT011",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "PT005 and PT019 supply shared recovery proof. Original API assertions unresolved."
+      },
+      {
+        "pt": "PT012",
+        "green": 37,
+        "red": 0,
+        "not_run": 32,
+        "disposition": "Independent watcher survival, restart, importer acknowledgement and durable STOP chain remain partial."
+      },
+      {
+        "pt": "PT013",
+        "green": 6,
+        "red": 0,
+        "not_run": 4,
+        "disposition": "Public and native authenticated diagnostics composition remains partial."
+      },
+      {
+        "pt": "PT014",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "PT006 supplies shared terminal ordering, committed acknowledgement and retry proof."
+      },
+      {
+        "pt": "PT015",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "PT036 supplies shared manual evidence. Store affinity and versioned navigation remain partial."
+      },
+      {
+        "pt": "PT016",
+        "green": 13,
+        "red": 0,
+        "not_run": 3,
+        "disposition": "Default boot and missing-model Disabled behavior remain partial."
+      },
+      {
+        "pt": "PT017",
+        "green": 12,
+        "red": 0,
+        "not_run": 29,
+        "disposition": "Real PID generation, healthy-owner fence and scoped reclaim remain partial."
+      },
+      {
+        "pt": "PT018",
+        "green": 20,
+        "red": 0,
+        "not_run": 72,
+        "disposition": "Durable writer overflow and reopen remain partial."
+      },
+      {
+        "pt": "PT019",
+        "green": 29,
+        "red": 0,
+        "not_run": 87,
+        "disposition": "Restart, takeover, cancellation and context recovery remain partial."
+      },
+      {
+        "pt": "PT020",
+        "green": 7,
+        "red": 0,
+        "not_run": 4,
+        "disposition": "Actual MemoryPack persistence, original grants and witness propagation remain partial."
+      },
+      {
+        "pt": "PT021",
+        "green": 15,
+        "red": 2,
+        "not_run": 15,
+        "disposition": "el5/0938b statement timeout at 300000 ms. 0864 missing Flight Recorder references is a whole-WP condition."
+      },
+      {
+        "pt": "PT022",
+        "green": 23,
+        "red": 0,
+        "not_run": 2,
+        "disposition": "Six actual writes and eight immutable registrations with persisted lineage remain partial."
+      },
+      {
+        "pt": "PT023",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "el5/0866 green for readable pack lookup on f273db86. Token and SHA ordering before ambiguity unresolved."
+      },
+      {
+        "pt": "PT024",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "Shared el5/0938b timed out. No own green for the eleven-field witness and 1 MiB boundary."
+      },
+      {
+        "pt": "PT025",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "PT021 supplies shared evidence. Seven-field selector and source receipt remain partial. Flight Recorder references remain at whole-WP scope."
+      },
+      {
+        "pt": "PT026",
+        "green": 415,
+        "red": 4,
+        "not_run": 73,
+        "disposition": "el4/0014 jail process tree failure. el2/0799, 0758 and 0789 failed authority_purpose coercion."
+      },
+      {
+        "pt": "PT027",
+        "green": 15,
+        "red": 0,
+        "not_run": 39,
+        "disposition": "Registry lifecycle, real provider selection and WorkProfile migration remain partial."
+      },
+      {
+        "pt": "PT028",
+        "green": 41,
+        "red": 0,
+        "not_run": 47,
+        "disposition": "Native pane, concrete model, WorkProfile and same-store factory remain partial."
+      },
+      {
+        "pt": "PT029",
+        "green": 2,
+        "red": 0,
+        "not_run": 1,
+        "disposition": "Genuine model identity analysis and conditional smoke remain partial."
+      },
+      {
+        "pt": "PT030",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "CKC028 owner recorded. Independent claims, replay, montage and export evidence absent here."
+      },
+      {
+        "pt": "PT031",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "CKC066 owner recorded. Shared integration, manual and tier evidence absent here."
+      },
+      {
+        "pt": "PT032",
+        "green": 57,
+        "red": 0,
+        "not_run": 49,
+        "disposition": "SingleRun target scope, revocation and UI secret non-retention remain partial."
+      },
+      {
+        "pt": "PT033",
+        "green": 22,
+        "red": 0,
+        "not_run": 82,
+        "disposition": "Update bytes, linked metadata, convergence, restart and duplicate negatives remain partial."
+      },
+      {
+        "pt": "PT034",
+        "green": 30,
+        "red": 2,
+        "not_run": 113,
+        "disposition": "el5/0920d got (3,Succeeded) against (2,Running). 0984b returned HTTP 500 against 200. 0974e covers promotion policies only. Full policy lifecycle and operator acknowledgement selectors remain NOT_RUN."
+      },
+      {
+        "pt": "PT035",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "PT008, PT017 and PT018 supply shared proof. DTO, router, visible disabled state and lifecycle remain partial."
+      },
+      {
+        "pt": "PT036",
+        "green": 57,
+        "red": 0,
+        "not_run": 63,
+        "disposition": "No-context manual inspection PARTLY. Generated behavior and derived Knowledge coverage remain partial."
+      },
+      {
+        "pt": "PT037",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "el5/0939 green for launch on e8e7f84b. Exact canonical and Flight Recorder cardinality unresolved. 0987b setup stalled."
+      },
+      {
+        "pt": "PT038",
+        "green": 28,
+        "red": 0,
+        "not_run": 47,
+        "disposition": "Distinct business events, mechanical diagnostics and independent observer chain remain partial."
+      },
+      {
+        "pt": "PT039",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "Independent compile confirmed on bcd095f4 only. Current AC2 compile applicability not established."
+      },
+      {
+        "pt": "PT040",
+        "green": 0,
+        "red": 0,
+        "not_run": 0,
+        "disposition": "All 25 consumed records name owners and verdict actors. Individual verdict fields null. Combined acceptance remains open."
+      },
+      {
+        "pt": "PT041",
+        "green": 9,
+        "red": 0,
+        "not_run": 12,
+        "disposition": "el4/0552, 0553 and 0558 cover core bridges. Independent execution of three moved owning-crate selectors absent in this evidence."
+      }
+    ]
   }
 }
