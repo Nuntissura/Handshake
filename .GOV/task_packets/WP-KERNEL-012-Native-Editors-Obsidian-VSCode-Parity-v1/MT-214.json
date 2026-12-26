@@ -8080,6 +8080,10 @@
   "host_lead_20261226_loss_settlement_r3_assessment": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Authorize only the MT-214 window and surface portion of MT-203.json#/host_lead_20261226_loss_settlement_r3_assessment. Preserve #/host_lead_20261226_loss_settlement_r3 for all other work. No checkout writes, adoption, whole shell proof or SH214-STATIC verdict."
   },
+  "host_lead_20261226_loss_settlement_r3_gate": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Conditional isolated supplemental assessment only. Preserve all earlier evidence and holds including pruning. No checkout or donor writes, adoption, test execution, runtime, stage advance, KG changes or verdict transfer.",
+    "scope": "Surface portion only per MT-213.json#/host_lead_20261226_loss_settlement_r3_gate including all scope, evidence, resource and independent review limits."
+  },
   "host_lead_20261226_loss_settlement_r3": {
     "authority": "Lead under #/host_lead_20261226_loss_settlement_r2. Only /root/settings may carry forward the unchanged MT-214 portion into the single unpublished R3 artifact under MT-203.json#/host_lead_20261226_loss_settlement_r3. No additional edits, adoption or launch."
   },

@@ -1599,6 +1599,10 @@
     "check_once": "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --offline --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell_surface --lib --features fault-seam --keep-going -j 4",
     "limits": "Aggregate independent outcomes. Retain pre/post counts, source, profile and lock digests, API scan, tree, argv, identities, numeric exits, warnings and hashed logs. 3600s each, record_timeout on expiry. Release after verified closure. Preserve counters and prior evidence. No checkout edits, full workspace or standalone proof transfer, tests, runtime, gate, adoption or verdict."
   },
+  "host_lead_20261226_loss_settlement_r3_gate": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Conditional isolated supplemental assessment only. Preserve all earlier evidence and holds including pruning. No checkout or donor writes, adoption, test execution, runtime, stage advance, KG changes or verdict transfer.",
+    "scope": "Renderer portion only per MT-213.json#/host_lead_20261226_loss_settlement_r3_gate including all scope, evidence, resource and independent review limits."
+  },
   "host_lead_20261226_loss_settlement_r3": {
     "authority": "Lead under #/host_lead_20261226_loss_settlement_r2. Preserve R1 and R2. Only /root/settings may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-203/loss-settlement-222e6d3bd-r3.patch, verified absent. Same 13 paths, preimages, serial scopes and holds on 222e6d3bd85fd3c464ca61cea4fbadca165c7a14. No checkout edits, builds, tests or adoption.",
     "review": "Independent /root/backend HOLD on R2 4818995c7c421d466a854ceae43ff38bd42a7e5c19ea33db048ec38f5f562594. Surface host ending.rs 155\u2013185 treats every Err as terminal. In renderer vulkan/present/frames.rs prove_presents only, return Ok(PresentsProof::Waiting) on transient proof admission or slot contention. Preserve typed loss and all other errors.",
