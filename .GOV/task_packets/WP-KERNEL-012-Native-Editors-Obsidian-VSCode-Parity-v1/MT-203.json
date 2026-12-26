@@ -1552,6 +1552,19 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_extent_check": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. One initial focused S2 plan regression proof only on the prepared export. Preserve prior counters and original independent proof. No GPU runtime, other selectors, full verdict or retry.",
+    "primary": "/root/backend",
+    "inputs": "As #/host_lead_20261226_extent_preparation, independently checked by WPV. provenance.json SHA256 377d720c400004d2ffd81e5003c69cf1e4cfecbf37f5e5cb154c3b2d95fc299d, prepared swapchain.rs blob e1ec89cf03c75751bdf0272dd3fc025d35846129. Verify exact export, 65 files and parent config, retained seven original files and unchanged hashes before and after. Keep evidence separate under MT-203/root-backend-extent.",
+    "admission": "Require fresh applicable Gameplan including GP111, host resources, warm reuse, ownership and capacity before dispatch and at acquisition. Lead observed C idle 75%, queue 0, PID 92348 foreign lightweight D test only. Recheck live, hold on contention. A/teams/slot.sh take c root-backend-extent MT203, verify sole owner, release c root-backend-extent only after numeric build closure and drain. Preserve abandoned tickets.",
+    "capacity": "Backend inventory 95849 entries, 94338 unique, 213947020727 bytes, free 283986907136, no errors. No stale deletion proven. Renew checks. Across all owners cap 220000000000 bytes, preserve at least 5000000000 bytes unused, growth at most 1000000000 bytes. Check headroom first, continuously observe usage and free space, guard against other writers and masked growth, record observed peak and post unique count. Fail closed on loss of control. No cleaning or new target.",
+    "build": "From prepared handshake_native/vulkan-renderer with parent +crt-static, verified Cargo 1.97.1 x64 MSVC test --lib --locked --offline --no-run -j 6 if memory bounded. CARGO_TARGET_DIR=C:/.temp/WP-KERNEL-012/team-a/target and build TMP/TEMP sibling tmp only per SSD grant. CARGO_INCREMENTAL=0, CARGO_NET_OFFLINE=true, CARGO_PROFILE_DEV_DEBUG and CARGO_PROFILE_TEST_DEBUG line-tables-only. Reuse compatible warm dependencies. Capture actual process identity, numeric result and log. Require compilation of exact export path, newly emitted executable, fresh timestamp and SHA256 distinct from retained d3147ede33faa8e8dad6e882e632ba43e04cac5bf21d427d18ff7cd3f3f2b547. No fallback.",
+    "execution": "After verified slot release, restore TMP/TEMP under owner evidence on D. On the verified new executable alone require --list exit 0 with each named test exactly once. Run both separately with --exact and --test-threads=1, no fail-fast. Require one executed, one passed and exit 0 per case, preserve numeric/log/digest evidence and aggregate all failures for independent review.",
+    "cases": [
+      "vulkan::present::swapchain::tests::a_configuration_follows_what_the_window_reports",
+      "vulkan::present::swapchain::tests::a_window_without_size_suspends_and_one_that_decides_lets_the_request_choose"
+    ]
+  },
   "host_lead_20261226_extent_preparation": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221. Prepare isolated non-GPU evidence only after verified push and safe disk window. No active batch interruption.",
     "owner": "/root/backend",
