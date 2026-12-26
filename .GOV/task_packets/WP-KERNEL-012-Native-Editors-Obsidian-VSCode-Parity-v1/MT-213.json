@@ -1749,6 +1749,12 @@
   "host_lead_20261226_loss_settlement_r4_drafts": {
     "handback": "MT217 D handback at 20:26:42 local despite compiler deferral. Conditional R4 assembly only per conditional_r4 and direct lead GO. No launch or UIA draft incorporation.",
     "conditional_r4": {
+      "isolated_result": {
+        "review": "Independent nonauthor /root/iv CLEAR for isolated supplemental SG213-STATIC only. Backend readback corroborates, backend authored API. MT-213/loss-settlement-r4-gate/aggregate.json SHA256 258734008fa2a1657960267482db659327a27815b9a1f1b14062d3a7fe0d9409. GP 7ebc3db34.",
+        "check": "check-exit.json SHA256 b11106e01a7eb04abe01c2a5b59eab9b503da9cd91846c40dcc1b1261d70c933 PID33512 closed exit 0 in 6.58s. D released 20:34:21 local. All 344 inputs matched assembly 2225e9cf before and after. Six R4 postimages exact. Zero errors, same five dependency warnings and three summaries as R3.",
+        "api": "api.json SHA256 3876fd91a3f918c198451eebcc0a811e9115a1d7cc914b7506029c2466bfa233. 18 sources, zero public winit/ash/toolkit hits, hand crate-private. Reused R3 metadata and normal tree hashes per reuse, 23 graph-local manifests and config unchanged, zero banned packages.",
+        "limits": "Retain R3 RED exit 101, AC213-1 owner counting and source scan, runtime and all original requirements. No adoption, transfer or AC/MT verdict."
+      },
       "assembly": "Lead and independent /root/backend review of MT-213/loss-settlement-r4-gate confirmed 344/344 exact, no extras. Inventory 2225e9cfbda1f74749a7e8580a048e05caa516f038be7e677e652287d4c1326c canonical 372beeb34d19c43f409a1e89decbf1c7a24014e4ed3ea5a90874089f529cf3af. Inverse --check exit 0 for 13 R3, six R4 and two MCP paths. Nine donor fonts exact. R3 unchanged a1fc3921.",
       "reuse": "Independent graph-only clearance for R3 metadata eeab5ebe8db89befeac88f0be61ff0abe52de50de41267254f5804ac7a69615c and tree fa64e2f5cd4eec6bcb10db6bb14b091687a51d30908153a923bab3f2bda56b85. All 27 manifests, config, locks, relative local manifest and target paths and features unchanged. Retain prior RED. Only API and failed check after separate lead GO and renewed admission per retest. No launch or verdict.",
       "panels": {
