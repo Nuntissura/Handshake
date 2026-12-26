@@ -431,12 +431,7 @@ impl IndexServer {
         request: impl FnOnce(&reqwest::Client, String) -> reqwest::RequestBuilder,
     ) -> Result<(reqwest::StatusCode, Value), String> {
         use crate::backend_client as headers;
-        // Indexing a large folder takes longer than the time limit of the shared client.
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(SHORT)
-            .build()
-            .map_err(|error| error.to_string())?;
+        let client = headers::shared_http_client();
         let builder = request(&client, self.base_url.trim_end_matches('/').to_owned())
             .header(headers::HSK_HEADER_ACTOR_ID, headers::DOC_ACTOR_ID)
             .header(headers::HSK_HEADER_ACTOR_KIND, headers::DOC_ACTOR_KIND)
@@ -484,7 +479,9 @@ impl IndexServer {
         }
         let body = serde_json::json!({ "root_path": root, "background": true });
         let (status, answer) = self
-            .send(|client, base| client.post(self.index_url(&base, "")).json(&body))
+            .send(|client, base| {
+                client.post(self.index_url(&base, "")).timeout(Duration::from_secs(45)).json(&body)
+            })
             .await?;
         let started = status == reqwest::StatusCode::ACCEPTED
             || (status == reqwest::StatusCode::CONFLICT && answer["error"] == "index_running");
