@@ -1017,6 +1017,23 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261226_s2_selection_release": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 for S2 standalone source only. The five MT-216 changes are disjoint from all S1 inventory inputs and S2 paths.",
+    "candidate": "99add2e8aa7b091b42e0caa42597a3698b91a4b8",
+    "writer": "/root/settings",
+    "window": "MT-172/r52/app-next-1, source now. Serialize lock resolution and scoped commits with MT-215, recheck all preimages and absences at entry and reconcile each commit. Ends at S2 commit.",
+    "preimages": {
+      "src/frontend/handshake_rich_editor/Cargo.toml": "85716c3c1b5f4562e5d2a6940539d2fdb13ed407",
+      "src/frontend/handshake_rich_editor/Cargo.lock": "bc82119ecb3ca666b1d7bd6900f3b3032538e0a3"
+    },
+    "absent": [
+      "src/frontend/handshake_rich_editor/selection/Cargo.toml",
+      "src/frontend/handshake_rich_editor/selection/src/lib.rs"
+    ],
+    "source": "Read only src/frontend/handshake_native/src/rich_editor/selection.rs blob a84cd345945196a18357e8aec3ea211011dcd9cc. Preserve lines 1-8, 21-400 including all six private helpers, and 430-437 leaf_exists. Adapt imports 11-14 without TextLeaf and grapheme path at 264. Preserve original source identity for adoption. Leave finish_block_identity and transaction mutations at 402-428 and 439-465 in Native.",
+    "dependencies": "handshake_rich_editor_selection uses handshake_rich_document_model e75e34ff69ef799c805b8c3f65fbc103953318aa, handshake_text_mechanics cd2acf846766b3af8ab36b2538369c269047ea28 with default features disabled, and unicode-segmentation 1.13 locked at 1.13.3. Preserve existing two lock records and only add the reviewed dependency closure.",
+    "limits": "Fresh scoped Gameplan and sole D t slot before offline resolution. Defer competing work under saturation. No host handover, test files, asset changes, KG-03 composition, build, runtime or verdict. Preserve RE217-STATIC, parity and independent proof."
+  },
   "host_lead_20261226_s1_widget_release": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221, WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003, #/execution/start_precondition and #/host_lead_decision_20261217_host_file_release precedent. Release only this widget from the prior MT-212 holder for S1 extraction. Preserve MT-212 status and all other custody.",
     "writer": "/root/tooling",
@@ -1028,6 +1045,7 @@
     },
     "inventory_relative_to_wp_artifacts": "MT-217/s1-widget-field-inventory-dcbc0ff83.json",
     "inventory_result": {
+      "review": "Lead reports WPV source review of the 16 unchanged inputs, 70 plus two fields, 62 prior types and visibility, history fence, rollback and save floor. No S1 or MT verdict.",
       "sha256": "1b41c3bc138e888faf8d7befd88b5c71043fe006deb27f6a1dd0eaac5c2a4c51",
       "bytes": 28776,
       "readback": "All 16 source blobs and 72 declarations matched. The prior 62 declarations retain type and visibility, with ten added state fields. Writer returned both paths unchanged. Inventory only, no S1, compile, runtime or independent verdict."
