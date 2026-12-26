@@ -1748,6 +1748,8 @@
   "host_lead_20261226_loss_settlement_r4_drafts": {
     "handback": "MT217 D handback at 20:26:42 local despite compiler deferral. Conditional R4 assembly only per conditional_r4 and direct lead GO. No launch or UIA draft incorporation.",
     "conditional_r4": {
+      "assembly": "Lead and independent /root/backend review of MT-213/loss-settlement-r4-gate confirmed 344/344 exact, no extras. Inventory 2225e9cfbda1f74749a7e8580a048e05caa516f038be7e677e652287d4c1326c canonical 372beeb34d19c43f409a1e89decbf1c7a24014e4ed3ea5a90874089f529cf3af. Inverse --check exit 0 for 13 R3, six R4 and two MCP paths. Nine donor fonts exact. R3 unchanged a1fc3921.",
+      "reuse": "Independent graph-only clearance for R3 metadata eeab5ebe8db89befeac88f0be61ff0abe52de50de41267254f5804ac7a69615c and tree fa64e2f5cd4eec6bcb10db6bb14b091687a51d30908153a923bab3f2bda56b85. All 27 manifests, config, locks, relative local manifest and target paths and features unchanged. Retain prior RED. Only API and failed check after separate lead GO and renewed admission per retest. No launch or verdict.",
       "panels": {
         "independent_source_clear": "/root/backend",
         "sha256": "cebe2fc251f23b07315fe66fd985828239a3fa5c27711dcd6cb5f63192778977",
