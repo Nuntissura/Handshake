@@ -1,0 +1,15 @@
+# WP-KERNEL-012 MT-215 — the toolkit-free screenshot port: the wire result, PNG encoding of a read-back frame, and
+# the asynchronous slot through which a host's UI thread answers a capture that a worker waits for. No GUI toolkit,
+# window library or GPU API may enter this crate's closure (HBR-HOST-001).
+[package]
+name = "frame_capture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free screenshot port: wire result, PNG encoding and bounded asynchronous capture settlement."
+
+[dependencies]
+base64 = "=0.22.1"
+png = "=0.18.1"
+serde_json = "=1.0.151"
+sha2 = "0.10"

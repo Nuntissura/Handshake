@@ -1,0 +1,19 @@
+# WP-KERNEL-012 MT-215 S3 — the semantic snapshot port: the live AccessKit tree of one presented window as the JSON
+# a model reads (AC215-3).
+#
+# Moved out of handshake_native/src/accessibility/snapshot.rs without a change of output. No GUI toolkit, window
+# library or GPU API in its closure: AccessKit core is the only type vocabulary.
+[package]
+name = "semantic_snapshot"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free snapshot of a presented window's AccessKit tree, with the window's real geometry."
+
+[dependencies]
+# The tree types. The version both hosts lock.
+accesskit = "=0.21.1"
+# The host's author-id rule (AC215-7).
+author_ids = { path = "../author_ids" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.151"
