@@ -1695,6 +1695,7 @@
     "result": "Both lanes passed. On Windows ARM64 the x64 borrowed test produced identical CPU and Adreno output over seven atlas passes. Five original legacy renderer cases passed. The Vulkan validation layer was absent.",
     "remaining": "KG-03 paragraph editing, IME and fallback; KG-04 host ID policy; KG-05 host theme, metrics, icons and motion. The existing MT-213 S4 precondition, host ownership, physical x64 and operator-typed IME criteria still apply. The other Studio lanes stay paused."
   },
+  "host_lead_20261226_loss_injection_hold": "HOLD donor adoption per MT-203.json#/host_lead_20261226_loss_injection_hold. No execution or acceptance change.",
   "host_lead_decision_20261217_s4_precondition": {
     "schema_id": "hsk.host_lead_decision@1",
     "recorded_by": "host lead",

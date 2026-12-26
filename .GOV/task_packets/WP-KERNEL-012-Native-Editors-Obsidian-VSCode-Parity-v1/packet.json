@@ -4173,6 +4173,17 @@
         "result": "CX-VERIFY-007 repeat 1 passed the affected Core compiler check only. Same command, inputs, target and configuration. 949 warning lines, no errors. Clean pre/post, 7947-member emitted manifest matched. First log preserved, no cause attributed. Native requires separate admission and SAME-IV review. No runtime or independent verdict."
       }
     ],
+    "pt039_conditional_core_7c698e2ce": {
+      "authority": "Lead under #/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Assign /root/settings as sole current KERNEL_BUILDER Primary for this affected implementation check only, following core_release_dcbc0ff83. Preserve historical ownership records and independent review. PT039 grants no execution authority.",
+      "candidate": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
+      "tree": "e4e889ebe4cdbdedb791f975c218ffd3821083b4",
+      "admission": "Hold until MT-215 HP215-STATIC Native repair check passes with review, postchecks, slot handback, stabilization and review of all affected repairs and separate Lead GO. Rebind changed inputs, commit and tree before launch if this candidate changes. Verify clean stable product and matching remote, outstanding attempt authority, toolchain, configuration and source ownership. Freeze through postcheck.",
+      "predecessors": "MT-172.json#/picotask_plan/dependency_matrix/38 and #/wp_validator_pt039_predecessors_20261226. Confirm PT002 and PT004 composed_candidate, PT003, PT005 and PT006 source_ready and required reviews. Reuse 20 unchanged paths verified from dcbc0ff83 through 81bf55af4 and this candidate. Retain all historical gaps and runtime holds. PT039 workspaces.rs blob e75162867e3bf54e6871284b1e69e508da84e9f0 unchanged.",
+      "inputs": "Against dcbc0ff83, 18 additions and 32 modifications. The only backend changes are Core src/user_manual/mod.rs blob 32781c8ba62a54c0334c4851499e9eae14446a7b and seed.rs blob f4b628472a89f24eb04f9cf66d99e6756983f04d. Cargo.lock SHA256 18a5bf41b0c080bc5ebe3edea21c114d99947291c43cb648aee1401f0a3ce1a7. Reconcile all source paths and blobs and compare fresh MT-013 tracked and nonignored inventory before, emitted and after. No earlier manifest or compiler result transferred.",
+      "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 4",
+      "controls": "MT-172.json#/proof/checks/0 once on R/app-next-1, Rust and Cargo 1.97.1 x86_64-pc-windows-msvc, CX-VERIFY-006 memory bounded. Fresh applicable Gameplan including GP-111, same offline warm dev/test debug 0, incremental 0, 32/5/2, existing D WP t and t/tmp only. Exclusive physical D slot. Minimum free 53687091200 bytes, stop at 175000000000 and cap 180000000000. No competing builds, tests or inventory walk.",
+      "evidence": "Exclusive new evidence in MT-172/r52/app-next-1-check-logs. Retain source and control identities, exact command, PID and birth, numeric exit, hashed logs, warnings and failure census, all digests, clean postcheck and verified release. Preserve dcbc0ff83 ICE and unchanged repeat 1 and all CX-VERIFY-007 counters. No extra allowance, --bins, tests, MT-186, MT225-COMPILE or verdict. Independent review remains required."
+    },
     "core_release_dcbc0ff83": {
       "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
       "tree": "044b51ed0da292b4495749804359a592c2657149",

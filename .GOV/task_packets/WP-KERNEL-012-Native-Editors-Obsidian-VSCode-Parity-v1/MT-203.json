@@ -1552,6 +1552,11 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_loss_injection_hold": {
+    "scope": "MT-203 and MT-213 donor only. HOLD adoption. Backend and lead source review of MT-213/vulkan-lane/h at 222e6d3bd85fd3c464ca61cea4fbadca165c7a14. No runtime finding or authorization.",
+    "finding": "Under src/frontend/handshake_native/vulkan-renderer/src/vulkan, fault.rs:222-246 can return simulated fence loss. queue.rs:502-510 counts Lost as drained. resources.rs:420-435 and present/retire.rs:140-160 can then retire resources and swapchains early, before final disposal.",
+    "required": "Prove real fences, outstanding work, acquires and presentation complete before injecting loss. See src/frontend/handshake_shell/surface/src/host/ending.rs:132-177. A refusal or expired deadline does not prove retirement."
+  },
   "host_lead_20261226_extent_check": {
     "result": {
       "candidate": "81bf55af406707520c44950c94d54a0beedc3394",

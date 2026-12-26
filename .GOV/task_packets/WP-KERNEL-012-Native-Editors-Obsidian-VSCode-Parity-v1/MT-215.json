@@ -3359,6 +3359,9 @@
       "scope": "WPV independently confirmed semantic_snapshot, frame_capture and action_port normal trees byte-identical to prior outputs, retained mcp_wire tree inputs clear, 12 wire API files including reexports clean and both compiler checks successful. Native warning lines including summaries increased from 46 to 100 (+54), including unused imports. Six shadows hide no previously public types. No runtime or whole MT verdict."
     },
     "warning_repair": {
+      "closed_at_commit": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
+      "tree": "e4e889ebe4cdbdedb791f975c218ffd3821083b4",
+      "source_review": "Clean matching GitHub readback. WPV verified five scoped preimages and postimages, explicit 81bf55af4 public items, EguiHost retained, unintended exposures removed and unchanged tests. Source review only. Native compiler result pending.",
       "authority": "Conditional under packet.json#/operator_delegation_20261221 and MT-212.json#/host_lead_20261226_mt215_warning_handover. Separate lead GO before edits. /root/settings sole writer on c5a80d6224f9ac45b2038ef8d2255a60ce594419 tree cde2f96ec3c29cdea59ba8c86270a3bb0ce712d7. Verify preimages and no conflicting custody. Ends at scoped commit.",
       "preimages_under_src_frontend_handshake_native_src_mcp": {
         "action.rs": "57fab2a81e76534ab7c0500536a585d751923584",

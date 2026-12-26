@@ -38403,6 +38403,7 @@
     "other_hashes": "The 204 WP012 rows' source_snapshot_refs (400 source_sha256 values) were already historical before the commit: 2 match the pre-commit WP012 text and 398 match neither the text before nor after it."
   },
   "host_lead_20261226_mt215_warning_handover": {
+    "closed_at_commit": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
     "authority": "Lead renews only MT-212 row 80 and corresponding MCP extraction custody under packet.json#/operator_delegation_20261221 for MT-215.json#/host_lead_20261226_native_adapter_static/warning_repair. Prior reservation ended at c5a80d622.",
     "scope": "After separate lead GO, /root/settings alone on src/frontend/handshake_native/src/mcp/{action,argus,server,session,tools}.rs only. Imports and aliases only. Preserve existing claim, visibility, API, tests and behavior. No warning suppression. Ends at scoped commit. No additional compiler authority or verdict."
   },
