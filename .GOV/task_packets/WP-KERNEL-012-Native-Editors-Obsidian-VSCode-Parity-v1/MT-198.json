@@ -1683,6 +1683,7 @@
     "readback": "Publisher independently resolved r5/g24, checked 13 groups and source, Handshake inbox update available unpinned. No host adoption, GPU parity or remaining KG verdict. Retain staging copy with changed proof index."
   },
   "host_lead_20261226_kg03_sync_observation": {
+    "portal_readback": "Latest /root/asset_owner Portal read supersedes any earlier r6 published label. r5 published 0.2.0 and r6 DRAFT both reference 69c7c6054fdb902b41c1815e6b74ab045856356a. Board r6/g30, pins=[] and no adoption visible. Tool 4.11.2 retains limits 16384/1024/128 against 27989/1450/140 bytes/symbols/dependencies.",
     "source": "/root/asset_owner report only, relayed by /root. No independent publication or validation finding.",
     "operation": "Same-session KG03 sync from 69c7c605 to e8ba6909 exited 2 PageError. No proposal ref or monitor launch. Workspace clean and unchanged. Authenticated reread succeeded and development_watch remained r6/g30.",
     "observation": "Installed library_session.py:471 assesses the entire owner root. Installed library_contribution.py:336-340 rejects summaries over 16384 bytes, 1024 symbols or 128 dependencies. Owner read-only _changes returned 27989 bytes, 1450 symbols and 140 dependencies over 97 files. Upstream alone had zero Kumihimo changes.",
