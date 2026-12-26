@@ -4127,6 +4127,21 @@
       "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the scoped commit",
       "result": "SAVE lock released before applying delivery. Native compile check passed on 66e26128a. No new MT or PT verdict."
     },
+    "native_dcbc0ff83": {
+      "decision": "#/operator_delegation_20261221/decisions_by_host_lead/mt186_current_host_20261226/conditional_launch_dcbc0ff83",
+      "binding_sha256": "6dab2eab0a705d6602056642cedce60184be5bd3d1f2fad4459b0e482bff1034",
+      "evidence_relative_to_wp_artifacts": "MT-174/kb-phase02/mt186-native-original7-filehost01",
+      "compile_evidence_sha256": "4b268a8dc84d453cfcc610e7a51eed0f029f52b7a413e869160506fb741fa8f8",
+      "primary_sha256": "0469d8157fe58dab58389a404665a200d44abf64dea7471a32428ae1b5b72b28",
+      "cargo_exit": 0,
+      "caller_exit": 2,
+      "stage04_consumed": 2,
+      "stage04_limit": 3,
+      "result": "SAME-IV HOLD original compiler and runtime. Exact Cargo exit only. The caller could not establish descendant and log writer closure. No retry or new allowance. Preserve prior history, 13 historical failures, all first outputs and the warm target for review and reuse.",
+      "review": "Lead and SAME-IV report 82 clean Git captures, 13 equal binding fields and 10 matching owner-referenced hashes. Both drains recorded 532 attributed exits 0 and zero remaining, 525 images, seven missing identities, 29 unmatched PIDs and 12 numeric overlaps only. conhost ended 1.498 ms after Cargo before drain. No other contemporaneous inventory. Target accounting NOT_ASSESSED.",
+      "logs": "No final owner log hashes. Primary exclusive reread and IV repeat agreed. stdout empty. stderr 31106 bytes, SHA256 bb8b1e9f0a9fd929bd6eb484884b755732f6e26505eac6a7c4486f9d50a03c5d, 46 warning lines, zero errors.",
+      "resources": "Primary confirms clear admission and launch checks, 73 observations, peak target 21845203166 bytes and minimum free 3575661936640 bytes. D slot released 03:46:36Z."
+    },
     "mt215_static_dcbc0ff83": {
       "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
       "evidence_relative_to_wp_artifacts": "MT-215/root-settings-dcbc0ff83",
@@ -18413,7 +18428,7 @@
     "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
     "decisions_by_host_lead": {
       "mt186_current_host_20261226": {
-        "status": "CONDITIONAL_RELEASE_INVOCATION_HELD",
+        "status": "CONSUMED_SAME_IV_HOLD_NO_RETRY",
         "conditional_launch_dcbc0ff83": {
           "authority": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003",
           "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
