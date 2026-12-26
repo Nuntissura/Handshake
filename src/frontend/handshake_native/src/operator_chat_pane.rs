@@ -2777,6 +2777,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         let mut waiting_step = None;
         let mut earlier_action = None;
         let mut select_model: Option<(OperatorChatLaunchSelection, String)> = None;
+        let mut local_click_author: Option<String> = None;
         let mut make_profile: Option<ProfileOffer> = None;
         let mut made_request = None;
         let mut select_session: Option<String> = None;
@@ -2836,7 +2837,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     // out-of-process argus.click on this row resolves Applied.
                     crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
                     select_session = Some(row.session_id.clone());
-                } else if !available {
+                } else if !available || state.pending_launch {
                     labelled_disabled_button(ui, &author, &label);
                 }
             }
@@ -2906,15 +2907,12 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     row.engine_profile.as_ref().map(|snapshot| snapshot.profile.id.as_str()));
                 let label = format!("{name}  [{status}]{}", if active { " [active]" } else { "" });
                 if row_ready && !state.pending_launch && labelled_button(ui, &author, &label) {
-                    // Acknowledge the candidate UI effect only. The ordinary launch owns local audit.
-                    if state.pending_selection.is_none() {
-                        crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
-                    }
                     if let Some(profile) = row.engine_profile.clone() {
                         select_model = Some((
                             OperatorChatLaunchSelection::local(profile),
                             name,
                         ));
+                        local_click_author = Some(author);
                     }
                 } else if !row_ready || state.pending_launch {
                     labelled_disabled_button(ui, &author, &label);
@@ -3234,6 +3232,9 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         if let Some((selection, display)) = select_model {
             if !state.pending_launch && selection.lane_kind == "local" {
                 state.choose_local(selection, display);
+                if let Some(author) = local_click_author {
+                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
+                }
             } else if !state.pending_launch && state.pending_selection.is_none() {
                 state.choose_profile = None;
                 state.selected = None;
