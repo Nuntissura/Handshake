@@ -58,8 +58,10 @@ pub(super) fn plan(
         }
     } else {
         Extent {
-            width: caps.current_extent.width,
-            height: caps.current_extent.height,
+            // Keep a fixed extent within the reported maximum (VUID-VkSwapchainCreateInfoKHR-pNext-07781).
+            // Preserve a zero axis so a minimised window stays suspended.
+            width: caps.current_extent.width.min(caps.max_image_extent.width),
+            height: caps.current_extent.height.min(caps.max_image_extent.height),
         }
     };
     if extent.width == 0 || extent.height == 0 {
