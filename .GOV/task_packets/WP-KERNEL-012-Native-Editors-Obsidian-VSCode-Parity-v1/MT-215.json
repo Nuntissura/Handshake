@@ -3354,6 +3354,22 @@
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
   "host_lead_20261226_native_adapter_static": {
+    "result_c5a80d622": {
+      "evidence": "MT-215/root-settings-mt215-native-check/aggregate.json SHA256 68d2b42ce314e0c7a96f1cdca4486040d10b2d4c88e654ded0640a21f2eb0e14. Independent readback of five log hashes, exits 0 and 7965 unchanged before/after inputs. D released 05:56:27Z.",
+      "scope": "WPV independently confirmed semantic_snapshot, frame_capture and action_port normal trees byte-identical to prior outputs, retained mcp_wire tree inputs clear, 12 wire API files including reexports clean and both compiler checks successful. Native warning lines including summaries increased from 46 to 100 (+54), including unused imports. Six shadows hide no previously public types. No runtime or whole MT verdict."
+    },
+    "warning_repair": {
+      "authority": "Conditional under packet.json#/operator_delegation_20261221 and MT-212.json#/host_lead_20261226_mt215_warning_handover. Separate lead GO before edits. /root/settings sole writer on c5a80d6224f9ac45b2038ef8d2255a60ce594419 tree cde2f96ec3c29cdea59ba8c86270a3bb0ce712d7. Verify preimages and no conflicting custody. Ends at scoped commit.",
+      "preimages_under_src_frontend_handshake_native_src_mcp": {
+        "action.rs": "57fab2a81e76534ab7c0500536a585d751923584",
+        "argus.rs": "3229b56e9036016bf66237bede16bc667e24da84",
+        "server.rs": "d2fbace37ddae91a65ce9b83c2a00f3ffa9ec6e5",
+        "session.rs": "f345c8de4d0573e44e4b1b344edf29fd0f65222d",
+        "tools.rs": "93d7ac78070007062126b61e6c7cb7e17e2452f5"
+      },
+      "limits": "Only imports and aliases for these five files. Preserve visibility, existing API, test bodies, selectors, wire and runtime behavior. No warning allowances, manifest, lock or other edits.",
+      "retest": "After fresh independent review, scoped commit, push, clean readback and separate lead GO, use serial_once[1] only once on the verified repair under these same HP215-STATIC guards, profile, slots, 3600s timeout, evidence and retry limits. Fresh exclusive evidence and owner root-settings-mt215-native-fix1. Reconcile all warnings and errors. Reuse unchanged trees, wire API and standalone check. No Core or runtime."
+    },
     "source_result": {
       "commit": "c5a80d6224f9ac45b2038ef8d2255a60ce594419",
       "tree": "cde2f96ec3c29cdea59ba8c86270a3bb0ce712d7",
