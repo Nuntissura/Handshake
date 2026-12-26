@@ -1,0 +1,11 @@
+[package]
+name = "handshake_rich_editor_selection"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free block and text selection and caret movement for the Handshake rich editor."
+
+[dependencies]
+handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
+handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }
+unicode-segmentation = "1.13"

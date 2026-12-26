@@ -2,7 +2,7 @@
 # bring a GUI toolkit or GPU API into its closure (AC217-1).
 [workspace]
 resolver = "2"
-members = ["document_state"]
+members = ["document_state", "selection"]
 
 [profile.dev]
 debug = "line-tables-only"
