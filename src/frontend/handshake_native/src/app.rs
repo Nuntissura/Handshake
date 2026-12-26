@@ -16314,43 +16314,37 @@ impl HandshakeApp {
             Ok(s) => s,
             Err(p) => p.into_inner(),
         };
-        let active_doc_version = state
-            .save
-            .as_ref()
-            .map(|save| save.doc_version)
-            .or(active_doc_version_hint);
-        let save_mismatch = state
-            .save
-            .as_ref()
-            .is_some_and(|save| save.document_id() != active_doc_id);
-        let draft_mismatch = state
-            .draft
-            .as_ref()
-            .is_some_and(|draft| draft.document_id() != active_doc_id);
-        if save_mismatch || draft_mismatch {
+        use handshake_app_state_document_lifecycle::notes::{SaveAction, save_plan};
+
+        let plan = save_plan(
+            &active_doc_id,
+            active_doc_version_hint,
+            state.save.as_ref().map(|save| (save.document_id(), save.doc_version)),
+            state.draft.as_ref().map(|draft| draft.document_id()),
+        );
+        if plan.clear_managers {
             state.save = None;
             state.draft = None;
         }
-        if active_doc_version.is_none() {
-            tracing::debug!(
-                document_id = ?active_doc_id,
-                "editor Save skipped: active Notes document is not loaded yet"
-            );
-            return false;
-        }
-        // Install the MT-020 save context on first save if the mount has not (the mount threads embed +
-        // wikilink context but not save context).
-        if !state.has_save_context() {
-            let Ok(base_content) = state.with_document(
-                crate::rich_editor::document_model::doc_json::to_content_json_value,
-            ) else {
-                return false;
-            };
-            if !self.install_note_save_managers(
-                &mut state, &active_doc_id, active_doc_version.unwrap_or(0), &base_content,
-            ) {
+        match plan.action {
+            SaveAction::NotLoaded => {
+                tracing::debug!(
+                    document_id = ?active_doc_id,
+                    "editor Save skipped: active Notes document is not loaded yet"
+                );
                 return false;
             }
+            SaveAction::InstallThenRequest(version) => {
+                let Ok(base_content) = state.with_document(
+                    crate::rich_editor::document_model::doc_json::to_content_json_value,
+                ) else {
+                    return false;
+                };
+                if !self.install_note_save_managers(&mut state, &active_doc_id, version, &base_content) {
+                    return false;
+                }
+            }
+            SaveAction::Request => {}
         }
         // Reach the REAL SaveManager save entry (request_save -> SaveState::Saving + backend PUT).
         state.request_save_for_host()
@@ -17160,37 +17154,31 @@ impl HandshakeApp {
     /// in the rich pane host, which is out of this lane — the memory signal keeps the wiring in-lane.)
     fn open_diff_from_save_conflict(&mut self) -> bool {
         use crate::rich_editor::save::save_manager::SaveState;
+        use handshake_app_state_document_lifecycle::notes::{ConflictInput, DiffEffect, conflict_diff};
+
         let (server_text, local_text) = {
             let rich_state = self.active_rich_state();
             let state = rich_state.lock().unwrap_or_else(|p| p.into_inner());
-            let Some(save) = state.save.as_ref() else {
-                self.clear_diff_panel();
-                return false;
+            let input = match state.save.as_ref().map(|save| &save.state) {
+                Some(SaveState::Conflict { server, local_content }) => ConflictInput::Conflict {
+                    server: server.content_json.as_ref(),
+                    local: local_content,
+                },
+                Some(SaveState::ConfirmKeepYours { server, local_content }) => ConflictInput::ConfirmKeepYours {
+                    server: server.content_json.as_ref(),
+                    local: local_content,
+                },
+                _ => ConflictInput::OtherOrAbsent,
             };
-            match &save.state {
-                SaveState::Conflict {
-                    server,
-                    local_content,
-                }
-                | SaveState::ConfirmKeepYours {
-                    server,
-                    local_content,
-                } => {
-                    let server_text = serde_json::to_string_pretty(
-                        server
-                            .content_json
-                            .as_ref()
-                            .unwrap_or(&serde_json::Value::Null),
-                    )
-                    .unwrap_or_else(|_| "null".to_owned());
-                    let local_text =
-                        serde_json::to_string_pretty(local_content).unwrap_or_default();
-                    (server_text, local_text)
-                }
-                _ => {
+            match conflict_diff(input, &serde_json::Value::Null) {
+                DiffEffect::Clear => {
                     self.clear_diff_panel();
                     return false;
                 }
+                DiffEffect::Open { server, local } => (
+                    serde_json::to_string_pretty(server).unwrap_or_else(|_| "null".to_owned()),
+                    serde_json::to_string_pretty(local).unwrap_or_default(),
+                ),
             }
         };
         let server = crate::code_editor::TextBuffer::new(&server_text);
