@@ -1,0 +1,6 @@
+[package]
+name = "handshake_rich_editor_embed_model"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Note embed identity and preview state for the Handshake rich editor."
