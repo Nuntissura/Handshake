@@ -1682,6 +1682,12 @@
     },
     "readback": "Publisher independently resolved r5/g24, checked 13 groups and source, Handshake inbox update available unpinned. No host adoption, GPU parity or remaining KG verdict. Retain staging copy with changed proof index."
   },
+  "host_lead_20261226_kg03_sync_observation": {
+    "source": "/root/asset_owner report only, relayed by /root. No independent publication or validation finding.",
+    "operation": "Same-session KG03 sync from 69c7c605 to e8ba6909 exited 2 PageError. No proposal ref or monitor launch. Workspace clean and unchanged. Authenticated reread succeeded and development_watch remained r6/g30.",
+    "observation": "Installed library_session.py:471 assesses the entire owner root. Installed library_contribution.py:336-340 rejects summaries over 16384 bytes, 1024 symbols or 128 dependencies. Owner read-only _changes returned 27989 bytes, 1450 symbols and 140 dependencies over 97 files. Upstream alone had zero Kumihimo changes.",
+    "limits": "No change to eligibility, pin, prior evidence or acceptance. No test, stage, publish or adoption release."
+  },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
     "at": "2026-12-24",
