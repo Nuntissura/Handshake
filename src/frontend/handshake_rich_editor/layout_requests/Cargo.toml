@@ -1,0 +1,6 @@
+[package]
+name = "handshake_rich_editor_layout_requests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free layout data for the Handshake rich editor."
