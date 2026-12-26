@@ -1731,6 +1731,11 @@
     "asset_note": "kumihimo-vulkan still brings its own device owner into the dependency closure (AC213-1); ask the asset for a feature switch"
   },
   "host_lead_20261226_uia_focus_draft": {
+    "r2": {
+      "review": "Independent IV HOLD on R1 SHA256 0b7fd4b89b79e9d555dd6fc0ea976e8d0a0c181df6565f37e5c428a4cdc2e5ac. Retain original draft and PARTIAL.",
+      "release": "Lead authorizes only /root/pico_validator as researcher to create exclusive absent MT-213/uia-focus-222e6d3bd-r2.patch. Same three preimages and all limits per b99fd06fa. No application, launch or verdict.",
+      "correction": "Serialize the original nondefault HasKeyboardFocus read as supported boolean, otherwise null. No second defaulting read or substitution. Preserve 60s startup allowance and all deadlines. Poll semantic focus on both distinct stable IDs account.password and account.name without relying on 300ms sleep. Consume each request once and acknowledge only after actual matching focus. Require independent review."
+    },
     "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/pico_validator as researcher, excluded from final validation. One exclusive absent MT-213/uia-focus-222e6d3bd.patch only, unpublished and unapplied against loss-settlement-r3-gate donor 222e6d3bd under src/frontend/handshake_shell_gate/src.",
     "preimages": {
       "checks/uia.rs": "d9e43d0fbf4b1934e90e902220cc1d9a212990c5",
@@ -1741,6 +1746,7 @@
     "limits": "Preserve PARTIAL and outstanding original proof pending independently reviewed evidence and decision. No credential use, criterion change, new scripts, product or export edits, application, R4 changes, Gameplan writes, launches, tests or verdict."
   },
   "host_lead_20261226_loss_settlement_r4_drafts": {
+    "handback": "MT217 D handback at 20:26:42 local despite compiler deferral. Conditional R4 assembly only per conditional_r4 and direct lead GO. No launch or UIA draft incorporation.",
     "conditional_r4": {
       "panels": {
         "independent_source_clear": "/root/backend",
